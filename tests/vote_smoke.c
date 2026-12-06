@@ -1,0 +1,47 @@
+#include "quorumkit.h"
+
+#include <assert.h>
+#include <stddef.h>
+
+int main(void) {
+  assert(quorumkit_initialize());
+  assert(quorumkit_initialize());
+
+  const quorumkit_log_position local_log = {.term = 8, .index = 40};
+  quorumkit_replica* replica = quorumkit_replica_create((quorumkit_hard_state){.term = 9}, local_log);
+  assert(replica != NULL);
+
+  quorumkit_vote_request request = {.term = 9, .candidate = 0, .last_log = local_log};
+  quorumkit_vote_result result = quorumkit_request_vote(replica, request);
+  assert(result.granted && result.hard_state.term == 9);
+  assert(result.hard_state.has_vote && result.hard_state.voted_for == 0);
+  assert(quorumkit_request_vote(replica, request).granted);
+
+  request.candidate = 2;
+  result = quorumkit_request_vote(replica, request);
+  assert(!result.granted && result.hard_state.term == 9);
+  assert(result.hard_state.has_vote && result.hard_state.voted_for == 0);
+
+  request.term = 8;
+  result = quorumkit_request_vote(replica, request);
+  assert(!result.granted && result.hard_state.term == 9);
+  assert(result.hard_state.has_vote && result.hard_state.voted_for == 0);
+
+  request.term = 10;
+  request.last_log.index = 39;
+  result = quorumkit_request_vote(replica, request);
+  assert(!result.granted && result.hard_state.term == 10);
+  assert(!result.hard_state.has_vote);
+
+  request.last_log = (quorumkit_log_position){.term = 7, .index = 41};
+  result = quorumkit_request_vote(replica, request);
+  assert(!result.granted && !result.hard_state.has_vote);
+
+  request.last_log = (quorumkit_log_position){.term = 9, .index = 1};
+  result = quorumkit_request_vote(replica, request);
+  assert(result.granted && result.hard_state.term == 10);
+  assert(result.hard_state.has_vote && result.hard_state.voted_for == 2);
+
+  quorumkit_replica_destroy(replica);
+  return 0;
+}

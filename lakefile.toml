@@ -1,0 +1,7 @@
+name = "quorumkit"
+defaultTargets = ["QuorumKit"]
+
+[[lean_lib]]
+name = "QuorumKit"
+srcDir = "lean"
+defaultFacets = ["static"]

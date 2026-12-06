@@ -1,0 +1,60 @@
+namespace QuorumKit
+
+structure State where
+  term : UInt64
+  votedFor : Option UInt64
+  lastLogTerm : UInt64
+  lastLogIndex : UInt64
+
+structure VoteRequest where
+  term : UInt64
+  candidate : UInt64
+  lastLogTerm : UInt64
+  lastLogIndex : UInt64
+
+private def canGrant (state : State) (request : VoteRequest) (vote : Option UInt64) : Bool :=
+  decide ((vote = none ∨ vote = some request.candidate) ∧
+    (state.lastLogTerm < request.lastLogTerm ∨
+      (state.lastLogTerm = request.lastLogTerm ∧ state.lastLogIndex ≤ request.lastLogIndex)))
+
+/-- Handle a RequestVote on a follower. The caller persists state changes before replying. -/
+def step (state : State) (request : VoteRequest) : State × Bool :=
+  if request.term < state.term then
+    (state, false)
+  else
+    let vote := if request.term = state.term then state.votedFor else none
+    let granted := canGrant state request vote
+    let nextVote := if granted then some request.candidate else vote
+    ({ state with term := request.term, votedFor := nextVote }, granted)
+
+theorem step_term_monotone (state : State) (request : VoteRequest) :
+    state.term ≤ (step state request).1.term := by
+  unfold step
+  split
+  · exact UInt64.le_refl _
+  · rename_i notStale
+    exact UInt64.not_lt.mp notStale
+
+theorem step_grant_records_vote (state : State) (request : VoteRequest)
+    (granted : (step state request).2 = true) :
+    (step state request).1.term = request.term ∧
+      (step state request).1.votedFor = some request.candidate := by
+  by_cases stale : request.term < state.term
+  · simp [step, stale] at granted
+  · simp [step, stale] at granted
+    simp [step, stale, granted]
+
+theorem step_preserves_vote_in_term (state : State) (request : VoteRequest) (candidate : UInt64)
+    (voted : state.votedFor = some candidate) (sameTerm : (step state request).1.term = state.term) :
+    (step state request).1.votedFor = some candidate := by
+  by_cases stale : request.term < state.term
+  · simpa [step, stale] using voted
+  · have term : request.term = state.term := by simpa [step, stale] using sameTerm
+    cases granted : canGrant state request state.votedFor
+    · simpa [step, term, granted] using voted
+    · have eligible : state.votedFor = none ∨ state.votedFor = some request.candidate :=
+        (of_decide_eq_true granted).1
+      have sameCandidate : candidate = request.candidate := by simpa [voted] using eligible
+      simp [step, term, granted, sameCandidate]
+
+end QuorumKit
