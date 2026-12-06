@@ -43,6 +43,17 @@ struct Segment {
   int64_t Last() const { return first - 1 + static_cast<int64_t>(records.size()); }
 };
 
+std::string IndexName(int64_t index) {
+  const auto number = std::to_string(index);
+  return std::string(kIndexWidth - number.size(), '0') + number;
+}
+
+std::string OpenName(int64_t first) { return std::string{kOpenPrefix} + IndexName(first); }
+
+std::string ClosedName(int64_t first, int64_t last) {
+  return std::string{kClosedPrefix} + IndexName(first) + "_" + IndexName(last);
+}
+
 bool ParseIndex(std::string_view digits, int64_t& index) {
   if (digits.size() != kIndexWidth) {
     return false;
@@ -211,7 +222,7 @@ std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segme
   return {};
 }
 
-std::error_code TrimOpenSegment(int dir, const Segment& segment) {
+std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_bytes) {
   File file{openat(dir, segment.name.c_str(), kOpenFlags | O_RDWR)};
   if (file.Get() < 0) {
     return SysError();
@@ -222,15 +233,15 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment) {
     return ec;
   }
 
-  if (bytes == segment.bytes) {
+  if (bytes == keep_bytes) {
     return {};
   }
 
-  if (bytes < segment.bytes) {
+  if (bytes < keep_bytes) {
     return Corruption();
   }
 
-  if (ftruncate(file.Get(), segment.bytes) < 0) {
+  if (ftruncate(file.Get(), keep_bytes) < 0) {
     return SysError();
   }
 
@@ -240,10 +251,10 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment) {
 }  // namespace
 
 struct SegmentLog::Impl {
-  Impl(const std::filesystem::path& path, Options opts)
-      : directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)), options(opts) {}
+  Impl(const std::filesystem::path& log_path, Options opts)
+      : path(log_path), directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)), options(opts) {}
 
-  std::error_code Recover(const std::filesystem::path& path) {
+  std::error_code Recover() {
     std::optional<int64_t> first_index;
     if (auto ec = LoadFirstLogIndex(path, first_index)) {
       return ec;
@@ -295,15 +306,15 @@ struct SegmentLog::Impl {
     if (!segments.empty() && !segments.back().closed_last) {
       const auto& open = segments.back();
       if (open.Last() < first && open.first < first) {
-        if (unlinkat(directory.Get(), open.name.c_str(), 0) < 0) {
-          return SysError();
+        if (auto ec = Remove(open)) {
+          return ec;
         }
 
         segments.pop_back();
-        return detail::SyncDirectory(directory.Get());
+        return {};
       }
 
-      return TrimOpenSegment(directory.Get(), open);
+      return TrimOpenSegment(directory.Get(), open, open.bytes);
     }
 
     return {};
@@ -326,10 +337,132 @@ struct SegmentLog::Impl {
 
   int64_t Last() const { return segments.empty() ? first - 1 : segments.back().Last(); }
 
+  std::error_code Remove(const Segment& segment) const {
+    if (unlinkat(directory.Get(), segment.name.c_str(), 0) < 0) {
+      return SysError();
+    }
+
+    return detail::SyncDirectory(directory.Get());
+  }
+
+  std::error_code Rename(Segment& segment, std::string name, std::optional<int64_t> closed_last) const {
+    if (renameat(directory.Get(), segment.name.c_str(), directory.Get(), name.c_str()) < 0) {
+      return SysError();
+    }
+
+    segment.name = std::move(name);
+    segment.closed_last = closed_last;
+    return detail::SyncDirectory(directory.Get());
+  }
+
+  std::error_code Truncate(int64_t keep_through) {
+    while (!segments.empty() && segments.back().first > keep_through) {
+      if (auto ec = Remove(segments.back())) {
+        return ec;
+      }
+
+      segments.pop_back();
+    }
+
+    if (segments.empty() || Last() == keep_through) {
+      return {};
+    }
+
+    auto& segment = segments.back();
+    if (keep_through < first) {
+      if (auto ec = Remove(segment)) {
+        return ec;
+      }
+
+      segments.pop_back();
+      return {};
+    }
+
+    if (segment.closed_last) {
+      if (auto ec = Rename(segment, OpenName(segment.first), std::nullopt)) {
+        return ec;
+      }
+    }
+
+    const auto count = static_cast<std::size_t>(keep_through - segment.first + 1);
+    const auto bytes = segment.records[count].offset;
+    if (auto ec = TrimOpenSegment(directory.Get(), segment, bytes)) {
+      return ec;
+    }
+
+    segment.bytes = bytes;
+    segment.records.resize(count);
+    return {};
+  }
+
+  bool SegmentFull(const Segment& segment) const {
+    return static_cast<uint64_t>(segment.bytes) >= options.segment_bytes;
+  }
+
+  std::error_code Append(std::span<const LogRecord> records) {
+    std::string bytes;
+    while (!records.empty()) {
+      if (!segments.empty() && !segments.back().closed_last && SegmentFull(segments.back())) {
+        auto& segment = segments.back();
+        const auto end = segment.Last();
+        if (auto ec = Rename(segment, ClosedName(segment.first, end), end)) {
+          return ec;
+        }
+      }
+
+      const bool create = segments.empty() || segments.back().closed_last.has_value();
+      if (create) {
+        Segment segment;
+        segment.first = Last() + 1;
+        segment.name = OpenName(segment.first);
+        segments.push_back(std::move(segment));
+      }
+
+      auto& segment = segments.back();
+      const int flags = kOpenFlags | O_WRONLY | O_APPEND | (create ? O_CREAT | O_EXCL : 0);
+      File file{openat(directory.Get(), segment.name.c_str(), flags, 0644)};
+      if (file.Get() < 0) {
+        return SysError();
+      }
+
+      do {
+        if (auto ec = EncodeLogRecord(records.front(), options.checksum, bytes)) {
+          return ec;
+        }
+
+        if (bytes.size() > static_cast<uint64_t>(std::numeric_limits<off_t>::max() - segment.bytes)) {
+          return std::make_error_code(std::errc::file_too_large);
+        }
+
+        if (auto ec = detail::WriteAll(file.Get(), bytes)) {
+          return ec;
+        }
+
+        segment.records.push_back({.offset = segment.bytes, .term = records.front().term});
+        segment.bytes += static_cast<off_t>(bytes.size());
+        records = records.subspan(1);
+      } while (!records.empty() && !SegmentFull(segment));
+
+      if (auto ec = detail::SyncFile(file.Get())) {
+        return ec;
+      }
+
+      if (create) {
+        if (auto ec = detail::SyncDirectory(directory.Get())) {
+          return ec;
+        }
+      }
+    }
+
+    return {};
+  }
+
+  std::filesystem::path path;
   File directory;
   Options options;
   int64_t first = 1;
   std::vector<Segment> segments;
+  bool failed = false;
 };
 
 SegmentLog::SegmentLog(std::unique_ptr<Impl> impl) : impl_{std::move(impl)} {}
@@ -337,13 +470,18 @@ SegmentLog::~SegmentLog() = default;
 
 std::unique_ptr<SegmentLog> SegmentLog::Open(const std::filesystem::path& directory, Options options,
                                              std::error_code& ec) {
+  if (options.segment_bytes == 0 || !detail::ValidLogRecord({1, EntryType::kNoOp, {}}, options.checksum)) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return nullptr;
+  }
+
   auto impl = std::make_unique<Impl>(directory, options);
   if (impl->directory.Get() < 0 || flock(impl->directory.Get(), LOCK_EX | LOCK_NB) < 0) {
     ec = SysError();
     return nullptr;
   }
 
-  ec = impl->Recover(directory);
+  ec = impl->Recover();
   if (ec) {
     return nullptr;
   }
@@ -355,6 +493,10 @@ int64_t SegmentLog::FirstIndex() const { return impl_->first; }
 int64_t SegmentLog::LastIndex() const { return impl_->Last(); }
 
 std::optional<int64_t> SegmentLog::Term(int64_t index) const {
+  if (impl_->failed) {
+    return std::nullopt;
+  }
+
   const auto* segment = impl_->Find(index);
   if (segment == nullptr) {
     return std::nullopt;
@@ -364,6 +506,10 @@ std::optional<int64_t> SegmentLog::Term(int64_t index) const {
 }
 
 std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
+  if (impl_->failed) {
+    return std::make_error_code(std::errc::state_not_recoverable);
+  }
+
   const auto* segment = impl_->Find(index);
   if (segment == nullptr) {
     return std::make_error_code(std::errc::no_such_file_or_directory);
@@ -386,6 +532,73 @@ std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
   }
 
   record = std::move(data);
+  return {};
+}
+
+std::error_code SegmentLog::ReplaceSuffix(int64_t keep_through, std::span<const LogRecord> records) {
+  if (impl_->failed) {
+    return std::make_error_code(std::errc::state_not_recoverable);
+  }
+
+  if (keep_through < FirstIndex() - 1 || keep_through > LastIndex() ||
+      records.size() > static_cast<uint64_t>(kMaxIndex - keep_through)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  int64_t previous = Term(keep_through).value_or(0);
+  for (const auto& record : records) {
+    if (record.term < previous || record.payload.size() > impl_->options.max_entry_bytes ||
+        !detail::ValidLogRecord(record, impl_->options.checksum)) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    previous = record.term;
+  }
+
+  impl_->failed = true;
+  if (keep_through != LastIndex()) {
+    if (auto ec = impl_->Truncate(keep_through)) {
+      return ec;
+    }
+  }
+
+  if (auto ec = impl_->Append(records)) {
+    return ec;
+  }
+
+  impl_->failed = false;
+  return {};
+}
+
+std::error_code SegmentLog::CompactPrefix(int64_t first_index) {
+  if (impl_->failed) {
+    return std::make_error_code(std::errc::state_not_recoverable);
+  }
+
+  if (first_index < 1) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (first_index <= FirstIndex()) {
+    return {};
+  }
+
+  impl_->failed = true;
+  if (auto ec = SaveFirstLogIndex(impl_->path, first_index)) {
+    return ec;
+  }
+
+  auto& segments = impl_->segments;
+  auto live = segments.begin();
+  for (; live != segments.end() && live->Last() < first_index; ++live) {
+    if (auto ec = impl_->Remove(*live)) {
+      return ec;
+    }
+  }
+
+  segments.erase(segments.begin(), live);
+  impl_->first = first_index;
+  impl_->failed = false;
   return {};
 }
 

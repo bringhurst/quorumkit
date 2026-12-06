@@ -88,7 +88,10 @@ reads and syncs `log_meta`, which records the first live log index.
 [`SegmentLog`](compat/braft/include/quorumkit/braft/segment_log.hpp) recovers
 closed and open segments and indexes their entries. It truncates a short
 record at the end of the open segment. It fails on checksum errors and gaps.
-Segment writes are still open.
+It also appends and replaces suffixes, rotates segment files, and advances
+`log_meta` before removing segments covered by a snapshot. Keep braft stopped
+while QuorumKit owns the directory. The storage test gives rewritten segments
+back to braft and reads their contents.
 
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
 build `test_quorumkit_hard_state`, `test_quorumkit_log_record`, and

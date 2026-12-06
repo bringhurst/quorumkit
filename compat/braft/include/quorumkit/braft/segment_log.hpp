@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 
 #include "quorumkit/braft/log_record.hpp"
 
@@ -22,6 +23,8 @@ class SegmentLog final {
  public:
   struct Options {
     std::size_t max_entry_bytes = 64 * 1024 * 1024;
+    std::size_t segment_bytes = 8 * 1024 * 1024;
+    Checksum checksum = Checksum::kCrc32c;
   };
 
   // Recover the index from existing segments. Create log_meta for an empty
@@ -34,6 +37,14 @@ class SegmentLog final {
   [[nodiscard]] int64_t LastIndex() const;
   [[nodiscard]] std::optional<int64_t> Term(int64_t index) const;
   [[nodiscard]] std::error_code Read(int64_t index, StoredLogRecord& record) const;
+
+  // Write a suffix and sync it before returning. The caller chooses the part
+  // of the log to keep and must keep all committed entries. Keep LastIndex()
+  // to append without truncating. The log stops on a write error.
+  [[nodiscard]] std::error_code ReplaceSuffix(int64_t keep_through, std::span<const LogRecord> records);
+
+  // The caller has already synced a snapshot through first_index - 1.
+  [[nodiscard]] std::error_code CompactPrefix(int64_t first_index);
 
  private:
   struct Impl;
