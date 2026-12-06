@@ -84,8 +84,11 @@ The [log record codec](compat/braft/include/quorumkit/braft/log_record.hpp)
 reads and writes entries from braft segment files. It checks the header and
 payload with MurmurHash3 or CRC32C. It reports short records separately from
 checksum errors. The [log metadata codec](compat/braft/include/quorumkit/braft/log_metadata.hpp)
-reads and syncs `log_meta`, which records the first live log index. Full
-segment recovery and file updates are still open.
+reads and syncs `log_meta`, which records the first live log index.
+[`SegmentLog`](compat/braft/include/quorumkit/braft/segment_log.hpp) recovers
+closed and open segments and indexes their entries. It truncates a short
+record at the end of the open segment. It fails on checksum errors and gaps.
+Segment writes are still open.
 
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
 build `test_quorumkit_hard_state`, `test_quorumkit_log_record`, and

@@ -5,10 +5,11 @@
 #include <limits>
 #include <utility>
 
+#include "record_format.hpp"
+
 namespace quorumkit::braft {
 namespace {
 
-constexpr std::size_t kHeaderSize = 24;
 constexpr std::size_t kMaxPayloadSize = std::numeric_limits<int32_t>::max();
 
 uint32_t Byte(char value) { return static_cast<unsigned char>(value); }
@@ -98,8 +99,8 @@ uint32_t Sum(Checksum checksum, std::string_view bytes) {
 
 }  // namespace
 
-std::error_code DecodeLogRecord(std::string_view bytes, LogRecord& record, std::size_t& consumed) {
-  if (bytes.size() < kHeaderSize) {
+std::error_code detail::DecodeRecordHeader(std::string_view bytes, RecordHeader& header) {
+  if (bytes.size() < kRecordHeaderSize) {
     return std::make_error_code(std::errc::no_message);
   }
 
@@ -115,27 +116,49 @@ std::error_code DecodeLogRecord(std::string_view bytes, LogRecord& record, std::
     return std::make_error_code(std::errc::illegal_byte_sequence);
   }
 
-  if (bytes.size() - kHeaderSize < size) {
+  header = {.term = static_cast<int64_t>(term),
+            .type = type,
+            .checksum = checksum,
+            .length = size,
+            .data_checksum = data_sum};
+  return {};
+}
+
+bool detail::PayloadMatches(const RecordHeader& header, std::string_view payload) {
+  return payload.size() == header.length && Sum(header.checksum, payload) == header.data_checksum;
+}
+
+bool detail::ValidLogRecord(LogRecord record, Checksum checksum) {
+  return record.term > 0 && record.payload.size() <= kMaxPayloadSize && ValidType(record.type, record.payload.size()) &&
+         ValidChecksum(checksum);
+}
+
+std::error_code DecodeLogRecord(std::string_view bytes, LogRecord& record, std::size_t& consumed) {
+  detail::RecordHeader header;
+  if (auto ec = detail::DecodeRecordHeader(bytes, header)) {
+    return ec;
+  }
+
+  if (bytes.size() - detail::kRecordHeaderSize < header.length) {
     return std::make_error_code(std::errc::no_message);
   }
 
-  const auto payload = bytes.substr(kHeaderSize, size);
-  if (Sum(checksum, payload) != data_sum) {
+  const auto payload = bytes.substr(detail::kRecordHeaderSize, header.length);
+  if (!detail::PayloadMatches(header, payload)) {
     return std::make_error_code(std::errc::illegal_byte_sequence);
   }
 
-  record = {.term = static_cast<int64_t>(term), .type = type, .payload = payload};
-  consumed = kHeaderSize + size;
+  record = {.term = header.term, .type = header.type, .payload = payload};
+  consumed = detail::kRecordHeaderSize + header.length;
   return {};
 }
 
 std::error_code EncodeLogRecord(LogRecord record, Checksum checksum, std::string& bytes) {
-  if (record.term <= 0 || record.payload.size() > kMaxPayloadSize || !ValidType(record.type, record.payload.size()) ||
-      !ValidChecksum(checksum)) {
+  if (!detail::ValidLogRecord(record, checksum)) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  std::string encoded(kHeaderSize, '\0');
+  std::string encoded(detail::kRecordHeaderSize, '\0');
   auto* header = encoded.data();
   WriteNetworkOrder(static_cast<uint64_t>(record.term), header);
   header[8] = static_cast<char>(record.type);

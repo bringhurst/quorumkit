@@ -12,31 +12,10 @@
 #include <span>
 #include <utility>
 
+#include "file.hpp"
+
 namespace quorumkit::braft::detail {
 namespace {
-
-class File {
- public:
-  explicit File(int fd) : fd_{fd} {}
-
-  ~File() {
-    if (fd_ >= 0) {
-      close(fd_);
-    }
-  }
-
-  File(const File&) = delete;
-  File& operator=(const File&) = delete;
-
-  int Get() const { return fd_; }
-
- private:
-  int fd_;
-};
-
-std::error_code SysError() { return {errno, std::generic_category()}; }
-
-std::error_code InvalidFile() { return std::make_error_code(std::errc::illegal_byte_sequence); }
 
 std::error_code ReadAll(int fd, std::span<char> data) {
   while (!data.empty()) {
@@ -50,42 +29,13 @@ std::error_code ReadAll(int fd, std::span<char> data) {
     }
 
     if (count == 0) {
-      return InvalidFile();
+      return Corruption();
     }
 
     data = data.subspan(count);
   }
 
   return {};
-}
-
-std::error_code WriteAll(int fd, std::span<const char> data) {
-  while (!data.empty()) {
-    auto count = write(fd, data.data(), data.size());
-    if (count < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-
-      return SysError();
-    }
-
-    if (count == 0) {
-      return std::make_error_code(std::errc::io_error);
-    }
-
-    data = data.subspan(count);
-  }
-
-  return {};
-}
-
-int SyncFile(int fd) {
-#ifdef __APPLE__
-  return fcntl(fd, F_FULLFSYNC);
-#else
-  return fsync(fd);
-#endif
 }
 
 std::error_code WriteTemp(int directory, const char* name, std::string_view payload) {
@@ -107,11 +57,7 @@ std::error_code WriteTemp(int directory, const char* name, std::string_view payl
     return ec;
   }
 
-  if (SyncFile(file.Get()) < 0) {
-    return SysError();
-  }
-
-  return {};
+  return SyncFile(file.Get());
 }
 
 }  // namespace
@@ -139,7 +85,7 @@ std::error_code ReadProtoFile(const std::filesystem::path& directory, const char
   }
 
   if (!S_ISREG(info.st_mode)) {
-    return InvalidFile();
+    return Corruption();
   }
 
   std::uint32_t length = 0;
@@ -150,7 +96,7 @@ std::error_code ReadProtoFile(const std::filesystem::path& directory, const char
   length = ntohl(length);
   if (length == 0 || length > max_size || info.st_size < 0 ||
       static_cast<uint64_t>(info.st_size) != uint64_t{length} + sizeof(length)) {
-    return InvalidFile();
+    return Corruption();
   }
 
   std::string data(length, '\0');
@@ -184,11 +130,7 @@ std::error_code WriteProtoFile(const std::filesystem::path& directory, const cha
     return ec;
   }
 
-  if (fsync(dir.Get()) < 0) {
-    return SysError();
-  }
-
-  return {};
+  return SyncDirectory(dir.Get());
 }
 
 }  // namespace quorumkit::braft::detail
