@@ -35,8 +35,8 @@ host must persist a changed term or vote before sending a reply. A denied vote
 can still advance the term.
 
 The [C test](tests/vote_smoke.c) exercises the vote rules.
-The [C++ test](tests/vote_smoke.cpp) shows how to own the handle with
-`std::unique_ptr` and start from a recovered vote.
+The [C++ API](cpp/include/quorumkit/replica.hpp) owns the C handle. The
+[C++ test](tests/vote_smoke.cpp) starts a replica from a recovered vote.
 
 The proofs cover the Lean transition only. The prototype has no election
 driver, replication, quorum tracking, storage, or network I/O.
