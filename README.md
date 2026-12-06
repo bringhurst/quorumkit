@@ -25,6 +25,11 @@ whether the candidate's log is at least as up to date. Lean checks proofs that
 a step never lowers the term, that granting a vote records the candidate, and
 that a recorded vote cannot change within its term.
 
+[`Append.lean`](lean/QuorumKit/Append.lean) checks the previous log term and
+merges entries from a leader in the current term. It keeps entries through the
+commit index and never lowers that index. The Lean build checks both properties.
+The host API currently calls the vote transition.
+
 ## What the host does
 
 [`quorumkit.h`](cpp/include/quorumkit.h) is the C ABI. Call
