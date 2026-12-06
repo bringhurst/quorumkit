@@ -73,9 +73,10 @@ payload with MurmurHash3 or CRC32C. It reports short records separately from
 checksum errors. Segment recovery and file updates are still open.
 
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
-build `test_quorumkit_hard_state` and `test_quorumkit_log_record`. Run
-`ctest -L quorumkit` in that build directory. The tests reopen term and vote
-metadata with braft and read and write records using both segment checksums.
+build `test_quorumkit_hard_state`, `test_quorumkit_log_record`, and
+`test_quorumkit_append_entries`. Run `ctest -L quorumkit` in that build
+directory. The storage tests reopen term and vote metadata with braft and
+read and write records using both segment checksums.
 
 [`VoteReceiver`](compat/braft/include/quorumkit/braft/vote_receiver.hpp)
 reads braft `RequestVote` protobuf bodies for a fixed voter list. It passes
@@ -83,6 +84,11 @@ the request to Lean and syncs changed metadata before returning a reply body.
 The host passes the peer IDs as they appear on the wire. A storage failure
 stops replies until the receiver is reopened from disk. The Northguard test
 uses the braft protobuf types for both directions and checks the failure path.
+
+The [append codec](compat/braft/include/quorumkit/braft/append_entries.hpp)
+encodes and decodes `AppendEntries` protobuf bodies and the data attachment.
+The Northguard test checks binary payloads, a joint configuration, and the
+optional reply fields against braft. The codec does not send network requests.
 
 The proofs cover the Lean rules. The prototype has no election driver,
 replication driver, runtime membership changes, or network transport.
