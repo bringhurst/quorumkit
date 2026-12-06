@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
-project(QuorumKit LANGUAGES CXX)
+project(QuorumKit LANGUAGES C CXX)
 
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" ON)
 include(CTest)
+
+add_subdirectory(cpp)
 
 if(QUORUMKIT_BUILD_BRAFT_COMPAT)
   add_subdirectory(compat/braft)

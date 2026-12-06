@@ -7,3 +7,8 @@ target_compile_features(quorumkit_braft_meta PUBLIC cxx_std_20)
 target_include_directories(quorumkit_braft_meta PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_meta APPEND_PATH)
+
+add_library(quorumkit_braft_vote STATIC vote_receiver.cpp request_vote.proto)
+target_include_directories(quorumkit_braft_vote PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(quorumkit_braft_vote PUBLIC quorumkit_braft_meta quorumkit_native PRIVATE protobuf::libprotobuf)
+protobuf_generate(TARGET quorumkit_braft_vote APPEND_PATH)
