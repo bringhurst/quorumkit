@@ -28,7 +28,11 @@ that a recorded vote cannot change within its term.
 [`Append.lean`](lean/QuorumKit/Append.lean) checks the previous log term and
 merges entries from a leader in the current term. It keeps entries through the
 commit index and never lowers that index. The Lean build checks both properties.
-The host API currently calls the vote transition.
+
+[`Quorum.lean`](lean/QuorumKit/Quorum.lean) checks majorities for stable and
+joint voter lists. A joint quorum shares a voter with every old quorum and
+every new quorum. Lean checks both claims. The host API currently calls the
+vote transition.
 
 ## What the host does
 

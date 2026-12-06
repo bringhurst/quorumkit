@@ -1,5 +1,6 @@
 name = "quorumkit"
 defaultTargets = ["QuorumKit"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "QuorumKit"
