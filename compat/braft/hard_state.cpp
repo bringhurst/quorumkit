@@ -3,7 +3,7 @@
 #include <string_view>
 
 #include "proto_file.hpp"
-#include "stable_meta.pb.h"
+#include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
 namespace {
