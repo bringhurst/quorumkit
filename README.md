@@ -37,6 +37,19 @@ Lean checks that the term never falls and a vote stays recorded in its term.
 joint voter lists. A joint quorum shares a voter with every old quorum and
 every new quorum. Lean checks both claims.
 
+[`Election.lean`](lean/QuorumKit/Election.lean) starts a campaign with a self
+vote and counts replies for that campaign. Its election proof assumes the
+counted grants match votes recorded in the term.
+
+[`Commit.lean`](lean/QuorumKit/Commit.lean) advances the leader's commit index
+through a current-term entry matched by a quorum. Lean proves that the index
+never falls and that each advance meets the term and quorum checks.
+
+[`Membership.lean`](lean/QuorumKit/Membership.lean) plans joint and stable
+configuration entries. Lean proves that the previous configuration entry must
+commit first and that adjacent configurations have intersecting quorums.
+Election, leader commit, and configuration planning run in Lean tests today.
+
 ## What the host does
 
 [`quorumkit.h`](cpp/include/quorumkit.h) is the C ABI. Call
@@ -88,7 +101,8 @@ uses the braft protobuf types for both directions and checks the failure path.
 The [append codec](compat/braft/include/quorumkit/braft/append_entries.hpp)
 encodes and decodes `AppendEntries` protobuf bodies and the data attachment.
 The Northguard test checks binary payloads, a joint configuration, and the
-optional reply fields against braft. The codec does not send network requests.
+optional reply fields against braft. It also sends a decoded conflict to the
+Lean core and checks the log edit. The codec does not send network requests.
 
 The proofs cover the Lean rules. The prototype has no election driver,
 replication driver, runtime membership changes, or network transport.
