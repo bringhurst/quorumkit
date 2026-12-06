@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.24)
+project(QuorumKit LANGUAGES CXX)
+
+option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" ON)
+include(CTest)
+
+if(QUORUMKIT_BUILD_BRAFT_COMPAT)
+  add_subdirectory(compat/braft)
+endif()
+
+if(BUILD_TESTING)
+  add_test(NAME quorumkit-native COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/test.sh")
+endif()

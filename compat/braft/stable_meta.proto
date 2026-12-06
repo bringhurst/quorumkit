@@ -1,0 +1,10 @@
+syntax = "proto2";
+
+// The field numbers match braft's StablePBMeta. Use a distinct name so both
+// libraries can load their generated descriptors in one process.
+package quorumkit.compat.wire;
+
+message StableMeta {
+  required int64 term = 1;
+  required string votedfor = 2;
+}

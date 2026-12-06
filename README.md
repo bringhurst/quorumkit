@@ -38,5 +38,17 @@ The [C test](tests/vote_smoke.c) exercises the vote rules.
 The [C++ API](cpp/include/quorumkit/replica.hpp) owns the C handle. The
 [C++ test](tests/vote_smoke.cpp) starts a replica from a recovered vote.
 
+## braft hard state
+
+The [hard state codec](compat/braft/include/quorumkit/braft/hard_state.hpp)
+reads and writes the term and vote file under `data/raft_meta`. It uses the
+braft protobuf fields and the four-byte big-endian length prefix. The writer
+syncs the file, renames it over the old file, and syncs the directory.
+
+Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
+build `test_quorumkit_hard_state`. Run `ctest -L quorumkit` in that build
+directory. The round-trip test writes metadata with Northguard's braft,
+updates it through QuorumKit, and reopens it with braft.
+
 The proofs cover the Lean transition only. The prototype has no election
-driver, replication, quorum tracking, storage, or network I/O.
+driver, replication, membership changes, or network I/O.
