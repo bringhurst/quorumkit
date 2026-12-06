@@ -67,10 +67,15 @@ reads and writes the term and vote file under `data/raft_meta`. It uses the
 braft protobuf fields and the four-byte big-endian length prefix. The writer
 syncs the file, renames it over the old file, and syncs the directory.
 
+The [log record codec](compat/braft/include/quorumkit/braft/log_record.hpp)
+reads and writes entries from braft segment files. It checks the header and
+payload with MurmurHash3 or CRC32C. It reports short records separately from
+checksum errors. Segment recovery and file updates are still open.
+
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
-build `test_quorumkit_hard_state`. Run `ctest -L quorumkit` in that build
-directory. The round-trip test writes metadata with Northguard's braft,
-updates it through QuorumKit, and reopens it with braft.
+build `test_quorumkit_hard_state` and `test_quorumkit_log_record`. Run
+`ctest -L quorumkit` in that build directory. The tests reopen term and vote
+metadata with braft and read and write records using both segment checksums.
 
 [`VoteReceiver`](compat/braft/include/quorumkit/braft/vote_receiver.hpp)
 reads braft `RequestVote` protobuf bodies for a fixed voter list. It passes
