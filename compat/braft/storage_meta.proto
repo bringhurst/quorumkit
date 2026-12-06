@@ -12,3 +12,8 @@ message StableMeta {
 message LogMeta {
   required int64 first_log_index = 1;
 }
+
+message ConfigurationMeta {
+  repeated string peers = 1;
+  repeated string old_peers = 2;
+}

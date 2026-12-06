@@ -94,17 +94,23 @@ while QuorumKit owns the directory. The storage test gives rewritten segments
 back to braft and reads their contents.
 
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
-build `test_quorumkit_hard_state`, `test_quorumkit_log_record`, and
-`test_quorumkit_append_entries`. Run `ctest -L quorumkit` in that build
-directory. The storage tests reopen term, vote, and log metadata with braft.
-They also read and write records using both segment checksums.
+build `test_quorumkit_hard_state`, `test_quorumkit_log_record`,
+`test_quorumkit_append_entries`, and `test_quorumkit_follower`. Run
+`ctest -L quorumkit` in that build directory. The storage tests reopen term,
+vote, and log metadata with braft. They also read and write records using
+both segment checksums.
 
-[`VoteReceiver`](compat/braft/include/quorumkit/braft/vote_receiver.hpp)
-reads braft `RequestVote` protobuf bodies for a fixed voter list. It passes
-the request to Lean and syncs changed metadata before returning a reply body.
-The host passes the peer IDs as they appear on the wire. A storage failure
-stops replies until the receiver is reopened from disk. The Northguard test
-uses the braft protobuf types for both directions and checks the failure path.
+[`FollowerReceiver`](compat/braft/include/quorumkit/braft/follower_receiver.hpp)
+reads braft `RequestVote` and `AppendEntries` bodies. It runs the Lean rules
+and syncs changed term, vote, and log state before replying. A storage failure
+stops replies until the receiver is reopened from disk. The host passes peer
+IDs as they appear on the wire and the position and voters from its snapshot.
+The receiver recovers the latest voter lists from the log. The host reads newly
+committed entries by index and applies them in order.
+
+The Northguard tests use braft protobuf types and reopen the files with braft.
+They exercise suffix replacement, recovery of joint and final configurations,
+and errors before the vote and append replies.
 
 The [append codec](compat/braft/include/quorumkit/braft/append_entries.hpp)
 encodes and decodes `AppendEntries` protobuf bodies and the data attachment.

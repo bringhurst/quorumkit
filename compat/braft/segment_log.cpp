@@ -31,6 +31,7 @@ constexpr int kOpenFlags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
 struct RecordLocation {
   off_t offset;
   int64_t term;
+  EntryType type;
 };
 
 struct Segment {
@@ -211,7 +212,7 @@ std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segme
       return Corruption();
     }
 
-    segment.records.push_back({.offset = start, .term = record.term});
+    segment.records.push_back({.offset = start, .term = record.term, .type = record.type});
   }
 
   if (segment.closed_last && *segment.closed_last != segment.Last()) {
@@ -438,7 +439,8 @@ struct SegmentLog::Impl {
           return ec;
         }
 
-        segment.records.push_back({.offset = segment.bytes, .term = records.front().term});
+        segment.records.push_back(
+            {.offset = segment.bytes, .term = records.front().term, .type = records.front().type});
         segment.bytes += static_cast<off_t>(bytes.size());
         records = records.subspan(1);
       } while (!records.empty() && !SegmentFull(segment));
@@ -505,6 +507,19 @@ std::optional<int64_t> SegmentLog::Term(int64_t index) const {
   return segment->records[index - segment->first].term;
 }
 
+std::optional<EntryType> SegmentLog::Type(int64_t index) const {
+  if (impl_->failed) {
+    return std::nullopt;
+  }
+
+  const auto* segment = impl_->Find(index);
+  if (segment == nullptr) {
+    return std::nullopt;
+  }
+
+  return segment->records[index - segment->first].type;
+}
+
 std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
   if (impl_->failed) {
     return std::make_error_code(std::errc::state_not_recoverable);
@@ -527,7 +542,7 @@ std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
     return ec;
   }
 
-  if (data.term != location.term) {
+  if (data.term != location.term || data.type != location.type) {
     return Corruption();
   }
 

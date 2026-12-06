@@ -1,10 +1,10 @@
 #include "quorumkit/braft/append_entries.hpp"
 
 #include <limits>
-#include <set>
 #include <utility>
 
 #include "append_entries.pb.h"
+#include "peer_lists.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -15,18 +15,8 @@ constexpr auto kMaxBodySize = static_cast<std::size_t>(std::numeric_limits<int>:
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
 
-bool ValidId(std::string_view id) { return !id.empty() && id.find('\0') == std::string_view::npos; }
-
-bool ValidPeers(const std::vector<std::string>& peers) {
-  std::set<std::string_view> unique;
-  for (const auto& peer : peers) {
-    if (!ValidId(peer) || !unique.insert(peer).second) {
-      return false;
-    }
-  }
-
-  return true;
-}
+using detail::ValidId;
+using detail::ValidPeers;
 
 bool ValidEntry(const AppendEntry& entry, int64_t previous_term, int64_t leader_term) {
   if (entry.term <= 0 || entry.term < previous_term || entry.term > leader_term || entry.data.size() > kMaxBodySize) {

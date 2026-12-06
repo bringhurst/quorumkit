@@ -36,6 +36,7 @@ class SegmentLog final {
   [[nodiscard]] int64_t FirstIndex() const;
   [[nodiscard]] int64_t LastIndex() const;
   [[nodiscard]] std::optional<int64_t> Term(int64_t index) const;
+  [[nodiscard]] std::optional<EntryType> Type(int64_t index) const;
   [[nodiscard]] std::error_code Read(int64_t index, StoredLogRecord& record) const;
 
   // Write a suffix and sync it before returning. The caller chooses the part
