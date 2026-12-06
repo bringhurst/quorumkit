@@ -1,0 +1,50 @@
+import QuorumKit.Edit
+import QuorumKit.Vote
+
+namespace QuorumKit
+
+/-- Update follower state and describe the write after an AppendEntries request.
+A rejected request can still raise the term and clear the old vote. -/
+def stepAppend (state : State) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) : State × Option AppendEdit :=
+  if term < state.term then
+    (state, none)
+  else
+    let next := { state with term, votedFor := if term = state.term then state.votedFor else none }
+    match planAppend id log request with
+    | none => (next, none)
+    | some edit =>
+      let appended := request.entries.length - edit.log.skip
+      let updated := if appended = 0 then next else
+        { next with lastLogTerm := request.entries.getLastD 0,
+                    lastLogIndex := UInt64.ofNat (log.baseIndex + edit.log.keep + appended) }
+      (updated, some edit)
+
+theorem stepAppend_term_monotone (state : State) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) : state.term ≤ (stepAppend state term log request).1.term := by
+  by_cases stale : term < state.term
+  · simp [stepAppend, stale]
+  · have later := UInt64.not_lt.mp stale
+    cases edit : planAppend id log request with
+    | none => simpa [stepAppend, stale, edit] using later
+    | some plan =>
+      by_cases unchanged : request.entries.length - plan.log.skip = 0 <;>
+        simpa [stepAppend, stale, edit, unchanged] using later
+
+theorem stepAppend_preserves_vote_in_term (state : State) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) (same : (stepAppend state term log request).1.term = state.term) :
+    (stepAppend state term log request).1.votedFor = state.votedFor := by
+  by_cases stale : term < state.term
+  · simp [stepAppend, stale]
+  · cases edit : planAppend id log request with
+    | none =>
+      have eq : term = state.term := by simpa [stepAppend, stale, edit] using same
+      simp [stepAppend, eq, edit]
+    | some plan =>
+      by_cases unchanged : request.entries.length - plan.log.skip = 0
+      · have eq : term = state.term := by simpa [stepAppend, stale, edit, unchanged] using same
+        simp [stepAppend, eq, edit, unchanged]
+      · have eq : term = state.term := by simpa [stepAppend, stale, edit, unchanged] using same
+        simp [stepAppend, eq, edit, unchanged]
+
+end QuorumKit

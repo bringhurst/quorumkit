@@ -14,6 +14,16 @@ uint8_t quorumkit_lean_result_granted(lean_obj_arg result);
 uint64_t quorumkit_lean_state_term(lean_obj_arg state);
 uint8_t quorumkit_lean_state_has_vote(lean_obj_arg state);
 uint64_t quorumkit_lean_state_voted_for(lean_obj_arg state);
+uint64_t quorumkit_lean_state_last_term(lean_obj_arg state);
+uint64_t quorumkit_lean_state_last_index(lean_obj_arg state);
+lean_obj_res quorumkit_lean_append(lean_obj_arg state, uint64_t term, uint64_t base_term, uint64_t base_index,
+                                   uint64_t committed, uint64_t prev_term, uint64_t prev_index, uint64_t leader_commit,
+                                   lean_obj_arg local_terms, lean_obj_arg incoming_terms);
+lean_obj_res quorumkit_lean_append_state(lean_obj_arg result);
+uint8_t quorumkit_lean_append_accepted(lean_obj_arg result);
+uint64_t quorumkit_lean_append_keep(lean_obj_arg result);
+uint64_t quorumkit_lean_append_skip(lean_obj_arg result);
+uint64_t quorumkit_lean_append_committed(lean_obj_arg result);
 
 struct quorumkit_replica {
   lean_object* state;
@@ -25,6 +35,17 @@ static bool initialized;
 static lean_obj_arg copy_ref(lean_object* object) {
   lean_inc(object);
   return object;
+}
+
+static quorumkit_hard_state hard_state(lean_object* state) {
+  return (quorumkit_hard_state){.term = quorumkit_lean_state_term(copy_ref(state)),
+                                .voted_for = quorumkit_lean_state_voted_for(copy_ref(state)),
+                                .has_vote = quorumkit_lean_state_has_vote(copy_ref(state))};
+}
+
+static quorumkit_log_position last_log(lean_object* state) {
+  return (quorumkit_log_position){.term = quorumkit_lean_state_last_term(copy_ref(state)),
+                                  .index = quorumkit_lean_state_last_index(copy_ref(state))};
 }
 
 bool quorumkit_initialize(void) {
@@ -74,10 +95,62 @@ quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumk
   bool granted = quorumkit_lean_result_granted(copy_ref(result));
   replica->state = quorumkit_lean_result_state(result);
 
-  return (quorumkit_vote_result){
-      .hard_state = {.term = quorumkit_lean_state_term(copy_ref(replica->state)),
-                     .voted_for = quorumkit_lean_state_voted_for(copy_ref(replica->state)),
-                     .has_vote = quorumkit_lean_state_has_vote(copy_ref(replica->state))},
-      .granted = granted,
-  };
+  return (quorumkit_vote_result){.hard_state = hard_state(replica->state), .granted = granted};
+}
+
+static bool valid_terms(quorumkit_log_position base, quorumkit_terms terms, uint64_t max_term) {
+  if ((base.term == 0) != (base.index == 0) || base.term > max_term || terms.count > UINT64_MAX - base.index ||
+      terms.count > (SIZE_MAX - sizeof(lean_array_object)) / sizeof(void*) ||
+      (terms.count != 0 && terms.data == NULL)) {
+    return false;
+  }
+
+  uint64_t previous = base.term;
+  for (size_t i = 0; i < terms.count; ++i) {
+    const uint64_t term = terms.data[i];
+    if (term == 0 || term < previous || term > max_term) {
+      return false;
+    }
+
+    previous = term;
+  }
+
+  return true;
+}
+
+static lean_obj_res make_terms(quorumkit_terms terms) {
+  lean_object* array = lean_alloc_array(terms.count, terms.count);
+  for (size_t i = 0; i < terms.count; ++i) {
+    lean_array_set_core(array, i, lean_box_uint64(terms.data[i]));
+  }
+
+  return array;
+}
+
+bool quorumkit_append_entries(quorumkit_replica* replica, quorumkit_log_view log, quorumkit_append_request request,
+                              quorumkit_append_result* result) {
+  const uint64_t term = quorumkit_lean_state_term(copy_ref(replica->state));
+  if (result == NULL || request.term == 0 || !valid_terms(log.base, log.terms, term) ||
+      !valid_terms(request.previous, request.terms, request.term)) {
+    return false;
+  }
+
+  const quorumkit_log_position last = last_log(replica->state);
+  const uint64_t local_term = log.terms.count == 0 ? log.base.term : log.terms.data[log.terms.count - 1];
+  if (log.base.index + log.terms.count != last.index || local_term != last.term || log.committed < log.base.index ||
+      log.committed > last.index) {
+    return false;
+  }
+
+  lean_object* next = quorumkit_lean_append(replica->state, request.term, log.base.term, log.base.index, log.committed,
+                                            request.previous.term, request.previous.index, request.leader_commit,
+                                            make_terms(log.terms), make_terms(request.terms));
+  replica->state = quorumkit_lean_append_state(copy_ref(next));
+  *result = (quorumkit_append_result){.hard_state = hard_state(replica->state),
+                                      .last_log = last_log(replica->state),
+                                      .accepted = quorumkit_lean_append_accepted(copy_ref(next)),
+                                      .keep = quorumkit_lean_append_keep(copy_ref(next)),
+                                      .skip = quorumkit_lean_append_skip(copy_ref(next)),
+                                      .committed = quorumkit_lean_append_committed(next)};
+  return true;
 }

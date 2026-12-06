@@ -10,12 +10,12 @@ toolchain. Elan reads `lean-toolchain` to select the Lean version. From the
 repository root:
 
 ```sh
-./quorumkit/test.sh
+./test.sh
 ```
 
-The script runs `lake build`, links two programs against the Lean library, and
-runs both. To build the Lean library alone, run `lake build` in `quorumkit/`.
-Build outputs are under `quorumkit/.lake/build/`.
+The script builds the Lean library and runs the native C and C++ tests.
+Run `lake build` to check the proofs and build the library alone. Build
+outputs are under `.lake/build/`.
 
 ## What runs in Lean
 
@@ -28,11 +28,14 @@ that a recorded vote cannot change within its term.
 [`Append.lean`](lean/QuorumKit/Append.lean) checks the previous log term and
 merges entries from a leader in the current term. It keeps entries through the
 commit index and never lowers that index. The Lean build checks both properties.
+[`Edit.lean`](lean/QuorumKit/Edit.lean) proves that applying the returned log
+edit gives the same result as merging the two logs. Payloads stay in the host.
+[`Follower.lean`](lean/QuorumKit/Follower.lean) handles the term on append.
+Lean checks that the term never falls and a vote stays recorded in its term.
 
 [`Quorum.lean`](lean/QuorumKit/Quorum.lean) checks majorities for stable and
 joint voter lists. A joint quorum shares a voter with every old quorum and
-every new quorum. Lean checks both claims. The host API currently calls the
-vote transition.
+every new quorum. Lean checks both claims.
 
 ## What the host does
 
@@ -43,15 +46,21 @@ opaque replica from its hard state and last log position, then call
 host must persist a changed term or vote before sending a reply. A denied vote
 can still advance the term.
 
-The [C test](tests/vote_smoke.c) exercises the vote rules.
+`quorumkit_append_entries()` takes the local log terms, the local commit
+index, and the leader's request. The host writes the returned hard state
+and log edit before replying. It stops and reopens the replica on a write
+error. The host carries forward the resulting commit index and applies
+committed entries in order.
+
 The [C++ API](cpp/include/quorumkit/replica.hpp) owns the C handle. The
-[C++ test](tests/vote_smoke.cpp) starts a replica from a recovered vote.
+[native tests](tests/) cover recovered votes, append retries, term changes
+on rejection, and log edits after a snapshot boundary.
 
 ## braft compatibility
 
 The compatibility code builds with CMake and a protobuf installation that
-includes `protoc`. Run `cmake -S . -B build` and `cmake --build build` in
-`quorumkit/`.
+includes `protoc`. Run `cmake -S . -B build` and `cmake --build build` from
+the repository root.
 
 The [hard state codec](compat/braft/include/quorumkit/braft/hard_state.hpp)
 reads and writes the term and vote file under `data/raft_meta`. It uses the

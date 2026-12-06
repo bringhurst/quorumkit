@@ -1,4 +1,4 @@
-import QuorumKit.Vote
+import QuorumKit.Follower
 
 namespace QuorumKit.Native
 
@@ -24,5 +24,36 @@ def stateHasVote (state : State) : Bool := state.votedFor.isSome
 
 @[export quorumkit_lean_state_voted_for]
 def stateVotedFor (state : State) : UInt64 := state.votedFor.getD 0
+
+@[export quorumkit_lean_state_last_term]
+def stateLastTerm (state : State) : UInt64 := state.lastLogTerm
+
+@[export quorumkit_lean_state_last_index]
+def stateLastIndex (state : State) : UInt64 := state.lastLogIndex
+
+@[export quorumkit_lean_append]
+def append (state : State) (term baseTerm baseIndex committed prevTerm prevIndex leaderCommit : UInt64)
+    (localTerms incomingTerms : Array UInt64) : State × Option AppendEdit :=
+  stepAppend state term
+    { baseIndex := baseIndex.toNat, baseTerm, entries := localTerms.toList, committed := committed.toNat }
+    { prevIndex := prevIndex.toNat, prevTerm, entries := incomingTerms.toList, leaderCommit := leaderCommit.toNat }
+
+@[export quorumkit_lean_append_state]
+def appendState (result : State × Option AppendEdit) : State := result.1
+
+@[export quorumkit_lean_append_accepted]
+def appendAccepted (result : State × Option AppendEdit) : Bool := result.2.isSome
+
+@[export quorumkit_lean_append_keep]
+def appendKeep (result : State × Option AppendEdit) : UInt64 :=
+  (result.2.map fun edit => UInt64.ofNat edit.log.keep).getD 0
+
+@[export quorumkit_lean_append_skip]
+def appendSkip (result : State × Option AppendEdit) : UInt64 :=
+  (result.2.map fun edit => UInt64.ofNat edit.log.skip).getD 0
+
+@[export quorumkit_lean_append_committed]
+def appendCommitted (result : State × Option AppendEdit) : UInt64 :=
+  (result.2.map fun edit => UInt64.ofNat edit.committed).getD 0
 
 end QuorumKit.Native

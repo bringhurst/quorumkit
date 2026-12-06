@@ -1,0 +1,85 @@
+import QuorumKit.Append
+
+namespace QuorumKit
+
+structure LogEdit where
+  keep : Nat
+  skip : Nat
+
+/-- Keep a prefix of the local log and append an unmatched suffix of the request. -/
+def LogEdit.apply {Entry : Type} (edit : LogEdit) (localEntries incoming : List Entry) : List Entry :=
+  localEntries.take edit.keep ++ incoming.drop edit.skip
+
+private def LogEdit.shift (edit : LogEdit) : LogEdit :=
+  { keep := edit.keep + 1, skip := edit.skip + 1 }
+
+private def editSuffix {Entry : Type} (termOf : Entry → UInt64) :
+    Nat → List Entry → List Entry → Option LogEdit
+  | _, localEntries, [] => some { keep := localEntries.length, skip := 0 }
+  | committed, [], _ :: _ =>
+    if committed = 0 then some { keep := 0, skip := 0 } else none
+  | committed, localEntry :: localEntries, entry :: incoming =>
+    if termOf localEntry = termOf entry then
+      (editSuffix termOf committed.pred localEntries incoming).map LogEdit.shift
+    else if committed = 0 then
+      some { keep := 0, skip := 0 }
+    else
+      none
+
+private theorem editSuffix_applies {Entry : Type} (termOf : Entry → UInt64)
+    (committed : Nat) (localEntries incoming : List Entry) :
+    (editSuffix termOf committed localEntries incoming).map
+      (fun edit => edit.apply localEntries incoming) = mergeSuffix termOf committed localEntries incoming := by
+  induction incoming generalizing committed localEntries with
+  | nil => simp [editSuffix, LogEdit.apply, mergeSuffix]
+  | cons entry incoming ih =>
+    cases localEntries with
+    | nil =>
+      by_cases empty : committed = 0 <;> simp [editSuffix, mergeSuffix, empty, LogEdit.apply]
+    | cons localEntry localEntries =>
+      by_cases same : termOf localEntry = termOf entry
+      · rw [editSuffix, mergeSuffix, ite_eq_left same, ite_eq_left same, ← ih]
+        cases editSuffix termOf committed.pred localEntries incoming with
+        | none => rfl
+        | some edit => simp [LogEdit.shift, LogEdit.apply]
+      · by_cases empty : committed = 0 <;> simp [editSuffix, mergeSuffix, same, empty, LogEdit.apply]
+
+structure AppendEdit where
+  log : LogEdit
+  committed : Nat
+
+/-- Compute the append result without copying the log payload. -/
+def planAppend {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (request : AppendRequest Entry) : Option AppendEdit :=
+  if termAt termOf log request.prevIndex = some request.prevTerm then
+    let prefixLength := request.prevIndex - log.baseIndex
+    if log.entries.length < prefixLength then
+      none
+    else
+      let committedCount := log.committed - log.baseIndex
+      let matchedCommit := min request.leaderCommit (request.prevIndex + request.entries.length)
+      (editSuffix termOf (committedCount - prefixLength) (log.entries.drop prefixLength) request.entries).map
+        fun edit => { log := { edit with keep := prefixLength + edit.keep },
+                      committed := max log.committed matchedCommit }
+  else
+    none
+
+theorem planAppend_applies {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (request : AppendRequest Entry) :
+    (planAppend termOf log request).map (fun edit =>
+      { log with entries := edit.log.apply log.entries request.entries, committed := edit.committed }) =
+      appendLog termOf log request := by
+  by_cases matched : termAt termOf log request.prevIndex = some request.prevTerm
+  · let prefixLength := request.prevIndex - log.baseIndex
+    let committed := log.committed - log.baseIndex - prefixLength
+    by_cases tooFar : log.entries.length < prefixLength
+    · simp [planAppend, appendLog, mergeAfter, matched, tooFar, prefixLength] at *
+    · have fits : ¬ log.entries.length < request.prevIndex - log.baseIndex := tooFar
+      simp only [planAppend, appendLog, matched, ite_true, mergeAfter, fits, ite_false]
+      rw [← editSuffix_applies]
+      cases editSuffix termOf committed (log.entries.drop prefixLength) request.entries with
+      | none => rfl
+      | some edit => simp [LogEdit.apply, List.take_add, List.append_assoc]
+  · simp [planAppend, appendLog, matched]
+
+end QuorumKit

@@ -1,3 +1,3 @@
-import QuorumKit.Append
+import QuorumKit.Edit
 import QuorumKit.Native
 import QuorumKit.Quorum

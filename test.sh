@@ -16,9 +16,13 @@ mkdir -p "$out"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Icpp/include -c tests/vote_smoke.c -o "$out/vote_c.o"
 "$leanc" "$out/vote_c.o" "$out/quorumkit.o" "$core" -o "$out/vote_c"
 
-"${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -Icpp/include -c tests/vote_smoke.cpp -o "$out/vote_cpp.o"
-"$leanc" "$out/vote_cpp.o" "$out/quorumkit.o" "$core" -o "$out/vote_cpp"
-
 "$out/vote_c"
-"$out/vote_cpp"
+
+for test in vote append; do
+  "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -Icpp/include \
+    -c "tests/${test}_smoke.cpp" -o "$out/${test}_cpp.o"
+  "$leanc" "$out/${test}_cpp.o" "$out/quorumkit.o" "$core" -o "$out/${test}_cpp"
+  "$out/${test}_cpp"
+done
+
 printf '%s\n' 'QuorumKit C and C++ smoke tests passed.'
