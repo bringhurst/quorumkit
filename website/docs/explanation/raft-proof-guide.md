@@ -339,13 +339,19 @@ A write that survived maps to a vote and a crash, with any grant packet
 dropped before it can reach a candidate. `receiveVote_projects` connects
 the vote rule to the Lean function used by the native export.
 
-This result covers the completed vote call under the storage contract.
-The C wrapper, storage recovery, and admission of peer messages still
-need to be related to the model. Follower append needs its own argument
-because the term and log can reach disk in separate writes.
-`planAppend_partial_write_keeps_committed` shows that a suffix write
-can stop after truncation or partway through the new batch without
-removing entries the follower already knew were committed.
+[`AppendStorage.lean`][append-storage] models the term and vote write
+before the log write. A call can stop with the old disk, the new term
+and old log, or the cut and some complete replacement records. A call
+that leaves the disk alone maps to a crash. A surviving term write on
+a log mismatch maps to rejection followed by a crash. The failed call
+adds no acknowledgment to the queue and forgets its commit index.
+
+`failed_append_keeps_commit` preserves the entries the replica knew
+were committed. `failed_suffix_disk_tip` checks the tip used for the
+next vote. `failed_suffix_was_proposed` traces each surviving command
+to its original index by comparing the partial disk to the full edit.
+These results cover one failed append from a fixed voter history.
+The partial edit need not be an ordinary cluster step.
 
 1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
@@ -416,6 +422,7 @@ them as a source for a rule.
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
 [cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
 [vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
+[append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendStorage.lean
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
 [election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
 [log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean
