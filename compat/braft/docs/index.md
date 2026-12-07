@@ -90,11 +90,11 @@ Keep the full peer ID unchanged in votes, voter lists, and wire messages.
 `LiveRuntime::Options::resolve_peer` maps a group and peer ID to a list
 of addresses for outgoing Raft RPCs. Use `192.0.2.1:8100` for IPv4 and
 `[2001:db8::1]:8100` for IPv6. All addresses for a peer must reach the
-same replica. The runtime chooses an address for each request and does
-not count addresses as extra voters. The resolver runs on the replica
-worker. Return addresses from a local routing table without blocking.
-An empty result means there is no route. Without a resolver, the runtime
-dials the endpoint in the braft peer ID.
+same replica. The runtime folds duplicate numeric endpoints before choosing
+an address for each request. All addresses for one ID count as one voter.
+The resolver runs on the replica worker. Return addresses from a local
+routing table without blocking. An empty result means there is no route.
+Without a resolver, the runtime dials the endpoint in the braft peer ID.
 
 Keep the existing IDs during address changes. The braft shim and stock
 braft still use address-shaped IDs. Stock braft participants that dial the
@@ -105,10 +105,10 @@ Snapshot offers carry one FileService address. Set
 `DriverOptions::snapshot_address` when the endpoint in the local ID is
 not the one you want to advertise. It must reach the server that owns
 the snapshot reader. A receiver with a resolver checks that the address
-belongs to the sender's list before fetching files. To use a separate
-FileService routing table, set `DriverOptions::authorize_snapshot_source`.
-Without either policy, the advertised address must match the sender's
-braft endpoint.
+belongs to the sender's list before fetching files. The check compares
+the numeric address and port. Set `DriverOptions::authorize_snapshot_source`
+for a separate FileService routing table. Without either policy, the
+advertised address must match the sender's braft endpoint.
 
 ### Migrate from IPv4 to IPv6
 

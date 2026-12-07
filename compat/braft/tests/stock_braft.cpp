@@ -685,7 +685,16 @@ void LimitServedSnapshotBytes() {
   Require(calls == 3 && returned == 2, "limit only file payloads");
 }
 
-enum class SnapshotDownload { kRetry, kExpire, kStop, kLocalLimit, kStopWaiting, kFailWaiting, kIPv4Egress };
+enum class SnapshotDownload {
+  kRetry,
+  kExpire,
+  kStop,
+  kLocalLimit,
+  kStopWaiting,
+  kFailWaiting,
+  kIPv4Egress,
+  kIPv6Egress
+};
 
 void DownloadSnapshot(SnapshotDownload scenario) {
   TempDirectory root;
@@ -706,6 +715,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   std::atomic<int> reservations = 0;
   const bool local_limit = scenario == SnapshotDownload::kLocalLimit;
   const bool ipv4_egress = scenario == SnapshotDownload::kIPv4Egress;
+  const bool restrict_egress = ipv4_egress || scenario == SnapshotDownload::kIPv6Egress;
   std::atomic<int> file_calls = 0;
   auto files = compat::MakeFileRpcService([&](auto, auto packet, auto reply) {
     ++file_calls;
@@ -715,7 +725,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
       return;
     }
 
-    if (request.filename() == "state" && !ipv4_egress) {
+    if (request.filename() == "state" && !restrict_egress) {
       if (local_limit) {
         ++chunk_attempts;
         if (request.count() != 2) {
@@ -743,7 +753,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Require(server.AddService(files.get(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0, "attach the snapshot source");
   brpc::ServerOptions server_options;
   server_options.has_builtin_services = false;
-  if (ipv4_egress) {
+  if (restrict_egress) {
     for (int attempt = 0; attempt < 8 && !server.IsRunning(); ++attempt) {
       const auto listen = ReserveDualStackAddress();
       (void)server.Start(listen.c_str(), &server_options);
@@ -757,7 +767,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   const auto port = listen.substr(listen.find_last_of(':'));
   const auto address = "127.0.0.1" + port;
   const auto ipv6 = "[::1]" + port;
-  const auto sender = ipv4_egress ? "192.0.2.4:8100:7" : address + ":7";
+  const auto sender = restrict_egress ? "192.0.2.4:8100:7" : address + ":7";
   const compat::SnapshotManifest manifest{.index = 3, .term = 2, .peers = {sender}};
   std::error_code error;
   auto publication = compat::StagedSnapshot::CaptureLocal(
@@ -778,8 +788,9 @@ void DownloadSnapshot(SnapshotDownload scenario) {
 
   compat::LiveRuntime::Options runtime_options{.listen = "127.0.0.1:0",
                                                .authorize = [](auto, const auto&) { return true; }};
-  if (ipv4_egress) {
-    runtime_options.outbound_family = compat::LiveRuntime::OutboundFamily::kIPv4;
+  if (restrict_egress) {
+    using Family = compat::LiveRuntime::OutboundFamily;
+    runtime_options.outbound_family = ipv4_egress ? Family::kIPv4 : Family::kIPv6;
     runtime_options.resolve_peer = [&](auto group, auto peer) {
       return group == kGroup && peer == sender ? std::vector<std::string>{address, ipv6} : std::vector<std::string>{};
     };
@@ -858,28 +869,28 @@ void DownloadSnapshot(SnapshotDownload scenario) {
                     [reply](auto ec, auto packet) { reply->set_value({ec, std::move(packet)}); });
     return installed;
   };
-  auto installed = send_install(ipv4_egress ? "192.0.2.5:8100" : address);
+  auto installed = send_install(restrict_egress ? "192.0.2.5:8100" : address);
   const auto wait_for_install = [&] {
     Require(installed.wait_for(kWait) == std::future_status::ready, "wait for the snapshot install reply");
     return installed.get();
   };
 
   const auto storage = destination / "snapshot";
-  if (ipv4_egress) {
+  if (restrict_egress) {
     Require(wait_for_install().first == std::errc::invalid_argument && file_calls == 0,
             "deny a reader outside the sender's routes");
-    installed = send_install(ipv6);
+    installed = send_install(ipv4_egress ? ipv6 : address);
     const auto [error, packet] = wait_for_install();
-    Check(error, "reply to the IPv6 snapshot offer");
+    Check(error, "reply to an offer outside the outbound family");
     braft::InstallSnapshotResponse response;
     Require(response.ParseFromString(packet.body) && !response.success() && file_calls == 0,
-            "make no IPv6 file requests with IPv4 egress only");
+            "make no file requests outside the outbound family");
 
-    installed = send_install(address);
-    const auto [v4_error, v4_packet] = wait_for_install();
-    Check(v4_error, "install from a mapped IPv4 snapshot address");
-    Require(response.ParseFromString(v4_packet.body) && response.success() && restored == 1 && file_calls > 0,
-            "fetch files from the IPv4 address of the same peer");
+    installed = send_install(ipv4_egress ? address : "[0:0:0:0:0:0:0:1]" + port);
+    const auto [allowed_error, allowed_packet] = wait_for_install();
+    Check(allowed_error, "install from an address in the sender's routes");
+    Require(response.ParseFromString(allowed_packet.body) && response.success() && restored == 1 && file_calls > 0,
+            "fetch files from the allowed address of the same peer");
     return;
   }
 
@@ -2112,6 +2123,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "peer-addresses") {
       RouteSamePeerOnBothAddressFamilies();
       DownloadSnapshot(SnapshotDownload::kIPv4Egress);
+      DownloadSnapshot(SnapshotDownload::kIPv6Egress);
       return 0;
     }
 

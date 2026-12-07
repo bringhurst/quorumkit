@@ -138,33 +138,44 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
   return {connection, &connection->channel};
 }
 
-bool IsIpEndpoint(const std::string& address) {
+std::string NormalizeIpEndpoint(const std::string& address) {
   butil::EndPoint endpoint;
   if (address.empty() || detail::EndpointPrefix(address) != address ||
       butil::str2endpoint(address.c_str(), &endpoint) != 0) {
-    return false;
+    return {};
   }
 
   const auto port = std::string_view(address).substr(address.rfind(':') + 1);
   if (port.find_first_not_of('0') == std::string_view::npos) {
-    return false;
-  }
-
-  // A mapped IPv6 literal would dial IPv4 and bypass a family restriction.
-  return address.front() != '[' || detail::IpAddress(endpoint).find(':') != std::string::npos;
-}
-
-bool AllowsOutbound(const std::string& address, LiveRuntime::OutboundFamily family) {
-  using Family = LiveRuntime::OutboundFamily;
-  return family == Family::kAny || (IsIpEndpoint(address) && (address.front() == '[') == (family == Family::kIPv6));
-}
-
-std::string AddressPool(std::vector<std::string> addresses, LiveRuntime::OutboundFamily family) {
-  if (addresses.empty() || !std::ranges::all_of(addresses, IsIpEndpoint)) {
     return {};
   }
 
-  std::erase_if(addresses, [family](const auto& address) { return !AllowsOutbound(address, family); });
+  // A mapped IPv6 literal would dial IPv4 and bypass a family restriction.
+  if (address.front() == '[' && detail::IpAddress(endpoint).find(':') == std::string::npos) {
+    return {};
+  }
+
+  return butil::endpoint2str(endpoint).c_str();
+}
+
+bool MatchesFamily(std::string_view endpoint, LiveRuntime::OutboundFamily family) {
+  using Family = LiveRuntime::OutboundFamily;
+  return !endpoint.empty() && (family == Family::kAny || (endpoint.front() == '[') == (family == Family::kIPv6));
+}
+
+bool AllowsOutbound(const std::string& address, LiveRuntime::OutboundFamily family) {
+  return family == LiveRuntime::OutboundFamily::kAny || MatchesFamily(NormalizeIpEndpoint(address), family);
+}
+
+std::string AddressPool(std::vector<std::string> addresses, LiveRuntime::OutboundFamily family) {
+  for (auto& address : addresses) {
+    address = NormalizeIpEndpoint(address);
+    if (address.empty()) {
+      return {};
+    }
+  }
+
+  std::erase_if(addresses, [family](const auto& address) { return !MatchesFamily(address, family); });
   if (addresses.empty()) {
     return {};
   }
@@ -367,7 +378,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     const auto legacy_address = detail::PeerEndpoint(options.replica.local_peer);
     const auto& advertised = options.driver.snapshot_address;
     const std::string address = advertised.empty() ? std::string(legacy_address) : advertised;
-    if ((!resolve_peer && legacy_address.empty()) || (!advertised.empty() && !IsIpEndpoint(advertised))) {
+    if ((!resolve_peer && legacy_address.empty()) || (!advertised.empty() && NormalizeIpEndpoint(advertised).empty())) {
       return Invalid();
     }
 
@@ -405,8 +416,10 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
       if (resolve_peer && !options.driver.authorize_snapshot_source) {
         options.driver.authorize_snapshot_source = [this](auto group, auto sender, auto source) {
-          const auto addresses = resolve_peer(group, sender);
-          return std::ranges::find(addresses, source) != addresses.end();
+          const auto endpoint = NormalizeIpEndpoint(std::string(source));
+          return !endpoint.empty() && std::ranges::any_of(resolve_peer(group, sender), [&](const auto& address) {
+            return NormalizeIpEndpoint(address) == endpoint;
+          });
         };
       }
     }
