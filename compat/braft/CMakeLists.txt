@@ -137,7 +137,8 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>)
   set_target_properties(quorumkit_braft_cpp_services PROPERTIES EXPORT_NAME BraftServices)
 
-  add_library(quorumkit_braft_cpp_node STATIC legacy/bootstrap.cpp legacy/node.cpp)
+  add_library(quorumkit_braft_cpp_node STATIC legacy/bootstrap.cpp legacy/cli.cpp legacy/node.cpp)
+  target_include_directories(quorumkit_braft_cpp_node PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_cpp_node PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine)
   add_library(QuorumKit::BraftNode ALIAS quorumkit_braft_cpp_node)
   set_target_properties(quorumkit_braft_cpp_node PROPERTIES EXPORT_NAME BraftNode)
@@ -172,7 +173,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       install(FILES ${legacy_proto_headers} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto/braft)
     endif()
 
-    set(header_names raft.h configuration.h storage.h)
+    set(header_names raft.h cli.h configuration.h storage.h)
     foreach(header IN LISTS header_names)
       set(path "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/${header}")
       set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
@@ -230,6 +231,12 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_test(NAME quorumkit-mixed-meta-recovery COMMAND quorumkit_stock_braft mixed-meta-recovery)
     set_tests_properties(quorumkit-merged-meta-handoff quorumkit-mixed-meta-handoff quorumkit-mixed-meta-recovery
       PROPERTIES LABELS interop TIMEOUT 60)
+  endif()
+
+  if(TARGET quorumkit_braft_cpp_services_test)
+    add_test(NAME quorumkit-stock-cli-client
+      COMMAND quorumkit_stock_braft cli-client $<TARGET_FILE:quorumkit_braft_cpp_services_test>)
+    set_tests_properties(quorumkit-stock-cli-client PROPERTIES LABELS interop TIMEOUT 60)
   endif()
 
   if(TARGET quorumkit_braft_cpp_node_test AND QUORUMKIT_BRAFT_PROTO_DIR)

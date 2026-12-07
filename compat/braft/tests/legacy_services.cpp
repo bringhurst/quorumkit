@@ -1,4 +1,4 @@
-#include <braft/raft.h>
+#include <braft/cli.h>
 #include <brpc/channel.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
@@ -10,10 +10,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <future>
+#include <iostream>
 #include <memory>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "../legacy/services.hpp"
 #include "cli.pb.h"
@@ -93,7 +95,17 @@ void CheckCliServices(brpc::Server& server, const butil::EndPoint& address) {
     wire::GetLeaderRequest query;
     query.set_group_id("visible");
     assert(call(compat::RpcMethod::kGetLeader, query).first == std::errc::permission_denied);
+    braft::Configuration voters;
+    voters.add_peer(peer);
+    braft::cli::CliOptions cli;
+    cli.timeout_ms = 2000;
+    cli.max_retry = 0;
+    assert(braft::cli::change_peers("visible", voters, voters, cli).error_code() == EACCES);
+    assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == ENOTSUP);
     permit_cli->store(true);
+    assert(braft::cli::change_peers("visible", voters, voters, cli).ok());
+    assert(braft::cli::transfer_leader("visible", voters, peer, cli).ok());
+    assert(braft::cli::change_peers("hidden", voters, voters, cli).error_code() == ENOENT);
 
     const auto [ec, response] = call(compat::RpcMethod::kGetLeader, query);
     wire::GetLeaderResponse leader;
@@ -114,9 +126,46 @@ void CheckCliServices(brpc::Server& server, const butil::EndPoint& address) {
   std::filesystem::remove_all(root);
 }
 
+int StockCall(int argc, char** argv) {
+  assert(argc == 5 || argc == 6);
+  const std::string_view command = argv[1];
+  const braft::GroupId group = argv[2];
+  const braft::PeerId source(argv[3]);
+  const braft::PeerId peer(argv[4]);
+  braft::cli::CliOptions options;
+  options.timeout_ms = 5000;
+  options.max_retry = 0;
+  const braft::Configuration voters(std::vector{source});
+  butil::Status status;
+  if (command == "add") {
+    status = braft::cli::add_peer(group, voters, peer, options);
+  } else if (command == "remove") {
+    status = braft::cli::remove_peer(group, voters, peer, options);
+  } else if (command == "change") {
+    assert(argc == 6);
+    status = braft::cli::change_peers(group, voters, braft::Configuration(std::vector{peer, braft::PeerId(argv[5])}),
+                                      options);
+  } else if (command == "transfer") {
+    status = braft::cli::transfer_leader(group, voters, peer, options);
+  } else {
+    assert(command == "snapshot");
+    status = braft::cli::snapshot(group, peer, options);
+  }
+
+  if (!status.ok()) {
+    std::cerr << status.error_str() << '\n';
+  }
+
+  return status.ok() ? 0 : 1;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc != 1) {
+    return StockCall(argc, argv);
+  }
+
   namespace legacy = quorumkit::braft::legacy;
   butil::EndPoint address;
   assert(butil::str2endpoint("127.0.0.1:0", &address) == 0);
