@@ -213,15 +213,11 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
     return ec;
   }
 
-  if (bytes == keep_bytes) {
-    return {};
-  }
-
   if (bytes < keep_bytes) {
     return Corruption();
   }
 
-  if (ftruncate(file.Get(), keep_bytes) < 0) {
+  if (bytes > keep_bytes && ftruncate(file.Get(), keep_bytes) < 0) {
     return SysError();
   }
 
@@ -291,13 +287,14 @@ struct SegmentLog::Impl {
         }
 
         segments.pop_back();
-        return {};
+      } else if (auto ec = TrimOpenSegment(directory.Get(), open, open.bytes)) {
+        return ec;
       }
-
-      return TrimOpenSegment(directory.Get(), open, open.bytes);
     }
 
-    return {};
+    // A failed append can leave a complete record in the page cache.
+    // Sync its file and the directory before a retry can match it.
+    return detail::SyncDirectory(directory.Get());
   }
 
   const Segment* Find(int64_t index) const {

@@ -18,6 +18,7 @@ struct TermVote {
 // The replica owns this store and uses it on one thread.
 class Storage : public LogStorage {
  public:
+  // Return the durable term and vote. A retry can reuse them without writing.
   [[nodiscard]] virtual std::error_code LoadTermVote(TermVote& state) const = 0;
 
   // Write and sync the term and vote together before returning success.

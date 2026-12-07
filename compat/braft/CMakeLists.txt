@@ -83,6 +83,27 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_compile_options(quorumkit_snapshot_recovery PRIVATE -UNDEBUG)
   add_test(NAME quorumkit-snapshot-recovery COMMAND quorumkit_snapshot_recovery)
   set_tests_properties(quorumkit-snapshot-recovery PROPERTIES LABELS simulation TIMEOUT 20)
+
+  if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(quorumkit_sync_recovery tests/sync_recovery.cpp)
+    target_link_libraries(quorumkit_sync_recovery PRIVATE quorumkit_braft_follower)
+    target_compile_options(quorumkit_sync_recovery PRIVATE -UNDEBUG)
+
+    if(APPLE)
+      add_library(quorumkit_sync_fault SHARED tests/sync_fault.c)
+      # The preloaded library also reaches child processes such as the symbolizer.
+      target_compile_options(quorumkit_sync_fault PRIVATE -fno-sanitize=all)
+      target_link_options(quorumkit_sync_fault PRIVATE -fno-sanitize=all)
+      add_dependencies(quorumkit_sync_recovery quorumkit_sync_fault)
+      add_test(NAME quorumkit-sync-recovery COMMAND ${CMAKE_COMMAND} -E env
+        DYLD_INSERT_LIBRARIES=$<TARGET_FILE:quorumkit_sync_fault> $<TARGET_FILE:quorumkit_sync_recovery>)
+    else()
+      target_sources(quorumkit_sync_recovery PRIVATE tests/sync_fault.c)
+      target_link_options(quorumkit_sync_recovery PRIVATE -Wl,--wrap=fsync)
+      add_test(NAME quorumkit-sync-recovery COMMAND quorumkit_sync_recovery)
+    endif()
+    set_tests_properties(quorumkit-sync-recovery PROPERTIES LABELS simulation TIMEOUT 20)
+  endif()
 endif()
 
 if(TARGET brpc::brpc)

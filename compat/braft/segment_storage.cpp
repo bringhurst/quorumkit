@@ -476,6 +476,14 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
     if ((ec = CheckFlatMetadata(flat))) {
       return {};
     }
+
+    // The vote file is synced before rename. Reopen must also sync the
+    // name before a repeated vote can use it without writing again.
+    File metadata(open(flat.c_str(), kDirectory));
+    ec = metadata.Get() < 0 ? SysError() : SyncDirectory(metadata.Get());
+    if (ec) {
+      return {};
+    }
   }
 
   std::unique_ptr<MergedHardState> merged;
