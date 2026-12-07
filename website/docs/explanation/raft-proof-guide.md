@@ -16,7 +16,7 @@ uses to drive the protocol.
 | [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory/ElectionSafety.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
 | [`ElectionHistory/LogTransitions.lean`][election-log], [`ElectionHistory/Provenance.lean`][provenance] | Follow a command from the first leader write through replication at the same index. | Raft Figure 2, §5.3 |
 | [`ElectionHistory/Leadership.lean`][write-leadership], [`ElectionHistory/WriteIndexes.lean`][write-indexes] | Tie every write to a winning campaign. Show that a term and index name one original write. | Raft §5.3 |
-| [`ElectionHistory/Acknowledgment.lean`][acknowledgment] | Connect an append reply in flight to a durable prefix at the time of the write. | Raft Figure 2, §5.3 |
+| [`ElectionHistory/AppendSource.lean`][append-source], [`ElectionHistory/Acknowledgment.lean`][acknowledgment] | Connect an append reply to a disk write and the live leader's prefix. | Raft Figure 2, §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
@@ -94,7 +94,13 @@ history that accepted the request. `accepted_append_covers_prefix` shows
 that the receiver had the sender's exact prefix through the acknowledged
 index in that step. An empty batch confirms the prefix through the
 previous index. A delayed reply describes the disk at acceptance time.
-The model does not count those replies toward commit yet.
+
+`append_follows_send` finds the earlier leader log behind a request.
+`campaign_grows_prefix` shows that the leader keeps that prefix while
+its campaign stays live. `acknowledgment_matches_live_leader` connects
+these steps: a follower that sent a reply in the live leader's term had
+the leader's current prefix through the reply's index when it wrote the
+log. The model does not count those replies toward commit yet.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -208,10 +214,9 @@ contents or prove crash recovery and application restore.
 
 ## End-to-end proof work
 
-1. The fixed voter model has command identities on disk and in network
-   messages. Prove that two logs with the same term at the same index
-   agree through that index.
-   Show that a later leader has each committed entry. The key step is to
+1. The fixed voter model proves log matching and connects positive append
+   replies to disk writes. Add quorum commit and show that a later leader
+   has each committed entry. The key step is to
    follow the matched entry at a shared voter from replication through its
    later vote. Use these results to show that two replicas never apply
    different commands at the same index, including across restarts.
@@ -231,9 +236,8 @@ contents or prove crash recovery and application restore.
    holdoff assumptions for leases and prove progress separately under
    timing and availability assumptions.
 
-The election theorem is about reachable histories of the Lean model. It
-makes no claim about the native driver's disk writes or about which
-commands have applied. Simulation can exercise the connection to native
+The cluster theorems are about reachable histories of the Lean model.
+They do not cover the native driver's disk writes or application state. Simulation can exercise the connection to native
 code. A refinement proof has to cover every allowed runtime execution.
 
 ## Verification and alternative designs
@@ -289,6 +293,7 @@ them as a source for a rule.
 [provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Provenance.lean
 [write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Leadership.lean
 [write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/WriteIndexes.lean
+[append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/AppendSource.lean
 [acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Acknowledgment.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
