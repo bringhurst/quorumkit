@@ -274,8 +274,7 @@ class NodeImpl final {
       };
     } else if (log_extension) {
       storage.open_log = [ext = std::move(*log_extension), max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
-        std::unique_ptr<LogStorage> instance(ext.type->new_instance(ext.parameter));
-        return compat::legacy::OpenLegacyLog(std::move(instance), max_bytes, ec);
+        return compat::legacy::OpenLegacyLog(ext, max_bytes, ec);
       };
     }
 #endif

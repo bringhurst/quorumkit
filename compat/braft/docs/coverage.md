@@ -186,7 +186,6 @@ Create and sync the term and vote and snapshot directories before open.
 The log store manages its own files and their locks. It must sync its
 writes before indicating success. Keep its files outside the metadata and
 snapshot directories. A failed truncate or short append stops the replica.
-Prepare the custom log through its own implementation for bootstrap.
 
 For a registered `log_uri`, `braft::gc_raft_data` calls the store's
 `gc_instance` with the URI parameter. The shim first locks the local
@@ -231,9 +230,14 @@ rows stay in place. Stop all braft processes using that database before
 removal. Other QuorumKit nodes can keep using their own rows.
 
 `braft::bootstrap` prepares an empty replica with an initial voter list.
-It accepts local log, term and vote, and snapshot URIs. With a nonzero
-`last_log_index` it calls the snapshot save callback for the application
-state at that index. It needs the snapshot bridge for this mode. Use it
+It accepts local log, term and vote, and snapshot URIs. When the custom
+log adapter is built, it also accepts a registered `log_uri`. Create the
+local term and vote and snapshot directories first. The custom log must
+start at index one with no entries.
+
+With a nonzero `last_log_index` bootstrap calls the snapshot save callback
+for the application state at that index. It needs the snapshot bridge for
+this mode. Use it
 only before the group starts. Every replica must start with the same
 voters and the same state. The shim refuses nonempty stores. If bootstrap
 fails after a write, keep the replica offline and use new empty stores

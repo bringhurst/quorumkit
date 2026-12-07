@@ -9,7 +9,10 @@
 #include "../segment_storage.hpp"
 #include "local_path.hpp"
 #include "log_flags.hpp"
-#include "quorumkit/braft/hard_state.hpp"
+
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+#include "log_storage.hpp"
+#endif
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include "snapshot.hpp"
@@ -20,16 +23,20 @@ namespace {
 
 namespace compat = quorumkit::braft;
 
-std::error_code WriteBootstrap(compat::SegmentLog& log, const compat::StorageDirectories& paths,
-                               const BootstrapOptions& options, std::vector<std::string> peers,
-                               std::string_view configuration) {
+std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::StorageDirectories& paths,
+                               const BootstrapOptions& options, const std::vector<std::string>& peers) {
+  const quorumkit::LogEntryView record{.term = 1, .kind = quorumkit::EntryKind::kConfiguration, .voters = peers};
+  if (auto error = storage.Validate(record)) {
+    return error;
+  }
+
+  const auto index = static_cast<uint64_t>(options.last_log_index);
   std::unique_ptr<compat::StagedSnapshot> stage;
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   if (options.last_log_index != 0) {
     std::error_code error;
     stage = compat::StagedSnapshot::CaptureLocal(
-        paths.snapshot,
-        {.index = options.last_log_index, .term = 1, .peers = std::move(peers), .old_peers = {}, .files = {}},
+        paths.snapshot, {.index = options.last_log_index, .term = 1, .peers = peers, .old_peers = {}, .files = {}},
         [&](const auto& directory, auto& files) {
           return compat::legacy::SaveSnapshot(*options.fsm, directory, files);
         },
@@ -38,11 +45,9 @@ std::error_code WriteBootstrap(compat::SegmentLog& log, const compat::StorageDir
       return error;
     }
   }
-#else
-  (void)peers;
 #endif
 
-  if (auto error = compat::SaveHardState(paths.raft_meta, {.term = 1, .voted_for = {}})) {
+  if (auto error = storage.SaveTermVote({.term = 1, .voted_for = {}})) {
     return error;
   }
 
@@ -51,13 +56,12 @@ std::error_code WriteBootstrap(compat::SegmentLog& log, const compat::StorageDir
       return error;
     }
 
-    if (auto error = log.CompactPrefix(options.last_log_index + 1)) {
+    if (auto error = storage.CompactPrefix(index + 1)) {
       return error;
     }
   }
 
-  const compat::LogRecord record{.term = 1, .type = compat::EntryType::kConfiguration, .payload = configuration};
-  return log.ReplaceSuffix(options.last_log_index, std::span{&record, 1});
+  return storage.ReplaceSuffix(index, std::span{&record, 1});
 }
 
 }  // namespace
@@ -81,6 +85,13 @@ int bootstrap(const BootstrapOptions& options) {
 
   std::unique_ptr<StateMachine> owned(options.node_owns_fsm ? options.fsm : nullptr);
   auto log_path = compat::legacy::LocalPath(options.log_uri);
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+  auto log_extension = log_path ? std::nullopt : compat::legacy::FindLogStorageExtension(options.log_uri);
+  if (log_extension) {
+    log_path.emplace();
+  }
+#endif
+
   auto metadata = compat::legacy::LocalPath(options.raft_meta_uri);
   auto snapshot = options.snapshot_uri.empty() ? std::optional{std::filesystem::path{}}
                                                : compat::legacy::LocalPath(options.snapshot_uri);
@@ -94,19 +105,27 @@ int bootstrap(const BootstrapOptions& options) {
     peers.push_back(peer.to_string());
   }
 
-  const compat::SegmentLog::Options log_options{.segment_bytes = static_cast<std::size_t>(segment_bytes),
-                                                .require_empty = true};
-  std::string configuration;
-  if (!compat::detail::ValidPeers(peers) ||
-      compat::detail::EncodeConfiguration(peers, {}, log_options.max_entry_bytes, configuration)) {
-    return -1;
-  }
-
   compat::FollowerOptions storage{
       .data_directory = compat::legacy::StandardStorageRoot(*log_path, *metadata, *snapshot),
       .group_id = {},
       .local_peer = {},
       .snapshot_voters = {}};
+  storage.log_options.segment_bytes = static_cast<std::size_t>(segment_bytes);
+  storage.log_options.require_empty = true;
+  std::string configuration;
+  if (!compat::detail::ValidPeers(peers) ||
+      compat::detail::EncodeConfiguration(peers, {}, storage.log_options.max_entry_bytes, configuration)) {
+    return -1;
+  }
+
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+  if (log_extension) {
+    storage.open_log = [ext = std::move(*log_extension), max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
+      return compat::legacy::OpenLegacyLog(ext, max_bytes, ec);
+    };
+  }
+#endif
+
   if (storage.data_directory.empty()) {
     storage.storage_directories = compat::StorageDirectories{
         .log = std::move(*log_path), .raft_meta = std::move(*metadata), .snapshot = std::move(*snapshot)};
@@ -114,7 +133,9 @@ int bootstrap(const BootstrapOptions& options) {
 
   const auto paths = compat::detail::StoragePaths(storage);
   std::vector<compat::detail::File> locks;
-  if (compat::detail::PrepareStorage(storage, paths, locks) || compat::detail::CheckStoragePaths(paths)) {
+  if (compat::detail::PrepareStorage(storage, paths, locks) ||
+      compat::detail::CheckStoragePaths(paths, compat::detail::MissingDirectory::kReject,
+                                        {.log = bool(storage.open_log)})) {
     return -1;
   }
 
@@ -124,12 +145,12 @@ int bootstrap(const BootstrapOptions& options) {
     return -1;
   }
 
-  auto log = compat::SegmentLog::Open(paths.log, log_options, error);
-  if (!log) {
+  auto opened = compat::detail::OpenStorage(paths, storage, error);
+  if (!opened || opened->FirstIndex() != 1 || opened->LastIndex() != 0) {
     return -1;
   }
 
-  error = WriteBootstrap(*log, paths, options, std::move(peers), configuration);
+  error = WriteBootstrap(*opened, paths, options, peers);
   if (options.fsm) {
     options.fsm->on_shutdown();
   }
