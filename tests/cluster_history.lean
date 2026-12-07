@@ -78,6 +78,10 @@ example : (run repairedPrefix).map winners = some [(2, 3), (3, 2), (1, 1)] := by
 example : (run repairedPrefix).map (entriesAt 3) =
     some [⟨2, 202⟩, ⟨2, 303⟩, ⟨3, 505⟩, ⟨3, 606⟩] := by decide
 
+example : (run repairedPrefix).map (fun cluster =>
+    let hard := (cluster.nodes 3).hard
+    (hard.lastLogTerm, hard.lastLogIndex)) = some (3, 4) := by decide
+
 private def acknowledgments (cluster : Cluster) : List (Nat × Nat) :=
   cluster.network.filterMap fun packet => match packet with
     | .acknowledged append => some (append.through, append.request.entries.length)

@@ -79,6 +79,12 @@ previous term. The merge checks that term before splicing. The native
 receiver checks the order of the incoming entries before asking Lean
 for the edit.
 
+`disk_tip` shows that the last term and index used for voting describe
+what is on disk. An edit with no new entries leaves the old tip. A suffix
+replacement ends at the last entry in the request. That index fit on the
+sender's disk when it queued the request, so it cannot wrap at the
+receiver. A crash leaves the tip and the entries together.
+
 In the cluster model, a leader stamps a command with its term and sends
 copies of its log entries to followers. `planAppend_map_terms` shows that
 passing only the terms to the edit planner gives the same counts as
