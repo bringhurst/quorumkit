@@ -1,5 +1,6 @@
 find_program(QUORUMKIT_LEAN lean REQUIRED)
 find_program(QUORUMKIT_LAKE lake REQUIRED)
+find_package(Threads REQUIRED)
 
 get_filename_component(quorumkit_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 execute_process(
@@ -36,4 +37,4 @@ add_dependencies(quorumkit_native quorumkit_lean_build)
 set_target_properties(quorumkit_native PROPERTIES C_STANDARD 11 BUILD_RPATH "${lean_libdir}")
 target_include_directories(quorumkit_native PUBLIC include)
 target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/include")
-target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}")
+target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)

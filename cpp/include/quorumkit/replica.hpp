@@ -39,10 +39,6 @@ struct ConfigurationView {
 class Replica final {
  public:
   [[nodiscard]] static std::optional<Replica> Create(HardState hard_state, LogPosition last_log) {
-    if (!quorumkit_initialize()) {
-      return std::nullopt;
-    }
-
     auto* replica = quorumkit_replica_create(hard_state, last_log);
     if (replica == nullptr) {
       return std::nullopt;

@@ -14,14 +14,14 @@ mkdir -p "$out"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Icpp/include -isystem "$lean_prefix/include" \
   -c cpp/quorumkit.c -o "$out/quorumkit.o"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Icpp/include -c tests/vote_smoke.c -o "$out/vote_c.o"
-"$leanc" "$out/vote_c.o" "$out/quorumkit.o" "$core" -o "$out/vote_c"
+"$leanc" -pthread "$out/vote_c.o" "$out/quorumkit.o" "$core" -o "$out/vote_c"
 
 "$out/vote_c"
 
-for test in vote append election snapshot; do
-  "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -Icpp/include \
+for test in vote append election snapshot threads; do
+  "${CXX:-c++}" -pthread -std=c++20 -Wall -Wextra -Werror -Icpp/include \
     -c "tests/${test}_smoke.cpp" -o "$out/${test}_cpp.o"
-  "$leanc" "$out/${test}_cpp.o" "$out/quorumkit.o" "$core" -o "$out/${test}_cpp"
+  "$leanc" -pthread "$out/${test}_cpp.o" "$out/quorumkit.o" "$core" -o "$out/${test}_cpp"
   "$out/${test}_cpp"
 done
 

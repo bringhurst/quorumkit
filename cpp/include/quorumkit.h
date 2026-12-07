@@ -95,7 +95,9 @@ typedef struct {
   bool granted;
 } quorumkit_vote_reply;
 
-// Initialize once at startup. Call this API from that same thread.
+// Initialize the process and attach the calling thread. Create also attaches
+// the calling thread. Create, use, and destroy a replica on one thread.
+// Keep the library loaded until threads that called it have exited.
 bool quorumkit_initialize(void);
 
 // Pass the recovered term, vote and log position. Returns NULL on failure.
