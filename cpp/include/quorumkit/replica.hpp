@@ -89,6 +89,21 @@ class Replica final {
     return next;
   }
 
+  [[nodiscard]] std::optional<LogPosition> AppendMembership(uint64_t committed, uint64_t max_index,
+                                                            std::span<const uint64_t> new_voters = {}) {
+    LogPosition next;
+    if (!quorumkit_append_membership(replica_.get(), committed, max_index, new_voters.data(), new_voters.size(),
+                                     &next)) {
+      return std::nullopt;
+    }
+
+    return next;
+  }
+
+  [[nodiscard]] Status MembershipCommitted(uint64_t committed) {
+    return quorumkit_membership_committed(replica_.get(), committed);
+  }
+
   [[nodiscard]] std::optional<uint64_t> LeaderCommit(LogPosition committed, std::span<const uint64_t> terms,
                                                      std::span<const Match> matches) const {
     uint64_t index;

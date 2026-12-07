@@ -30,6 +30,9 @@ uint64_t quorumkit_lean_state_last_index(lean_obj_arg state);
 uint8_t quorumkit_lean_state_role(lean_obj_arg state);
 lean_obj_res quorumkit_lean_observe_term(lean_obj_arg state, uint64_t term);
 lean_obj_res quorumkit_lean_append_local(lean_obj_arg state, uint64_t max_index);
+lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t committed, uint64_t max_index,
+                                              lean_obj_arg voters);
+lean_obj_res quorumkit_lean_membership_committed(lean_obj_arg state, uint64_t committed);
 uint64_t quorumkit_lean_leader_commit(lean_obj_arg state, uint64_t committed, lean_obj_arg terms, lean_obj_arg peers,
                                       lean_obj_arg indexes);
 lean_obj_res quorumkit_lean_append(lean_obj_arg state, uint64_t term, uint64_t base_term, uint64_t base_index,
@@ -218,6 +221,28 @@ bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quor
   }
 
   return appended;
+}
+
+bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed, uint64_t max_index,
+                                 const uint64_t* voters, size_t count, quorumkit_log_position* position) {
+  if (position == NULL || !valid_array(voters, count)) {
+    return false;
+  }
+
+  lean_object* result =
+      quorumkit_lean_append_membership(replica->state, committed, max_index, make_array(voters, count));
+  const bool appended = quorumkit_lean_result_granted(copy_ref(result));
+  replica->state = quorumkit_lean_result_state(result);
+  if (appended) {
+    *position = last_log(replica->state);
+  }
+
+  return appended;
+}
+
+quorumkit_status quorumkit_membership_committed(quorumkit_replica* replica, uint64_t committed) {
+  replica->state = quorumkit_lean_membership_committed(replica->state, committed);
+  return quorumkit_get_status(replica);
 }
 
 bool quorumkit_leader_commit(const quorumkit_replica* replica, quorumkit_log_position committed, quorumkit_terms terms,

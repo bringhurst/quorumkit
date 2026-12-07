@@ -128,7 +128,18 @@ quorumkit_status quorumkit_observe_term(quorumkit_replica* replica, uint64_t ter
 // the position in an RPC or commit. False leaves state and output unchanged.
 bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quorumkit_log_position* position);
 
-// Use the campaign configuration to check commit. Pass one durable match
+// Reserve a joint configuration entry with the given new voters. Pass an
+// empty list to reserve a final entry for the new voters in the joint entry.
+// Call with no pending log entries. Sync the record before using the position
+// or checking commit. False leaves state and output unchanged.
+bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed, uint64_t max_index,
+                                 const uint64_t* voters, size_t count, quorumkit_log_position* position);
+
+// Report the accepted commit index. A removed leader becomes a follower
+// once the final configuration entry commits.
+quorumkit_status quorumkit_membership_committed(quorumkit_replica* replica, uint64_t committed);
+
+// Use the active configuration to check commit. Pass one durable match
 // per peer and all local terms after the commit position. On a follower or
 // candidate the returned index stays at committed.index.
 bool quorumkit_leader_commit(const quorumkit_replica* replica, quorumkit_log_position committed, quorumkit_terms terms,

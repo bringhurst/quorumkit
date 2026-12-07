@@ -111,4 +111,27 @@ int main() {
   assert(pre_voter->BeginPreCampaign(joint, 1, 10, 13));
   const auto higher = pre_voter->ReceivePreVoteReply(13, ahead);
   assert(higher.hard_state.term == 7 && !higher.hard_state.has_vote && higher.pre_vote_term == 0);
+
+  auto member = quorumkit::Replica::Create({}, {});
+  assert(member && member->BeginCampaign({.voters = solo}, 1, 10));
+  assert(!member->AppendMembership(0, 10));
+  assert(member->AppendLocal(10));
+  constexpr std::array<uint64_t, 1> replacement{2};
+  assert(!member->AppendMembership(0, 10, replacement));
+  assert(member->AppendMembership(1, 10, replacement)->index == 2);
+  assert(!member->AppendMembership(1, 10));
+
+  constexpr std::array<uint64_t, 1> membership_term{1};
+  constexpr std::array<quorumkit::Match, 1> old_match{{{1, 2}}};
+  constexpr std::array<quorumkit::Match, 2> joint_matches{{{1, 2}, {2, 2}}};
+  assert(member->LeaderCommit({.term = 1, .index = 1}, membership_term, old_match) == 1);
+  assert(member->LeaderCommit({.term = 1, .index = 1}, membership_term, joint_matches) == 2);
+  assert(member->MembershipCommitted(2).role == QUORUMKIT_LEADER);
+  assert(member->AppendMembership(2, 10)->index == 3);
+  assert(member->MembershipCommitted(2).role == QUORUMKIT_LEADER);
+
+  constexpr std::array<quorumkit::Match, 1> replacement_match{{{2, 3}}};
+  assert(member->LeaderCommit({.term = 1, .index = 2}, membership_term, replacement_match) == 3);
+  const auto removed = member->MembershipCommitted(3);
+  assert(removed.role == QUORUMKIT_FOLLOWER && removed.hard_state.term == 1 && removed.hard_state.voted_for == 1);
 }

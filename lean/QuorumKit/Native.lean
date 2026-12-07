@@ -54,6 +54,18 @@ def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState Ã
   | none => (state, false)
   | some next => (next, true)
 
+@[export quorumkit_lean_append_membership]
+def appendConfiguration (state : ReplicaState) (committed maxIndex : UInt64) (voters : Array UInt64) :
+    ReplicaState Ã— Bool :=
+  let change := if voters.isEmpty then MembershipChange.finish else MembershipChange.start voters.toList
+  match appendMembership state committed maxIndex change with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_membership_committed]
+def finishConfiguration (state : ReplicaState) (committed : UInt64) : ReplicaState :=
+  membershipCommitted state committed.toNat
+
 @[export quorumkit_lean_leader_commit]
 def commit (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64) : UInt64 :=
   let positions := peers.toList.zip indexes.toList

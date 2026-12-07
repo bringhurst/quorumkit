@@ -1,6 +1,7 @@
 import QuorumKit.Commit
 import QuorumKit.Election
 import QuorumKit.Follower
+import QuorumKit.Membership
 
 namespace QuorumKit
 
@@ -18,6 +19,7 @@ structure ReplicaState where
   hard : State
   role : Role
   preCampaign : Option PreCampaign := none
+  leaderMembership : Option Membership := none
 
 private def validVoters (voters : List UInt64) : Bool :=
   decide (voters ≠ [] ∧ voters.Nodup)
@@ -159,34 +161,96 @@ theorem appendLocal_extends (state next : ReplicaState) (maxIndex : UInt64)
       omega
     · simp [appendLocal, role, fits] at appended
 
-/-- Commit entries using the campaign configuration. This path applies while
-that configuration has not changed. The host passes only durable matches. -/
+def activeMembership (state : ReplicaState) : Option Membership :=
+  match state.role with
+  | .leader configuration .. => some (state.leaderMembership.getD { index := 0, configuration })
+  | _ => none
+
+/-- Change the quorum for a configuration entry and the entries that follow
+it. Drain the old quorum's pending entries first. The configuration record
+must be durable before using the new position or quorum. -/
+def appendMembership (state : ReplicaState) (committed maxIndex : UInt64) (change : MembershipChange) :
+    Option ReplicaState :=
+  if committed = state.hard.lastLogIndex then do
+    let current ← activeMembership state
+    let next ← appendLocal state maxIndex
+    let membership ← planMembership current committed.toNat next.hard.lastLogIndex.toNat change
+    some { next with leaderMembership := some membership }
+  else
+    none
+
+theorem appendMembership_drains_log (state next : ReplicaState) (committed maxIndex : UInt64)
+    (change : MembershipChange) (appended : appendMembership state committed maxIndex change = some next) :
+    committed = state.hard.lastLogIndex := by
+  by_cases ready : committed = state.hard.lastLogIndex
+  · exact ready
+  · simp [appendMembership, ready] at appended
+
+theorem appendMembership_quorums_intersect (state next : ReplicaState) (committed maxIndex : UInt64)
+    (change : MembershipChange) (current updated : Membership)
+    (appended : appendMembership state committed maxIndex change = some next)
+    (before : activeMembership state = some current) (after : activeMembership next = some updated)
+    (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
+    (new : hasQuorum updated.configuration newVotes = true) :
+    ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+  have ready := appendMembership_drains_log state next committed maxIndex change appended
+  rw [appendMembership, ite_eq_left ready] at appended
+  cases assigned : appendLocal state maxIndex with
+  | none => simp [before, assigned] at appended
+  | some entry =>
+    cases planned : planMembership current committed.toNat entry.hard.lastLogIndex.toNat change with
+    | none => simp [before, assigned, planned] at appended
+    | some membership =>
+      simp [before, assigned, planned] at appended
+      subst next
+      have roleKept := (appendLocal_extends state entry maxIndex assigned).2.2.2.2
+      cases role : state.role with
+      | follower => simp [activeMembership, role] at before
+      | candidate _ _ => simp [activeMembership, role] at before
+      | leader _ _ _ =>
+        rw [role] at roleKept
+        simp [activeMembership, roleKept] at after
+        subst updated
+        exact planMembership_quorums_intersect _ _ _ _ _ planned _ _ old new
+
+/-- A leader removed by a final configuration steps down after that record
+commits. Until then it can replicate the record to the new voters. -/
+def membershipCommitted (state : ReplicaState) (committed : Nat) : ReplicaState :=
+  match state.role, state.leaderMembership with
+  | .leader _ campaign _, some membership =>
+    if membership.index ≤ committed ∧ isVoter membership.configuration campaign.candidate = false then
+      { hard := state.hard, role := .follower }
+    else
+      state
+  | _, _ => state
+
+/-- The host passes only durable matches. Use the campaign configuration
+until the leader appends a membership record. -/
 def commitAsLeader (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
     (entries : List (Nat × UInt64)) : Nat :=
-  match state.role with
-  | .leader configuration .. => leaderCommit configuration matchIndex state.hard.term committed entries
-  | _ => committed
+  match activeMembership state with
+  | some membership => leaderCommit membership.configuration matchIndex state.hard.term committed entries
+  | none => committed
 
 theorem commitAsLeader_monotone (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
     (entries : List (Nat × UInt64)) : committed ≤ commitAsLeader state matchIndex committed entries := by
-  cases role : state.role with
-  | follower => simp [commitAsLeader, role]
-  | candidate _ _ => simp [commitAsLeader, role]
-  | leader configuration _ _ =>
-    simpa [commitAsLeader, role] using leaderCommit_monotone configuration matchIndex state.hard.term committed entries
+  cases active : activeMembership state with
+  | none => simp [commitAsLeader, active]
+  | some membership =>
+    simpa [commitAsLeader, active] using
+      leaderCommit_monotone membership.configuration matchIndex state.hard.term committed entries
 
 theorem commitAsLeader_has_certificate (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
     (entries : List (Nat × UInt64)) (advanced : committed < commitAsLeader state matchIndex committed entries) :
-    ∃ configuration campaign won, state.role = .leader configuration campaign won ∧
+    ∃ membership, activeMembership state = some membership ∧
       let index := commitAsLeader state matchIndex committed entries
-      (index, state.hard.term) ∈ entries ∧ replicated configuration matchIndex index = true := by
-  cases role : state.role with
-  | follower => simp [commitAsLeader, role] at advanced
-  | candidate _ _ => simp [commitAsLeader, role] at advanced
-  | leader configuration campaign won =>
-    rw [commitAsLeader, role] at advanced
-    exact ⟨configuration, campaign, won, rfl,
-      by simpa [commitAsLeader, role] using leaderCommit_has_certificate _ _ _ _ _ advanced⟩
+      (index, state.hard.term) ∈ entries ∧ replicated membership.configuration matchIndex index = true := by
+  cases active : activeMembership state with
+  | none => simp [commitAsLeader, active] at advanced
+  | some membership =>
+    rw [commitAsLeader, active] at advanced
+    exact ⟨membership, rfl,
+      by simpa [commitAsLeader, active] using leaderCommit_has_certificate _ _ _ _ _ advanced⟩
 
 theorem receiveVoteReply_term_monotone (state : ReplicaState) (reply : VoteReply) :
     state.hard.term ≤ (receiveVoteReply state reply).hard.term := by
