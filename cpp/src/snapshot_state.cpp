@@ -242,11 +242,13 @@ std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t i
   const auto installed = progress.pending->last;
   progress.pending.reset();
   if (!response) {
+    progress.RecordError();
     return {};
   }
 
   const auto term = response->term;
   if (term > kMaxPosition) {
+    progress.RecordError();
     return Invalid();
   }
 

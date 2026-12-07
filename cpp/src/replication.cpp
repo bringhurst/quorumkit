@@ -34,6 +34,12 @@ bool Contains(std::span<const std::string> peers, std::string_view peer) {
 
 }  // namespace
 
+void ReplicaState::Progress::RecordError() {
+  if (consecutive_errors < std::numeric_limits<int>::max()) {
+    ++consecutive_errors;
+  }
+}
+
 void ReplicaState::StartReplication(Status leader) {
   StopReplication();
   AddReplicationPeers(voters_.peers, leader.last_log.index + 1);
@@ -83,7 +89,8 @@ std::vector<PeerReplication> ReplicaState::ReplicationView() const {
                      .next_index = progress.next,
                      .append_entries = entries,
                      .installing_snapshot = pending && pending->snapshot,
-                     .read_only_from = progress.read_only_from});
+                     .read_only_from = progress.read_only_from,
+                     .consecutive_errors = progress.consecutive_errors});
   }
 
   return peers;
@@ -510,13 +517,16 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   const auto sent = *progress.pending;
   progress.pending.reset();
   if (!response) {
+    progress.RecordError();
     return {};
   }
 
   if (response->term > kMaxIndex || response->last_index.value_or(0) > kMaxIndex) {
+    progress.RecordError();
     return std::make_error_code(std::errc::invalid_argument);
   }
 
+  progress.consecutive_errors = 0;
   const auto term = response->term;
   if (term > durable_.term) {
     return ObserveHigherTerm(term);

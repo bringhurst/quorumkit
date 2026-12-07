@@ -440,6 +440,7 @@ class NodeImpl final {
           auto& replication = followers[*peer];
           replication.valid = true;
           replication.installing_snapshot = progress.installing_snapshot;
+          replication.consecutive_error_times = progress.consecutive_errors;
           replication.next_index =
               static_cast<int64_t>(std::min(max_index, progress.next_index + progress.append_entries));
           replication.flying_append_entries_size = static_cast<int64_t>(progress.append_entries);

@@ -120,9 +120,12 @@ class ReplicaState final {
     uint64_t next;
     uint64_t matched = 0;
     uint64_t last_append_ack = 0;
+    int consecutive_errors = 0;
     bool confirmed = false;
     std::optional<uint64_t> read_only_from{};
     std::optional<PendingReplication> pending{};
+
+    void RecordError();
   };
 
   ReplicaState(ReplicaOptions options, TermVote durable, Replica replica, std::unique_ptr<Storage> storage,

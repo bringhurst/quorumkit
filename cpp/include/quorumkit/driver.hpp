@@ -106,6 +106,7 @@ struct PeerReplication {
   uint64_t append_entries;
   bool installing_snapshot;
   std::optional<uint64_t> read_only_from;
+  int consecutive_errors = 0;  // Cleared by a well-formed AppendEntries reply.
 };
 
 struct ReplicaView {
