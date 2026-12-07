@@ -34,8 +34,25 @@ add_custom_command(
 add_custom_target(quorumkit_lean_build DEPENDS "${lean_archive}")
 add_library(quorumkit_native SHARED quorumkit.c)
 add_dependencies(quorumkit_native quorumkit_lean_build)
-set_target_properties(quorumkit_native PROPERTIES C_STANDARD 11 BUILD_RPATH "${lean_libdir}")
-target_include_directories(quorumkit_native PUBLIC include)
+set_target_properties(quorumkit_native PROPERTIES C_STANDARD 11 BUILD_RPATH "${lean_libdir}" EXPORT_NAME C)
+target_include_directories(quorumkit_native PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
 target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/include")
 target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
 add_library(QuorumKit::C ALIAS quorumkit_native)
+
+if(QUORUMKIT_INSTALL)
+  if(APPLE)
+    set_target_properties(quorumkit_native PROPERTIES INSTALL_RPATH "@loader_path")
+  else()
+    set_target_properties(quorumkit_native PROPERTIES INSTALL_RPATH "$ORIGIN")
+  endif()
+
+  install(TARGETS quorumkit_native EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  install(FILES "${lean_runtime}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(FILES "${lean_prefix}/LICENSE" "${lean_prefix}/LICENSES"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/QuorumKit/Lean")
+endif()

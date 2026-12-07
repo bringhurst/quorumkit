@@ -27,6 +27,14 @@ jobs:
       - run: ./test.sh
       - run: cmake -S . -B build -DBUILD_TESTING=OFF
       - run: cmake --build build --parallel
+      - name: Install and link from a new prefix
+        run: |
+          prefix="$RUNNER_TEMP/quorumkit-installed"
+          cmake --install build --prefix "$RUNNER_TEMP/quorumkit-stage"
+          mv "$RUNNER_TEMP/quorumkit-stage" "$prefix"
+          cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build consumer-build --parallel
+          ctest --test-dir consumer-build --output-on-failure
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
