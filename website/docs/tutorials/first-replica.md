@@ -1,7 +1,7 @@
 # First replica
 
 [Build the library](../how-to/build-and-test.md) and link your program to
-`QuorumKit::QuorumKit`. This example starts a campaign with one voter and checks
+`QuorumKit::Core`. This example starts a campaign with one voter and checks
 that it becomes leader.
 
 ```cpp

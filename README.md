@@ -20,7 +20,8 @@ dependencies, and exercise the C and C++ interfaces.
 
 - [`lean/`](lean/) contains the consensus rules and their proofs.
 - [`c/`](c/) wraps Lean and defines the C ABI in [`quorumkit.h`](c/include/quorumkit.h).
-- [`cpp/`](cpp/) builds the C++ library on that ABI.
+- [`cpp/`](cpp/) contains the C++ library and its storage interfaces.
+- [`cpp/core/`](cpp/core/) wraps the C ABI for callers of the Lean transitions.
 - [`compat/`](compat/) contains optional compatibility adapters.
 
 Create, use, and destroy each `Replica` on one thread. A direct caller must
