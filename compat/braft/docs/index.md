@@ -55,6 +55,12 @@ The worker registers the RPC route after recovery. Snapshot downloads run
 on separate workers. The replica checks the term and position again before
 installing the result.
 
+A host can call `PruneSnapshots()` after it captures or restores a snapshot.
+Hold the replica directory lock and pass the index of the active snapshot.
+The helper checks that the latest published snapshot matches that index and
+that each listed file can be opened. It skips directories with open
+QuorumKit readers. Stop other snapshot readers before pruning.
+
 ## More information
 
 - [Coverage](./coverage.md) lists the supported formats and features.

@@ -4,11 +4,13 @@
 #include <cassert>
 #include <cstdlib>
 #include <fstream>
+#include <string>
 #include <system_error>
 
 #include "../snapshot_payload.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 
 namespace {
 
@@ -109,9 +111,54 @@ void RemoveOnlyAbandonedSnapshots() {
   std::filesystem::remove_all(root);
 }
 
+void PruneOnlySupersededSnapshots() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-prune.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path storage = pattern;
+  const auto publish = [&](int64_t index) {
+    const auto number = std::to_string(index);
+    const auto directory = storage / ("snapshot_" + std::string(20 - number.size(), '0') + number);
+    std::filesystem::create_directory(directory);
+    std::ofstream(directory / "state") << index;
+    assert(!compat::SaveSnapshotManifest(
+        directory, {.index = index,
+                    .term = 1,
+                    .peers = {"127.0.0.1:5000:0"},
+                    .old_peers = {},
+                    .files = {{.name = "state", .user_meta = {}, .source = {}, .checksum = {}}}}));
+    return directory;
+  };
+
+  const auto oldest = publish(1);
+  const auto served = publish(2);
+  const auto latest = publish(3);
+  assert(compat::PruneSnapshots(storage, 2) == std::errc::invalid_argument);
+  assert(std::filesystem::exists(oldest));
+
+  std::filesystem::remove(latest / "state");
+  assert(compat::PruneSnapshots(storage, 3) == std::errc::no_such_file_or_directory);
+  assert(std::filesystem::exists(oldest));
+  std::ofstream(latest / "state") << "3";
+
+  std::error_code ec;
+  auto reader = compat::SnapshotFiles::Open(served, {.reader_id = 1}, ec);
+  assert(reader && !ec);
+  assert(!compat::PruneSnapshots(storage, 3));
+  assert(!std::filesystem::exists(oldest));
+  assert(std::filesystem::exists(served / "state"));
+  assert(std::filesystem::exists(latest / "state"));
+
+  reader.reset();
+  assert(!compat::PruneSnapshots(storage, 3));
+  assert(!std::filesystem::exists(served));
+  assert(std::filesystem::exists(latest / "state"));
+  std::filesystem::remove_all(storage);
+}
+
 }  // namespace
 
 int main() {
   VerifyBeforeRebasing();
   RemoveOnlyAbandonedSnapshots();
+  PruneOnlySupersededSnapshots();
 }

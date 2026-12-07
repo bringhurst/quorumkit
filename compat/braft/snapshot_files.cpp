@@ -1,6 +1,7 @@
 #include "quorumkit/braft/snapshot_files.hpp"
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 
 #include "file.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
+#include "snapshot_directories.hpp"
 #include "snapshot_payload.hpp"
 #include "snapshot_transfer.pb.h"
 
@@ -134,6 +136,57 @@ std::error_code detail::LoadRestorableSnapshot(const std::filesystem::path& stor
   return {};
 }
 
+std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t active_index) {
+  const detail::File root(open(storage.c_str(), kReadFlags | O_DIRECTORY));
+  if (root.Get() < 0) {
+    return detail::SysError();
+  }
+
+  std::optional<PublishedSnapshot> latest;
+  if (auto ec = detail::LoadRestorableSnapshot(storage, latest)) {
+    return ec;
+  }
+
+  if (!latest || latest->manifest.index != active_index) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  detail::SnapshotDirectories directories;
+  if (auto ec = detail::ListSnapshots(storage, directories)) {
+    return ec;
+  }
+
+  bool removed = false;
+  for (const auto& [index, path] : directories) {
+    if (index >= active_index) {
+      break;
+    }
+
+    const detail::File directory(open(path.c_str(), kReadFlags | O_DIRECTORY));
+    if (directory.Get() < 0) {
+      return detail::SysError();
+    }
+
+    if (flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
+      if (errno == EWOULDBLOCK) {
+        continue;
+      }
+
+      return detail::SysError();
+    }
+
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    if (ec) {
+      return ec;
+    }
+
+    removed = true;
+  }
+
+  return removed ? detail::SyncDirectory(root.Get()) : std::error_code{};
+}
+
 struct SnapshotFiles::Impl {
   Impl(const std::filesystem::path& path, Options opts)
       : directory(open(path.c_str(), kReadFlags | O_DIRECTORY)), options(opts) {}
@@ -156,7 +209,7 @@ std::unique_ptr<SnapshotFiles> SnapshotFiles::Open(const std::filesystem::path& 
   }
 
   auto impl = std::make_unique<Impl>(directory, options);
-  if (impl->directory.Get() < 0) {
+  if (impl->directory.Get() < 0 || flock(impl->directory.Get(), LOCK_SH | LOCK_NB) != 0) {
     ec = detail::SysError();
     return nullptr;
   }
