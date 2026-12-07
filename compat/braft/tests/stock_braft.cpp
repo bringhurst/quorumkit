@@ -274,6 +274,56 @@ std::optional<std::string> QueryLeader(const std::string& address, std::string_v
   return response.leader_id();
 }
 
+void AttachListener() {
+  const auto authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; };
+  std::error_code error;
+  {
+    auto files = compat::MakeFileRpcService([](auto, auto, auto done) { done({}, {}); });
+    brpc::Server server;
+    Require(files && server.AddService(files.get(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0, "reserve the file service");
+    Require(!compat::RpcEndpoint::Attach(server, authorize, error) && error, "reject a service name conflict");
+    Require(!server.FindServiceByFullName("braft.RaftService") &&
+                server.FindServiceByFullName("braft.FileService") == files.get(),
+            "undo only the new service registrations");
+  }
+
+  TempDirectory root;
+  brpc::Server server;
+  auto runtime =
+      compat::LiveRuntime::Start({.authorize = authorize, .authorize_cli = authorize, .server = &server}, error);
+  Check(error, "register QuorumKit on the caller's server");
+  Require(!server.IsRunning(), "leave listener startup to the caller");
+
+  brpc::ServerOptions options;
+  options.has_builtin_services = false;
+  Require(server.Start("127.0.0.1:0", &options) == 0, "start the caller's server");
+
+  const auto address = runtime->Address();
+  const auto local = braft::PeerId(address + ":7").to_string();
+  Applied applied;
+  auto replica =
+      compat::LiveReplica::Open(runtime,
+                                {.replica = {.data_directory = root.Path(),
+                                             .group_id = kGroup,
+                                             .local_peer = local,
+                                             .snapshot_voters = {.peers = {local}, .old_peers = {}}},
+                                 .driver = {.election_timeout_ms = 200, .election_jitter_ms = 0, .heartbeat_ms = 50}},
+                                {.apply = [](auto, const auto&) { return std::error_code{}; },
+                                 .view = [&](const auto& view) { applied.Observe(view); }},
+                                error);
+  Check(error, "open a replica on the caller's server");
+  (void)applied.WaitForLeader();
+  Require(QueryLeader(address, kGroup, local, error) == local && !error, "route a call on the caller's server");
+
+  replica.reset();
+  runtime.reset();
+  Require(server.IsRunning(), "leave server shutdown to the caller");
+  Require(!QueryLeader(address, kGroup, local, error) && error == std::errc::operation_canceled,
+          "close routing while the server still runs");
+  server.Stop(0);
+  server.Join();
+}
+
 void LimitWaitingRpcBytes() {
   TempDirectory root;
   std::error_code error;
@@ -740,6 +790,7 @@ int main(int argc, char** argv) {
       RollingHandoff();
     } else {
       Require(argc == 1, "unknown interop scenario");
+      AttachListener();
       LimitWaitingRpcBytes();
       VoterChangeCompletion();
       MixedPeers();

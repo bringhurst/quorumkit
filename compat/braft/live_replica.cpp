@@ -143,19 +143,14 @@ LiveRuntime::LiveRuntime(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 LiveRuntime::~LiveRuntime() = default;
 
 std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code& ec) {
-  if (options.replica_workers == 0 || options.snapshot_workers == 0) {
+  if (!options.authorize || options.replica_workers == 0 || options.snapshot_workers == 0 ||
+      (options.server && (!options.listen.empty() || options.rpc_threads != 0))) {
     ec = Invalid();
     return {};
   }
 
   auto impl = std::make_unique<Impl>();
   impl->cli_enabled = static_cast<bool>(options.authorize_cli);
-  impl->endpoint = RpcEndpoint::Listen(std::move(options.listen), options.rpc_threads, std::move(options.authorize), ec,
-                                       std::move(options.authorize_cli));
-  if (ec) {
-    return {};
-  }
-
   try {
     for (std::size_t i = 0; i < options.replica_workers; ++i) {
       impl->replicas.push_back(std::make_unique<Worker>());
@@ -166,6 +161,18 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
     }
   } catch (const std::system_error& error) {
     ec = error.code();
+    return {};
+  }
+
+  if (options.server) {
+    impl->endpoint =
+        RpcEndpoint::Attach(*options.server, std::move(options.authorize), ec, std::move(options.authorize_cli));
+  } else {
+    impl->endpoint = RpcEndpoint::Listen(std::move(options.listen), options.rpc_threads, std::move(options.authorize),
+                                         ec, std::move(options.authorize_cli));
+  }
+
+  if (!impl->endpoint) {
     return {};
   }
 
