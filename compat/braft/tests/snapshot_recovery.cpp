@@ -3,10 +3,13 @@
 #include <array>
 #include <cassert>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "../../../tests/memory_storage.hpp"
@@ -136,6 +139,58 @@ void DelayVoteRepliesOnOpen() {
 
   driver.reset();
   std::filesystem::remove_all(pattern);
+}
+
+void CheckLeaseWithWireReplies() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-wire-lease.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  constexpr auto a = "127.0.0.1:5000:7";
+  constexpr auto b = "127.0.0.1:5001:7";
+  const compat::DriverOptions timing{.election_timeout_ms = 40,
+                                     .election_jitter_ms = 0,
+                                     .heartbeat_ms = 10,
+                                     .voter_holdoff_ms = 50,
+                                     .leader_lease_ms = 25};
+  std::error_code ec;
+  const auto open = [&](const std::filesystem::path& directory, std::string_view peer) {
+    for (const auto* name : {"log", "raft_meta", "snapshot"}) {
+      std::filesystem::create_directories(directory / name);
+    }
+
+    return compat::Driver::Open(
+        {.data_directory = directory,
+         .group_id = "g",
+         .local_peer = std::string(peer),
+         .snapshot_voters = {.peers = {a, b}, .old_peers = {}}},
+        timing, 0, [](auto, const auto&) { return std::error_code{}; }, ec);
+  };
+  auto leader = open(root / "leader", a);
+  assert(leader && !ec);
+  auto follower = open(root / "follower", b);
+  assert(follower && !ec && !leader->Tick(50));
+
+  const auto send = [&](compat::RpcMethod method, compat::TimeMs receive, compat::TimeMs complete) {
+    const auto requests = leader->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.method == method && requests.front().token.peer == b);
+    const auto& request = requests.front();
+    compat::RpcPacket response;
+    assert(!follower->Receive(receive, method, request.packet, response));
+    // Transport diagnostics can use a separate clock. The lease uses
+    // the driver's event clock and the time the request was queued.
+    assert(!leader->Complete(complete, request.token, std::move(response), 1000));
+  };
+  send(compat::RpcMethod::kPreVote, 50, 50);
+  send(compat::RpcMethod::kRequestVote, 50, 50);
+  assert(leader->CheckReadLease(50, 2) == std::errc::resource_unavailable_try_again);
+
+  send(compat::RpcMethod::kAppendEntries, 55, 65);
+  assert(!leader->CheckReadLease(74, 2));
+  assert(leader->CheckReadLease(75, 2) == std::errc::resource_unavailable_try_again);
+
+  follower.reset();
+  leader.reset();
+  std::filesystem::remove_all(root);
 }
 
 void RejectInvalidStorageDirectories() {
@@ -501,6 +556,7 @@ int main() {
   OpenExternalLog();
   MatchSnapshotReaderToPeerEndpoint();
   DelayVoteRepliesOnOpen();
+  CheckLeaseWithWireReplies();
   RejectInvalidStorageDirectories();
   VerifyBeforeRebasing();
   RecoverPublishedSnapshot(true);

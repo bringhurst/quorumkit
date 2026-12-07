@@ -31,6 +31,8 @@ struct DriverOptions {
 
   // Delay votes and campaigns after open or leader contact. Zero turns it off.
   uint32_t voter_holdoff_ms = 0;
+  // Enable local leased reads. Set a window shorter than the voter holdoff.
+  uint32_t leader_lease_ms = 0;
 
   // The address used by this replica's snapshot reader. With an empty
   // value, offers must use the endpoint in the local braft ID.
@@ -128,6 +130,7 @@ class Driver final {
   [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
   [[nodiscard]] std::error_code BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read);
   [[nodiscard]] std::error_code CheckReadQuorum(const ReadQuorum& read) const;
+  [[nodiscard]] std::error_code CheckReadLease(TimeMs now, uint64_t expected_term);
 
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
