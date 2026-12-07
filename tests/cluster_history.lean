@@ -234,4 +234,12 @@ example : (runApplication (notified.map .raft ++ [.apply 2, .apply 2, .apply 3, 
     some [(3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩), (3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩),
       (2, 2, ⟨2, 202⟩), (2, 1, ⟨1, 101⟩)] := by decide
 
+/-- The append conflicts with the last local entry above a snapshot.
+Even if none of the replacement is written, the cut keeps the entry
+already committed after the snapshot. -/
+example : (planAppend id
+    ({ baseIndex := 4, baseTerm := 2, committed := 5, entries := [2, 3] } : LogView UInt64)
+    { prevIndex := 4, prevTerm := 2, entries := [2, 4], leaderCommit := 6 }).map
+    (fun edit => ([2, 3].take edit.log.keep, edit.log.skip)) = some ([2], 1) := by decide
+
 end QuorumKit.ClusterHistory

@@ -343,6 +343,9 @@ This result covers the completed vote call under the storage contract.
 The C wrapper, storage recovery, and admission of peer messages still
 need to be related to the model. Follower append needs its own argument
 because the term and log can reach disk in separate writes.
+`planAppend_partial_write_keeps_committed` shows that a suffix write
+can stop after truncation or partway through the new batch without
+removing entries the follower already knew were committed.
 
 1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
