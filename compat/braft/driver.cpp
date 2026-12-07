@@ -371,6 +371,12 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
   return driver_->Submit(now, expected_term, payload, position, appended);
 }
 
+std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position) {
+  return driver_->AppendReadBarrier(now, expected_term, position);
+}
+
+std::error_code Driver::CheckReadBarrier(LogPosition position) const { return driver_->CheckReadBarrier(position); }
+
 std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
   if (!detail::ValidPeers(peers)) {
     return Invalid();

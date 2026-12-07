@@ -14,7 +14,8 @@ storage, monotonic clock, transport, and application.
 | `TakeRequests`, `Complete` | Send outgoing messages and return their tokens with a reply or transport failure. |
 | `Submit` | Write a proposal in the caller's expected term. It rejects data larger than `max_bytes_per_append` before writing. |
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. A zero `voter_catchup_timeout_ms` uses the current election timeout when setting a catch-up deadline. Set `renew_voter_catchup` to renew the deadline while every lagging learner answers replication requests within the election window. |
-| `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. This does not establish a read lease. |
+| `AppendReadBarrier`, `CheckReadBarrier` | Commit and apply a no-op before reading application state. |
+| `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
 | `GetView` | Read the term, role, leader, voter lists, snapshot, commit, and apply positions. A leader also reports its local replication progress for each peer. |
 | `SetElectionTiming` | Change local election and heartbeat timers without starting an election. |
@@ -35,6 +36,21 @@ A proposal can still be lost if the leader changes before it commits.
 Report success after local apply. A failed call can leave the outcome
 unknown, so check application state before retrying a non-idempotent
 operation.
+
+## Linearizable reads
+
+Call `AppendReadBarrier` after the read arrives. It appends a no-op using
+normal Raft replication. Keep the position with this read only. A batch of
+reads already waiting when the no-op is appended can share that position.
+After driver events, call `CheckReadBarrier` with the position. Wait for
+another event on `resource_unavailable_try_again`. On success, read the
+application state on the same thread before processing the next event.
+Stop waiting on a term change, leadership loss, or driver failure. The host
+sets the client deadline. A retry starts with a new barrier.
+
+The no-op is one log entry. It needs a commit quorum and ordered local apply.
+The read uses no clock lease or new wire message. An application can ignore
+the no-op payload and advance its apply position.
 
 ## Storage and recovery
 
