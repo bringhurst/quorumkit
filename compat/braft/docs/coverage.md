@@ -20,6 +20,12 @@ peer ID. Do not mix the two spellings for the same replica. Mixed-engine
 tests run with the braft leader lease disabled. The host sets the network
 access policy. The peer IDs in an RPC are claims made by the sender.
 
-The adapter has no drop-in braft C++ ABI. It rejects voter lists with
-witnesses in configuration records and snapshots. The CLI does not serve
-`reset_peer`, which bypasses the normal quorum rules.
+`QUORUMKIT_BUILD_BRAFT_CPP_SHIM` builds the `StateMachine` and `Iterator`
+callbacks against the selected braft headers. The callback library needs no
+braft binary. Each apply call presents one committed data entry. A failed
+apply stops the replica. The callback library does not provide `braft::Node`
+or a drop-in braft C++ ABI.
+
+The adapter rejects voter lists with witnesses in configuration records and
+snapshots. The CLI does not serve `reset_peer`, which bypasses the normal
+quorum rules.
