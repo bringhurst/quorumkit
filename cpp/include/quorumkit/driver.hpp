@@ -48,6 +48,10 @@ struct DriverOptions {
   // Wait this long after opening or hearing a leader before voting. Zero
   // turns it off. Use a clock that measures elapsed time at the voter.
   uint32_t voter_holdoff_ms = 0;
+
+  // Zero disables leased reads. Enable only when every voter observes a
+  // holdoff longer than this window after accounting for clock rates.
+  uint32_t leader_lease_ms = 0;
 };
 
 struct ReplicaConfig {
@@ -207,6 +211,9 @@ class Driver final {
   // Wait on resource_unavailable_try_again. On success, read the local
   // application state before processing another driver event.
   [[nodiscard]] std::error_code CheckReadQuorum(const ReadQuorum& read) const;
+  // Advance the local clock and check with a fresh elapsed-time sample.
+  // On success, read application state before processing another event.
+  [[nodiscard]] std::error_code CheckReadLease(TimeMs now, uint64_t expected_term);
 
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   // Cancel only before a joint configuration is written.
@@ -237,6 +244,7 @@ class Driver final {
 
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] bool ExpectsReply(const RequestToken& token, TimeMs now, const Status& status) const;
+  [[nodiscard]] std::error_code AdvanceClock(TimeMs now);
   [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
   [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;

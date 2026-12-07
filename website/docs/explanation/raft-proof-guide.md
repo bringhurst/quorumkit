@@ -95,10 +95,15 @@ clocks. Scale the leader window by the fastest voter rate and add the
 clock error. The result must fit the voter wait scaled by the slowest
 leader rate. `lease_delays_election_on_local_clocks` uses this inequality
 at the voter shared by the contact quorum and the election quorum.
+`lease_delays_election_with_self` also counts the reading leader when it
+has not voted in a competing election.
 
-The driver can delay votes and campaigns after receipt or reopen.
-Leader leases still need a clock policy, authorized contact, a shared
-voter side, and rules for early release during transfer.
+The native driver measures lease age from successful appends sent in a
+stable voter configuration. `currentContact_by_elapsed` relates this
+subtraction to the deadline in the model. The driver waits after receipt
+or reopen and does not read under a lease during transfer. The host must
+provide the clock guarantees and authorize peer traffic. The lemmas
+assume a shared voter side and do not prove the full runtime.
 
 ### Follow a snapshot install
 

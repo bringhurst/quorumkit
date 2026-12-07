@@ -687,6 +687,88 @@ void CaptureUpdatesSnapshotPosition() {
   assert(disk.first == position.index + 1 && disk.log.empty());
 }
 
+void ReadWithinLeaderLease() {
+  Disk leader_disk;
+  Disk follower_disk;
+  std::error_code ec;
+  auto timing = kTiming;
+  timing.voter_holdoff_ms = 50;
+  timing.leader_lease_ms = 25;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  const auto open_follower = [&](TimeMs now) {
+    auto config = Config();
+    config.local_peer = "b";
+    return Driver::Open(std::move(config), timing, std::make_unique<MemoryStorage>(follower_disk), {}, now, apply, ec);
+  };
+
+  auto invalid = timing;
+  invalid.leader_lease_ms = invalid.voter_holdoff_ms;
+  assert(!Driver::Open(Config(), invalid, std::make_unique<MemoryStorage>(leader_disk), {}, 0, apply, ec));
+  assert(ec == std::errc::invalid_argument);
+
+  auto leader = Driver::Open(Config(), timing, std::make_unique<MemoryStorage>(leader_disk), {}, 0, apply, ec);
+  auto follower = open_follower(0);
+  assert(leader && follower && !ec && !leader->Tick(50));
+  for (const bool pre_vote : {true, false}) {
+    const auto election = leader->TakeRequests();
+    assert(election.size() == 1);
+    protocol::VoteResponse vote;
+    assert(!follower->ReceiveVote(50, std::get<protocol::VoteRequest>(election.front().request), pre_vote, vote));
+    assert(vote.granted);
+    const Reply reply = vote;
+    assert(!leader->Complete(50, election.front().token, &reply));
+  }
+
+  const auto replicate = [&](TimeMs receive, TimeMs complete) {
+    const auto requests = leader->TakeRequests();
+    assert(requests.size() == 1);
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    protocol::AppendResponse response;
+    assert(append.entries.size() <= 1);
+    if (append.entries.empty()) {
+      assert(!follower->ReceiveAppend(receive, append.header, {}, response));
+    } else {
+      const auto& entry = append.entries.front();
+      const LogEntryView view{.term = entry.term,
+                              .kind = entry.kind,
+                              .data = entry.data,
+                              .voters = entry.voters.peers,
+                              .old_voters = entry.voters.old_peers};
+      assert(!follower->ReceiveAppend(receive, append.header, {&view, 1}, response));
+    }
+
+    assert(response.success);
+    const Reply reply = response;
+    assert(!leader->Complete(complete, requests.front().token, &reply));
+  };
+
+  assert(leader->CheckReadLease(50, 1) == std::errc::resource_unavailable_try_again);
+  replicate(55, 65);
+  assert(!leader->CheckReadLease(74, 1));
+  assert(leader->CheckReadLease(75, 1) == std::errc::resource_unavailable_try_again);
+  assert(leader->CheckReadLease(74, 1) == std::errc::invalid_argument);
+  assert(!leader->Tick(75));
+  replicate(80, 91);
+  assert(!leader->CheckReadLease(91, 1));
+  assert(leader->CheckReadLease(90, 1) == std::errc::invalid_argument);
+
+  follower.reset();
+  follower = open_follower(92);
+  assert(follower && !ec);
+  protocol::VoteResponse vote;
+  const protocol::VoteRequest newer{
+      .route = {.group = "g", .from = "a", .to = "b"}, .term = 2, .last_log = {.term = 1, .index = 1}};
+  assert(!follower->ReceiveVote(93, newer, false, vote) && !vote.granted && vote.rejected_by_lease == true);
+  assert(!leader->ChangeVoters(94, 1, {"a", "b", "c"}));
+  assert(leader->CheckReadLease(94, 1) == std::errc::operation_in_progress);
+  assert(!leader->CancelVoterCatchup(95, 1));
+  assert(!leader->CheckReadLease(99, 1));
+  assert(!leader->TransferLeadership(99, 1, "b"));
+  assert(leader->CheckReadLease(99, 1) == std::errc::operation_in_progress);
+  assert(!follower->ReceiveVote(141, newer, false, vote) && !vote.granted);
+  assert(!follower->ReceiveVote(142, newer, false, vote) && vote.granted);
+}
+
 void WaitBeforeCampaigning() {
   auto timing = kTiming;
   timing.voter_holdoff_ms = 80;
@@ -1026,6 +1108,7 @@ int main() {
   quorumkit::ReadOnlyFollowers();
   quorumkit::ReportReplicationErrors();
   quorumkit::CaptureUpdatesSnapshotPosition();
+  quorumkit::ReadWithinLeaderLease();
   quorumkit::WaitBeforeCampaigning();
   quorumkit::HoldVotesAfterLeaderContact();
   quorumkit::HoldVotesAfterSnapshotAndReopen();

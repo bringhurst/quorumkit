@@ -27,6 +27,16 @@ def currentContact (contacts : UInt64 → Option Nat) (now window : Nat) (peer :
   | none => false
   | some sent => decide (sent ≤ now ∧ now < sent + window)
 
+/-- Compare elapsed time by subtraction without overflowing the deadline. -/
+theorem currentContact_by_elapsed (contacts : UInt64 → Option Nat) (now window : Nat) (peer : UInt64) :
+    currentContact contacts now window peer =
+      (contacts peer).any (fun sent => decide (sent ≤ now ∧ now - sent < window)) := by
+  cases h : contacts peer with
+  | none => simp [currentContact, h]
+  | some sent =>
+    simp only [currentContact, h, Option.any_some, decide_eq_decide]
+    omega
+
 /-- No competing election can win while a quorum still guards the lease.
 The two configurations must require a majority of a common voter list.
 That covers a stable configuration and its adjacent joint configuration
@@ -106,6 +116,41 @@ theorem lease_delays_election_on_local_clocks (leader candidate : Configuration)
     | none => simp [clock] at recent
     | some ticks =>
       have active : ticks < leaderWindow := by simpa [clock] using recent
+      have stillWaiting := voter_waits_through_leader_window ticks (voterTicks peer) leaderWindow
+        (voterWindow peer) leaderMinRate (voterMaxRate peer) (clockError peer) (positive peer) (elapsed peer ticks clock)
+        (windows peer) active
+      exact (Nat.not_lt_of_ge (waited peer vote) stillWaiting).elim
+
+/-- The reading leader can count itself while it has not voted in a
+competing election. Every other voter counted by the lease needs a
+contact within the leader window. -/
+theorem lease_delays_election_with_self (leader candidate : Configuration) (voters : List UInt64)
+    (self : UInt64) (contactTicks : UInt64 → Option Nat)
+    (voterTicks voterWindow voterMaxRate clockError : UInt64 → Nat)
+    (granted : UInt64 → Bool) (leaderWindow leaderMinRate : Nat)
+    (leaderSide : leader.HasSide voters) (candidateSide : candidate.HasSide voters)
+    (lease : hasQuorum leader (fun peer =>
+      decide (peer = self) || (contactTicks peer).any (fun ticks => decide (ticks < leaderWindow))) = true)
+    (selfDidNotVote : granted self = false)
+    (positive : ∀ peer, 0 < voterMaxRate peer)
+    (elapsed : ∀ peer ticks, contactTicks peer = some ticks →
+      voterTicks peer * leaderMinRate ≤ ticks * voterMaxRate peer + clockError peer)
+    (windows : ∀ peer, leaderWindow * voterMaxRate peer + clockError peer ≤ voterWindow peer * leaderMinRate)
+    (waited : ∀ peer, granted peer = true → voterWindow peer ≤ voterTicks peer) :
+    hasQuorum candidate granted = false := by
+  cases won : hasQuorum candidate granted with
+  | false => rfl
+  | true =>
+    obtain ⟨peer, _, recent, vote⟩ :=
+      quorums_intersect_on leader candidate voters _ granted leaderSide candidateSide lease won
+    have remote : peer ≠ self := by
+      intro same
+      subst peer
+      simp [selfDidNotVote] at vote
+    cases clock : contactTicks peer with
+    | none => simp [remote, clock] at recent
+    | some ticks =>
+      have active : ticks < leaderWindow := by simpa [remote, clock] using recent
       have stillWaiting := voter_waits_through_leader_window ticks (voterTicks peer) leaderWindow
         (voterWindow peer) leaderMinRate (voterMaxRate peer) (clockError peer) (positive peer) (elapsed peer ticks clock)
         (windows peer) active
