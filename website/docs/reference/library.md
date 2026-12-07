@@ -16,6 +16,7 @@ storage, monotonic clock, transport, and application.
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. A zero `voter_catchup_timeout_ms` uses the current election timeout when setting a catch-up deadline. Set `renew_voter_catchup` to renew the deadline while every lagging learner answers replication requests within the election window. |
 | `AppendReadBarrier`, `CheckReadBarrier` | Commit and apply a no-op before reading application state. |
 | `BeginReadQuorum`, `CheckReadQuorum` | Confirm leadership for one read round using fresh replication replies. |
+| `CheckReadLease` | Check for a current leader lease before a local read. Disabled by default. |
 | `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
 | `GetView` | Read the term, role, leader, voter lists, snapshot, commit, and apply positions. A leader also reports its local replication progress for each peer. |
@@ -87,6 +88,33 @@ On success, read from the local application on the driver thread. A term
 or configuration change ends the round. Use `AppendReadBarrier` for reads
 during a voter change. Both read paths need a quorum and ordered apply.
 Neither uses a clock lease.
+
+### Leader leases
+
+Set `leader_lease_ms` to enable `CheckReadLease` for a native cluster.
+Set `voter_holdoff_ms` on every voter before enabling lease checks. Each
+voter must wait after receiving a leader request or reopening. All
+possible voters, including new ones, must observe that rule. Keep it in
+place until any previously granted lease has expired.
+
+The leader uses the send times of successful appends that cover its
+committed configuration. The lease expires as soon as those contacts no
+longer form a quorum within the window. It needs the opening no-op and
+local apply. Voter changes and leadership transfer prevent reads under
+the lease while they are in progress.
+
+The host must authenticate and authorize Raft traffic. Use clocks that
+measure elapsed time across suspend. Allow for clock rate differences
+and clock resolution when setting the leader window and voter holdoff.
+The [proof guide](../explanation/raft-proof-guide) lists the clock and
+voter assumptions. Keep leases off if a voter can skip the wait, including
+when running an engine that does not implement this lease protocol.
+
+After the read arrives, call `CheckReadLease` with a fresh time sample
+and the leader term. The check advances the local clock without running
+any timers. On success, read application state before processing another
+driver event. On an expired or unavailable lease, use a fresh read quorum
+or a read barrier.
 
 ## Storage and recovery
 

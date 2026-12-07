@@ -50,7 +50,8 @@ Driver::~Driver() = default;
 
 std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options, std::unique_ptr<Storage> storage,
                                      const Startup& startup, TimeMs now, Apply apply, std::error_code& ec) {
-  if (!apply || !storage || !ValidTiming(options.election_timeout_ms, options.heartbeat_ms) ||
+  const bool valid_lease = options.leader_lease_ms == 0 || options.leader_lease_ms < options.voter_holdoff_ms;
+  if (!apply || !storage || !ValidTiming(options.election_timeout_ms, options.heartbeat_ms) || !valid_lease ||
       options.max_entries_per_append == 0 || options.max_bytes_per_append == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
@@ -228,12 +229,20 @@ void Driver::ResetVoterCatchup() {
   catchup_deadline_ = After(now_, timeout);
 }
 
-std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
+std::error_code Driver::AdvanceClock(TimeMs now) {
   if (now < now_) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
   now_ = now;
+  return {};
+}
+
+std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
+  if (auto ec = AdvanceClock(now)) {
+    return ec;
+  }
+
   if (transfer_ && now >= transfer_->deadline) {
     transfer_.reset();
     std::erase_if(outgoing_, [](const auto& out) { return out.token.kind == RequestKind::kTransfer; });
@@ -384,13 +393,14 @@ std::error_code Driver::QueueAppends() {
   std::erase_if(last_contact_,
                 [&](const auto& contact) { return !std::binary_search(peers.begin(), peers.end(), contact.first); });
 
+  const auto lease_send_time = options_.leader_lease_ms != 0 ? std::optional{now_} : std::nullopt;
   for (const auto& peer : peers) {
     detail::ReplicaState::AppendBatch batch;
     const auto ec = replica_->BuildAppend(peer,
                                           {.entries = options_.max_entries_per_append,
                                            .bytes = options_.max_bytes_per_append,
                                            .target_bytes = options_.append_bytes_target},
-                                          batch);
+                                          batch, lease_send_time);
     if (ec == std::errc::operation_in_progress) {
       continue;
     }
@@ -885,6 +895,36 @@ std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
   }
 
   if (applied_ < read.commit_ || !replica_->HasReadQuorum(read.sent_through_)) {
+    return std::make_error_code(std::errc::resource_unavailable_try_again);
+  }
+
+  return {};
+}
+
+std::error_code Driver::CheckReadLease(TimeMs now, uint64_t expected_term) {
+  if (options_.leader_lease_ms == 0) {
+    return std::make_error_code(std::errc::operation_not_supported);
+  }
+
+  if (auto ec = AdvanceClock(now)) {
+    return ec;
+  }
+
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, status)) {
+    return ec;
+  }
+
+  if (replica_->ChangingVoters()) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  if (leader_barrier_ == 0 || applied_ < leader_barrier_ || applied_ < replica_->CommitIndex() ||
+      !replica_->HasReadLease(now, options_.leader_lease_ms)) {
     return std::make_error_code(std::errc::resource_unavailable_try_again);
   }
 

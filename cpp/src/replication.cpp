@@ -430,7 +430,8 @@ std::error_code ReplicaState::WriteLocal(uint64_t previous, LogEntryView entry) 
   return {};
 }
 
-std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch) {
+std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,
+                                          std::optional<TimeMs> lease_send_time) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -502,8 +503,12 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
     }
   }
 
-  progress.pending = {
-      .id = ++replication_id_, .last = previous + request.entries.size(), .heartbeat = request.entries.empty()};
+  const auto last = previous + request.entries.size();
+  auto& pending = progress.pending.emplace(
+      PendingReplication{.id = ++replication_id_, .last = last, .heartbeat = request.entries.empty()});
+  if (lease_send_time && !ChangingVoters() && last >= configuration_index_) {
+    pending.lease_contact = LeaseContact{.sent = *lease_send_time, .configuration = configuration_index_};
+  }
   batch = {.id = replication_id_, .request = std::move(request)};
   return {};
 }
@@ -572,6 +577,10 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     }
 
     progress.last_append_ack = sent.id;
+    if (sent.lease_contact) {
+      progress.lease_contact = sent.lease_contact;
+    }
+
     progress.confirmed = true;
     progress.matched = std::max(progress.matched, sent.last);
     progress.next = progress.matched + 1;
@@ -604,6 +613,20 @@ bool ReplicaState::HasReadQuorum(uint64_t sent_through) const {
   std::vector<uint64_t> peers{0};
   for (const auto& [_, progress] : progress_) {
     if (progress.last_append_ack > sent_through) {
+      peers.push_back(progress.peer_number);
+    }
+  }
+
+  return replica_.HasLeaderQuorum(peers);
+}
+
+bool ReplicaState::HasReadLease(TimeMs now, uint32_t window_ms) const {
+  // Open assigns peer number zero to the local replica.
+  std::vector<uint64_t> peers{0};
+  for (const auto& [_, progress] : progress_) {
+    const auto& contact = progress.lease_contact;
+    if (contact && contact->configuration == configuration_index_ && contact->sent <= now &&
+        now - contact->sent < window_ms) {
       peers.push_back(progress.peer_number);
     }
   }

@@ -55,6 +55,7 @@ class ReplicaState final {
   [[nodiscard]] bool ReadOnly(Status status) const;
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
   [[nodiscard]] bool HasReadQuorum(uint64_t sent_through) const;
+  [[nodiscard]] bool HasReadLease(TimeMs now, uint32_t window_ms) const;
   [[nodiscard]] uint64_t ReplicationSequence() const { return replication_id_; }
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
@@ -82,7 +83,8 @@ class ReplicaState final {
     std::size_t target_bytes = 0;
   };
 
-  [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch);
+  [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,
+                                            std::optional<TimeMs> lease_send_time = {});
   [[nodiscard]] std::error_code CompleteAppend(std::string_view peer, uint64_t call_id,
                                                const protocol::AppendResponse* response, bool* contact);
   [[nodiscard]] bool HasPendingAppend(std::string_view peer, uint64_t call_id) const;
@@ -108,11 +110,17 @@ class ReplicaState final {
     SnapshotMetadata expected;
   };
 
+  struct LeaseContact {
+    TimeMs sent;
+    uint64_t configuration;
+  };
+
   struct PendingReplication {
     uint64_t id;
     uint64_t last;
     bool snapshot = false;
     bool heartbeat = false;
+    std::optional<LeaseContact> lease_contact{};
   };
 
   struct Progress {
@@ -124,6 +132,7 @@ class ReplicaState final {
     bool confirmed = false;
     std::optional<uint64_t> read_only_from{};
     std::optional<PendingReplication> pending{};
+    std::optional<LeaseContact> lease_contact{};
 
     void RecordError();
   };
