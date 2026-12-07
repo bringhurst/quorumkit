@@ -14,6 +14,7 @@ struct Disk {
   std::vector<LogEntry> log;
   bool fail_vote = false;
   bool fail_suffix = false;
+  bool fail_suffix_sync = false;
 };
 
 class MemoryStorage final : public Storage {
@@ -79,7 +80,7 @@ class MemoryStorage final : public Storage {
                                       .old_peers = {entry.old_voters.begin(), entry.old_voters.end()}}});
     }
 
-    return {};
+    return disk_.fail_suffix_sync ? std::make_error_code(std::errc::io_error) : std::error_code{};
   }
 
   std::error_code CompactPrefix(uint64_t first) override {

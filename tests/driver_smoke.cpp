@@ -456,6 +456,46 @@ void RejectOversizedProposal() {
   assert(appended && position.index == 2 && applied == std::vector<std::string>{"fits"});
 }
 
+void RecoverAfterProposalWriteFailure(bool record_survives) {
+  Disk disk;
+  std::error_code ec;
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t, const LogEntry& entry) {
+    if (entry.kind == EntryKind::kData) {
+      applied.push_back(entry.data);
+    }
+
+    return std::error_code{};
+  };
+  auto open = [&](TimeMs now) {
+    return Driver::Open(Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, now, apply, ec);
+  };
+
+  auto driver = open(0);
+  assert(driver && !ec && !driver->Tick(40));
+  disk.fail_suffix = !record_survives;
+  disk.fail_suffix_sync = record_survives;
+
+  LogPosition position{};
+  bool appended = false;
+  assert(driver->Submit(41, 1, "uncertain", position, [&](auto) { appended = true; }) == std::errc::io_error);
+  assert(!appended && position.index == 0 && applied.empty());
+  assert(driver->Tick(42) == std::errc::io_error && driver->TakeRequests().empty());
+  assert(disk.log.size() == (record_survives ? 2 : 1));
+  driver.reset();
+
+  disk.fail_suffix = false;
+  disk.fail_suffix_sync = false;
+  driver = open(43);
+  assert(driver && !ec && applied.empty());
+  assert(!driver->Tick(83) && disk.term_vote.term == 2);
+  const auto recovered = record_survives ? std::vector<std::string>{"uncertain"} : std::vector<std::string>{};
+  assert(applied == recovered);
+
+  assert(!driver->Submit(84, 2, "next", position));
+  assert(applied.size() == recovered.size() + 1 && applied.back() == "next");
+}
+
 void AppendedBeforeApplyFailure() {
   Disk disk;
   bool appended = false;
@@ -502,5 +542,7 @@ int main() {
   quorumkit::StopOnRequiredWriteFailure();
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
+  quorumkit::RecoverAfterProposalWriteFailure(false);
+  quorumkit::RecoverAfterProposalWriteFailure(true);
   quorumkit::AppendedBeforeApplyFailure();
 }
