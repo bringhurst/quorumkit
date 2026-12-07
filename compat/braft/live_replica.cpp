@@ -36,6 +36,14 @@ std::error_code Busy() { return std::make_error_code(std::errc::no_buffer_space)
 
 std::error_code Canceled() { return std::make_error_code(std::errc::operation_canceled); }
 
+void EditVoter(std::vector<std::string>& voters, const std::string& peer, bool add) {
+  if (!add) {
+    std::erase(voters, peer);
+  } else if (std::ranges::find(voters, peer) == voters.end()) {
+    voters.push_back(peer);
+  }
+}
+
 class Worker final {
  public:
   Worker() : thread_([this] { Run(); }) {}
@@ -624,11 +632,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       }
 
       target = current;
-      if (method == RpcMethod::kRemovePeer) {
-        std::erase(target, request.peer_id());
-      } else if (std::ranges::find(target, request.peer_id()) == target.end()) {
-        target.push_back(request.peer_id());
-      }
+      EditVoter(target, request.peer_id(), method == RpcMethod::kAddPeer);
     }
 
     if (std::ranges::any_of(target, [](const auto& peer) { return detail::PeerEndpoint(peer).empty(); })) {
@@ -654,6 +658,27 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     ChangeVoters(
         view.status.hard_state.term, std::move(target),
         [reply = std::move(reply), result = std::move(result)](auto ec) mutable { reply(ec, std::move(result)); });
+  }
+
+  bool QueueVoterEdit(uint64_t term, std::string peer, bool add, Completion done) {
+    return Enqueue([term, peer = std::move(peer), add, done = std::move(done)](Impl& state) mutable {
+      ReplicaView view;
+      auto ec = state.driver->GetView(view);
+      if (!ec && detail::PeerEndpoint(peer).empty()) {
+        ec = Invalid();
+      }
+
+      if (ec) {
+        if (done) {
+          done(ec);
+        }
+        return;
+      }
+
+      auto voters = std::move(view.voters.peers);
+      EditVoter(voters, peer, add);
+      state.ChangeVoters(term, std::move(voters), std::move(done));
+    });
   }
 
   void ChangeVoters(uint64_t term, std::vector<std::string> peers, Completion done) {
@@ -851,6 +876,14 @@ bool LiveReplica::ChangeVoters(uint64_t expected_term, std::vector<std::string> 
   return impl_->Enqueue([expected_term, peers = std::move(peers), done = std::move(done)](Impl& state) mutable {
     state.ChangeVoters(expected_term, std::move(peers), std::move(done));
   });
+}
+
+bool LiveReplica::AddVoter(uint64_t expected_term, std::string peer, Completion done) {
+  return impl_->QueueVoterEdit(expected_term, std::move(peer), true, std::move(done));
+}
+
+bool LiveReplica::RemoveVoter(uint64_t expected_term, std::string peer, Completion done) {
+  return impl_->QueueVoterEdit(expected_term, std::move(peer), false, std::move(done));
 }
 
 void LiveReplica::RequestStop(std::function<void()> done) { impl_->RequestStop(std::move(done)); }
