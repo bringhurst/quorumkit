@@ -1,0 +1,213 @@
+import QuorumKit.ClusterHistory.Log.Tips
+
+/-!
+# Terms along a replica's log
+
+A leader adds its own term at the end of the log. An append copies a
+slice of that log after a matching term. Both rules keep older terms
+before newer ones. Following them through the cluster history lets an
+election proof use the last term as the greatest term on disk.
+-/
+
+namespace QuorumKit.ClusterHistory
+
+/-- Include the empty boundary at index zero. No command can come from
+beyond the durable term of the replica that stores it. -/
+structure OrderedTerms (term : UInt64) (entries : List Entry) : Prop where
+  ordered : (0 :: entries.map Entry.term).Pairwise (· ≤ ·)
+  past : ∀ entry ∈ entries, entry.term ≤ term
+
+private theorem OrderedTerms.raise {old next entries} (terms : OrderedTerms old entries) (later : old ≤ next) :
+    OrderedTerms next entries :=
+  ⟨terms.ordered, fun entry member => UInt64.le_trans (terms.past entry member) later⟩
+
+private theorem propose_terms {node next : Node} {voters command}
+    (terms : OrderedTerms node.hard.term node.entries) (written : node.propose voters command = some next) :
+    OrderedTerms next.hard.term next.entries := by
+  obtain ⟨entries, term, _, _⟩ := Node.propose_writes_command written
+  rw [entries, term]
+  refine ⟨?_, ?_⟩
+  · simp only [List.map_append, List.map_cons, List.map_nil, ← List.cons_append]
+    refine List.pairwise_append.mpr ⟨terms.ordered, by simp, ?_⟩
+    intro older member newest atEnd
+    have same : newest = node.hard.term := by simpa using atEnd
+    subst newest
+    rcases List.mem_cons.mp member with rfl | fromLog
+    · exact UInt64.zero_le
+    · obtain ⟨entry, stored, rfl⟩ := List.mem_map.mp fromLog
+      exact terms.past entry stored
+  · intro entry member
+    rcases List.mem_append.mp member with older | new
+    · exact terms.past entry older
+    · have same : entry = ⟨node.hard.term, command⟩ := by simpa using new
+      subst entry
+      exact UInt64.le_refl _
+
+/-- The request's previous term and its batch form one ordered slice.
+The terms and the upper limit come from the sender at send time. -/
+private structure BatchTerms (append : Append) : Prop where
+  ordered : (append.request.prevTerm :: append.request.entries.map Entry.term).Pairwise (· ≤ ·)
+  past : ∀ entry ∈ append.request.entries, entry.term ≤ append.term
+
+private theorem send_terms {node : Node} {sender recipient prev count append}
+    (terms : OrderedTerms node.hard.term node.entries)
+    (sent : node.makeAppend sender recipient prev count = some append) : BatchTerms append := by
+  obtain ⟨_, _, term, boundary, batch⟩ := Node.makeAppend_source sent
+  let logTerms := 0 :: node.entries.map Entry.term
+  have atBoundary : logTerms[append.request.prevIndex]? = some append.request.prevTerm := by
+    generalize append.request.prevIndex = index at boundary ⊢
+    cases index with
+    | zero => simpa [logTerms, termAt, Node.log, commandLog] using boundary
+    | succ offset => simpa [logTerms, termAt, Node.log, commandLog, List.getElem?_map] using boundary
+  obtain ⟨within, equal⟩ := List.getElem?_eq_some_iff.mp atBoundary
+  have slice : List.Pairwise (· ≤ ·) ((logTerms.drop append.request.prevIndex).take (count + 1)) :=
+    terms.ordered.drop.take
+  rw [List.drop_eq_getElem_cons within, equal] at slice
+
+  refine ⟨?_, ?_⟩
+  · simpa [batch, logTerms, ← List.map_drop, ← List.map_take] using slice
+  · intro entry member
+    rw [term]
+    exact terms.past entry (List.mem_of_mem_drop (List.mem_of_mem_take (batch ▸ member)))
+
+private theorem receive_terms {node : Node} {append : Append}
+    (terms : OrderedTerms node.hard.term node.entries) (incoming : BatchTerms append) :
+    OrderedTerms (node.receiveAppend append).hard.term (node.receiveAppend append).entries := by
+  cases planned : (node.planReceive append).2 with
+  | none =>
+    have unchanged : (node.receiveAppend append).entries = node.entries := by simp [Node.receiveAppend, planned]
+    rw [unchanged]
+    exact terms.raise (node.receiveAppend_preserves_vote append).1
+  | some edit =>
+    have merged := Node.receiveAppend_merges_entries planned
+    have ordered := appendLog_preserves_term_order Entry.term node.log _ append.request
+      terms.ordered incoming.ordered merged
+    refine ⟨ordered, ?_⟩
+    rw [Node.receiveAppend_accepted_term planned]
+    intro entry member
+    obtain ⟨index, present⟩ := List.mem_iff_getElem?.mp member
+    rcases Node.receiveAppend_entry_source present with older | ⟨_, received⟩
+    · have current := stepAppend_accepts_current_term _ _ _ _ edit planned
+      exact UInt64.le_trans (terms.past entry (List.mem_of_getElem? older)) current
+    · exact incoming.past entry (List.mem_of_getElem? received)
+
+private structure Terms (cluster : Cluster) : Prop where
+  disks : ∀ peer, OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries
+  queued : ∀ append, Message.append append ∈ cluster.network → BatchTerms append
+
+private theorem terms_update {cluster peer node} (terms : Terms cluster)
+    (changed : OrderedTerms node.hard.term node.entries) : Terms (cluster.update peer node) := by
+  refine ⟨?_, terms.queued⟩
+  intro id
+  by_cases same : id = peer
+  · simpa [Cluster.update, same] using changed
+  · simpa [Cluster.update, same] using terms.disks id
+
+private theorem terms_step {voters before after} (terms : Terms before) (taken : StepFacts voters before after) :
+    Terms after := by
+  cases taken with
+  | start peer hard campaign started =>
+    have raised := (startElection_raises_term _ _ _ _ _ _ started).1
+    have updated := terms_update (peer := peer) (node := { before.nodes peer with
+      hard, campaign := some campaign, matchIndex := fun _ => 0 }) terms
+      ((terms.disks peer).raise (UInt64.le_of_lt raised))
+    refine ⟨?_, ?_⟩
+    · intro id
+      by_cases same : id = peer <;>
+        simpa [Cluster.start, Cluster.saveCampaign, Cluster.update, same] using updated.disks id
+    · intro append queued
+      rcases List.mem_append.mp queued with new | old
+      · obtain ⟨_, _, eq⟩ := List.mem_map.mp new
+        cases eq
+      · exact terms.queued append old
+  | vote peer request _ =>
+    let node := before.nodes peer
+    let hard := (QuorumKit.step node.hard request).1
+    let campaign := if hard.term = node.hard.term then node.campaign else none
+    let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
+    let saved := before.update peer { node with hard, campaign, matchIndex }
+    have updated : Terms saved := terms_update terms ((terms.disks peer).raise (step_term_monotone _ _))
+    change Terms (if (QuorumKit.step node.hard request).2 then
+      saved.sendGrant ⟨peer, request.term, request.candidate⟩ else saved)
+    split
+    · exact ⟨updated.disks, fun append queued => updated.queued append (by simpa [Cluster.sendGrant] using queued)⟩
+    · exact updated
+  | grant grant campaign _ _ _ =>
+    let c := recordGrant (.stable voters) campaign ⟨grant.voter, grant.term, grant.term, true⟩
+    have updated := terms_update (peer := grant.candidate)
+      (node := { before.nodes grant.candidate with campaign := some c }) terms (terms.disks grant.candidate)
+    exact ⟨updated.disks, updated.queued⟩
+  | propose peer _ _ written =>
+    have updated := terms_update (peer := peer) terms (propose_terms (terms.disks peer) written)
+    exact ⟨updated.disks, updated.queued⟩
+  | send sender _ _ _ _ _ _ _ made =>
+    refine ⟨terms.disks, ?_⟩
+    intro append queued
+    rcases List.mem_cons.mp queued with eq | old
+    · cases Message.append.inj eq
+      exact send_terms (terms.disks sender) made
+    · exact terms.queued append old
+  | receive append queued =>
+    have updated := terms_update (peer := append.recipient) terms
+      (receive_terms (terms.disks append.recipient) (terms.queued append queued))
+    refine ⟨updated.disks, ?_⟩
+    intro packet member
+    unfold Cluster.handleAppend at member
+    dsimp only at member
+    split at member <;> exact terms.queued packet (by simpa using member)
+  | matchReply append _ _ => exact terms_update terms (terms.disks append.sender)
+  | commit peer index _ _ =>
+    have updated := terms_update (peer := peer) (node := { before.nodes peer with committed := index }) terms
+      (terms.disks peer)
+    exact ⟨updated.disks, updated.queued⟩
+  | drop slot => exact ⟨terms.disks, fun append queued => terms.queued append
+      ((List.eraseIdx_sublist before.network slot).subset queued)⟩
+  | crash peer => exact terms_update terms (terms.disks peer)
+  | restart peer => exact terms_update terms (terms.disks peer)
+  | unchanged => exact terms
+
+/-- Each reachable log is ordered and contains only terms the replica
+has reached. A crash and restart do not change either claim. -/
+theorem disk_terms {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries := by
+  have sound : Terms cluster := by
+    induction reached with
+    | initial => exact ⟨fun _ => ⟨by simp, by simp⟩, by simp⟩
+    | next _ _ taken ih => exact terms_step ih (step_facts taken)
+  exact sound.disks peer
+
+/-- The tip term is at least as new as the term of any command on disk. -/
+theorem entry_term_le_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer)
+    {entry : Entry} (stored : entry ∈ (cluster.nodes peer).entries) : entry.term ≤ (cluster.nodes peer).hard.lastLogTerm := by
+  let terms := (cluster.nodes peer).entries.map Entry.term
+  have listed : entry.term ∈ terms := List.mem_map_of_mem stored
+  obtain ⟨index, within, atIndex⟩ := List.mem_iff_getElem.mp listed
+  have nonempty : terms ≠ [] := List.ne_nil_of_mem listed
+  have atLast : terms.length - 1 < terms.length := by omega
+  have ordered := (List.pairwise_cons.mp (disk_terms reached peer).ordered).2
+  have last : terms[terms.length - 1] = (cluster.nodes peer).hard.lastLogTerm := by
+    rw [(disk_tip reached peer).term, List.getElem_length_sub_one_eq_getLast atLast]
+    simp [terms, List.getLast?_eq_some_getLast nonempty]
+  by_cases tip : index = terms.length - 1
+  · subst index
+    rw [← atIndex, last]
+    exact UInt64.le_refl _
+  · have earlier : index < terms.length - 1 := by omega
+    have le := List.Pairwise.rel_getElem_of_lt within atLast ordered earlier
+    simpa only [atIndex, last] using le
+
+/-- A term on disk never leads the durable term. The empty log uses zero. -/
+theorem tip_term_le_term {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    (cluster.nodes peer).hard.lastLogTerm ≤ (cluster.nodes peer).hard.term := by
+  let node := cluster.nodes peer
+  rw [(disk_tip reached peer).term]
+  change (node.entries.map Entry.term).getLastD 0 ≤ node.hard.term
+  by_cases empty : node.entries = []
+  · simp [empty, UInt64.zero_le]
+  · have present := List.getLast_mem empty
+    have tip : (node.entries.map Entry.term).getLastD 0 = (node.entries.getLast empty).term := by
+      simp [List.getLast?_eq_some_getLast empty]
+    rw [tip]
+    exact (disk_terms reached peer).past _ present
+
+end QuorumKit.ClusterHistory

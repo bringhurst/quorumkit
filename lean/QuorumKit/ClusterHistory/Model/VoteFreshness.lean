@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Log.Tips
+import QuorumKit.ClusterHistory.Log.TermOrder
 
 /-!
 # Which logs a vote compared
@@ -126,5 +126,33 @@ theorem grant_follows_comparison {voters cluster} (reached : Reached voters clus
       exact ⟨started, voted, compared, .next later action taken⟩
     · obtain ⟨started, compared⟩ := new
       exact ⟨started, _, compared, .here⟩
+
+/-- If the voter has an entry, the candidate's last term is newer than
+that entry's term, or its last term equals that term and its log reaches
+the entry's index. This compares the actual logs used for the vote. -/
+theorem ComparedGrant.log_floor {voters grant started voted} (compared : ComparedGrant voters grant started voted)
+    {offset : Nat} {entry : Entry} (present : (voted.nodes grant.voter).entries[offset]? = some entry) :
+    entry.term < (started.nodes grant.candidate).hard.lastLogTerm ∨
+      (entry.term = (started.nodes grant.candidate).hard.lastLogTerm ∧
+        offset < (started.nodes grant.candidate).entries.length) := by
+  have reached := compared.sinceStart.reached compared.candidateReached
+  have maxTerm := entry_term_le_tip reached grant.voter (List.mem_of_getElem? present)
+  rcases compared.fresh with newer | ⟨same, longer⟩
+  · exact Or.inl (UInt64.lt_of_le_of_lt maxTerm newer)
+  · rw [same] at maxTerm
+    by_cases equal : entry.term = (started.nodes grant.candidate).hard.lastLogTerm
+    · obtain ⟨within, _⟩ := List.getElem?_eq_some_iff.mp present
+      exact Or.inr ⟨equal, Nat.lt_of_lt_of_le within longer⟩
+    · exact Or.inl (UInt64.lt_of_le_of_ne maxTerm equal)
+
+/-- A candidate cannot begin its election with an entry from the term
+of the campaign it is about to start. -/
+theorem ComparedGrant.tip_before_election {voters grant started voted}
+    (compared : ComparedGrant voters grant started voted) :
+    (started.nodes grant.candidate).hard.lastLogTerm < grant.term := by
+  obtain ⟨hard, campaign, startedElection, same⟩ := compared.campaign
+  obtain ⟨raised, _, term, _⟩ := startElection_raises_term _ _ _ _ _ _ startedElection
+  have older := tip_term_le_term compared.candidateReached grant.candidate
+  exact UInt64.lt_of_le_of_lt older ((same.symm.trans term).symm ▸ raised)
 
 end QuorumKit.ClusterHistory
