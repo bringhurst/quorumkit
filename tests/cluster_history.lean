@@ -202,4 +202,21 @@ example : (run (winWithMatchInFlight ++ [.propose 2 202, .sendAppend 2 3 0 2, .a
     (fun c => c.commits.map fun record => (record.term, record.entries)) =
     some [(1, [⟨1, 101⟩]), (2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
 
+private def runApplication (actions : List Application.Action) : Option Application :=
+  actions.foldlM (Application.step voters) {}
+
+example : (runApplication (beforeQuorum.map .raft ++ [.apply 1])).isNone = true := by decide
+
+example : (runApplication (notified.map .raft ++ [.raft (.crash 3), .apply 3])).isNone = true := by decide
+
+example : (runApplication (notified.map .raft ++ [.raft (.crash 3), .raft (.restart 3), .apply 3])).isNone = true := by decide
+
+/-- Apply in order on the leader and follower. A reopened follower
+learns the prefix again and replays the same commands. -/
+example : (runApplication (notified.map .raft ++ [.apply 2, .apply 2, .apply 3, .apply 3, .raft (.crash 3),
+    .raft (.restart 3), .raft (.append 1), .apply 3, .apply 3])).map
+    (fun app => app.history.map fun event => (event.peer, event.index, event.entry)) =
+    some [(3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩), (3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩),
+      (2, 2, ⟨2, 202⟩), (2, 1, ⟨1, 101⟩)] := by decide
+
 end QuorumKit.ClusterHistory
