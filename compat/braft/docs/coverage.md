@@ -101,9 +101,10 @@ and retries. They query the given voters for the leader before routing a
 voter change or transfer. For authenticated calls use
 `quorumkit::braft::CliClient` from `QuorumKit::BraftRpc` with a caller-owned
 brpc channel. `braft::cli::reset_peer` and `CliClient::ResetVoters` contact
-the named stock replica directly. Use this operation to recover from lost
-quorum only after fencing the old quorum. A timeout does not tell the
-operator whether the reset happened. Check the target before retrying.
+the named stock replica directly. The reset RPC sends no retries or backup
+requests. Use this operation to recover from lost quorum only after fencing
+the old quorum. A lost reply leaves the outcome unknown. Check the target
+before retrying.
 
 With `braft/route_table.h`, the shim builds `braft::rtb`. It caches the last
 known leader for each configured group. `refresh_leader` queries the
