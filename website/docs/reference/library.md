@@ -40,6 +40,9 @@ Set `voter_catchup_margin` to allow a confirmed learner to lag that many
 entries before it joins the voter list. All added voters must match at
 least the current snapshot index. The default requires a match at the
 log tip. The margin does not change the quorum required to commit.
+On entry to joint consensus the leader gives the new quorum one election
+window to answer appends before checking contact. This does not change
+which replies count for a read or a commit.
 
 Call the driver with nondecreasing times. Drain the outbox after each
 event. Application and storage callbacks run on the driver thread. They
