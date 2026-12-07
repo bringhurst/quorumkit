@@ -1,7 +1,8 @@
 # Library reference
 
 Link `QuorumKit::QuorumKit` in CMake and include `quorumkit/replica.hpp` to
-use the C++ library. For C, link `quorumkit_native` and include `quorumkit.h`.
+use the C++ library. Bindings can link `QuorumKit::C` and include
+[`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit.h).
 
 | Interface | Use |
 | --- | --- |

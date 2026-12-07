@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 490" role="img" aria-labelledby="title description">
+  <title id="title">QuorumKit layers</title>
+  <desc id="description">From the center outward: Lean core, C ABI, C++ library, and the host or optional adapter.</desc>
+  <g stroke-width="1.5">
+    <circle cx="260" cy="245" r="225" fill="#eef3f7" stroke="#8c9eae"/>
+    <circle cx="260" cy="245" r="172" fill="#dcebf4" stroke="#7297ad"/>
+    <circle cx="260" cy="245" r="119" fill="#bfdbe9" stroke="#4f809b"/>
+    <circle cx="260" cy="245" r="67" fill="#173e57" stroke="#326681"/>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="#142e40">
+    <g font-size="18" font-weight="650">
+      <text x="260" y="48">Host or adapter</text>
+      <text x="260" y="101">C++ library</text>
+      <text x="260" y="154">C ABI</text>
+      <text x="260" y="243" fill="#ffffff">Lean core</text>
+    </g>
+    <g font-size="13">
+      <text x="260" y="65">Time, I/O, application</text>
+      <text x="260" y="118">Replica and storage API</text>
+      <text x="260" y="171">Language bindings</text>
+      <text x="260" y="263" fill="#e0f0fa">Rules and proofs</text>
+    </g>
+  </g>
+</svg>
