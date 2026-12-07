@@ -302,6 +302,11 @@ void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcRepl
   }
 
   auto call = std::make_unique<OutgoingCall>(*descriptor, std::move(reply));
+  if (method == RpcMethod::kResetPeer) {
+    call->controller.set_max_retry(0);
+    call->controller.set_backup_request_ms(-1);
+  }
+
   if (!call->request->ParseFromString(packet.body)) {
     call->controller.SetFailed(EINVAL, "Invalid QuorumKit RPC request");
     call.release()->Run();

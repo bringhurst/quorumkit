@@ -14,8 +14,9 @@ class Channel;
 namespace quorumkit::braft {
 
 // Blocking administrative calls on a caller-owned baidu_std channel.
-// Use a channel to the named peer. The caller owns credentials, timeouts,
-// and retries. These calls never follow a redirect or open another channel.
+// Use a channel to the named peer. The caller owns credentials and timeouts.
+// Calls use the channel's retry policy unless noted. They never follow a
+// redirect or open another channel.
 class CliClient final {
  public:
   CliClient(brpc::Channel& channel, std::string_view group, std::string_view peer);
@@ -32,7 +33,7 @@ class CliClient final {
   [[nodiscard]] std::error_code ChangeVoters(std::span<const std::string> voters) const;
 
   // Disaster recovery on a stock replica. Fence the old quorum first.
-  // The destination is the named peer. This does not discover a leader.
+  // Send one request to the named peer. Check the target if the reply is lost.
   [[nodiscard]] std::error_code ResetVoters(std::span<const std::string> voters) const;
 
  private:

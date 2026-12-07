@@ -3,9 +3,12 @@
 #include <braft/route_table.h>
 #endif
 #include <brpc/channel.h>
+#include <brpc/closure_guard.h>
+#include <brpc/controller.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
@@ -22,6 +25,7 @@
 
 #include "../legacy/services.hpp"
 #include "cli.pb.h"
+#include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/node_services.hpp"
 
 namespace {
@@ -175,6 +179,73 @@ void CheckCliServices() {
   std::filesystem::remove_all(root);
 }
 
+class DropResetReply final : public google::protobuf::Service {
+ public:
+  const google::protobuf::ServiceDescriptor* GetDescriptor() override { return schema_->GetDescriptor(); }
+
+  const google::protobuf::Message& GetRequestPrototype(
+      const google::protobuf::MethodDescriptor* method) const override {
+    return schema_->GetRequestPrototype(method);
+  }
+
+  const google::protobuf::Message& GetResponsePrototype(
+      const google::protobuf::MethodDescriptor* method) const override {
+    return schema_->GetResponsePrototype(method);
+  }
+
+  void CallMethod(const google::protobuf::MethodDescriptor* method, google::protobuf::RpcController* controller,
+                  const google::protobuf::Message*, google::protobuf::Message*,
+                  google::protobuf::Closure* done) override {
+    brpc::ClosureGuard guard(done);
+    assert(method->name() == "reset_peer");
+    if (++calls == 1) {
+      auto& rpc = *static_cast<brpc::Controller*>(controller);
+      if (close_connection) {
+        rpc.CloseConnection("Lost reply after reset");
+      } else {
+        rpc.SetFailed(ENODATA, "No reply after reset");
+      }
+    }
+  }
+
+  std::atomic<int> calls{0};
+  std::atomic<bool> close_connection{true};
+
+ private:
+  std::unique_ptr<google::protobuf::Service> schema_ =
+      compat::MakeAddressedCliRpcService([](auto, const auto&, auto, auto) { std::abort(); });
+};
+
+void DoNotRetryReset() {
+  DropResetReply service;
+  auto [server, address] = Listen([&](brpc::Server& server, const butil::EndPoint&) {
+    assert(server.AddService(&service, brpc::SERVER_DOESNT_OWN_SERVICE) == 0);
+  });
+  const braft::PeerId peer(address, 7);
+  brpc::Channel channel;
+  brpc::ChannelOptions channel_options;
+  channel_options.protocol = "baidu_std";
+  channel_options.connection_type = "short";
+  channel_options.timeout_ms = 2000;
+  channel_options.max_retry = 2;
+  assert(channel.Init(address, &channel_options) == 0);
+  const compat::CliClient client(channel, "reset", peer.to_string());
+  const std::array voters{peer.to_string()};
+  const auto error = client.ResetVoters(voters);
+  assert(error && service.calls == 1);
+
+  service.calls = 0;
+  service.close_connection = false;
+  braft::cli::CliOptions options;
+  options.timeout_ms = 2000;
+  options.max_retry = 2;
+  const auto status = braft::cli::reset_peer("reset", peer, braft::Configuration(std::vector{peer}), options);
+  assert(status.error_code() == ENODATA && service.calls == 1);
+
+  server->Stop(0);
+  server->Join();
+}
+
 void RejectInvalidLeaderId() {
   std::error_code ec;
   auto endpoint = compat::RpcEndpoint::Listen(
@@ -291,6 +362,7 @@ int main(int argc, char** argv) {
   assert(!legacy::FindRuntime(address));
 
   CheckCliServices();
+  DoNotRetryReset();
   RejectInvalidLeaderId();
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
   RejectStaleRouteRefresh();
