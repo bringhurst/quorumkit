@@ -79,13 +79,10 @@ theorem planMembership_finishes_committed_joint (current next : Membership) (com
     subst next
     exact ⟨oldVoters, newVoters, rfl, rfl, ready.1⟩
 
-/-- The two steps share a majority on the side that stays the same. This
-compares adjacent configurations, one successful plan at a time. -/
-theorem planMembership_quorums_intersect (current next : Membership) (committed nextIndex : Nat)
-    (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next)
-    (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
-    (new : hasQuorum next.configuration newVotes = true) :
-    ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+/-- One voter list still needs a majority after either membership step. -/
+theorem planMembership_shares_side (current next : Membership) (committed nextIndex : Nat)
+    (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next) :
+    ∃ voters, current.configuration.HasSide voters ∧ next.configuration.HasSide voters := by
   have ready := planMembership_waits_for_commit current next committed nextIndex change planned
   cases configuration : current.configuration with
   | stable oldVoters =>
@@ -94,20 +91,27 @@ theorem planMembership_quorums_intersect (current next : Membership) (committed 
       by_cases valid : newVoters ≠ [] ∧ newVoters.Nodup
       · simp [planMembership, ready, configuration, valid] at planned
         subst next
-        rw [configuration] at old
-        obtain ⟨voter, _, both⟩ := old_quorum_intersects_joint oldVoters newVoters oldVotes newVotes old new
-        exact ⟨voter, both⟩
+        exact ⟨oldVoters, rfl, Or.inl rfl⟩
       · simp [planMembership, ready, configuration, valid] at planned
     | finish => simp [planMembership, ready, configuration] at planned
-  | joint oldVoters newVoters =>
+  | joint _ newVoters =>
     cases change with
     | start _ => simp [planMembership, ready, configuration] at planned
     | finish =>
       simp [planMembership, ready, configuration] at planned
       subst next
-      rw [configuration] at old
-      obtain ⟨voter, _, both⟩ := joint_quorum_intersects_new oldVoters newVoters oldVotes newVotes old new
-      exact ⟨voter, both⟩
+      exact ⟨newVoters, Or.inr rfl, rfl⟩
+
+/-- The two steps share a majority on the side that stays the same. This
+compares adjacent configurations, one successful plan at a time. -/
+theorem planMembership_quorums_intersect (current next : Membership) (committed nextIndex : Nat)
+    (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next)
+    (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
+    (new : hasQuorum next.configuration newVotes = true) :
+    ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+  obtain ⟨voters, before, after⟩ := planMembership_shares_side current next committed nextIndex change planned
+  obtain ⟨voter, _, votes⟩ := quorums_intersect_on _ _ voters oldVotes newVotes before after old new
+  exact ⟨voter, votes⟩
 
 private def oldMembership : Membership := { index := 5, configuration := .stable [1, 2, 3] }
 private def jointMembership : Membership := { index := 7, configuration := .joint [1, 2, 3] [2, 3, 4] }

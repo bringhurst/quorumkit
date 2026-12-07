@@ -254,14 +254,12 @@ private theorem activeMembership_afterLocal (state entry : ReplicaState) (maxInd
     simp [activeMembership, sameRole]
 
 /-- A successful append changes the active quorum using exactly the
-configuration from the membership plan. Use its intersection proof. -/
-theorem appendMembership_quorums_intersect (state next : ReplicaState) (committed maxIndex : UInt64)
+configuration from the membership plan. -/
+theorem appendMembership_shares_side (state next : ReplicaState) (committed maxIndex : UInt64)
     (change : MembershipChange) (current updated : Membership)
     (appended : appendMembership state committed maxIndex change = some next)
-    (before : activeMembership state = some current) (after : activeMembership next = some updated)
-    (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
-    (new : hasQuorum updated.configuration newVotes = true) :
-    ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+    (before : activeMembership state = some current) (after : activeMembership next = some updated) :
+    ∃ voters, current.configuration.HasSide voters ∧ updated.configuration.HasSide voters := by
   have ready := appendMembership_drains_log state next committed maxIndex change appended
   rw [appendMembership, ite_eq_left ready] at appended
   cases assigned : appendLocal state maxIndex with
@@ -276,7 +274,19 @@ theorem appendMembership_quorums_intersect (state next : ReplicaState) (committe
       have active := activeMembership_afterLocal state entry maxIndex current membership before assigned
       rw [active] at after
       cases Option.some.inj after
-      exact planMembership_quorums_intersect _ _ _ _ _ planned _ _ old new
+      exact planMembership_shares_side _ _ _ _ _ planned
+
+theorem appendMembership_quorums_intersect (state next : ReplicaState) (committed maxIndex : UInt64)
+    (change : MembershipChange) (current updated : Membership)
+    (appended : appendMembership state committed maxIndex change = some next)
+    (before : activeMembership state = some current) (after : activeMembership next = some updated)
+    (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
+    (new : hasQuorum updated.configuration newVotes = true) :
+    ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+  obtain ⟨voters, oldSide, newSide⟩ := appendMembership_shares_side state next committed maxIndex
+    change current updated appended before after
+  obtain ⟨voter, _, votes⟩ := quorums_intersect_on _ _ voters oldVotes newVotes oldSide newSide old new
+  exact ⟨voter, votes⟩
 
 /-- A campaign on either side of one membership append uses a quorum
 that overlaps the other side. If both campaigns won in the same term,
@@ -364,6 +374,21 @@ theorem commitAsLeader_has_certificate (state : ReplicaState) (matchIndex : UInt
     rw [commitAsLeader, active] at advanced
     exact ⟨membership, rfl,
       by simpa [commitAsLeader, active] using leaderCommit_has_certificate _ _ _ _ _ advanced⟩
+
+/-- An election on a shared voter side includes a grant from a voter that
+matched the commit advance. The match and grant are separate samples. -/
+theorem commitAsLeader_intersects_election (state : ReplicaState) (membership : Membership)
+    (active : activeMembership state = some membership) (matchIndex : UInt64 → Nat)
+    (committed : Nat) (entries : List (Nat × UInt64)) (advanced : committed < commitAsLeader state matchIndex committed entries)
+    (configuration : Configuration) (campaign : Campaign) (voters : List UInt64)
+    (commitSide : membership.configuration.HasSide voters) (electionSide : configuration.HasSide voters)
+    (won : elected configuration campaign = true) :
+    ∃ voter ∈ voters, commitAsLeader state matchIndex committed entries ≤ matchIndex voter ∧
+      campaign.votes.contains voter = true := by
+  obtain ⟨certified, certActive, _, quorum⟩ := commitAsLeader_has_certificate state matchIndex committed entries advanced
+  cases Option.some.inj (certActive.symm.trans active)
+  obtain ⟨voter, member, matched, vote⟩ := quorums_intersect_on _ _ voters _ _ commitSide electionSide quorum won
+  exact ⟨voter, member, of_decide_eq_true matched, vote⟩
 
 theorem receiveVoteReply_term_monotone (state : ReplicaState) (reply : VoteReply) :
     state.hard.term ≤ (receiveVoteReply state reply).hard.term := by
