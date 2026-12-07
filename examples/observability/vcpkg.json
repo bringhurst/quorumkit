@@ -1,0 +1,9 @@
+{
+  "name": "quorumkit-observability",
+  "version-string": "0.1.0",
+  "builtin-baseline": "8f54ef5453e7e76ff01e15988bf243e7247c5eb5",
+  "dependencies": [
+    { "name": "opentelemetry-cpp", "default-features": false },
+    "spdlog"
+  ]
+}

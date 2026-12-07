@@ -52,3 +52,11 @@ library does not need Elan or Lake at runtime. Keep the runtime beside
 the native library if you move the prefix.
 
 See [Compatibility adapters](/compat/braft/) for adapter build and test commands.
+
+## Observe a replica
+
+The [observability example](https://github.com/bringhurst/quorumkit/tree/master/examples/observability)
+uses the installed C++ driver with spdlog and OpenTelemetry. Its own vcpkg
+manifest pins the dependencies. The replica hands off samples of its view
+and the reporting thread exports them to local streams. The library has no
+telemetry dependencies.
