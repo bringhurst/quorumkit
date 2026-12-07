@@ -25,6 +25,7 @@ class SegmentLog final {
     std::size_t max_entry_bytes = 64 * 1024 * 1024;
     std::size_t segment_bytes = 8 * 1024 * 1024;
     Checksum checksum = Checksum::kCrc32c;
+    bool require_empty = false;
   };
 
   // Recover the index from existing segments. Create log_meta for an empty

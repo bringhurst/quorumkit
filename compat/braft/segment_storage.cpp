@@ -1,5 +1,8 @@
 #include "segment_storage.hpp"
 
+#include <fcntl.h>
+#include <sys/file.h>
+
 #include <algorithm>
 #include <array>
 #include <exception>
@@ -16,6 +19,7 @@
 namespace quorumkit::braft::detail {
 namespace {
 
+constexpr int kDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 constexpr auto kMaxBytes = static_cast<std::size_t>(std::numeric_limits<int32_t>::max());
 
@@ -175,6 +179,50 @@ class SegmentStorage final : public Storage {
   std::unique_ptr<MergedHardState> merged_;
 };
 
+std::error_code LockDirectory(const std::filesystem::path& path, std::vector<File>& locks) {
+  File directory(open(path.c_str(), kDirectory));
+  if (directory.Get() < 0 || flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
+    return SysError();
+  }
+
+  locks.push_back(std::move(directory));
+  return {};
+}
+
+std::error_code PrepareRoot(const FollowerOptions& options, const StorageDirectories& paths, std::vector<File>& locks) {
+  const auto& root = options.data_directory;
+  std::error_code ec;
+  std::filesystem::create_directories(root, ec);
+  if (ec) {
+    return ec;
+  }
+
+  if (auto error = LockDirectory(root, locks)) {
+    return error;
+  }
+
+  if (!options.storage_directories) {
+    for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot}) {
+      std::filesystem::create_directory(*path, ec);
+      if (ec) {
+        return ec;
+      }
+    }
+  }
+
+  if (auto error = SyncDirectory(locks.back().Get())) {
+    return error;
+  }
+
+  const auto parent_path = root.parent_path();
+  const File parent(open(parent_path.empty() ? "." : parent_path.c_str(), kDirectory));
+  if (parent.Get() < 0) {
+    return SysError();
+  }
+
+  return SyncDirectory(parent.Get());
+}
+
 std::error_code CheckFlatMetadata(const std::filesystem::path& directory) {
   for (const auto* name : {"CURRENT", "LOCK"}) {
     std::error_code ec;
@@ -311,6 +359,32 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
   }
 
   return {};
+}
+
+std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
+                               std::vector<File>& locks) {
+  if (options.storage_directories) {
+    if (auto ec = CheckStoragePaths(paths)) {
+      return ec;
+    }
+  } else if (options.data_directory.empty()) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (!options.data_directory.empty()) {
+    if (auto ec = PrepareRoot(options, paths, locks)) {
+      return ec;
+    }
+  }
+
+  if (!options.merged_meta_key || !paths.merged_raft_meta.empty()) {
+    if (auto ec = LockDirectory(paths.raft_meta, locks)) {
+      return ec;
+    }
+  }
+
+  // The log and merged metadata acquire their locks when opened.
+  return paths.snapshot.empty() ? std::error_code{} : LockDirectory(paths.snapshot, locks);
 }
 
 std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,

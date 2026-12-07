@@ -462,6 +462,14 @@ std::unique_ptr<SegmentLog> SegmentLog::Open(const std::filesystem::path& direct
     return nullptr;
   }
 
+  if (options.require_empty && !std::filesystem::is_empty(directory, ec)) {
+    if (!ec) {
+      ec = std::make_error_code(std::errc::directory_not_empty);
+    }
+
+    return nullptr;
+  }
+
   ec = impl->Recover();
   if (ec) {
     return nullptr;

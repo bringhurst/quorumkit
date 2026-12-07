@@ -11,15 +11,12 @@
 #include <butil/fd_guard.h>
 #include <butil/logging.h>
 #include <gflags/gflags.h>
-
-#ifdef QUORUMKIT_BRAFT_MERGED_META
 #include <spawn.h>
 #include <sys/wait.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
 #else
 extern char** environ;
-#endif
 #endif
 
 #include <atomic>
@@ -63,6 +60,31 @@ void Check(std::error_code error, const char* action) {
   if (error) {
     throw std::system_error(error, action);
   }
+}
+
+void RunChild(const char* binary, std::vector<std::string> arguments) {
+  arguments.insert(arguments.begin(), binary);
+  std::vector<char*> args;
+  args.reserve(arguments.size() + 1);
+  for (auto& argument : arguments) {
+    args.push_back(argument.data());
+  }
+
+  args.push_back(nullptr);
+#ifdef __APPLE__
+  char** environment = *_NSGetEnviron();
+#else
+  char** environment = environ;
+#endif
+  pid_t child = 0;
+  Require(posix_spawn(&child, binary, nullptr, nullptr, args.data(), environment) == 0, "start child process");
+
+  int status = 0;
+  pid_t waited;
+  do {
+    waited = waitpid(child, &status, 0);
+  } while (waited < 0 && errno == EINTR);
+  Require(waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "finish child process");
 }
 
 class TempDirectory {
@@ -845,6 +867,26 @@ void DiskHandoff() {
   recovered.applied.WaitForData({"stock write", "quorumkit write"});
 }
 
+void BootstrapHandoff(const char* fixture) {
+  for (int index : {0, 42}) {
+    TempDirectory root;
+    StockServer server;
+    const auto peer = server.Peer();
+    RunChild(fixture, {"bootstrap-fixture", root.Path().string(), peer.to_string(), std::to_string(index)});
+
+    StockState app;
+    StockNode node(peer, root.Path(), {}, app, 120);
+    const auto term = app.applied.WaitForLeader();
+    Require(term > 1, "elect from the bootstrap term");
+    node.Submit(term, "after bootstrap");
+    if (index != 0) {
+      app.applied.WaitForData({"checkpoint\n", "after bootstrap"});
+    } else {
+      app.applied.WaitForData({"after bootstrap"});
+    }
+  }
+}
+
 #ifdef QUORUMKIT_BRAFT_MERGED_META
 compat::StorageDirectories MetadataPaths(const std::filesystem::path& root, bool mixed) {
   return {.log = root / "entries",
@@ -856,25 +898,8 @@ compat::StorageDirectories MetadataPaths(const std::filesystem::path& root, bool
 // Stock braft keeps the shared database open until process exit.
 void RunStockMetadata(char* binary, const std::filesystem::path& path, const braft::PeerId& peer, uint64_t prior_term,
                       bool mixed) {
-  auto root = path.string();
-  auto address = std::string(butil::endpoint2str(peer.addr).c_str());
-  auto previous_term = std::to_string(prior_term);
-  std::string mode = mixed ? "stock-mixed" : "stock-merged";
-  char* args[] = {binary, mode.data(), root.data(), address.data(), previous_term.data(), nullptr};
-#ifdef __APPLE__
-  char** environment = *_NSGetEnviron();
-#else
-  char** environment = environ;
-#endif
-  pid_t child = 0;
-  Require(posix_spawn(&child, binary, nullptr, nullptr, args, environment) == 0, "start stock braft process");
-
-  int status = 0;
-  pid_t waited;
-  do {
-    waited = waitpid(child, &status, 0);
-  } while (waited < 0 && errno == EINTR);
-  Require(waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "finish stock braft process");
+  RunChild(binary, {mixed ? "stock-mixed" : "stock-merged", path.string(), butil::endpoint2str(peer.addr).c_str(),
+                    std::to_string(prior_term)});
 }
 
 void WriteStockMetadata(const std::filesystem::path& root, const char* address, uint64_t prior_term, bool mixed) {
@@ -1274,6 +1299,11 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+    if (argc == 3 && std::string_view(argv[1]) == "bootstrap-handoff") {
+      BootstrapHandoff(argv[2]);
+      return 0;
+    }
+
 #ifdef QUORUMKIT_BRAFT_MERGED_META
     if (argc == 5) {
       const std::string_view mode = argv[1];

@@ -11,6 +11,7 @@
 
 #include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
+#include "local_path.hpp"
 #include "services.hpp"
 #include "state_machine.hpp"
 
@@ -22,6 +23,7 @@ namespace braft {
 namespace {
 
 namespace compat = quorumkit::braft;
+using compat::legacy::LocalPath;
 using quorumkit::LogPosition;
 
 thread_local bool in_callback = false;
@@ -86,23 +88,6 @@ bool DecodeVoters(std::span<const std::string> names, std::vector<PeerId>& voter
   }
 
   return true;
-}
-
-std::optional<std::filesystem::path> LocalPath(std::string_view uri, std::string_view scheme = "local://") {
-  if (!uri.starts_with(scheme) || uri.size() == scheme.size() || uri.find('\0') != std::string_view::npos) {
-    return std::nullopt;
-  }
-
-  std::filesystem::path path(uri.substr(scheme.size()));
-  while (path != path.root_path() && !path.has_filename()) {
-    path = path.parent_path();
-  }
-
-  if (!path.has_filename() || path.filename() == "." || path.filename() == "..") {
-    return std::nullopt;
-  }
-
-  return path;
 }
 
 struct MetaPaths {
@@ -223,15 +208,13 @@ class NodeImpl final {
                                     .group_id = id.group_id,
                                     .local_peer = id.peer_id.to_string(),
                                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
-    const auto root = log->parent_path();
     if (metadata->uses_leveldb) {
       storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
+    } else {
+      storage.data_directory = compat::legacy::StandardStorageRoot(*log, metadata->primary, *snapshot);
     }
 
-    if (!metadata->uses_leveldb && !root.empty() && log->filename() == "log" &&
-        metadata->primary == root / "raft_meta" && (!snapshots || *snapshot == root / "snapshot")) {
-      storage.data_directory = root;
-    } else {
+    if (storage.data_directory.empty()) {
       storage.storage_directories = compat::StorageDirectories{.log = std::move(*log),
                                                                .raft_meta = std::move(metadata->primary),
                                                                .snapshot = std::move(*snapshot),

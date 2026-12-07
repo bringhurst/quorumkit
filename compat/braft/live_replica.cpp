@@ -1,8 +1,6 @@
 #include "quorumkit/braft/live_replica.hpp"
 
 #include <brpc/channel.h>
-#include <fcntl.h>
-#include <sys/file.h>
 
 #include <algorithm>
 #include <atomic>
@@ -123,79 +121,6 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
   return {connection, &connection->channel};
 }
 
-constexpr int kDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
-
-std::error_code LockDirectory(const std::filesystem::path& path, std::vector<detail::File>& locks) {
-  detail::File directory(open(path.c_str(), kDirectory));
-  if (directory.Get() < 0 || flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
-    return detail::SysError();
-  }
-
-  locks.push_back(std::move(directory));
-  return {};
-}
-
-std::error_code PrepareRoot(const FollowerOptions& options, const StorageDirectories& paths,
-                            std::vector<detail::File>& locks) {
-  const auto& root = options.data_directory;
-  std::error_code ec;
-  std::filesystem::create_directories(root, ec);
-  if (ec) {
-    return ec;
-  }
-
-  if (auto error = LockDirectory(root, locks)) {
-    return error;
-  }
-
-  if (!options.storage_directories) {
-    for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot}) {
-      std::filesystem::create_directory(*path, ec);
-      if (ec) {
-        return ec;
-      }
-    }
-  }
-
-  if (auto error = detail::SyncDirectory(locks.front().Get())) {
-    return error;
-  }
-
-  const auto parent_path = root.parent_path();
-  const detail::File parent(open(parent_path.empty() ? "." : parent_path.c_str(), kDirectory));
-  if (parent.Get() < 0) {
-    return detail::SysError();
-  }
-
-  return detail::SyncDirectory(parent.Get());
-}
-
-std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
-                               std::vector<detail::File>& locks) {
-  if (options.storage_directories) {
-    if (auto ec = detail::CheckStoragePaths(paths)) {
-      return ec;
-    }
-  } else if (options.data_directory.empty()) {
-    return Invalid();
-  }
-
-  if (!options.data_directory.empty()) {
-    if (auto ec = PrepareRoot(options, paths, locks)) {
-      return ec;
-    }
-  }
-
-  if (!options.merged_meta_key || !paths.merged_raft_meta.empty()) {
-    if (auto ec = LockDirectory(paths.raft_meta, locks)) {
-      return ec;
-    }
-  }
-
-  // The log and merged metadata acquire their locks when opened.
-  return paths.snapshot.empty() ? std::error_code{} : LockDirectory(paths.snapshot, locks);
-}
-
 }  // namespace
 
 struct LiveRuntime::Impl {
@@ -308,7 +233,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     std::vector<detail::File> storage_locks;
-    if (auto ec = PrepareStorage(options.replica, paths, storage_locks)) {
+    if (auto ec = detail::PrepareStorage(options.replica, paths, storage_locks)) {
       return ec;
     }
 
