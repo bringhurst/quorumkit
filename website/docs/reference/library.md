@@ -1,12 +1,65 @@
 # Library reference
 
-Link `QuorumKit::QuorumKit` in CMake for the C++ storage and recovery API.
-It uses C++ types in its public headers.
+Link `QuorumKit::QuorumKit` in CMake and include `quorumkit/driver.hpp`.
+`Driver` runs one replica on the calling thread. The host chooses the
+storage, monotonic clock, transport, and application.
+
+## Replica events
+
+| Call | Use |
+| --- | --- |
+| `Open` | Select a published snapshot, recover the log and term, prepare the application, and load the snapshot before accepting traffic. |
+| `Tick`, `NextDeadline` | Drive elections, heartbeats, quorum checks, and timeouts. |
+| `ReceiveVote`, `ReceiveAppend`, `ReceiveTransfer` | Deliver typed requests from authenticated peers. |
+| `TakeRequests`, `Complete` | Send outgoing messages and return their tokens with a reply or transport failure. |
+| `Submit` | Write a proposal in the caller's expected term. |
+| `ChangeVoters` | Catch up new voters and begin a joint configuration change. |
+| `TransferLeadership` | Ask a caught-up voter to campaign. |
+| `GetView` | Read the term, role, leader, voter lists, and commit and apply positions. |
+
+Call the driver with nondecreasing times. Drain the outbox after each
+event. Application and storage callbacks run on the driver thread. They
+must finish without calling back into the driver or throwing.
+
+`Appended` means a proposal is durable in the local log. It runs before
+inline apply so the host can register a callback for client completion.
+A proposal can still be lost if the leader changes before it commits.
+Report success after local apply. A failed call can leave the outcome
+unknown, so check application state before retrying a non-idempotent
+operation.
+
+## Storage and recovery
+
+Implement `Storage` for term, vote, and log. Return success from a write
+only after it is durable. The driver can update its private state before
+a required write. It stops on a required write or apply failure. Destroy
+it and reopen from disk to recover.
+
+When opening, `Startup::find_snapshot` returns the newest complete
+published snapshot. The snapshot needs to be safe to load before this
+callback returns it. `Startup::prepare` prepares the application and
+`Startup::load_snapshot` restores the selected state. Without a snapshot,
+start with empty application state. Replay only as Raft establishes
+commit. The durable log can contain uncommitted entries.
+
+## Snapshots
+
+Use `SaveSnapshot` to capture state at the driver's applied index. Sync
+and publish the snapshot before returning success. The driver then compacts
+the log.
+
+Publish or open a reader for the indicated snapshot when the outbox asks
+to send one. On receive, call `BeginSnapshotInstall` with its metadata.
+If the driver returns a download ID, stage the payload off-thread. On the
+driver thread, finish it with `CompleteSnapshotInstall` and callbacks to
+verify, publish, and load the staged data. The driver checks the term and
+commit index again, publishes, updates the log, loads the application,
+and then returns a reply. Report download failure with no staged data.
 
 ## Low-level interfaces
 
 Link `QuorumKit::Core` and include `quorumkit/replica.hpp` to call the
-core transitions from C++. Language bindings can link `QuorumKit::C` and
+Lean transitions from C++. Language bindings can link `QuorumKit::C` and
 include [`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit.h).
 
 | Interface | Use |
@@ -20,25 +73,6 @@ include [`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/in
 | `AppendMembership`, `MembershipCommitted` | Enter joint consensus and finish a voter change. |
 | `InstallSnapshot` | Check the snapshot position and decide whether to keep the log suffix. |
 
-## Storage and recovery
-
-Use `RecoverLog` with a `Storage` implementation and a snapshot position.
-Recovery returns the durable term, the peer name in the vote, and the log
-suffix. The replica uses its peer table to map that name to a local ID.
-Recovery verifies a published snapshot before it discards a conflicting
-suffix or advances a log that ends before the snapshot.
-
-Restore the application through the snapshot or a durable application
-checkpoint before receiving traffic. Write the checkpoint's applied index
-with the application state so restart can tell which entries to replay.
-The durable log can contain uncommitted entries. Replay only as Raft
-establishes commit.
-
-For a live install, call `CommitSnapshotInstall()` after `InstallSnapshot`
-accepts the position. Pass a callback to sync and publish the snapshot and
-a callback to load it into the application. The library compacts the log
-between those calls. On an error, stop using the replica and recover it
-from disk.
-
-Keep the handle on one thread. The host stores log payloads and writes each
-term, vote, or log edit before using it to acknowledge a request.
+When calling the Lean transitions directly, sync the term, vote, and log
+edit before acknowledging a request. Keep the handle on its creating
+thread.

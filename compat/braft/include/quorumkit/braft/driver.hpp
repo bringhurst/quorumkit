@@ -2,7 +2,6 @@
 #define QUORUMKIT_BRAFT_DRIVER_HPP
 
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <system_error>
@@ -10,6 +9,10 @@
 
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/braft/message.hpp"
+
+namespace quorumkit {
+class Driver;
+}
 
 namespace quorumkit::braft {
 
@@ -62,8 +65,17 @@ class Driver final {
   using Apply = std::function<std::error_code(uint64_t index, const StoredLogRecord& record)>;
   using Appended = std::function<void(LogPosition)>;
 
+  struct StartupCallbacks {
+    std::function<std::error_code()> prepare;
+    FollowerReceiver::LoadSnapshot load;
+  };
+
+  // The live host passes startup callbacks to select and load the published
+  // snapshot. A direct caller can pass an already loaded snapshot in replica.
   [[nodiscard]] static std::unique_ptr<Driver> Open(FollowerOptions replica, DriverOptions options, TimeMs now,
-                                                    Apply apply, std::error_code& ec);
+                                                    Apply apply, std::error_code& ec,
+                                                    const StartupCallbacks* startup = nullptr);
+  ~Driver();
 
   [[nodiscard]] std::error_code Tick(TimeMs now);
   [[nodiscard]] std::error_code Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response);
@@ -103,43 +115,11 @@ class Driver final {
   [[nodiscard]] uint64_t AppliedIndex() const;
 
  private:
-  struct Transfer {
-    std::string peer;
-    uint64_t id;
-    TimeMs deadline;
-    bool sent = false;
-  };
+  Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path data_directory, StartSnapshotReader start);
 
-  Driver(std::unique_ptr<FollowerReceiver> replica, std::string self, DriverOptions options, TimeMs now,
-         uint64_t applied, Apply apply);
-
-  [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
-  [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
-  [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
-  [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
-  [[nodiscard]] std::error_code QueueAppends();
-  [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
-  [[nodiscard]] std::error_code CheckQuorum();
-  [[nodiscard]] std::error_code ApplyCommitted();
-  void ResetElection();
-
-  std::unique_ptr<FollowerReceiver> replica_;
-  std::string self_;
-  DriverOptions options_;
-  Apply apply_;
-  std::vector<OutboundRequest> outgoing_;
-  std::map<std::string, TimeMs> last_contact_;
-  TimeMs now_;
-  TimeMs election_deadline_;
-  TimeMs heartbeat_deadline_ = 0;
-  TimeMs quorum_deadline_ = 0;
-  uint64_t applied_;
-  uint64_t leader_barrier_ = 0;
-  uint64_t random_state_;
-  uint64_t transfer_id_ = 0;
-  std::optional<Transfer> transfer_;
-  std::optional<TimeMs> catchup_deadline_;
-  std::error_code stop_error_;
+  std::unique_ptr<quorumkit::Driver> driver_;
+  std::filesystem::path data_directory_;
+  StartSnapshotReader start_;
 };
 
 }  // namespace quorumkit::braft

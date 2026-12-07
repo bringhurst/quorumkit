@@ -3,7 +3,7 @@ if(NOT TARGET quorumkit_native)
 endif()
 
 add_library(quorumkit_cpp STATIC
-  src/recovery.cpp src/replica_state.cpp src/replication.cpp src/snapshot.cpp src/snapshot_state.cpp
+  src/driver.cpp src/recovery.cpp src/replica_state.cpp src/replication.cpp src/snapshot.cpp src/snapshot_state.cpp
 )
 set_target_properties(quorumkit_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(quorumkit_cpp PUBLIC cxx_std_20)

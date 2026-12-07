@@ -1,30 +1,54 @@
 # First replica
 
 [Build the library](../how-to/build-and-test.md) and link your program to
-`QuorumKit::Core`. This example starts a campaign with one voter and checks
-that it becomes leader.
+`QuorumKit::QuorumKit`. Start with one voter and an empty store. Implement
+[`Storage`](../reference/library.md#storage-and-recovery) for your host and
+pass it to the driver. The same driver runs with more voters once the host
+can send and receive messages.
 
 ```cpp
-#include <array>
-#include "quorumkit/replica.hpp"
+#include <cstdio>
+#include <utility>
 
-int main() {
-  auto replica = quorumkit::Replica::Create({}, {});
-  if (!replica) {
-    return 1;
+#include "quorumkit/driver.hpp"
+
+std::error_code RunSingleVoter(std::unique_ptr<quorumkit::Storage> empty_store) {
+  std::error_code error;
+  auto driver = quorumkit::Driver::Open(
+      {.group_id = "example", .local_peer = "a", .initial_voters = {{"a"}, {}}},
+      {}, std::move(empty_store), {}, 0,
+      [](uint64_t, const quorumkit::LogEntry& entry) {
+        if (entry.kind == quorumkit::EntryKind::kData) {
+          std::puts(entry.data.c_str());
+        }
+
+        return std::error_code{};
+      },
+      error);
+  if (!driver) {
+    return error;
   }
 
-  constexpr uint64_t self = 1;
-  const std::array voters{self};
-  auto status = replica->BeginCampaign({.voters = voters}, self, 100);
-  if (!status || status->role != QUORUMKIT_LEADER) {
-    return 1;
+  const auto now = *driver->NextDeadline();
+  if (auto error = driver->Tick(now)) {
+    return error;
   }
 
-  return 0;
+  quorumkit::ReplicaView view;
+  if (auto error = driver->GetView(view)) {
+    return error;
+  }
+
+  quorumkit::LogPosition position;
+  return driver->Submit(now, view.term, "hello", position);
 }
 ```
 
-The example runs in memory. A deployed host must sync the returned term
-and self vote before sending requests or accepting proposals. See the
-[library reference](../reference/library.md) for the log and commit calls.
+`Tick` starts the election, writes the self vote, and commits a no-op.
+`Submit` writes the proposal and commits it using the same quorum. The
+apply callback prints `hello` before `Submit` returns.
+
+A multi-voter host schedules `NextDeadline()` on its monotonic clock and
+sends messages from `TakeRequests()` after each event. It completes each
+request with the original token, including when a send fails or times out.
+Report success to clients when their entries apply.
