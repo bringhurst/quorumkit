@@ -58,7 +58,9 @@ and schedules one pre-vote. The campaign still needs votes from a quorum.
 Set `raft_election_heartbeat_factor` and `raft_max_election_delay_ms` before
 opening nodes. The shim reads them on open and when setting election timing.
 The factor must be at least two. The delay can be zero to turn off jitter.
-Keep these settings consistent across voters. Lease validation stays off. The target covers part of the braft C++ ABI.
+Keep these settings consistent across voters. Set `raft_enable_leader_lease=false` on every peer in the group. The Node
+shim refuses to open with the flag on. The target covers part of the braft
+C++ ABI.
 
 `enter_readonly_mode` and `leave_readonly_mode` change a local setting. A
 follower reports it in heartbeat replies. The leader stops sending new data

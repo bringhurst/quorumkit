@@ -25,6 +25,7 @@ namespace braft {
 
 DEFINE_int32(raft_election_heartbeat_factor, 10, "Raft election to heartbeat interval factor");
 DEFINE_int32(raft_max_election_delay_ms, 1000, "Maximum Raft election jitter in milliseconds");
+DEFINE_bool(raft_enable_leader_lease, false, "Leader leases are not supported by the Node shim");
 
 namespace {
 
@@ -142,7 +143,8 @@ class NodeImpl final {
       return EINVAL;
     }
 
-    if (options.log_storage || options.snapshot_file_system_adaptor || options.snapshot_throttle) {
+    if (FLAGS_raft_enable_leader_lease || options.log_storage || options.snapshot_file_system_adaptor ||
+        options.snapshot_throttle) {
       return ENOTSUP;
     }
 
