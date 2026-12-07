@@ -135,6 +135,13 @@ running the save closure. The replica worker waits for that closure before
 it can apply more entries or stop. A save callback must not wait for other
 work on the same replica.
 
+With `snapshot.h`, `protobuf_file.h`, and the matching storage and file
+service schemas, the shim also links `braft::LocalSnapshotMetaTable`.
+The table syncs local saves and uses the stock unframed protobuf format
+for remote manifests. It omits file source markers from remote manifests.
+The table describes files. The replica still owns snapshot publication
+and file access.
+
 Set `NodeOptions::snapshot_throttle` to share one throttle across nodes.
 The shim takes a reference during open. A refused task slot delays the
 transfer. The sender holds its slot through the install RPC. The receiver

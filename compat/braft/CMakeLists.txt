@@ -187,7 +187,18 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
     set(legacy_proto_output "${CMAKE_CURRENT_BINARY_DIR}/legacy-proto")
     file(MAKE_DIRECTORY "${legacy_proto_output}")
-    foreach(name enum local_file_meta raft)
+    set(legacy_proto_names enum local_file_meta raft)
+    if("protobuf_file.h" IN_LIST header_names AND
+       EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/snapshot.h" AND
+       EXISTS "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/file_service.proto" AND
+       EXISTS "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/local_storage.proto")
+      list(APPEND header_names snapshot.h)
+      list(APPEND legacy_proto_names file_service local_storage)
+      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/snapshot_meta_table.cpp)
+      target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE=1)
+    endif()
+
+    foreach(name IN LISTS legacy_proto_names)
       list(APPEND legacy_proto_inputs "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/${name}.proto")
       list(APPEND legacy_proto_sources "${legacy_proto_output}/braft/${name}.pb.cc")
       list(APPEND legacy_proto_headers "${legacy_proto_output}/braft/${name}.pb.h")

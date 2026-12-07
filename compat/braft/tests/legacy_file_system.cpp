@@ -16,6 +16,11 @@
 #include <google/protobuf/wrappers.pb.h>
 #endif
 
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+#include <braft/local_storage.pb.h>
+#include <braft/snapshot.h>
+#endif
+
 namespace {
 
 class BufferedReader final : public braft::BufferedSequentialReadFileAdaptor {
@@ -141,6 +146,63 @@ void RoundTripProtobufFile(const std::string& directory) {
 }
 #endif
 
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+void RoundTripSnapshotMetaTable(const std::string& directory) {
+  const auto path = directory + "/__raft_snapshot_meta";
+  braft::SnapshotMeta position;
+  position.set_last_included_index(42);
+  position.set_last_included_term(3);
+  position.add_peers("127.0.0.1:8100:0");
+  position.add_old_peers("127.0.0.1:8200:0");
+
+  braft::LocalFileMeta file;
+  file.set_source(braft::FILE_SOURCE_REFERENCE);
+  file.set_checksum("app-checksum");
+  file.set_user_meta("opaque");
+
+  braft::LocalSnapshotMetaTable table;
+  assert(!table.has_meta());
+  table.set_meta(position);
+  assert(table.add_file("nested/state", file) == 0);
+  assert(table.add_file("nested/state", {}) == -1);
+  assert(table.add_file("header", {}) == 0);
+  assert(table.save_to_file(braft::default_file_system(), path) == 0);
+
+  braft::LocalSnapshotPbMeta disk;
+  assert(braft::ProtoBufFile(path).load(&disk) == 0);
+  assert(disk.meta().SerializeAsString() == position.SerializeAsString());
+  assert(disk.files_size() == 2 && disk.files(1).name() == "nested/state");
+  assert(disk.files(1).meta().SerializeAsString() == file.SerializeAsString());
+
+  butil::IOBuf remote;
+  assert(table.save_to_iobuf_as_remote(&remote) == 0);
+  braft::LocalSnapshotPbMeta offer;
+  assert(offer.ParseFromString(remote.to_string()));
+  assert(offer.meta().SerializeAsString() == position.SerializeAsString());
+  assert(offer.files_size() == 2 && offer.files(1).name() == "nested/state");
+  assert(!offer.files(1).meta().has_source());
+  assert(offer.files(1).meta().checksum() == "app-checksum" && offer.files(1).meta().user_meta() == "opaque");
+
+  braft::LocalSnapshotMetaTable restored;
+  assert(restored.load_from_file(braft::default_file_system(), path) == 0);
+  assert(restored.get_file_meta("nested/state", &file) == 0 && file.source() == braft::FILE_SOURCE_REFERENCE);
+  assert(restored.load_from_iobuf_as_remote(remote) == 0);
+  assert(restored.get_file_meta("nested/state", &file) == 0 && !file.has_source());
+  assert(restored.remove_file("header") == 0 && restored.remove_file("header") == -1);
+
+  butil::IOBuf damaged;
+  assert(damaged.append("\x80", 1) == 0);
+  assert(restored.load_from_iobuf_as_remote(damaged) == -1);
+  std::vector<std::string> names;
+  restored.list_files(&names);
+  assert(names == std::vector<std::string>{"nested/state"});
+  assert(restored.has_meta() && restored.meta().last_included_index() == 42);
+  assert(restored.load_from_iobuf_as_remote({}) == 0 && !restored.has_meta());
+  restored.list_files(&names);
+  assert(names.empty());
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -186,6 +248,9 @@ int main() {
 
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
   RoundTripProtobufFile(directory);
+#endif
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  RoundTripSnapshotMetaTable(directory);
 #endif
 
   assert(fs->delete_file(pattern, true) && !fs->path_exists(pattern));
