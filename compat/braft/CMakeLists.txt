@@ -1,5 +1,9 @@
 if(NOT TARGET protobuf::libprotobuf)
-  find_package(Protobuf CONFIG REQUIRED)
+  find_package(Protobuf CONFIG QUIET)
+endif()
+
+if(NOT TARGET protobuf::libprotobuf)
+  find_package(Protobuf MODULE REQUIRED)
 endif()
 
 add_library(quorumkit_braft_meta STATIC hard_state.cpp log_metadata.cpp proto_file.cpp snapshot_manifest.cpp storage_meta.proto)

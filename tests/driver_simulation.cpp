@@ -1,0 +1,280 @@
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "quorumkit/braft/driver.hpp"
+
+namespace {
+
+namespace raft = quorumkit::braft;
+
+void Check(bool ok, const char* what) {
+  if (!ok) {
+    throw std::runtime_error(what);
+  }
+}
+
+void Check(std::error_code ec, const char* what) {
+  if (ec) {
+    throw std::system_error(ec, what);
+  }
+}
+
+class Cluster {
+ public:
+  explicit Cluster(uint32_t seed) : random_(seed), seed_(seed) {
+    auto path = (std::filesystem::temp_directory_path() / "quorumkit-sim.XXXXXX").string();
+    Check(mkdtemp(path.data()) != nullptr, "create simulation directory");
+    root_ = std::move(path);
+  }
+
+  ~Cluster() {
+    for (auto& node : nodes_) {
+      node.driver.reset();
+    }
+
+    std::error_code ignored;
+    std::filesystem::remove_all(root_, ignored);
+  }
+
+  std::vector<std::string> Run() {
+    const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Open(i, initial);
+    }
+
+    std::optional<std::size_t> first;
+    Until([&] { return (first = Leader()).has_value(); });
+    Submit(*first, "before");
+    Until([&] { return Applied("before", 0) && Applied("before", 1) && Applied("before", 2); });
+
+    isolated_ = *first;
+    Submit(*first, "uncommitted");
+    // Let the isolated leader time out with the conflicting suffix on disk.
+    Until([&] { return !View(*first).leader_ready; });
+    Stop(*first);
+
+    std::optional<std::size_t> second;
+    Until([&] { return (second = Leader()).has_value(); });
+    Check(first != second, "minority leader survived isolation");
+    Submit(*second, "after");
+    Until([&] { return Applied("after", *second); });
+
+    isolated_.reset();
+    Open(*first, initial);
+    Until([&] { return Applied("after", *first); });
+    Check(Applied("before", *first) && !Applied("uncommitted", *first), "restart did not repair the suffix");
+
+    constexpr std::size_t learner = 3;
+    Open(learner, {});
+    auto target = initial;
+    target[*first] = peers_[learner];
+    std::ranges::sort(target);
+    Check(nodes_[*second].driver->ChangeVoters(now_, View(*second).status.hard_state.term, target), "replace voter");
+    Send(*second);
+    Until([&] {
+      auto view = View(learner);
+      return view.voters.peers == target && !view.changing_voters && Applied("after", learner);
+    });
+    Check(Applied("before", learner), "learner missed committed data");
+
+    Submit(*second, "new configuration");
+    Until([&] { return Applied("new configuration", learner); });
+    return trace_;
+  }
+
+ private:
+  struct Node {
+    uint64_t generation = 0;
+    std::unique_ptr<raft::Driver> driver;
+    std::vector<std::string> applied;
+  };
+
+  void Open(std::size_t i, std::vector<std::string> voters) {
+    auto path = root_ / peers_[i];
+    std::filesystem::create_directories(path / "raft_meta");
+    std::filesystem::create_directories(path / "log");
+
+    auto& node = nodes_[i];
+    ++node.generation;
+    std::error_code ec;
+    node.driver = raft::Driver::Open(
+        {.data_directory = path,
+         .group_id = "main",
+         .local_peer = peers_[i],
+         .snapshot_voters = {.peers = std::move(voters), .old_peers = {}}},
+        {.election_timeout_ms = 120, .election_jitter_ms = 100, .heartbeat_ms = 20, .seed = seed_}, now_,
+        [this, i](uint64_t index, const raft::StoredLogRecord& entry) {
+          auto [it, inserted] = committed_.try_emplace(index, entry);
+          const auto& known = it->second;
+          Check(inserted || (known.type == entry.type && known.term == entry.term && known.payload == entry.payload),
+                "replicas applied different entries at the same position");
+          if (entry.type == raft::EntryType::kData) {
+            nodes_[i].applied.push_back(entry.payload);
+          }
+
+          Trace(i, "apply " + std::to_string(index));
+          return std::error_code{};
+        },
+        ec);
+    Check(ec, "open replica");
+    Trace(i, "open");
+  }
+
+  void Stop(std::size_t i) {
+    auto& node = nodes_[i];
+    node.driver.reset();
+    node.applied.clear();
+    Trace(i, "stop");
+  }
+
+  bool Applied(const std::string& payload, std::size_t i) const {
+    const auto& applied = nodes_[i].applied;
+    return std::ranges::find(applied, payload) != applied.end();
+  }
+
+  raft::ReplicaView View(std::size_t i) const {
+    raft::ReplicaView view;
+    Check(nodes_[i].driver->GetView(view), "read replica view");
+    return view;
+  }
+
+  std::optional<std::size_t> Leader() const {
+    std::optional<std::size_t> leader;
+    for (std::size_t i = 0; i < nodes_.size(); ++i) {
+      if (nodes_[i].driver && View(i).leader_ready) {
+        Check(!leader, "two ready leaders in the connected cluster");
+        leader = i;
+      }
+    }
+
+    return leader;
+  }
+
+  void Submit(std::size_t i, std::string_view payload) {
+    quorumkit::LogPosition position;
+    Check(nodes_[i].driver->Submit(now_, View(i).status.hard_state.term, payload, position), "submit proposal");
+    Trace(i, "submit " + std::to_string(position.index));
+    Send(i);
+  }
+
+  bool Connected(std::size_t a, std::size_t b) const { return (isolated_ == a) == (isolated_ == b); }
+
+  void Send(std::size_t i) {
+    for (auto& request : nodes_[i].driver->TakeRequests()) {
+      const auto target = std::ranges::find(peers_, request.token.peer);
+      Check(target != peers_.end(), "unknown destination");
+      const auto j = static_cast<std::size_t>(target - peers_.begin());
+      const auto generation = nodes_[j].generation;
+      const auto complete = [this, i, generation = nodes_[i].generation, token = request.token](auto reply) {
+        auto& sender = nodes_[i];
+        if (sender.driver && sender.generation == generation) {
+          Check(sender.driver->Complete(now_, token, std::move(reply)), "complete RPC");
+          Send(i);
+        }
+      };
+
+      events_.emplace(now_ + Delay(), [this, i, j, generation, request = std::move(request), complete] {
+        auto& target = nodes_[j];
+        if (!target.driver || target.generation != generation || !Connected(i, j)) {
+          events_.emplace(now_ + 25, [complete] { complete(std::optional<raft::RpcPacket>{}); });
+          return;
+        }
+
+        raft::RpcPacket reply;
+        Check(target.driver->Receive(now_, request.token.method, request.packet, reply), "deliver RPC");
+        Trace(j, "receive " + std::to_string(static_cast<int>(request.token.method)) + " from " + std::to_string(i));
+        Send(j);
+        events_.emplace(now_ + Delay(), [this, i, j, complete, reply = std::move(reply)] {
+          complete(Connected(i, j) ? std::optional{reply} : std::nullopt);
+        });
+      });
+    }
+  }
+
+  raft::TimeMs Delay() { return 1 + random_() % 7; }
+
+  template <typename Ready>
+  void Until(Ready ready) {
+    const auto deadline = now_ + 3000;
+    while (!ready()) {
+      Check(now_ < deadline, "simulation timed out");
+      ++now_;
+
+      while (!events_.empty() && events_.begin()->first <= now_) {
+        auto event = events_.extract(events_.begin());
+        event.mapped()();
+      }
+
+      for (std::size_t i = 0; i < nodes_.size(); ++i) {
+        auto& node = nodes_[i];
+        if (!node.driver) {
+          continue;
+        }
+
+        const auto due = node.driver->NextDeadline();
+        if (due && *due <= now_) {
+          Check(node.driver->Tick(now_), "tick replica");
+          Send(i);
+        }
+      }
+    }
+  }
+
+  void Trace(std::size_t i, const std::string& event) {
+    trace_.push_back(std::to_string(now_) + " " + peers_[i] + " " + event);
+  }
+
+  const std::array<std::string, 4> peers_{"a", "b", "c", "d"};
+  std::array<Node, 4> nodes_;
+  std::map<uint64_t, raft::StoredLogRecord> committed_;
+  std::multimap<raft::TimeMs, std::function<void()>> events_;
+  std::optional<std::size_t> isolated_;
+  std::vector<std::string> trace_;
+  std::minstd_rand random_;
+  uint32_t seed_;
+  raft::TimeMs now_ = 0;
+  std::filesystem::path root_;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  uint32_t seed = 1;
+  if (argc == 2) {
+    const std::string_view arg(argv[1]);
+    const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
+    if (result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
+      std::cerr << "Expected an unsigned seed\n";
+      return 2;
+    }
+  } else if (argc != 1) {
+    std::cerr << "Usage: quorumkit_driver_simulation [seed]\n";
+    return 2;
+  }
+
+  try {
+    const auto first = Cluster(seed).Run();
+    Check(first == Cluster(seed).Run(), "same seed produced different traces");
+    std::cout << "Seed " << seed << ": " << first.size() << " trace events\n";
+  } catch (const std::exception& error) {
+    std::cerr << "Seed " << seed << ": " << error.what() << '\n';
+    return 1;
+  }
+}
