@@ -38,7 +38,11 @@ opening and closing a node, applying tasks, reporting node status, reading
 local applied data, adding and removing voters, replacing the voter list,
 and transferring leadership. Set `disable_cli`. Lease validation stays off. Close the nodes before
 destroying their server. Run blocking node methods outside the replica
-callbacks. The target covers part of the braft C++ ABI.
+callbacks. `reset_election_timeout_ms` changes the local election and
+heartbeat timers without starting an election. The one-argument form
+keeps the sum of the election timeout and clock drift. The two-argument
+form ignores invalid timing. These timers do not establish a lease.
+The target covers part of the braft C++ ABI.
 
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the

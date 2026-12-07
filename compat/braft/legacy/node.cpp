@@ -51,6 +51,8 @@ void Finish(Closure* done, const butil::Status& status = {}) {
   }
 }
 
+uint32_t HeartbeatInterval(uint32_t election_ms) { return std::max<uint32_t>(1, election_ms / 10); }
+
 std::vector<std::string> Names(const Configuration& voters) {
   std::vector<std::string> names;
   names.reserve(voters.size());
@@ -111,7 +113,8 @@ class NodeImpl final {
   NodeImpl(const GroupId& group, const PeerId& peer) : id(group, peer) {}
 
   int Init(const NodeOptions& options) {
-    if (machine_ || !options.fsm || options.election_timeout_ms < 2 || options.catchup_timeout_ms < 0) {
+    if (machine_ || !options.fsm || options.election_timeout_ms < 2 || options.catchup_timeout_ms < 0 ||
+        options.max_clock_drift_ms < 0) {
       return EINVAL;
     }
 
@@ -153,9 +156,10 @@ class NodeImpl final {
     }
 
     const auto election_ms = static_cast<uint32_t>(options.election_timeout_ms);
+    timing_budget_ms_ = static_cast<int64_t>(election_ms) + options.max_clock_drift_ms;
     auto timing = compat::DriverOptions{.election_timeout_ms = election_ms,
                                         .election_jitter_ms = election_ms,
-                                        .heartbeat_ms = std::max<uint32_t>(1, election_ms / 10)};
+                                        .heartbeat_ms = HeartbeatInterval(election_ms)};
     if (options.catchup_timeout_ms > 0) {
       timing.voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms);
     }
@@ -384,6 +388,29 @@ class NodeImpl final {
     return result.get();
   }
 
+  butil::Status ResetElectionTimeout(int timeout_ms, std::optional<int> drift_ms) {
+    if (timeout_ms < 2 || (drift_ms && *drift_ms < 0)) {
+      return {EINVAL, "Invalid election timing"};
+    }
+
+    return Run([this, timeout_ms, drift_ms](auto& driver, auto now) -> butil::Status {
+      if (!drift_ms && timeout_ms > timing_budget_ms_) {
+        return {EINVAL, "Election timeout exceeds the timing budget"};
+      }
+
+      const auto ms = static_cast<uint32_t>(timeout_ms);
+      if (const auto error = driver.SetElectionTiming(now, ms, ms, HeartbeatInterval(ms))) {
+        return ToStatus(error);
+      }
+
+      if (drift_ms) {
+        timing_budget_ms_ = static_cast<int64_t>(timeout_ms) + *drift_ms;
+      }
+
+      return {};
+    });
+  }
+
   const NodeId id;
 
  private:
@@ -547,6 +574,7 @@ class NodeImpl final {
   std::unique_ptr<StateMachine> owned_machine_;
   std::unique_ptr<compat::LiveReplica> replica_;
   bool snapshot_enabled_ = false;
+  int64_t timing_budget_ms_ = 0;
   std::atomic<compat::LiveReplica*> replica{nullptr};
   std::promise<void> stopped_;
   std::shared_future<void> stopped_future_ = stopped_.get_future();
@@ -605,6 +633,14 @@ void Node::remove_peer(const PeerId& voter, Closure* done) {
   _impl->ChangeVoters(
       [&](auto& replica, auto term, auto callback) { return replica.RemoveVoter(term, voter.to_string(), callback); },
       done);
+}
+
+butil::Status Node::reset_election_timeout_ms(int timeout_ms) {
+  return _impl->ResetElectionTimeout(timeout_ms, std::nullopt);
+}
+
+void Node::reset_election_timeout_ms(int timeout_ms, int drift_ms) {
+  (void)_impl->ResetElectionTimeout(timeout_ms, drift_ms);
 }
 
 bool Node::is_leader_lease_valid() { return false; }

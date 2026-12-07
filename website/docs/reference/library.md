@@ -17,6 +17,7 @@ storage, monotonic clock, transport, and application.
 | `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. This does not establish a read lease. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
 | `GetView` | Read the term, role, leader, voter lists, and snapshot, commit, and apply positions. |
+| `SetElectionTiming` | Change local election and heartbeat timers without starting an election. |
 
 Call the driver with nondecreasing times. Drain the outbox after each
 event. Application and storage callbacks run on the driver thread. They

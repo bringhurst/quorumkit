@@ -111,6 +111,27 @@ void ObserveFollowingBeforeApply() {
   assert((events == std::vector<std::string>{"b:1", "first", "c:2", "second", "stopped"}));
 }
 
+void ChangeElectionTiming() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && driver->NextDeadline() == 40);
+  assert(driver->SetElectionTiming(4, 10, 0, 10) == std::errc::invalid_argument);
+  assert(driver->NextDeadline() == 40);
+
+  assert(!driver->SetElectionTiming(5, 15, 0, 3));
+  assert(driver->NextDeadline() == 20);
+  assert(!driver->Tick(19) && disk.term_vote.term == 0 && disk.log.empty());
+  assert(!driver->Tick(20) && disk.term_vote.term == 1);
+  assert(driver->NextDeadline() == 23);
+
+  assert(!driver->SetElectionTiming(21, 20, 0, 1));
+  assert(driver->NextDeadline() == 22);
+  assert(!driver->Tick(22) && disk.term_vote.term == 1 && disk.log.size() == 1);
+}
+
 void ReadAppliedData() {
   Disk disk;
   disk.term_vote.term = 4;
@@ -246,6 +267,7 @@ void AppendedBeforeApplyFailure() {
 int main() {
   quorumkit::RestoreBeforeTraffic();
   quorumkit::ObserveFollowingBeforeApply();
+  quorumkit::ChangeElectionTiming();
   quorumkit::ReadAppliedData();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();

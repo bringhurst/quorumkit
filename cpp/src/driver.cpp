@@ -21,6 +21,8 @@ uint64_t PeerSeed(std::string_view peer, uint64_t seed) {
   return hash;
 }
 
+bool ValidTiming(uint32_t timeout_ms, uint32_t heartbeat_ms) { return heartbeat_ms != 0 && timeout_ms > heartbeat_ms; }
+
 std::set<std::string> Voters(const VoterConfiguration& configuration) {
   std::set<std::string> peers(configuration.peers.begin(), configuration.peers.end());
   peers.insert(configuration.old_peers.begin(), configuration.old_peers.end());
@@ -47,7 +49,7 @@ Driver::~Driver() = default;
 
 std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options, std::unique_ptr<Storage> storage,
                                      const Startup& startup, TimeMs now, Apply apply, std::error_code& ec) {
-  if (!apply || !storage || options.heartbeat_ms == 0 || options.election_timeout_ms <= options.heartbeat_ms ||
+  if (!apply || !storage || !ValidTiming(options.election_timeout_ms, options.heartbeat_ms) ||
       options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 ||
       options.voter_catchup_timeout_ms == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
@@ -477,6 +479,30 @@ std::error_code Driver::Tick(TimeMs now) {
 
   Status after;
   return EndEvent(before, replica_->BeginPreCampaign(after));
+}
+
+std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms) {
+  if (!ValidTiming(timeout_ms, heartbeat_ms)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  Status status;
+  if (auto ec = BeginEvent(now, status)) {
+    return ec;
+  }
+
+  options_.election_timeout_ms = timeout_ms;
+  options_.election_jitter_ms = jitter_ms;
+  options_.heartbeat_ms = heartbeat_ms;
+  if (status.role == QUORUMKIT_LEADER) {
+    const auto deadline = After(now, heartbeat_ms);
+    heartbeat_deadline_ = std::min(heartbeat_deadline_, deadline);
+    quorum_deadline_ = std::min(quorum_deadline_, deadline);
+  } else {
+    ResetElection();
+  }
+
+  return {};
 }
 
 std::error_code Driver::ReceiveVote(TimeMs now, const protocol::VoteRequest& request, bool pre_vote,

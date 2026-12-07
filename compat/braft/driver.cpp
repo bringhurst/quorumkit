@@ -196,6 +196,10 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
 
 std::error_code Driver::Tick(TimeMs now) { return driver_->Tick(now); }
 
+std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms) {
+  return driver_->SetElectionTiming(now, timeout_ms, jitter_ms, heartbeat_ms);
+}
+
 std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response) {
   Status status;
   if (auto ec = GetStatus(status)) {

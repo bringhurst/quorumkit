@@ -119,6 +119,10 @@ class Driver final {
   ~Driver();
 
   [[nodiscard]] std::error_code Tick(TimeMs now);
+
+  // Change the local timers without starting an election or changing term.
+  [[nodiscard]] std::error_code SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
+                                                  uint32_t heartbeat_ms);
   [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
   [[nodiscard]] std::vector<OutboundRequest> TakeRequests();
 
