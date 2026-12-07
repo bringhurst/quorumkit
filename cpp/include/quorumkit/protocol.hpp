@@ -1,9 +1,12 @@
 #ifndef QUORUMKIT_PROTOCOL_HPP
 #define QUORUMKIT_PROTOCOL_HPP
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
+#include "quorumkit/log_storage.hpp"
 #include "quorumkit/types.hpp"
 
 namespace quorumkit::protocol {
@@ -24,6 +27,24 @@ struct VoteResponse {
   uint64_t term;
   bool granted;
   std::optional<uint64_t> previous_term;
+};
+
+struct AppendHeader {
+  Route route;
+  uint64_t term;
+  LogPosition previous;
+  uint64_t leader_commit;
+};
+
+struct AppendRequest {
+  AppendHeader header;
+  std::vector<LogEntry> entries;
+};
+
+struct AppendResponse {
+  uint64_t term;
+  bool success;
+  std::optional<uint64_t> last_index;
 };
 
 }  // namespace quorumkit::protocol

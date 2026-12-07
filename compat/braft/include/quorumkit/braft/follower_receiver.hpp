@@ -130,6 +130,11 @@ class FollowerReceiver final {
     SnapshotManifest expected;
   };
 
+  struct AppendBatch {
+    uint64_t id;
+    protocol::AppendRequest request;
+  };
+
   struct PendingReplication {
     uint64_t id;
     uint64_t last;
@@ -158,6 +163,14 @@ class FollowerReceiver final {
                                                      Status& status);
   [[nodiscard]] std::error_code ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
                                                       uint64_t request_term, std::string_view response, Status& status);
+  [[nodiscard]] std::error_code ReceiveAppend(const protocol::AppendHeader& header,
+                                              std::span<const LogEntryView> entries, protocol::AppendResponse& response,
+                                              bool& leader_contact);
+  [[nodiscard]] std::error_code BuildAppend(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
+                                            AppendBatch& batch);
+  [[nodiscard]] std::error_code CompleteAppend(std::string_view peer, uint64_t call_id,
+                                               const protocol::AppendResponse* response, bool* contact);
+  [[nodiscard]] bool HasPendingAppend(std::string_view peer, uint64_t call_id) const;
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
                                                   uint64_t& configuration_index) const;
