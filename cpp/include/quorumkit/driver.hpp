@@ -110,7 +110,8 @@ struct PeerReplication {
   uint64_t append_entries;
   bool installing_snapshot;
   std::optional<uint64_t> read_only_from;
-  int consecutive_errors = 0;  // Cleared by a well-formed AppendEntries reply.
+  int consecutive_errors = 0;                   // Cleared by a well-formed AppendEntries reply.
+  std::optional<TimeMs> last_append_send_ms{};  // Send time of the latest current-term AppendEntries reply.
 };
 
 struct ReplicaView {
@@ -180,6 +181,10 @@ class Driver final {
   // Return the unchanged token to the instance that issued it. Pass no reply
   // on a transport failure or timeout to allow another replication request.
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const Reply* reply);
+  // Use the transport's send time for diagnostics instead of queued_at.
+  // Use the same clock for all send times on this driver.
+  [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const Reply* reply,
+                                         TimeMs transport_send_ms);
 
   // Return a reply or a download ID. Stage the payload off-thread and
   // complete the install with the ID. Pass no stage if the download fails.

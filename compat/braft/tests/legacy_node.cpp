@@ -8,6 +8,7 @@
 #include <braft/storage.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
+#include <butil/time.h>
 #include <gflags/gflags.h>
 
 #include <algorithm>
@@ -396,6 +397,7 @@ void ChangeAndTransfer() {
   leader.change_peers(options.initial_conf, &change);
   assert(change.Result() == 0);
 
+  const auto before_add = butil::monotonic_time_ms();
   Done add;
   leader.add_peer(second_server.peer(), &add);
   assert(add.Result() == 0);
@@ -406,6 +408,8 @@ void ChangeAndTransfer() {
   const auto& replication = status.stable_followers.at(second_server.peer());
   assert(replication.valid && !replication.installing_snapshot);
   assert(replication.next_index == status.last_index + 1);
+  assert(replication.last_rpc_send_timestamp >= before_add);
+  assert(replication.last_rpc_send_timestamp <= butil::monotonic_time_ms());
   learner.get_status(&status);
   assert(status.stable_followers.empty() && status.unstable_followers.empty());
 

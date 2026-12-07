@@ -285,6 +285,11 @@ std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& r
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply) {
+  return Complete(now, token, reply, token.queued_at);
+}
+
+std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply,
+                                 TimeMs transport_send_ms) {
   const auto kind = Kind(token.method);
   if (!kind) {
     return std::make_error_code(std::errc::operation_not_supported);
@@ -310,7 +315,7 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
     return ec;
   }
 
-  return driver_->Complete(now, request, &decoded);
+  return driver_->Complete(now, request, &decoded, transport_send_ms);
 }
 
 std::vector<OutboundRequest> Driver::TakeRequests() {

@@ -86,7 +86,8 @@ class ReplicaState final {
   [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,
                                             std::optional<TimeMs> lease_send_time = {});
   [[nodiscard]] std::error_code CompleteAppend(std::string_view peer, uint64_t call_id,
-                                               const protocol::AppendResponse* response, bool* contact);
+                                               const protocol::AppendResponse* response, bool* contact,
+                                               std::optional<TimeMs> send_ms = {});
   [[nodiscard]] bool HasPendingAppend(std::string_view peer, uint64_t call_id) const;
   [[nodiscard]] std::error_code ReceiveTransfer(const protocol::TransferRequest& request,
                                                 protocol::TransferResponse& response, bool hold_vote = false);
@@ -131,6 +132,7 @@ class ReplicaState final {
     int consecutive_errors = 0;
     bool confirmed = false;
     std::optional<uint64_t> read_only_from{};
+    std::optional<TimeMs> last_append_send_ms{};
     std::optional<PendingReplication> pending{};
     std::optional<LeaseContact> lease_contact{};
 

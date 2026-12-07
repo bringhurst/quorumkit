@@ -24,6 +24,11 @@ storage, monotonic clock, transport, and application.
 | `ScheduleCampaign` | Change a follower's timing and schedule one pre-vote. |
 | `SetReadOnly` | Pause new data proposals on this replica. |
 
+A peer's `last_append_send_ms` describes the request that received the latest
+current-term append reply. `Complete` uses the queue time by default. A
+transport can pass the actual send time for reporting. Use one clock for all
+reported send times. The driver uses its own event clock for Raft timers.
+
 Set `append_bytes_target` to finish a batch once its data reaches the
 chosen size. A single entry may bring the batch past that size.
 `max_bytes_per_append` caps the sum of data bytes and voter ID bytes in

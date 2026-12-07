@@ -700,6 +700,10 @@ bool Driver::ExpectsReply(const RequestToken& token, TimeMs now, const Status& s
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Reply* reply) {
+  return Complete(now, token, reply, token.queued_at);
+}
+
+std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Reply* reply, TimeMs transport_send_ms) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -732,7 +736,7 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
       if (token.kind == RequestKind::kAppend) {
         const auto* response = reply ? std::get_if<protocol::AppendResponse>(reply) : nullptr;
         wrong_reply = reply && !response;
-        result = replica_->CompleteAppend(token.peer, token.id, response, &contact);
+        result = replica_->CompleteAppend(token.peer, token.id, response, &contact, transport_send_ms);
       } else {
         const auto* response = reply ? std::get_if<protocol::SnapshotResponse>(reply) : nullptr;
         wrong_reply = reply && !response;
