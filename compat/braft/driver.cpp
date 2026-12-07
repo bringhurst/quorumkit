@@ -100,9 +100,9 @@ std::error_code DecodeReply(RequestKind kind, const RpcPacket& packet, Reply& re
 
 }  // namespace
 
-Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path data_directory,
+Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory,
                StartSnapshotReader start)
-    : driver_(std::move(driver)), data_directory_(std::move(data_directory)), start_(std::move(start)) {}
+    : driver_(std::move(driver)), snapshot_directory_(std::move(snapshot_directory)), start_(std::move(start)) {}
 
 Driver::~Driver() = default;
 
@@ -115,7 +115,12 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     return {};
   }
 
-  auto storage = detail::OpenStorage(replica.data_directory, replica.log_options, ec);
+  auto paths = detail::StoragePaths(replica);
+  if (replica.storage_directories && (ec = detail::CheckStoragePaths(paths))) {
+    return {};
+  }
+
+  auto storage = detail::OpenStorage(paths, replica.log_options, ec);
   if (!storage) {
     return {};
   }
@@ -124,7 +129,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
   std::optional<PublishedSnapshot> latest;
   if (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0) {
     boot.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) -> std::error_code {
-      if (auto error = detail::LoadRestorableSnapshot(replica.data_directory / "snapshot", latest)) {
+      if (auto error = detail::LoadRestorableSnapshot(paths.snapshot, latest)) {
         return error;
       }
 
@@ -180,7 +185,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
   }
 
   return std::unique_ptr<Driver>(
-      new Driver(std::move(driver), std::move(replica.data_directory), std::move(options.start_snapshot_reader)));
+      new Driver(std::move(driver), std::move(paths.snapshot), std::move(options.start_snapshot_reader)));
 }
 
 std::error_code Driver::Tick(TimeMs now) { return driver_->Tick(now); }
@@ -289,7 +294,7 @@ std::vector<OutboundRequest> Driver::TakeRequests() {
   requests.reserve(outgoing.size());
   for (const auto& out : outgoing) {
     OutboundRequest request;
-    if (EncodeRequest(out, data_directory_ / "snapshot", start_, request)) {
+    if (EncodeRequest(out, snapshot_directory_, start_, request)) {
       // An unavailable snapshot reader or a failed encode is a failed send.
       DriverAccess::Drop(*driver_, out.token);
       continue;
@@ -309,7 +314,7 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& reques
   }
 
   SnapshotAdmission admission;
-  const auto prepare = [&] { return detail::MakeSnapshotDirectory(data_directory_); };
+  const auto prepare = [&] { return detail::MakeSnapshotDirectory(snapshot_directory_); };
   if (auto ec = driver_->BeginSnapshotInstall(now, std::move(offer.request), prepare, admission)) {
     return ec;
   }
@@ -322,13 +327,13 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& reques
   download = SnapshotDownloadTask{.id = std::get<uint64_t>(admission),
                                   .reader = std::move(offer.reader),
                                   .expected = std::move(offer.manifest),
-                                  .storage = data_directory_ / "snapshot"};
+                                  .storage = snapshot_directory_};
   return {};
 }
 
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
                                                 const FollowerReceiver::LoadSnapshot& load, RpcPacket& response) {
-  const auto install = stage ? std::optional{detail::StageInstall(data_directory_, *stage, load)} : std::nullopt;
+  const auto install = stage ? std::optional{detail::StageInstall(snapshot_directory_, *stage, load)} : std::nullopt;
   protocol::SnapshotResponse reply;
   if (auto ec = driver_->CompleteSnapshotInstall(now, id, install ? &*install : nullptr, reply)) {
     return ec;
@@ -338,7 +343,7 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedS
 }
 
 std::error_code Driver::SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& capture) {
-  return driver_->SaveSnapshot(now, detail::CaptureIn(data_directory_, capture));
+  return driver_->SaveSnapshot(now, detail::CaptureIn(snapshot_directory_, capture));
 }
 
 std::optional<TimeMs> Driver::NextDeadline() const { return driver_->NextDeadline(); }

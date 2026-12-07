@@ -18,6 +18,7 @@
 #include "file.hpp"
 #include "peer_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "segment_storage.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
@@ -100,33 +101,68 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
   return channel->Init(address.c_str(), &options) == 0 ? channel : nullptr;
 }
 
-std::error_code PrepareStorage(const std::filesystem::path& data, detail::File& lock) {
-  std::error_code ec;
-  std::filesystem::create_directories(data, ec);
-  if (ec) {
-    return ec;
-  }
+constexpr int kDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
 
-  constexpr int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
-  lock = detail::File(open(data.c_str(), flags));
-  if (lock.Get() < 0 || flock(lock.Get(), LOCK_EX | LOCK_NB) != 0) {
+std::error_code LockDirectory(const std::filesystem::path& path, std::vector<detail::File>& locks) {
+  detail::File directory(open(path.c_str(), kDirectory));
+  if (directory.Get() < 0 || flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
     return detail::SysError();
   }
 
-  for (const auto* name : {"log", "raft_meta", "snapshot"}) {
-    std::filesystem::create_directory(data / name, ec);
-    if (ec) {
+  locks.push_back(std::move(directory));
+  return {};
+}
+
+std::error_code PrepareStorage(const FollowerOptions& options, std::vector<detail::File>& locks) {
+  const auto paths = detail::StoragePaths(options);
+  if (options.storage_directories) {
+    if (auto ec = detail::CheckStoragePaths(paths)) {
       return ec;
     }
   }
 
-  if (auto error = detail::SyncDirectory(lock.Get())) {
+  const auto& root = options.data_directory;
+  std::error_code ec;
+  std::filesystem::create_directories(root, ec);
+  if (ec) {
+    return ec;
+  }
+
+  if (auto error = LockDirectory(root, locks)) {
     return error;
   }
 
-  const auto parent_path = data.parent_path();
-  const detail::File parent(open(parent_path.empty() ? "." : parent_path.c_str(), flags));
-  return parent.Get() >= 0 ? detail::SyncDirectory(parent.Get()) : detail::SysError();
+  if (!options.storage_directories) {
+    for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot}) {
+      std::filesystem::create_directory(*path, ec);
+      if (ec) {
+        return ec;
+      }
+    }
+  }
+
+  if (auto error = detail::SyncDirectory(locks.front().Get())) {
+    return error;
+  }
+
+  const auto parent_path = root.parent_path();
+  const detail::File parent(open(parent_path.empty() ? "." : parent_path.c_str(), kDirectory));
+  if (parent.Get() < 0) {
+    return detail::SysError();
+  }
+
+  if (auto error = detail::SyncDirectory(parent.Get())) {
+    return error;
+  }
+
+  // SegmentLog locks the log directory when it opens.
+  for (const auto* path : {&paths.raft_meta, &paths.snapshot}) {
+    if (auto error = LockDirectory(*path, locks)) {
+      return error;
+    }
+  }
+
+  return {};
 }
 
 }  // namespace
@@ -229,12 +265,12 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return Invalid();
     }
 
-    detail::File storage_lock(-1);
-    if (auto ec = PrepareStorage(options.replica.data_directory, storage_lock)) {
+    std::vector<detail::File> storage_locks;
+    if (auto ec = PrepareStorage(options.replica, storage_locks)) {
       return ec;
     }
 
-    if (auto ec = detail::RemoveAbandonedSnapshots(options.replica.data_directory / "snapshot")) {
+    if (auto ec = detail::RemoveAbandonedSnapshots(detail::StoragePaths(options.replica).snapshot)) {
       return ec;
     }
 
@@ -286,7 +322,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return ec;
     }
 
-    directory_lock = std::move(storage_lock);
+    directory_locks = std::move(storage_locks);
     driver = std::move(opened);
     saved_through = driver->AppliedIndex();
     if (options.snapshot_interval_ms != 0 && callbacks.capture) {
@@ -373,7 +409,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   void FinishDownload(uint64_t id, std::shared_ptr<StagedSnapshot> stage) {
     downloading = false;
-    if (!driver) {
+    if (stop_pending) {
       stage.reset();
       if (!pruning) {
         FinishStop();
@@ -435,7 +471,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
     pruning = true;
     prune_through = index;
-    downloads.Post([weak = weak_from_this(), directory = options.replica.data_directory / "snapshot", index] {
+    downloads.Post([weak = weak_from_this(), directory = detail::StoragePaths(options.replica).snapshot, index] {
       const auto error = PruneSnapshots(directory, static_cast<int64_t>(index));
       if (auto self = weak.lock()) {
         self->worker.Post([weak, index, error] {
@@ -449,7 +485,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   void FinishPrune(uint64_t index, std::error_code error) {
     pruning = false;
-    if (!driver) {
+    if (stop_pending) {
       if (!downloading) {
         FinishStop();
       }
@@ -515,7 +551,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     timer = due;
     worker.Post(
         [weak = weak_from_this(), due] {
-          if (const auto self = weak.lock(); self && self->driver && self->timer == due) {
+          if (const auto self = weak.lock(); self && !self->stop_pending && self->timer == due) {
             self->timer.reset();
             self->Tick();
           }
@@ -697,9 +733,9 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     canceled->store(true);
     worker.Post([weak = weak_from_this()] {
       if (auto self = weak.lock()) {
+        self->stop_pending = true;
         self->route.reset();
         self->download_reply = {};
-        self->driver.reset();
         self->FinishVoterChange(Canceled());
         if (!self->downloading && !self->pruning) {
           self->FinishStop();
@@ -709,7 +745,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   void FinishStop() {
-    directory_lock = detail::File(-1);
+    driver.reset();
+    directory_locks.clear();
 
     std::unique_lock lock(ingress);
     while (!stop_callbacks.empty()) {
@@ -742,8 +779,9 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::promise<void> stopped;
   std::shared_future<void> joined;
 
-  detail::File directory_lock{-1};
+  std::vector<detail::File> directory_locks;
   std::unique_ptr<Driver> driver;
+  bool stop_pending = false;
   std::optional<VoterChange> voter_change;
   RpcEndpoint::Lease route;
   std::map<std::pair<std::string, int>, std::shared_ptr<brpc::Channel>> channels;

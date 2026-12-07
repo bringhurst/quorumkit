@@ -13,8 +13,15 @@ application. Take a snapshot and commit a second write.
 4. Stop and join QuorumKit. Reopen the copy with braft. Verify all three
    writes and check that the election term advanced across the handoff.
 
-QuorumKit locks the replica directory. Stock braft does not take that lock.
-The host must prevent two owners from opening the same files.
+When braft uses separate local storage paths, set
+`FollowerOptions::storage_directories` to the three existing directories.
+Pass a separate `data_directory` for the live replica's ownership lock.
+Create and sync the three directories before opening a new replica with
+this option. QuorumKit does not create missing configured paths.
+
+The live adapter locks the replica directory and its storage directories.
+Stock braft does not take the replica directory lock. The host must prevent
+two owners from opening the same files.
 
 ## Rolling handoff
 

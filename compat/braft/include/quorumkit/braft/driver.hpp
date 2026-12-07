@@ -117,10 +117,11 @@ class Driver final {
   [[nodiscard]] std::error_code ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const;
 
  private:
-  Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path data_directory, StartSnapshotReader start);
+  Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory,
+         StartSnapshotReader start);
 
   std::unique_ptr<quorumkit::Driver> driver_;
-  std::filesystem::path data_directory_;
+  std::filesystem::path snapshot_directory_;
   StartSnapshotReader start_;
 };
 

@@ -31,17 +31,19 @@ SnapshotManifest ToManifest(const SnapshotMetadata& metadata) {
 
 namespace detail {
 
-std::error_code MakeSnapshotDirectory(const std::filesystem::path& data) {
-  const File parent(open(data.c_str(), kReadDirectory));
+std::error_code MakeSnapshotDirectory(const std::filesystem::path& directory) {
+  const auto parent_path = directory.parent_path();
+  const auto name = directory.filename();
+  const File parent(open(parent_path.empty() ? "." : parent_path.c_str(), kReadDirectory));
   if (parent.Get() < 0) {
     return SysError();
   }
 
-  if (mkdirat(parent.Get(), "snapshot", 0755) < 0 && errno != EEXIST) {
+  if (mkdirat(parent.Get(), name.c_str(), 0755) < 0 && errno != EEXIST) {
     return SysError();
   }
 
-  const File snapshot(openat(parent.Get(), "snapshot", kReadDirectory));
+  const File snapshot(openat(parent.Get(), name.c_str(), kReadDirectory));
   if (snapshot.Get() < 0) {
     return SysError();
   }
@@ -131,11 +133,11 @@ std::error_code DecodeSnapshotReply(const RpcPacket& packet, protocol::SnapshotR
   return {};
 }
 
-StagedInstall StageInstall(const std::filesystem::path& data, StagedSnapshot& stage,
+StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapshot& stage,
                            const FollowerReceiver::LoadSnapshot& load) {
   return {.verify =
-              [&data, &stage, &load](const SnapshotMetadata& expected) {
-                if (!load || stage.Published() || stage.Directory().parent_path() != data / "snapshot" ||
+              [&directory, &stage, &load](const SnapshotMetadata& expected) {
+                if (!load || stage.Published() || stage.Directory().parent_path() != directory ||
                     !SameSnapshotMetadata(stage.Manifest(), ToManifest(expected))) {
                   return Invalid();
                 }
@@ -146,18 +148,18 @@ StagedInstall StageInstall(const std::filesystem::path& data, StagedSnapshot& st
                       .load = [&stage, &load] { return load(stage.Directory(), stage.Manifest()); }}};
 }
 
-CaptureSnapshot CaptureIn(const std::filesystem::path& data, const StagedSnapshot::Capture& capture) {
-  return [&data, &capture](const SnapshotMetadata& metadata) -> SnapshotPublication {
+CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const StagedSnapshot::Capture& capture) {
+  return [&directory, &capture](const SnapshotMetadata& metadata) -> SnapshotPublication {
     if (!capture) {
       return {.error = Invalid()};
     }
 
-    if (auto ec = MakeSnapshotDirectory(data)) {
+    if (auto ec = MakeSnapshotDirectory(directory)) {
       return {.error = ec};
     }
 
     std::error_code ec;
-    auto stage = StagedSnapshot::CaptureLocal(data / "snapshot", ToManifest(metadata), capture, ec);
+    auto stage = StagedSnapshot::CaptureLocal(directory, ToManifest(metadata), capture, ec);
     if (ec) {
       return {.error = ec};
     }
@@ -182,7 +184,7 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
   }
 
   quorumkit::detail::ReplicaState::SnapshotAdmission result;
-  const auto prepare = [&] { return detail::MakeSnapshotDirectory(data_directory_); };
+  const auto prepare = [&] { return detail::MakeSnapshotDirectory(snapshot_directory_); };
   const auto ec = state_->ReceiveSnapshot(std::move(offer.request), prepare, result);
   if (contact) {
     *contact = result.contact;
@@ -200,13 +202,13 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
   download = SnapshotDownloadTask{.id = *result.download_id,
                                   .reader = std::move(offer.reader),
                                   .expected = std::move(offer.manifest),
-                                  .storage = data_directory_ / "snapshot"};
+                                  .storage = snapshot_directory_};
   return {};
 }
 
 std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSnapshot* stage, const LoadSnapshot& load,
                                                           RpcPacket& response) {
-  const auto install = stage ? std::optional{detail::StageInstall(data_directory_, *stage, load)} : std::nullopt;
+  const auto install = stage ? std::optional{detail::StageInstall(snapshot_directory_, *stage, load)} : std::nullopt;
   protocol::SnapshotResponse result;
   if (auto ec = state_->InstallSnapshot(id, install ? &*install : nullptr, result)) {
     return ec;
@@ -216,7 +218,7 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
 }
 
 std::error_code FollowerReceiver::SaveSnapshot(uint64_t applied, const StagedSnapshot::Capture& capture) {
-  return state_->CaptureAt(applied, detail::CaptureIn(data_directory_, capture));
+  return state_->CaptureAt(applied, detail::CaptureIn(snapshot_directory_, capture));
 }
 
 std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, const StartSnapshotReader& start,
@@ -231,7 +233,7 @@ std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, con
     return ec;
   }
 
-  if (auto ec = detail::EncodeSnapshot(data_directory_ / "snapshot", start, request, next)) {
+  if (auto ec = detail::EncodeSnapshot(snapshot_directory_, start, request, next)) {
     (void)state_->CompleteSnapshot(peer, next.id, nullptr, nullptr);
     return ec;
   }

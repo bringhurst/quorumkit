@@ -1,7 +1,9 @@
 #ifndef QUORUMKIT_BRAFT_FOLLOWER_RECEIVER_HPP
 #define QUORUMKIT_BRAFT_FOLLOWER_RECEIVER_HPP
 
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,6 +22,12 @@ namespace quorumkit::braft {
 
 using quorumkit::VoterConfiguration;
 
+struct StorageDirectories {
+  std::filesystem::path log;
+  std::filesystem::path raft_meta;
+  std::filesystem::path snapshot;
+};
+
 struct FollowerOptions {
   std::filesystem::path data_directory;
   std::string group_id;
@@ -27,6 +35,10 @@ struct FollowerOptions {
   LogPosition snapshot{};
   VoterConfiguration snapshot_voters;
   SegmentLog::Options log_options{};
+
+  // Use three existing directories in place of the ones under data_directory.
+  // The live adapter still takes its ownership lock on data_directory.
+  std::optional<StorageDirectories> storage_directories{};
 };
 
 struct VoteCall {
@@ -129,7 +141,7 @@ class FollowerReceiver final {
   [[nodiscard]] std::optional<std::string> PreferredTransferTarget() const;
 
  private:
-  FollowerReceiver(std::filesystem::path data_directory, std::unique_ptr<quorumkit::detail::ReplicaState> state);
+  FollowerReceiver(std::filesystem::path snapshot_directory, std::unique_ptr<quorumkit::detail::ReplicaState> state);
 
   [[nodiscard]] std::error_code VotePacket(std::string_view request, std::string& response, bool pre_vote,
                                            bool* granted);
@@ -137,7 +149,7 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
                                                       uint64_t request_term, std::string_view response, Status& status);
 
-  std::filesystem::path data_directory_;
+  std::filesystem::path snapshot_directory_;
   std::unique_ptr<quorumkit::detail::ReplicaState> state_;
 };
 
