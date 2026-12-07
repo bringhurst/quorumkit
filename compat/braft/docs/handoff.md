@@ -45,3 +45,27 @@ braft before rollback. All three voters apply the same writes in order.
 Test with your application and the exact braft build you deploy. Include
 interrupted snapshots and membership changes in your rehearsal. The
 [compatibility reference](./coverage.md) lists the supported formats.
+
+## Recover after quorum loss
+
+Bring back enough original voters to form a quorum when possible. Reopen
+those replicas with their original IDs and stores. Use a normal voter
+change to replace unavailable peers after the group can commit again.
+
+If the quorum is lost for good, recover into a new group. The last
+available checkpoint may be missing writes the old group confirmed.
+Decide which checkpoint to recover and which writes need reconciliation
+before opening the new group to clients.
+
+1. Fence off the old group. Stop its remaining replicas and remove their
+   client routes. Keep its stores for recovery and investigation.
+2. Choose a new group ID and empty stores. Load the same application
+   checkpoint on each new voter. Use `braft::bootstrap` with the same
+   voter list and checkpoint index on each replica.
+3. Start the new group and verify the recovered application state. Route
+   clients to the new group after it can commit writes. Renew sessions
+   and fences tied to the old group.
+
+Do not rejoin a recovered old voter to the new group using its old files.
+After clients write to the new group, the old stores no longer describe
+its history.

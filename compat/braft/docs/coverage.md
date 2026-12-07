@@ -122,5 +122,6 @@ Keep using mixed mode after a failure so reopen can repair both copies.
 Before dropping either copy, stop the replica and check that the two agree.
 
 The adapter rejects voter lists with witnesses in configuration records and
-snapshots. The CLI does not serve `reset_peer`, which bypasses the normal
-quorum rules.
+snapshots. `Node::reset_peers` returns `ENOTSUP`. The CLI does not serve
+`reset_peer`. Use a [separate group](./handoff.md#recover-after-quorum-loss)
+when you cannot bring back a quorum.

@@ -303,6 +303,8 @@ void ChangeAndTransfer() {
   voters.add_peer(second_server.peer());
   std::vector<braft::PeerId> listed;
   assert(leader.list_peers(&listed).ok() && voters.equals(listed));
+  assert(leader.reset_peers(options.initial_conf).error_code() == ENOTSUP);
+  assert(leader.list_peers(&listed).ok() && voters.equals(listed));
   second.WaitForDataAndVoters({"first"}, 2);
   assert(second.LeaderAtApply("first") == first_server.peer());
 
