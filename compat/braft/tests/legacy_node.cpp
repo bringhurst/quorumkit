@@ -45,6 +45,8 @@ class DataDirectory {
     return options;
   }
 
+  const std::filesystem::path& Path() const { return path_; }
+
   std::string SnapshotUri() const { return "local://" + (path_ / "snapshot").string(); }
 
  private:
@@ -339,17 +341,74 @@ void StopOnApplyFailure() {
   assert(status.state == braft::STATE_ERROR);
 }
 
-#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
-void CaptureAndReopen() {
-  DataDirectory directory;
+void OpenSeparateLocalStores() {
+  DataDirectory log_store;
+  DataDirectory meta_store;
   Server server;
+  const auto records = log_store.Path() / "records";
+  const auto terms = meta_store.Path() / "term-and-vote";
+  std::filesystem::create_directory(records);
+  std::filesystem::create_directory(terms);
+
+  const auto make_options = [&](App& app) {
+    auto options = log_store.Options(app);
+    options.log_uri = "local://" + records.string() + "/";
+    options.raft_meta_uri = "local://" + terms.string();
+    options.initial_conf.add_peer(server.peer());
+    return options;
+  };
+
+  {
+    App app;
+    braft::Node node("separate", server.peer());
+    assert(node.init(make_options(app)) == 0);
+    (void)app.WaitForLeader();
+    assert(Submit(node, "durable") == 0);
+
+    Done saved;
+    node.snapshot(&saved);
+    assert(saved.Result() == ENOTSUP);
+
+    DataDirectory other;
+    App duplicate_app;
+    auto duplicate = make_options(duplicate_app);
+    duplicate.log_uri = "local://" + other.Path().string();
+    braft::Node duplicate_node("other", server.peer());
+    assert(duplicate_node.init(duplicate) == EWOULDBLOCK);
+    assert(std::filesystem::is_empty(other.Path()));
+  }
+
+  App app;
+  braft::Node node("separate", server.peer());
+  assert(node.init(make_options(app)) == 0);
+  (void)app.WaitForLeader();
+  braft::UserLog log;
+  assert(node.read_committed_user_log(1, &log).ok());
+  assert(log.log_data().to_string() == "durable");
+}
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+void CaptureAndReopen(bool separate) {
+  DataDirectory directory;
+  DataDirectory snapshots;
+  Server server;
+  if (separate) {
+    std::filesystem::create_directory(directory.Path() / "log");
+    std::filesystem::create_directory(directory.Path() / "raft_meta");
+    std::filesystem::create_directory(snapshots.Path() / "snapshot");
+  }
+
+  const auto make_options = [&](App& app) {
+    auto options = directory.Options(app);
+    options.snapshot_uri = (separate ? snapshots : directory).SnapshotUri();
+    options.snapshot_interval_s = 0;
+    return options;
+  };
   {
     App app;
     braft::Node node("snapshots", server.peer());
-    auto options = directory.Options(app);
+    auto options = make_options(app);
     options.initial_conf.add_peer(server.peer());
-    options.snapshot_uri = directory.SnapshotUri();
-    options.snapshot_interval_s = 0;
     assert(node.init(options) == 0);
     (void)app.WaitForLeader();
     assert(Submit(node, "checkpoint") == 0);
@@ -367,10 +426,7 @@ void CaptureAndReopen() {
 
   App recovered;
   braft::Node node("snapshots", server.peer());
-  auto options = directory.Options(recovered);
-  options.snapshot_uri = directory.SnapshotUri();
-  options.snapshot_interval_s = 0;
-  assert(node.init(options) == 0 && recovered.restores == 1);
+  assert(node.init(make_options(recovered)) == 0 && recovered.restores == 1);
   (void)recovered.WaitForLeader();
   assert(Submit(node, "reopened") == 0);
   recovered.WaitForDataAndVoters({"checkpoint", "suffix", "reopened"}, 1);
@@ -427,8 +483,10 @@ void CatchUpFromSnapshot() {
 int main() {
   ChangeAndTransfer();
   StopOnApplyFailure();
+  OpenSeparateLocalStores();
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
-  CaptureAndReopen();
+  CaptureAndReopen(false);
+  CaptureAndReopen(true);
   CatchUpFromSnapshot();
 #endif
 }

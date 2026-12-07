@@ -203,6 +203,10 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
   std::array<std::filesystem::path, directories.size()> canonical;
   for (std::size_t i = 0; i < directories.size(); ++i) {
     const auto& path = *directories[i];
+    if (&path == &paths.snapshot && path.empty()) {
+      continue;
+    }
+
     if (!path.has_filename() || path.filename() == "." || path.filename() == "..") {
       return std::make_error_code(std::errc::invalid_argument);
     }
@@ -227,7 +231,7 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
   // so alternate spellings on a case-insensitive filesystem cannot hide it.
   for (const auto& path : canonical) {
     for (const auto& other : canonical) {
-      if (&path == &other) {
+      if (&path == &other || path.empty() || other.empty()) {
         continue;
       }
 

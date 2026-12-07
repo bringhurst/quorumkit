@@ -14,11 +14,12 @@ application. Take a snapshot and commit a second write.
    writes and check that the election term advanced across the handoff.
 
 When braft uses separate local storage paths, set
-`FollowerOptions::storage_directories` to the three existing directories.
-Keep each directory outside the other two. Pass a separate `data_directory`
-for the live replica's ownership lock.
-Create and sync the three directories before opening a new replica with
-this option. QuorumKit does not create missing configured paths.
+`FollowerOptions::storage_directories` to the existing directories. An empty
+snapshot path turns off snapshot storage. Keep each directory outside the
+others. The live adapter locks the configured stores and also locks
+`data_directory` if set. Create and sync the storage directories before
+opening a new replica with this option. QuorumKit does not create missing
+configured paths.
 
 The live adapter locks the replica directory and its storage directories.
 Stock braft does not take the replica directory lock. The host must prevent

@@ -25,7 +25,7 @@ using quorumkit::VoterConfiguration;
 struct StorageDirectories {
   std::filesystem::path log;
   std::filesystem::path raft_meta;
-  std::filesystem::path snapshot;
+  std::filesystem::path snapshot;  // Empty disables snapshot storage.
 };
 
 struct FollowerOptions {
@@ -36,9 +36,9 @@ struct FollowerOptions {
   VoterConfiguration snapshot_voters;
   SegmentLog::Options log_options{};
 
-  // Use three existing directories in place of the ones under data_directory.
-  // None may be inside another.
-  // The live adapter still takes its ownership lock on data_directory.
+  // Use existing storage directories in place of the ones under data_directory.
+  // None may be inside another. The live adapter locks each store and also
+  // locks data_directory if given.
   std::optional<StorageDirectories> storage_directories{};
 };
 

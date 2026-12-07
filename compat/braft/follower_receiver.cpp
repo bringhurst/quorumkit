@@ -45,6 +45,11 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
   }
 
   auto paths = detail::StoragePaths(options);
+  if (paths.snapshot.empty() && (options.snapshot.index != 0 || options.snapshot.term != 0)) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
   if (options.storage_directories && (ec = detail::CheckStoragePaths(paths))) {
     return {};
   }
