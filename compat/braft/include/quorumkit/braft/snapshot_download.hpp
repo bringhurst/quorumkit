@@ -24,6 +24,10 @@ struct SnapshotDownloadOptions {
   std::size_t chunk_bytes = 128 * 1024;
   uint64_t max_snapshot_bytes = uint64_t{1} << 40;
   std::shared_ptr<const SnapshotRateLimit> rate_limit{};
+
+  // Reuse immutable files from the latest local snapshot when name and
+  // application checksum match. Reused bytes count toward max_snapshot_bytes.
+  bool reuse_local_files = false;
 };
 
 // Own a private directory until publication. Downloads can run on a worker.

@@ -204,6 +204,7 @@ class NodeImpl final {
 
     auto live = compat::LiveReplica::Options{.replica = std::move(storage),
                                              .driver = std::move(timing),
+                                             .download = {.reuse_local_files = options.filter_before_copy_remote},
                                              .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
                                              .prune_snapshots = snapshots,
                                              .accept_cli = !options.disable_cli};

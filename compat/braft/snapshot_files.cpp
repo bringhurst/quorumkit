@@ -113,6 +113,31 @@ std::error_code ReadChunk(int root, const wire::GetFileRequest& request, const S
 
 }  // namespace
 
+std::optional<uint64_t> detail::LinkSnapshotPayload(int root, std::string_view name, const std::filesystem::path& path,
+                                                    uint64_t budget) {
+  std::error_code ec;
+  const auto file = OpenSnapshotFile(root, name, ec);
+  struct stat source{};
+  if (ec || fstat(file.Get(), &source) != 0 || !S_ISREG(source.st_mode) || source.st_size < 0 ||
+      static_cast<uint64_t>(source.st_size) > budget) {
+    return std::nullopt;
+  }
+
+  const std::string relative(name);
+  if (linkat(root, relative.c_str(), AT_FDCWD, path.c_str(), 0) != 0) {
+    return std::nullopt;
+  }
+
+  // Match the file opened without symlinks. The stage has no other writers.
+  struct stat linked{};
+  if (lstat(path.c_str(), &linked) != 0 || linked.st_dev != source.st_dev || linked.st_ino != source.st_ino) {
+    (void)unlink(path.c_str());
+    return std::nullopt;
+  }
+
+  return static_cast<uint64_t>(source.st_size);
+}
+
 std::error_code detail::LoadRestorableSnapshot(const std::filesystem::path& storage,
                                                std::optional<PublishedSnapshot>& snapshot) {
   std::optional<PublishedSnapshot> latest;

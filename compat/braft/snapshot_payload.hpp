@@ -10,6 +10,10 @@ namespace quorumkit::braft::detail {
 [[nodiscard]] std::error_code LoadRestorableSnapshot(const std::filesystem::path& storage,
                                                      std::optional<PublishedSnapshot>& snapshot);
 
+// Link a regular file from a locked snapshot directory into a private stage.
+[[nodiscard]] std::optional<uint64_t> LinkSnapshotPayload(int root, std::string_view name,
+                                                          const std::filesystem::path& path, uint64_t budget);
+
 // The caller holds the replica directory lock and has no active snapshot work.
 [[nodiscard]] std::error_code RemoveAbandonedSnapshots(const std::filesystem::path& storage);
 
