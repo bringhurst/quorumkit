@@ -177,7 +177,21 @@ void RunChild(const char* binary, std::vector<std::string> arguments) {
   do {
     waited = waitpid(child, &status, 0);
   } while (waited < 0 && errno == EINTR);
-  Require(waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "finish child process");
+  if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    const int wait_error = errno;
+    for (const auto& argument : arguments) {
+      std::cerr << argument << ' ';
+    }
+    if (waited != child) {
+      std::cerr << "waitpid: " << std::generic_category().message(wait_error);
+    } else if (WIFSIGNALED(status)) {
+      std::cerr << "signal " << WTERMSIG(status);
+    } else {
+      std::cerr << "wait status " << status;
+    }
+    std::cerr << '\n';
+    Require(false, "finish child process");
+  }
 }
 
 class TempDirectory {
@@ -202,16 +216,28 @@ class TempDirectory {
 class StockServer {
  public:
   explicit StockServer(butil::EndPoint address = {}) : address_(address) {
-    if (address_.port == 0) {
-      Require(butil::str2endpoint("127.0.0.1:0", &address_) == 0, "parse braft listen address");
-      const butil::fd_guard socket(butil::tcp_listen(address_));
-      Require(socket >= 0 && butil::get_local_side(socket, &address_) == 0, "reserve braft listen port");
+    if (address_.port != 0) {
+      Require(Start(), "listen on braft port");
+      return;
     }
 
-    Require(braft::add_service(&server_, address_) == 0, "register stock braft services");
-    brpc::ServerOptions options;
-    options.has_builtin_services = false;
-    Require(server_.Start(address_, &options) == 0, "listen on braft port");
+    // The stock service needs a concrete endpoint before brpc starts.
+    // An outgoing connection can take the port after the probe closes.
+    for (int attempt = 0; attempt < 8; ++attempt) {
+      Require(butil::str2endpoint("127.0.0.1:0", &address_) == 0, "parse braft listen address");
+      {
+        const butil::fd_guard socket(butil::tcp_listen(address_));
+        Require(socket >= 0 && butil::get_local_side(socket, &address_) == 0, "probe braft listen port");
+      }
+
+      if (Start()) {
+        return;
+      }
+
+      server_.ClearServices();
+    }
+
+    Require(false, "listen on a free braft port");
   }
 
   ~StockServer() {
@@ -222,6 +248,15 @@ class StockServer {
   braft::PeerId Peer() const { return braft::PeerId(address_, 7); }
 
  private:
+  bool Start() {
+    Require(braft::add_service(&server_, address_) == 0, "register stock braft services");
+    Require(server_.FindServiceByFullName("braft.RaftService") != nullptr, "register services on the selected port");
+
+    brpc::ServerOptions options;
+    options.has_builtin_services = false;
+    return server_.Start(address_, &options) == 0;
+  }
+
   brpc::Server server_;
   butil::EndPoint address_;
 };
