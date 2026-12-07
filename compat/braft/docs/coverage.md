@@ -60,11 +60,18 @@ with `EREADONLY` when it is read-only or a voter list lacks a writable
 majority. Both voter lists count during a joint change. The setting clears
 when a node reopens.
 
+The target includes the `braft::cli` clients for snapshots, leadership
+transfer, and voter changes. The clients use `CliOptions` for brpc timeouts
+and retries. They query the given voters for the leader before routing a
+voter change or transfer. They have no credential option. Use the typed
+transport with a caller-owned brpc channel when the server needs credentials.
+The `reset_peer` client returns `ENOTSUP`.
+
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the
 braft headers used to build the shim on the include search path, or set
 `QUORUMKIT_STOCK_BRAFT_INCLUDE` to their include directory. The package
-checks `raft.h`, `configuration.h`, and `storage.h` against the build headers.
+checks `raft.h`, `cli.h`, `configuration.h`, and `storage.h` against the build headers.
 The rest of the braft headers, brpc, and protobuf must also match the build.
 
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the

@@ -191,7 +191,7 @@ class Applied {
   bool read_only_ = false;
 };
 
-class StockState final : public braft::StateMachine {
+class StockState : public braft::StateMachine {
  public:
   void on_apply(braft::Iterator& entries) override {
     for (; entries.valid(); entries.next()) {
@@ -222,12 +222,13 @@ class StockState final : public braft::StateMachine {
 class StockNode {
  public:
   StockNode(const braft::PeerId& peer, const std::filesystem::path& path, const std::vector<braft::PeerId>& voters,
-            StockState& app, int timeout_ms)
+            StockState& app, int timeout_ms, bool enable_cli = false)
       : StockNode(peer, {.log = path / "log", .raft_meta = path / "raft_meta", .snapshot = path / "snapshot"}, voters,
-                  app, timeout_ms) {}
+                  app, timeout_ms, {}, enable_cli) {}
 
   StockNode(const braft::PeerId& peer, const compat::StorageDirectories& paths,
-            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms, std::string metadata_uri = {})
+            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms, std::string metadata_uri = {},
+            bool enable_cli = false)
       : node_(kGroup, peer) {
     braft::NodeOptions options;
     options.initial_conf = braft::Configuration(voters);
@@ -237,7 +238,7 @@ class StockNode {
     options.snapshot_uri = "local://" + paths.snapshot.string();
     options.snapshot_interval_s = 0;
     options.election_timeout_ms = timeout_ms;
-    options.disable_cli = true;
+    options.disable_cli = !enable_cli;
     Require(node_.init(options) == 0, "open stock braft directory");
   }
 
@@ -952,6 +953,42 @@ void DiskHandoff() {
   recovered.applied.WaitForData({"stock write", "quorumkit write"});
 }
 
+void StockCliClient(const char* fixture) {
+  class EmptyState final : public StockState {
+   public:
+    void on_snapshot_save(braft::SnapshotWriter*, braft::Closure* done) override {
+      captured = true;
+      done->Run();
+    }
+
+    std::atomic<bool> captured = false;
+  };
+
+  TempDirectory primary_directory;
+  TempDirectory secondary_directory;
+  StockServer primary;
+  StockServer secondary;
+  EmptyState primary_app;
+  StockState secondary_app;
+  const auto a = primary.Peer();
+  const auto b = secondary.Peer();
+  StockNode first(a, primary_directory.Path(), {a}, primary_app, 250, true);
+  StockNode second(b, secondary_directory.Path(), {}, secondary_app, 250, true);
+  const auto term = primary_app.applied.WaitForLeader();
+
+  RunChild(fixture, {"add", kGroup, a.to_string(), b.to_string()});
+  RunChild(fixture, {"snapshot", kGroup, a.to_string(), a.to_string()});
+  Require(primary_app.captured, "capture stock braft snapshot through the shim client");
+  RunChild(fixture, {"transfer", kGroup, a.to_string(), b.to_string()});
+  const auto next_term = secondary_app.applied.WaitForLeader(term);
+
+  RunChild(fixture, {"remove", kGroup, b.to_string(), a.to_string()});
+  RunChild(fixture, {"change", kGroup, b.to_string(), a.to_string(), b.to_string()});
+  second.Submit(next_term, "after CLI commands");
+  primary_app.applied.WaitForData({"after CLI commands"});
+  secondary_app.applied.WaitForData({"after CLI commands"});
+}
+
 void BootstrapHandoff(const char* fixture) {
   for (int index : {0, 42}) {
     TempDirectory root;
@@ -1384,6 +1421,11 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+    if (argc == 3 && std::string_view(argv[1]) == "cli-client") {
+      StockCliClient(argv[2]);
+      return 0;
+    }
+
     if (argc == 3 && std::string_view(argv[1]) == "bootstrap-handoff") {
       BootstrapHandoff(argv[2]);
       return 0;
