@@ -172,6 +172,13 @@ quorums, and commits the final configuration. A removed leader steps down.
 `CancelVoterCatchup()` can cancel before the joint record. A new leader can
 finish a joint change recovered from disk.
 
+The braft RPC driver can use the [native lease check](/docs/reference/library).
+Set `voter_holdoff_ms` on all replicas before enabling `leader_lease_ms`.
+Call `CheckReadLease` on the driver thread before reading local state.
+Use authenticated peers and clocks that meet the native lease timing
+requirements. Keep leased reads off during a mixed-engine rollout. The
+`braft::Node` shim still requires `raft_enable_leader_lease=false`.
+
 Use `Driver::ReadAppliedData()` to read the first user log entry at or
 above an index that is still in the local applied log. A compacted index
 returns `result_out_of_range`. If the range has no data entries, the

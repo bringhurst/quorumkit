@@ -182,7 +182,8 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
                                         .renew_voter_catchup = options.renew_voter_catchup,
                                         .voter_catchup_margin = options.voter_catchup_margin,
                                         .send_snapshots = !paths.snapshot.empty() && options.start_snapshot_reader,
-                                        .voter_holdoff_ms = options.voter_holdoff_ms};
+                                        .voter_holdoff_ms = options.voter_holdoff_ms,
+                                        .leader_lease_ms = options.leader_lease_ms};
   auto driver = quorumkit::Driver::Open(
       {.group_id = std::move(replica.group_id),
        .local_peer = std::move(replica.local_peer),
@@ -395,6 +396,10 @@ std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, Read
 }
 
 std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const { return driver_->CheckReadQuorum(read); }
+
+std::error_code Driver::CheckReadLease(TimeMs now, uint64_t expected_term) {
+  return driver_->CheckReadLease(now, expected_term);
+}
 
 std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
   if (!detail::ValidPeers(peers)) {
