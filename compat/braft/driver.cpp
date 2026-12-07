@@ -31,6 +31,7 @@ std::optional<RequestKind> Kind(RpcMethod method) {
     case RpcMethod::kGetFile:
     case RpcMethod::kGetLeader:
     case RpcMethod::kCaptureSnapshot:
+    case RpcMethod::kTransferLeader:
       return std::nullopt;
   }
 

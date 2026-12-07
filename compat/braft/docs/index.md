@@ -73,6 +73,10 @@ hosts several replicas of the group. The replica captures state at its
 applied index and replies after storing the snapshot. A snapshot already at
 that index needs no new write.
 
+Allow `kTransferLeader` to let the CLI start a leadership transfer. The
+request goes to the named leader. A successful reply means the transfer
+started. Query the leader again to check the result.
+
 `ChangeVoters()` starts a change after the outstanding log has committed.
 The leader catches up new peers, commits a joint configuration with both
 quorums, and commits the final configuration. A removed leader steps down.
