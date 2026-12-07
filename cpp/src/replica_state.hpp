@@ -136,6 +136,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code ObserveHigherTerm(uint64_t term);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);
   void StartReplication(Status leader);
+  void StopReplication();
   void AddReplicationPeers(std::span<const std::string> peers, uint64_t next);
   void PruneReplicationPeers();
   [[nodiscard]] uint64_t LearnerBarrier(uint64_t tip) const;

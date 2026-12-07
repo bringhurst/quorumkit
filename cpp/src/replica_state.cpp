@@ -177,6 +177,10 @@ std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protoco
         return ec;
       }
 
+      if (durable_.term > previous_term) {
+        StopReplication();
+      }
+
       granted = result.granted;
       failed_ = false;
     }
@@ -278,6 +282,7 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
 
   leader_contact = header.term == durable_.term;
   if (leader_contact) {
+    StopReplication();
     heard_leader_term_ = header.term;
     heard_leader_ = header.route.from;
   }
@@ -427,8 +432,12 @@ std::error_code ReplicaState::ReceiveElectionReply(std::string_view peer, std::o
     return ec;
   }
 
-  if (previous_role != QUORUMKIT_LEADER && next.role == QUORUMKIT_LEADER) {
-    StartReplication(next);
+  if (previous_role != next.role) {
+    if (next.role == QUORUMKIT_LEADER) {
+      StartReplication(next);
+    } else if (previous_role == QUORUMKIT_LEADER) {
+      StopReplication();
+    }
   }
 
   failed_ = false;

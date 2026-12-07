@@ -213,6 +213,53 @@ void CatchupUsesElectionTimeout() {
   expect_catchup(false);
 }
 
+void EndCatchupOnStepdown(bool by_vote) {
+  Disk disk;
+  auto timing = kTiming;
+  timing.voter_catchup_timeout_ms = 15;
+  timing.renew_voter_catchup = true;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), timing, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto complete = [&](RequestKind kind, Reply reply) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.kind == kind && requests.front().token.peer == "b");
+    assert(!driver->Complete(40, requests.front().token, &reply));
+  };
+  complete(RequestKind::kPreVote, protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}});
+  complete(RequestKind::kVote, protocol::VoteResponse{.term = 1, .granted = true, .previous_term = {}});
+  complete(RequestKind::kAppend, protocol::AppendResponse{.term = 1, .success = true, .last_index = 1});
+  assert(!driver->ChangeVoters(41, 1, {"a", "b", "c"}));
+
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.leader_ready && view.changing_voters);
+  assert(view.replication.size() == 2 && view.replication.back().peer == "c");
+
+  protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                .term = 2,
+                                .previous = {.term = 2, .index = 2},
+                                .leader_commit = 1};
+  protocol::AppendResponse reply;
+  if (by_vote) {
+    const protocol::VoteRequest vote{.route = append.route, .term = 2, .last_log = {.term = 1, .index = 1}};
+    protocol::VoteResponse granted;
+    assert(!driver->ReceiveVote(42, vote, false, granted) && granted.granted);
+  } else {
+    assert(!driver->ReceiveAppend(42, append, {}, reply) && !reply.success && reply.term == 2);
+  }
+
+  assert(!driver->GetView(view) && view.role == Role::kFollower && !view.changing_voters);
+  assert(view.replication.empty() && driver->TakeRequests().empty());
+  assert(view.voters.peers == Config().initial_voters.peers && disk.log.size() == 1);
+
+  append.previous = {.term = 1, .index = 1};
+  assert(!driver->ReceiveAppend(56, append, {}, reply) && reply.success && reply.term == 2);
+  assert(driver->TakeRequests().empty() && driver->NextDeadline() == 96);
+}
+
 void RenewCatchupWhileLearnersRespond(bool all_respond) {
   Disk disk;
   auto options = kTiming;
@@ -774,6 +821,8 @@ int main() {
   quorumkit::ObserveFollowingBeforeApply();
   quorumkit::ChangeElectionTiming();
   quorumkit::CatchupUsesElectionTimeout();
+  quorumkit::EndCatchupOnStepdown(false);
+  quorumkit::EndCatchupOnStepdown(true);
   quorumkit::RenewCatchupWhileLearnersRespond(true);
   quorumkit::RenewCatchupWhileLearnersRespond(false);
   quorumkit::ScheduleCampaignDuringHeartbeats();
