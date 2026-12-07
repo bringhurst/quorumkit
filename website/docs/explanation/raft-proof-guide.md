@@ -331,6 +331,19 @@ contents or prove crash recovery and application restore.
 
 ## End-to-end proof work
 
+[`VoteStorage.lean`][vote-storage] models a regular vote at the return
+from storage. The disk must reopen with either the old term and vote or
+the new pair. A failed write stops the replica and adds no reply to the
+queue. `deliverVote_refines` maps a lost write to a crash without voting.
+A write that survived maps to a vote and a crash, with any grant packet
+dropped before it can reach a candidate. `receiveVote_projects` connects
+the vote rule to the Lean function used by the native export.
+
+This result covers the completed vote call under the storage contract.
+The C wrapper, storage recovery, and admission of peer messages still
+need to be related to the model. Follower append needs its own argument
+because the term and log can reach disk in separate writes.
+
 1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is
@@ -399,6 +412,7 @@ them as a source for a rule.
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
 [cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
+[vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
 [election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
 [log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean

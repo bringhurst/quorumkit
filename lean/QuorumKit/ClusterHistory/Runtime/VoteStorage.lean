@@ -1,0 +1,136 @@
+import QuorumKit.ClusterHistory.Model
+
+/-!
+# Vote delivery through storage
+
+A serialized voter decides the new term and vote before doing I/O. A
+successful write makes both durable before the reply can leave. If the
+write fails, the voter stops. Reopen may find the old pair or the new
+pair. In either case the voter sent no reply. Term and vote must change
+together on disk for this model to apply.
+
+This is the completed call boundary for a regular RequestVote. It models
+storage results, with a failed voter projected to an offline replica.
+It does not model the file format, C calls, or peer authentication.
+-/
+
+namespace QuorumKit.ClusterHistory
+
+inductive VoteWrite where
+  /-- The new pair is durable. No write is needed if it did not change. -/
+  | written
+  | lost
+  | survived
+
+private def stopAfterVote (cluster : Cluster) (voter : Peer) (request : VoteRequest) : Cluster :=
+  let node := cluster.nodes voter
+  let (hard, granted) := QuorumKit.step node.hard request
+  let stopped := cluster.update voter { node.afterCrash with hard }
+  -- This record tracks the vote on disk. It is not a network grant.
+  if granted then { stopped with grants := ⟨voter, request.term, request.candidate⟩ :: cluster.grants }
+  else stopped
+
+def deliverVote (cluster : Cluster) (slot : Nat) (write : VoteWrite) : Option Cluster := do
+  let .request voter request ← cluster.network[slot]? | none
+  let node := cluster.nodes voter
+  if !node.online then none else
+    let hard := (QuorumKit.step node.hard request).1
+    let changed := hard.term != node.hard.term || hard.votedFor != node.hard.votedFor
+    match write with
+    | .written => some (cluster.handleRequest voter request)
+    | .lost => if changed then some (cluster.update voter node.afterCrash) else none
+    | .survived => if changed then some (stopAfterVote cluster voter request) else none
+
+/-- The `receiveVote` used by the native export computes the same term,
+vote, and grant as the serialized storage model. The native role can
+also change. -/
+theorem receiveVote_projects (state : ReplicaState) (request : VoteRequest) :
+    let (next, granted) := receiveVote state request
+    (next.hard, granted) = QuorumKit.step state.hard request := by
+  simp only [receiveVote]
+  split <;> rfl
+
+private theorem surviving_vote_stops {voters : List Peer} {cluster : Cluster} {voter : Peer}
+    {request : VoteRequest} {slot : Nat}
+    (queued : cluster.network[slot]? = some (.request voter request))
+    (online : (cluster.nodes voter).online = true) :
+    Continues voters cluster (stopAfterVote cluster voter request) := by
+  let updated := cluster.handleRequest voter request
+  have delivered : step voters cluster (.request slot) = some updated := by
+    simp [step, queued, online, updated]
+
+  cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 with
+  | false =>
+    have crashed : step voters updated (.crash voter) =
+        some (cluster.update voter { (cluster.nodes voter).afterCrash with
+          hard := (QuorumKit.step (cluster.nodes voter).hard request).1 }) := by
+      simp [step, updated, Cluster.handleRequest, granted, Cluster.update, Node.afterCrash]
+      funext id
+      by_cases same : id = voter <;> simp [same]
+    simpa [stopAfterVote, granted] using Continues.next (Continues.next .here (.request slot) delivered)
+      (.crash voter) crashed
+  | true =>
+    let dropped := { updated with network := cluster.network }
+    have lostReply : step voters updated (.drop 0) = some dropped := by
+      simp [step, dropped, updated, Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update]
+    have crashed : step voters dropped (.crash voter) =
+        some { cluster.update voter { (cluster.nodes voter).afterCrash with
+          hard := (QuorumKit.step (cluster.nodes voter).hard request).1 } with
+          grants := ⟨voter, request.term, request.candidate⟩ :: cluster.grants } := by
+      simp [step, dropped, updated, Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update, Node.afterCrash]
+      funext id
+      by_cases same : id = voter <;> simp [same]
+    simpa [stopAfterVote, granted] using Continues.next
+      (Continues.next (Continues.next .here (.request slot) delivered) (.drop 0) lostReply) (.crash voter) crashed
+
+/-- The vote call refines the fixed voter history at its return boundary.
+If the write fails and survives, the abstract vote happens and any new
+reply is dropped before it can be counted. If it fails and is lost, the
+replica crashes without taking the vote step. -/
+theorem deliverVote_refines {voters cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) : Continues voters cluster after := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        cases write with
+        | written =>
+          simp [deliverVote, queued, online] at taken
+          exact .next .here (.request slot) (by simpa [step, queued, online] using taken)
+        | lost =>
+          simp [deliverVote, queued, online] at taken
+          exact .next .here (.crash voter) (by simpa [step] using taken.2)
+        | survived =>
+          simp [deliverVote, queued, online] at taken
+          exact taken.2 ▸ surviving_vote_stops queued online
+    | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
+
+/-- A storage failure cannot publish a reply, even if the vote survives. -/
+theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠ .written)
+    (taken : deliverVote cluster slot write = some after) : after.network = cluster.network := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        cases write with
+        | written => contradiction
+        | lost =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          rfl
+        | survived =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          simp only [stopAfterVote]
+          split <;> rfl
+    | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
+
+end QuorumKit.ClusterHistory
