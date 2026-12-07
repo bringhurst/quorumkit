@@ -9,6 +9,7 @@
 #include <system_error>
 #include <vector>
 
+#include "../../../tests/memory_storage.hpp"
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
 #include "../snapshot_payload.hpp"
@@ -21,6 +22,56 @@
 namespace {
 
 namespace compat = quorumkit::braft;
+
+void OpenExternalLog() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-external-log.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path metadata = pattern;
+  constexpr auto kPeer = "127.0.0.1:5000:0";
+  assert(!compat::SaveHardState(metadata, {.term = 3, .voted_for = {}}));
+
+  quorumkit::test::Disk log;
+  unsigned opens = 0;
+  std::vector<std::string> applied;
+  const compat::DriverOptions timing{.election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10};
+  const compat::FollowerOptions options{
+      .data_directory = {},
+      .group_id = "g",
+      .local_peer = kPeer,
+      .snapshot_voters = {.peers = {kPeer}, .old_peers = {}},
+      .storage_directories = compat::StorageDirectories{.log = {}, .raft_meta = metadata, .snapshot = {}},
+      .open_log = [&](std::error_code&) {
+        ++opens;
+        return std::make_unique<quorumkit::test::MemoryStorage>(log);
+      }};
+  const auto apply = [&](uint64_t, const auto& record) {
+    if (record.type == compat::EntryType::kData) {
+      applied.push_back(record.payload);
+    }
+    return std::error_code{};
+  };
+  std::error_code ec;
+  auto driver = compat::Driver::Open(options, timing, 0, apply, ec);
+  assert(driver && !ec && opens == 1);
+  assert(!driver->Tick(40));
+  quorumkit::LogPosition position;
+  assert(!driver->Submit(41, 4, "external", position) && position.index == 2);
+  assert(log.log.size() == 2 && applied == std::vector<std::string>{"external"});
+  compat::HardState durable;
+  assert(!compat::LoadHardState(metadata, durable) && durable.term == 4 && durable.voted_for == kPeer);
+  assert(log.term_vote.term == 0);
+
+  driver.reset();
+  applied.clear();
+  driver = compat::Driver::Open(options, timing, 42, apply, ec);
+  assert(driver && !ec && opens == 2 && applied.empty());
+  assert(!driver->Tick(82));
+  assert(applied == std::vector<std::string>{"external"});
+  assert(!compat::LoadHardState(metadata, durable) && durable.term == 5);
+
+  driver.reset();
+  std::filesystem::remove_all(metadata);
+}
 
 void MatchSnapshotReaderToPeerEndpoint() {
   constexpr auto kSender = "127.0.0.1:5000:7:0";
@@ -411,6 +462,7 @@ void PruneOnlySupersededSnapshots() {
 }  // namespace
 
 int main() {
+  OpenExternalLog();
   MatchSnapshotReaderToPeerEndpoint();
   RejectInvalidStorageDirectories();
   VerifyBeforeRebasing();

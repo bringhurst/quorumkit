@@ -24,6 +24,10 @@
 #include <typeinfo>
 #endif
 
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+#include "log_storage.hpp"
+#endif
+
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include "snapshot.hpp"
 #include "snapshot_throttle.hpp"
@@ -135,13 +139,20 @@ class NodeImpl final {
     }
 
     auto local_peer = id.peer_id.to_string();
-    if (FLAGS_raft_enable_leader_lease || options.log_storage || !SupportsSnapshotFileSystem(options) ||
-        WitnessRequested(options) || compat::detail::SplitPeerId(local_peer).role != "0") {
+    if (FLAGS_raft_enable_leader_lease || !SupportsSnapshotFileSystem(options) || WitnessRequested(options) ||
+        compat::detail::SplitPeerId(local_peer).role != "0") {
       return ENOTSUP;
     }
 
+    const bool custom_log = options.log_storage != nullptr;
+#ifndef QUORUMKIT_BRAFT_LOG_ENTRIES
+    if (custom_log) {
+      return ENOTSUP;
+    }
+#endif
+
     const bool snapshots = !options.snapshot_uri.empty();
-    auto log = LocalPath(options.log_uri);
+    auto log = custom_log ? std::optional{std::filesystem::path{}} : LocalPath(options.log_uri);
     auto metadata = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
     if (!log || !metadata || !snapshot) {
@@ -211,7 +222,7 @@ class NodeImpl final {
     storage.log_options.segment_bytes = static_cast<std::size_t>(segment_bytes);
     if (metadata->uses_leveldb) {
       storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
-    } else {
+    } else if (!custom_log) {
       storage.data_directory = compat::legacy::StandardStorageRoot(*log, metadata->primary, *snapshot);
     }
 
@@ -221,6 +232,15 @@ class NodeImpl final {
                                                                .snapshot = std::move(*snapshot),
                                                                .merged_raft_meta = std::move(metadata->mixed_db)};
     }
+
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+    if (custom_log) {
+      auto log_owner = std::make_shared<std::unique_ptr<LogStorage>>(options.log_storage);
+      storage.open_log = [log_owner, max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
+        return compat::legacy::OpenLegacyLog(std::move(*log_owner), max_bytes, ec);
+      };
+    }
+#endif
 
     auto live = compat::LiveReplica::Options{.replica = std::move(storage),
                                              .driver = std::move(timing),
