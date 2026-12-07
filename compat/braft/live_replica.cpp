@@ -215,7 +215,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return Invalid();
     }
 
-    if (auto ec = PrepareStorage(options.replica.data_directory, directory_lock)) {
+    detail::File storage_lock(-1);
+    if (auto ec = PrepareStorage(options.replica.data_directory, storage_lock)) {
       return ec;
     }
 
@@ -227,10 +228,6 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     if (latest) {
       if (!callbacks.load) {
         return Invalid();
-      }
-
-      if (auto ec = callbacks.load(latest->directory, latest->manifest)) {
-        return ec;
       }
 
       const auto& manifest = latest->manifest;
@@ -248,9 +245,21 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     std::error_code ec;
-    driver = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec);
+    auto opened = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec);
     if (ec) {
       return ec;
+    }
+
+    if (callbacks.prepare) {
+      if (auto error = callbacks.prepare()) {
+        return error;
+      }
+    }
+
+    if (latest) {
+      if (auto error = callbacks.load(latest->directory, latest->manifest)) {
+        return error;
+      }
     }
 
     route = endpoint.Register(
@@ -270,10 +279,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         },
         ec);
     if (!route) {
-      driver.reset();
       return ec;
     }
 
+    directory_lock = std::move(storage_lock);
+    driver = std::move(opened);
     saved_through = options.replica.snapshot.index;
     if (options.snapshot_interval_ms != 0 && callbacks.capture) {
       snapshot_due = Now() + options.snapshot_interval_ms;

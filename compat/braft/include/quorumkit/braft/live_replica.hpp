@@ -51,6 +51,10 @@ class LiveReplica final {
     StagedSnapshot::Capture capture;
     std::function<void(const ReplicaView&)> view;
     std::function<void(std::error_code)> failed;
+
+    // Prepare application state after storage recovery and before loading a
+    // snapshot or receiving RPCs. The worker holds the directory lock.
+    std::function<std::error_code()> prepare{};
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;

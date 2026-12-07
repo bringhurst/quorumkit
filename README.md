@@ -1,7 +1,9 @@
-# QuorumKit bootstrap
+# QuorumKit
 
-QuorumKit builds a native Lean library and calls it from C and C++. It is a
-standalone prototype. The broker build and its Raft backend are unchanged.
+QuorumKit runs Raft rules checked in Lean behind C and C++ interfaces. Its
+braft adapter reads and writes braft replica directories and talks to braft
+voters over brpc. Northguard's test suite exercises both engines. The broker
+still uses braft.
 
 ## Build and test
 
@@ -215,8 +217,9 @@ membership changes, leadership transfer, and replay.
 [`LiveRuntime` and `LiveReplica`](compat/braft/include/quorumkit/braft/live_replica.hpp)
 run the driver over brpc. Replicas share the listener and worker threads.
 Each replica owns its directory lock and keeps its driver on one worker.
-Snapshot downloads use separate workers. The host sets the network policy
-and writes and loads application data on the replica worker. Pass the
+Snapshot downloads use separate workers. The host sets the network policy.
+The worker recovers Raft storage, calls `prepare`, loads the application
+snapshot, and registers the RPC route in that order. Pass the
 advertised peer ID in braft's `host:port:index` form. Stop and join the
 replica before opening its files with a different engine. Stock braft does
 not take the QuorumKit directory lock.
