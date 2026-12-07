@@ -135,10 +135,12 @@ The [RPC adapter](compat/braft/include/quorumkit/braft/rpc.hpp) registers
 link in one process. Dispatch hands the request to the host's replica queue.
 Northguard tests use braft stubs over loopback to vote and append against a
 durable QuorumKit follower. They also check snapshot request fields and file
-attachments over the wire.
+attachments over the wire. The [snapshot file reader](compat/braft/include/quorumkit/braft/snapshot_files.hpp)
+serves a published snapshot by reader ID. The braft copier test fetches its
+manifest and a file in several chunks.
 
 Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
 
 The proofs cover the Lean rules. Elections, replication, runtime membership
-changes, snapshot transfer, and leadership transfer still need drivers.
+changes, snapshot installation, and leadership transfer still need drivers.

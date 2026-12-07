@@ -58,20 +58,10 @@ bool ValidManifest(const SnapshotManifest& manifest) {
   return true;
 }
 
-}  // namespace
-
-std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, SnapshotManifest& manifest) {
-  std::optional<std::string> payload;
-  if (auto ec = detail::ReadProtoFile(directory, kFileName, kMaxMetadataBytes, payload)) {
-    return ec;
-  }
-
-  if (!payload) {
-    return std::make_error_code(std::errc::no_such_file_or_directory);
-  }
-
+std::error_code DecodeManifest(std::string_view payload, bool remote, SnapshotManifest& manifest) {
   wire::LocalSnapshotMeta message;
-  if (!message.ParseFromString(*payload) || !message.has_meta()) {
+  if (payload.size() > kMaxMetadataBytes || !message.ParseFromArray(payload.data(), static_cast<int>(payload.size())) ||
+      !message.has_meta()) {
     return Corruption();
   }
 
@@ -89,7 +79,7 @@ std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, Sna
       row.user_meta = metadata.user_meta();
     }
 
-    if (metadata.has_source()) {
+    if (!remote && metadata.has_source()) {
       row.source = static_cast<FileSource>(metadata.source());
     }
 
@@ -108,7 +98,7 @@ std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, Sna
   return {};
 }
 
-std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, const SnapshotManifest& manifest) {
+std::error_code EncodeManifest(const SnapshotManifest& manifest, bool remote, std::string& output) {
   if (!ValidManifest(manifest)) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -132,7 +122,7 @@ std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, con
       row->mutable_meta()->set_user_meta(*file.user_meta);
     }
 
-    if (file.source) {
+    if (!remote && file.source) {
       row->mutable_meta()->set_source(static_cast<wire::FileSource>(*file.source));
     }
 
@@ -148,6 +138,39 @@ std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, con
   std::string payload;
   if (!message.SerializeToString(&payload)) {
     return std::make_error_code(std::errc::io_error);
+  }
+
+  output = std::move(payload);
+  return {};
+}
+
+}  // namespace
+
+std::error_code EncodeRemoteSnapshotManifest(const SnapshotManifest& manifest, std::string& payload) {
+  return EncodeManifest(manifest, true, payload);
+}
+
+std::error_code DecodeRemoteSnapshotManifest(std::string_view payload, SnapshotManifest& manifest) {
+  return DecodeManifest(payload, true, manifest);
+}
+
+std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, SnapshotManifest& manifest) {
+  std::optional<std::string> payload;
+  if (auto ec = detail::ReadProtoFile(directory, kFileName, kMaxMetadataBytes, payload)) {
+    return ec;
+  }
+
+  if (!payload) {
+    return std::make_error_code(std::errc::no_such_file_or_directory);
+  }
+
+  return DecodeManifest(*payload, false, manifest);
+}
+
+std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, const SnapshotManifest& manifest) {
+  std::string payload;
+  if (auto ec = EncodeManifest(manifest, false, payload)) {
+    return ec;
   }
 
   return detail::WriteProtoFile(directory, kFileName, payload);

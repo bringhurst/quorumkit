@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <span>
 #include <system_error>
+#include <utility>
 
 #ifdef __APPLE__
 #include <fcntl.h>
@@ -26,6 +27,14 @@ class File {
   File(const File&) = delete;
   File& operator=(const File&) = delete;
 
+  File(File&& other) noexcept : fd_{std::exchange(other.fd_, -1)} {}
+
+  File& operator=(File&& other) noexcept {
+    File next{std::move(other)};
+    std::swap(fd_, next.fd_);
+    return *this;
+  }
+
   int Get() const { return fd_; }
 
  private:
@@ -35,6 +44,28 @@ class File {
 inline std::error_code SysError() { return {errno, std::generic_category()}; }
 
 inline std::error_code Corruption() { return std::make_error_code(std::errc::illegal_byte_sequence); }
+
+inline std::error_code ReadAt(int fd, off_t offset, std::span<char> data) {
+  while (!data.empty()) {
+    const auto count = pread(fd, data.data(), data.size(), offset);
+    if (count < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+
+      return SysError();
+    }
+
+    if (count == 0) {
+      return std::make_error_code(std::errc::io_error);
+    }
+
+    offset += count;
+    data = data.subspan(static_cast<std::size_t>(count));
+  }
+
+  return {};
+}
 
 inline std::error_code WriteAll(int fd, std::span<const char> data) {
   while (!data.empty()) {

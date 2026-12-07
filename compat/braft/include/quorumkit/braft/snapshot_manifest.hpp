@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -31,6 +32,10 @@ struct PublishedSnapshot {
   std::filesystem::path directory;
   SnapshotManifest manifest;
 };
+
+// The file service sends this protobuf without the disk length prefix.
+[[nodiscard]] std::error_code EncodeRemoteSnapshotManifest(const SnapshotManifest& manifest, std::string& payload);
+[[nodiscard]] std::error_code DecodeRemoteSnapshotManifest(std::string_view payload, SnapshotManifest& manifest);
 
 [[nodiscard]] std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, SnapshotManifest& manifest);
 

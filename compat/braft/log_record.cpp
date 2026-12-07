@@ -5,6 +5,7 @@
 #include <limits>
 #include <utility>
 
+#include "network_bytes.hpp"
 #include "record_format.hpp"
 
 namespace quorumkit::braft {
@@ -14,23 +15,8 @@ constexpr std::size_t kMaxPayloadSize = std::numeric_limits<int32_t>::max();
 
 uint32_t Byte(char value) { return static_cast<unsigned char>(value); }
 
-template <typename UInt>
-UInt ReadNetworkOrder(std::string_view bytes) {
-  UInt value = 0;
-  for (char byte : bytes) {
-    value = (value << 8) | Byte(byte);
-  }
-
-  return value;
-}
-
-template <typename UInt>
-void WriteNetworkOrder(UInt value, char* bytes) {
-  for (std::size_t i = sizeof(value); i > 0; --i) {
-    bytes[i - 1] = static_cast<char>(value & 0xff);
-    value >>= 8;
-  }
-}
+using detail::ReadNetworkOrder;
+using detail::WriteNetworkOrder;
 
 constexpr std::array<uint32_t, 256> CrcTable() {
   std::array<uint32_t, 256> table{};

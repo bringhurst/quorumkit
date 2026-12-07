@@ -1,0 +1,191 @@
+#include "quorumkit/braft/snapshot_files.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <limits>
+#include <set>
+#include <string_view>
+#include <utility>
+
+#include "file.hpp"
+#include "quorumkit/braft/file_pieces.hpp"
+#include "quorumkit/braft/snapshot_manifest.hpp"
+#include "snapshot_transfer.pb.h"
+
+namespace quorumkit::braft {
+namespace {
+
+namespace wire = compat::wire;
+
+constexpr std::string_view kSnapshotMeta = "__raft_snapshot_meta";
+constexpr std::size_t kMaxRequestBytes = 4096;
+constexpr int kReadFlags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+
+// Names were checked when the manifest was loaded. Open each component
+// without following symlinks so a file read cannot leave the snapshot.
+detail::File OpenSnapshotFile(int root, std::string_view name, std::error_code& ec) {
+  detail::File directory{fcntl(root, F_DUPFD_CLOEXEC, 0)};
+  if (directory.Get() < 0) {
+    ec = detail::SysError();
+    return directory;
+  }
+
+  for (;;) {
+    const auto end = name.find('/');
+    const std::string component{name.substr(0, end)};
+    const int flags = kReadFlags | (end == std::string_view::npos ? 0 : O_DIRECTORY);
+    detail::File next{openat(directory.Get(), component.c_str(), flags)};
+    if (next.Get() < 0) {
+      ec = detail::SysError();
+      return next;
+    }
+
+    if (end == std::string_view::npos) {
+      ec.clear();
+      return next;
+    }
+
+    directory = std::move(next);
+    name.remove_prefix(end + 1);
+  }
+}
+
+std::error_code ReadChunk(int root, const wire::GetFileRequest& request, std::size_t max_size, std::string& bytes,
+                          bool& eof) {
+  std::error_code ec;
+  const auto file = OpenSnapshotFile(root, request.filename(), ec);
+  if (ec) {
+    return ec;
+  }
+
+  struct stat info{};
+  if (fstat(file.Get(), &info) < 0) {
+    return detail::SysError();
+  }
+
+  if (!S_ISREG(info.st_mode) || info.st_size < 0) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (request.offset() >= info.st_size) {
+    bytes.clear();
+    eof = true;
+    return {};
+  }
+
+  const auto remaining = static_cast<uint64_t>(info.st_size - request.offset());
+  uint64_t count = std::min(remaining, static_cast<uint64_t>(request.count()));
+  if (count > max_size && !request.read_partly()) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  count = std::min(count, static_cast<uint64_t>(max_size));
+  bytes.resize(static_cast<std::size_t>(count));
+  if (auto read_error = detail::ReadAt(file.Get(), static_cast<off_t>(request.offset()), bytes)) {
+    return read_error;
+  }
+
+  eof = count == remaining;
+  return {};
+}
+
+}  // namespace
+
+struct SnapshotFiles::Impl {
+  Impl(const std::filesystem::path& path, Options opts)
+      : directory(open(path.c_str(), kReadFlags | O_DIRECTORY)), options(opts) {}
+
+  detail::File directory;
+  Options options;
+  std::string remote_manifest;
+  std::set<std::string, std::less<>> files;
+};
+
+SnapshotFiles::SnapshotFiles(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+SnapshotFiles::~SnapshotFiles() = default;
+
+std::unique_ptr<SnapshotFiles> SnapshotFiles::Open(const std::filesystem::path& directory, Options options,
+                                                   std::error_code& ec) {
+  if (options.reader_id <= 0 || options.max_chunk_bytes == 0 ||
+      options.max_chunk_bytes > std::numeric_limits<int32_t>::max()) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return nullptr;
+  }
+
+  auto impl = std::make_unique<Impl>(directory, options);
+  if (impl->directory.Get() < 0) {
+    ec = detail::SysError();
+    return nullptr;
+  }
+
+  SnapshotManifest manifest;
+  ec = LoadSnapshotManifest(directory, manifest);
+  if (ec) {
+    return nullptr;
+  }
+
+  ec = EncodeRemoteSnapshotManifest(manifest, impl->remote_manifest);
+  if (ec) {
+    return nullptr;
+  }
+
+  for (auto& file : manifest.files) {
+    impl->files.insert(std::move(file.name));
+  }
+
+  return std::unique_ptr<SnapshotFiles>{new SnapshotFiles(std::move(impl))};
+}
+
+std::error_code SnapshotFiles::GetFile(const RpcPacket& request, RpcPacket& response) const {
+  wire::GetFileRequest message;
+  if (!request.attachment.empty() || request.body.size() > kMaxRequestBytes || !message.ParseFromString(request.body) ||
+      message.offset() < 0 || message.count() <= 0) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (message.reader_id() != impl_->options.reader_id) {
+    return std::make_error_code(std::errc::no_such_file_or_directory);
+  }
+
+  std::string bytes;
+  bool eof = true;
+  std::string_view payload;
+  if (message.filename() == kSnapshotMeta) {
+    if (message.offset() != 0) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    // braft reads the whole unframed manifest in one call.
+    payload = impl_->remote_manifest;
+  } else {
+    if (!impl_->files.contains(message.filename())) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+
+    if (auto ec = ReadChunk(impl_->directory.Get(), message, impl_->options.max_chunk_bytes, bytes, eof)) {
+      return ec;
+    }
+
+    payload = bytes;
+  }
+
+  RpcPacket packet;
+  if (auto ec =
+          EncodeFilePiece({.offset = static_cast<uint64_t>(message.offset()), .data = payload}, packet.attachment)) {
+    return ec;
+  }
+
+  wire::GetFileResponse reply;
+  reply.set_eof(eof);
+  reply.set_read_size(static_cast<int64_t>(payload.size()));
+  if (!reply.SerializeToString(&packet.body)) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  response = std::move(packet);
+  return {};
+}
+
+}  // namespace quorumkit::braft

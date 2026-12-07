@@ -20,6 +20,7 @@ namespace {
 
 using detail::Corruption;
 using detail::File;
+using detail::ReadAt;
 using detail::SysError;
 
 constexpr int64_t kMaxIndex = std::numeric_limits<int64_t>::max();
@@ -116,28 +117,6 @@ std::error_code FileSize(int fd, off_t& size) {
   }
 
   size = info.st_size;
-  return {};
-}
-
-std::error_code ReadAt(int fd, off_t offset, std::span<char> data) {
-  while (!data.empty()) {
-    const auto count = pread(fd, data.data(), data.size(), offset);
-    if (count < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-
-      return SysError();
-    }
-
-    if (count == 0) {
-      return std::make_error_code(std::errc::io_error);
-    }
-
-    offset += count;
-    data = data.subspan(static_cast<std::size_t>(count));
-  }
-
   return {};
 }
 
