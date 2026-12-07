@@ -182,7 +182,7 @@ class FollowerReceiver final {
   void PruneReplicationPeers();
   [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);
-  [[nodiscard]] std::error_code AppendConfiguration(Status& leader, bool joint);
+  [[nodiscard]] std::error_code AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters);
   [[nodiscard]] std::error_code WriteLocal(uint64_t previous, LogEntryView entry);
 
   FollowerOptions options_;

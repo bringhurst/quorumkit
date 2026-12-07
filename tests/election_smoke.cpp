@@ -115,10 +115,19 @@ int main() {
   auto member = quorumkit::Replica::Create({}, {});
   assert(member && member->BeginCampaign({.voters = solo}, 1, 10));
   assert(!member->AppendMembership(0, 10));
-  assert(member->AppendLocal(10));
   constexpr std::array<uint64_t, 1> replacement{2};
+  constexpr std::array<quorumkit::Match, 1> empty_match{{{2, 0}}};
+  assert(!member->MembershipCaughtUp(replacement, {}));
+  assert(member->MembershipCaughtUp(replacement, empty_match));
+
+  assert(member->AppendLocal(10));
+  constexpr std::array<quorumkit::Match, 1> ready_match{{{2, 1}}};
+  assert(member->MembershipCaughtUp(solo, {}));
+  assert(!member->MembershipCaughtUp(replacement, empty_match));
+  assert(member->MembershipCaughtUp(replacement, ready_match));
   assert(!member->AppendMembership(0, 10, replacement));
   assert(member->AppendMembership(1, 10, replacement)->index == 2);
+  assert(!member->MembershipCaughtUp(replacement, ready_match));
   assert(!member->AppendMembership(1, 10));
 
   constexpr std::array<uint64_t, 1> membership_term{1};
