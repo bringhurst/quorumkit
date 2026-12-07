@@ -5,7 +5,6 @@
 #include <utility>
 
 #include "peer_lists.hpp"
-#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/recovery.hpp"
 #include "segment_storage.hpp"
 
@@ -183,51 +182,44 @@ std::error_code FollowerReceiver::Vote(const protocol::VoteRequest& request, pro
   return {};
 }
 
-std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::string_view attachment,
-                                                std::string& response, bool* leader_contact) {
+std::error_code FollowerReceiver::ReceiveAppend(const protocol::AppendHeader& header,
+                                                std::span<const LogEntryView> entries,
+                                                protocol::AppendResponse& response, bool& leader_contact) {
   if (failed_) {
     return Stopped();
   }
 
-  AppendEntriesRequest message;
-  if (auto ec = DecodeAppendEntries(request, attachment, message)) {
-    return ec;
-  }
-
-  if (message.group_id != options_.group_id || message.peer_id != options_.local_peer ||
-      message.server_id == options_.local_peer) {
+  if (header.route.group != options_.group_id || header.route.to != options_.local_peer ||
+      header.route.from == options_.local_peer || !detail::ValidId(header.route.from) || header.term == 0 ||
+      header.term > kMaxTerm || header.previous.term > header.term || header.previous.index > kMaxIndex ||
+      entries.size() > kMaxIndex - header.previous.index || header.leader_commit > kMaxIndex ||
+      (header.previous.index == 0) != (header.previous.term == 0)) {
     return Invalid();
   }
 
-  std::vector<LogEntryView> records;
   std::vector<uint64_t> incoming;
-  records.reserve(message.entries.size());
-  incoming.reserve(message.entries.size());
-  for (const auto& entry : message.entries) {
-    const LogEntryView record{.term = static_cast<uint64_t>(entry.term),
-                              .kind = detail::ToEntryKind(entry.type),
-                              .data = entry.data,
-                              .voters = entry.peers,
-                              .old_voters = entry.old_peers};
-    if (auto ec = storage_->Validate(record)) {
+  incoming.reserve(entries.size());
+  auto previous_term = header.previous.term;
+  for (const auto& entry : entries) {
+    if (entry.term == 0 || entry.term < previous_term || entry.term > header.term) {
+      return Invalid();
+    }
+
+    if (auto ec = storage_->Validate(entry)) {
       return ec;
     }
 
-    records.push_back(record);
-    incoming.push_back(record.term);
+    previous_term = entry.term;
+    incoming.push_back(entry.term);
   }
 
-  const auto previous = static_cast<uint64_t>(message.prev_log_index);
-  const auto base_index = std::max(options_.snapshot.index, std::min(committed_, previous));
+  const auto base_index = std::max(options_.snapshot.index, std::min(committed_, header.previous.index));
   const auto cut = static_cast<std::size_t>(base_index - options_.snapshot.index);
   const auto base_term = cut == 0 ? options_.snapshot.term : terms_.at(cut - 1);
   const auto window = std::span<const uint64_t>{terms_}.subspan(cut);
   const auto edit = replica_.AppendEntries(
       {.base = {.term = base_term, .index = base_index}, .terms = window, .committed = committed_},
-      {.term = static_cast<uint64_t>(message.term),
-       .previous = {.term = static_cast<uint64_t>(message.prev_log_term), .index = previous},
-       .terms = incoming,
-       .leader_commit = static_cast<uint64_t>(message.committed_index)});
+      {.term = header.term, .previous = header.previous, .terms = incoming, .leader_commit = header.leader_commit});
   if (!edit) {
     return Invalid();
   }
@@ -243,7 +235,7 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     }
 
     if (edit->skip < incoming.size()) {
-      const auto appended = std::span<const LogEntryView>{records}.subspan(edit->skip);
+      const auto appended = entries.subspan(edit->skip);
       const auto keep = base_index + edit->keep;
       if (auto ec = storage_->ReplaceSuffix(keep, appended)) {
         return ec;
@@ -264,23 +256,15 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     committed_ = edit->committed;
   }
 
-  auto ec = EncodeAppendResponse({.term = static_cast<int64_t>(durable_.term),
-                                  .success = edit->accepted,
-                                  .last_log_index = static_cast<int64_t>(storage_->LastIndex()),
-                                  .readonly = {}},
-                                 response);
-  failed_ = static_cast<bool>(ec);
-  const auto term = static_cast<uint64_t>(message.term);
-  if (!ec && term == durable_.term) {
-    heard_leader_term_ = term;
-    heard_leader_ = std::move(message.server_id);
+  leader_contact = header.term == durable_.term;
+  if (leader_contact) {
+    heard_leader_term_ = header.term;
+    heard_leader_ = header.route.from;
   }
 
-  if (!ec && leader_contact) {
-    *leader_contact = term == durable_.term;
-  }
-
-  return ec;
+  response = {.term = durable_.term, .success = edit->accepted, .last_index = storage_->LastIndex()};
+  failed_ = false;
+  return {};
 }
 
 std::error_code FollowerReceiver::BeginCampaign(Status& status) { return StartCampaign(std::nullopt, status); }

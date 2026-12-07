@@ -1,10 +1,8 @@
 #include <algorithm>
-#include <deque>
 #include <limits>
 #include <utility>
 
 #include "peer_lists.hpp"
-#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "segment_storage.hpp"
 
@@ -12,7 +10,6 @@ namespace quorumkit::braft {
 namespace {
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
-constexpr std::size_t kMaxReplyBytes = 4096;
 
 std::error_code NotLeader() { return std::make_error_code(std::errc::operation_not_permitted); }
 
@@ -300,8 +297,8 @@ std::error_code FollowerReceiver::WriteLocal(uint64_t previous, LogEntryView ent
   return {};
 }
 
-std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::size_t max_entries,
-                                                    std::size_t max_bytes, AppendCall& call) {
+std::error_code FollowerReceiver::BuildAppend(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
+                                              AppendBatch& batch) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -332,15 +329,12 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
   const auto previous = progress.next - 1;
   const auto offset = static_cast<std::size_t>(previous - options_.snapshot.index);
   const auto term = offset == 0 ? options_.snapshot.term : terms_.at(offset - 1);
-  AppendEntriesRequest request{.group_id = options_.group_id,
-                               .server_id = options_.local_peer,
-                               .peer_id = remote->first,
-                               .term = static_cast<int64_t>(durable_.term),
-                               .prev_log_term = static_cast<int64_t>(term),
-                               .prev_log_index = static_cast<int64_t>(previous),
-                               .committed_index = static_cast<int64_t>(committed_),
-                               .entries = {}};
-  std::deque<std::string> payloads;
+  protocol::AppendRequest request{
+      .header = {.route = {.group = options_.group_id, .from = options_.local_peer, .to = remote->first},
+                 .term = durable_.term,
+                 .previous = {.term = term, .index = previous},
+                 .leader_commit = committed_},
+      .entries = {}};
   for (uint64_t index = progress.next; index <= status.last_log.index && request.entries.size() < max_entries;
        ++index) {
     LogEntry entry;
@@ -359,27 +353,22 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
     }
 
     max_bytes -= bytes;
-    payloads.push_back(std::move(entry.data));
-    request.entries.push_back({.term = static_cast<int64_t>(entry.term),
-                               .type = detail::ToEntryType(entry.kind),
-                               .data = payloads.back(),
-                               .peers = std::move(entry.voters.peers),
-                               .old_peers = std::move(entry.voters.old_peers)});
+    request.entries.push_back(std::move(entry));
   }
 
-  AppendCall next{.id = replication_id_ + 1, .body = {}, .attachment = {}};
-  if (auto ec = EncodeAppendEntries(request, next.body, next.attachment)) {
-    return ec;
-  }
-
-  replication_id_ = next.id;
-  progress.pending = {.id = next.id, .last = previous + request.entries.size()};
-  call = std::move(next);
+  progress.pending = {.id = ++replication_id_, .last = previous + request.entries.size()};
+  batch = {.id = replication_id_, .request = std::move(request)};
   return {};
 }
 
-std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t call_id,
-                                               std::optional<std::string_view> response, bool* contact) {
+bool FollowerReceiver::HasPendingAppend(std::string_view peer, uint64_t call_id) const {
+  const auto remote = progress_.find(peer);
+  return remote != progress_.end() && remote->second.pending && !remote->second.pending->snapshot &&
+         remote->second.pending->id == call_id;
+}
+
+std::error_code FollowerReceiver::CompleteAppend(std::string_view peer, uint64_t call_id,
+                                                 const protocol::AppendResponse* response, bool* contact) {
   if (contact) {
     *contact = false;
   }
@@ -405,16 +394,11 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return {};
   }
 
-  AppendEntriesResponse reply;
-  if (response->size() > kMaxReplyBytes) {
-    return std::make_error_code(std::errc::message_size);
+  if (response->term > kMaxIndex || response->last_index.value_or(0) > kMaxIndex) {
+    return std::make_error_code(std::errc::invalid_argument);
   }
 
-  if (auto ec = DecodeAppendResponse(*response, reply)) {
-    return ec;
-  }
-
-  const auto term = static_cast<uint64_t>(reply.term);
+  const auto term = response->term;
   if (term > durable_.term) {
     return ObserveHigherTerm(term);
   }
@@ -427,7 +411,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     *contact = true;
   }
 
-  if (reply.success) {
+  if (response->success) {
     progress.confirmed = true;
     progress.matched = std::max(progress.matched, sent_last);
     progress.next = progress.matched + 1;
@@ -435,8 +419,8 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   }
 
   auto next = progress.next - 1;
-  if (reply.last_log_index) {
-    next = std::min(next, static_cast<uint64_t>(*reply.last_log_index) + 1);
+  if (response->last_index) {
+    next = std::min(next, *response->last_index + 1);
   }
 
   progress.next = std::max(next, progress.matched + 1);
