@@ -129,7 +129,11 @@ had before writing the entry. When an append finds a matching previous
 term, both prefixes through that index come from the same write. The
 receiver can keep its log or repair it with a prefix of the sender's log
 at send time. Both choices preserve the link to the original writes.
-Crash and restart leave the disk log unchanged.
+`append_keeps_comparable_prefix` shows that a request from a log that
+agrees with a prefix cannot erase it. A short batch just matches the
+entries it covers. A longer batch keeps or copies the whole prefix.
+The result makes no assumption about what commit index the receiver
+still knows after restart.
 
 `acknowledgment_follows_write` ties a queued reply to a step on the same
 history that accepted the request. `accepted_append_covers_prefix` shows
