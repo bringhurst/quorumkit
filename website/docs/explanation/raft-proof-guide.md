@@ -45,13 +45,19 @@ The leader waits for its pending log entries to commit before changing
 quorums. `appendMembership_drains_log` states that rule.
 `planMembership_finishes_committed_joint` shows that the final entry uses
 the joint entry's new voters and that the joint entry has committed.
-`appendMembership_quorums_intersect` applies that plan's overlap proof to
-the replica. When entering joint consensus the shared voter comes from
-the old list. When leaving it the shared voter comes from the new list.
-The old and new stable lists can be disjoint.
+`appendMembership_shares_side` shows that both configurations require a
+majority of one common voter list. When entering joint consensus this is
+the old list. When leaving it this is the new list. The old and new stable
+lists can be disjoint. `appendMembership_quorums_intersect` finds a shared
+voter in two quorums across either step.
 `elected_same_candidate_after_membership_append` uses the shared voter
 across either step. Two winning campaigns in one term name the same
 candidate when their grants agree with one vote record for that term.
+`commitAsLeader_intersects_election` finds a voter that matched a commit
+advance and granted a vote in a winning campaign under a configuration
+that requires a majority of the same list. The match identifies the
+voter's log at the time of replication. The lemma does not establish
+what was in that log when it voted.
 
 These are properties of local transitions. An end-to-end proof needs to
 show which configurations can hold authority at the same time across
