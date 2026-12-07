@@ -23,7 +23,7 @@ namespace {
 namespace wire = compat::wire;
 namespace pb = google::protobuf;
 
-constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kTransferLeader) + 1;
+constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kChangePeers) + 1;
 
 struct MethodSpec {
   const char* name;
@@ -64,6 +64,9 @@ class Schema {
         {"get_leader", wire::GetLeaderRequest::descriptor(), wire::GetLeaderResponse::descriptor()},
         {"snapshot", wire::SnapshotRequest::descriptor(), wire::SnapshotResponse::descriptor()},
         {"transfer_leader", wire::TransferLeaderRequest::descriptor(), wire::TransferLeaderResponse::descriptor()},
+        {"add_peer", wire::PeerChangeRequest::descriptor(), wire::ChangePeersResponse::descriptor()},
+        {"remove_peer", wire::PeerChangeRequest::descriptor(), wire::ChangePeersResponse::descriptor()},
+        {"change_peers", wire::ChangePeersRequest::descriptor(), wire::ChangePeersResponse::descriptor()},
     }};
     const std::array names{"RaftService", "FileService", "CliService"};
     const std::array starts{std::size_t{0}, static_cast<std::size_t>(RpcMethod::kGetFile),
@@ -186,7 +189,11 @@ class Service final : public pb::Service {
         address.reader_id = fields->GetInt64(*request, type->FindFieldByName("reader_id"));
       } else {
         address.group = fields->GetString(*request, type->FindFieldByName("group_id"));
-        const auto* recipient = type->FindFieldByName(id == RpcMethod::kTransferLeader ? "leader_id" : "peer_id");
+        const auto* recipient = type->FindFieldByName("leader_id");
+        if (recipient == nullptr) {
+          recipient = type->FindFieldByName("peer_id");
+        }
+
         address.recipient = fields->GetString(*request, recipient);
         if (const auto* sender = type->FindFieldByName("server_id")) {
           address.sender = fields->GetString(*request, sender);
