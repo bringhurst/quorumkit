@@ -1,5 +1,6 @@
 #include <braft/cli.h>
 #include <braft/cli.pb.h>
+#include <braft/file_service.pb.h>
 #include <braft/raft.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot.h>
@@ -42,6 +43,8 @@ extern char** environ;
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 #include "quorumkit/braft/rpc.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
+#include "quorumkit/braft/snapshot_rpc.hpp"
 
 namespace {
 
@@ -389,6 +392,145 @@ void AttachListener() {
           "close routing while the server still runs");
   server.Stop(0);
   server.Join();
+}
+
+void StopDuringSnapshotDownload() {
+  TempDirectory root;
+  const auto source = root.Path() / "source";
+  const auto destination = root.Path() / "replica";
+  std::filesystem::create_directory(source);
+
+  struct PendingFile {
+    compat::RpcPacket packet;
+    compat::RpcReply reply;
+  };
+
+  std::promise<PendingFile> pending;
+  auto requested = pending.get_future();
+  std::unique_ptr<compat::SnapshotFiles> reader;
+  std::atomic<const compat::SnapshotFiles*> active_reader = nullptr;
+  auto files = compat::MakeFileRpcService([&](auto, auto packet, auto reply) {
+    braft::GetFileRequest request;
+    if (!request.ParseFromString(packet.body)) {
+      reply(std::make_error_code(std::errc::invalid_argument), {});
+      return;
+    }
+
+    if (request.filename() == "state") {
+      pending.set_value({std::move(packet), std::move(reply)});
+      return;
+    }
+
+    compat::RpcPacket response;
+    const auto* open = active_reader.load();
+    const auto ec = open ? open->GetFile(packet, response) : std::make_error_code(std::errc::no_such_file_or_directory);
+    reply(ec, std::move(response));
+  });
+
+  brpc::Server server;
+  Require(server.AddService(files.get(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0, "attach the snapshot source");
+  brpc::ServerOptions server_options;
+  server_options.has_builtin_services = false;
+  Require(server.Start("127.0.0.1:0", &server_options) == 0, "start the snapshot source");
+  const std::string address = butil::endpoint2str(server.listen_address()).c_str();
+  const auto sender = address + ":7";
+  const compat::SnapshotManifest manifest{.index = 3, .term = 2, .peers = {sender}};
+  std::error_code error;
+  auto publication = compat::StagedSnapshot::CaptureLocal(
+      source, manifest,
+      [](const auto& directory, auto& entries) {
+        std::ofstream file(directory / "state");
+        file << "snapshot payload";
+        file.close();
+        entries.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+        return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+      },
+      error);
+  Check(error, "capture source snapshot");
+  Check(publication->Publish(), "publish source snapshot");
+  reader = compat::SnapshotFiles::Open(publication->Directory(), {.reader_id = 1}, error);
+  Check(error, "open the snapshot reader");
+  active_reader.store(reader.get());
+
+  auto runtime =
+      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return true; }}, error);
+  Check(error, "start the receiver runtime");
+  const auto receiver = runtime->Address() + ":7";
+  const compat::LiveReplica::Options options{.replica = {.data_directory = destination,
+                                                         .group_id = kGroup,
+                                                         .local_peer = receiver,
+                                                         .snapshot_voters = {.peers = {sender}, .old_peers = {}}},
+                                             .rpc_timeout_ms = 10000};
+  std::atomic<int> restored = 0;
+  const compat::LiveReplica::Callbacks callbacks{.apply = [](auto, const auto&) { return std::error_code{}; },
+                                                 .load =
+                                                     [&](const auto&, const auto&) {
+                                                       ++restored;
+                                                       return std::error_code{};
+                                                     },
+                                                 .capture = {},
+                                                 .view = {},
+                                                 .failed = {}};
+  auto replica = compat::LiveReplica::Open(runtime, options, callbacks, error);
+  Check(error, "open the snapshot receiver");
+
+  brpc::ChannelOptions client_options;
+  client_options.protocol = "baidu_std";
+  client_options.max_retry = 0;
+  client_options.timeout_ms = 10000;
+  brpc::Channel channel;
+  Require(channel.Init(runtime->Address().c_str(), &client_options) == 0, "connect to the snapshot receiver");
+  compat::RpcPacket install;
+  Check(compat::EncodeInstallSnapshot({.group_id = kGroup,
+                                       .server_id = sender,
+                                       .peer_id = receiver,
+                                       .term = 2,
+                                       .snapshot = manifest,
+                                       .uri = "remote://" + address + "/1"},
+                                      install),
+        "encode snapshot offer");
+  auto reply = std::make_shared<std::promise<std::error_code>>();
+  auto installed = reply->get_future();
+  compat::SendRpc(channel, compat::RpcMethod::kInstallSnapshot, std::move(install),
+                  [reply](auto ec, auto) { reply->set_value(ec); });
+  Require(requested.wait_for(kWait) == std::future_status::ready, "wait for the snapshot payload request");
+  auto request = requested.get();
+  const auto storage = destination / "snapshot";
+  Require(!std::filesystem::is_empty(storage), "keep the staged snapshot while fetching payload");
+
+  auto finished = std::make_shared<std::promise<void>>();
+  auto stopped = finished->get_future();
+  compat::LiveReplica* self = replica.get();
+  replica->RequestStop([self, finished] { self->RequestStop([finished] { finished->set_value(); }); });
+  Require(installed.wait_for(kWait) == std::future_status::ready && installed.get() == std::errc::operation_canceled,
+          "cancel the pending install reply on stop");
+  Require(stopped.wait_for(0ms) == std::future_status::timeout, "wait for download before releasing storage");
+  auto duplicate = compat::LiveReplica::Open(runtime, options, callbacks, error);
+  Require(!duplicate && error == std::errc::resource_unavailable_try_again, "keep the receiver directory locked");
+
+  compat::RpcPacket response;
+  const auto file_error = reader->GetFile(request.packet, response);
+  request.reply(file_error, std::move(response));
+  Require(stopped.wait_for(kWait) == std::future_status::ready, "drain the repeated stop callbacks");
+  replica->Join();
+  replica.reset();
+  Require(restored == 0 && std::filesystem::is_empty(storage), "discard the interrupted snapshot");
+
+  replica = compat::LiveReplica::Open(runtime, options, callbacks, error);
+  Check(error, "reopen the snapshot receiver after stop");
+  RunCommand(
+      *replica,
+      [](auto& driver, auto) {
+        compat::ReplicaView view;
+        if (auto ec = driver.GetView(view)) {
+          return ec;
+        }
+
+        return view.snapshot.index == 0 && view.status.hard_state.term == 2
+                   ? std::error_code{}
+                   : std::make_error_code(std::errc::state_not_recoverable);
+      },
+      "recover the durable term without installing the snapshot");
 }
 
 class TestAuthenticator final : public brpc::Authenticator {
@@ -1423,6 +1565,11 @@ int main(int argc, char** argv) {
             "disable braft leader leases");
     if (argc == 3 && std::string_view(argv[1]) == "cli-client") {
       StockCliClient(argv[2]);
+      return 0;
+    }
+
+    if (argc == 2 && std::string_view(argv[1]) == "snapshot-stop") {
+      StopDuringSnapshotDownload();
       return 0;
     }
 
