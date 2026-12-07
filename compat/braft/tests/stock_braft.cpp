@@ -1,10 +1,13 @@
 #include <braft/raft.h>
+#include <braft/raft.pb.h>
 #include <braft/snapshot.h>
+#include <brpc/channel.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 #include <butil/logging.h>
 #include <gflags/gflags.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -24,6 +27,7 @@
 #include <vector>
 
 #include "quorumkit/braft/live_replica.hpp"
+#include "quorumkit/braft/rpc.hpp"
 
 namespace {
 
@@ -226,6 +230,93 @@ void Submit(compat::LiveReplica& replica, uint64_t term, std::string_view data) 
         return driver.Submit(now, term, data, position);
       },
       "submit to QuorumKit");
+}
+
+void LimitWaitingRpcBytes() {
+  TempDirectory root;
+  std::error_code error;
+  auto runtime = compat::LiveRuntime::Start(
+      {.listen = "127.0.0.1:0",
+       .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; }},
+      error);
+  Check(error, "listen for queued requests");
+  const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
+  const auto sender = braft::PeerId("127.0.0.1:7:7").to_string();
+
+  braft::AppendEntriesRequest append;
+  append.set_group_id(kGroup);
+  append.set_server_id(sender);
+  append.set_peer_id(local);
+  append.set_term(5);
+  append.set_prev_log_term(0);
+  append.set_prev_log_index(0);
+  append.set_committed_index(1);
+  auto* entry = append.add_entries();
+  entry->set_term(5);
+  entry->set_type(braft::ENTRY_TYPE_DATA);
+  const std::string payload(1024, 'a');
+  entry->set_data_len(payload.size());
+  const compat::RpcPacket packet{.body = append.SerializeAsString(), .attachment = payload};
+
+  auto replica = compat::LiveReplica::Open(runtime,
+                                           {.replica = {.data_directory = root.Path(),
+                                                        .group_id = kGroup,
+                                                        .local_peer = local,
+                                                        .snapshot_voters = {.peers = {sender, local}, .old_peers = {}}},
+                                            .driver = {.election_timeout_ms = 30000},
+                                            .max_queued_rpc_bytes = packet.body.size() + packet.attachment.size()},
+                                           {.apply = [](auto, const auto&) { return std::error_code{}; }}, error);
+  Check(error, "open replica with room for one packet");
+
+  brpc::Channel channel;
+  brpc::ChannelOptions options;
+  options.max_retry = 0;
+  options.timeout_ms = 15000;
+  Require(channel.Init(runtime->Address().c_str(), &options) == 0, "connect to queued replica");
+
+  auto started = std::make_shared<std::promise<void>>();
+  auto running = started->get_future();
+  std::promise<void> release;
+  Require(replica->Post([started, gate = release.get_future().share()](auto&, auto) {
+    started->set_value();
+    (void)gate.wait_for(kWait);
+  }),
+          "hold the replica worker");
+  Require(running.wait_for(kWait) == std::future_status::ready, "wait for the replica worker");
+
+  auto first = std::make_shared<std::promise<std::error_code>>();
+  auto first_reply = first->get_future();
+  auto reported = std::make_shared<std::atomic<bool>>(false);
+  const auto send = [&] {
+    auto done = std::make_shared<std::promise<std::error_code>>();
+    auto result = done->get_future();
+    compat::SendRpc(channel, compat::RpcMethod::kAppendEntries, packet, [done, reported, first](auto ec, auto) {
+      if (!reported->exchange(true)) {
+        first->set_value(ec);
+      }
+
+      done->set_value(ec);
+    });
+    return result;
+  };
+  auto a = send();
+  auto b = send();
+  const auto early = first_reply.wait_for(kWait);
+  release.set_value();
+  Require(early == std::future_status::ready && first_reply.get() == std::errc::no_buffer_space,
+          "reject the excess packet while the worker is busy");
+  Require(a.wait_for(kWait) == std::future_status::ready && b.wait_for(kWait) == std::future_status::ready,
+          "complete the queued append");
+  const auto result_a = a.get();
+  const auto result_b = b.get();
+  Require(
+      (!result_a && result_b == std::errc::no_buffer_space) || (!result_b && result_a == std::errc::no_buffer_space),
+      "admit one packet to the queue");
+
+  auto renewed = send();
+  Require(renewed.wait_for(kWait) == std::future_status::ready, "reuse the queue budget");
+  Check(renewed.get(), "admit another append after the queue drains");
+  replica->Join();
 }
 
 void MixedPeers() {
@@ -485,6 +576,7 @@ int main(int argc, char** argv) {
       RollingHandoff();
     } else {
       Require(argc == 1, "unknown interop scenario");
+      LimitWaitingRpcBytes();
       MixedPeers();
       DiskHandoff();
     }

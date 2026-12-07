@@ -55,6 +55,12 @@ Replicas can share a listener and worker pool. The host implements apply,
 snapshot, and network authorization callbacks. A write or apply failure
 stops the replica.
 
+The live worker limits queued requests by count and by the sum of waiting
+RPC body and attachment bytes. Set `LiveReplica::Options::max_queued_rpc_bytes`
+large enough for a replication batch and its wire headers. The queue returns
+`ENOBUFS` when a packet does not fit. The limit does not cover memory in brpc
+or an RPC the worker has started.
+
 `ChangeVoters()` starts a change after the outstanding log has committed.
 The leader catches up new peers, commits a joint configuration with both
 quorums, and commits the final configuration. A removed leader steps down.
