@@ -23,6 +23,8 @@ std::error_code HandleFollowerRpc(FollowerReceiver& replica, RpcMethod method, c
       return replica.PreVote(request.body, response.body);
     case RpcMethod::kRequestVote:
       return replica.RequestVote(request.body, response.body, reset_election);
+    case RpcMethod::kTimeoutNow:
+      return replica.TimeoutNow(request, response);
     default:
       return std::make_error_code(std::errc::operation_not_supported);
   }

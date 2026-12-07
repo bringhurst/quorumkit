@@ -388,6 +388,11 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
       {.term = durable_.term, .success = edit->accepted, .last_log_index = log_->LastIndex(), .readonly = {}},
       response);
   failed_ = static_cast<bool>(ec);
+  if (!ec && message.term == durable_.term) {
+    heard_leader_term_ = message.term;
+    heard_leader_ = std::move(message.server_id);
+  }
+
   if (!ec && leader_contact) {
     *leader_contact = message.term == durable_.term;
   }

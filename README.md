@@ -200,9 +200,12 @@ the reader in the request token until completion or timeout. The host manages
 snapshot cleanup and must keep a directory while a reader uses it. The driver
 checks the expected term on proposals and applies commits in order. A leader
 steps down when current replies no longer reach a quorum. This check does not
-grant a read lease. The driver stops on apply errors. The Northguard driver
-tests use a virtual clock and a network
-queue to test failover, log repair, membership changes, and replay.
+grant a read lease. `TransferLeadership()` pauses proposals and configuration
+changes while a voter catches up and starts an election. A transfer that
+leaves the old leader in the same term expires after one election timeout.
+The mixed braft test transfers leadership in both directions with braft's
+leader lease disabled. The driver stops on apply errors. Northguard driver
+tests use a virtual clock and a network queue to test failover, log repair,
+membership changes, leadership transfer, and replay.
 
-The proofs cover the Lean rules. Leadership transfer and broker integration
-remain open.
+The proofs cover the Lean rules. Broker integration remains open.

@@ -83,6 +83,8 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
   }
 
   failed_ = false;
+  heard_leader_term_ = message.term;
+  heard_leader_ = std::move(message.server_id);
   if (contact) {
     *contact = true;
   }

@@ -88,6 +88,12 @@ class FollowerReceiver final {
                                              std::optional<std::string_view> response, bool* contact = nullptr);
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
 
+  // Transfer without a leader lease. Build the request once the target has
+  // matched the leader's log and no configuration change is in progress.
+  [[nodiscard]] std::error_code TimeoutNow(const RpcPacket& request, RpcPacket& response);
+  [[nodiscard]] std::error_code MakeTimeoutNow(std::string_view peer, RpcPacket& request) const;
+  [[nodiscard]] std::error_code FinishTimeoutNow(const RpcPacket& response);
+
   // Use the published snapshot when the next append needs a compacted
   // entry. Keep the returned reader alive until the reply or timeout.
   [[nodiscard]] std::error_code MakeSnapshotRequest(std::string_view peer, const StartSnapshotReader& start,
@@ -170,6 +176,8 @@ class FollowerReceiver final {
   uint64_t replication_id_ = 0;
   uint64_t snapshot_id_ = 0;
   std::optional<PendingSnapshot> pending_snapshot_;
+  int64_t heard_leader_term_ = 0;
+  std::string heard_leader_;
   uint64_t pre_vote_round_ = 0;
   bool failed_ = false;
 };

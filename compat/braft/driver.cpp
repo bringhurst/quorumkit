@@ -75,7 +75,12 @@ std::optional<TimeMs> Driver::NextDeadline() const {
     return std::nullopt;
   }
 
-  return status.role == QUORUMKIT_LEADER ? std::min(heartbeat_deadline_, quorum_deadline_) : election_deadline_;
+  if (status.role != QUORUMKIT_LEADER) {
+    return election_deadline_;
+  }
+
+  const auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
+  return transfer_ ? std::min(deadline, transfer_->deadline) : deadline;
 }
 
 uint64_t Driver::AppliedIndex() const { return applied_; }
@@ -98,6 +103,11 @@ std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
   }
 
   now_ = now;
+  if (transfer_ && now >= transfer_->deadline) {
+    transfer_.reset();
+    std::erase_if(outgoing_, [](const auto& out) { return out.token.method == RpcMethod::kTimeoutNow; });
+  }
+
   return GetStatus(before);
 }
 
@@ -105,12 +115,14 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
   Status after;
   if (auto ec = GetStatus(after)) {
     stopped_ = true;
+    transfer_.reset();
     outgoing_.clear();
     return result ? result : ec;
   }
 
   const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
   if (stepped_down) {
+    transfer_.reset();
     outgoing_.clear();
     last_contact_.clear();
   }
@@ -141,6 +153,10 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 
   if (became_leader) {
     return QueueAppends();
+  }
+
+  if (transfer_) {
+    return QueueTransfer(after.hard_state.term);
   }
 
   if (after.role == QUORUMKIT_CANDIDATE &&
@@ -224,6 +240,28 @@ std::error_code Driver::QueueAppends() {
          .packet = {.body = std::move(call.body), .attachment = std::move(call.attachment)}});
   }
 
+  return {};
+}
+
+std::error_code Driver::QueueTransfer(uint64_t term) {
+  if (transfer_->sent) {
+    return {};
+  }
+
+  RpcPacket packet;
+  const auto ec = replica_->MakeTimeoutNow(transfer_->peer, packet);
+  if (ec == std::errc::resource_unavailable_try_again) {
+    return {};
+  }
+
+  if (ec) {
+    return ec;
+  }
+
+  transfer_->sent = true;
+  outgoing_.push_back(
+      {.token = {.peer = transfer_->peer, .method = RpcMethod::kTimeoutNow, .term = term, .transfer_id = transfer_->id},
+       .packet = std::move(packet)});
   return {};
 }
 
@@ -397,6 +435,12 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
       }
       break;
     }
+    case RpcMethod::kTimeoutNow:
+      if (reply && transfer_ && token.transfer_id == transfer_->id && token.peer == transfer_->peer &&
+          token.term == before.hard_state.term && before.role == QUORUMKIT_LEADER) {
+        result = replica_->FinishTimeoutNow(*reply);
+      }
+      break;
     default:
       return std::make_error_code(std::errc::operation_not_supported);
   }
@@ -407,6 +451,40 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
 std::error_code Driver::CheckLeader(uint64_t expected_term, Status before) const {
   if (before.role != QUORUMKIT_LEADER || before.hard_state.term != expected_term) {
     return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  if (transfer_) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  return {};
+}
+
+bool Driver::TransferInProgress() const { return !stopped_ && transfer_.has_value(); }
+
+std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, std::string peer) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  if (peer == self_) {
+    return {};
+  }
+
+  if (transfer_id_ == std::numeric_limits<uint64_t>::max()) {
+    return std::make_error_code(std::errc::value_too_large);
+  }
+
+  transfer_ =
+      Transfer{.peer = std::move(peer), .id = ++transfer_id_, .deadline = After(now_, options_.election_timeout_ms)};
+  if (auto ec = QueueTransfer(expected_term)) {
+    transfer_.reset();
+    return ec;
   }
 
   return {};

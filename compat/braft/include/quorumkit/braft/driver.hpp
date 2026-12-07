@@ -31,6 +31,7 @@ struct RequestToken {
   uint64_t term = 0;
   uint64_t round = 0;
   uint64_t replication_id = 0;
+  uint64_t transfer_id = 0;
   TimeMs queued_at = 0;
   std::shared_ptr<const void> snapshot_reader{};
 };
@@ -74,10 +75,22 @@ class Driver final {
                                        LogPosition& position);
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
+
+  // Pause proposals and membership changes for one election timeout. Send
+  // TimeoutNow once the target catches up. Observe the new leader by term.
+  [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::string peer);
+  [[nodiscard]] bool TransferInProgress() const;
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
 
  private:
+  struct Transfer {
+    std::string peer;
+    uint64_t id;
+    TimeMs deadline;
+    bool sent = false;
+  };
+
   Driver(std::unique_ptr<FollowerReceiver> replica, std::string self, DriverOptions options, TimeMs now,
          uint64_t applied, Apply apply);
 
@@ -86,6 +99,7 @@ class Driver final {
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
   [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
   [[nodiscard]] std::error_code QueueAppends();
+  [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
   [[nodiscard]] std::error_code CheckQuorum();
   [[nodiscard]] std::error_code ApplyCommitted();
   void ResetElection();
@@ -102,6 +116,8 @@ class Driver final {
   TimeMs quorum_deadline_ = 0;
   uint64_t applied_;
   uint64_t random_state_;
+  uint64_t transfer_id_ = 0;
+  std::optional<Transfer> transfer_;
   bool stopped_ = false;
 };
 
