@@ -337,6 +337,34 @@ void StopOnRequiredWriteFailure() {
   assert(reply.success && reply.term == 2 && applied == 1 && driver->AppliedIndex() == 1);
 }
 
+void RejectOversizedProposal() {
+  Disk disk;
+  auto options = kTiming;
+  options.max_bytes_per_append = 4;
+  std::error_code ec;
+  std::vector<std::string> applied;
+  auto driver = Driver::Open(
+      Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [&](uint64_t, const LogEntry& entry) {
+        if (entry.kind == EntryKind::kData) {
+          applied.push_back(entry.data);
+        }
+
+        return std::error_code{};
+      },
+      ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.leader_ready && view.applied == 1);
+  LogPosition position{};
+  bool appended = false;
+  assert(driver->Submit(41, view.term, "large", position, [&](auto) { appended = true; }) == std::errc::message_size);
+  assert(!appended && position.index == 0 && applied.empty() && disk.log.size() == 1);
+  assert(!driver->Submit(42, view.term, "fits", position, [&](auto) { appended = true; }));
+  assert(appended && position.index == 2 && applied == std::vector<std::string>{"fits"});
+}
+
 void AppendedBeforeApplyFailure() {
   Disk disk;
   bool appended = false;
@@ -380,5 +408,6 @@ int main() {
   quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();
+  quorumkit::RejectOversizedProposal();
   quorumkit::AppendedBeforeApplyFailure();
 }

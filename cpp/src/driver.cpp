@@ -779,6 +779,10 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
     return ec;
   }
 
+  if (payload.size() > options_.max_bytes_per_append) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
   const auto ec = replica_->AppendLocal(EntryKind::kData, payload, position);
   if (!ec && appended) {
     appended(position);

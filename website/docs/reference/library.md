@@ -12,7 +12,7 @@ storage, monotonic clock, transport, and application.
 | `Tick`, `NextDeadline` | Drive elections, heartbeats, quorum checks, and timeouts. |
 | `ReceiveVote`, `ReceiveAppend`, `ReceiveTransfer` | Deliver typed requests from authenticated peers. |
 | `TakeRequests`, `Complete` | Send outgoing messages and return their tokens with a reply or transport failure. |
-| `Submit` | Write a proposal in the caller's expected term. |
+| `Submit` | Write a proposal in the caller's expected term. It rejects data larger than `max_bytes_per_append` before writing. |
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. |
 | `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. This does not establish a read lease. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
