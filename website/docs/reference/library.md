@@ -135,8 +135,10 @@ Implement `Storage` for term, vote, and log. Return success from a write
 only after it is durable. The driver can update its private state before
 a required write. It stops on a required write or apply failure. A failed
 write or sync can leave the proposal in the log. Destroy the driver and
-reopen from disk to recover. Use an operation ID or check application
-state before retrying.
+reopen from disk to recover. Make the recovered term, vote, and log
+entries durable before the new driver can use them. A repeated vote or
+append can match what it finds without a new write. Use an operation ID
+or check application state before retrying.
 
 When opening, `Startup::find_snapshot` returns the newest complete
 published snapshot. The snapshot needs to be safe to load before this

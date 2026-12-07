@@ -1041,6 +1041,52 @@ void RecoverAfterFollowerWriteFailure(bool record_survives) {
   assert(reply.success && reply.term == 2 && applied == 1 && driver->AppliedIndex() == 1);
 }
 
+void RecoverAfterPartialFollowerRepair(std::size_t written) {
+  Disk disk;
+  disk.term_vote.term = 2;
+  disk.log = {{.term = 1, .kind = EntryKind::kData, .data = "committed", .voters = {}},
+              {.term = 1, .kind = EntryKind::kData, .data = "old", .voters = {}}};
+
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t index, const LogEntry& entry) {
+    assert(index == applied.size() + 1);
+    applied.push_back(entry.data);
+    return std::error_code{};
+  };
+  std::error_code ec;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now, apply, ec);
+  };
+  auto driver = open(0);
+  assert(driver && !ec);
+
+  protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                .term = 2,
+                                .previous = {.term = 1, .index = 1},
+                                .leader_commit = 1};
+  protocol::AppendResponse reply{};
+  assert(!driver->ReceiveAppend(1, append, {}, reply) && reply.success);
+  assert(applied == std::vector<std::string>{"committed"});
+
+  constexpr LogEntryView replacement[] = {{.term = 2, .kind = EntryKind::kData, .data = "new"},
+                                           {.term = 2, .kind = EntryKind::kData, .data = "next"}};
+  append.leader_commit = 3;
+  disk.fail_suffix_after = written;
+  reply = {.term = 99, .success = false, .last_index = 0};
+  assert(driver->ReceiveAppend(2, append, replacement, reply) == std::errc::io_error);
+  assert(reply.term == 99 && !reply.success && applied.size() == 1);
+  assert(disk.log.size() == written + 1 && disk.log.front().data == "committed");
+  assert(driver->Tick(3) == std::errc::io_error && driver->TakeRequests().empty());
+  driver.reset();
+
+  disk.fail_suffix_after.reset();
+  applied.clear();
+  driver = open(4);
+  assert(driver && !ec && applied.empty());
+  assert(!driver->ReceiveAppend(5, append, replacement, reply) && reply.success);
+  assert((applied == std::vector<std::string>{"committed", "new", "next"}));
+}
+
 void BatchDataToTarget() {
   Disk disk;
   auto options = kTiming;
@@ -1265,6 +1311,8 @@ int main() {
   quorumkit::RecoverAfterVoteWriteFailure(true);
   quorumkit::RecoverAfterFollowerWriteFailure(false);
   quorumkit::RecoverAfterFollowerWriteFailure(true);
+  quorumkit::RecoverAfterPartialFollowerRepair(0);
+  quorumkit::RecoverAfterPartialFollowerRepair(1);
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
   quorumkit::CheckVoterChangeBudget();

@@ -18,6 +18,13 @@ structure LogEdit where
 def LogEdit.apply {Entry : Type} (edit : LogEdit) (localEntries incoming : List Entry) : List Entry :=
   localEntries.take edit.keep ++ incoming.drop edit.skip
 
+/-- Once the cut is on disk, any complete records from an interrupted
+append form a prefix of the result of the full edit. -/
+theorem LogEdit.partial_write_prefix {Entry : Type} (edit : LogEdit) (localEntries incoming : List Entry)
+    (written : Nat) :
+    localEntries.take edit.keep ++ (incoming.drop edit.skip).take written <+: edit.apply localEntries incoming := by
+  exact (List.prefix_append_right_inj _).2 (List.take_prefix _ _)
+
 private def LogEdit.shift (edit : LogEdit) : LogEdit :=
   { keep := edit.keep + 1, skip := edit.skip + 1 }
 
@@ -86,6 +93,32 @@ private theorem editSuffix_counts {Entry : Type} (termOf : Entry → UInt64)
         subst edit
         simp
 
+/-- The part of the old suffix covered by commit stays on disk. At a
+conflict the planner can cut only after it has passed that part. -/
+private theorem editSuffix_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
+    (committed : Nat) (localEntries incoming : List Entry) (edit : LogEdit)
+    (planned : editSuffix termOf committed localEntries incoming = some edit) :
+    min committed localEntries.length ≤ edit.keep := by
+  induction incoming generalizing committed localEntries edit with
+  | nil =>
+    simp [editSuffix] at planned
+    subst edit
+    exact Nat.min_le_right _ _
+  | cons entry incoming ih =>
+    cases localEntries with
+    | nil => simp
+    | cons localEntry localEntries =>
+      by_cases same : termOf localEntry = termOf entry
+      · simp [editSuffix, same] at planned
+        obtain ⟨suffix, rest, rfl⟩ := planned
+        have kept := ih committed.pred localEntries suffix rest
+        rw [Nat.pred_eq_sub_one] at kept
+        simp only [List.length_cons, LogEdit.shift]
+        omega
+      · by_cases empty : committed = 0 <;> simp [editSuffix, same, empty] at planned
+        subst edit
+        simp [empty]
+
 structure AppendEdit where
   log : LogEdit
   committed : Nat
@@ -128,6 +161,39 @@ theorem planAppend_log_counts {Entry : Type} (termOf : Entry → UInt64) (log : 
         omega
       · rw [changed advances]
   · contradiction
+
+/-- The keep count alone protects every local committed entry after the
+snapshot boundary. The returned edit can truncate the old suffix before
+writing the new entries without losing any of that committed prefix. -/
+theorem planAppend_keeps_committed_on_disk {Entry : Type} (termOf : Entry → UInt64)
+    (log : LogView Entry) (request : AppendRequest Entry) (edit : AppendEdit)
+    (planned : planAppend termOf log request = some edit) :
+    min (log.committed - log.baseIndex) log.entries.length ≤ edit.log.keep := by
+  simp only [planAppend] at planned
+  split at planned
+  · split at planned
+    · contradiction
+    · rename_i fits
+      simp only [Option.map_eq_some_iff] at planned
+      obtain ⟨suffix, rest, rfl⟩ := planned
+      have kept := editSuffix_keeps_committed termOf _ _ _ _ rest
+      rw [List.length_drop] at kept
+      dsimp only
+      omega
+  · contradiction
+
+/-- Recovery can find the truncation followed by only part of the new
+suffix. Every such log still begins with the old committed entries. The
+result includes zero new entries and says nothing about a reply. -/
+theorem planAppend_partial_write_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
+    (log : LogView Entry) (request : AppendRequest Entry) (edit : AppendEdit)
+    (planned : planAppend termOf log request = some edit) (written : Nat) :
+    log.entries.take (log.committed - log.baseIndex) <+:
+      log.entries.take edit.log.keep ++ (request.entries.drop edit.log.skip).take written := by
+  have keeps := planAppend_keeps_committed_on_disk termOf log request edit planned
+  have saved := List.take_prefix_take_left (l := log.entries) keeps
+  rw [← List.take_take, List.take_length] at saved
+  exact List.prefix_append_of_prefix saved
 
 /-- A term-only view keeps the same entries in play at each position. The
 suffix planner consumes the same pair of entries at each matching term. -/

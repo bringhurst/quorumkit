@@ -66,4 +66,19 @@ theorem planAppend_window {Entry : Type} (termOf : Entry → UInt64) (log : LogV
       simp only [offset, committed, Option.map_map, Function.comp_def, restored]
   · rfl
 
+/-- A host that plans over a window adds the skipped entry count back
+before truncating the store. The resulting cut protects the committed
+prefix of the full log even when only part of the append survives. -/
+theorem planAppend_window_partial_write_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
+    (log : LogView Entry) (cut : Nat) (term : UInt64) (request : AppendRequest Entry) (edit : AppendEdit)
+    (within : log.baseIndex + cut ≤ request.prevIndex) (length : cut ≤ log.entries.length)
+    (boundary : termAt termOf log (log.baseIndex + cut) = some term)
+    (planned : planAppend termOf (logWindow log cut term) request = some edit) (written : Nat) :
+    log.entries.take (log.committed - log.baseIndex) <+:
+      log.entries.take (cut + edit.log.keep) ++ (request.entries.drop edit.log.skip).take written := by
+  have full : planAppend termOf log request = some { edit with log := { edit.log with keep := cut + edit.log.keep } } := by
+    rw [← planAppend_window termOf log cut term request within length boundary, planned]
+    rfl
+  exact planAppend_partial_write_keeps_committed termOf log request _ full written
+
 end QuorumKit
