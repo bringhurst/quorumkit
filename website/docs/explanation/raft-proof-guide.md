@@ -353,6 +353,15 @@ to its original index by comparing the partial disk to the full edit.
 These results cover one failed append from a fixed voter history.
 The partial edit need not be an ordinary cluster step.
 
+[`AppendWindow.lean`][append-window] connects the native append export
+with the full log view. The driver can leave out entries through the
+earlier of the commit and previous indexes, starting no earlier than its
+snapshot. It takes the boundary term from the same log. `append_window`
+shows that adding the omitted count back to the keep count gives the
+same edit. The term, vote, role, commit decision, and tip also agree.
+The C++ caller still has to pass the right view and store the result
+before releasing a reply.
+
 1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is
@@ -423,6 +432,7 @@ them as a source for a rule.
 [cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
 [vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
 [append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendStorage.lean
+[append-window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendWindow.lean
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
 [election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
 [log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean

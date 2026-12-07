@@ -1,4 +1,4 @@
-import QuorumKit.Edit
+import QuorumKit.Replica
 
 /-!
 # Append over a log window
@@ -80,5 +80,33 @@ theorem planAppend_window_partial_write_keeps_committed {Entry : Type} (termOf :
     rw [← planAppend_window termOf log cut term request within length boundary, planned]
     rfl
   exact planAppend_partial_write_keeps_committed termOf log request _ full written
+
+/-- Skipping a prefix changes only the keep count. The follower makes
+the same term, vote, role, commit, and log tip decisions from either view. -/
+theorem receiveAppend_window (state : ReplicaState) (term : UInt64) (log : LogView UInt64)
+    (cut : Nat) (baseTerm : UInt64) (request : AppendRequest UInt64)
+    (within : cut = 0 ∨ log.baseIndex + cut ≤ request.prevIndex)
+    (length : cut ≤ log.entries.length) (boundary : termAt id log (log.baseIndex + cut) = some baseTerm) :
+    let (next, edit) := receiveAppend state term (logWindow log cut baseTerm) request
+    (next, edit.map (fun edit => { edit with log := { edit.log with keep := cut + edit.log.keep } })) =
+      receiveAppend state term log request := by
+  rcases within with zero | within
+  · subst cut
+    have same : baseTerm = log.baseTerm := by simpa [termAt] using boundary.symm
+    cases log
+    subst baseTerm
+    simp [logWindow]
+  · by_cases stale : term < state.hard.term
+    · simp [receiveAppend, stepAppend, stale]
+    have same := planAppend_window id log cut baseTerm request within length boundary
+    cases planned : planAppend id (logWindow log cut baseTerm) request with
+    | none =>
+      have full : planAppend id log request = none := by simpa [planned] using same.symm
+      simp [receiveAppend, stepAppend, stale, planned, full]
+    | some edit =>
+      rw [planned] at same
+      by_cases matched : request.entries.length - edit.log.skip = 0 <;>
+        simp [receiveAppend, stepAppend, stale, planned, ← same, matched] <;>
+        simp [logWindow, UInt64.add_assoc]
 
 end QuorumKit

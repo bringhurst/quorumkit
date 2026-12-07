@@ -278,4 +278,24 @@ example : (planAppend id
     { prevIndex := 4, prevTerm := 2, entries := [2, 4], leaderCommit := 6 }).map
     (fun edit => ([2, 3].take edit.log.keep, edit.log.skip)) = some ([2], 1) := by decide
 
+private def followerAtSeven : ReplicaState := Native.create 3 true 2 3 7
+
+/-- Window after index six. The follower replaces entry seven and adds
+entry eight. The term write clears its old vote. The commit notice can
+advance only through the end of this batch. -/
+example :
+    let result := Native.append followerAtSeven 4 2 6 6 2 6 9 #[3] #[4, 4]
+    let next := Native.appendState result
+    (next.hard.term, next.hard.votedFor, next.hard.lastLogIndex, Native.appendAccepted result,
+      Native.appendKeep result, Native.appendSkip result, Native.appendCommitted result) =
+      (4, none, 8, true, 0, 0, 8) := by decide
+
+/-- The previous index falls before the snapshot. Even with no prefix
+omitted, the request changes the term and leaves the log tip alone. -/
+example :
+    let result := Native.append followerAtSeven 4 2 4 6 1 3 9 #[2, 2, 3] #[4, 4]
+    let next := Native.appendState result
+    (next.hard.term, next.hard.votedFor, next.hard.lastLogIndex, Native.appendAccepted result) =
+      (4, none, 7, false) := by decide
+
 end QuorumKit.ClusterHistory
