@@ -9,9 +9,9 @@ int main() {
   constexpr int workers = 6;
   for (unsigned wave = 0; wave < 3; ++wave) {
     std::barrier start(workers);
-    std::array<std::jthread, workers> threads;
+    std::array<std::thread, workers> threads;
     for (unsigned peer = 0; peer < workers; ++peer) {
-      threads[peer] = std::jthread([&, peer] {
+      threads[peer] = std::thread([&, peer] {
         start.arrive_and_wait();
         auto replica = quorumkit::Replica::Create({.term = 1, .voted_for = 0, .has_vote = false}, {});
         assert(replica);
@@ -26,6 +26,10 @@ int main() {
           assert(position && position->index == index && position->term == 2);
         }
       });
+    }
+
+    for (auto& thread : threads) {
+      thread.join();
     }
   }
 }
