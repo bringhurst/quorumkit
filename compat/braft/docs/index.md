@@ -77,7 +77,12 @@ Allow `kTransferLeader` to let the CLI start a leadership transfer. The
 request goes to the named leader. A successful reply means the transfer
 started. Query the leader again to check the result.
 
-`ChangeVoters()` starts a change after the outstanding log has committed.
+`Driver::ChangeVoters()` starts a change after the outstanding log has
+committed. `LiveReplica::ChangeVoters()` queues the change on the replica
+worker. Its callback reports success after the replica applies the final
+voter list. If the callback reports loss of leadership or shutdown, check the
+voter list before retrying. A new leader may finish the change.
+
 The leader catches up new peers, commits a joint configuration with both
 quorums, and commits the final configuration. A removed leader steps down.
 `CancelVoterCatchup()` can cancel before the joint record. A new leader can

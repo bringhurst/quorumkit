@@ -67,6 +67,7 @@ class LiveReplica final {
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;
+  using Completion = std::function<void(std::error_code)>;
 
   [[nodiscard]] static std::unique_ptr<LiveReplica> Open(std::shared_ptr<LiveRuntime> runtime, Options options,
                                                          Callbacks callbacks, std::error_code& ec);
@@ -75,6 +76,11 @@ class LiveReplica final {
   // Commands admitted before stop run in order. A false result means the
   // caller still owns its request. Commands can see a failed driver.
   [[nodiscard]] bool Post(Command command);
+
+  // Done runs on the worker. Success means the final voter list is applied.
+  // An error after admission can leave a change for another leader to finish.
+  // A false result means the request was not queued and done will not run.
+  [[nodiscard]] bool ChangeVoters(uint64_t expected_term, std::vector<std::string> peers, Completion done);
 
   // Done runs after the storage lock is released. It runs on the replica
   // worker unless shutdown has already finished. It must not wait on a worker.

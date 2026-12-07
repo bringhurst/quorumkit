@@ -236,6 +236,18 @@ void Submit(compat::LiveReplica& replica, uint64_t term, std::string_view data) 
       "submit to QuorumKit");
 }
 
+std::future<std::error_code> ChangeVoters(compat::LiveReplica& replica, uint64_t term, std::vector<std::string> peers) {
+  auto done = std::make_shared<std::promise<std::error_code>>();
+  auto result = done->get_future();
+  Require(replica.ChangeVoters(term, std::move(peers), [done](auto ec) { done->set_value(ec); }), "queue voter change");
+  return result;
+}
+
+std::error_code VoterChangeResult(std::future<std::error_code> result) {
+  Require(result.wait_for(kWait) == std::future_status::ready, "wait for voter change");
+  return result.get();
+}
+
 std::optional<std::string> QueryLeader(const std::string& address, std::string_view group,
                                        std::optional<std::string> peer, std::error_code& error) {
   brpc::Channel channel;
@@ -351,6 +363,51 @@ void LimitWaitingRpcBytes() {
   replica->Join();
 }
 
+void VoterChangeCompletion() {
+  TempDirectory root;
+  std::error_code error;
+  auto runtime =
+      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return true; }}, error);
+  Check(error, "listen for voter changes");
+  const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
+  const auto absent = braft::PeerId(runtime->Address() + ":8").to_string();
+
+  Applied applied;
+  auto replica = compat::LiveReplica::Open(runtime,
+                                           {.replica = {.data_directory = root.Path(),
+                                                        .group_id = kGroup,
+                                                        .local_peer = local,
+                                                        .snapshot_voters = {.peers = {local}, .old_peers = {}}},
+                                            .driver = {.election_timeout_ms = 250,
+                                                       .election_jitter_ms = 0,
+                                                       .heartbeat_ms = 50,
+                                                       .voter_catchup_timeout_ms = 300}},
+                                           {.apply = [](auto, const auto&) { return std::error_code{}; },
+                                            .view = [&](const auto& view) { applied.Observe(view); }},
+                                           error);
+  Check(error, "open a single-voter replica");
+  const auto term = applied.WaitForLeader();
+  Require(VoterChangeResult(ChangeVoters(*replica, term + 1, {local})) == std::errc::operation_not_permitted,
+          "reject a stale term");
+  Require(VoterChangeResult(ChangeVoters(*replica, term, {local, absent})) == std::errc::timed_out,
+          "end a change when the learner never catches up");
+  Check(VoterChangeResult(ChangeVoters(*replica, term, {local})), "keep the original voter after timeout");
+
+  auto done = std::make_shared<std::promise<std::error_code>>();
+  auto result = done->get_future();
+  Require(replica->Post([&, done](auto&, auto) {
+    if (!replica->ChangeVoters(term, {local, absent}, [done](auto ec) { done->set_value(ec); })) {
+      done->set_value(std::make_error_code(std::errc::no_buffer_space));
+    }
+
+    replica->RequestStop();
+  }),
+          "queue a voter change and stop");
+  Require(VoterChangeResult(std::move(result)) == std::errc::operation_canceled, "finish an active change on stop");
+  replica->Join();
+  Require(!replica->ChangeVoters(term, {local}, {}), "reject changes after stop");
+}
+
 void MixedPeers() {
   TempDirectory root;
   const auto stock_path = root.Path() / "stock";
@@ -453,12 +510,8 @@ void MixedPeers() {
   Require(original.has_value(), "published first snapshot");
 
   StockNode stock(braft_peer, stock_path, {braft_peer, braft::PeerId(local)}, stock_state, 1200);
-  RunCommand(
-      *replica,
-      [first_term, &local, &braft_peer](auto& driver, auto now) {
-        return driver.ChangeVoters(now, first_term, {local, braft_peer.to_string()});
-      },
-      "add a stock braft voter");
+  Check(VoterChangeResult(ChangeVoters(*replica, first_term, {local, braft_peer.to_string()})),
+        "commit a stock braft voter");
   stock_state.applied.WaitForData({first});
   applied.WaitForTwoVoters();
   Require(save().ok() && captures == 3, "publish a snapshot with the new voters");
@@ -656,6 +709,7 @@ int main(int argc, char** argv) {
     } else {
       Require(argc == 1, "unknown interop scenario");
       LimitWaitingRpcBytes();
+      VoterChangeCompletion();
       MixedPeers();
       DiskHandoff();
     }
