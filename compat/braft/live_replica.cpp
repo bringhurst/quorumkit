@@ -91,14 +91,28 @@ class Worker final {
   std::thread thread_;
 };
 
-std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_ms) {
+struct Connection {
+  explicit Connection(std::shared_ptr<const brpc::Authenticator> authenticator)
+      : authenticator(std::move(authenticator)) {}
+
+  std::shared_ptr<const brpc::Authenticator> authenticator;
+  brpc::Channel channel;
+};
+
+std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_ms,
+                                       std::shared_ptr<const brpc::Authenticator> authenticator) {
+  auto connection = std::make_shared<Connection>(std::move(authenticator));
   brpc::ChannelOptions options;
   options.protocol = "baidu_std";
   options.max_retry = 0;
   options.timeout_ms = timeout_ms;
   options.connect_timeout_ms = std::min(1000, timeout_ms);
-  auto channel = std::make_shared<brpc::Channel>();
-  return channel->Init(address.c_str(), &options) == 0 ? channel : nullptr;
+  options.auth = connection->authenticator.get();
+  if (connection->channel.Init(address.c_str(), &options) != 0) {
+    return {};
+  }
+
+  return {connection, &connection->channel};
 }
 
 constexpr int kDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
@@ -169,6 +183,7 @@ std::error_code PrepareStorage(const FollowerOptions& options, std::vector<detai
 
 struct LiveRuntime::Impl {
   std::unique_ptr<RpcEndpoint> endpoint;
+  std::shared_ptr<const brpc::Authenticator> authenticator;
   bool cli_enabled = false;
   std::vector<std::unique_ptr<Worker>> replicas;
   std::vector<std::unique_ptr<Worker>> downloads;
@@ -186,6 +201,7 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
   }
 
   auto impl = std::make_unique<Impl>();
+  impl->authenticator = std::move(options.client_authenticator);
   impl->cli_enabled = static_cast<bool>(options.authorize_cli);
   try {
     for (std::size_t i = 0; i < options.replica_workers; ++i) {
@@ -230,6 +246,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       : endpoint(*runtime.endpoint),
         worker(worker),
         downloads(downloads),
+        authenticator(runtime.authenticator),
         cli_enabled(runtime.cli_enabled),
         options(std::move(options)),
         callbacks(std::move(callbacks)),
@@ -376,8 +393,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     download_reply = std::move(reply);
     downloading = true;
     downloads.Post([weak = weak_from_this(), task = std::move(*task), timeout = options.rpc_timeout_ms,
-                    limits = options.download, canceled = canceled] {
-      const auto channel = canceled->load() ? nullptr : Connect(task.reader.address, timeout);
+                    limits = options.download, canceled = canceled, authenticator = authenticator] {
+      const auto channel = canceled->load() ? nullptr : Connect(task.reader.address, timeout, authenticator);
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
@@ -435,7 +452,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     const auto key = std::make_pair(address, timeout);
     auto existing = channels.find(key);
     if (existing == channels.end() && !address.empty()) {
-      if (auto channel = Connect(address, timeout)) {
+      if (auto channel = Connect(address, timeout, authenticator)) {
         if (channels.size() >= 256) {
           channels.clear();
         }
@@ -765,6 +782,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   RpcEndpoint& endpoint;
   Worker& worker;
   Worker& downloads;
+  const std::shared_ptr<const brpc::Authenticator> authenticator;
   const bool cli_enabled;
   Options options;
   Callbacks callbacks;
