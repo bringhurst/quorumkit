@@ -676,6 +676,8 @@ void Node::change_peers(const Configuration& voters, Closure* done) {
       done);
 }
 
+butil::Status Node::reset_peers(const Configuration&) { return {ENOTSUP, "Forced voter reset is not supported"}; }
+
 void Node::add_peer(const PeerId& voter, Closure* done) {
   _impl->ChangeVoters(
       [&](auto& replica, auto term, auto callback) { return replica.AddVoter(term, voter.to_string(), callback); },
