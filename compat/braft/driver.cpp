@@ -109,13 +109,18 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     return result ? result : ec;
   }
 
-  if (result) {
-    return result;
+  const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
+  if (stepped_down) {
+    outgoing_.clear();
+    last_contact_.clear();
   }
 
-  if (reset_election || after.hard_state.term != before.hard_state.term ||
-      (before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER)) {
+  if (reset_election || after.hard_state.term != before.hard_state.term || stepped_down) {
     ResetElection();
+  }
+
+  if (result) {
+    return result;
   }
 
   const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
@@ -284,6 +289,34 @@ std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& r
 
   response = std::move(reply);
   return {};
+}
+
+std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& request,
+                                             std::optional<SnapshotDownloadTask>& download, RpcPacket& response) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  bool contact = false;
+  const auto result = replica_->BeginSnapshotInstall(request, download, response, &contact);
+  return EndEvent(before, result, contact);
+}
+
+std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
+                                                const FollowerReceiver::LoadSnapshot& load, RpcPacket& response) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  const auto old_commit = replica_->CommitIndex();
+  const auto result = replica_->CompleteSnapshotInstall(id, stage, load, response);
+  if (!result && replica_->CommitIndex() > old_commit) {
+    applied_ = replica_->CommitIndex();
+  }
+
+  return EndEvent(before, result);
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply) {

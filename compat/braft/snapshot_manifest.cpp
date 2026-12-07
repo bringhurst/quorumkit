@@ -1,5 +1,6 @@
 #include "quorumkit/braft/snapshot_manifest.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <set>
 #include <string_view>
@@ -144,6 +145,13 @@ std::error_code EncodeManifest(const SnapshotManifest& manifest, bool remote, st
 }
 
 }  // namespace
+
+bool SameSnapshotMetadata(const SnapshotManifest& first, const SnapshotManifest& second) {
+  return first.index == second.index && first.term == second.term &&
+         std::is_permutation(first.peers.begin(), first.peers.end(), second.peers.begin(), second.peers.end()) &&
+         std::is_permutation(first.old_peers.begin(), first.old_peers.end(), second.old_peers.begin(),
+                             second.old_peers.end());
+}
 
 std::error_code EncodeRemoteSnapshotManifest(const SnapshotManifest& manifest, std::string& payload) {
   return EncodeManifest(manifest, true, payload);

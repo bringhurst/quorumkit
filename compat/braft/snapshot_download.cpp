@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
-#include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -98,11 +97,7 @@ std::error_code FetchManifest(const StagedSnapshot::Fetch& fetch, int64_t reader
     return ec;
   }
 
-  if (manifest.index != expected.index || manifest.term != expected.term ||
-      !std::is_permutation(manifest.peers.begin(), manifest.peers.end(), expected.peers.begin(),
-                           expected.peers.end()) ||
-      !std::is_permutation(manifest.old_peers.begin(), manifest.old_peers.end(), expected.old_peers.begin(),
-                           expected.old_peers.end())) {
+  if (!SameSnapshotMetadata(manifest, expected)) {
     return BadReply();
   }
 

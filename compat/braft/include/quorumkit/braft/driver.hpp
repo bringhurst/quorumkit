@@ -52,6 +52,15 @@ class Driver final {
   [[nodiscard]] std::error_code Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response);
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply);
   [[nodiscard]] std::vector<OutboundRequest> TakeRequests();
+
+  // Route InstallSnapshot here instead of Receive. A download task leaves
+  // the RPC pending while the worker stages the files.
+  [[nodiscard]] std::error_code BeginSnapshotInstall(TimeMs now, const RpcPacket& request,
+                                                     std::optional<SnapshotDownloadTask>& download,
+                                                     RpcPacket& response);
+  [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
+                                                        const FollowerReceiver::LoadSnapshot& load,
+                                                        RpcPacket& response);
   [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
 
   // The position identifies a durable local entry. The host observes its

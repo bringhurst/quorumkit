@@ -29,7 +29,7 @@ def installSnapshot (state : ReplicaState) (committed index term : UInt64) (boun
   | .follower =>
     if committed < index ∧ 0 < term ∧ term ≤ state.hard.term then
       if index < state.hard.lastLogIndex ∧ boundary = some term then
-        some (state, true)
+        some ({ hard := state.hard, role := .follower }, true)
       else
         let hard := { state.hard with lastLogIndex := index, lastLogTerm := term }
         some ({ hard, role := .follower }, false)

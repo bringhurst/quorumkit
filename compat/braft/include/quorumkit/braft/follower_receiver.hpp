@@ -9,6 +9,7 @@
 
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
+#include "quorumkit/braft/snapshot_rpc.hpp"
 #include "quorumkit/replica.hpp"
 
 namespace quorumkit::braft {
@@ -87,12 +88,29 @@ class FollowerReceiver final {
                                              std::optional<std::string_view> response, bool* contact = nullptr);
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
 
+  using LoadSnapshot = std::function<std::error_code(const std::filesystem::path&, const SnapshotManifest&)>;
+
+  // A pending download leaves the response untouched. Fetch on a worker,
+  // then pass the result back on the replica's thread. Pass no stage if the
+  // fetch failed. The load callback cannot call back into the replica.
+  [[nodiscard]] std::error_code BeginSnapshotInstall(const RpcPacket& request,
+                                                     std::optional<SnapshotDownloadTask>& download, RpcPacket& response,
+                                                     bool* contact = nullptr);
+  [[nodiscard]] std::error_code CompleteSnapshotInstall(uint64_t id, StagedSnapshot* stage, const LoadSnapshot& load,
+                                                        RpcPacket& response);
+
   // The host reads and applies these entries in index order after the snapshot.
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] std::error_code ReadCommitted(int64_t index, StoredLogRecord& record) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
 
  private:
+  struct PendingSnapshot {
+    uint64_t id;
+    int64_t term;
+    SnapshotManifest expected;
+  };
+
   struct PendingAppend {
     uint64_t id;
     uint64_t last;
@@ -136,6 +154,8 @@ class FollowerReceiver final {
   std::map<std::string, Progress, std::less<>> progress_;
   std::optional<std::vector<std::string>> catching_up_;
   uint64_t append_id_ = 0;
+  uint64_t snapshot_id_ = 0;
+  std::optional<PendingSnapshot> pending_snapshot_;
   uint64_t pre_vote_round_ = 0;
   bool failed_ = false;
 };

@@ -187,12 +187,18 @@ Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 [`Driver`](compat/braft/include/quorumkit/braft/driver.hpp) schedules elections,
 heartbeats, and replication retries on one thread. Feed it monotonic time and
 RPC events. Send the drained requests and pass back each token on completion
-or timeout. `NextDeadline()` tells the host when to call `Tick()`. The driver
+or timeout. `NextDeadline()` tells the host when to call `Tick()`. Route incoming
+`InstallSnapshot` calls to `BeginSnapshotInstall()`. Download on a worker, then
+call `CompleteSnapshotInstall()` on the replica thread. Installation checks the
+term again, publishes the snapshot, and loads it before replying. Pass that
+published snapshot on reopen. Recovery can finish the log rebase if the replica
+stopped after publication. The driver
 checks the expected term on proposals and applies commits in order. A leader
 steps down when current replies no longer reach a quorum. This check does not
 grant a read lease. The driver stops on apply errors. The Northguard driver
 tests use a virtual clock and a network
 queue to test failover, log repair, membership changes, and replay.
 
-The proofs cover the Lean rules. Snapshot installation, leadership transfer,
-and broker integration still need drivers.
+The proofs cover the Lean rules. A leader still needs to offer a snapshot
+when a follower falls behind the available log. Leadership transfer and
+broker integration still need drivers.

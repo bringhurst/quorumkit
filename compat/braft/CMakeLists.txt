@@ -19,18 +19,22 @@ target_include_directories(quorumkit_braft_append PUBLIC include PRIVATE "${CMAK
 target_link_libraries(quorumkit_braft_append PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_append APPEND_PATH)
 
-add_library(quorumkit_braft_follower STATIC driver.cpp follower_receiver.cpp leader.cpp message.cpp request_vote.proto)
-target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(
-  quorumkit_braft_follower PUBLIC quorumkit_braft_meta quorumkit_braft_log quorumkit_native
-  PRIVATE quorumkit_braft_append protobuf::libprotobuf
+add_library(quorumkit_braft_snapshot STATIC
+  file_pieces.cpp snapshot_download.cpp snapshot_files.cpp snapshot_rpc.cpp snapshot_transfer.proto
 )
-protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
-
-add_library(quorumkit_braft_snapshot STATIC file_pieces.cpp snapshot_download.cpp snapshot_files.cpp snapshot_transfer.proto)
 target_include_directories(quorumkit_braft_snapshot PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
+
+add_library(quorumkit_braft_follower STATIC
+  driver.cpp follower_receiver.cpp install_snapshot.cpp leader.cpp message.cpp request_vote.proto
+)
+target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(
+  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot quorumkit_native
+  PRIVATE quorumkit_braft_append protobuf::libprotobuf
+)
+protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 
 if(TARGET brpc::brpc)
   set(quorumkit_brpc brpc::brpc)

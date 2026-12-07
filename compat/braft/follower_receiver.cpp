@@ -31,6 +31,24 @@ bool ValidVoters(const VoterConfiguration& voters) {
   return !voters.peers.empty() && detail::ValidPeers(voters.peers) && detail::ValidPeers(voters.old_peers);
 }
 
+std::error_code CheckPublishedSnapshot(const FollowerOptions& options) {
+  std::optional<PublishedSnapshot> snapshot;
+  if (auto ec = LoadLatestSnapshot(options.data_directory / "snapshot", snapshot)) {
+    return ec;
+  }
+
+  const SnapshotManifest recovered{.index = static_cast<int64_t>(options.snapshot.index),
+                                   .term = static_cast<int64_t>(options.snapshot.term),
+                                   .peers = options.snapshot_voters.peers,
+                                   .old_peers = options.snapshot_voters.old_peers,
+                                   .files = {}};
+  if (!snapshot || !SameSnapshotMetadata(snapshot->manifest, recovered)) {
+    return Invalid();
+  }
+
+  return {};
+}
+
 std::error_code EncodeConfiguration(const AppendEntry& entry, std::string& payload) {
   wire::ConfigurationMeta configuration;
   for (const auto& peer : entry.peers) {
@@ -86,10 +104,23 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
 
   const auto base = static_cast<int64_t>(snapshot.index);
   const auto base_term = log->Term(base);
-  if (log->FirstIndex() > base + 1 || snapshot.term > static_cast<uint64_t>(durable.term) ||
-      (base_term && static_cast<uint64_t>(*base_term) != snapshot.term)) {
+  if (log->FirstIndex() > base + 1 || snapshot.term > static_cast<uint64_t>(durable.term)) {
     ec = Invalid();
     return nullptr;
+  }
+
+  if (base_term && static_cast<uint64_t>(*base_term) != snapshot.term) {
+    // A crash after publication can leave the old conflicting suffix on disk.
+    // Only discard it when the caller opened the durable snapshot.
+    ec = CheckPublishedSnapshot(options);
+    if (ec) {
+      return nullptr;
+    }
+
+    ec = log->ReplaceSuffix(log->FirstIndex() - 1, {});
+    if (ec) {
+      return nullptr;
+    }
   }
 
   if (log->LastIndex() < base) {

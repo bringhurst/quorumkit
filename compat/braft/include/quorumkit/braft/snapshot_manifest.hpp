@@ -34,6 +34,9 @@ struct PublishedSnapshot {
   SnapshotManifest manifest;
 };
 
+// Compare the position and voter sets. File metadata is not compared.
+[[nodiscard]] bool SameSnapshotMetadata(const SnapshotManifest& first, const SnapshotManifest& second);
+
 inline constexpr std::size_t kMaxSnapshotManifestBytes = 16 * 1024 * 1024;
 
 // The file service sends this protobuf without the disk length prefix.
