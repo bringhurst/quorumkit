@@ -423,6 +423,32 @@ void CheckElectionFlags() {
   assert(Submit(node, "timed write") == 0);
 }
 
+template <typename Options, typename Peer>
+void RejectWitness() {
+  if constexpr (requires(Options options, Peer peer) {
+                  options.witness;
+                  peer.role;
+                }) {
+    DataDirectory directory;
+    Server server;
+    App app;
+    Options options = directory.Options(app);
+    options.initial_conf.add_peer(server.peer());
+
+    braft::Node node("replica", server.peer());
+    options.witness = true;
+    assert(node.init(options) == ENOTSUP);
+
+    Peer witness = server.peer();
+    witness.role = static_cast<decltype(witness.role)>(1);
+    braft::Node witness_node("witness", witness);
+    options.witness = false;
+    assert(witness_node.init(options) == ENOTSUP);
+    assert(std::filesystem::is_empty(directory.Path()));
+    assert(app.closed == 0);
+  }
+}
+
 void RejectLeaderLease() {
   GFLAGS_NAMESPACE::FlagSaver flags;
   assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "true").empty());
@@ -737,6 +763,7 @@ int main(int argc, char** argv) {
   StopOnApplyFailure();
   OpenSeparateLocalStores();
   CheckElectionFlags();
+  RejectWitness<braft::NodeOptions, braft::PeerId>();
   RejectLeaderLease();
   RequestElection();
   BootstrapReplica(0);
