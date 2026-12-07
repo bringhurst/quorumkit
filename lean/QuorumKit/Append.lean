@@ -34,6 +34,17 @@ def termAt {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
   else
     log.entries[index - log.baseIndex - 1]?.map termOf
 
+private theorem termAt_getElem?_terms {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (index : Nat) (within : log.baseIndex ≤ index) :
+    termAt termOf log index = (log.baseTerm :: log.entries.map termOf)[index - log.baseIndex]? := by
+  cases diff : index - log.baseIndex with
+  | zero =>
+    have atBase : index = log.baseIndex := by omega
+    simp [termAt, atBase]
+  | succ n =>
+    have pastBase : index ≠ log.baseIndex := by omega
+    simp [termAt, Nat.not_lt_of_ge within, pastBase, diff]
+
 /-- Update the log for a request from a leader in the current term. Count only
 entries that this request matched when advancing the follower's commit index. -/
 def appendLog {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
@@ -66,6 +77,25 @@ theorem appendLog_commit_monotone {Entry : Type} (termOf : Entry → UInt64)
   · simp [appendLog, matched] at ok
     obtain ⟨_, _, rfl⟩ := ok
     exact Nat.le_max_left ..
+  · simp [appendLog, matched] at ok
+
+/-- Merge an ordered batch after the term at the request's starting index.
+The result keeps the snapshot boundary and log terms in order. -/
+theorem appendLog_preserves_term_order {Entry : Type} (termOf : Entry → UInt64)
+    (log next : LogView Entry) (request : AppendRequest Entry)
+    (localOrder : (log.baseTerm :: log.entries.map termOf).Pairwise (· ≤ ·))
+    (incomingOrder : (request.prevTerm :: request.entries.map termOf).Pairwise (· ≤ ·))
+    (ok : appendLog termOf log request = some next) :
+    (next.baseTerm :: next.entries.map termOf).Pairwise (· ≤ ·) := by
+  by_cases matched : termAt termOf log request.prevIndex = some request.prevTerm
+  · simp [appendLog, matched] at ok
+    obtain ⟨entries, merged, rfl⟩ := ok
+    have within : log.baseIndex ≤ request.prevIndex := by
+      by_cases below : request.prevIndex < log.baseIndex
+      · simp [termAt, below] at matched
+      · exact Nat.le_of_not_gt below
+    have atPrefix := (termAt_getElem?_terms termOf log request.prevIndex within).symm.trans matched
+    exact mergeAfter_preserves_term_order termOf _ _ _ _ _ _ _ atPrefix localOrder incomingOrder merged
   · simp [appendLog, matched] at ok
 
 private def exampleLog : LogView UInt64 :=

@@ -20,6 +20,20 @@ uses to drive the protocol.
 | [`Replica.lean`][replica] | Track pre-vote rounds, act on term changes, change the active quorum, and step down after losing contact or after a committed configuration removes the leader. | Raft Figure 2 and §6, thesis §4.2.2, §6.2, §9.6 |
 | [`Snapshot.lean`][snapshot] | Check that a snapshot advances commit. Use the term at its last index to decide whether the local suffix can stay. | Raft §7, Figure 13, thesis Chapter 5 |
 
+### Follow an append
+
+`appendLog_preserves_term_order` shows that an accepted append keeps
+log terms in nondecreasing order from the snapshot boundary. It assumes
+an ordered local log and an ordered batch starting at the request's
+previous term. The merge checks that term before splicing. The native
+receiver checks the order of the incoming entries before asking Lean
+for the edit.
+
+`planAppend_preserves_term_order` carries the result to the truncation and
+append counts used for storage. `stepAppend_preserves_term_order` applies
+it after checking the leader term. The store must still report the terms
+it has on disk and apply the planned edit.
+
 ### Follow commit
 
 `leaderCommit_has_certificate` shows that a commit advance names a local
