@@ -70,6 +70,28 @@ void RestoreBeforeTraffic() {
   assert(ec == std::errc::invalid_argument && order == std::vector{1});
 }
 
+void RejectUnreadableConfiguration() {
+  Disk disk;
+  disk.term_vote.term = 2;
+  disk.log = {{.term = 1, .kind = EntryKind::kConfiguration, .data = {}, .voters = Config({"a"}).initial_voters},
+              {.term = 2, .kind = EntryKind::kConfiguration, .data = {}, .voters = Config().initial_voters}};
+  disk.unreadable_kind = 2;
+
+  std::error_code ec;
+  const auto open = [&] {
+    return Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  };
+  assert(!open() && ec == std::errc::illegal_byte_sequence);
+
+  disk.unreadable_kind.reset();
+  auto driver = open();
+  ReplicaView view;
+  assert(driver && !ec && !driver->GetView(view));
+  assert(view.configuration_index == 2 && view.voters.peers == Config().initial_voters.peers);
+}
+
 void ObserveFollowingBeforeApply() {
   Disk disk;
   std::vector<std::string> events;
@@ -633,6 +655,7 @@ void AppendedBeforeApplyFailure() {
 
 int main() {
   quorumkit::RestoreBeforeTraffic();
+  quorumkit::RejectUnreadableConfiguration();
   quorumkit::ObserveFollowingBeforeApply();
   quorumkit::ChangeElectionTiming();
   quorumkit::CatchupUsesElectionTimeout();

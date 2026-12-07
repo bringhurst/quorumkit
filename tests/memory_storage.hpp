@@ -15,6 +15,7 @@ struct Disk {
   bool fail_vote = false;
   bool fail_suffix = false;
   bool fail_suffix_sync = false;
+  std::optional<uint64_t> unreadable_kind{};
 };
 
 class MemoryStorage final : public Storage {
@@ -47,7 +48,7 @@ class MemoryStorage final : public Storage {
   }
 
   std::optional<EntryKind> Kind(uint64_t index) const override {
-    if (!Has(index)) {
+    if (!Has(index) || disk_.unreadable_kind == index) {
       return std::nullopt;
     }
 
