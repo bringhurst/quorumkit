@@ -13,12 +13,39 @@ uses to drive the protocol.
 | Start here | What to look for | Paper |
 | --- | --- | --- |
 | [`Vote.lean`][vote], [`Election.lean`][election] | Compare the candidate's last log term, then its last index. Record one vote per term. An election quorum shares a voter with any other election quorum for the same configuration. | Raft Figure 2, §5.2, §5.4.1 |
+| [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory.lean`][election-history] | Follow votes from disk to messages to winning campaigns across timeouts, crashes, and restarts. | Raft Figure 2, §5.2 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
 | [`Quorum.lean`][quorum], [`Membership.lean`][membership] | Catch up added voters, enter joint consensus with two majorities, and commit the joint entry before writing the final configuration. | Raft §6, thesis §4.2.1 and §4.3 |
 | [`Replica.lean`][replica] | Track pre-vote rounds, act on term changes, change the active quorum, and step down after losing contact or after a committed configuration removes the leader. | Raft Figure 2 and §6, thesis §4.2.2, §6.2, §9.6 |
 | [`Snapshot.lean`][snapshot] | Check that a snapshot advances commit. Use the term at its last index to decide whether the local suffix can stay. | Raft §7, Figure 13, thesis Chapter 5 |
+
+### Follow an election across a cluster
+
+An election chooses the replica that can order commands in a term. A
+candidate votes for itself and collects a majority. Two majorities share
+a voter. To rule out two winners in one term, the proof has to show that
+the shared voter made the same choice in both campaigns. Looking at its
+current disk vote alone may be too late. The replica may already be in
+another term while its old replies are still in the network.
+
+The executable model starts with empty logs and one fixed voter list.
+It calls `startElection` for a self vote, `step` for a remote vote, and
+`recordGrant` to count a reply. A positive reply enters the network in
+the same step as the durable vote. Crash and restart keep the term and
+vote on disk. A queued message can arrive in any order, arrive again,
+or be dropped. The model assumes crash faults and stable peer identity.
+It does not model denied replies, log replication, or pre-vote yet.
+The native library uses the local transition rules. The model is built
+and checked with `./test.sh`.
+
+`one_candidate_per_vote` shows that any two grants in the history from
+the same voter and term name one candidate. `election_safety` proves that
+any two winners in the history for one term name the same replica. It
+uses the grant that the two majority quorums share. The winner history
+lets the theorem compare elections even after the replicas have moved
+on to other campaigns.
 
 ### Follow an append
 
@@ -73,8 +100,8 @@ that requires a majority of the same list. The match identifies the
 voter's log at the time of replication. The lemma does not establish
 what was in that log when it voted.
 
-These are properties of local transitions. An end-to-end proof needs to
-show which configurations can hold authority at the same time across
+The membership lemmas describe local transitions. A cluster proof needs
+to show which configurations can hold authority at the same time across
 replicas. It also needs to show that later leaders carry committed entries
 through interrupted changes, restarts, and snapshot installs.
 
@@ -139,6 +166,35 @@ The host reports the term at the local boundary, publishes the snapshot,
 and then removes old log records. These lemmas do not verify the snapshot
 contents or prove crash recovery and application restore.
 
+## End-to-end proof work
+
+1. Add command identities to the fixed voter cluster model. Prove that two
+   logs with the same term at the same index agree through that index.
+   Show that a later leader has each committed entry. The key step is to
+   follow the matched entry at a shared voter from replication through its
+   later vote. Use these results to show that two replicas never apply
+   different commands at the same index, including across restarts.
+2. Connect runtime executions to model steps. Each successful append
+   reply must name the prefix the store made durable. A vote must survive
+   a crash before the replica can vote again in that term. One approach is
+   to move these decisions to an executable Lean driver that releases
+   replies after storage completion. Another is to prove that the C++
+   driver implements the model directly. Both need separate arguments
+   for storage, the C boundary, and authenticated peer identity.
+3. Add joint membership and snapshots. Cover a leader change after the
+   joint entry and crashes after snapshot publication before compaction.
+   Show that a restored application state agrees with replay of the
+   committed prefix. Prove client linearizability against a deterministic
+   application, starting with writes and reads through a no-op barrier.
+   Then cover fresh-quorum reads and leases. State the clock and voter
+   holdoff assumptions for leases and prove progress separately under
+   timing and availability assumptions.
+
+The election theorem is about reachable histories of the Lean model. It
+makes no claim about the native driver's disk writes or about which
+commands have applied. Simulation can exercise the connection to native
+code. A refinement proof has to cover every allowed runtime execution.
+
 ## Verification and alternative designs
 
 This survey covers work that changes a Raft rule, clarifies a proof
@@ -186,6 +242,8 @@ them as a source for a rule.
 [engraft]: https://doi.org/10.1145/3548606.3560639
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
+[election-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Model.lean
+[election-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean

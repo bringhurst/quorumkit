@@ -1,0 +1,124 @@
+import QuorumKit.Election
+
+/-!
+# Fixed voter election model
+
+Raft replicas agree on a sequence of commands. A leader puts the commands
+in order. An election picks that leader for a term, a number that increases
+as replicas start new elections. Each candidate votes for itself and asks
+its peers to vote. A strict majority wins. Two strict majorities must share
+a voter, so that voter must never choose two candidates in the same term.
+See Figure 2 and §5.2 of the Raft paper.
+
+A voter writes the term and vote to disk before it sends a grant. A crash
+loses the campaign and leaves the vote on disk. The candidate checks the
+term on each reply and counts a peer only once. Without these rules a lost
+reply, a duplicated packet, or a quick restart could change who wins.
+
+Here the caller chooses timeouts and network delivery. Any queued message
+can arrive late, be dropped, or be delivered again. The model starts with
+empty command logs and sends only positive replies. When log replication
+is added, voters will need their disk log to decide whether a candidate
+has a recent enough log. The grant and winner lists record proof history.
+No election decision reads them.
+-/
+
+namespace QuorumKit.ElectionHistory
+
+abbrev Peer := UInt64
+
+structure Grant where
+  voter : Peer
+  term : UInt64
+  candidate : Peer
+
+inductive Message where
+  | request (voter : Peer) (request : VoteRequest)
+  | grant (grant : Grant)
+
+structure Node where
+  hard : State := { term := 0, votedFor := none, lastLogTerm := 0, lastLogIndex := 0 }
+  campaign : Option Campaign := none
+  online : Bool := true
+
+structure Cluster where
+  nodes : Peer → Node := fun _ => {}
+  network : List Message := []
+  grants : List Grant := []
+  winners : List Campaign := []
+
+/-- A slot names a message in the current queue. Delivering it leaves the
+message available for replay. Dropping it removes only that copy. -/
+inductive Action where
+  | timeout (peer : Peer)
+  | request (slot : Nat)
+  | reply (slot : Nat)
+  | drop (slot : Nat)
+  | crash (peer : Peer)
+  | restart (peer : Peer)
+
+def Cluster.update (cluster : Cluster) (peer : Peer) (node : Node) : Cluster :=
+  { cluster with nodes := fun id => if id = peer then node else cluster.nodes id }
+
+def Cluster.sendGrant (cluster : Cluster) (grant : Grant) : Cluster :=
+  { cluster with network := .grant grant :: cluster.network, grants := grant :: cluster.grants }
+
+def Cluster.saveCampaign (cluster : Cluster) (voters : List Peer) (peer : Peer)
+    (node : Node) (campaign : Campaign) : Cluster :=
+  { cluster.update peer { node with campaign := some campaign } with
+    winners := if elected (.stable voters) campaign then campaign :: cluster.winners else cluster.winners }
+
+def maxTerm : UInt64 := 18446744073709551615
+
+/-- The self vote is durable before the campaign can win or send requests. -/
+def Cluster.start (cluster : Cluster) (voters : List Peer) (peer : Peer) (hard : State)
+    (campaign : Campaign) : Cluster :=
+  let node := cluster.nodes peer
+  let updated := cluster.update peer { node with hard, campaign := none }
+  let recorded := { updated with grants := ⟨peer, campaign.term, peer⟩ :: cluster.grants }
+  let campaigning := recorded.saveCampaign voters peer { node with hard } campaign
+
+  let request : VoteRequest := ⟨campaign.term, peer, hard.lastLogTerm, hard.lastLogIndex⟩
+  let messages := (voters.filter (· != peer)).map (fun voter => Message.request voter request)
+  { campaigning with network := messages ++ cluster.network }
+
+/-- Even a refusal can advance the durable term and end the local campaign. -/
+def Cluster.handleRequest (cluster : Cluster) (voter : Peer) (request : VoteRequest) : Cluster :=
+  let node := cluster.nodes voter
+  let (hard, granted) := QuorumKit.step node.hard request
+  let campaign := if hard.term = node.hard.term then node.campaign else none
+  let updated := cluster.update voter { node with hard, campaign }
+
+  if granted then updated.sendGrant ⟨voter, request.term, request.candidate⟩ else updated
+
+def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
+  | .timeout peer => do
+    let node := cluster.nodes peer
+    if !node.online then none else do
+      let (hard, campaign) ← startElection node.hard (.stable voters) peer maxTerm
+      some (cluster.start voters peer hard campaign)
+  | .request slot => do
+    let .request voter request ← cluster.network[slot]? | none
+    if !(cluster.nodes voter).online then none else some (cluster.handleRequest voter request)
+  | .reply slot => do
+    let .grant grant ← cluster.network[slot]? | none
+    let peer := grant.candidate
+    let node := cluster.nodes peer
+    if !node.online then none else do
+      let campaign ← node.campaign
+      if elected (.stable voters) campaign then some cluster else
+        let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
+        some (cluster.saveCampaign voters peer node (recordGrant (.stable voters) campaign reply))
+  | .drop slot => some { cluster with network := cluster.network.eraseIdx slot }
+  | .crash peer => some (cluster.update peer { cluster.nodes peer with campaign := none, online := false })
+  | .restart peer =>
+    if (cluster.nodes peer).online then none else
+      some (cluster.update peer { cluster.nodes peer with online := true })
+
+/-- A history starts with blank stores and can take only executable steps. -/
+inductive Reached (voters : List Peer) : Cluster → Prop
+  | initial : Reached voters {}
+  | next {before after : Cluster} (prior : Reached voters before) (action : Action)
+      (taken : step voters before action = some after) : Reached voters after
+
+end QuorumKit.ElectionHistory
