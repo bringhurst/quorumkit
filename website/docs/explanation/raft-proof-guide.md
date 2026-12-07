@@ -13,7 +13,8 @@ uses to drive the protocol.
 | Start here | What to look for | Paper |
 | --- | --- | --- |
 | [`Vote.lean`][vote], [`Election.lean`][election] | Compare the candidate's last log term, then its last index. Record one vote per term. An election quorum shares a voter with any other election quorum for the same configuration. | Raft Figure 2, §5.2, §5.4.1 |
-| [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory.lean`][election-history] | Follow votes from disk to messages to winning campaigns across timeouts, crashes, and restarts. | Raft Figure 2, §5.2 |
+| [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
+| [`ElectionHistory/LogTransitions.lean`][election-log] | Follow a command when a leader writes it or a follower installs an append. | Raft Figure 2, §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
@@ -33,12 +34,12 @@ another term while its old replies are still in the network.
 The executable model starts with empty logs and one fixed voter list.
 It calls `startElection` for a self vote, `step` for a remote vote, and
 `recordGrant` to count a reply. A positive reply enters the network in
-the same step as the durable vote. Crash and restart keep the term and
-vote on disk. A queued message can arrive in any order, arrive again,
-or be dropped. The model assumes crash faults and stable peer identity.
-It does not model denied replies, log replication, or pre-vote yet.
-The native library uses the local transition rules. The model is built
-and checked with `./test.sh`.
+the same step as the durable vote. Crash and restart leave the term,
+vote, and command log on disk. A queued message can arrive in any order,
+arrive again, or be dropped. The model assumes crash faults and stable
+peer identity. It leaves out denied vote replies, append replies, commit,
+and pre-vote. The native library uses the local transition rules.
+The model is built and checked with `./test.sh`.
 
 `one_candidate_per_vote` shows that any two grants in the history from
 the same voter and term name one candidate. `election_safety` proves that
@@ -55,6 +56,14 @@ an ordered local log and an ordered batch starting at the request's
 previous term. The merge checks that term before splicing. The native
 receiver checks the order of the incoming entries before asking Lean
 for the edit.
+
+In the cluster model, a leader stamps a command with its term and sends
+copies of its log entries to followers. `planAppend_map_terms` shows that
+passing only the terms to the edit planner gives the same counts as
+planning over whole entries. `Node.receiveAppend_merges_entries` uses
+those counts to connect an accepted append to the reference merge over
+commands. The election theorem still holds when these writes and message
+deliveries occur between votes.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -168,8 +177,9 @@ contents or prove crash recovery and application restore.
 
 ## End-to-end proof work
 
-1. Add command identities to the fixed voter cluster model. Prove that two
-   logs with the same term at the same index agree through that index.
+1. The fixed voter model has command identities on disk and in network
+   messages. Prove that two logs with the same term at the same index
+   agree through that index.
    Show that a later leader has each committed entry. The key step is to
    follow the matched entry at a shared voter from replication through its
    later vote. Use these results to show that two replicas never apply
@@ -244,6 +254,7 @@ them as a source for a rule.
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
 [election-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Model.lean
 [election-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory.lean
+[election-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/LogTransitions.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean

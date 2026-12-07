@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.Model
+import QuorumKit.ElectionHistory.LogTransitions
 
 /-!
 # Election safety across a history
@@ -263,7 +263,7 @@ private theorem sound_step {voters before after} (sound : Sound voters before) (
     | none => simp [step, message] at taken
     | some packet =>
       cases packet with
-      | grant g => simp [step, message] at taken
+      | grant _ | append _ => simp [step, message] at taken
       | request voter request =>
         simp [step, message] at taken
         rw [← taken.2]
@@ -273,7 +273,7 @@ private theorem sound_step {voters before after} (sound : Sound voters before) (
     | none => simp [step, message] at taken
     | some packet =>
       cases packet with
-      | request voter request => simp [step, message] at taken
+      | request _ _ | append _ => simp [step, message] at taken
       | grant g =>
         simp [step, message] at taken
         have delivered := taken.2
@@ -294,6 +294,52 @@ private theorem sound_step {voters before after} (sound : Sound voters before) (
               (sound.network g (List.mem_of_getElem? message)) owner
             exact sound_save sound (fun grant member same => by simpa [same] using sound.durable grant member)
               (unchanged.trans owner) supported
+  | propose peer command =>
+    cases written : (before.nodes peer).propose voters command with
+    | none => simp [step, written] at taken
+    | some node =>
+      simp [step, written] at taken
+      rw [← taken.2]
+
+      -- A leader's command changes the tip and leaves the vote in place.
+      obtain ⟨_, term, vote, campaign⟩ := Node.propose_writes_command written
+      refine sound_update sound (fun g member same => ?_) (fun c active => ?_)
+      · simpa [Holds, term, vote, same] using sound.durable g member
+      · exact sound.campaigns peer c (campaign.symm.trans active)
+  | sendAppend sender recipient prev count =>
+    cases active : (before.nodes sender).campaign with
+    | none => simp [step, active] at taken
+    | some c =>
+      by_cases won : elected (.stable voters) c = true
+      · cases made : (before.nodes sender).makeAppend sender recipient prev count with
+        | none => simp [step, active, made] at taken
+        | some append =>
+          simp [step, active, won, made] at taken
+          rw [← taken.2]
+
+          -- The new message carries entries. The vote grants did not change.
+          exact ⟨sound.consistent, sound.durable,
+            fun g member => sound.network g (by simpa using member), sound.campaigns, sound.winners⟩
+      · simp [step, active, won] at taken
+  | append slot =>
+    cases message : before.network[slot]? with
+    | none => simp [step, message] at taken
+    | some packet =>
+      cases packet with
+      | request _ _ | grant _ => simp [step, message] at taken
+      | append append =>
+        simp [step, message] at taken
+        rw [← taken.2]
+
+        -- A new leader term can end a campaign. Past grants still agree
+        -- with the latest term and vote on disk.
+        let node := before.nodes append.recipient
+        obtain ⟨monotone, keeps⟩ := node.receiveAppend_preserves_vote append
+        refine sound_update sound (fun g member same => ?_) (fun c active => ?_)
+        · have held := sound.durable g member
+          rw [same] at held
+          exact holds_later held monotone (fun _ term vote => (keeps term.symm).trans vote)
+        · exact sound.campaigns append.recipient c (node.receiveAppend_campaign append c active)
   | drop slot =>
     -- Loss removes network messages and leaves the grant history alone.
     cases Option.some.inj taken
