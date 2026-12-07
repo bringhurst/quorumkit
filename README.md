@@ -101,7 +101,7 @@ vote, and log metadata with braft. They also read and write records using
 both segment checksums.
 
 [`FollowerReceiver`](compat/braft/include/quorumkit/braft/follower_receiver.hpp)
-reads braft `RequestVote` and `AppendEntries` bodies. It runs the Lean rules
+reads braft pre-vote, `RequestVote`, and `AppendEntries` bodies. It runs the Lean rules
 and syncs changed term, vote, and log state before replying. A storage failure
 stops replies until the receiver is reopened from disk. The host passes peer
 IDs as they appear on the wire and the position and voters from its snapshot.

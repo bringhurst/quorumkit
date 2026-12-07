@@ -9,6 +9,7 @@ lean_obj_res quorumkit_lean_create(uint64_t term, uint8_t has_vote, uint64_t vot
                                    uint64_t last_log_index);
 lean_obj_res quorumkit_lean_request_vote(lean_obj_arg state, uint64_t term, uint64_t candidate, uint64_t last_log_term,
                                          uint64_t last_log_index);
+uint8_t quorumkit_lean_pre_vote(lean_obj_arg state, uint64_t term, uint64_t last_log_term, uint64_t last_log_index);
 lean_obj_res quorumkit_lean_result_state(lean_obj_arg result);
 uint8_t quorumkit_lean_result_granted(lean_obj_arg result);
 uint64_t quorumkit_lean_state_term(lean_obj_arg state);
@@ -87,6 +88,10 @@ void quorumkit_replica_destroy(quorumkit_replica* replica) {
     lean_dec(replica->state);
     free(replica);
   }
+}
+
+bool quorumkit_pre_vote(const quorumkit_replica* replica, uint64_t term, quorumkit_log_position last_log) {
+  return quorumkit_lean_pre_vote(copy_ref(replica->state), term, last_log.term, last_log.index);
 }
 
 quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumkit_vote_request request) {

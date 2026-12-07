@@ -198,7 +198,15 @@ std::error_code FollowerReceiver::Persist(quorumkit::HardState state) {
   return {};
 }
 
+std::error_code FollowerReceiver::PreVote(std::string_view request, std::string& response) {
+  return Vote(request, response, true);
+}
+
 std::error_code FollowerReceiver::RequestVote(std::string_view request, std::string& response) {
+  return Vote(request, response, false);
+}
+
+std::error_code FollowerReceiver::Vote(std::string_view request, std::string& response, bool pre_vote) {
   if (failed_) {
     return Stopped();
   }
@@ -216,18 +224,22 @@ std::error_code FollowerReceiver::RequestVote(std::string_view request, std::str
   const auto previous_term = durable_.term;
   bool granted = false;
   if (HasVoter(voters_, options_.local_peer) && HasVoter(voters_, message.server_id())) {
-    const auto candidate = PeerNumber(message.server_id());
-    failed_ = true;
-    const auto result = replica_.RequestVote({.term = static_cast<uint64_t>(message.term()),
-                                              .candidate = candidate,
-                                              .last_log = {.term = static_cast<uint64_t>(message.last_log_term()),
-                                                           .index = static_cast<uint64_t>(message.last_log_index())}});
-    if (auto ec = Persist(result.hard_state)) {
-      return ec;
-    }
+    const auto term = static_cast<uint64_t>(message.term());
+    const quorumkit::LogPosition last{.term = static_cast<uint64_t>(message.last_log_term()),
+                                      .index = static_cast<uint64_t>(message.last_log_index())};
+    if (pre_vote) {
+      granted = replica_.PreVote(term, last);
+    } else {
+      const auto candidate = PeerNumber(message.server_id());
+      failed_ = true;
+      const auto result = replica_.RequestVote({.term = term, .candidate = candidate, .last_log = last});
+      if (auto ec = Persist(result.hard_state)) {
+        return ec;
+      }
 
-    granted = result.granted;
-    failed_ = false;
+      granted = result.granted;
+      failed_ = false;
+    }
   }
 
   wire::RequestVoteResponse reply;

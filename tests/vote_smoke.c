@@ -1,7 +1,7 @@
-#include "quorumkit.h"
-
 #include <assert.h>
 #include <stddef.h>
+
+#include "quorumkit.h"
 
 int main(void) {
   assert(quorumkit_initialize());
@@ -26,6 +26,10 @@ int main(void) {
   result = quorumkit_request_vote(replica, request);
   assert(!result.granted && result.hard_state.term == 9);
   assert(result.hard_state.has_vote && result.hard_state.voted_for == 0);
+
+  assert(quorumkit_pre_vote(replica, 10, local_log));
+  assert(!quorumkit_pre_vote(replica, 8, local_log));
+  assert(!quorumkit_pre_vote(replica, 10, (quorumkit_log_position){.term = 8, .index = 39}));
 
   request.term = 10;
   request.last_log.index = 39;

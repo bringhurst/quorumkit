@@ -10,6 +10,10 @@ def create (term : UInt64) (hasVote : Bool) (votedFor lastLogTerm lastLogIndex :
 def requestVote (state : State) (term candidate lastLogTerm lastLogIndex : UInt64) : State × Bool :=
   step state { term, candidate, lastLogTerm, lastLogIndex }
 
+@[export quorumkit_lean_pre_vote]
+def checkPreVote (state : State) (term lastLogTerm lastLogIndex : UInt64) : Bool :=
+  preVote state { term, candidate := 0, lastLogTerm, lastLogIndex }
+
 @[export quorumkit_lean_result_state]
 def resultState (result : State × Bool) : State := result.1
 

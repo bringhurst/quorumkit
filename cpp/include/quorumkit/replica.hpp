@@ -43,6 +43,10 @@ class Replica final {
     return Replica{replica};
   }
 
+  [[nodiscard]] bool PreVote(uint64_t term, LogPosition last_log) const {
+    return quorumkit_pre_vote(replica_.get(), term, last_log);
+  }
+
   // The host writes the new term and vote to storage before replying.
   [[nodiscard]] VoteResult RequestVote(VoteRequest request) { return quorumkit_request_vote(replica_.get(), request); }
 

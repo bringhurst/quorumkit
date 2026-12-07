@@ -33,6 +33,7 @@ class FollowerReceiver final {
   [[nodiscard]] static std::unique_ptr<FollowerReceiver> Open(FollowerOptions options, std::error_code& ec);
 
   // A reply is available only after all changed state is durable.
+  [[nodiscard]] std::error_code PreVote(std::string_view request, std::string& response);
   [[nodiscard]] std::error_code RequestVote(std::string_view request, std::string& response);
   [[nodiscard]] std::error_code AppendEntries(std::string_view request, std::string_view attachment,
                                               std::string& response);
@@ -45,6 +46,7 @@ class FollowerReceiver final {
  private:
   FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
 
+  [[nodiscard]] std::error_code Vote(std::string_view request, std::string& response, bool pre_vote);
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);

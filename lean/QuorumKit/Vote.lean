@@ -12,10 +12,23 @@ structure VoteRequest where
   lastLogTerm : UInt64
   lastLogIndex : UInt64
 
+private def logIsCurrent (state : State) (request : VoteRequest) : Prop :=
+  state.lastLogTerm < request.lastLogTerm ∨
+    (state.lastLogTerm = request.lastLogTerm ∧ state.lastLogIndex ≤ request.lastLogIndex)
+
+private instance (state : State) (request : VoteRequest) : Decidable (logIsCurrent state request) :=
+  inferInstanceAs (Decidable (_ ∨ _))
+
 private def canGrant (state : State) (request : VoteRequest) (vote : Option UInt64) : Bool :=
-  decide ((vote = none ∨ vote = some request.candidate) ∧
-    (state.lastLogTerm < request.lastLogTerm ∨
-      (state.lastLogTerm = request.lastLogTerm ∧ state.lastLogIndex ≤ request.lastLogIndex)))
+  decide ((vote = none ∨ vote = some request.candidate) ∧ logIsCurrent state request)
+
+/-- Check a prospective election without raising the term or reserving a vote. -/
+def preVote (state : State) (request : VoteRequest) : Bool :=
+  decide (state.term ≤ request.term ∧ logIsCurrent state request)
+
+theorem preVote_needs_current_term_and_log (state : State) (request : VoteRequest)
+    (granted : preVote state request = true) : state.term ≤ request.term ∧ logIsCurrent state request :=
+  of_decide_eq_true granted
 
 /-- Handle a RequestVote on a follower. The caller persists state changes before replying. -/
 def step (state : State) (request : VoteRequest) : State × Bool :=

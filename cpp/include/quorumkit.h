@@ -69,6 +69,9 @@ bool quorumkit_initialize(void);
 quorumkit_replica* quorumkit_replica_create(quorumkit_hard_state hard_state, quorumkit_log_position last_log);
 void quorumkit_replica_destroy(quorumkit_replica* replica);
 
+// Check a prospective election without changing hard state.
+bool quorumkit_pre_vote(const quorumkit_replica* replica, uint64_t term, quorumkit_log_position last_log);
+
 // Update in-memory state. Persist any changed hard state before sending a reply.
 quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumkit_vote_request request);
 
