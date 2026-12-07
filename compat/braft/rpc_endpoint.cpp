@@ -2,6 +2,8 @@
 
 #include <brpc/server.h>
 
+#include <array>
+#include <atomic>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -24,6 +26,7 @@ struct ReplicaRoute {
 };
 
 struct Routes {
+  std::atomic<bool> closed = false;
   std::mutex mutex;
   std::map<ReplicaKey, std::shared_ptr<const ReplicaRoute>> replicas;
   std::map<int64_t, std::shared_ptr<const SnapshotFiles>> readers;
@@ -75,6 +78,8 @@ std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argum
 std::error_code NotFound() { return std::make_error_code(std::errc::no_such_file_or_directory); }
 
 std::error_code Denied() { return std::make_error_code(std::errc::permission_denied); }
+
+std::error_code Closed() { return std::make_error_code(std::errc::operation_canceled); }
 
 std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> CliRoutes(Routes& routes,
                                                                                    const RpcAddress& address,
@@ -154,30 +159,64 @@ void DispatchCli(Routes& routes, const RpcEndpoint::Authorize& authorize, RpcMet
 
 struct RpcEndpoint::Impl {
   std::shared_ptr<Routes> routes = std::make_shared<Routes>();
-  std::unique_ptr<google::protobuf::Service> raft;
-  std::unique_ptr<google::protobuf::Service> files;
-  std::unique_ptr<google::protobuf::Service> cli;
-  brpc::Server server;
+  brpc::Server* server = nullptr;
+  std::unique_ptr<brpc::Server> owned_server;
 };
 
 RpcEndpoint::RpcEndpoint(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 RpcEndpoint::~RpcEndpoint() {
-  impl_->server.Stop(0);
-  impl_->server.Join();
+  impl_->routes->closed = true;
+  if (auto* server = impl_->owned_server.get()) {
+    server->Stop(0);
+    server->Join();
+  }
 }
 
 std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int threads, Authorize authorize,
                                                  std::error_code& ec, Authorize authorize_cli) {
-  if (!detail::ValidId(address) || threads < 0 || !authorize) {
+  if (!detail::ValidId(address) || threads < 0) {
+    ec = Invalid();
+    return {};
+  }
+
+  auto server = std::make_unique<brpc::Server>();
+  auto endpoint = Attach(*server, std::move(authorize), ec, std::move(authorize_cli));
+  if (!endpoint) {
+    return {};
+  }
+
+  brpc::ServerOptions options;
+  options.num_threads = threads;
+  options.has_builtin_services = false;
+  if (server->Start(address.c_str(), &options) != 0) {
+    ec = std::make_error_code(std::errc::io_error);
+    return {};
+  }
+
+  endpoint->impl_->owned_server = std::move(server);
+  return endpoint;
+}
+
+std::unique_ptr<RpcEndpoint> RpcEndpoint::Attach(brpc::Server& server, Authorize authorize, std::error_code& ec,
+                                                 Authorize authorize_cli) {
+  if (!authorize) {
     ec = Invalid();
     return {};
   }
 
   auto impl = std::make_unique<Impl>();
+  impl->server = &server;
+  const std::weak_ptr<Routes> weak = impl->routes;
   auto policy = std::make_shared<const Authorize>(std::move(authorize));
-  impl->raft = MakeAddressedRaftRpcService(
-      [routes = impl->routes, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
+  auto raft = MakeAddressedRaftRpcService(
+      [weak, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
+        const auto routes = weak.lock();
+        if (!routes || routes->closed) {
+          done(Closed(), {});
+          return;
+        }
+
         if (!(*policy)(method, from)) {
           done(Denied(), {});
           return;
@@ -191,8 +230,14 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int thread
 
         route->dispatch(method, std::move(packet), std::move(done));
       });
-  impl->files = MakeAddressedFileRpcService(
-      [routes = impl->routes, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
+  auto files = MakeAddressedFileRpcService(
+      [weak, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
+        const auto routes = weak.lock();
+        if (!routes || routes->closed) {
+          done(Closed(), {});
+          return;
+        }
+
         if (!(*policy)(method, from)) {
           done(Denied(), {});
           return;
@@ -208,36 +253,40 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int thread
         const auto error = reader->GetFile(packet, reply);
         done(error, std::move(reply));
       });
-  if (!impl->raft || !impl->files || impl->server.AddService(impl->raft.get(), brpc::SERVER_DOESNT_OWN_SERVICE) != 0 ||
-      impl->server.AddService(impl->files.get(), brpc::SERVER_DOESNT_OWN_SERVICE) != 0) {
-    ec = std::make_error_code(std::errc::io_error);
-    return {};
+  const bool cli_enabled = static_cast<bool>(authorize_cli);
+  std::unique_ptr<google::protobuf::Service> cli;
+  if (cli_enabled) {
+    cli = MakeAddressedCliRpcService(
+        [weak, policy = std::move(authorize_cli)](auto method, const auto& from, auto packet, auto done) {
+          if (auto routes = weak.lock(); routes && !routes->closed) {
+            DispatchCli(*routes, policy, method, from, std::move(packet), std::move(done));
+          } else {
+            done(Closed(), {});
+          }
+        });
   }
 
-  if (authorize_cli) {
-    impl->cli = MakeAddressedCliRpcService([routes = impl->routes, policy = std::move(authorize_cli)](
-                                               auto method, const auto& from, auto packet, auto done) {
-      DispatchCli(*routes, policy, method, from, std::move(packet), std::move(done));
-    });
-    if (!impl->cli || impl->server.AddService(impl->cli.get(), brpc::SERVER_DOESNT_OWN_SERVICE) != 0) {
+  std::array services{std::move(raft), std::move(files), std::move(cli)};
+  std::array<google::protobuf::Service*, services.size()> registered{};
+  const std::size_t count = cli_enabled ? services.size() : services.size() - 1;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (!services[i] || server.AddService(services[i].get(), brpc::SERVER_OWNS_SERVICE) != 0) {
+      while (i != 0) {
+        server.RemoveService(registered[--i]);
+      }
+
       ec = std::make_error_code(std::errc::io_error);
       return {};
     }
-  }
 
-  brpc::ServerOptions options;
-  options.num_threads = threads;
-  options.has_builtin_services = false;
-  if (impl->server.Start(address.c_str(), &options) != 0) {
-    ec = std::make_error_code(std::errc::io_error);
-    return {};
+    registered[i] = services[i].release();
   }
 
   ec.clear();
   return std::unique_ptr<RpcEndpoint>(new RpcEndpoint(std::move(impl)));
 }
 
-std::string RpcEndpoint::Address() const { return butil::endpoint2str(impl_->server.listen_address()).c_str(); }
+std::string RpcEndpoint::Address() const { return butil::endpoint2str(impl_->server->listen_address()).c_str(); }
 
 RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
                                          LookupLeader leader) {

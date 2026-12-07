@@ -61,6 +61,12 @@ large enough for a replication batch and its wire headers. The queue returns
 `ENOBUFS` when a packet does not fit. The limit does not cover memory in brpc
 or an RPC the worker has started.
 
+Set `LiveRuntime::Options::server` to register the services on a server you
+own. Start the server after creating the runtime. Open the replicas after
+the server starts. Close the replicas and runtime before destroying the
+server. Close the server before clearing its registered services. This
+clears the names that the runtime registered for Raft, file, and CLI calls.
+
 The braft CLI can discover the leader through `braft.CliService.get_leader`.
 Set `LiveRuntime::Options::authorize_cli` to enable the service. This policy
 is separate from the one for Raft and file traffic. Approve a query without a

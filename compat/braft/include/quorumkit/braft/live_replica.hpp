@@ -16,6 +16,10 @@ class LiveRuntime final {
     std::size_t replica_workers = 1;
     std::size_t snapshot_workers = 1;
     RpcEndpoint::Authorize authorize_cli{};  // Empty keeps the CLI service off.
+
+    // Use a caller-owned server. Leave listen and rpc_threads unset. Start
+    // the server after Start returns and before opening the replicas.
+    brpc::Server* server = nullptr;
   };
 
   [[nodiscard]] static std::shared_ptr<LiveRuntime> Start(Options options, std::error_code& ec);

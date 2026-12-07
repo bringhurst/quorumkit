@@ -6,6 +6,10 @@
 #include "quorumkit/braft/rpc.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
+namespace brpc {
+class Server;
+}
+
 namespace quorumkit::braft {
 
 // Share one listener across replicas. Authorization runs on RPC workers.
@@ -20,6 +24,12 @@ class RpcEndpoint final {
   // The CLI policy runs for each method. A call without a peer ID needs
   // approval for the group and for each peer it uses.
   [[nodiscard]] static std::unique_ptr<RpcEndpoint> Listen(std::string address, int threads, Authorize authorize,
+                                                           std::error_code& ec, Authorize authorize_cli = {});
+
+  // Add the services before the caller starts its server. The server owns
+  // the services and must outlive the endpoint. Closing the endpoint stops
+  // new routing. The caller stops and joins the server.
+  [[nodiscard]] static std::unique_ptr<RpcEndpoint> Attach(brpc::Server& server, Authorize authorize,
                                                            std::error_code& ec, Authorize authorize_cli = {});
   ~RpcEndpoint();
 
