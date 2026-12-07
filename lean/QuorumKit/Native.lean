@@ -95,6 +95,10 @@ def appendConfiguration (state : ReplicaState) (committed maxIndex : UInt64) (vo
 def finishConfiguration (state : ReplicaState) (committed : UInt64) : ReplicaState :=
   membershipCommitted state committed.toNat
 
+@[export quorumkit_lean_has_leader_quorum]
+def hasContacts (state : ReplicaState) (contacts : Array UInt64) : Bool :=
+  hasLeaderQuorum state contacts.toList
+
 @[export quorumkit_lean_check_leader_quorum]
 def checkContacts (state : ReplicaState) (contacts : Array UInt64) : ReplicaState :=
   checkLeaderQuorum state contacts.toList

@@ -138,6 +138,11 @@ class Replica final {
     return FromC(quorumkit_membership_committed(replica_.get(), committed));
   }
 
+  [[nodiscard]] bool HasLeaderQuorum(std::span<const uint64_t> contacts) const {
+    bool has_quorum = false;
+    return quorumkit_has_leader_quorum(replica_.get(), contacts.data(), contacts.size(), &has_quorum) && has_quorum;
+  }
+
   [[nodiscard]] std::optional<Status> CheckLeaderQuorum(std::span<const uint64_t> contacts) {
     quorumkit_status status;
     if (!quorumkit_check_leader_quorum(replica_.get(), contacts.data(), contacts.size(), &status)) {

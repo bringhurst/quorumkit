@@ -300,29 +300,32 @@ def commitAsLeader (state : ReplicaState) (matchIndex : UInt64 → Nat) (committ
   | some membership => leaderCommit membership.configuration matchIndex state.hard.term committed entries
   | none => committed
 
+/-- Query the active leader's quorum without changing the replica. The host
+chooses which contacts count, including whether to count the leader. -/
+def hasLeaderQuorum (state : ReplicaState) (contacts : List UInt64) : Bool :=
+  (activeMembership state).any fun membership => hasQuorum membership.configuration contacts.contains
+
 /-- Step down when replies in the leader's contact window do not form a
 quorum. See Ongaro's thesis, §6.2. The check grants no lease and does not
 change the term or vote. The host tracks contact times. -/
 def checkLeaderQuorum (state : ReplicaState) (contacts : List UInt64) : ReplicaState :=
-  match activeMembership state with
-  | none => state
-  | some membership =>
-    if hasQuorum membership.configuration contacts.contains then state
-    else { hard := state.hard, role := .follower }
+  if (activeMembership state).isNone || hasLeaderQuorum state contacts then state
+  else { hard := state.hard, role := .follower }
+
+theorem hasLeaderQuorum_keeps_state (state : ReplicaState) (contacts : List UInt64)
+    (quorum : hasLeaderQuorum state contacts = true) : checkLeaderQuorum state contacts = state := by
+  simp [checkLeaderQuorum, quorum]
 
 theorem checkLeaderQuorum_preserves_hard (state : ReplicaState) (contacts : List UInt64) :
     (checkLeaderQuorum state contacts).hard = state.hard := by
-  cases active : activeMembership state with
-  | none => simp [checkLeaderQuorum, active]
-  | some membership =>
-    by_cases reached : hasQuorum membership.configuration contacts.contains = true <;>
-      simp [checkLeaderQuorum, active, reached]
+  unfold checkLeaderQuorum
+  split <;> rfl
 
 theorem checkLeaderQuorum_steps_down (state : ReplicaState) (contacts : List UInt64) (membership : Membership)
     (active : activeMembership state = some membership)
     (unreachable : hasQuorum membership.configuration contacts.contains = false) :
     (checkLeaderQuorum state contacts).role = .follower := by
-  simp [checkLeaderQuorum, active, unreachable]
+  simp [checkLeaderQuorum, hasLeaderQuorum, active, unreachable]
 
 theorem commitAsLeader_monotone (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
     (entries : List (Nat × UInt64)) : committed ≤ commitAsLeader state matchIndex committed entries := by

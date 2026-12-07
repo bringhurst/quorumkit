@@ -100,6 +100,7 @@ include [`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/in
 | `PreVote`, `RequestVote` | Check a candidate's term and log position. |
 | `AppendEntries` | Check the matching prefix and return the log edit and commit index. |
 | `AppendLocal`, `LeaderCommit` | Advance the leader's log and commit entries using durable matches. |
+| `HasLeaderQuorum` | Check contacts against the leader's active voters without changing state. Include the local peer if it counts as a contact. |
 | `AppendMembership`, `MembershipCommitted` | Enter joint consensus and finish a voter change. |
 | `InstallSnapshot` | Check the snapshot position and decide whether to keep the log suffix. |
 

@@ -157,6 +157,12 @@ bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed,
 // once the final configuration entry commits.
 quorumkit_status quorumkit_membership_committed(quorumkit_replica* replica, uint64_t committed);
 
+// Query the active leader's quorum without changing the replica. The result
+// is false outside the leader role. Pass the local peer if it counts as a
+// contact. Returns false on invalid arguments and leaves the result unchanged.
+bool quorumkit_has_leader_quorum(const quorumkit_replica* replica, const uint64_t* contacts, size_t count,
+                                 bool* has_quorum);
+
 // Step down if the contacts do not form a quorum of the active voters.
 // Include the local peer in contacts. This check does not grant a lease.
 bool quorumkit_check_leader_quorum(quorumkit_replica* replica, const uint64_t* contacts, size_t count,
