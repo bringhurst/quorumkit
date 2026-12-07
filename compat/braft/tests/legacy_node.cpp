@@ -13,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include <braft/local_file_meta.pb.h>
@@ -91,6 +92,8 @@ class Done final : public braft::Closure {
 
 class App final : public braft::StateMachine {
  public:
+  explicit App(std::vector<std::string> seed = {}) : data_(std::move(seed)) {}
+
   void on_apply(braft::Iterator& records) override {
     for (; records.valid(); records.next()) {
       const auto bytes = records.data().to_string();
@@ -454,7 +457,61 @@ void OpenMergedMetadata() {
 }
 #endif
 
+braft::BootstrapOptions OptionsForBootstrap(const std::filesystem::path& root, const braft::PeerId& peer, App& app,
+                                            int64_t snapshot_index) {
+  braft::BootstrapOptions bootstrap;
+  bootstrap.group_conf.add_peer(peer);
+  bootstrap.last_log_index = snapshot_index;
+  bootstrap.fsm = &app;
+  bootstrap.log_uri = "local://" + (root / "log").string();
+  bootstrap.raft_meta_uri = "local://" + (root / "raft_meta").string();
+  if (snapshot_index != 0) {
+    bootstrap.snapshot_uri = "local://" + (root / "snapshot").string();
+  }
+
+  return bootstrap;
+}
+
+void BootstrapReplica(int64_t snapshot_index) {
+  DataDirectory directory;
+  Server server;
+  App seed(snapshot_index == 0 ? std::vector<std::string>{} : std::vector<std::string>{"checkpoint"});
+  const auto bootstrap = OptionsForBootstrap(directory.Path(), server.peer(), seed, snapshot_index);
+  assert(braft::bootstrap(bootstrap) == 0 && seed.closed == 1);
+  assert(braft::bootstrap(bootstrap) == -1 && seed.closed == 1);
+
+  App app;
+  braft::Node node("bootstrap", server.peer());
+  auto options = directory.Options(app);
+  options.snapshot_uri = bootstrap.snapshot_uri;
+  options.snapshot_interval_s = 0;
+  assert(node.init(options) == 0);
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  assert(app.restores == (snapshot_index == 0 ? 0 : 1));
+#endif
+  assert(braft::bootstrap(bootstrap) == -1);
+  assert(app.WaitForLeader() > 1);
+  assert(Submit(node, "new write") == 0);
+  if (snapshot_index == 0) {
+    app.WaitForDataAndVoters({"new write"}, 1);
+  } else {
+    app.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
+  }
+}
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+void FailBootstrapSnapshot() {
+  DataDirectory directory;
+  App seed({"checkpoint"});
+  seed.fail_snapshot = true;
+  const auto options = OptionsForBootstrap(directory.Path(), braft::PeerId("127.0.0.1:8401:7"), seed, 42);
+  assert(braft::bootstrap(options) == -1);
+  assert(seed.closed == 1);
+  assert(std::filesystem::is_empty(directory.Path() / "raft_meta"));
+  assert(std::filesystem::is_empty(directory.Path() / "snapshot"));
+  assert(braft::bootstrap(options) == -1 && seed.closed == 1);
+}
+
 void CaptureAndReopen(bool separate) {
   DataDirectory directory;
   DataDirectory snapshots;
@@ -547,15 +604,25 @@ void CatchUpFromSnapshot() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 5 && std::string_view(argv[1]) == "bootstrap-fixture") {
+    App seed({"checkpoint"});
+    const auto options = OptionsForBootstrap(argv[2], braft::PeerId(argv[3]), seed, std::stoll(argv[4]));
+    return braft::bootstrap(options) == 0 ? 0 : 1;
+  }
+
+  assert(argc == 1);
   ChangeAndTransfer();
   StopOnApplyFailure();
   OpenSeparateLocalStores();
   RequestElection();
+  BootstrapReplica(0);
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
 #endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  BootstrapReplica(42);
+  FailBootstrapSnapshot();
   CaptureAndReopen(false);
   CaptureAndReopen(true);
   CatchUpFromSnapshot();

@@ -1,6 +1,9 @@
 #ifndef QUORUMKIT_BRAFT_SEGMENT_STORAGE_HPP
 #define QUORUMKIT_BRAFT_SEGMENT_STORAGE_HPP
 
+#include <vector>
+
+#include "file.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/storage.hpp"
 
@@ -8,6 +11,8 @@ namespace quorumkit::braft::detail {
 
 [[nodiscard]] StorageDirectories StoragePaths(const FollowerOptions& options);
 [[nodiscard]] std::error_code CheckStoragePaths(const StorageDirectories& paths);
+[[nodiscard]] std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
+                                             std::vector<File>& locks);
 [[nodiscard]] std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
                                                    std::error_code& ec);
 [[nodiscard]] EntryKind ToEntryKind(EntryType type);

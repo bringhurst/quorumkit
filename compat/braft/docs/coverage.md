@@ -75,6 +75,15 @@ Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 layout, create and sync the storage directories before opening the node.
 Keep each directory outside the others.
 
+`braft::bootstrap` prepares an empty replica with an initial voter list.
+It accepts local log, term and vote, and snapshot URIs. With a nonzero
+`last_log_index` it calls the snapshot save callback for the application
+state at that index. It needs the snapshot bridge for this mode. Use it
+only before the group starts. Every replica must start with the same
+voters and the same state. The shim refuses nonempty stores. If bootstrap
+fails after a write, keep the replica offline and use new empty stores
+before retrying.
+
 Build with `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` to use
 `local-merged://` for `raft_meta_uri`. This build needs LevelDB and its
 dependencies. The Node shim uses braft's `group_id` followed by `_` and the
