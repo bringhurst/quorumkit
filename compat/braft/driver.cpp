@@ -370,6 +370,7 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .configuration_index = current.configuration_index,
           .committed = current.committed,
           .applied = current.applied,
+          .snapshot = current.snapshot,
           .changing_voters = current.changing_voters,
           .leader_ready = current.leader_ready,
           .transferring = current.transferring};

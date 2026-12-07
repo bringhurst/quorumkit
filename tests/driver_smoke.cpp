@@ -51,6 +51,8 @@ void RestoreBeforeTraffic() {
   auto driver = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), startup, 0, apply, ec);
   assert(driver && !ec && (order == std::vector{1, 2, 3}));
   assert(driver->AppliedIndex() == 1 && applies == 0 && driver->TakeRequests().empty());
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.snapshot.term == 3 && view.snapshot.index == 1);
 
   protocol::AppendResponse reply;
   const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
@@ -59,12 +61,33 @@ void RestoreBeforeTraffic() {
                                       .leader_commit = 2};
   assert(!driver->ReceiveAppend(1, append, {}, reply));
   assert(reply.success && reply.last_index == 3 && driver->AppliedIndex() == 2 && applies == 1);
+  assert(!driver->GetView(view) && view.applied == 2 && view.snapshot.index == 1);
 
   driver.reset();
   startup.load_snapshot = {};
   order.clear();
   assert(!Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), startup, 2, apply, ec));
   assert(ec == std::errc::invalid_argument && order == std::vector{1});
+}
+
+void CaptureUpdatesSnapshotPosition() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.snapshot.index == 0 && view.snapshot.term == 0 && view.applied == 1);
+  const LogPosition position{.term = view.term, .index = view.applied};
+  assert(!driver->SaveSnapshot(41, [&](const SnapshotMetadata& metadata) {
+    assert(metadata.position.index == position.index && metadata.position.term == position.term);
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+
+  assert(!driver->GetView(view) && view.snapshot.index == position.index && view.snapshot.term == position.term);
+  assert(disk.first == position.index + 1 && disk.log.empty());
 }
 
 void StopOnRequiredWriteFailure() {
@@ -140,6 +163,7 @@ void AppendedBeforeApplyFailure() {
 
 int main() {
   quorumkit::RestoreBeforeTraffic();
+  quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();
   quorumkit::AppendedBeforeApplyFailure();
 }

@@ -15,7 +15,7 @@ storage, monotonic clock, transport, and application.
 | `Submit` | Write a proposal in the caller's expected term. |
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
-| `GetView` | Read the term, role, leader, voter lists, and commit and apply positions. |
+| `GetView` | Read the term, role, leader, voter lists, and snapshot, commit, and apply positions. |
 
 Call the driver with nondecreasing times. Drain the outbox after each
 event. Application and storage callbacks run on the driver thread. They
