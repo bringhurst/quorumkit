@@ -551,4 +551,26 @@ std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& 
 
 const VoterConfiguration& FollowerReceiver::LatestVoters() const { return voters_; }
 
+bool FollowerReceiver::ChangingVoters() const {
+  return catching_up_.has_value() || !voters_.old_peers.empty() || configuration_index_ > committed_;
+}
+
+std::optional<std::string> FollowerReceiver::KnownLeader() const {
+  Status status;
+  if (GetStatus(status)) {
+    return {};
+  }
+
+  if (status.role == QUORUMKIT_LEADER) {
+    return options_.local_peer;
+  }
+
+  if (status.role == QUORUMKIT_FOLLOWER && status.pre_vote_term == 0 && heard_leader_term_ == durable_.term &&
+      !heard_leader_.empty()) {
+    return heard_leader_;
+  }
+
+  return {};
+}
+
 }  // namespace quorumkit::braft

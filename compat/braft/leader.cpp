@@ -100,6 +100,24 @@ std::vector<std::string> FollowerReceiver::ReplicationPeers() const {
 
 uint64_t FollowerReceiver::ConfigurationIndex() const { return configuration_index_; }
 
+std::optional<std::string> FollowerReceiver::PreferredTransferTarget() const {
+  Status status;
+  if (GetStatus(status) || status.role != QUORUMKIT_LEADER || ChangingVoters()) {
+    return {};
+  }
+
+  uint64_t highest = 0;
+  std::optional<std::string> target;
+  for (const auto& [peer, progress] : progress_) {
+    if (progress.confirmed && (!target || progress.matched > highest)) {
+      highest = progress.matched;
+      target = peer;
+    }
+  }
+
+  return target;
+}
+
 std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
   Status leader;
   if (auto ec = GetStatus(leader)) {

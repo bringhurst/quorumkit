@@ -41,12 +41,25 @@ struct OutboundRequest {
   RpcPacket packet;
 };
 
+struct ReplicaView {
+  Status status;
+  std::optional<std::string> known_leader;
+  VoterConfiguration voters;
+  uint64_t configuration_index;
+  uint64_t committed;
+  uint64_t applied;
+  bool changing_voters;
+  bool leader_ready;
+  bool transferring;
+};
+
 // Call on one thread. The host owns the clock, network, and application.
 // Drain requests after each call and pass the token back with each result.
 // Apply runs on the same thread and must not call back into the driver.
 class Driver final {
  public:
   using Apply = std::function<std::error_code(uint64_t index, const StoredLogRecord& record)>;
+  using Appended = std::function<void(LogPosition)>;
 
   [[nodiscard]] static std::unique_ptr<Driver> Open(FollowerOptions replica, DriverOptions options, TimeMs now,
                                                     Apply apply, std::error_code& ec);
@@ -69,17 +82,20 @@ class Driver final {
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& capture);
   [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
 
-  // The position identifies a durable local entry. The host observes its
-  // commit through Apply. A matching term fences proposals across elections.
+  // The position identifies a durable local entry. Appended runs before
+  // Apply so a host can register the completion for a single-voter commit.
+  // A matching term fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
-                                       LogPosition& position);
+                                       LogPosition& position, const Appended& appended = {});
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
 
   // Pause proposals and membership changes for one election timeout. Send
-  // TimeoutNow once the target catches up. Observe the new leader by term.
-  [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::string peer);
+  // TimeoutNow once the target catches up. Pass no peer to select the voter
+  // with the highest confirmed match. Observe the new leader by term.
+  [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer);
   [[nodiscard]] bool TransferInProgress() const;
+  [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
 
@@ -115,6 +131,7 @@ class Driver final {
   TimeMs heartbeat_deadline_ = 0;
   TimeMs quorum_deadline_ = 0;
   uint64_t applied_;
+  uint64_t leader_barrier_ = 0;
   uint64_t random_state_;
   uint64_t transfer_id_ = 0;
   std::optional<Transfer> transfer_;

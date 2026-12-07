@@ -69,6 +69,24 @@ std::error_code Driver::GetStatus(Status& status) const {
   return replica_->GetStatus(status);
 }
 
+std::error_code Driver::GetView(ReplicaView& view) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  view = {.status = status,
+          .known_leader = replica_->KnownLeader(),
+          .voters = replica_->LatestVoters(),
+          .configuration_index = replica_->ConfigurationIndex(),
+          .committed = replica_->CommitIndex(),
+          .applied = applied_,
+          .changing_voters = replica_->ChangingVoters(),
+          .leader_ready = status.role == QUORUMKIT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
+          .transferring = TransferInProgress()};
+  return {};
+}
+
 std::optional<TimeMs> Driver::NextDeadline() const {
   Status status;
   if (GetStatus(status)) {
@@ -122,6 +140,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 
   const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
   if (stepped_down) {
+    leader_barrier_ = 0;
     transfer_.reset();
     outgoing_.clear();
     last_contact_.clear();
@@ -145,6 +164,8 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
       outgoing_.clear();
       return ec;
     }
+
+    leader_barrier_ = noop.index;
   }
 
   if (auto ec = ApplyCommitted()) {
@@ -462,7 +483,7 @@ std::error_code Driver::CheckLeader(uint64_t expected_term, Status before) const
 
 bool Driver::TransferInProgress() const { return !stopped_ && transfer_.has_value(); }
 
-std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, std::string peer) {
+std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -476,12 +497,23 @@ std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, s
     return {};
   }
 
+  if (!peer) {
+    if (replica_->ChangingVoters()) {
+      return std::make_error_code(std::errc::operation_in_progress);
+    }
+
+    peer = replica_->PreferredTransferTarget();
+    if (!peer) {
+      return std::make_error_code(std::errc::host_unreachable);
+    }
+  }
+
   if (transfer_id_ == std::numeric_limits<uint64_t>::max()) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
   transfer_ =
-      Transfer{.peer = std::move(peer), .id = ++transfer_id_, .deadline = After(now_, options_.election_timeout_ms)};
+      Transfer{.peer = std::move(*peer), .id = ++transfer_id_, .deadline = After(now_, options_.election_timeout_ms)};
   if (auto ec = QueueTransfer(expected_term)) {
     transfer_.reset();
     return ec;
@@ -490,7 +522,8 @@ std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, s
   return {};
 }
 
-std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position) {
+std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,
+                               const Appended& appended) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -501,6 +534,10 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
   }
 
   const auto ec = replica_->AppendLocal(EntryType::kData, payload, position);
+  if (!ec && appended) {
+    appended(position);
+  }
+
   if (auto result = EndEvent(before, ec)) {
     return result;
   }
