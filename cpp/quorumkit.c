@@ -29,6 +29,11 @@ uint64_t quorumkit_lean_state_last_term(lean_obj_arg state);
 uint64_t quorumkit_lean_state_last_index(lean_obj_arg state);
 uint8_t quorumkit_lean_state_role(lean_obj_arg state);
 lean_obj_res quorumkit_lean_observe_term(lean_obj_arg state, uint64_t term);
+lean_obj_res quorumkit_lean_hear_leader(lean_obj_arg state, uint64_t term);
+lean_obj_res quorumkit_lean_install_snapshot(lean_obj_arg state, uint64_t committed, uint64_t index, uint64_t term,
+                                             uint64_t boundary_term);
+lean_obj_res quorumkit_lean_snapshot_state(lean_obj_arg result);
+uint8_t quorumkit_lean_snapshot_edit(lean_obj_arg result);
 lean_obj_res quorumkit_lean_append_local(lean_obj_arg state, uint64_t max_index);
 lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t committed, uint64_t max_index,
                                               lean_obj_arg voters);
@@ -207,6 +212,30 @@ quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorum
 quorumkit_status quorumkit_observe_term(quorumkit_replica* replica, uint64_t term) {
   replica->state = quorumkit_lean_observe_term(replica->state, term);
   return quorumkit_get_status(replica);
+}
+
+quorumkit_status quorumkit_hear_leader(quorumkit_replica* replica, uint64_t term) {
+  replica->state = quorumkit_lean_hear_leader(replica->state, term);
+  return quorumkit_get_status(replica);
+}
+
+bool quorumkit_install_snapshot(quorumkit_replica* replica, uint64_t committed, quorumkit_log_position snapshot,
+                                uint64_t boundary_term, bool* keep_suffix) {
+  const quorumkit_log_position old = last_log(replica->state);
+  if (keep_suffix == NULL || committed > old.index || boundary_term > old.term ||
+      (boundary_term != 0 && snapshot.index > old.index)) {
+    return false;
+  }
+
+  lean_object* result =
+      quorumkit_lean_install_snapshot(replica->state, committed, snapshot.index, snapshot.term, boundary_term);
+  const uint8_t edit = quorumkit_lean_snapshot_edit(copy_ref(result));
+  replica->state = quorumkit_lean_snapshot_state(result);
+  if (edit != 0) {
+    *keep_suffix = edit == 2;
+  }
+
+  return edit != 0;
 }
 
 bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quorumkit_log_position* position) {

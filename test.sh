@@ -18,7 +18,7 @@ mkdir -p "$out"
 
 "$out/vote_c"
 
-for test in vote append election; do
+for test in vote append election snapshot; do
   "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -Icpp/include \
     -c "tests/${test}_smoke.cpp" -o "$out/${test}_cpp.o"
   "$leanc" "$out/${test}_cpp.o" "$out/quorumkit.o" "$core" -o "$out/${test}_cpp"

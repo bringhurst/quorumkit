@@ -1,4 +1,4 @@
-import QuorumKit.Replica
+import QuorumKit.Snapshot
 
 namespace QuorumKit.Native
 
@@ -47,6 +47,22 @@ def voteReply (state : ReplicaState) (peer requestTerm term : UInt64) (granted :
 
 @[export quorumkit_lean_observe_term]
 def observe (state : ReplicaState) (term : UInt64) : ReplicaState := observeTerm state term
+
+@[export quorumkit_lean_hear_leader]
+def heard (state : ReplicaState) (term : UInt64) : ReplicaState := hearLeader state term
+
+@[export quorumkit_lean_install_snapshot]
+def install (state : ReplicaState) (committed index term boundaryTerm : UInt64) : ReplicaState × UInt8 :=
+  let boundary := if boundaryTerm = 0 then none else some boundaryTerm
+  match installSnapshot state committed index term boundary with
+  | none => (state, 0)
+  | some (next, keep) => (next, if keep then 2 else 1)
+
+@[export quorumkit_lean_snapshot_state]
+def snapshotState (result : ReplicaState × UInt8) : ReplicaState := result.1
+
+@[export quorumkit_lean_snapshot_edit]
+def snapshotEdit (result : ReplicaState × UInt8) : UInt8 := result.2
 
 @[export quorumkit_lean_append_local]
 def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=

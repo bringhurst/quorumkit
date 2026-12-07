@@ -124,6 +124,17 @@ quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorum
 // state. Persist the resulting hard state before handling another event.
 quorumkit_status quorumkit_observe_term(quorumkit_replica* replica, uint64_t term);
 
+// Accept a leader in the current term or a later one. Sync any term change
+// before acknowledging the leader or starting a snapshot download.
+quorumkit_status quorumkit_hear_leader(quorumkit_replica* replica, uint64_t term);
+
+// Install a snapshot ahead of commit. Pass the local term at its index, or
+// zero if missing. A true result commits through the snapshot position.
+// Publish the snapshot before removing old log records. A false result
+// leaves state and output unchanged.
+bool quorumkit_install_snapshot(quorumkit_replica* replica, uint64_t committed, quorumkit_log_position snapshot,
+                                uint64_t boundary_term, bool* keep_suffix);
+
 // Reserve one leader entry. Write it at the returned position before using
 // the position in an RPC or commit. False leaves state and output unchanged.
 bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quorumkit_log_position* position);

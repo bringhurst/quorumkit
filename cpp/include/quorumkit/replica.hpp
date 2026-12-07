@@ -80,6 +80,17 @@ class Replica final {
 
   [[nodiscard]] Status ObserveTerm(uint64_t term) { return quorumkit_observe_term(replica_.get(), term); }
 
+  [[nodiscard]] Status HearLeader(uint64_t term) { return quorumkit_hear_leader(replica_.get(), term); }
+
+  [[nodiscard]] std::optional<bool> InstallSnapshot(uint64_t committed, LogPosition snapshot, uint64_t boundary_term) {
+    bool keep;
+    if (!quorumkit_install_snapshot(replica_.get(), committed, snapshot, boundary_term, &keep)) {
+      return std::nullopt;
+    }
+
+    return keep;
+  }
+
   [[nodiscard]] std::optional<LogPosition> AppendLocal(uint64_t max_index) {
     LogPosition next;
     if (!quorumkit_append_local(replica_.get(), max_index, &next)) {
