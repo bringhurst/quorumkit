@@ -121,6 +121,36 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
   return {connection, &connection->channel};
 }
 
+std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
+                                   const std::atomic<bool>& canceled, TimeMs retry_window_ms) {
+  constexpr TimeMs kRetryDelayMs = 100;
+  const auto deadline = Now() + retry_window_ms;
+  while (!canceled.load()) {
+    auto done = std::make_shared<std::promise<std::error_code>>();
+    auto completed = done->get_future();
+    SendRpc(channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
+      response = std::move(packet);
+      done->set_value(error);
+    });
+    const auto ec = completed.get();
+    if (ec != std::errc::resource_unavailable_try_again) {
+      return ec;
+    }
+
+    const auto now = Now();
+    if (now >= deadline || deadline - now <= kRetryDelayMs) {
+      return std::make_error_code(std::errc::timed_out);
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(kRetryDelayMs));
+    if (Now() >= deadline) {
+      return std::make_error_code(std::errc::timed_out);
+    }
+  }
+
+  return Canceled();
+}
+
 }  // namespace
 
 struct LiveRuntime::Impl {
@@ -356,22 +386,13 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     download_reply = std::move(reply);
     downloading = true;
     downloads.Post([weak = weak_from_this(), task = std::move(*task), timeout = options.rpc_timeout_ms,
-                    limits = options.download, canceled = canceled, authenticator = authenticator] {
+                    retry_window_ms = options.install_timeout_ms, limits = options.download, canceled = canceled,
+                    authenticator = authenticator] {
       const auto channel = canceled->load() ? nullptr : Connect(task.reader.address, timeout, authenticator);
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
-          if (canceled->load()) {
-            return Canceled();
-          }
-
-          auto done = std::make_shared<std::promise<std::error_code>>();
-          auto completed = done->get_future();
-          SendRpc(*channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
-            response = std::move(packet);
-            done->set_value(error);
-          });
-          return completed.get();
+          return FetchSnapshotChunk(*channel, request, response, *canceled, static_cast<TimeMs>(retry_window_ms));
         };
         std::error_code ignored;
         stage = StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch, ignored);

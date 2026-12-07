@@ -54,6 +54,7 @@ class LiveReplica final {
     SnapshotDownloadOptions download{};
     uint32_t snapshot_interval_ms = 0;
     int rpc_timeout_ms = 1000;
+    // Timeout for outgoing installs and the retry window for a throttled file chunk.
     int install_timeout_ms = 120000;
     std::size_t max_queued = 1024;
     std::size_t max_queued_rpc_bytes = 128 * 1024 * 1024;  // Request bodies and attachments waiting to run.
