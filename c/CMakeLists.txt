@@ -18,9 +18,10 @@ execute_process(
   COMMAND_ERROR_IS_FATAL ANY
 )
 
-# Give every CMake build its own Lake outputs. The source checkout can
-# also run Lake directly while one or more native builds are running.
-set(lean_workspace "${CMAKE_CURRENT_BINARY_DIR}/lean-workspace")
+# A host can point the same CMake build at a different checkout. Do not
+# reuse its Lean archive just because the new sources have older timestamps.
+string(SHA256 lean_workspace_key "${quorumkit_root}\n${lean_prefix}")
+set(lean_workspace "${CMAKE_CURRENT_BINARY_DIR}/lean-workspace/${lean_workspace_key}")
 foreach(file lean-toolchain lakefile.toml lake-manifest.json)
   configure_file("${quorumkit_root}/${file}" "${lean_workspace}/${file}" COPYONLY)
   list(APPEND lean_config "${lean_workspace}/${file}")

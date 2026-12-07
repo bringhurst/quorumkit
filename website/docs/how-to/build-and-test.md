@@ -10,7 +10,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 Each CMake build directory has its own Lean artifacts. You can build in
-separate directories at the same time.
+separate directories at the same time. If a host points its build at a
+second checkout, CMake uses a separate Lean workspace for that checkout.
 
 Use `./test.sh` to run the proof audit and native smoke tests directly.
 The audit allows `propext`, `Classical.choice`, and `Quot.sound`.
