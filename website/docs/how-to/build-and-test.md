@@ -25,6 +25,5 @@ Run `ctest --test-dir build -L simulation` for the simulator seeds. Run
 Set `QUORUMKIT_BUILD_BRPC=ON` to locate brpc through `pkg-config`. A parent
 CMake build can provide `brpc::brpc` directly.
 
-To run the mixed-engine tests, configure Northguard with
-`-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit`. Build the `test_quorumkit_*`
-targets and run `ctest --test-dir <northguard-build> -L quorumkit`.
+Run the [handoff test](./migrate-from-braft.md) with your braft build before
+using an existing replica directory with QuorumKit.

@@ -1,6 +1,8 @@
 # braft compatibility
 
-The tests use the braft package built for Northguard.
+The adapter targets stock braft replicas with local segment logs, term and
+vote files, and local snapshots. Test the exact braft build used in your
+deployment.
 
 | Surface | Coverage |
 | --- | --- |

@@ -12,7 +12,6 @@ checks that all replicas agree on applied entries at the same log index.
 The simulator uses the real braft disk codecs and filesystem. It adds a
 partial record header after stopping a replica and checks that recovery
 trims it. It does not model which writes survive a power loss. It does not
-run brpc or the broker.
-Northguard's loopback tests exercise brpc and stock braft in the same test
-suite. They check binary append attachments, snapshot transfer, leadership
-transfer, membership, and disk handoff.
+run brpc. Separate loopback tests exercise stock braft interoperability with
+binary append attachments, snapshot transfer, leadership transfer, voter
+changes, and disk handoff.

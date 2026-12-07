@@ -7,8 +7,8 @@ sidebar_position: 1
 
 QuorumKit runs Raft rules in Lean behind a C ABI and a C++ interface. The
 braft adapter reads braft replica directories and exchanges Raft messages
-with braft. Northguard uses braft in the broker and exercises QuorumKit in
-its test suite.
+with braft. The standalone simulator runs the same driver as the live
+runtime.
 
 - [Tutorials](./tutorials/first-cluster.md) start with a simulated cluster.
 - [How-to guides](./how-to/build-and-test.md) cover builds and testing.
