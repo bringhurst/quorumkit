@@ -1,0 +1,66 @@
+name: Stock braft interop
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgflags-dev libleveldb-dev libprotobuf-dev libprotoc-dev protobuf-compiler libssl-dev zlib1g-dev
+      - name: Build stock brpc and braft
+        env:
+          STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
+          STOCK_SOURCE: ${{ runner.temp }}/stock-raft/src
+        run: |
+          mkdir -p "$STOCK_SOURCE"
+          cd "$STOCK_SOURCE"
+
+          git init brpc
+          git -C brpc fetch --depth=1 https://github.com/apache/brpc.git 04d15c08506c4614e2c373662c53ba4ca7055945
+          git -C brpc checkout --detach FETCH_HEAD
+          cmake -S brpc -B brpc-build -G Ninja -DCMAKE_INSTALL_PREFIX="$STOCK_PREFIX" \
+            -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON -DBUILD_BRPC_TOOLS=OFF -DWITH_DEBUG_SYMBOLS=OFF
+          cmake --build brpc-build --parallel 4
+          cmake --install brpc-build
+
+          git init braft
+          git -C braft fetch --depth=1 https://github.com/baidu/braft.git 8d0128e02a2959f9cc427d5f97ed730ee6a6b410
+          git -C braft checkout --detach FETCH_HEAD
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/baidu/braft/commit/361ef01185b88baf90b7926f992c8e71fc4aefc2.patch?full_index=1' \
+            --output braft-gcc.patch
+          echo '3c10acf2a343ac18c7f0cdb3e65515ed5d64c9c47e9bd493992f937fbd3b08bd  braft-gcc.patch' | sha256sum --check
+          git -C braft apply "$STOCK_SOURCE/braft-gcc.patch"
+          cmake -S braft -B braft-build -G Ninja -DCMAKE_PREFIX_PATH="$STOCK_PREFIX" \
+            -DCMAKE_INSTALL_PREFIX="$STOCK_PREFIX" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBRPC_LIB="$STOCK_PREFIX/lib/libbrpc.so" -DCMAKE_BUILD_TYPE=Release -DWITH_DEBUG_SYMBOLS=OFF
+          cmake --build braft-build --parallel 4
+          cmake --install braft-build
+      - name: Run stock braft interop
+        env:
+          STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
+        run: |
+          export PKG_CONFIG_PATH="$STOCK_PREFIX/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
+          cmake -S . -B interop-build -G Ninja -DCMAKE_PREFIX_PATH="$STOCK_PREFIX" \
+            -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON
+          cmake --build interop-build --target quorumkit_stock_braft --parallel 4
+          ctest --test-dir interop-build --output-on-failure -L '^interop$'

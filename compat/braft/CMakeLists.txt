@@ -69,3 +69,22 @@ if(quorumkit_brpc)
     PRIVATE quorumkit_braft_append Threads::Threads
   )
 endif()
+
+if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
+  if(NOT TARGET quorumkit_braft_rpc)
+    message(FATAL_ERROR "Stock braft tests require QUORUMKIT_BUILD_BRPC or an existing brpc target")
+  endif()
+
+  find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h REQUIRED)
+  find_library(QUORUMKIT_STOCK_BRAFT_LIBRARY NAMES braft REQUIRED)
+  find_library(QUORUMKIT_STOCK_LEVELDB_LIBRARY NAMES leveldb REQUIRED)
+  find_package(gflags CONFIG REQUIRED)
+  add_executable(quorumkit_stock_braft tests/stock_braft.cpp)
+  target_include_directories(quorumkit_stock_braft SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
+  target_link_libraries(quorumkit_stock_braft PRIVATE
+    "${QUORUMKIT_STOCK_BRAFT_LIBRARY}" quorumkit_braft_rpc
+    "${QUORUMKIT_STOCK_LEVELDB_LIBRARY}" ${GFLAGS_TARGET} Threads::Threads
+  )
+  add_test(NAME quorumkit-stock-braft COMMAND quorumkit_stock_braft)
+  set_tests_properties(quorumkit-stock-braft PROPERTIES LABELS interop TIMEOUT 60)
+endif()
