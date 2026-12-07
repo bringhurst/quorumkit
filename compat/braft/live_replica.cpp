@@ -1,6 +1,7 @@
 #include "quorumkit/braft/live_replica.hpp"
 
 #include <brpc/channel.h>
+#include <butil/time.h>
 #include <time.h>
 
 #include <algorithm>
@@ -572,17 +573,17 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     const auto complete = [weak = weak_from_this(), token = std::move(request.token)](std::error_code ec,
-                                                                                      RpcPacket reply) {
+                                                                                      RpcPacket reply, TimeMs sent) {
       if (auto self = weak.lock()) {
         (void)self->Enqueue(
-            [token, ec, reply = std::move(reply)](Impl& state) mutable {
-              (void)state.driver->Complete(Now(), token, ec ? std::nullopt : std::optional{std::move(reply)});
+            [token, ec, reply = std::move(reply), sent](Impl& state) mutable {
+              (void)state.driver->Complete(Now(), token, ec ? std::nullopt : std::optional{std::move(reply)}, sent);
             },
             true);
       }
     };
     if (existing == channels.end()) {
-      complete(std::make_error_code(std::errc::host_unreachable), {});
+      complete(std::make_error_code(std::errc::host_unreachable), {}, 0);
       return;
     }
 
@@ -590,16 +591,17 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     if (method == RpcMethod::kInstallSnapshot && options.admit_snapshot) {
       slot = options.admit_snapshot(SnapshotDirection::kSend);
       if (!slot) {
-        complete(std::make_error_code(std::errc::device_or_resource_busy), {});
+        complete(std::make_error_code(std::errc::device_or_resource_busy), {}, 0);
         return;
       }
     }
 
     const auto channel = existing->second;
+    const auto sent = method == RpcMethod::kAppendEntries ? static_cast<TimeMs>(butil::monotonic_time_ms()) : 0;
     SendRpc(*channel, method, std::move(request.packet),
-            [channel, complete, slot = std::move(slot)](auto ec, auto reply) mutable {
+            [channel, complete, slot = std::move(slot), sent](auto ec, auto reply) mutable {
               slot.reset();
-              complete(ec, std::move(reply));
+              complete(ec, std::move(reply), sent);
             });
   }
 

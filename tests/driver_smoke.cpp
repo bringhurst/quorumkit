@@ -378,35 +378,43 @@ void ReportReplicationErrors() {
     assert(requests.size() == 1 && requests.front().token.peer == "b" && requests.front().token.kind == kind);
     return requests.front().token;
   };
-  const auto errors = [&] {
+  const auto progress_is = [&](int errors, std::optional<TimeMs> sent) {
     ReplicaView view;
     assert(!driver->GetView(view) && view.replication.size() == 1);
-    return view.replication.front().consecutive_errors;
+    const auto& peer = view.replication.front();
+    return peer.consecutive_errors == errors && peer.last_append_send_ms == sent;
   };
 
   const Reply pre_vote = protocol::VoteResponse{.term = 2, .granted = true, .previous_term = {}};
   const Reply vote = protocol::VoteResponse{.term = 3, .granted = true, .previous_term = {}};
   assert(!driver->Complete(40, token(RequestKind::kPreVote), &pre_vote));
-  assert(!driver->Complete(40, token(RequestKind::kVote), &vote) && errors() == 0);
+  assert(!driver->Complete(40, token(RequestKind::kVote), &vote) && progress_is(0, {}));
 
   const auto lost = token(RequestKind::kAppend);
-  assert(!driver->Complete(40, lost, nullptr) && errors() == 1);
+  assert(!driver->Complete(40, lost, nullptr) && progress_is(1, {}));
   assert(!driver->Tick(50));
-  assert(!driver->Complete(50, lost, nullptr) && errors() == 1);
-  assert(driver->Complete(50, token(RequestKind::kAppend), &vote) == std::errc::bad_message && errors() == 2);
 
   const Reply mismatch = protocol::AppendResponse{.term = 3, .success = false, .last_index = 0};
+  assert(!driver->Complete(50, lost, &mismatch, 900) && progress_is(1, {}));
+  assert(driver->Complete(50, token(RequestKind::kAppend), &vote) == std::errc::bad_message && progress_is(2, {}));
+
+  const Reply old_term = protocol::AppendResponse{.term = 2, .success = false, .last_index = 0};
   assert(!driver->Tick(60));
-  assert(!driver->Complete(60, token(RequestKind::kAppend), &mismatch) && errors() == 0);
+  assert(!driver->Complete(60, token(RequestKind::kAppend), &old_term, 910) && progress_is(0, {}));
+
   assert(!driver->Tick(70));
-  assert(!driver->Complete(70, token(RequestKind::kSnapshot), nullptr) && errors() == 1);
+  assert(!driver->Complete(71, token(RequestKind::kAppend), &mismatch, 920) && progress_is(0, 920));
+  assert(!driver->Tick(80));
+  assert(!driver->Complete(80, token(RequestKind::kSnapshot), nullptr) && progress_is(1, 920));
 
   const Reply installed = protocol::SnapshotResponse{.term = 3, .success = true};
-  assert(!driver->Tick(80));
-  assert(!driver->Complete(80, token(RequestKind::kSnapshot), &installed) && errors() == 1);
-  const Reply appended = protocol::AppendResponse{.term = 3, .success = true, .last_index = 5};
   assert(!driver->Tick(90));
-  assert(!driver->Complete(90, token(RequestKind::kAppend), &appended) && errors() == 0);
+  assert(!driver->Complete(90, token(RequestKind::kSnapshot), &installed, 940) && progress_is(1, 920));
+
+  const Reply appended = protocol::AppendResponse{.term = 3, .success = true, .last_index = 5};
+  assert(!driver->Tick(100));
+  const auto append = token(RequestKind::kAppend);
+  assert(!driver->Complete(101, append, &appended, 950) && progress_is(0, 950));
 }
 
 void ReadOnlyFollowers() {

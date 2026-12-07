@@ -468,6 +468,8 @@ class NodeImpl final {
           replication.valid = true;
           replication.installing_snapshot = progress.installing_snapshot;
           replication.consecutive_error_times = progress.consecutive_errors;
+          replication.last_rpc_send_timestamp =
+              static_cast<int64_t>(std::min(max_index, progress.last_append_send_ms.value_or(0)));
           replication.next_index =
               static_cast<int64_t>(std::min(max_index, progress.next_index + progress.append_entries));
           replication.flying_append_entries_size = static_cast<int64_t>(progress.append_entries);

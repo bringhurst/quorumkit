@@ -100,6 +100,8 @@ class Driver final {
                                                  uint32_t heartbeat_ms);
   [[nodiscard]] std::error_code Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response);
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply);
+  [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply,
+                                         TimeMs transport_send_ms);
   [[nodiscard]] std::vector<OutboundRequest> TakeRequests();
 
   // Route InstallSnapshot here instead of Receive. A download task leaves

@@ -96,7 +96,8 @@ std::vector<PeerReplication> ReplicaState::ReplicationView() const {
                      .append_entries = entries,
                      .installing_snapshot = pending && pending->snapshot,
                      .read_only_from = progress.read_only_from,
-                     .consecutive_errors = progress.consecutive_errors});
+                     .consecutive_errors = progress.consecutive_errors,
+                     .last_append_send_ms = progress.last_append_send_ms});
   }
 
   return peers;
@@ -520,7 +521,8 @@ bool ReplicaState::HasPendingAppend(std::string_view peer, uint64_t call_id) con
 }
 
 std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t call_id,
-                                             const protocol::AppendResponse* response, bool* contact) {
+                                             const protocol::AppendResponse* response, bool* contact,
+                                             std::optional<TimeMs> send_ms) {
   if (contact) {
     *contact = false;
   }
@@ -562,6 +564,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     return {};
   }
 
+  progress.last_append_send_ms = send_ms;
   if (contact) {
     *contact = true;
   }
