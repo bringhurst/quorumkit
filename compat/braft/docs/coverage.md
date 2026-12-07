@@ -132,6 +132,9 @@ Keep using mixed mode after a failure so reopen can repair both copies.
 Before dropping either copy, stop the replica and check that the two agree.
 
 The adapter rejects voter lists with witnesses in configuration records and
-snapshots. `Node::reset_peers` returns `ENOTSUP`. The CLI does not serve
-`reset_peer`. Use a [separate group](./handoff.md#recover-after-quorum-loss)
-when you cannot bring back a quorum.
+snapshots. With witness-aware headers, the Node shim refuses a local witness
+ID and `NodeOptions::witness`.
+
+`Node::reset_peers` returns `ENOTSUP`. The CLI does not serve `reset_peer`.
+Use a [separate group](./handoff.md#recover-after-quorum-loss) when you
+cannot bring back a quorum.

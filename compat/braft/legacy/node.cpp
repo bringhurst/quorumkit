@@ -60,6 +60,15 @@ void Finish(Closure* done, const butil::Status& status = {}) {
   }
 }
 
+template <typename Options>
+bool WitnessRequested(const Options& options) {
+  if constexpr (requires { options.witness; }) {
+    return options.witness;
+  }
+
+  return false;
+}
+
 std::optional<compat::ElectionTiming> Timing(int timeout_ms) {
   return compat::ResolveElectionTiming(timeout_ms, FLAGS_raft_election_heartbeat_factor,
                                        FLAGS_raft_max_election_delay_ms);
@@ -143,8 +152,9 @@ class NodeImpl final {
       return EINVAL;
     }
 
+    auto local_peer = id.peer_id.to_string();
     if (FLAGS_raft_enable_leader_lease || options.log_storage || options.snapshot_file_system_adaptor ||
-        options.snapshot_throttle) {
+        options.snapshot_throttle || WitnessRequested(options) || compat::detail::SplitPeerId(local_peer).role != "0") {
       return ENOTSUP;
     }
 
@@ -212,7 +222,7 @@ class NodeImpl final {
 
     compat::FollowerOptions storage{.data_directory = {},
                                     .group_id = id.group_id,
-                                    .local_peer = id.peer_id.to_string(),
+                                    .local_peer = std::move(local_peer),
                                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
     if (metadata->uses_leveldb) {
       storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
