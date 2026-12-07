@@ -67,6 +67,12 @@ class Cluster {
     Stop(first);
     const auto next = WaitForLeader();
     assert(next != first);
+    auto conflict = claim;
+    conflict.value = "different owner";
+    assert(!Submit(next, conflict));
+    conflict = claim;
+    conflict.expected = initial->current.number;
+    assert(!Submit(next, conflict));
     assert(Submit(next, claim) == initial);
 
     const Update handoff{.client = 8, .sequence = 1, .expected = 1, .value = "next owner"};

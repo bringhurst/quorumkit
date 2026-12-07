@@ -21,6 +21,8 @@ structure Outcome where
 
 structure Receipt where
   sequence : Nat
+  expected : Nat
+  value : String
   outcome : Outcome
 
 structure Cell where
@@ -37,7 +39,7 @@ private def attempt (limit : Nat) (cell : Cell) (request : Update) : Cell × Opt
   let changed := decide (request.expected = cell.current.number ∧ cell.current.number < limit)
   let next := if changed then ⟨cell.current.number + 1, request.value⟩ else cell.current
   let outcome := ⟨changed, next⟩
-  let receipt := ⟨request.sequence, outcome⟩
+  let receipt := ⟨request.sequence, request.expected, request.value, outcome⟩
   ({ current := next
      receipt := fun client => if client = request.client then some receipt else cell.receipt client }, some outcome)
 
@@ -46,7 +48,10 @@ def apply (limit : Nat) (cell : Cell) (request : Update) : Cell × Option Outcom
   match cell.receipt request.client with
   | some receipt =>
     if request.sequence = receipt.sequence then
-      (cell, some receipt.outcome)
+      if request.expected = receipt.expected ∧ request.value = receipt.value then
+        (cell, some receipt.outcome)
+      else
+        (cell, none)
     else if request.sequence = receipt.sequence + 1 then
       attempt limit cell request
     else
@@ -54,11 +59,19 @@ def apply (limit : Nat) (cell : Cell) (request : Update) : Cell × Option Outcom
   | none =>
     if request.sequence = 1 then attempt limit cell request else (cell, none)
 
-/-- Reusing the most recent request number returns its recorded result. -/
+/-- An identical retry of the most recent command returns its result. -/
 theorem apply_retry (limit : Nat) (cell : Cell) (request : Update) (previous : Receipt)
-    (recorded : cell.receipt request.client = some previous) (same : request.sequence = previous.sequence) :
+    (recorded : cell.receipt request.client = some previous) (same : request.sequence = previous.sequence)
+    (fields : request.expected = previous.expected ∧ request.value = previous.value) :
     apply limit cell request = (cell, some previous.outcome) := by
-  simp [apply, recorded, same]
+  simp [apply, recorded, same, fields]
+
+/-- Reusing the last command number with different fields has no effect. -/
+theorem apply_conflict (limit : Nat) (cell : Cell) (request : Update) (previous : Receipt)
+    (recorded : cell.receipt request.client = some previous) (same : request.sequence = previous.sequence)
+    (fields : ¬(request.expected = previous.expected ∧ request.value = previous.value)) :
+    apply limit cell request = (cell, none) := by
+  simp [apply, recorded, same, fields]
 
 /-- Each new reply records the sequence and outcome in the same state. A
 retry of the command then yields the same reply and leaves state alone. -/
@@ -69,8 +82,12 @@ theorem apply_repeat (limit : Nat) (cell : Cell) (request : Update) (next : Cell
   split at result
   · rename_i previous recorded
     split at result
-    · cases result
-      exact apply_retry limit cell request previous recorded (by assumption)
+    · rename_i same
+      split at result
+      · rename_i fields
+        cases result
+        exact apply_retry limit cell request previous recorded same fields
+      · cases result
     · split at result
       · simp only [attempt] at result
         cases result
@@ -100,7 +117,7 @@ theorem apply_mismatch (limit : Nat) (cell : Cell) (request : Update)
   unfold apply
   split
   · split
-    · rfl
+    · split <;> rfl
     · split
       · exact unchanged
       · rfl
@@ -124,7 +141,7 @@ theorem apply_revision (limit : Nat) (cell : Cell) (request : Update) :
   unfold apply
   split
   · split
-    · exact Or.inl rfl
+    · split <;> exact Or.inl rfl
     · split
       · exact attempt_revision limit cell request
       · exact Or.inl rfl
