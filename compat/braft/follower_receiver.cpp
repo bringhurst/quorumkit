@@ -47,12 +47,12 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options) {
 
 }  // namespace
 
-FollowerReceiver::FollowerReceiver(FollowerOptions options, HardState durable, Replica replica,
-                                   std::unique_ptr<LogStorage> log)
+FollowerReceiver::FollowerReceiver(FollowerOptions options, TermVote durable, Replica replica,
+                                   std::unique_ptr<Storage> storage)
     : options_(std::move(options)),
       durable_(std::move(durable)),
       replica_(std::move(replica)),
-      log_(std::move(log)),
+      storage_(std::move(storage)),
       configuration_index_(options_.snapshot.index),
       committed_(options_.snapshot.index) {
   if (durable_.voted_for) {
@@ -70,20 +70,20 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return nullptr;
   }
 
-  auto log = detail::OpenSegmentStorage(options.data_directory / "log", options.log_options, ec);
-  if (!log) {
+  auto storage = detail::OpenStorage(options.data_directory, options.log_options, ec);
+  if (!storage) {
     return nullptr;
   }
 
-  HardState durable;
-  ec = LoadHardState(options.data_directory / "raft_meta", durable);
+  TermVote durable;
+  ec = storage->LoadTermVote(durable);
   if (ec) {
     return nullptr;
   }
 
   const auto base = snapshot.index;
-  const auto base_term = log->Term(base);
-  if (log->FirstIndex() > base + 1 || snapshot.term > static_cast<uint64_t>(durable.term)) {
+  const auto base_term = storage->Term(base);
+  if (storage->FirstIndex() > base + 1 || snapshot.term > durable.term) {
     ec = Invalid();
     return nullptr;
   }
@@ -96,43 +96,43 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
       return nullptr;
     }
 
-    ec = log->ReplaceSuffix(log->FirstIndex() - 1, {});
+    ec = storage->ReplaceSuffix(storage->FirstIndex() - 1, {});
     if (ec) {
       return nullptr;
     }
   }
 
-  if (log->LastIndex() < base) {
-    ec = log->CompactPrefix(base + 1);
+  if (storage->LastIndex() < base) {
+    ec = storage->CompactPrefix(base + 1);
     if (ec) {
       return nullptr;
     }
   }
 
   auto last = snapshot;
-  if (log->LastIndex() > base) {
-    last.index = log->LastIndex();
-    last.term = log->Term(last.index).value_or(0);
-    if (last.term < snapshot.term || last.term == 0 || last.term > static_cast<uint64_t>(durable.term)) {
+  if (storage->LastIndex() > base) {
+    last.index = storage->LastIndex();
+    last.term = storage->Term(last.index).value_or(0);
+    if (last.term < snapshot.term || last.term == 0 || last.term > durable.term) {
       ec = Invalid();
       return nullptr;
     }
   }
 
   // A recovered vote takes slot zero even if that peer left the configuration.
-  auto replica = Replica::Create(
-      {.term = static_cast<uint64_t>(durable.term), .voted_for = 0, .has_vote = durable.voted_for.has_value()}, last);
+  auto replica =
+      Replica::Create({.term = durable.term, .voted_for = 0, .has_vote = durable.voted_for.has_value()}, last);
   if (!replica) {
     ec = std::make_error_code(std::errc::io_error);
     return nullptr;
   }
 
   auto receiver = std::unique_ptr<FollowerReceiver>{
-      new FollowerReceiver(std::move(options), std::move(durable), std::move(*replica), std::move(log))};
+      new FollowerReceiver(std::move(options), std::move(durable), std::move(*replica), std::move(storage))};
   receiver->terms_.reserve(last.index - snapshot.index);
   uint64_t preceding = snapshot.term;
   for (uint64_t index = snapshot.index + 1; index <= last.index; ++index) {
-    const auto term = receiver->log_->Term(index);
+    const auto term = receiver->storage_->Term(index);
     if (!term || *term < preceding) {
       ec = std::make_error_code(std::errc::illegal_byte_sequence);
       return nullptr;
@@ -151,18 +151,18 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
 }
 
 std::error_code FollowerReceiver::RecoverVoters() {
-  return ReadVotersThrough(log_->LastIndex(), voters_, configuration_index_);
+  return ReadVotersThrough(storage_->LastIndex(), voters_, configuration_index_);
 }
 
 std::error_code FollowerReceiver::ReadVotersThrough(uint64_t last, VoterConfiguration& voters,
                                                     uint64_t& configuration_index) const {
   for (uint64_t index = last; index > options_.snapshot.index; --index) {
-    if (log_->Kind(index) != EntryKind::kConfiguration) {
+    if (storage_->Kind(index) != EntryKind::kConfiguration) {
       continue;
     }
 
     LogEntry entry;
-    if (auto ec = log_->Read(index, entry)) {
+    if (auto ec = storage_->Read(index, entry)) {
       return ec;
     }
 
@@ -187,13 +187,13 @@ uint64_t FollowerReceiver::PeerNumber(std::string_view peer) {
 }
 
 std::error_code FollowerReceiver::Persist(quorumkit::HardState state) {
-  HardState next{.term = static_cast<int64_t>(state.term), .voted_for = std::nullopt};
+  TermVote next{.term = state.term, .voted_for = std::nullopt};
   if (state.has_vote) {
     next.voted_for = peer_ids_.at(state.voted_for);
   }
 
   if (next.term != durable_.term || next.voted_for != durable_.voted_for) {
-    if (auto ec = SaveHardState(options_.data_directory / "raft_meta", next)) {
+    if (auto ec = storage_->SaveTermVote(next)) {
       return ec;
     }
 
@@ -216,7 +216,7 @@ std::error_code FollowerReceiver::Vote(const protocol::VoteRequest& request, pro
     return Invalid();
   }
 
-  const auto previous_term = static_cast<uint64_t>(durable_.term);
+  const auto previous_term = durable_.term;
   bool granted = false;
   if (HasVoter(voters_, options_.local_peer) && HasVoter(voters_, request.route.from)) {
     if (pre_vote) {
@@ -235,7 +235,7 @@ std::error_code FollowerReceiver::Vote(const protocol::VoteRequest& request, pro
     }
   }
 
-  response = {.term = static_cast<uint64_t>(durable_.term), .granted = granted, .previous_term = previous_term};
+  response = {.term = durable_.term, .granted = granted, .previous_term = previous_term};
   return {};
 }
 
@@ -265,7 +265,7 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
                               .data = entry.data,
                               .voters = entry.peers,
                               .old_voters = entry.old_peers};
-    if (auto ec = log_->Validate(record)) {
+    if (auto ec = storage_->Validate(record)) {
       return ec;
     }
 
@@ -301,7 +301,7 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     if (edit->skip < incoming.size()) {
       const auto appended = std::span<const LogEntryView>{records}.subspan(edit->skip);
       const auto keep = base_index + edit->keep;
-      if (auto ec = log_->ReplaceSuffix(keep, appended)) {
+      if (auto ec = storage_->ReplaceSuffix(keep, appended)) {
         return ec;
       }
 
@@ -320,19 +320,20 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     committed_ = edit->committed;
   }
 
-  auto ec = EncodeAppendResponse({.term = durable_.term,
+  auto ec = EncodeAppendResponse({.term = static_cast<int64_t>(durable_.term),
                                   .success = edit->accepted,
-                                  .last_log_index = static_cast<int64_t>(log_->LastIndex()),
+                                  .last_log_index = static_cast<int64_t>(storage_->LastIndex()),
                                   .readonly = {}},
                                  response);
   failed_ = static_cast<bool>(ec);
-  if (!ec && message.term == durable_.term) {
-    heard_leader_term_ = message.term;
+  const auto term = static_cast<uint64_t>(message.term);
+  if (!ec && term == durable_.term) {
+    heard_leader_term_ = term;
     heard_leader_ = std::move(message.server_id);
   }
 
   if (!ec && leader_contact) {
-    *leader_contact = message.term == durable_.term;
+    *leader_contact = term == durable_.term;
   }
 
   return ec;
@@ -453,7 +454,7 @@ std::error_code FollowerReceiver::ReadCommitted(uint64_t index, LogEntry& entry)
     return Invalid();
   }
 
-  return log_->Read(index, entry);
+  return storage_->Read(index, entry);
 }
 
 const VoterConfiguration& FollowerReceiver::LatestVoters() const { return voters_; }

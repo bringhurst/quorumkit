@@ -119,10 +119,10 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
   }
 
   // Check the joint record before catching up peers.
-  if (auto ec = log_->Validate({.term = leader.hard_state.term,
-                                .kind = EntryKind::kConfiguration,
-                                .voters = peers,
-                                .old_voters = voters_.peers})) {
+  if (auto ec = storage_->Validate({.term = leader.hard_state.term,
+                                    .kind = EntryKind::kConfiguration,
+                                    .voters = peers,
+                                    .old_voters = voters_.peers})) {
     return ec;
   }
 
@@ -220,7 +220,7 @@ std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint
                            .kind = EntryKind::kConfiguration,
                            .voters = voters.peers,
                            .old_voters = voters.old_peers};
-  if (auto ec = log_->Validate(entry)) {
+  if (auto ec = storage_->Validate(entry)) {
     failed_ = true;
     return ec;
   }
@@ -267,7 +267,7 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
   }
 
   const LogEntryView entry{.term = status.hard_state.term, .kind = detail::ToEntryKind(type), .data = payload};
-  if (auto ec = log_->Validate(entry)) {
+  if (auto ec = storage_->Validate(entry)) {
     return ec;
   }
 
@@ -291,7 +291,7 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
 
 std::error_code FollowerReceiver::WriteLocal(uint64_t previous, LogEntryView entry) {
   failed_ = true;
-  if (auto ec = log_->ReplaceSuffix(previous, std::span{&entry, 1})) {
+  if (auto ec = storage_->ReplaceSuffix(previous, std::span{&entry, 1})) {
     return ec;
   }
 
@@ -335,7 +335,7 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
   AppendEntriesRequest request{.group_id = options_.group_id,
                                .server_id = options_.local_peer,
                                .peer_id = remote->first,
-                               .term = durable_.term,
+                               .term = static_cast<int64_t>(durable_.term),
                                .prev_log_term = static_cast<int64_t>(term),
                                .prev_log_index = static_cast<int64_t>(previous),
                                .committed_index = static_cast<int64_t>(committed_),
@@ -344,7 +344,7 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
   for (uint64_t index = progress.next; index <= status.last_log.index && request.entries.size() < max_entries;
        ++index) {
     LogEntry entry;
-    if (auto ec = log_->Read(index, entry)) {
+    if (auto ec = storage_->Read(index, entry)) {
       failed_ = true;
       return ec;
     }
@@ -414,11 +414,12 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return ec;
   }
 
-  if (reply.term > durable_.term) {
-    return ObserveHigherTerm(static_cast<uint64_t>(reply.term));
+  const auto term = static_cast<uint64_t>(reply.term);
+  if (term > durable_.term) {
+    return ObserveHigherTerm(term);
   }
 
-  if (reply.term < durable_.term) {
+  if (term < durable_.term) {
     return {};
   }
 

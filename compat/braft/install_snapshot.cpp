@@ -71,19 +71,20 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
     return Invalid();
   }
 
-  if (message.term < durable_.term) {
+  const auto term = static_cast<uint64_t>(message.term);
+  if (term < durable_.term) {
     download.reset();
-    return EncodeInstallResponse({.term = durable_.term, .success = false}, response);
+    return EncodeInstallResponse({.term = static_cast<int64_t>(durable_.term), .success = false}, response);
   }
 
-  const auto after = replica_.HearLeader(static_cast<uint64_t>(message.term));
+  const auto after = replica_.HearLeader(term);
   failed_ = true;
   if (auto ec = Persist(after.hard_state)) {
     return ec;
   }
 
   failed_ = false;
-  heard_leader_term_ = message.term;
+  heard_leader_term_ = term;
   heard_leader_ = std::move(message.server_id);
   if (contact) {
     *contact = true;
@@ -96,7 +97,7 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
 
   if (static_cast<uint64_t>(message.snapshot.index) <= committed_) {
     download.reset();
-    return EncodeInstallResponse({.term = durable_.term, .success = true}, response);
+    return EncodeInstallResponse({.term = static_cast<int64_t>(durable_.term), .success = true}, response);
   }
 
   if (snapshot_id_ == std::numeric_limits<uint64_t>::max()) {
@@ -107,7 +108,7 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
     return ec;
   }
 
-  pending_snapshot_ = PendingSnapshot{.id = ++snapshot_id_, .term = message.term, .expected = message.snapshot};
+  pending_snapshot_ = PendingSnapshot{.id = ++snapshot_id_, .term = term, .expected = message.snapshot};
   download = SnapshotDownloadTask{.id = snapshot_id_,
                                   .reader = std::move(reader),
                                   .expected = std::move(message.snapshot),
@@ -122,24 +123,27 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
     return ec;
   }
 
+  const auto reply = [&](bool success) {
+    return EncodeInstallResponse({.term = static_cast<int64_t>(durable_.term), .success = success}, response);
+  };
   if (!pending_snapshot_ || pending_snapshot_->id != id) {
-    return EncodeInstallResponse({.term = durable_.term, .success = false}, response);
+    return reply(false);
   }
 
   auto pending = std::move(*pending_snapshot_);
   pending_snapshot_.reset();
   if (pending.term != durable_.term || status.role != QUORUMKIT_FOLLOWER) {
-    return EncodeInstallResponse({.term = durable_.term, .success = false}, response);
+    return reply(false);
   }
 
   const auto index = static_cast<uint64_t>(pending.expected.index);
   const auto term = static_cast<uint64_t>(pending.expected.term);
   if (index <= committed_) {
-    return EncodeInstallResponse({.term = durable_.term, .success = true}, response);
+    return reply(true);
   }
 
   if (!stage) {
-    return EncodeInstallResponse({.term = durable_.term, .success = false}, response);
+    return reply(false);
   }
 
   if (!load || stage->Published() || stage->Directory().parent_path() != options_.data_directory / "snapshot" ||
@@ -147,7 +151,7 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
     return Invalid();
   }
 
-  const auto boundary = log_->Term(index).value_or(0);
+  const auto boundary = storage_->Term(index).value_or(0);
   const auto keep = replica_.InstallSnapshot(committed_, {.term = term, .index = index}, boundary);
   if (!keep) {
     return Invalid();
@@ -159,12 +163,12 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
   }
 
   if (!*keep) {
-    if (auto ec = log_->ReplaceSuffix(log_->FirstIndex() - 1, {})) {
+    if (auto ec = storage_->ReplaceSuffix(storage_->FirstIndex() - 1, {})) {
       return ec;
     }
   }
 
-  if (auto ec = log_->CompactPrefix(index + 1)) {
+  if (auto ec = storage_->CompactPrefix(index + 1)) {
     return ec;
   }
 
@@ -187,7 +191,7 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
   }
 
   committed_ = index;
-  auto ec = EncodeInstallResponse({.term = durable_.term, .success = true}, response);
+  auto ec = reply(true);
   failed_ = static_cast<bool>(ec);
   return ec;
 }
@@ -237,7 +241,7 @@ std::error_code FollowerReceiver::SaveSnapshot(uint64_t applied, const StagedSna
   }
 
   failed_ = true;
-  if (auto error = log_->CompactPrefix(applied + 1)) {
+  if (auto error = storage_->CompactPrefix(applied + 1)) {
     return error;
   }
 
@@ -306,7 +310,7 @@ std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, con
   const InstallSnapshotRequest request{.group_id = options_.group_id,
                                        .server_id = options_.local_peer,
                                        .peer_id = remote->first,
-                                       .term = durable_.term,
+                                       .term = static_cast<int64_t>(durable_.term),
                                        .snapshot = applied,
                                        .uri = std::move(offered.uri)};
   if (auto ec = EncodeInstallSnapshot(request, next.packet)) {
@@ -351,11 +355,12 @@ std::error_code FollowerReceiver::FinishSnapshot(std::string_view peer, uint64_t
     return ec;
   }
 
-  if (reply.term > durable_.term) {
-    return ObserveHigherTerm(static_cast<uint64_t>(reply.term));
+  const auto term = static_cast<uint64_t>(reply.term);
+  if (term > durable_.term) {
+    return ObserveHigherTerm(term);
   }
 
-  if (reply.term < durable_.term) {
+  if (term < durable_.term) {
     return {};
   }
 
