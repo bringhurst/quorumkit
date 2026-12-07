@@ -1,6 +1,7 @@
 #ifndef QUORUMKIT_BRAFT_FOLLOWER_RECEIVER_HPP
 #define QUORUMKIT_BRAFT_FOLLOWER_RECEIVER_HPP
 
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,12 @@ struct VoteCall {
   std::string body;
 };
 
+struct AppendCall {
+  uint64_t id;
+  std::string body;
+  std::string attachment;
+};
+
 // Own the consensus state and storage for one replica directory. The host
 // authenticates the sender and calls the receiver on one thread. The host
 // loads the snapshot and passes its position and voter lists on open.
@@ -51,18 +58,42 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code ReceiveVoteReply(std::string_view peer, uint64_t request_term,
                                                  std::string_view response, Status& status);
 
+  // Append data or a no-op in the leader's term. Return the position only
+  // after the log is durable.
+  [[nodiscard]] std::error_code AppendLocal(EntryType type, std::string_view payload, LogPosition& position);
+
+  // Keep one call in flight per voter. Pass no response on a transport
+  // failure to release the call for retry. Replies from old calls are ignored.
+  [[nodiscard]] std::error_code MakeAppendRequest(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
+                                                  AppendCall& call);
+  [[nodiscard]] std::error_code FinishAppend(std::string_view peer, uint64_t call_id,
+                                             std::optional<std::string_view> response);
+
   // The host reads and applies these entries in index order after the snapshot.
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] std::error_code ReadCommitted(int64_t index, StoredLogRecord& record) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
 
  private:
+  struct PendingAppend {
+    uint64_t id;
+    uint64_t last;
+  };
+
+  struct Progress {
+    uint64_t next;
+    uint64_t matched = 0;
+    std::optional<PendingAppend> pending{};
+  };
+
   FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
 
   [[nodiscard]] std::error_code Vote(std::string_view request, std::string& response, bool pre_vote);
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);
+  void StartReplication(Status leader);
+  [[nodiscard]] std::error_code AdvanceCommit(Status leader);
 
   FollowerOptions options_;
   HardState durable_;
@@ -73,6 +104,8 @@ class FollowerReceiver final {
   VoterConfiguration voters_;
   uint64_t configuration_index_;
   uint64_t committed_;
+  std::map<std::string, Progress, std::less<>> progress_;
+  uint64_t append_id_ = 0;
   bool failed_ = false;
 };
 

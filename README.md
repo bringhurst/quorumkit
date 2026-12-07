@@ -130,6 +130,13 @@ committed entries by index and applies them in order. It can also start a
 campaign, build braft vote requests, and pass replies back to Lean. The
 receiver writes the self vote before returning the campaign status.
 
+The leader path syncs local entries before making them available for
+replication. It sends one append per voter at a time and retries from an
+earlier index when the follower rejects the previous log position. It counts
+only replies for the outstanding call. Lean checks commit against the
+campaign configuration. Northguard tests drive this path over loopback to a
+braft node and check that braft applies the binary payload.
+
 The Northguard tests use braft protobuf types and reopen the files with braft.
 They exercise suffix replacement, recovery of joint and final configurations,
 and errors before the vote and append replies. One test starts from a braft
@@ -155,6 +162,6 @@ manifest and a file in several chunks.
 Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
 
-The proofs cover the Lean rules. The host still needs to drive election
-timeouts, pre-votes, replication, runtime membership changes, snapshot
-installation, and leadership transfer.
+The proofs cover the Lean rules. The host still needs to schedule elections,
+pre-votes, heartbeats, and replication retries. Runtime membership changes,
+snapshot installation, and leadership transfer still need drivers.

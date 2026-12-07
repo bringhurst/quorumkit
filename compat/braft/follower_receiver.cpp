@@ -371,6 +371,10 @@ std::error_code FollowerReceiver::BeginCampaign(Status& status) {
     return ec;
   }
 
+  if (next->role == QUORUMKIT_LEADER) {
+    StartReplication(*next);
+  }
+
   failed_ = false;
   status = *next;
   return {};
@@ -428,6 +432,7 @@ std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64
     return GetStatus(status);
   }
 
+  const auto previous_role = replica_.GetStatus().role;
   const auto next = replica_.ReceiveVoteReply({.peer = PeerNumber(peer),
                                                .request_term = request_term,
                                                .term = static_cast<uint64_t>(reply.term()),
@@ -435,6 +440,10 @@ std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64
   failed_ = true;
   if (auto ec = Persist(next.hard_state)) {
     return ec;
+  }
+
+  if (previous_role != QUORUMKIT_LEADER && next.role == QUORUMKIT_LEADER) {
+    StartReplication(next);
   }
 
   failed_ = false;
