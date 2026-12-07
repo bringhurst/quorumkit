@@ -184,14 +184,34 @@ def activeMembership (state : ReplicaState) : Option Membership :=
   | .leader configuration .. => some (state.leaderMembership.getD { index := 0, configuration })
   | _ => none
 
-/-- Only a stable leader can start a change. Compare each added voter's
-match with the leader's current log tip. This is the learner check from
-Ongaro's thesis, §4.2.1. -/
+/-- Only a stable leader can start a change. Each added voter must have a
+confirmed match at or beyond the chosen position in the leader's log.
+See Ongaro's thesis, §4.2.1. -/
+def membershipCaughtUpThrough (state : ReplicaState) (barrier : UInt64) (newVoters : List UInt64)
+    (matchIndex : UInt64 → Option Nat) : Bool :=
+  if barrier ≤ state.hard.lastLogIndex then
+    match (activeMembership state).map Membership.configuration with
+    | some (.stable voters) => votersCaughtUp voters newVoters barrier.toNat matchIndex
+    | _ => false
+  else
+    false
+
+theorem membershipCaughtUpThrough_has_match (state : ReplicaState) (barrier : UInt64)
+    (current : Membership) (oldVoters newVoters : List UInt64) (matchIndex : UInt64 → Option Nat)
+    (active : activeMembership state = some current) (stable : current.configuration = .stable oldVoters)
+    (ready : membershipCaughtUpThrough state barrier newVoters matchIndex = true)
+    (voter : UInt64) (new : voter ∈ newVoters) (added : voter ∉ oldVoters) :
+    ∃ index, matchIndex voter = some index ∧ barrier.toNat ≤ index := by
+  by_cases fits : barrier ≤ state.hard.lastLogIndex
+  · have caughtUp : votersCaughtUp oldVoters newVoters barrier.toNat matchIndex = true := by
+      simpa [membershipCaughtUpThrough, fits, active, stable] using ready
+    exact votersCaughtUp_has_match _ _ _ _ caughtUp voter new added
+  · simp [membershipCaughtUpThrough, fits] at ready
+
+/-- By default, learners must reach the current log tip. -/
 def membershipCaughtUp (state : ReplicaState) (newVoters : List UInt64)
     (matchIndex : UInt64 → Option Nat) : Bool :=
-  match (activeMembership state).map Membership.configuration with
-  | some (.stable voters) => votersCaughtUp voters newVoters state.hard.lastLogIndex.toNat matchIndex
-  | _ => false
+  membershipCaughtUpThrough state state.hard.lastLogIndex newVoters matchIndex
 
 theorem membershipCaughtUp_has_match (state : ReplicaState) (current : Membership)
     (oldVoters newVoters : List UInt64) (matchIndex : UInt64 → Option Nat)
@@ -199,9 +219,7 @@ theorem membershipCaughtUp_has_match (state : ReplicaState) (current : Membershi
     (ready : membershipCaughtUp state newVoters matchIndex = true)
     (voter : UInt64) (new : voter ∈ newVoters) (added : voter ∉ oldVoters) :
     ∃ index, matchIndex voter = some index ∧ state.hard.lastLogIndex.toNat ≤ index := by
-  have caughtUp : votersCaughtUp oldVoters newVoters state.hard.lastLogIndex.toNat matchIndex = true := by
-    simpa [membershipCaughtUp, active, stable] using ready
-  exact votersCaughtUp_has_match _ _ _ _ caughtUp voter new added
+  exact membershipCaughtUpThrough_has_match _ _ _ _ _ _ active stable ready voter new added
 
 /-- Change the quorum for a configuration entry and the entries that follow
 it. Drain the old quorum's pending entries first. The configuration record

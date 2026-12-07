@@ -23,8 +23,8 @@ inductive MembershipChange where
   | start (newVoters : List UInt64)
   | finish
 
-/-- New voters need a durable match at the end of the current log. An
-existing voter can lag. A missing match does not count at index zero. -/
+/-- New voters need a durable match at or beyond the barrier. An existing
+voter can lag. A missing match does not count at index zero. -/
 def votersCaughtUp (oldVoters newVoters : List UInt64) (barrier : Nat)
     (matchIndex : UInt64 → Option Nat) : Bool :=
   newVoters.all fun voter => oldVoters.contains voter ||

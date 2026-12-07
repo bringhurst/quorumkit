@@ -823,7 +823,12 @@ void BootstrapReplica(int64_t snapshot_index) {
   auto options = directory.Options(app);
   options.snapshot_uri = bootstrap.snapshot_uri;
   options.snapshot_interval_s = 0;
-  assert(node.init(options) == 0);
+  const int opened = node.init(options);
+  if (opened != 0) {
+    std::cerr << "Bootstrap reopen failed at snapshot " << snapshot_index << ": " << opened << ' '
+              << std::generic_category().message(opened) << '\n';
+  }
+  assert(opened == 0);
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   assert(app.restores == (snapshot_index == 0 ? 0 : 1));
 #endif

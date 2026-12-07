@@ -68,8 +68,12 @@ decisions. The target covers part of the braft C++ ABI.
 A zero `NodeOptions::catchup_timeout_ms` uses the current election timeout
 when setting a catch-up deadline. The shim renews the deadline if each
 lagging learner has answered a replication request sent within the current
-election timeout. The new voters must reach the leader's durable log tip
-before the joint entry can be written.
+election timeout. `NodeOptions::catchup_margin` sets how many entries
+an added voter can lag before the leader writes the joint entry. The stock
+default is 1000. A zero margin requires a match at the tip. The leader
+requires a confirmed match at or after its snapshot index in all cases.
+The log must drain before writing the joint entry. Commit still requires
+both majorities.
 
 `raft_max_segment_size` sets the log segment rotation threshold.
 `raft_max_entries_size` limits the number of entries per append request.

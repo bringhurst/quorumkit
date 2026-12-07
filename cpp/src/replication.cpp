@@ -207,7 +207,12 @@ std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers) {
   return AdvanceCommit(leader);
 }
 
+uint64_t ReplicaState::LearnerBarrier(uint64_t tip) const {
+  return std::max(options_.snapshot.index, tip - std::min<uint64_t>(tip, options_.voter_catchup_margin));
+}
+
 std::vector<std::string_view> ReplicaState::LaggingLearners(uint64_t tip) const {
+  const auto barrier = LearnerBarrier(tip);
   std::vector<std::string_view> peers;
   if (catching_up_) {
     for (const auto& peer : *catching_up_) {
@@ -216,7 +221,7 @@ std::vector<std::string_view> ReplicaState::LaggingLearners(uint64_t tip) const 
       }
 
       const auto& progress = progress_.at(peer);
-      if (!progress.confirmed || progress.matched < tip) {
+      if (!progress.confirmed || progress.matched < barrier) {
         peers.push_back(peer);
       }
     }
@@ -296,7 +301,7 @@ std::error_code ReplicaState::AdvanceCommit(Status leader) {
         }
       }
 
-      if (!replica_.MembershipCaughtUp(proposed, matches)) {
+      if (!replica_.MembershipCaughtUpThrough(LearnerBarrier(leader.last_log.index), proposed, matches)) {
         return {};
       }
 

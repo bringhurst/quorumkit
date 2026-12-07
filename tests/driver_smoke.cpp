@@ -254,6 +254,58 @@ void RenewCatchupWhileLearnersRespond(bool all_respond) {
   assert(!driver->Submit(102, 1, "after timeout", written) && written.index == 2);
 }
 
+void WaitForLearnerMatch(uint32_t margin) {
+  Disk disk;
+  auto timing = kTiming;
+  timing.max_entries_per_append = 1;
+  timing.voter_catchup_margin = margin;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), timing, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  LogPosition position;
+  assert(!driver->Submit(41, 1, "first", position));
+  assert(!driver->Submit(42, 1, "second", position) && position.index == 3);
+  assert(!driver->ChangeVoters(43, 1, {"a", "b"}));
+
+  const auto complete = [&](TimeMs now, uint64_t last, bool success) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b");
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    if (success) {
+      assert(append.header.previous.index + append.entries.size() == last);
+    }
+
+    const Reply reply = protocol::AppendResponse{.term = 1, .success = success, .last_index = last, .read_only = {}};
+    assert(!driver->Complete(now, requests.front().token, &reply));
+  };
+  complete(43, 0, false);
+  assert(!driver->Tick(53));
+  complete(53, 1, true);
+  assert(disk.log.size() == 3);
+  assert(!driver->Tick(63));
+  complete(63, 2, true);
+  assert(disk.log.size() == (margin == 0 ? 3u : 4u));
+
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.committed == 3 && view.applied == 3 && view.changing_voters);
+  assert(!driver->Tick(73));
+  complete(73, 3, true);
+  assert(disk.log.size() == 4 && disk.log.back().kind == EntryKind::kConfiguration);
+
+  assert(!driver->Tick(83));
+  complete(83, 4, true);
+  assert(disk.log.size() == 5 && disk.log.back().voters.old_peers.empty());
+  assert(!driver->GetView(view) && view.committed == 4 && view.changing_voters);
+
+  assert(!driver->Tick(93));
+  complete(93, 5, true);
+  assert(!driver->GetView(view) && view.applied == 5 && !view.changing_voters);
+  assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+}
+
 void ReadOnlyFollowers() {
   Disk disk;
   std::error_code ec;
@@ -664,6 +716,8 @@ int main() {
   quorumkit::ScheduleCampaignDuringHeartbeats();
   quorumkit::WaitForReadBarrier();
   quorumkit::ReadAppliedData();
+  quorumkit::WaitForLearnerMatch(0);
+  quorumkit::WaitForLearnerMatch(1);
   quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();

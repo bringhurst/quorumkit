@@ -123,6 +123,12 @@ class Replica final {
     return quorumkit_membership_caught_up(replica_.get(), voters.data(), voters.size(), matches.data(), matches.size());
   }
 
+  [[nodiscard]] bool MembershipCaughtUpThrough(uint64_t barrier, std::span<const uint64_t> voters,
+                                               std::span<const Match> matches) const {
+    return quorumkit_membership_caught_up_through(replica_.get(), barrier, voters.data(), voters.size(), matches.data(),
+                                                  matches.size());
+  }
+
   [[nodiscard]] std::optional<LogPosition> AppendMembership(uint64_t committed, uint64_t max_index,
                                                             std::span<const uint64_t> new_voters = {}) {
     quorumkit_log_position next;

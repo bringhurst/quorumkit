@@ -41,6 +41,8 @@ struct DriverOptions {
   // Zero uses the current election timeout when setting a catch-up deadline.
   uint32_t voter_catchup_timeout_ms = 10000;
   bool renew_voter_catchup = false;
+  // Allow a confirmed learner to lag this many entries, past the snapshot base.
+  uint32_t voter_catchup_margin = 0;
   bool send_snapshots = true;
 };
 
