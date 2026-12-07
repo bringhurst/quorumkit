@@ -16,7 +16,18 @@ application. Take a snapshot and commit a second write.
 QuorumKit locks the replica directory. Stock braft does not take that lock.
 The host must prevent two owners from opening the same files.
 
-This check covers one replica and a fixed configuration. Test mixed voters,
-interrupted snapshots, and membership changes before a rolling handoff.
-See the [compatibility reference](./coverage.md) for the
-supported peer ID and storage formats.
+## Rolling handoff
+
+Keep a quorum online. Stop and join a follower before opening its directory
+with QuorumKit. Keep its group, address, and peer ID. Wait for it to catch up
+before switching another voter. To roll back a QuorumKit leader, transfer
+leadership first. Stop and join it before reopening the directory with braft.
+
+CI runs a three-voter handoff with stock braft. The two stock voters commit
+writes while the third voter is offline. The third voter reopens with
+QuorumKit, catches up, and leads a write. It transfers leadership back to
+braft before rollback. All three voters apply the same writes in order.
+
+Test with your application and the exact braft build you deploy. Include
+interrupted snapshots and membership changes in your rehearsal. The
+[compatibility reference](./coverage.md) lists the supported formats.
