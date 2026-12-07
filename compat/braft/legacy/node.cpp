@@ -168,6 +168,13 @@ class NodeImpl final {
 
     const bool snapshots = !options.snapshot_uri.empty();
     auto log = custom_log ? std::optional{std::filesystem::path{}} : LocalPath(options.log_uri);
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+    auto log_extension = log ? std::nullopt : compat::legacy::FindLogStorageExtension(options.log_uri);
+    if (log_extension) {
+      log.emplace();
+    }
+#endif
+
     auto metadata = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
     if (!log || !metadata || !snapshot) {
@@ -237,7 +244,7 @@ class NodeImpl final {
     storage.log_options.segment_bytes = static_cast<std::size_t>(segment_bytes);
     if (metadata->uses_leveldb) {
       storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
-    } else if (!custom_log) {
+    } else if (!log->empty()) {
       storage.data_directory = compat::legacy::StandardStorageRoot(*log, metadata->primary, *snapshot);
     }
 
@@ -253,6 +260,11 @@ class NodeImpl final {
       auto log_owner = std::make_shared<std::unique_ptr<LogStorage>>(options.log_storage);
       storage.open_log = [log_owner, max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
         return compat::legacy::OpenLegacyLog(std::move(*log_owner), max_bytes, ec);
+      };
+    } else if (log_extension) {
+      storage.open_log = [ext = std::move(*log_extension), max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
+        std::unique_ptr<LogStorage> instance(ext.type->new_instance(ext.parameter));
+        return compat::legacy::OpenLegacyLog(std::move(instance), max_bytes, ec);
       };
     }
 #endif

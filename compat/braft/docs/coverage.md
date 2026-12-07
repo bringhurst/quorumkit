@@ -170,11 +170,18 @@ The configuration history is a helper for braft callers. Raft decisions
 use the replica's configuration from the log.
 
 Pass a custom `LogStorage` with `NodeOptions::log_storage` in this build.
-The shim takes ownership and ignores `log_uri`. Create and sync the term
-and vote and snapshot directories before open. The log store manages its
-own files. It must sync its writes before indicating success. Keep those
-files outside the metadata and snapshot directories. A failed truncate or
-short append stops the replica.
+The shim takes ownership and ignores `log_uri`. You can also register a
+factory with `braft::log_storage_extension()` and name it in `log_uri`.
+Keep the registered prototype alive for the life of the process. The shim
+reserves the replica route and locks the metadata and snapshot directories
+before calling `new_instance`.
+
+Create and sync the term and vote and snapshot directories before open.
+The log store manages its own files and their locks. It must sync its
+writes before indicating success. Keep its files outside the metadata and
+snapshot directories. A failed truncate or short append stops the replica.
+The custom log URI is supported by `Node::init`. For bootstrap and removal,
+manage custom log files through the storage implementation.
 
 Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
