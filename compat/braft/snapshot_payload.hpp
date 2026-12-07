@@ -10,6 +10,9 @@ namespace quorumkit::braft::detail {
 [[nodiscard]] std::error_code LoadRestorableSnapshot(const std::filesystem::path& storage,
                                                      std::optional<PublishedSnapshot>& snapshot);
 
+// The caller holds the replica directory lock and has no active snapshot work.
+[[nodiscard]] std::error_code RemoveAbandonedSnapshots(const std::filesystem::path& storage);
+
 }  // namespace quorumkit::braft::detail
 
 #endif

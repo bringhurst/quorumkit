@@ -6,6 +6,7 @@
 #include <fstream>
 #include <system_error>
 
+#include "../snapshot_payload.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
@@ -79,6 +80,38 @@ void VerifyBeforeRebasing() {
   std::filesystem::remove_all(data);
 }
 
+void RemoveOnlyAbandonedSnapshots() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-stage-cleanup.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  const auto storage = root / "snapshot";
+  const auto published = storage / "snapshot_00000000000000000003";
+  const auto outside = root / "outside";
+  std::filesystem::create_directories(published);
+  std::filesystem::create_directory(outside);
+  std::filesystem::create_directory(storage / "temp");
+  std::filesystem::create_directory(storage / "stage.notes");
+  std::filesystem::create_directory_symlink(outside, storage / "stage.Linked");
+
+  auto orphan = (storage / "stage.XXXXXX").string();
+  assert(mkdtemp(orphan.data()) != nullptr);
+  std::ofstream(std::filesystem::path(orphan) / "incomplete") << "staged bytes";
+  std::filesystem::create_directory_symlink(outside, std::filesystem::path(orphan) / "external");
+
+  assert(!compat::detail::RemoveAbandonedSnapshots(storage));
+  assert(!std::filesystem::exists(orphan));
+  assert(std::filesystem::exists(published));
+  assert(std::filesystem::exists(storage / "temp"));
+  assert(std::filesystem::exists(storage / "stage.notes"));
+  assert(std::filesystem::is_symlink(storage / "stage.Linked"));
+  assert(std::filesystem::exists(outside));
+  assert(!compat::detail::RemoveAbandonedSnapshots(storage));
+  std::filesystem::remove_all(root);
+}
+
 }  // namespace
 
-int main() { VerifyBeforeRebasing(); }
+int main() {
+  VerifyBeforeRebasing();
+  RemoveOnlyAbandonedSnapshots();
+}

@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "file.hpp"
+#include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -217,6 +218,10 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
     detail::File storage_lock(-1);
     if (auto ec = PrepareStorage(options.replica.data_directory, storage_lock)) {
+      return ec;
+    }
+
+    if (auto ec = detail::RemoveAbandonedSnapshots(options.replica.data_directory / "snapshot")) {
       return ec;
     }
 
