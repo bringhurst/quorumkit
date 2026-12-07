@@ -120,6 +120,12 @@ Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 layout, create and sync the storage directories before opening the node.
 Keep each directory outside the others.
 
+`braft::gc_raft_data` removes a stopped replica's `local://` directories.
+Close the node and all snapshot readers before calling it. Stop braft first
+if it owns the stores. The shim locks the directories before removing
+them and syncs their parents. Retry after an error with the replica still
+stopped. Shared and mixed metadata URIs are not supported by this call.
+
 `braft::bootstrap` prepares an empty replica with an initial voter list.
 It accepts local log, term and vote, and snapshot URIs. With a nonzero
 `last_log_index` it calls the snapshot save callback for the application
