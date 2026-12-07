@@ -1,6 +1,11 @@
+#include <brpc/channel.h>
+#include <brpc/errno.pb.h>
+
 #include <cassert>
+#include <string>
 #include <system_error>
 
+#include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 
 int main() {
@@ -8,5 +13,16 @@ int main() {
   auto runtime = quorumkit::braft::LiveRuntime::Start(
       {.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return false; }}, ec);
   assert(!ec && runtime);
-  assert(runtime->Address().starts_with("127.0.0.1:"));
+  const auto address = runtime->Address();
+  assert(address.starts_with("127.0.0.1:"));
+
+  brpc::Channel channel;
+  brpc::ChannelOptions options;
+  options.protocol = "baidu_std";
+  options.timeout_ms = 1000;
+  options.max_retry = 0;
+  assert(channel.Init(address.c_str(), &options) == 0);
+  const quorumkit::braft::CliClient client(channel, "g", address + ":0");
+  std::string leader;
+  assert(client.GetLeader(leader).value() == brpc::ENOMETHOD && leader.empty());
 }

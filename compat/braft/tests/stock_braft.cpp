@@ -40,6 +40,7 @@ extern char** environ;
 #include <utility>
 #include <vector>
 
+#include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 #include "quorumkit/braft/rpc.hpp"
@@ -592,40 +593,60 @@ void AuthenticateRaftAndSnapshot() {
   const auto second_peer = second_runtime->Address() + ":7";
 
   const auto apply = [](auto, const auto&) { return std::error_code{}; };
+  const auto capture = [](const auto& directory, auto& files) {
+    std::ofstream file(directory / "state");
+    file << "before snapshot";
+    file.close();
+    files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+    return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+  };
   Applied first;
-  auto leader = compat::LiveReplica::Open(
-      first_runtime,
-      {.replica = {.data_directory = root.Path() / "first",
-                   .group_id = kGroup,
-                   .local_peer = first_peer,
-                   .snapshot_voters = {.peers = {first_peer}, .old_peers = {}}},
-       .driver = {.election_timeout_ms = 400, .election_jitter_ms = 0, .heartbeat_ms = 60}},
-      {.apply = apply, .load = {}, .capture = {}, .view = [&](const auto& view) { first.Observe(view); }, .failed = {}},
-      error);
+  auto leader =
+      compat::LiveReplica::Open(first_runtime,
+                                {.replica = {.data_directory = root.Path() / "first",
+                                             .group_id = kGroup,
+                                             .local_peer = first_peer,
+                                             .snapshot_voters = {.peers = {first_peer}, .old_peers = {}}},
+                                 .driver = {.election_timeout_ms = 400, .election_jitter_ms = 0, .heartbeat_ms = 60}},
+                                {.apply = apply,
+                                 .load = {},
+                                 .capture = capture,
+                                 .view = [&](const auto& view) { first.Observe(view); },
+                                 .failed = {}},
+                                error);
   Check(error, "open first authenticated replica");
   const auto term = first.WaitForLeader();
 
-  Require(!QueryLeader(first_runtime->Address(), kGroup, first_peer, error) && error.value() == brpc::ERPCAUTH,
+  const auto connect = [&](brpc::Channel& channel, const brpc::Authenticator* authenticator) {
+    brpc::ChannelOptions options;
+    options.protocol = "baidu_std";
+    options.timeout_ms = 2000;
+    options.max_retry = 0;
+    options.auth = authenticator;
+    Require(channel.Init(first_runtime->Address().c_str(), &options) == 0, "connect to authenticated CLI");
+  };
+
+  brpc::Channel anonymous;
+  connect(anonymous, nullptr);
+  std::string known_leader;
+  Require(compat::CliClient(anonymous, kGroup, first_peer).GetLeader(known_leader).value() == brpc::ERPCAUTH &&
+              known_leader.empty(),
           "reject a CLI call without credentials");
-  Require(!QueryLeader(first_runtime->Address(), kGroup, first_peer, error, first_auth.get()) &&
-              error == std::errc::permission_denied,
+
+  brpc::Channel denied;
+  connect(denied, first_auth.get());
+  Require(compat::CliClient(denied, kGroup, first_peer).CaptureSnapshot() == std::errc::permission_denied,
           "deny a verified user without CLI permission");
-  Require(QueryLeader(first_runtime->Address(), kGroup, first_peer, error, second_auth.get()) == first_peer && !error,
-          "allow a verified CLI user");
+
+  brpc::Channel allowed;
+  connect(allowed, second_auth.get());
+  const compat::CliClient client(allowed, kGroup, first_peer);
+  Check(client.GetLeader(known_leader), "query the leader through an authenticated channel");
+  Require(known_leader == first_peer, "report the full leader ID");
+  Require(client.AddVoter("") == std::errc::invalid_argument, "reject an empty voter ID");
 
   Submit(*leader, term, "before snapshot");
-  RunCommand(
-      *leader,
-      [](auto& driver, auto now) {
-        return driver.SaveSnapshot(now, [](const auto& directory, auto& files) {
-          std::ofstream file(directory / "state");
-          file << "before snapshot";
-          file.close();
-          files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
-          return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
-        });
-      },
-      "publish a snapshot for the learner");
+  Check(client.CaptureSnapshot(), "publish a snapshot through the authenticated CLI");
 
   Applied second;
   auto learner = compat::LiveReplica::Open(second_runtime,
@@ -656,7 +677,7 @@ void AuthenticateRaftAndSnapshot() {
                                             .failed = {}},
                                            error);
   Check(error, "open authenticated learner");
-  Check(VoterChangeResult(ChangeVoters(*leader, term, {first_peer, second_peer})), "add the authenticated learner");
+  Check(client.AddVoter(second_peer), "add the authenticated learner through the CLI");
   Submit(*leader, term, "after snapshot");
   second.WaitForData({"before snapshot", "after snapshot"});
 

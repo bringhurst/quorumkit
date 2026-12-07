@@ -73,9 +73,9 @@ when a node reopens.
 The target includes the `braft::cli` clients for snapshots, leadership
 transfer, and voter changes. The clients use `CliOptions` for brpc timeouts
 and retries. They query the given voters for the leader before routing a
-voter change or transfer. They have no credential option. Use the typed
-transport with a caller-owned brpc channel when the server needs credentials.
-The `reset_peer` client returns `ENOTSUP`.
+voter change or transfer. For authenticated calls use
+`quorumkit::braft::CliClient` from `QuorumKit::BraftRpc` with a caller-owned
+brpc channel. The `reset_peer` client returns `ENOTSUP`.
 
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the

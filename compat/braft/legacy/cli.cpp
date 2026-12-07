@@ -3,28 +3,22 @@
 #include <butil/errno.h>
 
 #include <cerrno>
-#include <future>
-#include <utility>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
 
-#include "cli.pb.h"
-#include "quorumkit/braft/rpc.hpp"
+#include "quorumkit/braft/cli_client.hpp"
 
 namespace braft::cli {
 namespace {
 
 namespace compat = quorumkit::braft;
-namespace wire = quorumkit::compat::wire;
-using compat::RpcMethod;
 
-butil::Status Call(const PeerId& peer, const CliOptions& options, RpcMethod method,
-                   const google::protobuf::Message& message, compat::RpcPacket* response = nullptr) {
+butil::Status WithReplica(const GroupId& group, const PeerId& peer, std::string_view id, const CliOptions& options,
+                          const auto& call) {
   if (peer.is_empty() || options.timeout_ms < -1 || options.max_retry < -1) {
     return {EINVAL, "Invalid CLI destination or options"};
-  }
-
-  compat::RpcPacket packet;
-  if (!message.SerializeToString(&packet.body)) {
-    return {EINVAL, "Invalid CLI request"};
   }
 
   brpc::ChannelOptions settings;
@@ -36,18 +30,8 @@ butil::Status Call(const PeerId& peer, const CliOptions& options, RpcMethod meth
     return {EHOSTUNREACH, "Cannot open CLI channel to %s", peer.to_string().c_str()};
   }
 
-  using Result = std::pair<std::error_code, compat::RpcPacket>;
-  auto done = std::make_shared<std::promise<Result>>();
-  auto completed = done->get_future();
-  compat::SendRpc(channel, method, std::move(packet),
-                  [done](auto error, auto reply) { done->set_value({error, std::move(reply)}); });
-  auto [error, reply] = completed.get();
-  if (error) {
+  if (auto error = call(compat::CliClient(channel, group, id))) {
     return {error.value(), "CLI call to %s: %s", peer.to_string().c_str(), berror(error.value())};
-  }
-
-  if (response) {
-    *response = std::move(reply);
   }
 
   return {};
@@ -65,31 +49,27 @@ butil::Status FindLeader(const GroupId& group, const Configuration& voters, cons
 
   butil::Status status;
   for (const auto& peer : voters) {
-    wire::GetLeaderRequest message;
-    message.set_group_id(group);
-    message.set_peer_id(peer.to_string());
-    compat::RpcPacket response;
-    status = Call(peer, options, RpcMethod::kGetLeader, message, &response);
+    status = WithReplica(group, peer, peer.to_string(), options,
+                         [&](const auto& client) { return client.GetLeader(leader.id); });
     if (!status.ok()) {
       continue;
     }
 
-    wire::GetLeaderResponse result;
-    if (!result.ParseFromString(response.body) || leader.peer.parse(result.leader_id()) != 0 ||
-        leader.peer.is_empty()) {
+    if (leader.peer.parse(leader.id) != 0 || leader.peer.is_empty()) {
       status.set_error(EPROTO, "Invalid CLI leader reply from %s", peer.to_string().c_str());
       continue;
     }
 
-    leader.id = result.leader_id();
     return {};
   }
 
   return status;
 }
 
+using VoterEdit = std::error_code (compat::CliClient::*)(std::string_view) const;
+
 butil::Status EditPeer(const GroupId& group, const Configuration& voters, const PeerId& peer, const CliOptions& options,
-                       RpcMethod method) {
+                       VoterEdit edit) {
   if (peer.is_empty()) {
     return {EINVAL, "Empty peer for voter edit"};
   }
@@ -99,23 +79,20 @@ butil::Status EditPeer(const GroupId& group, const Configuration& voters, const 
     return status;
   }
 
-  wire::PeerChangeRequest message;
-  message.set_group_id(group);
-  message.set_leader_id(leader.id);
-  message.set_peer_id(peer.to_string());
-  return Call(leader.peer, options, method, message);
+  return WithReplica(group, leader.peer, leader.id, options,
+                     [&](const auto& client) { return (client.*edit)(peer.to_string()); });
 }
 
 }  // namespace
 
 butil::Status add_peer(const GroupId& group, const Configuration& voters, const PeerId& peer,
                        const CliOptions& options) {
-  return EditPeer(group, voters, peer, options, RpcMethod::kAddPeer);
+  return EditPeer(group, voters, peer, options, &compat::CliClient::AddVoter);
 }
 
 butil::Status remove_peer(const GroupId& group, const Configuration& voters, const PeerId& peer,
                           const CliOptions& options) {
-  return EditPeer(group, voters, peer, options, RpcMethod::kRemovePeer);
+  return EditPeer(group, voters, peer, options, &compat::CliClient::RemoveVoter);
 }
 
 butil::Status change_peers(const GroupId& group, const Configuration& voters, const Configuration& replacement,
@@ -129,14 +106,14 @@ butil::Status change_peers(const GroupId& group, const Configuration& voters, co
     return status;
   }
 
-  wire::ChangePeersRequest message;
-  message.set_group_id(group);
-  message.set_leader_id(leader.id);
+  std::vector<std::string> names;
+  names.reserve(replacement.size());
   for (const auto& peer : replacement) {
-    message.add_new_peers(peer.to_string());
+    names.push_back(peer.to_string());
   }
 
-  return Call(leader.peer, options, RpcMethod::kChangePeers, message);
+  return WithReplica(group, leader.peer, leader.id, options,
+                     [&](const auto& client) { return client.ChangeVoters(names); });
 }
 
 butil::Status transfer_leader(const GroupId& group, const Configuration& voters, const PeerId& target,
@@ -150,14 +127,13 @@ butil::Status transfer_leader(const GroupId& group, const Configuration& voters,
     return {};
   }
 
-  wire::TransferLeaderRequest message;
-  message.set_group_id(group);
-  message.set_leader_id(leader.id);
-  if (!target.is_empty()) {
-    message.set_peer_id(target.to_string());
-  }
+  return WithReplica(group, leader.peer, leader.id, options, [&](const auto& client) {
+    if (target.is_empty()) {
+      return client.TransferLeadership();
+    }
 
-  return Call(leader.peer, options, RpcMethod::kTransferLeader, message);
+    return client.TransferLeadership(target.to_string());
+  });
 }
 
 butil::Status reset_peer(const GroupId&, const PeerId&, const Configuration&, const CliOptions&) {
@@ -169,10 +145,8 @@ butil::Status snapshot(const GroupId& group, const PeerId& peer, const CliOption
     return {EINVAL, "Empty group"};
   }
 
-  wire::SnapshotRequest message;
-  message.set_group_id(group);
-  message.set_peer_id(peer.to_string());
-  return Call(peer, options, RpcMethod::kCaptureSnapshot, message);
+  return WithReplica(group, peer, peer.to_string(), options,
+                     [](const auto& client) { return client.CaptureSnapshot(); });
 }
 
 }  // namespace braft::cli
