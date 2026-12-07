@@ -8,6 +8,7 @@
 #include <system_error>
 #include <vector>
 
+#include "peer_id.hpp"
 #include "quorumkit/braft/cli_client.hpp"
 
 namespace braft::cli {
@@ -55,11 +56,13 @@ butil::Status FindLeader(const GroupId& group, const Configuration& voters, cons
       continue;
     }
 
-    if (leader.peer.parse(leader.id) != 0 || leader.peer.is_empty()) {
+    const auto reported = compat::legacy::DecodePeerId(leader.id);
+    if (!reported || reported->is_empty()) {
       status.set_error(EPROTO, "Invalid CLI leader reply from %s", peer.to_string().c_str());
       continue;
     }
 
+    leader.peer = *reported;
     return {};
   }
 

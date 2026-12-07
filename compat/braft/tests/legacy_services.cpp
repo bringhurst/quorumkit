@@ -136,6 +136,24 @@ void CheckCliServices() {
   std::filesystem::remove_all(root);
 }
 
+void RejectInvalidLeaderId() {
+  std::error_code ec;
+  auto endpoint = compat::RpcEndpoint::Listen(
+      "127.0.0.1:0", 2, [](auto, const auto&) { return false; }, ec, [](auto, const auto&) { return true; });
+  assert(endpoint && !ec);
+
+  const braft::PeerId seed(endpoint->Address() + ":7");
+  auto route = endpoint->Register(
+      "peers", seed.to_string(), [](auto, auto, auto) { assert(false); }, ec,
+      [] { return std::string("127.0.0.1:9000:not-an-index"); });
+  assert(route && !ec);
+  const braft::Configuration voters(std::vector{seed});
+  braft::cli::CliOptions options;
+  options.timeout_ms = 2000;
+  options.max_retry = 0;
+  assert(braft::cli::transfer_leader("peers", voters, seed, options).error_code() == EPROTO);
+}
+
 int StockCall(int argc, char** argv) {
   assert(argc == 5 || argc == 6);
   const std::string_view command = argv[1];
@@ -210,4 +228,5 @@ int main(int argc, char** argv) {
   assert(!legacy::FindRuntime(address));
 
   CheckCliServices();
+  RejectInvalidLeaderId();
 }

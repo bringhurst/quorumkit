@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <charconv>
 #include <future>
 #include <limits>
 #include <map>
@@ -13,6 +12,7 @@
 #include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
 #include "local_path.hpp"
+#include "peer_id.hpp"
 #include "quorumkit/braft/election_timing.hpp"
 #include "services.hpp"
 #include "state_machine.hpp"
@@ -84,21 +84,9 @@ std::vector<std::string> Names(const Configuration& voters) {
   return names;
 }
 
-std::optional<PeerId> DecodePeer(std::string_view peer) {
-  const std::string address(compat::detail::PeerEndpoint(peer));
-  butil::EndPoint endpoint;
-  if (address.empty() || butil::str2endpoint(address.c_str(), &endpoint) != 0) {
-    return std::nullopt;
-  }
-
-  int index = 0;
-  std::from_chars(peer.data() + address.size() + 1, peer.data() + peer.size(), index);
-  return PeerId(endpoint, index);
-}
-
 bool DecodeVoters(std::span<const std::string> names, std::vector<PeerId>& voters) {
   for (const auto& name : names) {
-    const auto peer = DecodePeer(name);
+    const auto peer = compat::legacy::DecodePeerId(name);
     if (!peer) {
       return false;
     }
@@ -387,7 +375,7 @@ class NodeImpl final {
       status.last_index = static_cast<int64_t>(view.status.last_log.index);
       status.disk_index = status.last_index;
       if (view.known_leader) {
-        status.leader_id = DecodePeer(*view.known_leader).value_or(PeerId{});
+        status.leader_id = compat::legacy::DecodePeerId(*view.known_leader).value_or(PeerId{});
       }
 
       if (state_ == STATE_LEADER || state_ == STATE_TRANSFERRING) {
@@ -398,7 +386,7 @@ class NodeImpl final {
 
         constexpr auto max_index = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
         for (const auto& progress : view.replication) {
-          const auto peer = DecodePeer(progress.peer);
+          const auto peer = compat::legacy::DecodePeerId(progress.peer);
           if (!peer) {
             continue;
           }
@@ -619,7 +607,7 @@ class NodeImpl final {
     const butil::Status status{ENEWLEADER, "Node follows a new leader"};
     EndLeadership(status);
     EndFollowing(status);
-    if (const auto peer = DecodePeer(leader->peer)) {
+    if (const auto peer = compat::legacy::DecodePeerId(leader->peer)) {
       followed_ = FollowedLeader{.peer = *peer, .term = static_cast<int64_t>(leader->term)};
       const LeaderChangeContext context(followed_->peer, followed_->term, status);
       machine_->on_start_following(context);
