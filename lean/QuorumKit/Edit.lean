@@ -18,6 +18,13 @@ structure LogEdit where
 def LogEdit.apply {Entry : Type} (edit : LogEdit) (localEntries incoming : List Entry) : List Entry :=
   localEntries.take edit.keep ++ incoming.drop edit.skip
 
+/-- Once the cut is on disk, any complete records from an interrupted
+append form a prefix of the result of the full edit. -/
+theorem LogEdit.partial_write_prefix {Entry : Type} (edit : LogEdit) (localEntries incoming : List Entry)
+    (written : Nat) :
+    localEntries.take edit.keep ++ (incoming.drop edit.skip).take written <+: edit.apply localEntries incoming := by
+  exact (List.prefix_append_right_inj _).2 (List.take_prefix _ _)
+
 private def LogEdit.shift (edit : LogEdit) : LogEdit :=
   { keep := edit.keep + 1, skip := edit.skip + 1 }
 

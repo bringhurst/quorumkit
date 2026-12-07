@@ -16,6 +16,7 @@ struct Disk {
   bool fail_vote_sync = false;
   bool fail_suffix = false;
   bool fail_suffix_sync = false;
+  std::optional<std::size_t> fail_suffix_after{};
   bool reject_final_configuration = false;
   std::optional<uint64_t> unreadable_kind{};
 };
@@ -81,7 +82,8 @@ class MemoryStorage final : public Storage {
     }
 
     disk_.log.resize(keep + 1 - FirstIndex());
-    for (const auto& entry : entries) {
+    const auto written = std::min(entries.size(), disk_.fail_suffix_after.value_or(entries.size()));
+    for (const auto& entry : entries.first(written)) {
       disk_.log.push_back({.term = entry.term,
                            .kind = entry.kind,
                            .data = std::string(entry.data),
@@ -89,7 +91,8 @@ class MemoryStorage final : public Storage {
                                       .old_peers = {entry.old_voters.begin(), entry.old_voters.end()}}});
     }
 
-    return disk_.fail_suffix_sync ? std::make_error_code(std::errc::io_error) : std::error_code{};
+    const bool failed = disk_.fail_suffix_sync || disk_.fail_suffix_after == written;
+    return failed ? std::make_error_code(std::errc::io_error) : std::error_code{};
   }
 
   std::error_code CompactPrefix(uint64_t first) override {
