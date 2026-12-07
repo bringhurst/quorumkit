@@ -34,6 +34,14 @@ private theorem Node.planCommit_has_quorum {node : Node} {voters peer index}
   obtain ⟨rfl, term⟩ := Prod.mk.inj same
   exact ⟨⟨campaign, rfl, won⟩, ⟨entry, (List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp member).2, term⟩, quorum⟩
 
+/-- A commit advance names an entry present in the leader's log. -/
+theorem Node.planCommit_fits {node : Node} {voters peer index}
+    (planned : node.planCommit voters peer = some index) (advanced : node.committed < index) :
+    index ≤ node.entries.length := by
+  obtain ⟨entry, present, _⟩ := (Node.planCommit_has_quorum planned advanced).2.1
+  have fits := (List.getElem?_eq_some_iff.mp present).choose
+  omega
+
 /-- The prefix chosen in one leader step and the voter writes behind
 that choice. Each voter can have written in a different earlier step. -/
 structure QuorumCommit (voters : List Peer) (before : Cluster) (record : CommitRecord) : Prop where
@@ -76,6 +84,17 @@ private theorem commit_step {voters before after} (reached : Reached voters befo
     rcases List.mem_cons.mp member with rfl | prior
     · exact Or.inr (advance_has_quorum reached planned advanced)
     · exact Or.inl prior
+
+/-- A record of a leader commit stays in the history after the leader
+steps down and after replicas forget their known commit indexes. -/
+theorem step_preserves_commit_history {voters before after} (facts : StepFacts voters before after) :
+    before.commits ⊆ after.commits := by
+  cases facts <;> try exact (fun _ h => h)
+  case vote peer request _ =>
+    unfold Cluster.handleRequest
+    dsimp only
+    split <;> exact (fun _ h => h)
+  case commit peer index planned advanced => exact fun _ h => List.mem_cons_of_mem _ h
 
 /-- Every leader commit in the history has a majority of durable writes
 of the chosen prefix and ends at an entry from that leader's term. -/

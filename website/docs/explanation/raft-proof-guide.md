@@ -178,6 +178,13 @@ uses the match history for each follower in the quorum. Followers learn
 the commit index through later appends. Restart forgets the known commit
 index and leaves the disk log in place.
 
+`node_commit_has_prefix` connects every positive commit index to a
+recorded leader commit. When a follower accepts an append, it keeps the
+old committed prefix. An index advance uses the commit advertised by the
+sender and stops at the end of the batch. The proof follows the disk and
+commit index used at send time. It works even if the sender has lost
+its campaign or the follower has forgotten its commit index on restart.
+
 ### Follow a committed prefix through an election
 
 `leader_completeness` proves that every higher-term leader in the fixed

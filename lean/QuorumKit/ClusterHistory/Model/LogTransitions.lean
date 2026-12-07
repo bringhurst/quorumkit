@@ -35,9 +35,9 @@ theorem Node.propose_writes_command {node next : Node} {voters : List Peer} {com
         exact ⟨rfl, term, vote, rfl⟩
     · simp [Node.propose, active, won] at written
 
-/-- A new command extends the log without changing any peer match. -/
-theorem Node.propose_keeps_matches {node next : Node} {voters : List Peer} {command : Nat}
-    (written : node.propose voters command = some next) (peer : Peer) : next.matchIndex peer = node.matchIndex peer := by
+private theorem Node.propose_keeps_progress {node next : Node} {voters : List Peer} {command : Nat}
+    (written : node.propose voters command = some next) :
+    next.committed = node.committed ∧ next.matchIndex = node.matchIndex := by
   unfold Node.propose at written
   cases active : node.campaign <;> simp [active] at written
   rename_i campaign
@@ -46,7 +46,17 @@ theorem Node.propose_keeps_matches {node next : Node} {voters : List Peer} {comm
   change (appendLocal replica maxTerm).bind _ = some next at written
   cases appended : appendLocal replica maxTerm <;> simp [appended] at written
   subst next
-  rfl
+  exact ⟨rfl, rfl⟩
+
+/-- A new command extends the log without changing any peer match. -/
+theorem Node.propose_keeps_matches {node next : Node} {voters : List Peer} {command : Nat}
+    (written : node.propose voters command = some next) (peer : Peer) : next.matchIndex peer = node.matchIndex peer :=
+  congrFun (Node.propose_keeps_progress written).2 peer
+
+/-- Writing a command does not commit it. -/
+theorem Node.propose_keeps_committed {node next : Node} {voters : List Peer} {command : Nat}
+    (written : node.propose voters command = some next) : next.committed = node.committed :=
+  (Node.propose_keeps_progress written).1
 
 /-- A replica cannot order a command without a winning campaign. The
 history proof connects that campaign to a specific peer and term. -/
@@ -120,6 +130,33 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
   -- Decode the same edit over command entries and use the merge theorem.
   rw [← planAppend_applies, planned]
   simp [Node.receiveAppend, accepted, Node.log, commandLog]
+
+/-- A follower keeps its known committed prefix. It can learn a new
+commit only through the index the batch matched. -/
+theorem Node.receiveAppend_committed {node : Node} {append : Append} {edit : AppendEdit}
+    (accepted : (node.planReceive append).2 = some edit) :
+    (node.receiveAppend append).committed = max node.committed (min append.request.leaderCommit append.through) ∧
+      (node.receiveAppend append).entries.take node.committed = node.entries.take node.committed := by
+  have merged := Node.receiveAppend_merges_entries accepted
+  have kept := appendLog_keeps_committed Entry.term _ _ _ merged
+  refine ⟨?_, by simpa [Node.log, commandLog] using kept⟩
+  unfold appendLog at merged
+  split at merged
+  · simp only [Option.map_eq_some_iff] at merged
+    obtain ⟨entries, _, same⟩ := merged
+    exact (show (node.receiveAppend append).committed = edit.committed by simp [Node.receiveAppend, accepted]).trans
+      (congrArg LogView.committed same).symm
+  · contradiction
+
+/-- A request carries the sender's known commit index at send time. -/
+theorem Node.makeAppend_advertises_commit {node : Node} {sender recipient : Peer} {prev count : Nat} {append : Append}
+    (sent : node.makeAppend sender recipient prev count = some append) : append.request.leaderCommit = node.committed := by
+  cases boundary : termAt Entry.term node.log prev with
+  | none => simp [Node.makeAppend, boundary] at sent
+  | some term =>
+    simp [Node.makeAppend, boundary] at sent
+    subst append
+    rfl
 
 /-- The append term comes from the sender's durable state. The boundary
 and batch come from a single log view. -/

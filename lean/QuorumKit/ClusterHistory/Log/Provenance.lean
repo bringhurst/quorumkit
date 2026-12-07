@@ -325,6 +325,31 @@ theorem accepted_append_covers_prefix {voters cluster append edit} (reached : Re
     simpa [Cluster.handleAppend, Cluster.update] using exactlyCovered
   · rw [batch, List.length_take, ← List.take_take, List.take_length]
 
+private theorem accepted_batch_from_send {voters atSend before append prev count edit}
+    (reached : Reached voters atSend) (later : Continues voters atSend before)
+    (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
+    (planned : ((before.nodes append.recipient).planReceive append).2 = some edit) :
+    AcceptedBatch (before.nodes append.recipient).entries ((before.nodes append.recipient).receiveAppend append).entries
+      (atSend.nodes append.sender).entries append.through := by
+  have now := later.reached reached
+  obtain ⟨_, _, _, boundary, batch⟩ := Node.makeAppend_source made
+  have senderTrace : Traces before.proposals (atSend.nodes append.sender).entries := by
+    intro offset entry present
+    obtain ⟨write, member, index, command, path⟩ :=
+      (reached_traced reached).disk append.sender offset entry present
+    exact ⟨write, proposal_stays_in_history later member, index, command, path⟩
+  exact accepted_prefix now ((reached_traced now).disk append.recipient) senderTrace ⟨boundary, count, batch⟩ planned
+
+/-- The receiver now has the prefix through the last index in a batch
+from this send. The sender's disk may have changed since the send. -/
+theorem accepted_append_matches_sent_log {voters atSend before append prev count edit}
+    (reached : Reached voters atSend) (later : Continues voters atSend before)
+    (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
+    (planned : ((before.nodes append.recipient).planReceive append).2 = some edit) :
+    (atSend.nodes append.sender).entries.take append.through <+:
+      ((before.nodes append.recipient).receiveAppend append).entries :=
+  (accepted_batch_from_send reached later made planned).covered
+
 /-- An append from a compatible log leaves the common prefix in place.
 Use the sender log at the original send even if its disk now differs.
 The receiver needs no commit index to preserve this prefix. -/
@@ -337,15 +362,7 @@ theorem append_keeps_comparable_prefix {voters atSend before append prev count}
   cases planned : ((before.nodes append.recipient).planReceive append).2 with
   | none => simpa [Cluster.handleAppend, Cluster.update, Node.receiveAppend, planned] using localHas
   | some edit =>
-    have now := later.reached reached
-    obtain ⟨_, _, _, boundary, batch⟩ := Node.makeAppend_source made
-    have senderTrace : Traces before.proposals (atSend.nodes append.sender).entries := by
-      intro offset entry present
-      obtain ⟨write, member, index, command, path⟩ :=
-        (reached_traced reached).disk append.sender offset entry present
-      exact ⟨write, proposal_stays_in_history later member, index, command, path⟩
-    have merged := accepted_prefix now ((reached_traced now).disk append.recipient) senderTrace
-      ⟨boundary, count, batch⟩ planned
+    have merged := accepted_batch_from_send reached later made planned
     simpa [Cluster.handleAppend, Cluster.update] using merged.keeps common localHas compatible
 
 /-- A disk entry and the prefix through it match an earlier proposal. -/
