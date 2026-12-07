@@ -12,8 +12,10 @@ cmake --build build
 The simulator starts three voters on a virtual network. It commits an
 entry, isolates the leader, and lets the other voters elect a new leader.
 It restarts the old leader from disk and checks that the new leader repairs
-the conflicting suffix. It then replaces a voter with a learner and checks
-that a new write reaches it. The new voter takes over as leader and commits
+the conflicting suffix. It stops a learner after it writes entries to disk
+and before the leader gets its reply. The change expires without changing
+the voter list. The learner restarts from its log. A retry replaces a voter
+with the learner and a new write reaches it. The new voter takes over as leader and commits
 another write. It starts a second voter change and crashes after committing
 the joint record. A follower recovers the joint configuration from disk.
 The surviving voters elect a leader, finish the change, and commit a write.
