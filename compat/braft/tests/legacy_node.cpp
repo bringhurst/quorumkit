@@ -811,8 +811,15 @@ void CreateRegisteredMetadata() {
   assert(braft::RaftMetaStorage::destroy("no-such-meta://disk", "custom-meta_7").error_code() == EINVAL);
 }
 
+struct SnapshotDisk {
+  bool fail_remove = true;
+  int removals = 0;
+};
+
 class TestSnapshotStorage final : public braft::SnapshotStorage {
  public:
+  explicit TestSnapshotStorage(SnapshotDisk& disk) : disk_(disk) {}
+
   int init() override {
     if (initialized_) {
       return EALREADY;
@@ -831,20 +838,23 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
   int close(braft::SnapshotCopier*) override { return ENOTSUP; }
 
   braft::SnapshotStorage* new_instance(const std::string& parameter) const override {
-    return parameter == "test-snapshot" ? new TestSnapshotStorage : nullptr;
+    return parameter == "test-snapshot" ? new TestSnapshotStorage(disk_) : nullptr;
   }
 
   butil::Status gc_instance(const std::string& parameter) const override {
     assert(parameter == "test-snapshot");
-    return {EIO, "Could not remove snapshot"};
+    ++disk_.removals;
+    return disk_.fail_remove ? butil::Status(EIO, "Could not remove snapshot") : butil::Status{};
   }
 
  private:
+  SnapshotDisk& disk_;
   bool initialized_ = false;
 };
 
 void CreateRegisteredSnapshots() {
-  static const TestSnapshotStorage extension;
+  static SnapshotDisk disk;
+  static const TestSnapshotStorage extension(disk);
   braft::snapshot_storage_extension()->RegisterOrDie("factory-snapshot", &extension);
 
   const std::string uri = " factory-snapshot ://test- snapshot";
@@ -858,6 +868,42 @@ void CreateRegisteredSnapshots() {
   assert(!braft::SnapshotStorage::create("factory-snapshot"));
   assert(braft::SnapshotStorage::destroy("factory-snapshot").error_code() == EINVAL);
 }
+
+#ifdef QUORUMKIT_BRAFT_GC
+void RemoveRegisteredSnapshots() {
+  static SnapshotDisk disk;
+  static const TestSnapshotStorage extension(disk);
+  braft::snapshot_storage_extension()->RegisterOrDie("gc-snapshot", &extension);
+
+  DataDirectory directory;
+  Server server;
+  App app;
+  braft::Node node("remove-snapshot", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  assert(node.init(options) == 0);
+  app.WaitForLeader();
+  assert(Submit(node, "last write") == 0);
+
+  const braft::GCOptions gc{.vgid = "remove-snapshot_7",
+                            .log_uri = options.log_uri,
+                            .raft_meta_uri = options.raft_meta_uri,
+                            .snapshot_uri = " gc-snapshot ://test- snapshot"};
+  assert(braft::gc_raft_data(gc) == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));
+  assert(disk.removals == 0);
+  node.shutdown(nullptr);
+  node.join();
+
+  const auto log = directory.Path() / "log";
+  const auto meta = directory.Path() / "raft_meta";
+  assert(braft::gc_raft_data(gc) == -1 && errno == EIO);
+  assert(disk.removals == 1 && std::filesystem::exists(log) && std::filesystem::exists(meta));
+
+  disk.fail_remove = false;
+  assert(braft::gc_raft_data(gc) == 0);
+  assert(disk.removals == 2 && !std::filesystem::exists(log) && !std::filesystem::exists(meta));
+}
+#endif
 
 void OpenRegisteredMetadata() {
   DataDirectory directory;
@@ -1706,6 +1752,9 @@ int main(int argc, char** argv) {
   BootstrapReplica(0);
   CreateRegisteredMetadata();
   CreateRegisteredSnapshots();
+#ifdef QUORUMKIT_BRAFT_GC
+  RemoveRegisteredSnapshots();
+#endif
   OpenRegisteredMetadata();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();

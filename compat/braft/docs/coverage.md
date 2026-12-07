@@ -218,6 +218,13 @@ files and their locks. Keep them outside the local log and snapshot
 directories. Create and sync those directories before opening the node.
 Prepare the custom store through its own implementation for bootstrap.
 
+For a registered `snapshot_uri`, `braft::gc_raft_data` passes the URI
+parameter to the store's `gc_instance`. The shim holds the local store
+locks and calls it after any registered log removal. A snapshot removal
+error leaves the local directories and term and vote state alone. The
+registered snapshot store owns locking and syncing its removal. Retry
+with the replica still stopped if any removal step fails.
+
 For a registered `raft_meta_uri`, `braft::gc_raft_data` passes the URI
 parameter and `GCOptions::vgid` to the store's `gc_instance` after removing
 and syncing the local log and snapshot directories. Stop the replica
