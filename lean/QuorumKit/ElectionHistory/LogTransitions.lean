@@ -69,4 +69,37 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
   rw [← planAppend_applies, planned]
   simp [Node.receiveAppend, accepted, Node.log]
 
+/-- A packet gets its entries from the sender's disk at send time. Its
+first entry follows `prev`, so a list offset in the packet adds to `prev`
+to give the same list offset in the sender's log. -/
+theorem Node.makeAppend_entry_source {node : Node} {sender recipient : Peer} {prev count index : Nat}
+    {append : Append} {entry : Entry} (sent : node.makeAppend sender recipient prev count = some append)
+    (present : append.request.entries[index]? = some entry) :
+    node.entries[append.request.prevIndex + index]? = some entry := by
+  cases boundary : termAt Entry.term node.log prev with
+  | none => simp [Node.makeAppend, boundary] at sent
+  | some term =>
+    simp [Node.makeAppend, boundary] at sent
+    subst append
+
+    -- A batch can be shorter than the sender's suffix. Taking a prefix
+    -- of that suffix leaves each included entry at the same offset.
+    simp [List.getElem?_take, List.getElem?_drop] at present
+    exact present.2
+
+/-- A received entry has the same position and command it had on disk
+before the merge or in the delivered packet. The packet may have been
+queued before the sender's log changed. -/
+theorem Node.receiveAppend_entry_source {node : Node} {append : Append} {index : Nat} {entry : Entry}
+    (present : (node.receiveAppend append).entries[index]? = some entry) :
+    node.entries[index]? = some entry ∨ (append.request.prevIndex ≤ index ∧
+      append.request.entries[index - append.request.prevIndex]? = some entry) := by
+  cases planned : (node.planReceive append).2 with
+  | none =>
+    left
+    simpa [Node.receiveAppend, planned] using present
+  | some edit =>
+    have merged := Node.receiveAppend_merges_entries planned
+    exact appendLog_entry_source Entry.term _ _ _ _ _ merged present
+
 end QuorumKit.ElectionHistory

@@ -18,8 +18,8 @@ reply, a duplicated packet, or a quick restart could change who wins.
 Here the caller chooses timeouts and network delivery. Any queued message
 can arrive late, be dropped, or be delivered again. The model starts with
 empty command logs. It sends positive vote replies and does not send
-append replies yet. The grant and winner lists record proof history.
-No election decision reads them.
+append replies yet. The grant, winner, and proposal lists record proof
+history. No protocol decision reads them.
 -/
 
 namespace QuorumKit.ElectionHistory
@@ -38,6 +38,14 @@ structure Entry where
   term : UInt64
   command : Nat
   deriving DecidableEq
+
+/-- Record the original write of an entry. The old prefix identifies where
+it was written and what came before it in the leader's log. A follower
+that receives the entry does not produce a new proposal. -/
+structure Proposal where
+  leader : Peer
+  prior : List Entry
+  entry : Entry
 
 structure Append where
   sender : Peer
@@ -61,6 +69,7 @@ structure Cluster where
   network : List Message := []
   grants : List Grant := []
   winners : List Campaign := []
+  proposals : List Proposal := []
 
 /-- A slot names a message in the current queue. Delivering it leaves the
 message available for replay. Dropping it removes only that copy. -/
@@ -149,6 +158,16 @@ def Cluster.handleRequest (cluster : Cluster) (voter : Peer) (request : VoteRequ
 
   if granted then updated.sendGrant ⟨voter, request.term, request.candidate⟩ else updated
 
+def Cluster.countGrant (cluster : Cluster) (voters : List Peer) (grant : Grant) (campaign : Campaign) : Cluster :=
+  let candidate := grant.candidate
+  let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
+  cluster.saveCampaign voters candidate (cluster.nodes candidate) (recordGrant (.stable voters) campaign reply)
+
+def Cluster.recordProposal (cluster : Cluster) (peer : Peer) (command : Nat) (next : Node) : Cluster :=
+  let node := cluster.nodes peer
+  let proposal : Proposal := { leader := peer, prior := node.entries, entry := ⟨node.hard.term, command⟩ }
+  { cluster.update peer next with proposals := proposal :: cluster.proposals }
+
 def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
   | .timeout peer => do
     let node := cluster.nodes peer
@@ -164,14 +183,12 @@ def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
     let node := cluster.nodes peer
     if !node.online then none else do
       let campaign ← node.campaign
-      if elected (.stable voters) campaign then some cluster else
-        let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
-        some (cluster.saveCampaign voters peer node (recordGrant (.stable voters) campaign reply))
+      if elected (.stable voters) campaign then some cluster else some (cluster.countGrant voters grant campaign)
   | .propose peer command => do
     let node := cluster.nodes peer
     if !node.online then none else do
       let updated ← node.propose voters command
-      some (cluster.update peer updated)
+      some (cluster.recordProposal peer command updated)
   | .sendAppend sender recipient prev count => do
     let node := cluster.nodes sender
     if !node.online || sender == recipient || !voters.contains recipient then none else do

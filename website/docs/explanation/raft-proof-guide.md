@@ -14,7 +14,7 @@ uses to drive the protocol.
 | --- | --- | --- |
 | [`Vote.lean`][vote], [`Election.lean`][election] | Compare the candidate's last log term, then its last index. Record one vote per term. An election quorum shares a voter with any other election quorum for the same configuration. | Raft Figure 2, §5.2, §5.4.1 |
 | [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
-| [`ElectionHistory/LogTransitions.lean`][election-log] | Follow a command when a leader writes it or a follower installs an append. | Raft Figure 2, §5.3 |
+| [`ElectionHistory/LogTransitions.lean`][election-log], [`ElectionHistory/Provenance.lean`][provenance] | Follow a command from the first leader write through replication at the same index. | Raft Figure 2, §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
@@ -64,6 +64,15 @@ planning over whole entries. `Node.receiveAppend_merges_entries` uses
 those counts to connect an accepted append to the reference merge over
 commands. The election theorem still holds when these writes and message
 deliveries occur between votes.
+
+`replica_entry_was_proposed` and `packet_entry_was_proposed` trace each
+command to a leader proposal with the same term and log index. The proof
+uses the copy in the network message, which can outlive both the sender's
+term and the entry in its log. A rejected append leaves its receiver's
+entries in place. A successful append keeps old entries or copies new
+ones at the indexes the leader gave them. Future log matching work must
+show that a term and index have one original write and that a replica
+with that entry also shares its prefix.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -255,6 +264,7 @@ them as a source for a rule.
 [election-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Model.lean
 [election-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory.lean
 [election-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/LogTransitions.lean
+[provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Provenance.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean

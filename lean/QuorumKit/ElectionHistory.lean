@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.LogTransitions
+import QuorumKit.ElectionHistory.Provenance
 
 /-!
 # Election safety across a history
@@ -244,123 +244,56 @@ private theorem record_supported {voters grants c g} (known : Supported grants c
 
 /-! ## Induction over the cluster history -/
 
-private theorem sound_step {voters before after} (sound : Sound voters before) (action : Action)
-    (taken : step voters before action = some after) : Sound voters after := by
-  cases action with
-  | timeout peer =>
-    simp only [step] at taken
-    split at taken
-    · contradiction
-    · cases started : startElection (before.nodes peer).hard (.stable voters) peer maxTerm with
-      | none => simp [started] at taken
-      | some pair =>
-        obtain ⟨hard, c⟩ := pair
-        simp [started] at taken
-        subst after
-        exact sound_timeout sound started
-  | request slot =>
-    cases message : before.network[slot]? with
-    | none => simp [step, message] at taken
-    | some packet =>
-      cases packet with
-      | grant _ | append _ => simp [step, message] at taken
-      | request voter request =>
-        simp [step, message] at taken
-        rw [← taken.2]
-        exact sound_request sound
-  | reply slot =>
-    cases message : before.network[slot]? with
-    | none => simp [step, message] at taken
-    | some packet =>
-      cases packet with
-      | request _ _ | append _ => simp [step, message] at taken
-      | grant g =>
-        simp [step, message] at taken
-        have delivered := taken.2
-        cases active : (before.nodes g.candidate).campaign with
-        | none => simp [active] at delivered
-        | some c =>
-          by_cases won : elected (.stable voters) c = true
-          · -- A campaign that already won ignores replies.
-            simp [active, won] at delivered
-            subst after
-            exact sound
-          · simp [active, won] at delivered
-            subst after
-
-            -- Check the reply against the old history before letting it count.
-            obtain ⟨owner, known⟩ := sound.campaigns g.candidate c active
-            obtain ⟨unchanged, supported⟩ := record_supported (voters := voters) known
-              (sound.network g (List.mem_of_getElem? message)) owner
-            exact sound_save sound (fun grant member same => by simpa [same] using sound.durable grant member)
-              (unchanged.trans owner) supported
-  | propose peer command =>
-    cases written : (before.nodes peer).propose voters command with
-    | none => simp [step, written] at taken
-    | some node =>
-      simp [step, written] at taken
-      rw [← taken.2]
-
-      -- A leader's command changes the tip and leaves the vote in place.
-      obtain ⟨_, term, vote, campaign⟩ := Node.propose_writes_command written
-      refine sound_update sound (fun g member same => ?_) (fun c active => ?_)
-      · simpa [Holds, term, vote, same] using sound.durable g member
-      · exact sound.campaigns peer c (campaign.symm.trans active)
-  | sendAppend sender recipient prev count =>
-    cases active : (before.nodes sender).campaign with
-    | none => simp [step, active] at taken
-    | some c =>
-      by_cases won : elected (.stable voters) c = true
-      · cases made : (before.nodes sender).makeAppend sender recipient prev count with
-        | none => simp [step, active, made] at taken
-        | some append =>
-          simp [step, active, won, made] at taken
-          rw [← taken.2]
-
-          -- The new message carries entries. The vote grants did not change.
-          exact ⟨sound.consistent, sound.durable,
-            fun g member => sound.network g (by simpa using member), sound.campaigns, sound.winners⟩
-      · simp [step, active, won] at taken
-  | append slot =>
-    cases message : before.network[slot]? with
-    | none => simp [step, message] at taken
-    | some packet =>
-      cases packet with
-      | request _ _ | grant _ => simp [step, message] at taken
-      | append append =>
-        simp [step, message] at taken
-        rw [← taken.2]
-
-        -- A new leader term can end a campaign. Past grants still agree
-        -- with the latest term and vote on disk.
-        let node := before.nodes append.recipient
-        obtain ⟨monotone, keeps⟩ := node.receiveAppend_preserves_vote append
-        refine sound_update sound (fun g member same => ?_) (fun c active => ?_)
-        · have held := sound.durable g member
-          rw [same] at held
-          exact holds_later held monotone (fun _ term vote => (keeps term.symm).trans vote)
-        · exact sound.campaigns append.recipient c (node.receiveAppend_campaign append c active)
+private theorem sound_step {voters before after} (sound : Sound voters before)
+    (taken : StepFacts voters before after) : Sound voters after := by
+  cases taken with
+  | start _ _ _ started => exact sound_timeout sound started
+  | vote _ _ _ => exact sound_request sound
+  | grant grant campaign queued active _ =>
+    -- Check the reply against the old history before letting it count.
+    obtain ⟨owner, known⟩ := sound.campaigns grant.candidate campaign active
+    obtain ⟨unchanged, supported⟩ := record_supported (voters := voters) known (sound.network grant queued) owner
+    exact sound_save sound (fun g member same => by simpa [same] using sound.durable g member)
+      (unchanged.trans owner) supported
+  | propose peer _ node written =>
+    -- A leader's command changes the tip and leaves the vote in place.
+    obtain ⟨_, term, vote, campaign⟩ := Node.propose_writes_command written
+    have updated := sound_update (node := node) (peer := peer) sound (by
+      intro g member same
+      simpa [Holds, term, vote, same] using sound.durable g member) (by
+      intro c active
+      exact sound.campaigns peer c (campaign.symm.trans active))
+    exact ⟨updated.consistent, updated.durable, updated.network, updated.campaigns, updated.winners⟩
+  | send _ _ _ _ _ _ _ _ _ =>
+    -- The new message carries entries. The vote grants did not change.
+    exact ⟨sound.consistent, sound.durable,
+      fun g member => sound.network g (by simpa using member), sound.campaigns, sound.winners⟩
+  | receive append _ =>
+    -- A new leader term can end a campaign. Past grants still agree
+    -- with the latest term and vote on disk.
+    let node := before.nodes append.recipient
+    obtain ⟨monotone, keeps⟩ := node.receiveAppend_preserves_vote append
+    refine sound_update sound (fun g member same => ?_) (fun c active => ?_)
+    · have held := sound.durable g member
+      rw [same] at held
+      exact holds_later held monotone (fun _ term vote => (keeps term.symm).trans vote)
+    · exact sound.campaigns append.recipient c (node.receiveAppend_campaign append c active)
   | drop slot =>
     -- Loss removes network messages and leaves the grant history alone.
-    cases Option.some.inj taken
     exact ⟨sound.consistent, sound.durable,
       fun g member => sound.network g (List.eraseIdx_sublist _ _ |>.subset member), sound.campaigns, sound.winners⟩
   | crash peer =>
     -- A crash clears the campaign. The same disk still backs past grants.
-    cases Option.some.inj taken
     exact sound_update sound (fun g member same => by simpa [same] using sound.durable g member) (by simp)
   | restart peer =>
-    simp only [step] at taken
-    split at taken
-    · contradiction
-    · cases Option.some.inj taken
-      exact sound_update sound (fun g member same => by simpa [same] using sound.durable g member)
-        (sound.campaigns peer)
+    exact sound_update sound (fun g member same => by simpa [same] using sound.durable g member)
+      (sound.campaigns peer)
+  | unchanged => exact sound
 
 private theorem reached_sound {voters cluster} (reached : Reached voters cluster) : Sound voters cluster := by
   induction reached with
   | initial => exact ⟨by simp [Consistent], by simp, by simp, by simp, by simp⟩
-  | next _ action taken ih => exact sound_step ih action taken
+  | next _ _ taken ih => exact sound_step ih (step_facts taken)
 
 /-- Any two grants by a voter in one term name the same candidate, even
 when those grants were sent on opposite sides of a crash. -/

@@ -55,4 +55,14 @@ append repairs it. The receiver takes the command from the new message. -/
 example : (run (newLeader ++ [.restart 1, .sendAppend 3 1 0 1, .append 0])).map (entriesAt 1) =
     some [⟨2, 202⟩] := by decide
 
+/-- A packet that starts after an existing entry must put its command at
+the sender's second index. The history still records both original writes
+at the first index, including the one superseded in term two. -/
+private def secondBatch : List Action := newLeader ++ [.propose 3 303, .sendAppend 3 2 1 1, .append 0]
+
+example : (run secondBatch).map (entriesAt 2) = some [⟨2, 202⟩, ⟨2, 303⟩] := by decide
+
+example : (run secondBatch).map (fun c => c.proposals.map fun p => (p.prior.length, p.entry)) =
+    some [(1, ⟨2, 303⟩), (0, ⟨2, 202⟩), (0, ⟨1, 101⟩)] := by decide
+
 end QuorumKit.ElectionHistory
