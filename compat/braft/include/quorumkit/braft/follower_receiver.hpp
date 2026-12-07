@@ -10,6 +10,7 @@
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
+#include "quorumkit/protocol.hpp"
 #include "quorumkit/replica.hpp"
 
 namespace quorumkit::braft {
@@ -146,11 +147,19 @@ class FollowerReceiver final {
 
   FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
 
-  [[nodiscard]] std::error_code Vote(std::string_view request, std::string& response, bool pre_vote, bool* granted);
+  [[nodiscard]] std::error_code Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
+                                     bool pre_vote);
+  [[nodiscard]] std::error_code VotePacket(std::string_view request, std::string& response, bool pre_vote,
+                                           bool* granted);
   [[nodiscard]] std::error_code StartCampaign(std::optional<uint64_t> round, Status& status);
-  [[nodiscard]] std::error_code MakeElectionRequest(std::string_view peer, bool pre_vote, VoteCall& call) const;
+  [[nodiscard]] std::error_code MakeElectionRequest(std::string_view peer, bool pre_vote,
+                                                    protocol::VoteRequest& request, uint64_t& round) const;
+  [[nodiscard]] std::error_code MakeElectionPacket(std::string_view peer, bool pre_vote, VoteCall& call) const;
   [[nodiscard]] std::error_code ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
-                                                     uint64_t request_term, std::string_view response, Status& status);
+                                                     uint64_t request_term, const protocol::VoteResponse& response,
+                                                     Status& status);
+  [[nodiscard]] std::error_code ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
+                                                      uint64_t request_term, std::string_view response, Status& status);
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
                                                   uint64_t& configuration_index) const;
