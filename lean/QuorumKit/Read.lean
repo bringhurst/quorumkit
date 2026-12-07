@@ -1,0 +1,37 @@
+import QuorumKit.Quorum
+
+/-!
+# Read quorum
+
+A leader can confirm its term for a read with fresh replication replies.
+See Ongaro's thesis, §6.4. The time values here order events and need no
+clock rate assumption.
+-/
+
+namespace QuorumKit
+
+/-- A fresh contact quorum rules out a higher-term winner before the read
+arrived. This uses a shared voter side and assumes that a voter accepts a
+leader's append before granting a higher-term vote. The leader must also
+have committed an entry in its own term and applied through its read index. -/
+theorem read_quorum_excludes_prior_election (leader candidate : Configuration)
+    (voters : List UInt64) (received : UInt64 → Option Nat) (granted : UInt64 → Bool)
+    (arrived : Nat) (grantedAt : UInt64 → Nat)
+    (leaderSide : leader.HasSide voters) (candidateSide : candidate.HasSide voters)
+    (quorum : hasQuorum leader (fun peer => (received peer).any (fun time => decide (arrived ≤ time))) = true)
+    (ordered : ∀ peer time, received peer = some time → granted peer = true → time < grantedAt peer)
+    (prior : ∀ peer, granted peer = true → grantedAt peer ≤ arrived) :
+    hasQuorum candidate granted = false := by
+  cases won : hasQuorum candidate granted with
+  | false => rfl
+  | true =>
+    obtain ⟨peer, _, fresh, vote⟩ :=
+      quorums_intersect_on leader candidate voters _ granted leaderSide candidateSide quorum won
+    cases contact : received peer with
+    | none => simp [contact] at fresh
+    | some time =>
+      have inRound : arrived ≤ time := by simpa [contact] using fresh
+      have earlier := Nat.lt_of_lt_of_le (ordered peer time contact vote) (prior peer vote)
+      exact (Nat.not_lt_of_ge inRound earlier).elim
+
+end QuorumKit

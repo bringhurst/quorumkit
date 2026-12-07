@@ -377,6 +377,12 @@ std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, Lo
 
 std::error_code Driver::CheckReadBarrier(LogPosition position) const { return driver_->CheckReadBarrier(position); }
 
+std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read) {
+  return driver_->BeginReadQuorum(now, expected_term, read);
+}
+
+std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const { return driver_->CheckReadQuorum(read); }
+
 std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
   if (!detail::ValidPeers(peers)) {
     return Invalid();

@@ -53,6 +53,8 @@ class ReplicaState final {
   [[nodiscard]] std::error_code SetReadOnly(bool read_only);
   [[nodiscard]] bool ReadOnly(Status status) const;
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
+  [[nodiscard]] bool HasReadQuorum(uint64_t sent_through) const;
+  [[nodiscard]] uint64_t ReplicationSequence() const { return replication_id_; }
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
   [[nodiscard]] std::error_code ReadCommitted(uint64_t index, LogEntry& entry) const;
@@ -113,8 +115,10 @@ class ReplicaState final {
   };
 
   struct Progress {
+    uint64_t peer_number;
     uint64_t next;
     uint64_t matched = 0;
+    uint64_t last_append_ack = 0;
     bool confirmed = false;
     std::optional<uint64_t> read_only_from{};
     std::optional<PendingReplication> pending{};

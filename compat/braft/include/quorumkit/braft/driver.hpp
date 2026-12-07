@@ -113,6 +113,8 @@ class Driver final {
   // Check the view to learn whether the target configuration committed.
   [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position);
   [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
+  [[nodiscard]] std::error_code BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read);
+  [[nodiscard]] std::error_code CheckReadQuorum(const ReadQuorum& read) const;
 
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);

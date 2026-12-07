@@ -44,7 +44,7 @@ void ReplicaState::StartReplication(Status leader) {
 void ReplicaState::AddReplicationPeers(std::span<const std::string> peers, uint64_t next) {
   for (const auto& peer : peers) {
     if (peer != options_.local_peer) {
-      progress_.try_emplace(peer, Progress{.next = next});
+      progress_.try_emplace(peer, Progress{.peer_number = PeerNumber(peer), .next = next});
     }
   }
 }
@@ -530,6 +530,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
       }
     }
 
+    progress.last_append_ack = sent.id;
     progress.confirmed = true;
     progress.matched = std::max(progress.matched, sent.last);
     progress.next = progress.matched + 1;
@@ -556,6 +557,18 @@ std::error_code ReplicaState::ObserveHigherTerm(uint64_t term) {
   catching_up_.reset();
   failed_ = false;
   return {};
+}
+
+bool ReplicaState::HasReadQuorum(uint64_t sent_through) const {
+  // Open assigns peer number zero to the local replica.
+  std::vector<uint64_t> peers{0};
+  for (const auto& [_, progress] : progress_) {
+    if (progress.last_append_ack > sent_through) {
+      peers.push_back(progress.peer_number);
+    }
+  }
+
+  return replica_.HasLeaderQuorum(peers);
 }
 
 std::error_code ReplicaState::CheckLeaderQuorum(std::span<const std::string_view> contacts) {

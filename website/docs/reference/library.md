@@ -15,6 +15,7 @@ storage, monotonic clock, transport, and application.
 | `Submit` | Write a proposal in the caller's expected term. It rejects data larger than `max_bytes_per_append` before writing. |
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. A zero `voter_catchup_timeout_ms` uses the current election timeout when setting a catch-up deadline. Set `renew_voter_catchup` to renew the deadline while every lagging learner answers replication requests within the election window. |
 | `AppendReadBarrier`, `CheckReadBarrier` | Commit and apply a no-op before reading application state. |
+| `BeginReadQuorum`, `CheckReadQuorum` | Confirm leadership for one read round using fresh replication replies. |
 | `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
 | `GetView` | Read the term, role, leader, voter lists, snapshot, commit, and apply positions. A leader also reports its local replication progress for each peer. |
@@ -51,6 +52,20 @@ sets the client deadline. A retry starts with a new barrier.
 The no-op is one log entry. It needs a commit quorum and ordered local apply.
 The read uses no clock lease or new wire message. An application can ignore
 the no-op payload and advance its apply position.
+
+Call `BeginReadQuorum` for a read that needs no extra log entry. The
+leader must have applied its term's opening no-op and have a stable voter
+configuration. It queues normal replication requests. A successful
+append reply counts only if its request was queued after this read round
+started. The driver keeps one replication request per peer in flight, so
+keep delivering replies and ticking the heartbeat timer while you wait.
+
+Keep the round token with the same driver and the reads that arrived
+before it began. After each driver event, check it with `CheckReadQuorum`.
+On success, read from the local application on the driver thread. A term
+or configuration change ends the round. Use `AppendReadBarrier` for reads
+during a voter change. Both read paths need a quorum and ordered apply.
+Neither uses a clock lease.
 
 ## Storage and recovery
 

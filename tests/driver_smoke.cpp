@@ -411,6 +411,69 @@ void WaitForReadBarrier() {
   assert(driver->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
 }
 
+void WaitForReadQuorum() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  for (const auto term : {0u, 1u}) {
+    const auto election = driver->TakeRequests();
+    assert(election.size() == 1);
+    const Reply vote = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!driver->Complete(40, election.front().token, &vote));
+  }
+
+  const auto ack = [&](TimeMs now, const std::vector<OutboundRequest>& requests, bool success) {
+    assert(requests.size() == 1 && requests.front().token.kind == RequestKind::kAppend);
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    const Reply reply = protocol::AppendResponse{.term = 1,
+                                                 .success = success,
+                                                 .last_index = append.header.previous.index + append.entries.size(),
+                                                 .read_only = {}};
+    assert(!driver->Complete(now, requests.front().token, &reply));
+  };
+
+  ReadQuorum read;
+  assert(driver->BeginReadQuorum(40, 1, read) == std::errc::resource_unavailable_try_again);
+  ack(40, driver->TakeRequests(), true);
+
+  assert(!driver->Tick(50));
+  const auto queued = driver->TakeRequests();
+  assert(!driver->BeginReadQuorum(50, 1, read) && driver->TakeRequests().empty());
+  ack(51, queued, true);
+  assert(driver->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+
+  assert(!driver->Tick(60));
+  const auto rejected = driver->TakeRequests();
+  ack(61, rejected, false);
+  ack(61, rejected, true);
+  assert(driver->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+
+  assert(!driver->Tick(70));
+  ack(71, driver->TakeRequests(), true);
+  assert(!driver->CheckReadQuorum(read) && disk.log.size() == 1);
+
+  ReadQuorum later;
+  assert(!driver->BeginReadQuorum(71, 1, later));
+  assert(driver->CheckReadQuorum(later) == std::errc::resource_unavailable_try_again);
+  ack(72, driver->TakeRequests(), true);
+  assert(!driver->CheckReadQuorum(later));
+
+  assert(!driver->ChangeVoters(73, 1, {"a", "b", "c"}));
+  assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
+  assert(driver->BeginReadQuorum(73, 1, read) == std::errc::operation_in_progress);
+  assert(!driver->CancelVoterCatchup(74, 1));
+
+  protocol::AppendResponse response;
+  const protocol::AppendHeader new_leader{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {1, 1}, .leader_commit = 1};
+  assert(!driver->ReceiveAppend(75, new_leader, {}, response) && response.success);
+  assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
+}
+
 void ReadAppliedData() {
   Disk disk;
   disk.term_vote.term = 4;
@@ -663,6 +726,7 @@ int main() {
   quorumkit::RenewCatchupWhileLearnersRespond(false);
   quorumkit::ScheduleCampaignDuringHeartbeats();
   quorumkit::WaitForReadBarrier();
+  quorumkit::WaitForReadQuorum();
   quorumkit::ReadAppliedData();
   quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();

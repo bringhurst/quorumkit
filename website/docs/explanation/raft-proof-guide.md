@@ -67,6 +67,14 @@ leader to stop serving requests. A successful contact check grants no read
 lease. The read-only quorum round and clock-based lease in thesis §6.4
 have separate correctness requirements.
 
+[Read.lean][read] shows that a fresh contact quorum excludes a prior
+higher-term election if the two quorums require majorities of a shared
+voter list. A voter that accepts the append must do so before voting in
+the higher term. The read driver tracks which requests were queued after
+the read arrived, checks the leader term and configuration, and waits for
+local apply through the starting commit index. The lemma does not prove
+that every driver execution satisfies these assumptions.
+
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still
 blocks voting. Both configurations must require a majority of one shared
@@ -144,6 +152,7 @@ them as a source for a rule.
 [window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Window.lean
 [commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
+[read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Read.lean
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
