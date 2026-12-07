@@ -6,6 +6,7 @@
 
 #include "file.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "quorumkit/snapshot.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -201,21 +202,9 @@ std::error_code FollowerReceiver::InstallSnapshot(uint64_t id, StagedSnapshot* s
   }
 
   failed_ = true;
-  if (auto ec = stage->Publish()) {
-    return ec;
-  }
-
-  if (!*keep) {
-    if (auto ec = storage_->ReplaceSuffix(storage_->FirstIndex() - 1, {})) {
-      return ec;
-    }
-  }
-
-  if (auto ec = storage_->CompactPrefix(index + 1)) {
-    return ec;
-  }
-
-  if (auto ec = load(stage->Directory(), stage->Manifest())) {
+  const SnapshotActions actions{.publish = [&] { return stage->Publish(); },
+                                .load = [&] { return load(stage->Directory(), stage->Manifest()); }};
+  if (auto ec = CommitSnapshotInstall(*storage_, position, *keep, actions)) {
     return ec;
   }
 

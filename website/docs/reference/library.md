@@ -19,5 +19,11 @@ its term, vote, log, and snapshot position. Recovery verifies a published
 snapshot before discarding a conflicting suffix or advancing a log that
 ends before the snapshot.
 
+For a live install, call `CommitSnapshotInstall()` after `InstallSnapshot`
+accepts the position. Pass a callback to sync and publish the snapshot and
+a callback to load it into the application. The library compacts the log
+between those calls. On an error, stop using the replica and recover it
+from disk.
+
 Keep the handle on one thread. The host stores log payloads and writes each
 term, vote, or log edit before using it to acknowledge a request.
