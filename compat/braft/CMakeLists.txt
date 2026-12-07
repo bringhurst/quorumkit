@@ -61,6 +61,7 @@ set_target_properties(quorumkit_braft_follower PROPERTIES EXPORT_NAME Braft)
 if(QUORUMKIT_INSTALL)
   install(TARGETS ${braft_targets} EXPORT QuorumKitBraftTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
   install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    PATTERN "cli_client.hpp" EXCLUDE
     PATTERN "live_replica.hpp" EXCLUDE
     PATTERN "rpc.hpp" EXCLUDE
     PATTERN "rpc_endpoint.hpp" EXCLUDE
@@ -94,7 +95,7 @@ endif()
 
 if(quorumkit_brpc)
   find_package(Threads REQUIRED)
-  add_library(quorumkit_braft_rpc STATIC live_replica.cpp rpc.cpp rpc_endpoint.cpp cli.proto)
+  add_library(quorumkit_braft_rpc STATIC cli_client.cpp live_replica.cpp rpc.cpp rpc_endpoint.cpp cli.proto)
   protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
   target_include_directories(quorumkit_braft_rpc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_rpc
@@ -109,8 +110,8 @@ if(quorumkit_brpc)
 
   if(QUORUMKIT_INSTALL)
     install(TARGETS quorumkit_braft_rpc EXPORT QuorumKitBraftRpcTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(FILES include/quorumkit/braft/live_replica.hpp include/quorumkit/braft/rpc.hpp
-                  include/quorumkit/braft/rpc_endpoint.hpp
+    install(FILES include/quorumkit/braft/cli_client.hpp include/quorumkit/braft/live_replica.hpp
+                  include/quorumkit/braft/rpc.hpp include/quorumkit/braft/rpc_endpoint.hpp
       DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft
     )
   endif()

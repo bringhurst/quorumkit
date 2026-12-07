@@ -82,6 +82,14 @@ is separate from the one for Raft and file traffic. Approve a query without a
 peer ID at both the group and peer levels. A reply reports the replica's
 last known leader. It does not grant a read lease.
 
+Use `CliClient` from `QuorumKit::BraftRpc` to issue these calls through a
+caller-owned `baidu_std` channel. Set `brpc::ChannelOptions::auth` before
+opening the channel when the listener requires credentials. Construct the
+client with the channel, group, and full peer ID. Calls wait for replies.
+They never open another channel. Check the reported leader against your
+peer policy before opening a channel to it. After a timeout on a mutation,
+check the outcome before retrying.
+
 The CLI can also take a snapshot when the policy allows `kCaptureSnapshot`
 and the replica has a capture callback. Choose a peer when the listener
 hosts several replicas of the group. The replica captures state at its
