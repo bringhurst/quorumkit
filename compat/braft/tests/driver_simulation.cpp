@@ -109,6 +109,7 @@ class Cluster {
     auto target = initial;
     target[*first] = peers_[learner];
     std::ranges::sort(target);
+    InterruptCatchUp(*second, learner, target);
     Check(nodes_[*second].driver->ChangeVoters(now_, View(*second).status.hard_state.term, target), "replace voter");
     Send(*second);
     Until([&] {
@@ -138,6 +139,31 @@ class Cluster {
     std::unique_ptr<raft::Driver> driver;
     std::vector<std::string> applied;
   };
+
+  void InterruptCatchUp(std::size_t leader, std::size_t learner, const std::vector<std::string>& voters) {
+    const auto before = View(leader);
+    slow_replies_ = std::pair{learner, before.committed};
+    Check(nodes_[leader].driver->ChangeVoters(now_, before.status.hard_state.term, voters), "start replacement");
+    Send(leader);
+    Until([&] { return View(learner).status.last_log.index >= before.committed; });
+    Check(View(leader).changing_voters, "replacement stopped before the learner restarted");
+    Check(View(leader).configuration_index == before.configuration_index, "learner entered the configuration early");
+
+    const auto learner_tip = View(learner).status.last_log;
+    Stop(learner);
+    Until([&] { return !View(leader).changing_voters; });
+    const auto expired = View(leader);
+    Check(expired.leader_ready && expired.status.hard_state.term == before.status.hard_state.term,
+          "replacement interrupted leadership");
+    Check(expired.configuration_index == before.configuration_index && expired.voters.peers == before.voters.peers,
+          "interrupted replacement changed the configuration");
+
+    Open(learner, {});
+    Check(View(learner).status.last_log.index == learner_tip.index &&
+              View(learner).status.last_log.term == learner_tip.term,
+          "learner lost its durable tip after restart");
+    slow_replies_.reset();
+  }
 
   void RecoverJointChange(std::size_t leader, const std::vector<std::string>& voters) {
     const auto before = View(leader);
@@ -312,7 +338,10 @@ class Cluster {
         Check(target.driver->Receive(now_, request.token.method, request.packet, reply), "deliver RPC");
         Trace(j, "receive " + std::to_string(static_cast<int>(request.token.method)) + " from " + std::to_string(i));
         Send(j);
-        events_.emplace(now_ + Delay(), [this, i, j, complete, reply = std::move(reply)] {
+        const bool slow =
+            slow_replies_ && slow_replies_->first == j && View(j).status.last_log.index >= slow_replies_->second;
+        const auto delay = Delay() + (slow ? 500 : 0);
+        events_.emplace(now_ + delay, [this, i, j, complete, reply = std::move(reply)] {
           complete(Connected(i, j) ? std::optional{reply} : std::nullopt);
         });
       });
@@ -357,6 +386,7 @@ class Cluster {
   std::map<uint64_t, raft::StoredLogRecord> committed_;
   std::multimap<raft::TimeMs, std::function<void()>> events_;
   std::optional<std::size_t> isolated_;
+  std::optional<std::pair<std::size_t, uint64_t>> slow_replies_;
   std::vector<std::string> trace_;
   std::minstd_rand random_;
   uint32_t seed_;
