@@ -52,6 +52,51 @@ theorem mergeSuffix_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
         · simp [empty]
         · simp [mergeSuffix, same, empty] at ok
 
+private theorem prepend_ordered {prior first : UInt64} {tail : List UInt64}
+    (lower : prior ≤ first) (ordered : (first :: tail).Pairwise (· ≤ ·)) :
+    (prior :: first :: tail).Pairwise (· ≤ ·) := by
+  refine List.pairwise_cons.mpr ⟨?_, ordered⟩
+  intro term member
+  rcases List.mem_cons.mp member with rfl | later
+  · exact lower
+  · exact UInt64.le_trans lower ((List.pairwise_cons.mp ordered).1 term later)
+
+/-- A splice after a matching term keeps the terms in order. At a matching
+entry, recurse with that entry's term as the common boundary. -/
+theorem mergeSuffix_preserves_term_order {Entry : Type} (termOf : Entry → UInt64)
+    (prior : UInt64) (committed : Nat) (localEntries incoming merged : List Entry)
+    (localOrder : (prior :: localEntries.map termOf).Pairwise (· ≤ ·))
+    (incomingOrder : (prior :: incoming.map termOf).Pairwise (· ≤ ·))
+    (ok : mergeSuffix termOf committed localEntries incoming = some merged) :
+    (prior :: merged.map termOf).Pairwise (· ≤ ·) := by
+  induction incoming generalizing prior committed localEntries merged with
+  | nil =>
+    simp [mergeSuffix] at ok
+    subst merged
+    exact localOrder
+  | cons entry incoming ih =>
+    cases localEntries with
+    | nil =>
+      by_cases empty : committed = 0
+      · simp [mergeSuffix, empty] at ok
+        subst merged
+        exact incomingOrder
+      · simp [mergeSuffix, empty] at ok
+    | cons localEntry localEntries =>
+      by_cases same : termOf localEntry = termOf entry
+      · simp [mergeSuffix, same] at ok
+        obtain ⟨rest, suffix, rfl⟩ := ok
+        have ⟨lower, localTail⟩ := List.pairwise_cons.mp localOrder
+        have incomingTail : (termOf localEntry :: incoming.map termOf).Pairwise (· ≤ ·) := by
+          simpa only [same, List.map_cons] using (List.pairwise_cons.mp incomingOrder).2
+        have ordered := ih (termOf localEntry) committed.pred localEntries rest localTail incomingTail suffix
+        exact prepend_ordered (lower (termOf localEntry) (by simp)) ordered
+      · by_cases empty : committed = 0
+        · simp [mergeSuffix, same, empty] at ok
+          subst merged
+          exact incomingOrder
+        · simp [mergeSuffix, same, empty] at ok
+
 /-- Replace entries after a matched prefix. Both counts are relative to the
 snapshot boundary. The caller checks the term at the prefix boundary. -/
 def mergeAfter {Entry : Type} (termOf : Entry → UInt64) (prefixLength committed : Nat)
@@ -61,6 +106,46 @@ def mergeAfter {Entry : Type} (termOf : Entry → UInt64) (prefixLength committe
   else
     (mergeSuffix termOf (committed - prefixLength) (localEntries.drop prefixLength) incoming).map
       (localEntries.take prefixLength ++ ·)
+
+private theorem mergeAfter_cons {Entry : Type} (termOf : Entry → UInt64)
+    (prefixLength committed : Nat) (entry : Entry) (localEntries incoming : List Entry) :
+    mergeAfter termOf (prefixLength + 1) committed (entry :: localEntries) incoming =
+      (mergeAfter termOf prefixLength committed.pred localEntries incoming).map (entry :: ·) := by
+  have count : committed - (prefixLength + 1) = committed.pred - prefixLength := by
+    simp only [Nat.pred_eq_sub_one]
+    omega
+  simp [mergeAfter, count]
+  split
+  · rfl
+  · simp [Option.map_map, Function.comp_def]
+
+/-- Keeping the prefix moves the boundary one entry at a time. The splice
+starts at the term the request names. -/
+theorem mergeAfter_preserves_term_order {Entry : Type} (termOf : Entry → UInt64)
+    (prior matched : UInt64) (prefixLength committed : Nat) (localEntries incoming merged : List Entry)
+    (atPrefix : (prior :: localEntries.map termOf)[prefixLength]? = some matched)
+    (localOrder : (prior :: localEntries.map termOf).Pairwise (· ≤ ·))
+    (incomingOrder : (matched :: incoming.map termOf).Pairwise (· ≤ ·))
+    (ok : mergeAfter termOf prefixLength committed localEntries incoming = some merged) :
+    (prior :: merged.map termOf).Pairwise (· ≤ ·) := by
+  induction prefixLength generalizing prior committed localEntries merged with
+  | zero =>
+    simp at atPrefix
+    subst matched
+    simp [mergeAfter] at ok
+    exact mergeSuffix_preserves_term_order termOf prior committed localEntries incoming merged
+      localOrder incomingOrder ok
+  | succ n ih =>
+    cases localEntries with
+    | nil => simp at atPrefix
+    | cons entry localEntries =>
+      rw [mergeAfter_cons] at ok
+      simp only [Option.map_eq_some_iff] at ok
+      obtain ⟨rest, suffix, rfl⟩ := ok
+      have ⟨lower, localTail⟩ := List.pairwise_cons.mp localOrder
+      have ordered := ih (termOf entry) committed.pred localEntries rest (by simpa using atPrefix)
+        localTail suffix
+      exact prepend_ordered (lower (termOf entry) (by simp)) ordered
 
 theorem mergeAfter_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
     (prefixLength committed : Nat) (localEntries incoming merged : List Entry)

@@ -96,4 +96,17 @@ theorem planAppend_applies {Entry : Type} (termOf : Entry → UInt64) (log : Log
       | some edit => simp [LogEdit.apply, List.take_add, List.append_assoc]
   · simp [planAppend, appendLog, matched]
 
+/-- The runtime's edit also preserves the order of terms. -/
+theorem planAppend_preserves_term_order {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (request : AppendRequest Entry) (edit : AppendEdit)
+    (localOrder : (log.baseTerm :: log.entries.map termOf).Pairwise (· ≤ ·))
+    (incomingOrder : (request.prevTerm :: request.entries.map termOf).Pairwise (· ≤ ·))
+    (planned : planAppend termOf log request = some edit) :
+    (log.baseTerm :: (edit.log.apply log.entries request.entries).map termOf).Pairwise (· ≤ ·) := by
+  have appended : appendLog termOf log request = some
+    { log with entries := edit.log.apply log.entries request.entries, committed := edit.committed } := by
+    rw [← planAppend_applies, planned]
+    rfl
+  exact appendLog_preserves_term_order termOf log _ request localOrder incomingOrder appended
+
 end QuorumKit
