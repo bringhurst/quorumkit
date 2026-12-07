@@ -151,8 +151,14 @@ With `log_entry.h` and `configuration_manager.h`, this build also links
 `braft::LogEntry`, its configuration record codec, and
 `braft::ConfigurationManager`. The package checks both build headers.
 The configuration history is a helper for braft callers. Raft decisions
-use the replica's configuration from the log. `NodeOptions::log_storage`
-is not supported yet.
+use the replica's configuration from the log.
+
+Pass a custom `LogStorage` with `NodeOptions::log_storage` in this build.
+The shim takes ownership and ignores `log_uri`. Create and sync the term
+and vote and snapshot directories before open. The log store manages its
+own files. It must sync its writes before indicating success. Keep those
+files outside the metadata and snapshot directories. A failed truncate or
+short append stops the replica.
 
 Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with

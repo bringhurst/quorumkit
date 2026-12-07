@@ -35,6 +35,8 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot_throttle.h>
+#endif
+#if defined(QUORUMKIT_BRAFT_LOG_ENTRIES) || defined(QUORUMKIT_BRAFT_CPP_SNAPSHOTS)
 #include <braft/storage.h>
 #endif
 
@@ -229,14 +231,13 @@ class App final : public braft::StateMachine {
   std::atomic<bool> fail_snapshot = false;
 #endif
 
-  void on_error(const braft::Error& error) override {
-    assert(error.type() == braft::ERROR_TYPE_STATE_MACHINE);
-    failed_.set_value(error.status().error_code());
-  }
+  void on_error(const braft::Error& error) override { failed_.set_value({error.type(), error.status().error_code()}); }
 
-  void WaitForFailure() {
+  void WaitForFailure(braft::ErrorType type = braft::ERROR_TYPE_STATE_MACHINE, int error = braft::ESTATEMACHINE) {
     auto future = failed_.get_future();
-    assert(future.wait_for(kWait) == std::future_status::ready && future.get() == braft::ESTATEMACHINE);
+    assert(future.wait_for(kWait) == std::future_status::ready);
+    const auto [actual_type, actual_error] = future.get();
+    assert(actual_type == type && actual_error == error);
   }
 
   int64_t WaitForLeader() {
@@ -267,7 +268,7 @@ class App final : public braft::StateMachine {
   int64_t following_term_ = 0;
   std::size_t voters_ = 0;
   int64_t term_ = 0;
-  std::promise<int> failed_;
+  std::promise<std::pair<braft::ErrorType, int>> failed_;
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   std::jthread snapshot_completion_;
 #endif
@@ -1000,6 +1001,135 @@ class TestThrottle final : public braft::SnapshotThrottle {
 };
 
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+struct LegacyLogDisk {
+  int64_t first = 1;
+  std::vector<scoped_refptr<braft::LogEntry>> entries;
+  std::atomic<bool> fail_append = false;
+  unsigned closes = 0;
+};
+
+class TestLogStorage final : public braft::LogStorage {
+ public:
+  explicit TestLogStorage(LegacyLogDisk& disk) : disk_(disk) {}
+  ~TestLogStorage() override { ++disk_.closes; }
+
+  int init(braft::ConfigurationManager* history) override { return history ? 0 : EINVAL; }
+  int64_t first_log_index() override { return disk_.first; }
+  int64_t last_log_index() override { return disk_.first - 1 + static_cast<int64_t>(disk_.entries.size()); }
+
+  braft::LogEntry* get_entry(int64_t index) override {
+    if (index < first_log_index() || index > last_log_index()) {
+      return nullptr;
+    }
+
+    auto* entry = disk_.entries.at(index - disk_.first).get();
+    entry->AddRef();
+    return entry;
+  }
+
+  int64_t get_term(int64_t index) override {
+    return index < first_log_index() || index > last_log_index() ? 0 : disk_.entries.at(index - disk_.first)->id.term;
+  }
+
+  int append_entry(const braft::LogEntry*) override { return ENOTSUP; }
+
+  int append_entries(const std::vector<braft::LogEntry*>& entries, braft::IOMetric*) override {
+    if (disk_.fail_append) {
+      return 0;
+    }
+
+    for (auto* entry : entries) {
+      assert(entry->id.index == last_log_index() + 1);
+      disk_.entries.emplace_back(entry);
+    }
+
+    return static_cast<int>(entries.size());
+  }
+
+  int truncate_prefix(int64_t first) override {
+    if (first > last_log_index()) {
+      return reset(first);
+    }
+
+    disk_.entries.erase(disk_.entries.begin(), disk_.entries.begin() + (first - disk_.first));
+    disk_.first = first;
+    return 0;
+  }
+
+  int truncate_suffix(int64_t last) override {
+    disk_.entries.resize(last + 1 - disk_.first);
+    return 0;
+  }
+
+  int reset(int64_t first) override {
+    disk_.first = first;
+    disk_.entries.clear();
+    return 0;
+  }
+
+  braft::LogStorage* new_instance(const std::string&) const override { return nullptr; }
+
+ private:
+  LegacyLogDisk& disk_;
+};
+
+void OpenLegacyLogStorage() {
+  DataDirectory directory;
+  std::filesystem::create_directory(directory.Path() / "raft_meta");
+  std::filesystem::create_directory(directory.Path() / "snapshot");
+  Server server;
+  LegacyLogDisk disk;
+
+  const auto options = [&](App& app) {
+    auto result = directory.Options(app);
+    result.initial_conf.add_peer(server.peer());
+    result.log_uri.clear();
+    result.snapshot_uri = directory.SnapshotUri();
+    result.snapshot_interval_s = 0;
+    result.log_storage = new TestLogStorage(disk);
+    return result;
+  };
+
+  int64_t term;
+  {
+    App app;
+    braft::Node node("custom-log", server.peer());
+    assert(node.init(options(app)) == 0);
+    term = app.WaitForLeader();
+    assert(Submit(node, "original") == 0);
+    disk.fail_append = true;
+    assert(Submit(node, "failed") != 0);
+    app.WaitForFailure(braft::ERROR_TYPE_LOG, EIO);
+  }
+
+  assert(disk.closes == 1);
+  disk.fail_append = false;
+  assert(!std::filesystem::exists(directory.Path() / "log"));
+  {
+    App app;
+    braft::Node node("custom-log", server.peer());
+    assert(node.init(options(app)) == 0);
+    assert(app.WaitForLeader() > term);
+    braft::UserLog log;
+    assert(node.read_committed_user_log(1, &log).ok() && log.log_data().to_string() == "original");
+    assert(Submit(node, "reopened") == 0);
+    assert(node.read_committed_user_log(log.log_index() + 1, &log).ok() && log.log_data().to_string() == "reopened");
+
+    Done saved;
+    node.snapshot(&saved);
+    assert(saved.Result() == 0);
+    assert(node.read_committed_user_log(1, &log).error_code() == braft::ELOGDELETED);
+    assert(Submit(node, "after snapshot") == 0);
+  }
+  assert(disk.closes == 2);
+
+  App recovered;
+  braft::Node node("custom-log", server.peer());
+  assert(node.init(options(recovered)) == 0 && recovered.restores == 1);
+  (void)recovered.WaitForLeader();
+  recovered.WaitForDataAndVoters({"original", "reopened", "after snapshot"}, 1);
+}
+
 void ReadLegacyConfigurationRecords() {
   braft::PeerId a;
   braft::PeerId b;
@@ -1155,6 +1285,7 @@ int main(int argc, char** argv) {
   LimitSnapshotThroughput();
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
   ReadLegacyConfigurationRecords();
+  OpenLegacyLogStorage();
 #endif
   CatchUpFromSnapshot();
 #endif
