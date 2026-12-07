@@ -62,7 +62,10 @@ class LiveReplica final {
   // Commands admitted before stop run in order. A false result means the
   // caller still owns its request. Commands can see a failed driver.
   [[nodiscard]] bool Post(Command command);
-  void RequestStop();
+
+  // Done runs after the storage lock is released. It runs on the replica
+  // worker unless shutdown has already finished. It must not wait on a worker.
+  void RequestStop(std::function<void()> done = {});
   void Join();
 
  private:

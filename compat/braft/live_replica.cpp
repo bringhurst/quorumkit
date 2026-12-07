@@ -447,8 +447,20 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     AfterEvent();
   }
 
-  void RequestStop() {
-    std::scoped_lock lock(ingress);
+  void RequestStop(std::function<void()> done) {
+    std::unique_lock lock(ingress);
+    if (stop_complete) {
+      lock.unlock();
+      if (done) {
+        done();
+      }
+      return;
+    }
+
+    if (done) {
+      stop_callbacks.push_back(std::move(done));
+    }
+
     if (closing) {
       return;
     }
@@ -469,6 +481,18 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   void FinishStop() {
     directory_lock = detail::File(-1);
+
+    std::vector<std::function<void()>> notify;
+    {
+      std::scoped_lock lock(ingress);
+      stop_complete = true;
+      notify.swap(stop_callbacks);
+    }
+
+    for (const auto& done : notify) {
+      done();
+    }
+
     stopped.set_value();
   }
 
@@ -481,6 +505,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::mutex ingress;
   std::size_t queued = 0;
   bool closing = false;
+  bool stop_complete = false;
+  std::vector<std::function<void()>> stop_callbacks;
   std::promise<void> stopped;
   std::shared_future<void> joined;
 
@@ -530,7 +556,7 @@ bool LiveReplica::Post(Command command) {
   return command && impl_->Enqueue([command = std::move(command)](Impl& state) { command(*state.driver, Now()); });
 }
 
-void LiveReplica::RequestStop() { impl_->RequestStop(); }
+void LiveReplica::RequestStop(std::function<void()> done) { impl_->RequestStop(std::move(done)); }
 
 void LiveReplica::Join() {
   RequestStop();
