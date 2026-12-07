@@ -134,8 +134,8 @@ The leader path syncs local entries before making them available for
 replication. It sends one append per voter at a time and retries from an
 earlier index when the follower rejects the previous log position. It counts
 only replies for the outstanding call. Lean checks commit against the
-campaign configuration. Northguard tests drive this path over loopback to a
-braft node and check that braft applies the binary payload.
+campaign configuration. Northguard tests commit and apply binary payloads in
+both leader directions over loopback with a running braft node.
 
 The Northguard tests use braft protobuf types and reopen the files with braft.
 They exercise suffix replacement, recovery of joint and final configurations,
