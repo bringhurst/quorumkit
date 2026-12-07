@@ -25,7 +25,8 @@ using quorumkit::VoterConfiguration;
 struct StorageDirectories {
   std::filesystem::path log;
   std::filesystem::path raft_meta;
-  std::filesystem::path snapshot;  // Empty disables snapshot storage.
+  std::filesystem::path snapshot;            // Empty disables snapshot storage.
+  std::filesystem::path merged_raft_meta{};  // Set only for mixed storage.
 };
 
 struct FollowerOptions {
@@ -41,8 +42,9 @@ struct FollowerOptions {
   // locks data_directory if given.
   std::optional<StorageDirectories> storage_directories{};
 
-  // Use this LevelDB row in raft_meta. Requires an existing directory and
-  // QUORUMKIT_BUILD_BRAFT_MERGED_META. Leave unset for the flat metadata file.
+  // Use this LevelDB row in raft_meta. If merged_raft_meta is set, use the
+  // LevelDB row there and keep the flat file in raft_meta in sync with it.
+  // Requires QUORUMKIT_BUILD_BRAFT_MERGED_META. Leave unset for flat storage.
   std::optional<std::string> merged_meta_key{};
 };
 

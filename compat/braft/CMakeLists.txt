@@ -226,7 +226,10 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
     target_compile_definitions(quorumkit_stock_braft PRIVATE QUORUMKIT_BRAFT_MERGED_META)
     add_test(NAME quorumkit-merged-meta-handoff COMMAND quorumkit_stock_braft merged-meta-handoff)
-    set_tests_properties(quorumkit-merged-meta-handoff PROPERTIES LABELS interop TIMEOUT 60)
+    add_test(NAME quorumkit-mixed-meta-handoff COMMAND quorumkit_stock_braft mixed-meta-handoff)
+    add_test(NAME quorumkit-mixed-meta-recovery COMMAND quorumkit_stock_braft mixed-meta-recovery)
+    set_tests_properties(quorumkit-merged-meta-handoff quorumkit-mixed-meta-handoff quorumkit-mixed-meta-recovery
+      PROPERTIES LABELS interop TIMEOUT 60)
   endif()
 
   add_test(NAME quorumkit-stock-braft COMMAND quorumkit_stock_braft)

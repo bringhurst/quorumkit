@@ -399,13 +399,16 @@ void OpenMergedMetadata() {
   DataDirectory store;
   Server server;
   const auto metadata = store.Path() / "metadata";
+  const auto flat = store.Path() / "flat";
   std::filesystem::create_directory(metadata);
-  const auto open = [&](App& app, braft::Node& node, std::string_view log) {
+  std::filesystem::create_directory(flat);
+  const auto open = [&](App& app, braft::Node& node, std::string_view log, bool mixed) {
     const auto records = store.Path() / log;
     std::filesystem::create_directory(records);
     auto options = store.Options(app);
     options.log_uri = "local://" + records.string();
-    options.raft_meta_uri = "local-merged://" + metadata.string();
+    options.raft_meta_uri = mixed ? "local-mixed://merged_path=" + metadata.string() + "&&single_path=" + flat.string()
+                                  : "local-merged://" + metadata.string();
     options.initial_conf.add_peer(server.peer());
     return node.init(options);
   };
@@ -416,8 +419,8 @@ void OpenMergedMetadata() {
   {
     App app;
     braft::Node node("merged", server.peer());
-    assert(open(app, node, "first") == 0);
-    assert(open(other, other_node, "second") == 0);
+    assert(open(app, node, "first", true) == 0);
+    assert(open(other, other_node, "second", false) == 0);
     term = app.WaitForLeader();
     (void)other.WaitForLeader();
     assert(Submit(node, "first") == 0);
@@ -426,7 +429,7 @@ void OpenMergedMetadata() {
 
   App recovered;
   braft::Node reopened("merged", server.peer());
-  assert(open(recovered, reopened, "first") == 0);
+  assert(open(recovered, reopened, "first", true) == 0);
   assert(recovered.WaitForLeader() > term);
   braft::UserLog log;
   assert(reopened.read_committed_user_log(1, &log).ok());

@@ -105,6 +105,37 @@ std::optional<std::filesystem::path> LocalPath(std::string_view uri, std::string
   return path;
 }
 
+struct MetaPaths {
+  std::filesystem::path primary;
+  std::filesystem::path mixed_db{};
+  bool uses_leveldb = false;
+};
+
+std::optional<MetaPaths> ParseMetaPaths(std::string_view uri) {
+  if (auto path = LocalPath(uri)) {
+    return MetaPaths{.primary = std::move(*path)};
+  }
+
+  if (auto path = LocalPath(uri, "local-merged://")) {
+    return MetaPaths{.primary = std::move(*path), .uses_leveldb = true};
+  }
+
+  constexpr std::string_view prefix = "local-mixed://merged_path=";
+  constexpr std::string_view separator = "&&single_path=";
+  const auto split = uri.find(separator, prefix.size());
+  if (!uri.starts_with(prefix) || split == uri.npos) {
+    return std::nullopt;
+  }
+
+  auto db = LocalPath(uri.substr(prefix.size(), split - prefix.size()), "");
+  auto flat = LocalPath(uri.substr(split + separator.size()), "");
+  if (!db || !flat) {
+    return std::nullopt;
+  }
+
+  return MetaPaths{.primary = std::move(*flat), .mixed_db = std::move(*db), .uses_leveldb = true};
+}
+
 }  // namespace
 
 class NodeImpl final {
@@ -123,8 +154,7 @@ class NodeImpl final {
 
     const bool snapshots = !options.snapshot_uri.empty();
     auto log = LocalPath(options.log_uri);
-    auto merged = LocalPath(options.raft_meta_uri, "local-merged://");
-    auto metadata = merged ? merged : LocalPath(options.raft_meta_uri);
+    auto metadata = ParseMetaPaths(options.raft_meta_uri);
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
     if (!log || !metadata || !snapshot) {
       return ENOTSUP;
@@ -194,16 +224,18 @@ class NodeImpl final {
                                     .local_peer = id.peer_id.to_string(),
                                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
     const auto root = log->parent_path();
-    if (merged) {
+    if (metadata->uses_leveldb) {
       storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
     }
 
-    if (!merged && !root.empty() && log->filename() == "log" && *metadata == root / "raft_meta" &&
-        (!snapshots || *snapshot == root / "snapshot")) {
+    if (!metadata->uses_leveldb && !root.empty() && log->filename() == "log" &&
+        metadata->primary == root / "raft_meta" && (!snapshots || *snapshot == root / "snapshot")) {
       storage.data_directory = root;
     } else {
-      storage.storage_directories = compat::StorageDirectories{
-          .log = std::move(*log), .raft_meta = std::move(*metadata), .snapshot = std::move(*snapshot)};
+      storage.storage_directories = compat::StorageDirectories{.log = std::move(*log),
+                                                               .raft_meta = std::move(metadata->primary),
+                                                               .snapshot = std::move(*snapshot),
+                                                               .merged_raft_meta = std::move(metadata->mixed_db)};
     }
 
     snapshot_enabled_ = snapshots;

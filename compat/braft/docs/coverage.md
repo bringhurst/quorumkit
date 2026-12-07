@@ -84,7 +84,16 @@ database. Each row has one owner.
 
 Stop all users of the database before changing engines. Stock braft keeps
 its shared database open until process exit. Use the same database and
-row when rolling back. `local-mixed://` is not supported.
+row when rolling back.
+
+The Node shim also opens `local-mixed://merged_path=<db>&&single_path=<dir>`.
+For the live adapter, set `StorageDirectories::merged_raft_meta` to the
+database directory. Keep `raft_meta` pointed at the flat file directory.
+The adapter syncs the file first and the row second. A failed write stops
+the replica. On reopen the higher term wins. Within one term a vote wins
+over an empty vote. Two different votes in one term stop recovery.
+Keep using mixed mode after a failure so reopen can repair both copies.
+Before dropping either copy, stop the replica and check that the two agree.
 
 The adapter rejects voter lists with witnesses in configuration records and
 snapshots. The CLI does not serve `reset_peer`, which bypasses the normal

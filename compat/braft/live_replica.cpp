@@ -186,7 +186,7 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
     }
   }
 
-  if (!options.merged_meta_key) {
+  if (!options.merged_meta_key || !paths.merged_raft_meta.empty()) {
     if (auto ec = LockDirectory(paths.raft_meta, locks)) {
       return ec;
     }

@@ -41,6 +41,7 @@ extern char** environ;
 #include <utility>
 #include <vector>
 
+#include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 #include "quorumkit/braft/rpc.hpp"
 
@@ -195,14 +196,13 @@ class StockNode {
                   app, timeout_ms) {}
 
   StockNode(const braft::PeerId& peer, const compat::StorageDirectories& paths,
-            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms,
-            std::string_view metadata_scheme = "local://")
+            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms, std::string metadata_uri = {})
       : node_(kGroup, peer) {
     braft::NodeOptions options;
     options.initial_conf = braft::Configuration(voters);
     options.fsm = &app;
     options.log_uri = "local://" + paths.log.string();
-    options.raft_meta_uri = std::string(metadata_scheme) + paths.raft_meta.string();
+    options.raft_meta_uri = metadata_uri.empty() ? "local://" + paths.raft_meta.string() : std::move(metadata_uri);
     options.snapshot_uri = "local://" + paths.snapshot.string();
     options.snapshot_interval_s = 0;
     options.election_timeout_ms = timeout_ms;
@@ -846,17 +846,21 @@ void DiskHandoff() {
 }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
-compat::StorageDirectories MergedPaths(const std::filesystem::path& root) {
-  return {.log = root / "entries", .raft_meta = root / "leveldb", .snapshot = root / "images"};
+compat::StorageDirectories MetadataPaths(const std::filesystem::path& root, bool mixed) {
+  return {.log = root / "entries",
+          .raft_meta = root / (mixed ? "flat" : "leveldb"),
+          .snapshot = root / "images",
+          .merged_raft_meta = mixed ? root / "leveldb" : std::filesystem::path{}};
 }
 
 // Stock braft keeps the shared database open until process exit.
-void RunStockMerged(char* binary, const std::filesystem::path& path, const braft::PeerId& peer, uint64_t prior_term) {
+void RunStockMetadata(char* binary, const std::filesystem::path& path, const braft::PeerId& peer, uint64_t prior_term,
+                      bool mixed) {
   auto root = path.string();
   auto address = std::string(butil::endpoint2str(peer.addr).c_str());
   auto previous_term = std::to_string(prior_term);
-  char mode[] = "stock-merged";
-  char* args[] = {binary, mode, root.data(), address.data(), previous_term.data(), nullptr};
+  std::string mode = mixed ? "stock-mixed" : "stock-merged";
+  char* args[] = {binary, mode.data(), root.data(), address.data(), previous_term.data(), nullptr};
 #ifdef __APPLE__
   char** environment = *_NSGetEnviron();
 #else
@@ -873,7 +877,7 @@ void RunStockMerged(char* binary, const std::filesystem::path& path, const braft
   Require(waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "finish stock braft process");
 }
 
-void WriteStockMerged(const std::filesystem::path& root, const char* address, uint64_t prior_term) {
+void WriteStockMetadata(const std::filesystem::path& root, const char* address, uint64_t prior_term, bool mixed) {
   butil::EndPoint endpoint;
   Require(butil::str2endpoint(address, &endpoint) == 0, "parse stock braft address");
   StockServer server(endpoint);
@@ -881,8 +885,11 @@ void WriteStockMerged(const std::filesystem::path& root, const char* address, ui
 
   StockState app;
   const bool rollback = prior_term != 0;
-  StockNode stock(peer, MergedPaths(root), rollback ? std::vector<braft::PeerId>{} : std::vector{peer}, app, 120,
-                  "local-merged://");
+  const auto paths = MetadataPaths(root, mixed);
+  auto uri = mixed ? "local-mixed://merged_path=" + paths.merged_raft_meta.string() +
+                         "&&single_path=" + paths.raft_meta.string()
+                   : "local-merged://" + paths.raft_meta.string();
+  StockNode stock(peer, paths, rollback ? std::vector<braft::PeerId>{} : std::vector{peer}, app, 120, std::move(uri));
   const auto term = app.applied.WaitForLeader();
   Require(term > prior_term, "check stock braft term after reopen");
   const std::string data = rollback ? "rollback write" : "stock write";
@@ -894,9 +901,7 @@ void WriteStockMerged(const std::filesystem::path& root, const char* address, ui
   }
 }
 
-void MergedMetaHandoff(char* binary) {
-  TempDirectory root;
-  const auto paths = MergedPaths(root.Path());
+braft::PeerId StockMetadataPeer() {
   butil::EndPoint address;
   Require(butil::str2endpoint("127.0.0.1:0", &address) == 0, "parse loopback address");
   {
@@ -904,8 +909,39 @@ void MergedMetaHandoff(char* binary) {
     Require(socket >= 0 && butil::get_local_side(socket, &address) == 0, "reserve braft port");
   }
 
-  const braft::PeerId peer(address, 7);
-  RunStockMerged(binary, root.Path(), peer, 0);
+  return braft::PeerId(address, 7);
+}
+
+uint64_t WriteWithQuorumKit(const compat::FollowerOptions& options, uint64_t prior_term) {
+  std::error_code error;
+  std::vector<std::string> applied;
+  auto driver = compat::Driver::Open(
+      options, {.election_timeout_ms = 100, .election_jitter_ms = 0, .heartbeat_ms = 10}, 0,
+      [&](auto, const auto& entry) {
+        if (entry.type == compat::EntryType::kData) {
+          applied.push_back(entry.payload);
+        }
+
+        return std::error_code{};
+      },
+      error);
+  Check(error, "open QuorumKit on stock braft files");
+  Require(driver != nullptr, "open QuorumKit on stock braft files");
+  Check(driver->Tick(100), "elect QuorumKit using the shared store");
+  compat::ReplicaView view;
+  Check(driver->GetView(view), "read the new term");
+  Require(view.leader_ready && view.status.hard_state.term > prior_term, "advance from the persisted stock term");
+  quorumkit::LogPosition position;
+  Check(driver->Submit(100, view.status.hard_state.term, "quorumkit write", position), "write using QuorumKit");
+  Require(applied == std::vector<std::string>{"stock write", "quorumkit write"}, "apply both writes");
+  return view.status.hard_state.term;
+}
+
+void MergedMetaHandoff(char* binary) {
+  TempDirectory root;
+  const auto paths = MetadataPaths(root.Path(), false);
+  const auto peer = StockMetadataPeer();
+  RunStockMetadata(binary, root.Path(), peer, 0, false);
 
   compat::FollowerOptions options{.data_directory = {},
                                   .group_id = kGroup,
@@ -964,30 +1000,141 @@ void MergedMetaHandoff(char* binary) {
   Check(isolated->BeginCampaign(status), "persist another replica's vote");
   Require(status.hard_state.term == 1 && status.hard_state.has_vote, "keep the rows separate");
 
-  std::vector<std::string> applied;
-  auto driver = compat::Driver::Open(
-      options, {.election_timeout_ms = 100, .election_jitter_ms = 0, .heartbeat_ms = 10}, 0,
-      [&](auto, const auto& entry) {
-        if (entry.type == compat::EntryType::kData) {
-          applied.push_back(entry.payload);
-        }
-
-        return std::error_code{};
-      },
-      error);
-  Check(error, "open QuorumKit on stock braft files");
-  Require(driver != nullptr, "open while another replica uses the database");
-  Check(driver->Tick(100), "elect QuorumKit using the merged store");
-  compat::ReplicaView view;
-  Check(driver->GetView(view), "read the new term");
-  Require(view.leader_ready && view.status.hard_state.term > term, "advance from the persisted stock term");
-  quorumkit::LogPosition position;
-  Check(driver->Submit(100, view.status.hard_state.term, "quorumkit write", position), "write using QuorumKit");
-  Require(applied == std::vector<std::string>{"stock write", "quorumkit write"}, "apply both writes");
-  driver.reset();
+  const auto migrated_term = WriteWithQuorumKit(options, term);
   isolated.reset();
+  RunStockMetadata(binary, root.Path(), peer, migrated_term, false);
+}
 
-  RunStockMerged(binary, root.Path(), peer, view.status.hard_state.term);
+void MixedMetaHandoff(char* binary) {
+  TempDirectory root;
+  const auto paths = MetadataPaths(root.Path(), true);
+  const auto peer = StockMetadataPeer();
+  RunStockMetadata(binary, root.Path(), peer, 0, true);
+
+  compat::HardState stock;
+  Check(compat::LoadHardState(paths.raft_meta, stock), "read stock braft flat metadata");
+  Require(stock.term > 1 && stock.voted_for == peer.to_string(), "check the stock vote in mixed storage");
+
+  const auto migrated_term = WriteWithQuorumKit({.data_directory = {},
+                                                 .group_id = kGroup,
+                                                 .local_peer = peer.to_string(),
+                                                 .snapshot_voters = {},
+                                                 .storage_directories = paths,
+                                                 .merged_meta_key = "interop_7"},
+                                                static_cast<uint64_t>(stock.term));
+  compat::HardState migrated;
+  Check(compat::LoadHardState(paths.raft_meta, migrated), "read migrated flat metadata");
+  Require(migrated.term == static_cast<int64_t>(migrated_term) && migrated.voted_for == peer.to_string(),
+          "persist the vote in mixed storage");
+  RunStockMetadata(binary, root.Path(), peer, migrated_term, true);
+}
+
+void RecoverMixedMeta() {
+  TempDirectory root;
+  const auto path = root.Path();
+  const compat::StorageDirectories paths{
+      .log = path / "entries", .raft_meta = path / "flat", .snapshot = {}, .merged_raft_meta = path / "leveldb"};
+  for (const auto* directory : {&paths.log, &paths.raft_meta, &paths.merged_raft_meta}) {
+    std::filesystem::create_directory(*directory);
+  }
+
+  constexpr const char* local = "127.0.0.1:8401:7";
+  constexpr const char* first = "127.0.0.1:8402:7";
+  constexpr const char* second = "127.0.0.1:8403:7";
+  const compat::FollowerOptions mixed{.data_directory = {},
+                                      .group_id = kGroup,
+                                      .local_peer = local,
+                                      .snapshot_voters = {.peers = {local, first, second}, .old_peers = {}},
+                                      .storage_directories = paths,
+                                      .merged_meta_key = "interop_7"};
+  auto merged = mixed;
+  merged.storage_directories->raft_meta = paths.merged_raft_meta;
+  merged.storage_directories->merged_raft_meta.clear();
+
+  const auto open = [](const compat::FollowerOptions& options) {
+    std::error_code error;
+    auto replica = compat::FollowerReceiver::Open(options, error);
+    Check(error, "open metadata for recovery");
+    Require(replica != nullptr, "recover replica");
+    return replica;
+  };
+
+  const auto request_vote = [&](compat::FollowerReceiver& replica, int64_t term, const char* candidate, bool& granted) {
+    braft::RequestVoteRequest request;
+    request.set_group_id(kGroup);
+    request.set_peer_id(local);
+    request.set_server_id(candidate);
+    request.set_term(term);
+    request.set_last_log_term(0);
+    request.set_last_log_index(0);
+    std::string response;
+    return replica.RequestVote(request.SerializeAsString(), response, &granted);
+  };
+
+  const auto vote = [&](compat::FollowerReceiver& replica, int64_t term, const char* candidate) {
+    bool granted = false;
+    Check(request_vote(replica, term, candidate, granted), "request vote");
+    return granted;
+  };
+
+  const auto check_flat = [&](int64_t term, const char* candidate) {
+    compat::HardState state;
+    Check(compat::LoadHardState(paths.raft_meta, state), "read flat metadata");
+    Require(state.term == term && state.voted_for == candidate, "check term and vote in flat metadata");
+  };
+
+  Check(compat::SaveHardState(paths.raft_meta, {.term = 3, .voted_for = first}), "seed flat metadata");
+  {
+    auto replica = open(mixed);
+    Require(!vote(*replica, 3, second), "keep the vote from the flat file");
+  }
+  {
+    auto replica = open(merged);
+    Require(!vote(*replica, 3, second), "repair the merged store");
+    Require(vote(*replica, 4, second), "put a newer vote in the merged store");
+  }
+  {
+    auto replica = open(mixed);
+    Require(!vote(*replica, 4, first), "keep the vote from the merged store");
+    check_flat(4, second);
+    Require(vote(*replica, 5, first), "vote with mixed metadata");
+    check_flat(5, first);
+  }
+  {
+    auto replica = open(merged);
+    Require(!vote(*replica, 5, second), "persist the same vote in the merged store");
+  }
+
+  Check(compat::SaveHardState(paths.raft_meta, {.term = 5, .voted_for = {}}), "clear one side of a vote");
+  open(mixed);
+  check_flat(5, first);
+
+  {
+    auto replica = open(mixed);
+    const auto file = paths.raft_meta / "raft_meta";
+    const auto backup = paths.raft_meta / "backup";
+    std::filesystem::rename(file, backup);
+    std::filesystem::create_directory(file);
+    bool granted = false;
+    Require(request_vote(*replica, 6, second, granted) && !granted, "do not grant a vote after a file write fails");
+    quorumkit::Status status;
+    Require(bool(replica->GetStatus(status)), "stop after the required metadata write fails");
+    std::filesystem::remove(file);
+    std::filesystem::rename(backup, file);
+  }
+  {
+    auto replica = open(merged);
+    quorumkit::Status status;
+    Check(replica->GetStatus(status), "read the merged term after the failed write");
+    Require(status.hard_state.term == 5, "leave LevelDB unchanged when the flat write fails");
+  }
+
+  Check(compat::SaveHardState(paths.raft_meta, {.term = 5, .voted_for = second}), "write a conflicting vote");
+  std::error_code error;
+  Require(!compat::FollowerReceiver::Open(mixed, error) && error == std::errc::state_not_recoverable,
+          "refuse two votes in the same term");
+  check_flat(5, second);
+  Require(!vote(*open(merged), 5, second), "leave the merged vote unchanged");
 }
 #endif
 
@@ -1128,13 +1275,25 @@ int main(int argc, char** argv) {
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
 #ifdef QUORUMKIT_BRAFT_MERGED_META
-    if (argc == 5 && std::string_view(argv[1]) == "stock-merged") {
-      WriteStockMerged(argv[2], argv[3], std::stoull(argv[4]));
+    if (argc == 5) {
+      const std::string_view mode = argv[1];
+      Require(mode == "stock-merged" || mode == "stock-mixed", "unknown metadata scenario");
+      WriteStockMetadata(argv[2], argv[3], std::stoull(argv[4]), mode == "stock-mixed");
       return 0;
     }
 
     if (argc == 2 && std::string_view(argv[1]) == "merged-meta-handoff") {
       MergedMetaHandoff(argv[0]);
+      return 0;
+    }
+
+    if (argc == 2 && std::string_view(argv[1]) == "mixed-meta-handoff") {
+      MixedMetaHandoff(argv[0]);
+      return 0;
+    }
+
+    if (argc == 2 && std::string_view(argv[1]) == "mixed-meta-recovery") {
+      RecoverMixedMeta();
       return 0;
     }
 #endif
