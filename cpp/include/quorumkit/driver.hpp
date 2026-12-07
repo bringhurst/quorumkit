@@ -1,0 +1,189 @@
+#ifndef QUORUMKIT_DRIVER_HPP
+#define QUORUMKIT_DRIVER_HPP
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <variant>
+#include <vector>
+
+#include "quorumkit/protocol.hpp"
+#include "quorumkit/snapshot.hpp"
+#include "quorumkit/storage.hpp"
+
+namespace quorumkit {
+
+struct Status;
+
+namespace detail {
+class ReplicaState;
+struct DriverAccess;
+}  // namespace detail
+
+using TimeMs = uint64_t;
+
+struct DriverOptions {
+  uint32_t election_timeout_ms = 1000;
+  uint32_t election_jitter_ms = 1000;
+  uint32_t heartbeat_ms = 100;
+  uint64_t seed = 0;
+  std::size_t max_entries_per_append = 128;
+  std::size_t max_bytes_per_append = 64 * 1024 * 1024;
+  uint32_t voter_catchup_timeout_ms = 10000;
+  bool send_snapshots = true;
+};
+
+struct ReplicaConfig {
+  std::string group_id;
+  std::string local_peer;
+  VoterConfiguration initial_voters;
+};
+
+struct Startup {
+  // Return the latest complete published snapshot, if there is one.
+  std::function<std::error_code(std::optional<SnapshotMetadata>&)> find_snapshot;
+  std::function<std::error_code()> prepare;
+  std::function<std::error_code(const SnapshotMetadata&)> load_snapshot;
+};
+
+enum class RequestKind { kPreVote, kVote, kAppend, kSnapshot, kTransfer };
+
+struct RequestToken {
+  std::string peer;
+  RequestKind kind;
+  uint64_t term = 0;
+  uint64_t round = 0;
+  uint64_t id = 0;
+  TimeMs queued_at = 0;
+};
+
+using Request =
+    std::variant<protocol::VoteRequest, protocol::AppendRequest, protocol::SnapshotRequest, protocol::TransferRequest>;
+using Reply = std::variant<protocol::VoteResponse, protocol::AppendResponse, protocol::SnapshotResponse,
+                           protocol::TransferResponse>;
+
+struct OutboundRequest {
+  RequestToken token;
+  Request request;
+};
+
+enum class Role { kFollower, kCandidate, kLeader };
+
+struct ReplicaView {
+  Role role;
+  uint64_t term;
+  LogPosition last_log;
+  std::optional<std::string> known_leader;
+  VoterConfiguration voters;
+  uint64_t configuration_index;
+  uint64_t committed;
+  uint64_t applied;
+  bool changing_voters;
+  bool leader_ready;
+  bool transferring;
+};
+
+using SnapshotAdmission = std::variant<protocol::SnapshotResponse, uint64_t>;
+
+// The host owns the clock, authenticated transport, and application. Call
+// on one thread with nondecreasing times. Drain the outbox after each event.
+// Callbacks run on this thread and must not reenter the driver or throw.
+class Driver final {
+ public:
+  using Apply = std::function<std::error_code(uint64_t index, LogEntry entry)>;
+  using Appended = std::function<void(LogPosition)>;
+
+  [[nodiscard]] static std::unique_ptr<Driver> Open(ReplicaConfig replica, DriverOptions options,
+                                                    std::unique_ptr<Storage> storage, const Startup& startup,
+                                                    TimeMs now, Apply apply, std::error_code& ec);
+  ~Driver();
+
+  [[nodiscard]] std::error_code Tick(TimeMs now);
+  [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
+  [[nodiscard]] std::vector<OutboundRequest> TakeRequests();
+
+  [[nodiscard]] std::error_code ReceiveVote(TimeMs now, const protocol::VoteRequest& request, bool pre_vote,
+                                            protocol::VoteResponse& reply);
+  [[nodiscard]] std::error_code ReceiveAppend(TimeMs now, const protocol::AppendHeader& header,
+                                              std::span<const LogEntryView> entries, protocol::AppendResponse& reply);
+  [[nodiscard]] std::error_code ReceiveTransfer(TimeMs now, const protocol::TransferRequest& request,
+                                                protocol::TransferResponse& reply);
+
+  // Return the unchanged token to the instance that issued it. Pass no reply
+  // on a transport failure or timeout to allow another replication request.
+  [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const Reply* reply);
+
+  // Return a reply or a download ID. Stage the payload off-thread and
+  // complete the install with the ID. Pass no stage if the download fails.
+  [[nodiscard]] std::error_code BeginSnapshotInstall(TimeMs now, protocol::SnapshotRequest request,
+                                                     const std::function<std::error_code()>& prepare,
+                                                     SnapshotAdmission& admission);
+  [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
+                                                        protocol::SnapshotResponse& reply);
+  [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);
+
+  // Appended runs once the local log is durable, before any inline apply.
+  // A term match fences proposals across elections.
+  [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
+                                       LogPosition& position, const Appended& appended = {});
+  [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
+  // Cancel only before a joint configuration is written.
+  [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
+  [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer);
+  [[nodiscard]] bool TransferInProgress() const;
+  [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
+  [[nodiscard]] uint64_t AppliedIndex() const;
+
+ private:
+  friend struct detail::DriverAccess;
+
+  struct Transfer {
+    std::string peer;
+    uint64_t id;
+    TimeMs deadline;
+    bool sent = false;
+  };
+
+  Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
+         uint64_t applied, Apply apply);
+
+  [[nodiscard]] std::error_code GetStatus(Status& status) const;
+  [[nodiscard]] bool ExpectsReply(const RequestToken& token, TimeMs now, const Status& status) const;
+  [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
+  [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
+  [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
+  [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
+  [[nodiscard]] std::error_code QueueAppends();
+  [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
+  [[nodiscard]] std::error_code CheckQuorum();
+  [[nodiscard]] std::error_code ApplyCommitted();
+  void ResetElection();
+
+  std::unique_ptr<detail::ReplicaState> replica_;
+  std::string self_;
+  DriverOptions options_;
+  Apply apply_;
+  std::vector<OutboundRequest> outgoing_;
+  std::map<std::string, TimeMs> last_contact_;
+  TimeMs now_;
+  TimeMs election_deadline_;
+  TimeMs heartbeat_deadline_ = 0;
+  TimeMs quorum_deadline_ = 0;
+  uint64_t applied_;
+  uint64_t leader_barrier_ = 0;
+  uint64_t random_state_;
+  uint64_t transfer_id_ = 0;
+  std::optional<Transfer> transfer_;
+  std::optional<TimeMs> catchup_deadline_;
+  std::error_code stop_error_;
+};
+
+}  // namespace quorumkit
+
+#endif

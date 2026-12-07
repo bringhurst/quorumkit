@@ -199,16 +199,7 @@ std::unique_ptr<Storage> OpenStorage(const std::filesystem::path& directory, Seg
   return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes, directory / "raft_meta");
 }
 
-}  // namespace quorumkit::braft::detail
-
-namespace quorumkit::braft {
-
-std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
-  LogEntry entry;
-  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
-    return ec;
-  }
-
+std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {
   if (entry.kind == EntryKind::kConfiguration) {
     if (auto ec = detail::EncodeConfiguration(entry.voters.peers, entry.voters.old_peers,
                                               std::numeric_limits<int32_t>::max(), entry.data)) {
@@ -220,6 +211,19 @@ std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& 
             .type = detail::ToEntryType(entry.kind),
             .payload = std::move(entry.data)};
   return {};
+}
+
+}  // namespace quorumkit::braft::detail
+
+namespace quorumkit::braft {
+
+std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
+  LogEntry entry;
+  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
+    return ec;
+  }
+
+  return detail::ToStoredRecord(std::move(entry), record);
 }
 
 }  // namespace quorumkit::braft

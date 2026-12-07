@@ -220,24 +220,6 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return ec;
     }
 
-    std::optional<PublishedSnapshot> latest;
-    if (auto ec = LoadLatestSnapshot(options.replica.data_directory / "snapshot", latest)) {
-      return ec;
-    }
-
-    if (latest) {
-      if (!callbacks.load) {
-        return Invalid();
-      }
-
-      const auto& manifest = latest->manifest;
-      options.replica.snapshot = {.term = static_cast<uint64_t>(manifest.term),
-                                  .index = static_cast<uint64_t>(manifest.index)};
-      options.replica.snapshot_voters = {.peers = manifest.peers, .old_peers = manifest.old_peers};
-    } else if (options.replica.snapshot.index != 0 || options.replica.snapshot.term != 0) {
-      return Invalid();
-    }
-
     if (!options.driver.start_snapshot_reader) {
       options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
         return endpoint.Export(snapshot, address, reader);
@@ -245,21 +227,10 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     std::error_code ec;
-    auto opened = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec);
-    if (ec) {
+    const Driver::StartupCallbacks startup{.prepare = callbacks.prepare, .load = callbacks.load};
+    auto opened = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec, &startup);
+    if (!opened) {
       return ec;
-    }
-
-    if (callbacks.prepare) {
-      if (auto error = callbacks.prepare()) {
-        return error;
-      }
-    }
-
-    if (latest) {
-      if (auto error = callbacks.load(latest->directory, latest->manifest)) {
-        return error;
-      }
     }
 
     route = endpoint.Register(
@@ -284,7 +255,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
     directory_lock = std::move(storage_lock);
     driver = std::move(opened);
-    saved_through = options.replica.snapshot.index;
+    saved_through = driver->AppliedIndex();
     if (options.snapshot_interval_ms != 0 && callbacks.capture) {
       snapshot_due = Now() + options.snapshot_interval_ms;
     }

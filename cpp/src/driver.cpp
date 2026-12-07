@@ -1,0 +1,716 @@
+#include "quorumkit/driver.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <set>
+#include <utility>
+
+#include "replica_state.hpp"
+
+namespace quorumkit {
+namespace {
+
+TimeMs After(TimeMs now, TimeMs delay) { return now + std::min(delay, std::numeric_limits<TimeMs>::max() - now); }
+
+uint64_t PeerSeed(std::string_view peer, uint64_t seed) {
+  uint64_t hash = 14695981039346656037ULL ^ seed;
+  for (unsigned char byte : peer) {
+    hash = (hash ^ byte) * 1099511628211ULL;
+  }
+
+  return hash;
+}
+
+std::set<std::string> Voters(const VoterConfiguration& configuration) {
+  std::set<std::string> peers(configuration.peers.begin(), configuration.peers.end());
+  peers.insert(configuration.old_peers.begin(), configuration.old_peers.end());
+  return peers;
+}
+
+}  // namespace
+
+Driver::Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
+               uint64_t applied, Apply apply)
+    : replica_(std::move(replica)),
+      self_(std::move(self)),
+      options_(std::move(options)),
+      apply_(std::move(apply)),
+      now_(now),
+      election_deadline_(now),
+      applied_(applied),
+      random_state_(PeerSeed(self_, options_.seed)) {
+  ResetElection();
+}
+
+Driver::~Driver() = default;
+
+std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options, std::unique_ptr<Storage> storage,
+                                     const Startup& startup, TimeMs now, Apply apply, std::error_code& ec) {
+  if (!apply || !storage || options.heartbeat_ms == 0 || options.election_timeout_ms <= options.heartbeat_ms ||
+      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 ||
+      options.voter_catchup_timeout_ms == 0) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  std::optional<SnapshotMetadata> snapshot;
+  if (startup.find_snapshot) {
+    ec = startup.find_snapshot(snapshot);
+    if (ec) {
+      return {};
+    }
+  }
+
+  if (snapshot && (!startup.load_snapshot || snapshot->position.index == 0)) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  const auto position = snapshot ? snapshot->position : LogPosition{};
+  const auto verified = [&](LogPosition expected) {
+    if (snapshot && expected.index == position.index && expected.term == position.term) {
+      return std::error_code{};
+    }
+
+    return std::make_error_code(std::errc::invalid_argument);
+  };
+  auto replica =
+      detail::ReplicaState::Open({.group_id = std::move(config.group_id),
+                                  .local_peer = config.local_peer,
+                                  .snapshot = position,
+                                  .snapshot_voters = snapshot ? snapshot->voters : std::move(config.initial_voters)},
+                                 std::move(storage), verified, ec);
+  if (!replica) {
+    return {};
+  }
+
+  if (startup.prepare) {
+    ec = startup.prepare();
+    if (ec) {
+      return {};
+    }
+  }
+
+  if (snapshot) {
+    ec = startup.load_snapshot(*snapshot);
+    if (ec) {
+      return {};
+    }
+  }
+
+  return std::unique_ptr<Driver>(
+      new Driver(std::move(replica), std::move(config.local_peer), options, now, position.index, std::move(apply)));
+}
+
+std::error_code Driver::GetStatus(Status& status) const {
+  if (stop_error_) {
+    return stop_error_;
+  }
+
+  return replica_->GetStatus(status);
+}
+
+std::error_code Driver::GetView(ReplicaView& view) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  Role role = Role::kFollower;
+  if (status.role == QUORUMKIT_LEADER) {
+    role = Role::kLeader;
+  } else if (status.role == QUORUMKIT_CANDIDATE) {
+    role = Role::kCandidate;
+  }
+
+  view = {.role = role,
+          .term = status.hard_state.term,
+          .last_log = status.last_log,
+          .known_leader = replica_->KnownLeader(),
+          .voters = replica_->LatestVoters(),
+          .configuration_index = replica_->ConfigurationIndex(),
+          .committed = replica_->CommitIndex(),
+          .applied = applied_,
+          .changing_voters = replica_->ChangingVoters(),
+          .leader_ready = status.role == QUORUMKIT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
+          .transferring = TransferInProgress()};
+  return {};
+}
+
+std::optional<TimeMs> Driver::NextDeadline() const {
+  Status status;
+  if (GetStatus(status)) {
+    return std::nullopt;
+  }
+
+  if (status.role != QUORUMKIT_LEADER) {
+    return election_deadline_;
+  }
+
+  auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
+  if (transfer_) {
+    deadline = std::min(deadline, transfer_->deadline);
+  }
+
+  return catchup_deadline_ ? std::min(deadline, *catchup_deadline_) : deadline;
+}
+
+uint64_t Driver::AppliedIndex() const { return applied_; }
+
+std::vector<OutboundRequest> Driver::TakeRequests() { return std::exchange(outgoing_, {}); }
+
+void Driver::ResetElection() {
+  random_state_ += 0x9e3779b97f4a7c15ULL;
+  auto sample = random_state_;
+  sample = (sample ^ (sample >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  sample = (sample ^ (sample >> 27)) * 0x94d049bb133111ebULL;
+  sample ^= sample >> 31;
+  const auto jitter = sample % (static_cast<uint64_t>(options_.election_jitter_ms) + 1);
+  election_deadline_ = After(now_, options_.election_timeout_ms + jitter);
+}
+
+std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
+  if (now < now_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  now_ = now;
+  if (transfer_ && now >= transfer_->deadline) {
+    transfer_.reset();
+    std::erase_if(outgoing_, [](const auto& out) { return out.token.kind == RequestKind::kTransfer; });
+  }
+
+  if (auto ec = GetStatus(before)) {
+    return ec;
+  }
+
+  if (catchup_deadline_ && now >= *catchup_deadline_) {
+    catchup_deadline_.reset();
+    return replica_->CancelVoterCatchup();
+  }
+
+  return {};
+}
+
+std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
+  Status after;
+  if (auto ec = GetStatus(after)) {
+    stop_error_ = result ? result : ec;
+    transfer_.reset();
+    outgoing_.clear();
+    return stop_error_;
+  }
+
+  const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
+  if (stepped_down) {
+    leader_barrier_ = 0;
+    transfer_.reset();
+    outgoing_.clear();
+    last_contact_.clear();
+  }
+
+  if (reset_election || after.hard_state.term != before.hard_state.term || stepped_down) {
+    ResetElection();
+  }
+
+  if (!replica_->CatchingUpVoters()) {
+    catchup_deadline_.reset();
+  }
+
+  if (result) {
+    return result;
+  }
+
+  const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
+  if (became_leader) {
+    last_contact_.clear();
+    quorum_deadline_ = After(now_, options_.election_timeout_ms);
+    LogPosition noop;
+    if (auto ec = replica_->AppendLocal(EntryKind::kNoOp, {}, noop)) {
+      stop_error_ = ec;
+      outgoing_.clear();
+      return ec;
+    }
+
+    leader_barrier_ = noop.index;
+  }
+
+  if (auto ec = ApplyCommitted()) {
+    return ec;
+  }
+
+  if (became_leader) {
+    return QueueAppends();
+  }
+
+  if (transfer_) {
+    return QueueTransfer(after.hard_state.term);
+  }
+
+  if (after.role == QUORUMKIT_CANDIDATE &&
+      (before.role != after.role || before.hard_state.term != after.hard_state.term)) {
+    return QueueVotes(false);
+  }
+
+  if (after.pre_vote_term != 0 && before.pre_vote_round != after.pre_vote_round) {
+    return QueueVotes(true);
+  }
+
+  return {};
+}
+
+std::error_code Driver::QueueVotes(bool pre_vote) {
+  for (const auto& peer : Voters(replica_->LatestVoters())) {
+    if (peer == self_) {
+      continue;
+    }
+
+    protocol::VoteRequest request;
+    uint64_t round;
+    if (auto ec = replica_->MakeElectionRequest(peer, pre_vote, request, round)) {
+      return ec;
+    }
+
+    outgoing_.push_back({.token = {.peer = peer,
+                                   .kind = pre_vote ? RequestKind::kPreVote : RequestKind::kVote,
+                                   .term = request.term,
+                                   .round = round,
+                                   .queued_at = now_},
+                         .request = std::move(request)});
+  }
+
+  return {};
+}
+
+std::error_code Driver::QueueAppends() {
+  heartbeat_deadline_ = After(now_, options_.heartbeat_ms);
+  const auto peers = replica_->ReplicationPeers();
+  std::erase_if(last_contact_,
+                [&](const auto& contact) { return !std::binary_search(peers.begin(), peers.end(), contact.first); });
+
+  for (const auto& peer : peers) {
+    detail::ReplicaState::AppendBatch batch;
+    const auto ec = replica_->BuildAppend(peer, options_.max_entries_per_append, options_.max_bytes_per_append, batch);
+    if (ec == std::errc::operation_in_progress) {
+      continue;
+    }
+
+    if (ec == std::errc::result_out_of_range) {
+      if (!options_.send_snapshots) {
+        continue;
+      }
+
+      protocol::SnapshotRequest request;
+      uint64_t id;
+      if (auto error = replica_->BuildSnapshot(peer, request, id)) {
+        return error;
+      }
+
+      outgoing_.push_back(
+          {.token = {.peer = peer, .kind = RequestKind::kSnapshot, .term = request.term, .id = id, .queued_at = now_},
+           .request = std::move(request)});
+      continue;
+    }
+
+    if (ec) {
+      Status status;
+      if (replica_->GetStatus(status)) {
+        stop_error_ = ec;
+        outgoing_.clear();
+      }
+      return ec;
+    }
+
+    outgoing_.push_back({.token = {.peer = peer,
+                                   .kind = RequestKind::kAppend,
+                                   .term = batch.request.header.term,
+                                   .id = batch.id,
+                                   .queued_at = now_},
+                         .request = std::move(batch.request)});
+  }
+
+  return {};
+}
+
+std::error_code Driver::QueueTransfer(uint64_t term) {
+  if (transfer_->sent) {
+    return {};
+  }
+
+  protocol::TransferRequest request;
+  const auto ec = replica_->BuildTransfer(transfer_->peer, request);
+  if (ec == std::errc::resource_unavailable_try_again) {
+    return {};
+  }
+
+  if (ec) {
+    return ec;
+  }
+
+  transfer_->sent = true;
+  outgoing_.push_back({.token = {.peer = transfer_->peer,
+                                 .kind = RequestKind::kTransfer,
+                                 .term = term,
+                                 .id = transfer_->id,
+                                 .queued_at = now_},
+                       .request = std::move(request)});
+  return {};
+}
+
+std::error_code Driver::CheckQuorum() {
+  std::vector<std::string_view> contacts;
+  for (const auto& [peer, sent] : last_contact_) {
+    if (now_ - sent < options_.election_timeout_ms) {
+      contacts.push_back(peer);
+    }
+  }
+
+  quorum_deadline_ = After(now_, options_.heartbeat_ms);
+  return replica_->CheckLeaderQuorum(contacts);
+}
+
+std::error_code Driver::ApplyCommitted() {
+  while (applied_ < replica_->CommitIndex()) {
+    const auto index = applied_ + 1;
+    LogEntry record;
+    auto ec = replica_->ReadCommitted(index, record);
+    if (!ec) {
+      ec = apply_(index, std::move(record));
+    }
+
+    if (ec) {
+      stop_error_ = ec;
+      outgoing_.clear();
+      return ec;
+    }
+
+    applied_ = index;
+  }
+
+  return {};
+}
+
+std::error_code Driver::Tick(TimeMs now) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (before.role == QUORUMKIT_LEADER) {
+    if (now >= quorum_deadline_) {
+      if (auto ec = EndEvent(before, CheckQuorum())) {
+        return ec;
+      }
+
+      if (auto ec = GetStatus(before)) {
+        return ec;
+      }
+    }
+
+    return before.role == QUORUMKIT_LEADER && now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
+  }
+
+  if (now < election_deadline_) {
+    return {};
+  }
+
+  ResetElection();
+  if (!Voters(replica_->LatestVoters()).contains(self_)) {
+    return {};
+  }
+
+  Status after;
+  return EndEvent(before, replica_->BeginPreCampaign(after));
+}
+
+std::error_code Driver::ReceiveVote(TimeMs now, const protocol::VoteRequest& request, bool pre_vote,
+                                    protocol::VoteResponse& reply) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  protocol::VoteResponse response{};
+  const auto result = replica_->Vote(request, response, pre_vote);
+  if (auto ec = EndEvent(before, result, !pre_vote && response.granted)) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
+std::error_code Driver::ReceiveAppend(TimeMs now, const protocol::AppendHeader& header,
+                                      std::span<const LogEntryView> entries, protocol::AppendResponse& reply) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  protocol::AppendResponse response;
+  bool contact = false;
+  const auto result = replica_->ReceiveAppend(header, entries, response, contact);
+  if (auto ec = EndEvent(before, result, contact)) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
+std::error_code Driver::ReceiveTransfer(TimeMs now, const protocol::TransferRequest& request,
+                                        protocol::TransferResponse& reply) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  protocol::TransferResponse response;
+  if (auto ec = EndEvent(before, replica_->ReceiveTransfer(request, response))) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
+std::error_code Driver::BeginSnapshotInstall(TimeMs now, protocol::SnapshotRequest request,
+                                             const std::function<std::error_code()>& prepare,
+                                             SnapshotAdmission& admission) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  detail::ReplicaState::SnapshotAdmission result;
+  const auto ec = replica_->ReceiveSnapshot(std::move(request), prepare, result);
+  if (auto error = EndEvent(before, ec, result.contact)) {
+    return error;
+  }
+
+  admission = result.download_id ? SnapshotAdmission(*result.download_id) : SnapshotAdmission(result.reply);
+  return {};
+}
+
+std::error_code Driver::SaveSnapshot(TimeMs now, const CaptureSnapshot& capture) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  return EndEvent(before, replica_->CaptureAt(applied_, capture));
+}
+
+std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
+                                                protocol::SnapshotResponse& reply) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  protocol::SnapshotResponse response;
+  const auto old_commit = replica_->CommitIndex();
+  const auto result = replica_->InstallSnapshot(id, stage, response);
+  if (!result && replica_->CommitIndex() > old_commit) {
+    applied_ = replica_->CommitIndex();
+  }
+
+  if (auto ec = EndEvent(before, result)) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
+bool Driver::ExpectsReply(const RequestToken& token, TimeMs now, const Status& status) const {
+  switch (token.kind) {
+    case RequestKind::kPreVote:
+    case RequestKind::kVote:
+      return true;
+    case RequestKind::kAppend:
+      return status.role == QUORUMKIT_LEADER && replica_->HasPendingAppend(token.peer, token.id);
+    case RequestKind::kSnapshot:
+      return status.role == QUORUMKIT_LEADER && replica_->HasPendingSnapshot(token.peer, token.id);
+    case RequestKind::kTransfer:
+      return status.role == QUORUMKIT_LEADER && transfer_ && now < transfer_->deadline && token.id == transfer_->id &&
+             token.peer == transfer_->peer && token.term == status.hard_state.term;
+  }
+
+  return false;
+}
+
+std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Reply* reply) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (token.queued_at > now) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (!ExpectsReply(token, now, before)) {
+    return EndEvent(before, {});
+  }
+
+  std::error_code result;
+  bool wrong_reply = false;
+  switch (token.kind) {
+    case RequestKind::kPreVote:
+    case RequestKind::kVote:
+      if (const auto* response = reply ? std::get_if<protocol::VoteResponse>(reply) : nullptr) {
+        Status after;
+        const auto round = token.kind == RequestKind::kPreVote ? std::optional{token.round} : std::nullopt;
+        result = replica_->ReceiveElectionReply(token.peer, round, token.term, *response, after);
+      } else {
+        wrong_reply = reply != nullptr;
+      }
+      break;
+    case RequestKind::kAppend:
+    case RequestKind::kSnapshot: {
+      bool contact;
+      if (token.kind == RequestKind::kAppend) {
+        const auto* response = reply ? std::get_if<protocol::AppendResponse>(reply) : nullptr;
+        wrong_reply = reply && !response;
+        result = replica_->CompleteAppend(token.peer, token.id, response, &contact);
+      } else {
+        const auto* response = reply ? std::get_if<protocol::SnapshotResponse>(reply) : nullptr;
+        wrong_reply = reply && !response;
+        result = replica_->CompleteSnapshot(token.peer, token.id, response, &contact);
+      }
+
+      if (!result && contact) {
+        last_contact_[token.peer] = token.queued_at;
+      }
+      break;
+    }
+    case RequestKind::kTransfer:
+      if (reply) {
+        const auto* response = std::get_if<protocol::TransferResponse>(reply);
+        wrong_reply = !response;
+        if (response) {
+          result = replica_->CompleteTransfer(*response);
+        }
+      }
+      break;
+  }
+
+  if (wrong_reply && !result) {
+    result = std::make_error_code(std::errc::bad_message);
+  }
+
+  return EndEvent(before, result);
+}
+
+std::error_code Driver::CheckLeader(uint64_t expected_term, Status before) const {
+  if (before.role != QUORUMKIT_LEADER || before.hard_state.term != expected_term) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  if (transfer_) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  return {};
+}
+
+bool Driver::TransferInProgress() const { return !stop_error_ && transfer_.has_value(); }
+
+std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  if (peer == self_) {
+    return {};
+  }
+
+  if (!peer) {
+    if (replica_->ChangingVoters()) {
+      return std::make_error_code(std::errc::operation_in_progress);
+    }
+
+    peer = replica_->PreferredTransferTarget();
+    if (!peer) {
+      return std::make_error_code(std::errc::host_unreachable);
+    }
+  }
+
+  if (transfer_id_ == std::numeric_limits<uint64_t>::max()) {
+    return std::make_error_code(std::errc::value_too_large);
+  }
+
+  transfer_ =
+      Transfer{.peer = std::move(*peer), .id = ++transfer_id_, .deadline = After(now_, options_.election_timeout_ms)};
+  if (auto ec = QueueTransfer(expected_term)) {
+    transfer_.reset();
+    return ec;
+  }
+
+  return {};
+}
+
+std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,
+                               const Appended& appended) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  const auto ec = replica_->AppendLocal(EntryKind::kData, payload, position);
+  if (!ec && appended) {
+    appended(position);
+  }
+
+  if (auto result = EndEvent(before, ec)) {
+    return result;
+  }
+
+  return QueueAppends();
+}
+
+std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers)))) {
+    return ec;
+  }
+
+  if (replica_->CatchingUpVoters()) {
+    catchup_deadline_ = After(now_, options_.voter_catchup_timeout_ms);
+  }
+
+  return QueueAppends();
+}
+
+std::error_code Driver::CancelVoterCatchup(TimeMs now, uint64_t expected_term) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  return EndEvent(before, replica_->CancelVoterCatchup());
+}
+
+}  // namespace quorumkit

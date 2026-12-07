@@ -20,12 +20,13 @@ dependencies, and exercise the C and C++ interfaces.
 
 - [`lean/`](lean/) contains the consensus rules and their proofs.
 - [`c/`](c/) wraps Lean and defines the C ABI in [`quorumkit.h`](c/include/quorumkit.h).
-- [`cpp/`](cpp/) contains the C++ library and its storage interfaces.
+- [`cpp/`](cpp/) contains the typed C++ driver and its storage interfaces.
 - [`cpp/core/`](cpp/core/) wraps the C ABI for callers of the Lean transitions.
 - [`compat/`](compat/) contains optional compatibility adapters.
 
-Create, use, and destroy each `Replica` on one thread. A direct caller must
-sync a new term, vote, or log edit before acknowledging a request.
+Link `QuorumKit::QuorumKit` and include `quorumkit/driver.hpp`. The driver
+runs elections, replication, voter changes, and ordered apply on one
+thread. The host owns storage, transport, and time.
 
 ## Documentation
 

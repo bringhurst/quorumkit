@@ -5,8 +5,9 @@ sidebar_position: 1
 
 # QuorumKit
 
-QuorumKit is a Raft library with consensus rules checked in Lean. Use the C
-ABI or the C++ replica API to drive those rules from your application.
+QuorumKit is a Raft library with consensus rules checked in Lean. Use the
+C++ driver to run a replica with your storage and transport. Language
+bindings can use the C ABI to call the Lean transitions.
 
 - [Tutorials](./tutorials/first-replica.md) start with a single-voter election.
 - [How-to guides](./how-to/build-and-test.md) cover builds and testing.
