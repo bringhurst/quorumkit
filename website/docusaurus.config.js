@@ -16,11 +16,22 @@ module.exports = {
       },
     ],
   ],
+  plugins: [
+    [
+      '@docusaurus/plugin-content-docs',
+      {
+        id: 'braft',
+        path: '../compat/braft/docs',
+        routeBasePath: 'compat/braft',
+      },
+    ],
+  ],
   themeConfig: {
     navbar: {
       title: 'QuorumKit',
       items: [
         { type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs' },
+        { to: '/compat/braft/', label: 'Compatibility adapters' },
         { href: 'https://github.com/bringhurst/quorumkit', label: 'GitHub', position: 'right' },
       ],
     },

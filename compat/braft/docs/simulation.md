@@ -1,10 +1,10 @@
-# First cluster
+# Simulate a cluster
 
 Install Elan, CMake, a C++20 compiler, and protobuf with `protoc`. Run these
 commands from a QuorumKit checkout:
 
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
 cmake --build build
 ./build/quorumkit_driver_simulation 42
 ```
@@ -18,4 +18,9 @@ that a new write reaches the learner.
 The seed controls election jitter and network delay. The simulator runs the
 scenario twice and checks that both runs produce the same event trace.
 
-See [Build and test](../how-to/build-and-test.md) for the full test commands.
+The simulator uses the same driver and disk codecs as the live adapter. It
+runs without a network listener. It checks recovery from a partial record
+header. It does not model which writes survive a power loss.
+
+Run `ctest --test-dir build -L simulation` to run the configured seeds. See
+[Build](./index.md#build) for the other test commands.

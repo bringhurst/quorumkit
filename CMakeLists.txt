@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(QuorumKit LANGUAGES C CXX)
 
-option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" ON)
+option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" OFF)
 option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
 include(CTest)
 
