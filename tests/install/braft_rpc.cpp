@@ -7,6 +7,7 @@
 
 #include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/live_replica.hpp"
+#include "quorumkit/braft/peer_id.hpp"
 
 int main() {
   std::error_code ec;
@@ -15,6 +16,13 @@ int main() {
   assert(!ec && runtime);
   const auto address = runtime->Address();
   assert(address.starts_with("127.0.0.1:"));
+
+  const auto name = address + ":-7:0";
+  const auto replica = quorumkit::braft::ParseReplicaId(name);
+  assert(replica && replica->endpoint == address && replica->index == -7);
+  assert(!quorumkit::braft::ParseReplicaId(address));
+  assert(!quorumkit::braft::ParseReplicaId(address + ":0:1"));
+  assert(!quorumkit::braft::ParseReplicaId(address + ":2147483648"));
 
   brpc::Channel channel;
   brpc::ChannelOptions options;
