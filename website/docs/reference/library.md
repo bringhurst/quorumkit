@@ -1,7 +1,7 @@
 # Library reference
 
-Link the CMake target `quorumkit_native` to use the C ABI or the C++ wrapper.
-Include `quorumkit.h` in C or `quorumkit/replica.hpp` in C++.
+Link `QuorumKit::QuorumKit` in CMake and include `quorumkit/replica.hpp` to
+use the C++ library. For C, link `quorumkit_native` and include `quorumkit.h`.
 
 | Interface | Use |
 | --- | --- |
@@ -13,6 +13,10 @@ Include `quorumkit.h` in C or `quorumkit/replica.hpp` in C++.
 | `AppendLocal`, `LeaderCommit` | Advance the leader's log and commit entries using durable matches. |
 | `AppendMembership`, `MembershipCommitted` | Enter joint consensus and finish a voter change. |
 | `InstallSnapshot` | Check the snapshot position and decide whether to keep the log suffix. |
+
+Use `RecoverReplica` with a `Storage` implementation to open a replica from
+its term, vote, log, and snapshot position. Recovery verifies a published
+snapshot before discarding a conflicting log suffix.
 
 Keep the handle on one thread. The host stores log payloads and writes each
 term, vote, or log edit before using it to acknowledge a request.

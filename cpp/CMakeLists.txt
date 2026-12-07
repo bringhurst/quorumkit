@@ -38,3 +38,9 @@ set_target_properties(quorumkit_native PROPERTIES C_STANDARD 11 BUILD_RPATH "${l
 target_include_directories(quorumkit_native PUBLIC include)
 target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/include")
 target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
+
+add_library(quorumkit_cpp STATIC src/recovery.cpp)
+set_target_properties(quorumkit_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_features(quorumkit_cpp PUBLIC cxx_std_20)
+target_link_libraries(quorumkit_cpp PUBLIC quorumkit_native)
+add_library(QuorumKit::QuorumKit ALIAS quorumkit_cpp)

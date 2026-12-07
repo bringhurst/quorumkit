@@ -6,6 +6,7 @@
 
 #include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
+#include "quorumkit/recovery.hpp"
 #include "segment_storage.hpp"
 
 namespace quorumkit::braft {
@@ -27,14 +28,14 @@ bool ValidVoters(const VoterConfiguration& voters) {
   return !voters.peers.empty() && detail::ValidPeers(voters.peers) && detail::ValidPeers(voters.old_peers);
 }
 
-std::error_code CheckPublishedSnapshot(const FollowerOptions& options) {
+std::error_code CheckPublishedSnapshot(const FollowerOptions& options, LogPosition position) {
   std::optional<PublishedSnapshot> snapshot;
   if (auto ec = LoadLatestSnapshot(options.data_directory / "snapshot", snapshot)) {
     return ec;
   }
 
-  const SnapshotManifest recovered{.index = static_cast<int64_t>(options.snapshot.index),
-                                   .term = static_cast<int64_t>(options.snapshot.term),
+  const SnapshotManifest recovered{.index = static_cast<int64_t>(position.index),
+                                   .term = static_cast<int64_t>(position.term),
                                    .peers = options.snapshot_voters.peers,
                                    .old_peers = options.snapshot_voters.old_peers,
                                    .files = {}};
@@ -75,72 +76,15 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return nullptr;
   }
 
-  TermVote durable;
-  ec = storage->LoadTermVote(durable);
-  if (ec) {
+  const auto verify = [&options](LogPosition position) { return CheckPublishedSnapshot(options, position); };
+  auto recovered = RecoverReplica(*storage, snapshot, verify, ec);
+  if (!recovered) {
     return nullptr;
   }
 
-  const auto base = snapshot.index;
-  const auto base_term = storage->Term(base);
-  if (storage->FirstIndex() > base + 1 || snapshot.term > durable.term) {
-    ec = Invalid();
-    return nullptr;
-  }
-
-  if (base_term && *base_term != snapshot.term) {
-    // A crash after publication can leave the old conflicting suffix on disk.
-    // Only discard it when the caller opened the durable snapshot.
-    ec = CheckPublishedSnapshot(options);
-    if (ec) {
-      return nullptr;
-    }
-
-    ec = storage->ReplaceSuffix(storage->FirstIndex() - 1, {});
-    if (ec) {
-      return nullptr;
-    }
-  }
-
-  if (storage->LastIndex() < base) {
-    ec = storage->CompactPrefix(base + 1);
-    if (ec) {
-      return nullptr;
-    }
-  }
-
-  auto last = snapshot;
-  if (storage->LastIndex() > base) {
-    last.index = storage->LastIndex();
-    last.term = storage->Term(last.index).value_or(0);
-    if (last.term < snapshot.term || last.term == 0 || last.term > durable.term) {
-      ec = Invalid();
-      return nullptr;
-    }
-  }
-
-  // A recovered vote takes slot zero even if that peer left the configuration.
-  auto replica =
-      Replica::Create({.term = durable.term, .voted_for = 0, .has_vote = durable.voted_for.has_value()}, last);
-  if (!replica) {
-    ec = std::make_error_code(std::errc::io_error);
-    return nullptr;
-  }
-
-  auto receiver = std::unique_ptr<FollowerReceiver>{
-      new FollowerReceiver(std::move(options), std::move(durable), std::move(*replica), std::move(storage))};
-  receiver->terms_.reserve(last.index - snapshot.index);
-  uint64_t preceding = snapshot.term;
-  for (uint64_t index = snapshot.index + 1; index <= last.index; ++index) {
-    const auto term = receiver->storage_->Term(index);
-    if (!term || *term < preceding) {
-      ec = std::make_error_code(std::errc::illegal_byte_sequence);
-      return nullptr;
-    }
-
-    preceding = *term;
-    receiver->terms_.push_back(preceding);
-  }
+  auto receiver = std::unique_ptr<FollowerReceiver>{new FollowerReceiver(
+      std::move(options), std::move(recovered->term_vote), std::move(recovered->replica), std::move(storage))};
+  receiver->terms_ = std::move(recovered->log_terms);
 
   ec = receiver->RecoverVoters();
   if (ec) {
