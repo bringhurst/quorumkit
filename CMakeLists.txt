@@ -8,19 +8,10 @@ include(CTest)
 add_subdirectory(cpp)
 
 if(QUORUMKIT_BUILD_BRAFT_COMPAT)
+  set(QUORUMKIT_BUILD_SIMULATION_TESTS ${BUILD_TESTING})
   add_subdirectory(compat/braft)
 endif()
 
 if(BUILD_TESTING)
   add_test(NAME quorumkit-native COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/test.sh")
-
-  if(TARGET quorumkit_braft_follower)
-    add_executable(quorumkit_driver_simulation tests/driver_simulation.cpp)
-    target_link_libraries(quorumkit_driver_simulation PRIVATE quorumkit_braft_follower)
-
-    foreach(seed 1 7 21 42 100 1729)
-      add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
-      set_tests_properties(quorumkit-simulation-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
-    endforeach()
-  endif()
 endif()

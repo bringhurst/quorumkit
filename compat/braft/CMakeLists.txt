@@ -40,6 +40,17 @@ target_link_libraries(
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 
+if(QUORUMKIT_BUILD_SIMULATION_TESTS)
+  add_executable(quorumkit_driver_simulation tests/driver_simulation.cpp)
+  target_link_libraries(quorumkit_driver_simulation PRIVATE quorumkit_braft_follower)
+  set_target_properties(quorumkit_driver_simulation PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+
+  foreach(seed 1 7 21 42 100 1729)
+    add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
+    set_tests_properties(quorumkit-simulation-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
+  endforeach()
+endif()
+
 if(TARGET brpc::brpc)
   set(quorumkit_brpc brpc::brpc)
 elseif(QUORUMKIT_BUILD_BRPC)
