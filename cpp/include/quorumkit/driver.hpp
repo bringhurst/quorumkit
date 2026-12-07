@@ -88,6 +88,15 @@ struct OutboundRequest {
 
 enum class Role { kFollower, kCandidate, kLeader };
 
+// A local view of the leader's replication work for one peer.
+struct PeerReplication {
+  std::string peer;
+  uint64_t next_index;  // Start of the next batch or the one in flight.
+  uint64_t append_entries;
+  bool installing_snapshot;
+  std::optional<uint64_t> read_only_from;
+};
+
 struct ReplicaView {
   Role role;
   uint64_t term;
@@ -102,6 +111,7 @@ struct ReplicaView {
   bool leader_ready;
   bool transferring;
   bool read_only = false;
+  std::vector<PeerReplication> replication{};  // Empty on followers and candidates.
 };
 
 using SnapshotAdmission = std::variant<protocol::SnapshotResponse, uint64_t>;

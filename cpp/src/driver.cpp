@@ -138,7 +138,8 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .changing_voters = replica_->ChangingVoters(),
           .leader_ready = status.role == QUORUMKIT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
           .transferring = TransferInProgress(),
-          .read_only = replica_->ReadOnly(status)};
+          .read_only = replica_->ReadOnly(status),
+          .replication = role == Role::kLeader ? replica_->ReplicationView() : std::vector<PeerReplication>{}};
   return {};
 }
 

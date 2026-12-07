@@ -45,6 +45,11 @@ opening and closing a node, applying tasks, reporting node status, reading
 local applied data, adding and removing voters, replacing the voter list,
 and transferring leadership. Close the nodes before destroying their server.
 Run blocking node methods outside the replica callbacks.
+Leader status includes the pending log range and peer replication progress.
+Peers in the current voter list are stable followers. Other replication targets
+are unstable followers. The shim leaves per-peer send times and error counts
+and the applying index at zero.
+
 `reset_election_timeout_ms` changes the local election and heartbeat timers
 without starting an election. The one-argument form keeps the sum of the
 election timeout and clock drift. The two-argument form ignores invalid

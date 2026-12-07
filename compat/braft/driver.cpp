@@ -408,7 +408,8 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .changing_voters = current.changing_voters,
           .leader_ready = current.leader_ready,
           .transferring = current.transferring,
-          .read_only = current.read_only};
+          .read_only = current.read_only,
+          .replication = std::move(current.replication)};
   return {};
 }
 

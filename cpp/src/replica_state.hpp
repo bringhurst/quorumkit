@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "quorumkit/driver.hpp"
 #include "quorumkit/protocol.hpp"
 #include "quorumkit/recovery.hpp"
 #include "quorumkit/replica.hpp"
@@ -48,6 +49,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code CancelVoterCatchup();
   [[nodiscard]] uint64_t ConfigurationIndex() const;
   [[nodiscard]] std::vector<std::string> ReplicationPeers() const;
+  [[nodiscard]] std::vector<PeerReplication> ReplicationView() const;
   [[nodiscard]] std::error_code SetReadOnly(bool read_only);
   [[nodiscard]] bool ReadOnly(Status status) const;
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
