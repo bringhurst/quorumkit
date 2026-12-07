@@ -100,7 +100,10 @@ previous index. A delayed reply describes the disk at acceptance time.
 its campaign stays live. `acknowledgment_matches_live_leader` connects
 these steps: a follower that sent a reply in the live leader's term had
 the leader's current prefix through the reply's index when it wrote the
-log. The model does not count those replies toward commit yet.
+log. The model accepts a reply only at an online leader in that term.
+The leader records the highest matched index per peer and clears the
+scores when it starts a new term or stops its campaign. The model does
+not use the indexes to advance commit yet.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies

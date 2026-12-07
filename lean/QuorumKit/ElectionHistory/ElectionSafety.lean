@@ -160,7 +160,7 @@ private theorem sound_timeout {voters cluster peer hard c} (sound : Sound voters
   let g : Grant := ⟨peer, c.term, peer⟩
   have recorded := sound_record (g := g) updatedSound
     (by simpa [updated, g, Cluster.update] using term) (by simpa [updated, g, Cluster.update] using vote)
-  have campaigning := sound_save (c := c) (node := { cluster.nodes peer with hard }) recorded (by
+  have campaigning := sound_save (c := c) (node := { cluster.nodes peer with hard, matchIndex := fun _ => 0 }) recorded (by
     intro other member same
     have held := recorded.durable other member
     simpa [updated, Cluster.update, same] using held) owner (by
@@ -183,7 +183,8 @@ private theorem sound_request {voters cluster voter request} (sound : Sound vote
   let node := cluster.nodes voter
   let hard := (QuorumKit.step node.hard request).1
   let campaign := if hard.term = node.hard.term then node.campaign else none
-  let updated := cluster.update voter { node with hard, campaign }
+  let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
+  let updated := cluster.update voter { node with hard, campaign, matchIndex }
 
   have saved : Sound voters updated := sound_update sound (by
     intro a member same
@@ -278,6 +279,9 @@ private theorem sound_step {voters before after} (sound : Sound voters before)
     unfold Cluster.handleAppend at member
     dsimp only at member
     split at member <;> simpa using member
+  | matchReply append _ _ =>
+    exact sound_update sound (fun g member same => by simpa [Node.recordMatch, same] using sound.durable g member)
+      (sound.campaigns append.sender)
   | drop slot =>
     -- Loss removes network messages and leaves the grant history alone.
     exact ⟨sound.consistent, sound.durable,

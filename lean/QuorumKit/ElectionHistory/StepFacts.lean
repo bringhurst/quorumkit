@@ -34,11 +34,15 @@ inductive StepFacts (voters : List Peer) (before : Cluster) : Cluster → Prop w
       (made : (before.nodes sender).makeAppend sender recipient prev count = some append) :
       StepFacts voters before { before with network := .append append :: before.network }
   | receive (append : Append) (queued : Message.append append ∈ before.network) :
+      StepFacts voters before (before.handleAppend append)
+  | matchReply (append : Append) (queued : Message.acknowledged append ∈ before.network)
+      (countable : (before.nodes append.sender).canCountAppendReply voters append = true) :
       StepFacts voters before
-        (before.handleAppend append)
+        (before.update append.sender ((before.nodes append.sender).recordMatch append.recipient append.through))
   | drop (slot : Nat) : StepFacts voters before { before with network := before.network.eraseIdx slot }
   | crash (peer : Peer) :
-      StepFacts voters before (before.update peer { before.nodes peer with campaign := none, online := false })
+      StepFacts voters before
+        (before.update peer { before.nodes peer with campaign := none, matchIndex := fun _ => 0, online := false })
   | restart (peer : Peer) :
       StepFacts voters before (before.update peer { before.nodes peer with online := true })
   | unchanged : StepFacts voters before before
@@ -116,6 +120,20 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
         simp [step, message] at taken
         rw [← taken.2]
         exact .receive append (List.mem_of_getElem? message)
+  | appendReply slot =>
+    cases message : before.network[slot]? with
+    | none => simp [step, message] at taken
+    | some packet =>
+      cases packet with
+      | request _ _ | grant _ | append _ => simp [step, message] at taken
+      | acknowledged append =>
+        by_cases countable : (before.nodes append.sender).canCountAppendReply voters append = true
+        · simp [step, message, countable] at taken
+          rw [← taken]
+          exact .matchReply append (List.mem_of_getElem? message) countable
+        · simp [step, message, countable] at taken
+          rw [← taken]
+          exact .unchanged
   | drop slot =>
     cases Option.some.inj taken
     exact .drop slot

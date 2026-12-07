@@ -93,4 +93,15 @@ example : (run missingBoundary).map acknowledgments = some [] := by decide
 example : (run (missingBoundary ++ [.sendAppend 1 2 0 1, .append 0, .crash 2, .restart 2, .append 2])).map
     acknowledgments = some [(1, 0), (1, 1)] := by decide
 
+private def firstMatch : List Action :=
+  missingBoundary ++ [.sendAppend 1 2 0 1, .append 0, .appendReply 0]
+
+/-- An older reply and a duplicate cannot lower a voter match. Replies
+from term one cannot count after the same replica wins in term two. -/
+example : (run (firstMatch ++ [.propose 1 102, .sendAppend 1 2 1 1, .append 0,
+    .appendReply 0, .appendReply 2, .appendReply 0])).map (fun c => (c.nodes 1).matchIndex 2) = some 2 := by decide
+
+example : (run (firstMatch ++ [.crash 1, .restart 1, .timeout 1, .request 0, .reply 0, .appendReply 3])).map
+    (fun c => (winners c, (c.nodes 1).matchIndex 2)) = some ([(1, 2), (1, 1)], 0) := by decide
+
 end QuorumKit.ElectionHistory
