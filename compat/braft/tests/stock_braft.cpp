@@ -13,6 +13,7 @@
 #include <butil/logging.h>
 #include <gflags/gflags.h>
 #include <spawn.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
@@ -31,6 +32,7 @@ extern char** environ;
 #include <future>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -446,6 +448,165 @@ void AttachListener() {
   server.Join();
 }
 
+std::string ReserveDualStackAddress() {
+  butil::EndPoint listen;
+  Require(butil::str2endpoint("[::]:0", &listen) == 0, "parse dual-stack listener");
+  const butil::fd_guard socket(butil::tcp_listen(listen));
+  Require(socket >= 0 && butil::get_local_side(socket, &listen) == 0, "reserve dual-stack port");
+  return butil::endpoint2str(listen).c_str();
+}
+
+void RouteSamePeerOnBothAddressFamilies() {
+  TempDirectory a_directory;
+  TempDirectory b_directory;
+  const std::string a = "192.0.2.1:8100:7";
+  const std::string b = "192.0.2.2:8100:9";
+  std::map<std::string_view, std::vector<std::string>> addresses;
+  std::atomic<int> family{AF_UNSPEC};
+  std::atomic<bool> received_v4{false};
+  std::atomic<bool> received_v6{false};
+  std::atomic<bool> b_sent_v4{false};
+  std::atomic<bool> b_sent_v6{false};
+  const auto resolve = [&](std::string_view group, std::string_view peer) -> std::vector<std::string> {
+    if (group != kGroup || !addresses.contains(peer)) {
+      return {};
+    }
+
+    const auto& pool = addresses.at(peer);
+    switch (family.load()) {
+      case AF_INET:
+        return {pool.front()};
+      case AF_INET6:
+        return {pool.back()};
+      default:
+        return pool;
+    }
+  };
+  const auto authorize = [&](auto, const compat::RpcAddress& address) {
+    if (address.group != kGroup || (address.sender != a && address.sender != b) ||
+        (address.recipient != a && address.recipient != b)) {
+      return false;
+    }
+
+    const bool v6 = address.remote_ip == "::1";
+    const bool v4 = address.remote_ip == "127.0.0.1";
+    if (address.recipient == b) {
+      if (v6) {
+        received_v6 = true;
+      } else if (v4) {
+        received_v4 = true;
+      }
+    } else if (address.sender == b) {
+      if (v6) {
+        b_sent_v6 = true;
+      } else if (v4) {
+        b_sent_v4 = true;
+      }
+    }
+
+    return true;
+  };
+  std::error_code error;
+  using OutboundFamily = compat::LiveRuntime::OutboundFamily;
+  const auto runtime = [&](OutboundFamily outbound_family) {
+    for (int attempt = 0; attempt < 8; ++attempt) {
+      auto live = compat::LiveRuntime::Start(
+          {.listen = ReserveDualStackAddress(),
+           .authorize = authorize,
+           .resolve_peer =
+               [&, outbound_family](std::string_view group, std::string_view peer) {
+                 if (outbound_family == OutboundFamily::kIPv4 && group == kGroup && addresses.contains(peer)) {
+                   return addresses.at(peer);
+                 }
+
+                 return resolve(group, peer);
+               },
+           .outbound_family = outbound_family},
+          error);
+      if (live) {
+        return live;
+      }
+    }
+
+    throw std::system_error(error, "open dual-stack listener");
+  };
+  auto a_runtime = runtime(OutboundFamily::kAny);
+  auto b_runtime = runtime(OutboundFamily::kIPv4);
+  const auto loopback = [](const compat::LiveRuntime& live) {
+    const auto address = live.Address();
+    const auto port = address.substr(address.find_last_of(':'));
+    return std::vector<std::string>{"127.0.0.1" + port, "[::1]" + port};
+  };
+  addresses.emplace(a, loopback(*a_runtime));
+  addresses.emplace(b, loopback(*b_runtime));
+
+  Applied leader_applied;
+  Applied follower_applied;
+  const auto open = [&](const auto& live, const auto& directory, const std::string& peer, Applied& applied,
+                        uint32_t election_ms) {
+    auto replica = compat::LiveReplica::Open(live,
+                                             {.replica = {.data_directory = directory.Path(),
+                                                          .group_id = kGroup,
+                                                          .local_peer = peer,
+                                                          .snapshot_voters = {.peers = {a, b}, .old_peers = {}}},
+                                              .driver = {.election_timeout_ms = election_ms,
+                                                         .election_jitter_ms = 0,
+                                                         .heartbeat_ms = 50,
+                                                         .snapshot_address = addresses.at(peer).front()}},
+                                             {.apply =
+                                                  [&](auto, const auto& entry) {
+                                                    if (entry.type == compat::EntryType::kData) {
+                                                      applied.Append(entry.payload);
+                                                    }
+                                                    return std::error_code{};
+                                                  },
+                                              .load = {},
+                                              .capture = {},
+                                              .view = [&](const auto& view) { applied.Observe(view); },
+                                              .failed = {}},
+                                             error);
+    Check(error, "open replica with a separate address list");
+    return replica;
+  };
+  auto follower = open(b_runtime, b_directory, b, follower_applied, 3000);
+  auto leader = open(a_runtime, a_directory, a, leader_applied, 350);
+  const auto term = leader_applied.WaitForLeader();
+
+  family = AF_INET;
+  received_v4 = false;
+  Submit(*leader, term, "over IPv4");
+  follower_applied.WaitForData({"over IPv4"});
+  Require(received_v4, "deliver to the same peer over IPv4");
+
+  family = AF_INET6;
+  received_v6 = false;
+  Submit(*leader, term, "over IPv6");
+  follower_applied.WaitForData({"over IPv4", "over IPv6"});
+  Require(received_v6, "deliver to the same peer over IPv6");
+
+  RunCommand(
+      *leader,
+      [&](auto& driver, auto) {
+        compat::ReplicaView view;
+        if (const auto ec = driver.GetView(view)) {
+          return ec;
+        }
+
+        return view.voters.peers == std::vector<std::string>{a, b} && view.known_leader == a
+                   ? std::error_code{}
+                   : std::make_error_code(std::errc::state_not_recoverable);
+      },
+      "inspect voter identity after routing changes");
+
+  RunCommand(
+      *leader, [&](auto& driver, auto now) { return driver.TransferLeadership(now, term, b); },
+      "send transfer over IPv6 to an IPv4-only sender");
+  const auto next_term = follower_applied.WaitForLeader(term);
+  Submit(*follower, next_term, "from the IPv4-only sender");
+  leader_applied.WaitForData({"over IPv4", "over IPv6", "from the IPv4-only sender"});
+  Require(b_sent_v4 && !b_sent_v6, "initiate new requests only over IPv4");
+}
+
 void LimitServedSnapshotBytes() {
   TempDirectory root;
   constexpr std::string_view payload = "snapshot payload";
@@ -524,7 +685,7 @@ void LimitServedSnapshotBytes() {
   Require(calls == 3 && returned == 2, "limit only file payloads");
 }
 
-enum class SnapshotDownload { kRetry, kExpire, kStop, kLocalLimit, kStopWaiting, kFailWaiting };
+enum class SnapshotDownload { kRetry, kExpire, kStop, kLocalLimit, kStopWaiting, kFailWaiting, kIPv4Egress };
 
 void DownloadSnapshot(SnapshotDownload scenario) {
   TempDirectory root;
@@ -544,14 +705,17 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   std::atomic<int> chunk_attempts = 0;
   std::atomic<int> reservations = 0;
   const bool local_limit = scenario == SnapshotDownload::kLocalLimit;
+  const bool ipv4_egress = scenario == SnapshotDownload::kIPv4Egress;
+  std::atomic<int> file_calls = 0;
   auto files = compat::MakeFileRpcService([&](auto, auto packet, auto reply) {
+    ++file_calls;
     braft::GetFileRequest request;
     if (!request.ParseFromString(packet.body)) {
       reply(std::make_error_code(std::errc::invalid_argument), {});
       return;
     }
 
-    if (request.filename() == "state") {
+    if (request.filename() == "state" && !ipv4_egress) {
       if (local_limit) {
         ++chunk_attempts;
         if (request.count() != 2) {
@@ -579,9 +743,21 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Require(server.AddService(files.get(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0, "attach the snapshot source");
   brpc::ServerOptions server_options;
   server_options.has_builtin_services = false;
-  Require(server.Start("127.0.0.1:0", &server_options) == 0, "start the snapshot source");
-  const std::string address = butil::endpoint2str(server.listen_address()).c_str();
-  const auto sender = address + ":7";
+  if (ipv4_egress) {
+    for (int attempt = 0; attempt < 8 && !server.IsRunning(); ++attempt) {
+      const auto listen = ReserveDualStackAddress();
+      (void)server.Start(listen.c_str(), &server_options);
+    }
+  } else {
+    (void)server.Start("127.0.0.1:0", &server_options);
+  }
+
+  Require(server.IsRunning(), "start the snapshot source");
+  const std::string listen = butil::endpoint2str(server.listen_address()).c_str();
+  const auto port = listen.substr(listen.find_last_of(':'));
+  const auto address = "127.0.0.1" + port;
+  const auto ipv6 = "[::1]" + port;
+  const auto sender = ipv4_egress ? "192.0.2.4:8100:7" : address + ":7";
   const compat::SnapshotManifest manifest{.index = 3, .term = 2, .peers = {sender}};
   std::error_code error;
   auto publication = compat::StagedSnapshot::CaptureLocal(
@@ -600,8 +776,16 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Check(error, "open the snapshot reader");
   active_reader.store(reader.get());
 
-  auto runtime =
-      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return true; }}, error);
+  compat::LiveRuntime::Options runtime_options{.listen = "127.0.0.1:0",
+                                               .authorize = [](auto, const auto&) { return true; }};
+  if (ipv4_egress) {
+    runtime_options.outbound_family = compat::LiveRuntime::OutboundFamily::kIPv4;
+    runtime_options.resolve_peer = [&](auto group, auto peer) {
+      return group == kGroup && peer == sender ? std::vector<std::string>{address, ipv6} : std::vector<std::string>{};
+    };
+  }
+
+  auto runtime = compat::LiveRuntime::Start(std::move(runtime_options), error);
   Check(error, "start the receiver runtime");
   const auto receiver = runtime->Address() + ":7";
   const bool expire = scenario == SnapshotDownload::kExpire;
@@ -657,26 +841,48 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   client_options.timeout_ms = 10000;
   brpc::Channel channel;
   Require(channel.Init(runtime->Address().c_str(), &client_options) == 0, "connect to the snapshot receiver");
-  compat::RpcPacket install;
-  Check(compat::EncodeInstallSnapshot({.group_id = kGroup,
-                                       .server_id = sender,
-                                       .peer_id = receiver,
-                                       .term = 2,
-                                       .snapshot = manifest,
-                                       .uri = "remote://" + address + "/1"},
-                                      install),
-        "encode snapshot offer");
-  using InstallReply = std::pair<std::error_code, compat::RpcPacket>;
-  auto reply = std::make_shared<std::promise<InstallReply>>();
-  auto installed = reply->get_future();
-  compat::SendRpc(channel, compat::RpcMethod::kInstallSnapshot, std::move(install),
-                  [reply](auto ec, auto packet) { reply->set_value({ec, std::move(packet)}); });
+  const auto send_install = [&](const std::string& source_address) {
+    compat::RpcPacket install;
+    Check(compat::EncodeInstallSnapshot({.group_id = kGroup,
+                                         .server_id = sender,
+                                         .peer_id = receiver,
+                                         .term = 2,
+                                         .snapshot = manifest,
+                                         .uri = "remote://" + source_address + "/1"},
+                                        install),
+          "encode snapshot offer");
+    using InstallReply = std::pair<std::error_code, compat::RpcPacket>;
+    auto reply = std::make_shared<std::promise<InstallReply>>();
+    auto installed = reply->get_future();
+    compat::SendRpc(channel, compat::RpcMethod::kInstallSnapshot, std::move(install),
+                    [reply](auto ec, auto packet) { reply->set_value({ec, std::move(packet)}); });
+    return installed;
+  };
+  auto installed = send_install(ipv4_egress ? "192.0.2.5:8100" : address);
   const auto wait_for_install = [&] {
     Require(installed.wait_for(kWait) == std::future_status::ready, "wait for the snapshot install reply");
     return installed.get();
   };
 
   const auto storage = destination / "snapshot";
+  if (ipv4_egress) {
+    Require(wait_for_install().first == std::errc::invalid_argument && file_calls == 0,
+            "deny a reader outside the sender's routes");
+    installed = send_install(ipv6);
+    const auto [error, packet] = wait_for_install();
+    Check(error, "reply to the IPv6 snapshot offer");
+    braft::InstallSnapshotResponse response;
+    Require(response.ParseFromString(packet.body) && !response.success() && file_calls == 0,
+            "make no IPv6 file requests with IPv4 egress only");
+
+    installed = send_install(address);
+    const auto [v4_error, v4_packet] = wait_for_install();
+    Check(v4_error, "install from a mapped IPv4 snapshot address");
+    Require(response.ParseFromString(v4_packet.body) && response.success() && restored == 1 && file_calls > 0,
+            "fetch files from the IPv4 address of the same peer");
+    return;
+  }
+
   if (local_limit) {
     const auto [ec, packet] = wait_for_install();
     Check(ec, "finish the locally throttled install");
@@ -1900,6 +2106,12 @@ int main(int argc, char** argv) {
             "disable braft leader leases");
     if (argc == 3 && std::string_view(argv[1]) == "cli-client") {
       StockCliClient(argv[2]);
+      return 0;
+    }
+
+    if (argc == 2 && std::string_view(argv[1]) == "peer-addresses") {
+      RouteSamePeerOnBothAddressFamilies();
+      DownloadSnapshot(SnapshotDownload::kIPv4Egress);
       return 0;
     }
 

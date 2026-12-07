@@ -36,6 +36,12 @@ Call the driver with nondecreasing times. Drain the outbox after each
 event. Application and storage callbacks run on the driver thread. They
 must finish without calling back into the driver or throwing.
 
+Use stable peer IDs in `ReplicaConfig`, voter lists, and request headers.
+Resolve those IDs to network addresses in the transport. A replica can
+move to a new address or use several addresses without changing the voter
+list. Deliver the reply with the original request token, even when the
+transport chooses a different address for the next request.
+
 `Appended` means a proposal is durable in the local log. It runs before
 inline apply so the host can register a callback for client completion.
 A proposal can still be lost if the leader changes before it commits.

@@ -38,9 +38,11 @@ struct DownloadOffer {
 };
 
 [[nodiscard]] SnapshotMetadata ToMetadata(const SnapshotManifest& manifest);
-[[nodiscard]] std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer);
+[[nodiscard]] std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer,
+                                             const AuthorizeSnapshotSource& authorize = {});
 [[nodiscard]] std::error_code EncodeSnapshot(const std::filesystem::path& storage, const StartSnapshotReader& start,
-                                             const protocol::SnapshotRequest& request, SnapshotCall& call);
+                                             const protocol::SnapshotRequest& request, SnapshotCall& call,
+                                             std::string_view advertised_address = {});
 [[nodiscard]] std::error_code EncodeSnapshotReply(const protocol::SnapshotResponse& response, RpcPacket& packet);
 [[nodiscard]] std::error_code DecodeSnapshotReply(const RpcPacket& packet, protocol::SnapshotResponse& response);
 [[nodiscard]] std::error_code MakeSnapshotDirectory(const std::filesystem::path& directory);

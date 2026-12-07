@@ -296,8 +296,9 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
   add_test(NAME quorumkit-stock-braft COMMAND quorumkit_stock_braft)
   add_test(NAME quorumkit-rolling-handoff COMMAND quorumkit_stock_braft rolling-handoff)
+  add_test(NAME quorumkit-peer-addresses COMMAND quorumkit_stock_braft peer-addresses)
   add_test(NAME quorumkit-snapshot-stop COMMAND quorumkit_stock_braft snapshot-stop)
   add_test(NAME quorumkit-snapshot-retry COMMAND quorumkit_stock_braft snapshot-retry)
-  set_tests_properties(quorumkit-stock-braft quorumkit-rolling-handoff quorumkit-snapshot-stop quorumkit-snapshot-retry
-    PROPERTIES LABELS interop TIMEOUT 60)
+  set_tests_properties(quorumkit-stock-braft quorumkit-rolling-handoff quorumkit-peer-addresses
+    quorumkit-snapshot-stop quorumkit-snapshot-retry PROPERTIES LABELS interop TIMEOUT 60)
 endif()

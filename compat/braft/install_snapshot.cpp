@@ -61,7 +61,8 @@ SnapshotMetadata ToMetadata(const SnapshotManifest& manifest) {
           .voters = {.peers = manifest.peers, .old_peers = manifest.old_peers}};
 }
 
-std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer) {
+std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer,
+                               const AuthorizeSnapshotSource& authorize) {
   InstallSnapshotRequest message;
   if (auto ec = DecodeInstallSnapshot(packet, message)) {
     return ec;
@@ -72,7 +73,9 @@ std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer) {
     return ec;
   }
 
-  if (!ReaderMatchesSender(reader.address, message.server_id)) {
+  const bool allowed = authorize ? authorize(message.group_id, message.server_id, reader.address)
+                                 : ReaderMatchesSender(reader.address, message.server_id);
+  if (!allowed) {
     return Invalid();
   }
 
@@ -87,7 +90,8 @@ std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer) {
 }
 
 std::error_code EncodeSnapshot(const std::filesystem::path& storage, const StartSnapshotReader& start,
-                               const protocol::SnapshotRequest& request, SnapshotCall& call) {
+                               const protocol::SnapshotRequest& request, SnapshotCall& call,
+                               std::string_view advertised_address) {
   std::optional<PublishedSnapshot> snapshot;
   if (auto ec = LoadLatestSnapshot(storage, snapshot)) {
     return ec;
@@ -104,8 +108,13 @@ std::error_code EncodeSnapshot(const std::filesystem::path& storage, const Start
   }
 
   RemoteSnapshotReader reader;
-  if (!offered.reader || ParseSnapshotUri(offered.uri, reader) ||
-      !ReaderMatchesSender(reader.address, request.route.from)) {
+  if (!offered.reader || ParseSnapshotUri(offered.uri, reader)) {
+    return Invalid();
+  }
+
+  const bool matches = advertised_address.empty() ? ReaderMatchesSender(reader.address, request.route.from)
+                                                  : reader.address == advertised_address;
+  if (!matches) {
     return Invalid();
   }
 

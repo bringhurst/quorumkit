@@ -20,6 +20,9 @@ struct RemoteSnapshotReader {
 
 [[nodiscard]] std::error_code ParseSnapshotUri(std::string_view uri, RemoteSnapshotReader& reader);
 
+using AuthorizeSnapshotSource =
+    std::function<bool(std::string_view group, std::string_view sender, std::string_view address)>;
+
 struct SnapshotDownloadOptions {
   std::size_t chunk_bytes = 128 * 1024;
   uint64_t max_snapshot_bytes = uint64_t{1} << 40;

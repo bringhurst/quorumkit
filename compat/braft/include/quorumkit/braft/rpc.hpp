@@ -20,7 +20,7 @@ using RpcReply = std::function<void(std::error_code, RpcPacket)>;
 using RpcDispatch = std::function<void(RpcMethod, RpcPacket, RpcReply)>;
 
 struct RpcAddress {
-  std::string remote_ip;
+  std::string remote_ip;  // Numeric source IP. IPv4-mapped IPv6 is reported as IPv4.
   std::string group;
   std::string sender;
   std::string recipient;

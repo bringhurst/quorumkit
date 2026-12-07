@@ -7,6 +7,7 @@
 #include <mutex>
 #include <utility>
 
+#include "../ip_address.hpp"
 #include "../peer_endpoint.hpp"
 #include "quorumkit/braft/node_services.hpp"
 
@@ -101,9 +102,8 @@ bool MatchSourceAddress(quorumkit::braft::RpcMethod method, const quorumkit::bra
 
   const std::string address(quorumkit::braft::detail::PeerEndpoint(from.sender));
   butil::EndPoint sender;
-  butil::ip_t remote;
-  return !address.empty() && butil::str2endpoint(address.c_str(), &sender) == 0 &&
-         butil::str2ip(from.remote_ip.c_str(), &remote) == 0 && sender.ip == remote;
+  return !address.empty() && !from.remote_ip.empty() && butil::str2endpoint(address.c_str(), &sender) == 0 &&
+         quorumkit::braft::detail::IpAddress(sender) == from.remote_ip;
 }
 
 }  // namespace

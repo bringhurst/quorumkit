@@ -28,6 +28,13 @@ struct DriverOptions {
   uint32_t voter_catchup_timeout_ms = 10000;
   bool renew_voter_catchup = false;
   uint32_t voter_catchup_margin = 0;
+
+  // The address used by this replica's snapshot reader. With an empty
+  // value, offers must use the endpoint in the local braft ID.
+  std::string snapshot_address{};
+  // Check the reader address before accepting an incoming snapshot offer.
+  // With no policy, the address must match the sender's braft endpoint.
+  AuthorizeSnapshotSource authorize_snapshot_source{};
 };
 
 struct RequestToken {
@@ -131,12 +138,13 @@ class Driver final {
   [[nodiscard]] std::error_code ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const;
 
  private:
-  Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory,
-         StartSnapshotReader start);
+  Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory, DriverOptions options);
 
   std::unique_ptr<quorumkit::Driver> driver_;
   std::filesystem::path snapshot_directory_;
   StartSnapshotReader start_;
+  std::string snapshot_address_;
+  AuthorizeSnapshotSource authorize_snapshot_source_;
 };
 
 }  // namespace quorumkit::braft
