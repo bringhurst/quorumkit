@@ -87,8 +87,15 @@ as long as the leader's window on that scale.
 `lease_delays_election_after_reopen` allows the wait to start again on
 reopen. The full wait must start at or after the original receipt.
 
-These lemmas do not enable leases. The runtime must enforce the wait,
-establish the timing bounds, and handle early release during transfer.
+`voter_waits_through_leader_window` compares elapsed ticks from separate
+clocks. Scale the leader window by the fastest voter rate and add the
+clock error. The result must fit the voter wait scaled by the slowest
+leader rate. `lease_delays_election_on_local_clocks` uses this inequality
+at the voter shared by the contact quorum and the election quorum.
+
+The driver can delay votes and campaigns after receipt or reopen.
+Leader leases still need a clock policy, authorized contact, a shared
+voter side, and rules for early release during transfer.
 
 ### Follow a snapshot install
 
