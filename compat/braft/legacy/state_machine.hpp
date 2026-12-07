@@ -1,0 +1,18 @@
+#ifndef QUORUMKIT_BRAFT_LEGACY_STATE_MACHINE_HPP
+#define QUORUMKIT_BRAFT_LEGACY_STATE_MACHINE_HPP
+
+#include <braft/raft.h>
+
+#include "quorumkit/types.hpp"
+
+namespace quorumkit::braft::legacy {
+
+// Call on the replica worker. The application follows the braft closure
+// ownership rules. Pass no closure when applying a remote or replayed entry.
+// A failed apply stops the replica. This helper does not undo application work.
+[[nodiscard]] butil::Status ApplyOne(::braft::StateMachine& machine, LogPosition position, const butil::IOBuf& data,
+                                     ::braft::Closure* done = nullptr);
+
+}  // namespace quorumkit::braft::legacy
+
+#endif

@@ -4,6 +4,7 @@ project(QuorumKit LANGUAGES C CXX)
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" OFF)
 option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
+option(QUORUMKIT_BUILD_BRAFT_CPP_SHIM "Build the braft C++ callback shim" OFF)
 option(QUORUMKIT_INSTALL "Install the standalone library and headers" ${PROJECT_IS_TOP_LEVEL})
 include(CTest)
 
@@ -14,6 +15,10 @@ endif()
 
 if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS AND (NOT QUORUMKIT_BUILD_BRAFT_COMPAT OR NOT BUILD_TESTING))
   message(FATAL_ERROR "Stock braft tests require QUORUMKIT_BUILD_BRAFT_COMPAT and BUILD_TESTING")
+endif()
+
+if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM AND NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
+  message(FATAL_ERROR "The braft C++ shim requires QUORUMKIT_BUILD_BRAFT_COMPAT")
 endif()
 
 add_subdirectory(c)
