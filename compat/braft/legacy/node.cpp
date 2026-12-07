@@ -56,6 +56,21 @@ class CallbackScope {
   bool previous_;
 };
 
+class ApplyingEntry {
+ public:
+  ApplyingEntry(std::atomic<int64_t>& index, uint64_t active) : index_(index) {
+    index_.store(static_cast<int64_t>(active), std::memory_order_relaxed);
+  }
+
+  ~ApplyingEntry() { index_.store(0, std::memory_order_relaxed); }
+
+  ApplyingEntry(const ApplyingEntry&) = delete;
+  ApplyingEntry& operator=(const ApplyingEntry&) = delete;
+
+ private:
+  std::atomic<int64_t>& index_;
+};
+
 butil::Status ToStatus(std::error_code error) {
   if (error == std::errc::operation_canceled) {
     return {ENODESHUTDOWN, "Node is shut down"};
@@ -390,23 +405,26 @@ class NodeImpl final {
     NodeStatus status;
     status.state = state_;
     status.peer_id = id.peer_id;
+    status.applying_index = applying_index_.load(std::memory_order_relaxed);
     if (view_) {
       const auto& view = *view_;
       status.term = static_cast<int64_t>(view.status.hard_state.term);
-      status.committed_index = static_cast<int64_t>(view.committed);
+      // The view is published after the event. A callback can already be
+      // applying an entry from a newer commit.
+      status.committed_index = std::max(static_cast<int64_t>(view.committed), status.applying_index);
       status.known_applied_index = static_cast<int64_t>(view.applied);
       status.readonly = view.read_only;
       status.first_index = static_cast<int64_t>(view.snapshot.index + 1);
-      status.last_index = static_cast<int64_t>(view.status.last_log.index);
+      status.last_index = std::max(static_cast<int64_t>(view.status.last_log.index), status.applying_index);
       status.disk_index = status.last_index;
       if (view.known_leader) {
         status.leader_id = compat::legacy::DecodePeerId(*view.known_leader).value_or(PeerId{});
       }
 
       if (state_ == STATE_LEADER || state_ == STATE_TRANSFERRING) {
-        if (view.status.last_log.index > view.committed) {
-          status.pending_index = static_cast<int64_t>(view.committed + 1);
-          status.pending_queue_size = static_cast<int64_t>(view.status.last_log.index - view.committed);
+        if (status.last_index > status.committed_index) {
+          status.pending_index = status.committed_index + 1;
+          status.pending_queue_size = status.last_index - status.committed_index;
         }
 
         constexpr auto max_index = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -532,6 +550,8 @@ class NodeImpl final {
 
   std::error_code ApplyEntry(uint64_t index, const compat::StoredLogRecord& entry) {
     CallbackScope callback;
+    const ApplyingEntry applying(applying_index_, index);
+
     if (entry.type == compat::EntryType::kConfiguration) {
       quorumkit::VoterConfiguration voters;
       if (auto error = compat::detail::DecodeConfiguration(entry.payload, voters)) {
@@ -685,6 +705,7 @@ class NodeImpl final {
   std::promise<void> stopped_;
   std::shared_future<void> stopped_future_ = stopped_.get_future();
 
+  std::atomic<int64_t> applying_index_{0};
   mutable std::mutex view_mutex_;
   std::optional<compat::ReplicaView> view_;
   State state_ = STATE_UNINITIALIZED;
