@@ -46,8 +46,8 @@ private theorem authorized_update {voters cluster peer node} (known : Authorized
   intro id
   by_cases atPeer : id = peer
   · subst id
-    simpa [Cluster.update] using current
-  · simpa [Cluster.update, atPeer] using known.live id
+    simpa [Cluster.update, Cluster.winners] using current
+  · simpa [Cluster.update, Cluster.winners, atPeer] using known.live id
 
 /-- Save a new campaign. In addition to the new winner, keep every older
 winner available to justify the writes already in the history. -/
@@ -57,8 +57,8 @@ private theorem authorized_save {voters cluster peer node c} (known : Authorized
   have keep : ∀ old ∈ cluster.winners, old ∈ (cluster.saveCampaign voters peer node c).winners := by
     intro old member
     by_cases won : elected (.stable voters) c = true
-    · simp [Cluster.saveCampaign, won, member]
-    · simpa [Cluster.saveCampaign, won] using member
+    · simp [won, member]
+    · simpa [won] using member
 
   refine ⟨?_, ?_⟩
   · intro id current active
@@ -69,7 +69,7 @@ private theorem authorized_save {voters cluster peer node c} (known : Authorized
       refine ⟨owner, ?_, ?_⟩
       · simpa [Cluster.saveCampaign, Cluster.update] using term
       · intro won
-        simp [Cluster.saveCampaign, won]
+        simp [won]
     · have previous : (cluster.nodes id).campaign = some current := by
         simpa [Cluster.saveCampaign, Cluster.update, atPeer] using active
       obtain ⟨idMatches, sameTerm, archived⟩ := known.live id current previous
@@ -196,12 +196,13 @@ theorem winner_stays_in_history {voters before after} (later : Continues voters 
   | next _ _ taken ih =>
     cases step_facts taken <;> try exact ih
     case start peer hard c started =>
-      simp only [Cluster.start, Cluster.saveCampaign, Cluster.update]
+      change (campaign ∈ (Cluster.saveCampaign _ voters peer _ c).winners)
+      rw [Cluster.savedWinners]
       split
       · exact List.mem_cons_of_mem _ ih
       · exact ih
     case grant grant c _ active _ =>
-      simp only [Cluster.countGrant, Cluster.saveCampaign, Cluster.update]
+      simp only [Cluster.countGrant, Cluster.savedWinners]
       split
       · exact List.mem_cons_of_mem _ ih
       · exact ih

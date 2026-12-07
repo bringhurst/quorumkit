@@ -183,4 +183,11 @@ private def delayedCommit : List Action :=
 example : (run delayedCommit).map (fun c => (winners c, entriesAt 2 c, c.commits.map CommitRecord.entries)) =
     some ([(2, 2), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
 
+/-- The third leader starts with the committed command and a newer
+uncommitted command. The win still names that exact log after a crash. -/
+example : (run (delayedCommit ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0, .crash 2,
+    .timeout 3, .request 0, .reply 0, .crash 3])).map (fun c =>
+      c.victories.map fun win => (win.campaign.term, win.entries)) =
+    some [(3, [⟨1, 101⟩, ⟨2, 202⟩]), (2, [⟨1, 101⟩]), (1, [])] := by decide
+
 end QuorumKit.ClusterHistory

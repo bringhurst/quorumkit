@@ -127,7 +127,7 @@ private theorem sound_save {voters cluster peer node c} (sound : Sound voters cl
 
   refine ⟨updated.consistent, updated.durable, updated.network, updated.campaigns, ?_⟩
   intro winner member
-  unfold Cluster.saveCampaign at member
+  rw [Cluster.savedWinners] at member
   by_cases won : elected (.stable voters) c = true
   · simp only [won, ite_true, List.mem_cons] at member
     rcases member with rfl | old

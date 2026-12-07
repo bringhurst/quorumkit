@@ -43,9 +43,9 @@ theorem same_term_append_keeps_proposal {voters before append} (reached : Reache
   · -- The write happened later. The log at send time was already a
     -- prefix of the log that the writer extended with the new command.
     right
-    obtain ⟨atWrite, path, atTerm, atCampaign, base⟩ := proposal_follows_write later present member
+    obtain ⟨_, path, _, atTerm, ⟨_, live, _⟩, base⟩ := proposal_follows_write later present member
     rw [owner] at term ⊢
-    have grows := (campaign_grows_prefix path write.leader (atTerm.trans term.symm) atCampaign).2
+    have grows := (campaign_grows_prefix path write.leader (atTerm.trans term.symm) (by simp [live])).2
     rw [base] at grows
     exact grows.trans (List.prefix_append _ _)
 

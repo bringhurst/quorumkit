@@ -243,21 +243,29 @@ theorem proposal_stays_in_history {voters before after} (later : Continues voter
 active campaign in the step just before its write. -/
 theorem proposal_follows_write {voters before after} (later : Continues voters before after)
     {write : Proposal} (new : write ∉ before.proposals) (member : write ∈ after.proposals) :
-    ∃ atWrite, Continues voters before atWrite ∧ (atWrite.nodes write.leader).hard.term = write.entry.term ∧
-      (atWrite.nodes write.leader).campaign.isSome = true ∧ (atWrite.nodes write.leader).entries = write.prior := by
+    ∃ atWrite, Continues voters before atWrite ∧ Continues voters atWrite after ∧
+      (atWrite.nodes write.leader).hard.term = write.entry.term ∧
+      (∃ c, (atWrite.nodes write.leader).campaign = some c ∧ elected (.stable voters) c = true) ∧
+      (atWrite.nodes write.leader).entries = write.prior := by
   induction later with
   | here => exact (new member).elim
-  | next path action taken ih =>
-    cases step_facts taken <;> try exact ih member
+  | @next previous current path action taken ih =>
+    have carry (older : write ∈ previous.proposals) :
+        ∃ atWrite, Continues voters before atWrite ∧ Continues voters atWrite current ∧
+          (atWrite.nodes write.leader).hard.term = write.entry.term ∧
+          (∃ c, (atWrite.nodes write.leader).campaign = some c ∧ elected (.stable voters) c = true) ∧
+          (atWrite.nodes write.leader).entries = write.prior := by
+      obtain ⟨atWrite, earlier, later, term, live, entries⟩ := ih older
+      exact ⟨atWrite, earlier, Continues.next later action taken, term, live, entries⟩
+    cases step_facts taken <;> try exact carry member
     case vote peer request _ =>
-      apply ih
+      apply carry
       unfold Cluster.handleRequest at member
       dsimp only at member
       split at member <;> exact member
     case propose peer command next written =>
       rcases List.mem_cons.mp member with rfl | old
-      · obtain ⟨_, active, _⟩ := Node.propose_uses_quorum written
-        exact ⟨_, path, rfl, by simp [active], rfl⟩
-      · exact ih old
+      · exact ⟨_, path, .next .here action taken, rfl, Node.propose_uses_quorum written, rfl⟩
+      · exact carry old
 
 end QuorumKit.ClusterHistory
