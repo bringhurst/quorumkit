@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.Acknowledgment
+import QuorumKit.ElectionHistory.MatchHistory
 
 /-!
 # Cluster history proofs

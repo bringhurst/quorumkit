@@ -35,6 +35,19 @@ theorem Node.propose_writes_command {node next : Node} {voters : List Peer} {com
         exact ⟨rfl, term, vote, rfl⟩
     · simp [Node.propose, active, won] at written
 
+/-- A new command extends the log without changing any peer match. -/
+theorem Node.propose_keeps_matches {node next : Node} {voters : List Peer} {command : Nat}
+    (written : node.propose voters command = some next) (peer : Peer) : next.matchIndex peer = node.matchIndex peer := by
+  unfold Node.propose at written
+  cases active : node.campaign <;> simp [active] at written
+  rename_i campaign
+  obtain ⟨won, written⟩ := written
+  let replica : ReplicaState := { hard := node.hard, role := .leader (.stable voters) campaign won }
+  change (appendLocal replica maxTerm).bind _ = some next at written
+  cases appended : appendLocal replica maxTerm <;> simp [appended] at written
+  subst next
+  rfl
+
 /-- A replica cannot order a command without a winning campaign. The
 history proof connects that campaign to a specific peer and term. -/
 theorem Node.propose_uses_quorum {node next : Node} {voters : List Peer} {command : Nat}
@@ -46,6 +59,16 @@ theorem Node.propose_uses_quorum {node next : Node} {voters : List Peer} {comman
     by_cases won : elected (.stable voters) campaign = true
     · exact ⟨campaign, rfl, won⟩
     · simp [Node.propose, active, won] at written
+
+/-- Only a campaign in the reply's term can use its match. -/
+theorem Node.countable_append_reply {node : Node} {voters : List Peer} {append : Append}
+    (countable : node.canCountAppendReply voters append = true) :
+    node.hard.term = append.term ∧ node.campaign.isSome = true := by
+  cases active : node.campaign with
+  | none => simp [Node.canCountAppendReply, active] at countable
+  | some campaign =>
+    simp [Node.canCountAppendReply, active] at countable
+    exact ⟨countable.1.2, rfl⟩
 
 /-- An append can advance the term without granting a vote. In the same
 term, the old vote stays on disk. These are the two facts the election

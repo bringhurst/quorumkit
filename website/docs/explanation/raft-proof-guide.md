@@ -16,7 +16,7 @@ uses to drive the protocol.
 | [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory/ElectionSafety.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
 | [`ElectionHistory/LogTransitions.lean`][election-log], [`ElectionHistory/Provenance.lean`][provenance] | Follow a command from the first leader write through replication at the same index. | Raft Figure 2, §5.3 |
 | [`ElectionHistory/Leadership.lean`][write-leadership], [`ElectionHistory/WriteIndexes.lean`][write-indexes] | Tie every write to a winning campaign. Show that a term and index name one original write. | Raft §5.3 |
-| [`ElectionHistory/AppendSource.lean`][append-source], [`ElectionHistory/Acknowledgment.lean`][acknowledgment] | Connect an append reply to a disk write and the live leader's prefix. | Raft Figure 2, §5.3 |
+| [`ElectionHistory/AppendSource.lean`][append-source], [`ElectionHistory/Acknowledgment.lean`][acknowledgment], [`ElectionHistory/MatchHistory.lean`][match-history] | Connect a leader's record of a peer match to the write of that prefix. | Raft Figure 2, §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
@@ -101,9 +101,12 @@ its campaign stays live. `acknowledgment_matches_live_leader` connects
 these steps: a follower that sent a reply in the live leader's term had
 the leader's current prefix through the reply's index when it wrote the
 log. The model accepts a reply only at an online leader in that term.
-The leader records the highest matched index per peer and clears the
-scores when it starts a new term or stops its campaign. The model does
-not use the indexes to advance commit yet.
+The leader records the highest matched index per peer and clears it
+when it starts a new term or stops its campaign. `counted_match_is_durable`
+shows that each positive match still names a write that covered the
+leader's prefix. The proof carries that write forward even after the
+reply is lost or the peer changes terms. The model does not use the
+indexes to advance commit yet.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -298,6 +301,7 @@ them as a source for a rule.
 [write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/WriteIndexes.lean
 [append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/AppendSource.lean
 [acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Acknowledgment.lean
+[match-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/MatchHistory.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean
