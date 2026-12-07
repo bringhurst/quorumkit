@@ -1,6 +1,7 @@
 import QuorumKit.ClusterHistory.ElectionSafety
 import QuorumKit.ClusterHistory.LogMatching
 import QuorumKit.ClusterHistory.DurableMatches
+import QuorumKit.ClusterHistory.Commit
 
 /-!
 # Cluster history proofs
@@ -8,7 +9,8 @@ import QuorumKit.ClusterHistory.DurableMatches
 Start with `ClusterHistory/Model.lean` for the executable steps. Read
 `ElectionSafety.lean` for one winner per term, `LogMatching.lean` for
 agreement through a shared entry, and `DurableMatches.lean` for the
-follower writes a leader has counted. These files sit next to the model.
+follower writes a leader has counted. `Commit.lean` puts those writes
+together into a quorum. These files sit next to the model.
 
 `Model/` explains what each step did. `Log/` follows original command
 writes and log repair. `Replication/` follows requests and replies

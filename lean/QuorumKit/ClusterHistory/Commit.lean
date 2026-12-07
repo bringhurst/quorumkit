@@ -1,0 +1,92 @@
+import QuorumKit.ClusterHistory.DurableMatches
+
+/-!
+# Quorum commit
+
+A leader can commit a prefix when a majority has written it through an
+entry in the leader's own term. Older entries in that prefix commit at
+the same time. The rule needs the exact commands those voters wrote,
+including when a voter sent its reply and changed terms before delivery.
+-/
+
+namespace QuorumKit.ClusterHistory
+
+private theorem Node.planCommit_has_quorum {node : Node} {voters peer index}
+    (planned : node.planCommit voters peer = some index) (advanced : node.committed < index) :
+    (∃ campaign, node.campaign = some campaign ∧ elected (.stable voters) campaign = true) ∧
+      (∃ entry, node.entries[index - 1]? = some entry ∧ entry.term = node.hard.term) ∧
+      replicated (.stable voters) (node.commitMatches peer) index = true := by
+  unfold Node.planCommit at planned
+  cases active : node.campaign <;> simp [active] at planned
+  rename_i campaign
+  obtain ⟨won, selected⟩ := planned
+  let replica : ReplicaState := { hard := node.hard, role := .leader (.stable voters) campaign won }
+  change commitAsLeader replica (node.commitMatches peer) node.committed node.indexedTerms = index at selected
+  have membership : activeMembership replica = some ⟨0, .stable voters⟩ := rfl
+  have moved := selected.symm ▸ advanced
+  obtain ⟨current, configuration, localTerm, quorum⟩ := commitAsLeader_has_certificate _ _ _ _ moved
+  cases Option.some.inj (configuration.symm.trans membership)
+  rw [selected] at localTerm quorum
+
+  -- The planner gets its index and term pairs from whole commands. Look
+  -- up the same entry using the zero-based offset in the command list.
+  obtain ⟨⟨entry, position⟩, member, same⟩ := List.mem_map.mp localTerm
+  obtain ⟨rfl, term⟩ := Prod.mk.inj same
+  exact ⟨⟨campaign, rfl, won⟩, ⟨entry, (List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp member).2, term⟩, quorum⟩
+
+/-- The prefix chosen in one leader step and the voter writes behind
+that choice. Each voter can have written in a different earlier step. -/
+structure QuorumCommit (voters : List Peer) (before : Cluster) (record : CommitRecord) : Prop where
+  election : ∃ campaign ∈ before.winners, campaign.candidate = record.leader ∧ campaign.term = record.term
+  term : (before.nodes record.leader).hard.term = record.term
+  chosen : record.entries = (before.nodes record.leader).entries.take record.index
+  currentEntry : ∃ entry, (before.nodes record.leader).entries[record.index - 1]? = some entry ∧ entry.term = record.term
+  quorum : replicated (.stable voters) ((before.nodes record.leader).commitMatches record.leader) record.index = true
+  writes : ∀ voter, record.index ≤ (before.nodes record.leader).commitMatches record.leader voter →
+    DurableMatch voters before record.leader voter record.index
+
+private theorem advance_has_quorum {voters before peer index} (reached : Reached voters before)
+    (planned : (before.nodes peer).planCommit voters peer = some index)
+    (advanced : (before.nodes peer).committed < index) :
+    QuorumCommit voters before ⟨peer, (before.nodes peer).hard.term, index, (before.nodes peer).entries.take index⟩ := by
+  obtain ⟨⟨campaign, active, won⟩, current, quorum⟩ := Node.planCommit_has_quorum planned advanced
+  obtain ⟨owner, term, winner⟩ := active_campaign_identity reached peer campaign active
+  refine ⟨⟨campaign, winner won, owner, term⟩, rfl, rfl, current, quorum, ?_⟩
+  intro voter matched
+  change index ≤ (before.nodes peer).commitMatches peer voter at matched
+  by_cases localReplica : voter = peer
+  · subst voter
+    -- The leader's own write needs no network reply.
+    exact ⟨by simpa [Node.commitMatches] using matched, before, .here, rfl, List.take_prefix _ _⟩
+  · simp [Node.commitMatches, localReplica] at matched
+    have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
+    exact (counted_match_is_durable reached peer voter (Nat.lt_of_lt_of_le positive matched)).through matched
+
+private theorem commit_step {voters before after} (reached : Reached voters before) (taken : StepFacts voters before after)
+    (record : CommitRecord) (member : record ∈ after.commits) :
+    record ∈ before.commits ∨ QuorumCommit voters before record := by
+  cases taken <;> try exact Or.inl member
+  case vote peer request _ =>
+    left
+    unfold Cluster.handleRequest at member
+    dsimp only at member
+    split at member <;> exact member
+  case commit peer index planned advanced =>
+    rcases List.mem_cons.mp member with rfl | prior
+    · exact Or.inr (advance_has_quorum reached planned advanced)
+    · exact Or.inl prior
+
+/-- Every leader commit in the history has a majority of durable writes
+of the chosen prefix and ends at an entry from that leader's term. -/
+theorem committed_prefix_has_quorum {voters cluster} (reached : Reached voters cluster)
+    (record : CommitRecord) (member : record ∈ cluster.commits) :
+    ∃ before, Reached voters before ∧ Continues voters before cluster ∧ QuorumCommit voters before record := by
+  induction reached with
+  | initial => simp at member
+  | next prior action taken ih =>
+    rcases commit_step prior (step_facts taken) record member with older | new
+    · obtain ⟨before, reached, later, certified⟩ := ih older
+      exact ⟨before, reached, .next later action taken, certified⟩
+    · exact ⟨_, prior, .next .here action taken, new⟩
+
+end QuorumKit.ClusterHistory

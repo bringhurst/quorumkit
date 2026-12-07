@@ -280,13 +280,18 @@ private theorem sound_step {voters before after} (sound : Sound voters before)
   | matchReply append _ _ =>
     exact sound_update sound (fun g member same => by simpa [Node.recordMatch, same] using sound.durable g member)
       (sound.campaigns append.sender)
+  | commit peer index _ _ =>
+    have updated := sound_update (peer := peer) (node := { before.nodes peer with committed := index }) sound
+      (fun g member same => by simpa [same] using sound.durable g member) (sound.campaigns peer)
+    exact ⟨updated.consistent, updated.durable, updated.network, updated.campaigns, updated.winners⟩
   | drop slot =>
     -- Loss removes network messages and leaves the grant history alone.
     exact ⟨sound.consistent, sound.durable,
       fun g member => sound.network g (List.eraseIdx_sublist _ _ |>.subset member), sound.campaigns, sound.winners⟩
   | crash peer =>
     -- A crash clears the campaign. The same disk still backs past grants.
-    exact sound_update sound (fun g member same => by simpa [same] using sound.durable g member) (by simp)
+    exact sound_update sound (fun g member same => by simpa [Node.afterCrash, same] using sound.durable g member)
+      (by simp [Node.afterCrash])
   | restart peer =>
     exact sound_update sound (fun g member same => by simpa [same] using sound.durable g member)
       (sound.campaigns peer)

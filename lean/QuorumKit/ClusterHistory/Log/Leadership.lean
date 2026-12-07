@@ -152,13 +152,25 @@ private theorem authorized_step {voters before after} (known : Authorized voters
           congrArg State.term (node.receiveAppend_campaign_keeps_log append c active).1⟩))
     exact ⟨updated.live, updated.writes⟩
   | matchReply append _ _ => exact authorized_update known (known.live append.sender)
-  | crash _ => exact authorized_update known (by simp [Current])
+  | commit peer index _ _ =>
+    have updated := authorized_update (peer := peer) (node := { before.nodes peer with committed := index }) known
+      (known.live peer)
+    exact ⟨updated.live, updated.writes⟩
+  | crash _ => exact authorized_update known (by simp [Current, Node.afterCrash])
   | restart peer => exact authorized_update known (known.live peer)
 
 private theorem reached_authorized {voters cluster} (reached : Reached voters cluster) : Authorized voters cluster := by
   induction reached with
   | initial => exact ⟨by simp [Current], by simp⟩
   | next _ _ taken ih => exact authorized_step ih (step_facts taken)
+
+/-- An active campaign uses the local peer and term. Its win is part of
+this history before the replica starts acting as leader. -/
+theorem active_campaign_identity {voters cluster} (reached : Reached voters cluster) (peer : Peer) (campaign : Campaign)
+    (active : (cluster.nodes peer).campaign = some campaign) :
+    campaign.candidate = peer ∧ campaign.term = (cluster.nodes peer).hard.term ∧
+      (elected (.stable voters) campaign = true → campaign ∈ cluster.winners) :=
+  (reached_authorized reached).live peer campaign active
 
 /-- Each proposal has a winning campaign for the replica and term that
 wrote it, even if the replica stopped leading after the write. -/

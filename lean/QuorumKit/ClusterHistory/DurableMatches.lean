@@ -155,8 +155,8 @@ private theorem matches_next {voters before after action} (reached : Reached vot
     apply carry leader voter _ positive
     apply keeps_update (peer := peer) _ leader voter positive
     intro _ empty
-    simp at empty
-  | restart peer =>
+    simp [Node.afterCrash] at empty
+  | commit peer _ _ _ | restart peer =>
     apply carry leader voter _ positive
     apply keeps_update (peer := peer) _ leader voter positive
     intro _ _

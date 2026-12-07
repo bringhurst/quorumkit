@@ -38,7 +38,8 @@ private theorem append_source_step {voters before after} (facts : StepFacts vote
     dsimp only at queued
     split at queued <;> simpa using queued
   | drop slot => exact Or.inl ((List.eraseIdx_sublist before.network slot).subset queued)
-  | grant _ _ _ _ _ | propose _ _ _ _ | matchReply _ _ _ | crash _ | restart _ | unchanged => exact Or.inl queued
+  | grant _ _ _ _ _ | propose _ _ _ _ | matchReply _ _ _ | commit _ _ _ _ | crash _ | restart _ | unchanged =>
+    exact Or.inl queued
 
 /-- Find the sender state when the append entered the network. The path
 from that state uses actual model steps. -/

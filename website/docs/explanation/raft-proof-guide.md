@@ -19,6 +19,7 @@ main proofs sit together in `ClusterHistory/`.
 | [`ElectionSafety.lean`][election-safety] | Follow disk votes to a single winner per term. | Raft §5.2 |
 | [`LogMatching.lean`][log-matching] | Show that logs agree through an entry they share at the same term and index. | Raft §5.3 |
 | [`DurableMatches.lean`][durable-matches] | Tie each match a leader counts to a follower's write of that prefix. | Raft Figure 2, §5.3 |
+| [`Commit.lean`][cluster-commit] | Show that each leader commit has a majority of disk writes of the chosen prefix. | Raft §5.4.2 |
 
 `Model/` gives the facts from a [cluster step][step-facts]. It follows
 [votes][vote-history] from disk to campaigns and relates the term-only
@@ -58,7 +59,7 @@ It calls `startElection` for a self vote, `step` for a remote vote, and
 the same step as the durable vote. Crash and restart leave the term,
 vote, and command log on disk. A queued message can arrive in any order,
 arrive again, or be dropped. The model assumes crash faults and stable
-peer identity. It leaves out denied replies, commit, and pre-vote.
+peer identity. It leaves out denied replies, application, and pre-vote.
 The native library uses the local transition rules.
 The model is built and checked with `./test.sh`.
 
@@ -124,8 +125,7 @@ The leader records the highest matched index per peer and clears it
 when it starts a new term or stops its campaign. `counted_match_is_durable`
 shows that each positive match still names a write that covered the
 leader's prefix. The proof carries that write forward even after the
-reply is lost or the peer changes terms. The model does not use the
-indexes to advance commit yet.
+reply is lost or the peer changes terms.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -141,6 +141,13 @@ meets those checks. `leaderCommit_mono_matches` shows that increasing the
 match indexes cannot lower the result for the same configuration, term,
 and log. The host still has to report durable matches and pass the local
 entry terms in the range it checks.
+
+In the cluster model, `committed_prefix_has_quorum` connects each leader
+commit to an entry from the leader's term and a majority of writes of
+the same command prefix. The leader counts its own disk directly. It
+uses the match history for each follower in the quorum. Followers learn
+the commit index through later appends. Restart forgets the known commit
+index and leaves the disk log in place.
 
 ### Follow a voter change
 
@@ -239,11 +246,10 @@ contents or prove crash recovery and application restore.
 
 ## End-to-end proof work
 
-1. The fixed voter model proves log matching and connects positive append
-   replies to disk writes. Add quorum commit and show that a later leader
-   has each committed entry. The key step is to
-   follow the matched entry at a shared voter from replication through its
-   later vote. Use these results to show that two replicas never apply
+1. The fixed voter model proves log matching and connects leader commit
+   to the quorum's writes. Show that a later leader has each committed
+   entry. Follow the matched entry at a shared voter from replication
+   through its later vote. Use these results to show that two replicas never apply
    different commands at the same index, including across restarts.
 2. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
@@ -317,6 +323,7 @@ them as a source for a rule.
 [election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
 [log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean
 [durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/DurableMatches.lean
+[cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Commit.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
 [vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean

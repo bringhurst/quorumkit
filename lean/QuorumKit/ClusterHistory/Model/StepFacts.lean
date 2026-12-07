@@ -39,10 +39,12 @@ inductive StepFacts (voters : List Peer) (before : Cluster) : Cluster → Prop w
       (countable : (before.nodes append.sender).canCountAppendReply voters append = true) :
       StepFacts voters before
         (before.update append.sender ((before.nodes append.sender).recordMatch append.recipient append.through))
+  | commit (peer : Peer) (index : Nat)
+      (planned : (before.nodes peer).planCommit voters peer = some index)
+      (advanced : (before.nodes peer).committed < index) :
+      StepFacts voters before (before.recordCommit peer index)
   | drop (slot : Nat) : StepFacts voters before { before with network := before.network.eraseIdx slot }
-  | crash (peer : Peer) :
-      StepFacts voters before
-        (before.update peer { before.nodes peer with campaign := none, matchIndex := fun _ => 0, online := false })
+  | crash (peer : Peer) : StepFacts voters before (before.update peer (before.nodes peer).afterCrash)
   | restart (peer : Peer) :
       StepFacts voters before (before.update peer { before.nodes peer with online := true })
   | unchanged : StepFacts voters before before
@@ -134,6 +136,17 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
         · simp [step, message, countable] at taken
           rw [← taken]
           exact .unchanged
+  | advanceCommit peer =>
+    cases planned : (before.nodes peer).planCommit voters peer with
+    | none => simp [step, planned] at taken
+    | some index =>
+      by_cases grew : (before.nodes peer).committed < index
+      · simp [step, planned, grew] at taken
+        rw [← taken.2]
+        exact .commit peer index planned grew
+      · simp [step, planned, grew] at taken
+        rw [← taken.2]
+        exact .unchanged
   | drop slot =>
     cases Option.some.inj taken
     exact .drop slot
