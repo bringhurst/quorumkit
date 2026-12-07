@@ -89,6 +89,15 @@ private theorem campaignQuorumsIntersect (configuration : Configuration) (first 
     obtain ⟨voter, _, firstVote, secondVote⟩ := majorities_intersect oldVoters _ _ firstOld secondOld
     exact ⟨voter, firstVote, secondVote⟩
 
+/-- Two grants from the same vote record in one term name one candidate. -/
+theorem same_candidate_of_recorded_grants (first second : Campaign)
+    (voteAt : UInt64 → UInt64 → Option UInt64) (voter : UInt64) (sameTerm : first.term = second.term)
+    (firstGrant : voteAt voter first.term = some first.candidate)
+    (secondGrant : voteAt voter second.term = some second.candidate) :
+    first.candidate = second.candidate := by
+  rw [← sameTerm] at secondGrant
+  exact Option.some.inj (firstGrant.symm.trans secondGrant)
+
 /-- In one term, two successful campaigns under the same configuration need
 a grant from the same voter. Each counted grant must match that voter's
 recorded vote in this term. -/
@@ -100,11 +109,8 @@ theorem elected_same_candidate (configuration : Configuration) (first second : C
     first.candidate = second.candidate := by
   obtain ⟨voter, firstVote, secondVote⟩ := campaignQuorumsIntersect configuration first second firstWon secondWon
 
-  -- The common voter has one recorded choice in this term.
-  have firstGrant := firstRecorded voter firstVote
-  have secondGrant := secondRecorded voter secondVote
-  rw [← sameTerm] at secondGrant
-  exact Option.some.inj (firstGrant.symm.trans secondGrant)
+  exact same_candidate_of_recorded_grants first second voteAt voter sameTerm
+    (firstRecorded voter firstVote) (secondRecorded voter secondVote)
 
 private def candidate : Campaign := { candidate := 1, term := 5, votes := [1] }
 private def voters : Configuration := .stable [1, 2, 3]

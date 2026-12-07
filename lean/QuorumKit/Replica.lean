@@ -260,6 +260,26 @@ theorem appendMembership_quorums_intersect (state next : ReplicaState) (committe
       cases Option.some.inj after
       exact planMembership_quorums_intersect _ _ _ _ _ planned _ _ old new
 
+/-- A campaign on either side of one membership append uses a quorum
+that overlaps the other side. If both campaigns won in the same term,
+the shared vote record identifies the same candidate. -/
+theorem elected_same_candidate_after_membership_append (state next : ReplicaState)
+    (committed maxIndex : UInt64) (change : MembershipChange) (current updated : Membership)
+    (appended : appendMembership state committed maxIndex change = some next)
+    (before : activeMembership state = some current) (after : activeMembership next = some updated)
+    (first second : Campaign) (voteAt : UInt64 → UInt64 → Option UInt64)
+    (sameTerm : first.term = second.term)
+    (firstRecorded : ∀ voter, first.votes.contains voter → voteAt voter first.term = some first.candidate)
+    (secondRecorded : ∀ voter, second.votes.contains voter → voteAt voter second.term = some second.candidate)
+    (firstWon : elected current.configuration first = true)
+    (secondWon : elected updated.configuration second = true) :
+    first.candidate = second.candidate := by
+  obtain ⟨voter, firstVote, secondVote⟩ := appendMembership_quorums_intersect state next committed maxIndex
+    change current updated appended before after (first.votes.contains ·) (second.votes.contains ·)
+    firstWon secondWon
+  exact same_candidate_of_recorded_grants first second voteAt voter sameTerm
+    (firstRecorded voter firstVote) (secondRecorded voter secondVote)
+
 /-- A leader removed by a final configuration steps down after that record
 commits. Until then it can replicate the record to the new voters.
 See Ongaro's thesis, §4.2.2. -/
