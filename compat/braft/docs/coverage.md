@@ -30,8 +30,8 @@ a caller-owned server. Use a fixed port on a private network. The shim
 checks that the address claimed by the Raft sender matches the source IP.
 The CLI service is off.
 
-`QuorumKit::BraftNode` is a build-tree target for an application using the
-selected `braft::Node` headers. Link it without libbraft. It covers
+`QuorumKit::BraftNode` is the target for an application using the selected
+`braft::Node` headers. Link it without libbraft. It covers
 opening and closing a node, applying tasks, reporting node status, reading
 local applied data, adding and removing voters, replacing the voter list,
 and transferring leadership. The node
@@ -39,6 +39,13 @@ uses local `log` and `raft_meta` directories under one replica directory.
 Set `disable_cli`. Lease validation stays off. Close the nodes before
 destroying their server. Run blocking node methods outside the replica
 callbacks. The target covers part of the braft C++ ABI.
+
+An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
+`find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the
+braft headers used to build the shim on the include search path, or set
+`QUORUMKIT_STOCK_BRAFT_INCLUDE` to their include directory. The package
+checks `raft.h`, `configuration.h`, and `storage.h` against the build headers.
+The rest of the braft headers, brpc, and protobuf must also match the build.
 
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the
 `braft/*.proto` files used to build the selected headers. The shim can then
