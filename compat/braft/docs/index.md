@@ -187,13 +187,15 @@ result is empty. This call does not establish a read lease.
 Use `FollowerOptions::open_log` to open a host-owned log with braft RPCs
 and the adapter's term and vote store. Set `storage_directories` and leave
 its `log` path empty. The log store owns and locks its own files. It must
-sync each required change before returning success. The host remains
-responsible for keeping its log outside the metadata and snapshot paths.
+sync each required change before returning success. It must also sync
+recovered entries before open returns. Keep the log outside the metadata
+and snapshot paths.
 
 Use `FollowerOptions::open_hard_state` for a host-owned term and vote store.
 Set `storage_directories` with both metadata paths empty and leave
 `merged_meta_key` unset. The store owns its files and locks. It must sync
-the term and vote together before returning success.
+the term and vote together before returning success. Loading metadata
+must return a durable pair. A repeated vote can reuse it without a write.
 
 The driver publishes a snapshot before compacting the log. An incoming
 snapshot must advance the commit index. The driver keeps the log suffix only

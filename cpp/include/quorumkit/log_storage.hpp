@@ -31,6 +31,7 @@ struct LogEntryView {
 
 // A replica calls its log on one thread. Indexes start at one.
 // An empty log has LastIndex() equal to FirstIndex() minus one.
+// Open and sync recovered entries before handing the log to a replica.
 class LogStorage {
  public:
   virtual ~LogStorage() = default;

@@ -71,8 +71,9 @@ jobs:
             -DQUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON -DQUORUMKIT_BRAFT_PROTO_DIR="$RUNNER_TEMP/stock-raft/src/braft/src"
           cmake --build interop-build --parallel 4 --target \
             quorumkit_stock_braft quorumkit_braft_state_machine_test quorumkit_braft_cpp_services_test \
-            quorumkit_braft_cpp_node_test quorumkit_braft_file_system_test
+            quorumkit_braft_cpp_node_test quorumkit_braft_file_system_test quorumkit_sync_recovery
           ctest --test-dir interop-build --output-on-failure -L '^interop$'
+          ctest --test-dir interop-build --output-on-failure --no-tests=error -R '^quorumkit-sync-recovery$'
 
           cmake --install interop-build --prefix "$RUNNER_TEMP/quorumkit-stage"
           prefix="$RUNNER_TEMP/quorumkit-installed"
