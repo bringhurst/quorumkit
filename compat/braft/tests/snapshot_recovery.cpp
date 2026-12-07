@@ -7,12 +7,15 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
 #include "../snapshot_payload.hpp"
+#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "quorumkit/braft/snapshot_download.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 
 namespace {
@@ -175,6 +178,95 @@ void VerifyBeforeRebasing() {
   std::filesystem::remove_all(data);
 }
 
+void RecoverPublishedSnapshot(bool matching) {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-published.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  const auto log_path = root / "log";
+  const auto hard_path = root / "raft_meta";
+  const auto storage = root / "snapshot";
+  for (const auto& path : {log_path, hard_path, storage}) {
+    std::filesystem::create_directory(path);
+  }
+
+  constexpr auto kLocal = "127.0.0.1:5000:0";
+  constexpr auto kLeader = "127.0.0.1:5001:0";
+  const int64_t boundary_term = matching ? 2 : 3;
+  assert(!compat::SaveHardState(hard_path, {.term = 3, .voted_for = kLeader}));
+  std::error_code ec;
+  {
+    auto log = compat::SegmentLog::Open(log_path, {}, ec);
+    assert(log && !ec);
+    constexpr std::array entries{compat::LogRecord{.term = 1, .type = compat::EntryType::kData, .payload = "one"},
+                                 compat::LogRecord{.term = 2, .type = compat::EntryType::kData, .payload = "two"},
+                                 compat::LogRecord{.term = 2, .type = compat::EntryType::kData, .payload = "suffix"}};
+    assert(!log->ReplaceSuffix(0, entries));
+  }
+
+  // Leave the restore point on disk just after publication and before any log edit.
+  {
+    auto snapshot = compat::StagedSnapshot::CaptureLocal(
+        storage, {.index = 2, .term = boundary_term, .peers = {kLocal, kLeader}, .old_peers = {}, .files = {}},
+        [](const auto& directory, auto& files) {
+          std::ofstream payload(directory / "state");
+          payload << "checkpoint";
+          payload.close();
+          assert(payload);
+          files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+          return std::error_code{};
+        },
+        ec);
+    assert(snapshot && !ec && !snapshot->Publish());
+  }
+
+  std::vector<std::string> applied;
+  const compat::Driver::StartupCallbacks startup{.prepare = {}, .load = [&](const auto& path, const auto& manifest) {
+                                                   assert(manifest.index == 2 && manifest.term == boundary_term);
+                                                   std::ifstream file(path / "state");
+                                                   std::string data;
+                                                   assert(file >> data);
+                                                   applied.push_back(std::move(data));
+                                                   return std::error_code{};
+                                                 }};
+  auto driver = compat::Driver::Open(
+      {.data_directory = root, .group_id = "g", .local_peer = kLocal, .snapshot_voters = {}}, {}, 0,
+      [&](auto index, const auto& record) {
+        assert(index == 3);
+        applied.push_back(record.payload);
+        return std::error_code{};
+      },
+      ec, &startup);
+  assert(driver && !ec);
+  assert(driver->AppliedIndex() == 2 && applied == std::vector<std::string>{"checkpoint"});
+  quorumkit::Status status;
+  assert(!driver->GetStatus(status) && status.last_log.index == (matching ? 3u : 2u));
+
+  compat::AppendEntriesRequest append{.group_id = "g",
+                                      .server_id = kLeader,
+                                      .peer_id = kLocal,
+                                      .term = 3,
+                                      .prev_log_term = matching ? 2 : 3,
+                                      .prev_log_index = matching ? 3 : 2,
+                                      .committed_index = 3,
+                                      .entries = {}};
+  if (!matching) {
+    append.entries.push_back(
+        {.term = 3, .type = compat::EntryType::kData, .data = "replacement", .peers = {}, .old_peers = {}});
+  }
+
+  compat::RpcPacket request, response;
+  assert(!compat::EncodeAppendEntries(append, request.body, request.attachment));
+  assert(!driver->Receive(1, compat::RpcMethod::kAppendEntries, request, response));
+  compat::AppendEntriesResponse reply;
+  assert(!compat::DecodeAppendResponse(response.body, reply) && reply.success);
+  assert(driver->AppliedIndex() == 3);
+  const std::vector<std::string> expected{"checkpoint", matching ? "suffix" : "replacement"};
+  assert(applied == expected);
+
+  driver.reset();
+  std::filesystem::remove_all(root);
+}
+
 void RemoveOnlyAbandonedSnapshots() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-stage-cleanup.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -254,6 +346,8 @@ int main() {
   MatchSnapshotReaderToPeerEndpoint();
   RejectInvalidStorageDirectories();
   VerifyBeforeRebasing();
+  RecoverPublishedSnapshot(true);
+  RecoverPublishedSnapshot(false);
   RemoveOnlyAbandonedSnapshots();
   PruneOnlySupersededSnapshots();
 }
