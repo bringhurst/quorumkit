@@ -34,6 +34,7 @@ inline std::string_view EndpointPrefix(std::string_view address) {
 struct PeerIdParts {
   std::string_view endpoint;
   std::string_view role = "0";
+  int index = 0;
 };
 
 inline PeerIdParts SplitPeerId(std::string_view peer) {
@@ -52,7 +53,8 @@ inline PeerIdParts SplitPeerId(std::string_view peer) {
     return {};
   }
 
-  return {.endpoint = endpoint, .role = colon == std::string_view::npos ? "0" : suffix.substr(colon + 1)};
+  return {
+      .endpoint = endpoint, .role = colon == std::string_view::npos ? "0" : suffix.substr(colon + 1), .index = number};
 }
 
 // Peer identity keeps its wire spelling. Only the transport drops the index

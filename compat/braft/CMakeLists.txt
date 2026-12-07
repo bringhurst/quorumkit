@@ -139,7 +139,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>)
   set_target_properties(quorumkit_braft_cpp_services PROPERTIES EXPORT_NAME BraftServices)
 
-  add_library(quorumkit_braft_cpp_node STATIC legacy/bootstrap.cpp legacy/cli.cpp legacy/node.cpp)
+  add_library(quorumkit_braft_cpp_node STATIC legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/node.cpp)
   target_include_directories(quorumkit_braft_cpp_node PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_cpp_node
     PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine
