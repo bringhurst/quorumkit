@@ -69,6 +69,10 @@ when a voter change starts. Catch-up must finish before this deadline or
 before the configured timeout for a nonzero value. The new voters must
 reach the leader's durable log tip before the joint entry can be written.
 
+`raft_max_segment_size` sets the log segment rotation threshold.
+`raft_max_entries_size` limits the number of entries per append request.
+Both flags must be positive. The Node shim reads them when it opens.
+
 `enter_readonly_mode` and `leave_readonly_mode` change a local setting. A
 follower reports it in heartbeat replies. The leader stops sending new data
 to that follower after entries already accepted. Heartbeats, snapshots, and
