@@ -3,6 +3,7 @@
 #include <limits>
 #include <utility>
 
+#include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "storage_meta.pb.h"
@@ -34,21 +35,125 @@ bool ToAppendEntry(const StoredLogRecord& row, AppendEntry& entry) {
   return true;
 }
 
+std::error_code EncodeVoters(const VoterConfiguration& voters, std::size_t limit, std::string& payload) {
+  compat::wire::ConfigurationMeta message;
+  for (const auto& peer : voters.peers) {
+    message.add_peers(peer);
+  }
+
+  for (const auto& peer : voters.old_peers) {
+    message.add_old_peers(peer);
+  }
+
+  const auto size = message.ByteSizeLong();
+  if (size > limit || size > std::numeric_limits<int>::max()) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  if (!message.SerializeToString(&payload)) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  return {};
+}
+
+bool Contains(std::span<const std::string> peers, std::string_view peer) {
+  return std::find(peers.begin(), peers.end(), peer) != peers.end();
+}
+
 }  // namespace
 
 void FollowerReceiver::StartReplication(Status leader) {
   progress_.clear();
-  const auto add = [this, next = leader.last_log.index + 1](const std::string& peer) {
+  catching_up_.reset();
+  AddReplicationPeers(voters_.peers, leader.last_log.index + 1);
+  AddReplicationPeers(voters_.old_peers, leader.last_log.index + 1);
+}
+
+void FollowerReceiver::AddReplicationPeers(std::span<const std::string> peers, uint64_t next) {
+  for (const auto& peer : peers) {
     if (peer != options_.local_peer) {
       progress_.try_emplace(peer, Progress{.next = next});
     }
-  };
-
-  std::for_each(voters_.peers.begin(), voters_.peers.end(), add);
-  std::for_each(voters_.old_peers.begin(), voters_.old_peers.end(), add);
+  }
 }
 
-std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
+void FollowerReceiver::PruneReplicationPeers() {
+  std::erase_if(progress_, [this](const auto& row) {
+    return !Contains(voters_.peers, row.first) && !Contains(voters_.old_peers, row.first);
+  });
+}
+
+std::vector<std::string> FollowerReceiver::ReplicationPeers() const {
+  if (failed_ || replica_.GetStatus().role != QUORUMKIT_LEADER) {
+    return {};
+  }
+
+  std::vector<std::string> peers;
+  peers.reserve(progress_.size());
+  for (const auto& [peer, _] : progress_) {
+    peers.push_back(peer);
+  }
+
+  return peers;
+}
+
+uint64_t FollowerReceiver::ConfigurationIndex() const { return configuration_index_; }
+
+std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
+  Status leader;
+  if (auto ec = GetStatus(leader)) {
+    return ec;
+  }
+
+  if (leader.role != QUORUMKIT_LEADER) {
+    return NotLeader();
+  }
+
+  if (catching_up_ || !voters_.old_peers.empty() || committed_ != leader.last_log.index) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  if (peers.empty() || !detail::ValidPeers(peers)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (std::is_permutation(peers.begin(), peers.end(), voters_.peers.begin(), voters_.peers.end())) {
+    return {};
+  }
+
+  if (leader.last_log.index > kMaxIndex - 2) {
+    return std::make_error_code(std::errc::value_too_large);
+  }
+
+  // Check the larger of the two configuration records before catching up peers.
+  std::string payload;
+  if (auto ec =
+          EncodeVoters({.peers = peers, .old_peers = voters_.peers}, options_.log_options.max_entry_bytes, payload)) {
+    return ec;
+  }
+
+  AddReplicationPeers(peers, leader.last_log.index + 1);
+  catching_up_ = std::move(peers);
+  return AdvanceCommit(leader);
+}
+
+std::error_code FollowerReceiver::CancelVoterCatchup() {
+  Status leader;
+  if (auto ec = GetStatus(leader)) {
+    return ec;
+  }
+
+  if (leader.role != QUORUMKIT_LEADER || !catching_up_) {
+    return NotLeader();
+  }
+
+  catching_up_.reset();
+  PruneReplicationPeers();
+  return {};
+}
+
+std::error_code FollowerReceiver::CheckCommit(Status leader) {
   const auto skip = static_cast<std::size_t>(committed_ - options_.snapshot.index);
   const auto term = skip == 0 ? options_.snapshot.term : terms_.at(skip - 1);
   std::vector<Match> matches;
@@ -69,6 +174,84 @@ std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
   return {};
 }
 
+std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
+  for (;;) {
+    if (auto ec = CheckCommit(leader)) {
+      return ec;
+    }
+
+    leader = replica_.MembershipCommitted(committed_);
+    if (leader.role != QUORUMKIT_LEADER) {
+      progress_.clear();
+      return {};
+    }
+
+    if (committed_ != leader.last_log.index) {
+      return {};
+    }
+
+    if (!voters_.old_peers.empty()) {
+      if (auto ec = AppendConfiguration(leader, false)) {
+        return ec;
+      }
+    } else if (catching_up_) {
+      const auto ready = [this, last = leader.last_log.index](const std::string& peer) {
+        if (Contains(voters_.peers, peer)) {
+          return true;
+        }
+
+        const auto& progress = progress_.at(peer);
+        return progress.confirmed && progress.matched >= last;
+      };
+
+      if (!std::all_of(catching_up_->begin(), catching_up_->end(), ready)) {
+        return {};
+      }
+
+      if (auto ec = AppendConfiguration(leader, true)) {
+        return ec;
+      }
+
+      catching_up_.reset();
+    } else {
+      PruneReplicationPeers();
+      return {};
+    }
+  }
+}
+
+std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint) {
+  VoterConfiguration voters{.peers = joint ? catching_up_.value() : voters_.peers,
+                            .old_peers = joint ? voters_.peers : std::vector<std::string>{}};
+  std::string payload;
+  if (auto ec = EncodeVoters(voters, options_.log_options.max_entry_bytes, payload)) {
+    failed_ = true;
+    return ec;
+  }
+
+  std::vector<uint64_t> new_voters;
+  if (joint) {
+    for (const auto& peer : voters.peers) {
+      new_voters.push_back(PeerNumber(peer));
+    }
+  }
+
+  const auto position = replica_.AppendMembership(committed_, kMaxIndex, new_voters);
+  if (!position) {
+    failed_ = true;
+    return CorruptLog();
+  }
+
+  if (auto ec = WriteLocal(leader.last_log, *position, EntryType::kConfiguration, payload)) {
+    return ec;
+  }
+
+  leader.last_log = *position;
+  voters_ = std::move(voters);
+  configuration_index_ = position->index;
+  return {};
+}
+
 std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view payload, LogPosition& position) {
   Status status;
   if (auto ec = GetStatus(status)) {
@@ -83,6 +266,10 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
     return std::make_error_code(std::errc::invalid_argument);
   }
 
+  if (catching_up_ || (type == EntryType::kData && (!voters_.old_peers.empty() || configuration_index_ > committed_))) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
   if (payload.size() > options_.log_options.max_entry_bytes || payload.size() > std::numeric_limits<int>::max()) {
     return std::make_error_code(std::errc::message_size);
   }
@@ -92,20 +279,29 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
     return std::make_error_code(std::errc::value_too_large);
   }
 
-  const LogRecord record{.term = static_cast<int64_t>(next->term), .type = type, .payload = payload};
-  failed_ = true;
-  if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(status.last_log.index), std::span{&record, 1})) {
+  if (auto ec = WriteLocal(status.last_log, *next, type, payload)) {
     return ec;
   }
 
-  terms_.push_back(next->term);
   status.last_log = *next;
   if (auto ec = AdvanceCommit(status)) {
     return ec;
   }
 
-  failed_ = false;
   position = *next;
+  return {};
+}
+
+std::error_code FollowerReceiver::WriteLocal(LogPosition previous, LogPosition next, EntryType type,
+                                             std::string_view payload) {
+  const LogRecord record{.term = static_cast<int64_t>(next.term), .type = type, .payload = payload};
+  failed_ = true;
+  if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(previous.index), std::span{&record, 1})) {
+    return ec;
+  }
+
+  terms_.push_back(next.term);
+  failed_ = false;
   return {};
 }
 
@@ -235,6 +431,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   }
 
   if (reply.success) {
+    progress.confirmed = true;
     progress.matched = std::max(progress.matched, sent_last);
     progress.next = progress.matched + 1;
     return AdvanceCommit(status);

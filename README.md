@@ -56,7 +56,9 @@ never falls and that each advance meets the term and quorum checks.
 [`Membership.lean`](lean/QuorumKit/Membership.lean) plans joint and stable
 configuration entries. Lean proves that the previous configuration entry must
 commit first and that adjacent configurations have intersecting quorums.
-Configuration planning runs in Lean tests today.
+The leader uses the planned configuration to check commit for each
+configuration record. It waits for all earlier log entries to commit before
+changing the quorum.
 
 ## What the host does
 
@@ -80,8 +82,10 @@ self vote before sending vote requests or acting as leader.
 `quorumkit_receive_vote_reply()` takes the term of the request and the term of
 the reply. The host syncs any term change before sending more requests.
 `quorumkit_append_local()` assigns a log position in the leader's term.
-`quorumkit_leader_commit()` checks commit using the campaign configuration
-and the durable matches reported by the host.
+`quorumkit_leader_commit()` checks commit using the active configuration
+and the durable matches reported by the host. `quorumkit_append_membership()`
+changes the quorum for the next log position. The host syncs that record
+before using the new quorum.
 
 The [C++ API](cpp/include/quorumkit/replica.hpp) owns the C handle. The
 [native tests](tests/) cover recovered votes, joint elections, append retries,
@@ -137,9 +141,19 @@ Lean. The receiver writes the self vote before returning the campaign status.
 The leader path syncs local entries before making them available for
 replication. It sends one append per voter at a time and retries from an
 earlier index when the follower rejects the previous log position. It counts
-only replies for the outstanding call. Lean checks commit against the
-campaign configuration. Northguard tests commit and apply binary payloads in
-both leader directions over loopback with a running braft node.
+only replies for the outstanding call. Lean checks commit against the active
+configuration. Northguard tests commit and apply binary payloads in both
+leader directions over loopback with a running braft node.
+
+`ChangeVoters()` starts a membership change after the log has caught up to
+commit. Send appends to every peer returned by `ReplicationPeers()`. The
+leader catches up added peers, writes a joint record, and writes a final
+record once the joint record commits. It pauses new data proposals until the
+change commits. `CancelVoterCatchup()` can stop a change before the joint
+record is written. A leader that is removed steps down once the final record
+commits. The tests recover a joint record across restart and finish the
+change. A loopback test replaces a QuorumKit leader with a stock braft voter
+and restarts braft using its new configuration.
 
 The Northguard tests use braft protobuf types and reopen the files with braft.
 They exercise suffix replacement, recovery of joint and final configurations,
@@ -167,5 +181,5 @@ Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
 
 The proofs cover the Lean rules. The host still needs to schedule election
-timeouts, heartbeats, and replication retries. Runtime membership changes,
-snapshot installation, and leadership transfer still need drivers.
+timeouts, heartbeats, and replication retries. Snapshot installation,
+leadership transfer, and broker integration still need drivers.

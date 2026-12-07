@@ -70,7 +70,15 @@ class FollowerReceiver final {
   // after the log is durable.
   [[nodiscard]] std::error_code AppendLocal(EntryType type, std::string_view payload, LogPosition& position);
 
-  // Keep one call in flight per voter. Pass no response on a transport
+  // Catch up added peers before writing a joint record. Once that record
+  // commits, write a final record. This call returns after starting the
+  // change. Wait for the final configuration index to commit.
+  [[nodiscard]] std::error_code ChangeVoters(std::vector<std::string> peers);
+  [[nodiscard]] std::error_code CancelVoterCatchup();
+  [[nodiscard]] uint64_t ConfigurationIndex() const;
+  [[nodiscard]] std::vector<std::string> ReplicationPeers() const;
+
+  // Keep one call in flight per peer. Pass no response on a transport
   // failure to release the call for retry. Replies from old calls are ignored.
   [[nodiscard]] std::error_code MakeAppendRequest(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
                                                   AppendCall& call);
@@ -91,6 +99,7 @@ class FollowerReceiver final {
   struct Progress {
     uint64_t next;
     uint64_t matched = 0;
+    bool confirmed = false;
     std::optional<PendingAppend> pending{};
   };
 
@@ -105,7 +114,13 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);
   void StartReplication(Status leader);
+  void AddReplicationPeers(std::span<const std::string> peers, uint64_t next);
+  void PruneReplicationPeers();
+  [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);
+  [[nodiscard]] std::error_code AppendConfiguration(Status& leader, bool joint);
+  [[nodiscard]] std::error_code WriteLocal(LogPosition previous, LogPosition next, EntryType type,
+                                           std::string_view payload);
 
   FollowerOptions options_;
   HardState durable_;
@@ -117,6 +132,7 @@ class FollowerReceiver final {
   uint64_t configuration_index_;
   uint64_t committed_;
   std::map<std::string, Progress, std::less<>> progress_;
+  std::optional<std::vector<std::string>> catching_up_;
   uint64_t append_id_ = 0;
   uint64_t pre_vote_round_ = 0;
   bool failed_ = false;
