@@ -45,12 +45,14 @@ def installSnapshot (state : ReplicaState) (committed index term : UInt64) (boun
       none
   | _ => none
 
-theorem installSnapshot_advances_commit (state next : ReplicaState) (committed index term : UInt64)
+/-- Both paths move past commit. Only the path that discards the suffix
+changes the log tip. The rest of the hard state stays the same. -/
+private theorem installSnapshot_outcome (state next : ReplicaState) (committed index term : UInt64)
     (boundary : Option UInt64) (keep : Bool)
     (installed : installSnapshot state committed index term boundary = some (next, keep)) :
-    committed < index ∧ index ≤ next.hard.lastLogIndex ∧
-      (keep = true → boundary = some term) ∧ next.hard.term = state.hard.term ∧
-      next.hard.votedFor = state.hard.votedFor := by
+    committed < index ∧
+      if keep then next.hard = state.hard ∧ index < state.hard.lastLogIndex ∧ boundary = some term
+      else next.hard = { state.hard with lastLogIndex := index, lastLogTerm := term } := by
   cases role : state.role with
   | candidate _ _ => simp [installSnapshot, role] at installed
   | leader _ _ _ => simp [installSnapshot, role] at installed
@@ -59,10 +61,40 @@ theorem installSnapshot_advances_commit (state next : ReplicaState) (committed i
     · by_cases matching : index < state.hard.lastLogIndex ∧ boundary = some term
       · simp [installSnapshot, role, ready, matching] at installed
         obtain ⟨rfl, rfl⟩ := installed
-        exact ⟨ready.1, UInt64.le_of_lt matching.1, fun _ => matching.2, rfl, rfl⟩
+        simp [ready.1, matching.1, matching.2]
       · simp [installSnapshot, role, ready, matching] at installed
         obtain ⟨rfl, rfl⟩ := installed
         simp [ready.1]
     · simp [installSnapshot, role, ready] at installed
+
+/-- A kept suffix leaves the log tip where it was. The term at the snapshot
+boundary agrees with the local term at that same index. -/
+theorem installSnapshot_keeps_tip (state next : ReplicaState) (committed index term : UInt64)
+    (boundary : Option UInt64)
+    (installed : installSnapshot state committed index term boundary = some (next, true)) :
+    next.hard = state.hard ∧ index < state.hard.lastLogIndex ∧ boundary = some term := by
+  simpa using (installSnapshot_outcome state next committed index term boundary true installed).2
+
+/-- When no suffix stays, the snapshot position becomes the new log tip. -/
+theorem installSnapshot_replaces_tip (state next : ReplicaState) (committed index term : UInt64)
+    (boundary : Option UInt64)
+    (installed : installSnapshot state committed index term boundary = some (next, false)) :
+    next.hard = { state.hard with lastLogIndex := index, lastLogTerm := term } := by
+  simpa using (installSnapshot_outcome state next committed index term boundary false installed).2
+
+theorem installSnapshot_advances_commit (state next : ReplicaState) (committed index term : UInt64)
+    (boundary : Option UInt64) (keep : Bool)
+    (installed : installSnapshot state committed index term boundary = some (next, keep)) :
+    committed < index ∧ index ≤ next.hard.lastLogIndex ∧
+      (keep = true → boundary = some term) ∧ next.hard.term = state.hard.term ∧
+      next.hard.votedFor = state.hard.votedFor := by
+  have advanced := (installSnapshot_outcome state next committed index term boundary keep installed).1
+  cases keep with
+  | false =>
+    have updated := installSnapshot_replaces_tip state next committed index term boundary installed
+    simp [updated, advanced]
+  | true =>
+    obtain ⟨unchanged, within, matching⟩ := installSnapshot_keeps_tip state next committed index term boundary installed
+    simp [unchanged, advanced, UInt64.le_of_lt within, matching]
 
 end QuorumKit

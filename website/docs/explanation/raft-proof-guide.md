@@ -54,6 +54,20 @@ leader to stop serving requests. A successful contact check grants no read
 lease. The read-only quorum round and clock-based lease in thesis §6.4
 have separate correctness requirements.
 
+### Follow a snapshot install
+
+`hearLeader_monotone` and `hearLeader_keeps_vote` cover the term and vote
+when a leader offers a snapshot. `installSnapshot_advances_commit` shows
+that the new snapshot is ahead of the old commit index. When the install
+keeps a suffix, `installSnapshot_keeps_tip` shows that the boundary terms
+match and the log tip stays put. When it discards the suffix,
+`installSnapshot_replaces_tip` shows that the snapshot position becomes
+the new log tip.
+
+The host reports the term at the local boundary, publishes the snapshot,
+and then removes old log records. These lemmas do not verify the snapshot
+contents or prove crash recovery and application restore.
+
 ## Verification and alternative designs
 
 This survey covers work that changes a Raft rule, clarifies a proof
