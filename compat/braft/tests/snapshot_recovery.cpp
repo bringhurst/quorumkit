@@ -296,6 +296,74 @@ void RemoveOnlyAbandonedSnapshots() {
   std::filesystem::remove_all(root);
 }
 
+void ReuseUnchangedFiles() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-reuse.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  const auto source = root / "source";
+  const auto receiver = root / "receiver";
+  std::filesystem::create_directory(source);
+  std::filesystem::create_directory(receiver);
+  std::error_code ec;
+  const auto capture = [&](const auto& storage, int64_t index, std::string value) {
+    auto stage = compat::StagedSnapshot::CaptureLocal(
+        storage, {.index = index, .term = 1, .peers = {"127.0.0.1:5000:0"}},
+        [&](const auto& directory, auto& files) {
+          std::filesystem::create_directory(directory / "nested");
+          std::ofstream(directory / "nested/state") << "same";
+          std::ofstream(directory / "changed") << value;
+          std::ofstream(directory / "plain") << value;
+          files = {{.name = "nested/state", .user_meta = {}, .source = {}, .checksum = "same"},
+                   {.name = "changed", .user_meta = {}, .source = {}, .checksum = value},
+                   {.name = "plain", .user_meta = {}, .source = {}, .checksum = {}}};
+          return std::error_code{};
+        },
+        ec);
+    assert(stage && !ec && !stage->Publish());
+    return stage;
+  };
+
+  const auto previous = capture(receiver, 1, "past");
+  const auto current = capture(source, 2, "next");
+  auto reader = compat::SnapshotFiles::Open(current->Directory(), {.reader_id = 1}, ec);
+  assert(reader && !ec);
+  int calls = 0;
+  const auto download = [&](compat::SnapshotDownloadOptions options) {
+    calls = 0;
+    return compat::StagedSnapshot::Download(
+        receiver, current->Manifest(), 1, options,
+        [&](const auto& request, auto& response) {
+          ++calls;
+          return reader->GetFile(request, response);
+        },
+        ec);
+  };
+
+  auto stage = download({.reuse_local_files = true});
+  assert(stage && !ec && calls == 3);
+  const auto unchanged = previous->Directory() / "nested/state";
+  assert(std::filesystem::equivalent(unchanged, stage->Directory() / "nested/state"));
+  assert(!std::filesystem::equivalent(previous->Directory() / "changed", stage->Directory() / "changed"));
+  assert(!std::filesystem::equivalent(previous->Directory() / "plain", stage->Directory() / "plain"));
+  stage.reset();
+
+  assert(!download({.max_snapshot_bytes = 11, .reuse_local_files = true}) && ec == std::errc::file_too_large);
+  stage = download({});
+  assert(stage && !ec && calls == 4);
+  assert(!std::filesystem::equivalent(unchanged, stage->Directory() / "nested/state"));
+  stage.reset();
+
+  std::filesystem::remove(unchanged);
+  std::filesystem::create_symlink(current->Directory() / "nested/state", unchanged);
+  stage = download({.reuse_local_files = true});
+  assert(stage && !ec && calls == 4);
+  assert(!std::filesystem::is_symlink(stage->Directory() / "nested/state"));
+  stage.reset();
+
+  reader.reset();
+  std::filesystem::remove_all(root);
+}
+
 void PruneOnlySupersededSnapshots() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-prune.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -349,5 +417,6 @@ int main() {
   RecoverPublishedSnapshot(true);
   RecoverPublishedSnapshot(false);
   RemoveOnlyAbandonedSnapshots();
+  ReuseUnchangedFiles();
   PruneOnlySupersededSnapshots();
 }

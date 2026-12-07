@@ -148,6 +148,12 @@ to reserve bytes before asking the source for a chunk. The download retries
 the same offset when the local budget runs out. Neither budget counts the
 manifest.
 
+`SnapshotDownloadOptions::reuse_local_files` skips the transfer of files
+whose names and checksums match the latest local snapshot. Use a checksum
+that identifies each file's contents. The downloader hard-links those
+files into the stage and counts them toward `max_snapshot_bytes`. Keep
+published files read-only.
+
 A host can call `PruneSnapshots()` after it captures or restores a snapshot.
 Hold the replica directory lock and pass the index of the active snapshot.
 The helper checks that the latest published snapshot matches that index and

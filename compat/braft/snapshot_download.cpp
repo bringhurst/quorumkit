@@ -1,6 +1,7 @@
 #include "quorumkit/braft/snapshot_download.hpp"
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -155,6 +157,52 @@ std::error_code FetchManifest(const ChunkReader& reader, const SnapshotManifest&
 
   return {};
 }
+
+class LocalSnapshotFiles final {
+ public:
+  void Open(const std::filesystem::path& storage) {
+    std::optional<PublishedSnapshot> latest;
+    if (LoadLatestSnapshot(storage, latest) || !latest) {
+      return;
+    }
+
+    detail::File directory(open(latest->directory.c_str(), kReadDirectory));
+    if (directory.Get() < 0 || flock(directory.Get(), LOCK_SH | LOCK_NB) != 0) {
+      return;
+    }
+
+    for (auto& file : latest->manifest.files) {
+      if (file.checksum && file.source != FileSource::kReference) {
+        checksums_.emplace(std::move(file.name), std::move(*file.checksum));
+      }
+    }
+
+    directory_ = std::move(directory);
+  }
+
+  bool Link(const SnapshotFile& file, const std::filesystem::path& path, uint64_t& budget) const {
+    if (!file.checksum) {
+      return false;
+    }
+
+    const auto it = checksums_.find(file.name);
+    if (it == checksums_.end() || it->second != *file.checksum) {
+      return false;
+    }
+
+    const auto linked = detail::LinkSnapshotPayload(directory_.Get(), file.name, path, budget);
+    if (!linked) {
+      return false;
+    }
+
+    budget -= *linked;
+    return true;
+  }
+
+ private:
+  detail::File directory_{-1};
+  std::map<std::string, std::string> checksums_;
+};
 
 std::error_code FetchFile(const ChunkReader& reader, const std::string& name, const std::filesystem::path& path,
                           uint64_t& budget) {
@@ -399,6 +447,11 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
     return {};
   }
 
+  LocalSnapshotFiles local_files;
+  if (options.reuse_local_files) {
+    local_files.Open(storage);
+  }
+
   std::set<std::filesystem::path> directories{stage->directory_};
   uint64_t budget = options.max_snapshot_bytes;
   for (const auto& file : stage->manifest_.files) {
@@ -414,9 +467,11 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
       dir = dir.parent_path();
     }
 
-    ec = FetchFile(reader, file.name, path, budget);
-    if (ec) {
-      return {};
+    if (!local_files.Link(file, path, budget)) {
+      ec = FetchFile(reader, file.name, path, budget);
+      if (ec) {
+        return {};
+      }
     }
   }
 

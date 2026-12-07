@@ -129,6 +129,12 @@ shares credit by time slice and caps concurrent follower downloads.
 `raft_minimal_throttle_threshold_mb` sets a throughput floor in MiB per
 second. `raft_max_install_snapshot_tasks_num` sets the follower task limit.
 
+Set `NodeOptions::filter_before_copy_remote` to reuse files from the latest
+published snapshot. The downloader links a regular file when both manifests
+list the same name and application checksum. It fetches the file from the
+sender if it cannot reuse it. Use checksums that identify the full file
+contents. Keep published files read-only and copy them before writing.
+
 Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
