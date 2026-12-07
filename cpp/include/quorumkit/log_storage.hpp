@@ -1,0 +1,57 @@
+#ifndef QUORUMKIT_LOG_STORAGE_HPP
+#define QUORUMKIT_LOG_STORAGE_HPP
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include "quorumkit/types.hpp"
+
+namespace quorumkit {
+
+enum class EntryKind { kNoOp, kData, kConfiguration };
+
+struct LogEntry {
+  uint64_t term = 0;
+  EntryKind kind = EntryKind::kNoOp;
+  std::string data;
+  VoterConfiguration voters;
+};
+
+struct LogEntryView {
+  uint64_t term;
+  EntryKind kind;
+  std::string_view data{};
+  std::span<const std::string> voters{};
+  std::span<const std::string> old_voters{};
+};
+
+// A replica calls its log on one thread. Indexes start at one.
+// An empty log has LastIndex() equal to FirstIndex() minus one.
+class LogStorage {
+ public:
+  virtual ~LogStorage() = default;
+
+  [[nodiscard]] virtual uint64_t FirstIndex() const = 0;
+  [[nodiscard]] virtual uint64_t LastIndex() const = 0;
+  [[nodiscard]] virtual std::optional<uint64_t> Term(uint64_t index) const = 0;
+  [[nodiscard]] virtual std::optional<EntryKind> Kind(uint64_t index) const = 0;
+  [[nodiscard]] virtual std::error_code Read(uint64_t index, LogEntry& entry) const = 0;
+
+  // Check the entry against the store's format and size limits without writing.
+  [[nodiscard]] virtual std::error_code Validate(LogEntryView entry) const = 0;
+
+  // Sync the new suffix before returning success. The caller chooses the
+  // prefix to keep and must preserve committed entries.
+  [[nodiscard]] virtual std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const LogEntryView> entries) = 0;
+
+  // The caller has already published a durable snapshot through first_index - 1.
+  [[nodiscard]] virtual std::error_code CompactPrefix(uint64_t first_index) = 0;
+};
+
+}  // namespace quorumkit
+
+#endif

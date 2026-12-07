@@ -10,6 +10,7 @@
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
+#include "quorumkit/log_storage.hpp"
 #include "quorumkit/protocol.hpp"
 #include "quorumkit/replica.hpp"
 
@@ -115,6 +116,7 @@ class FollowerReceiver final {
 
   // The host reads and applies these entries in index order after the snapshot.
   [[nodiscard]] uint64_t CommitIndex() const;
+  [[nodiscard]] std::error_code ReadCommitted(uint64_t index, LogEntry& entry) const;
   [[nodiscard]] std::error_code ReadCommitted(int64_t index, StoredLogRecord& record) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
   [[nodiscard]] bool ChangingVoters() const;
@@ -142,7 +144,7 @@ class FollowerReceiver final {
     std::optional<PendingReplication> pending{};
   };
 
-  FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
+  FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<LogStorage> log);
 
   [[nodiscard]] std::error_code Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
                                      bool pre_vote);
@@ -169,13 +171,12 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);
   [[nodiscard]] std::error_code AppendConfiguration(Status& leader, bool joint);
-  [[nodiscard]] std::error_code WriteLocal(LogPosition previous, LogPosition next, EntryType type,
-                                           std::string_view payload);
+  [[nodiscard]] std::error_code WriteLocal(uint64_t previous, LogEntryView entry);
 
   FollowerOptions options_;
   HardState durable_;
   Replica replica_;
-  std::unique_ptr<SegmentLog> log_;
+  std::unique_ptr<LogStorage> log_;
   std::vector<uint64_t> terms_;
   std::vector<std::string> peer_ids_;
   VoterConfiguration voters_;
