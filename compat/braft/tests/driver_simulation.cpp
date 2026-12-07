@@ -65,6 +65,19 @@ class Cluster {
     Submit(*first, "before");
     Until([&] { return Applied("before", 0) && Applied("before", 1) && Applied("before", 2); });
 
+    const auto epoch = View(*first);
+    auto unavailable = initial;
+    unavailable.push_back(peers_[3]);
+    Check(nodes_[*first].driver->ChangeVoters(now_, epoch.status.hard_state.term, unavailable), "start catch-up");
+    Check(View(*first).changing_voters, "catch-up did not start");
+    Send(*first);
+    Until([&] { return !View(*first).changing_voters; });
+    const auto expired = View(*first);
+    Check(expired.leader_ready && expired.status.hard_state.term == epoch.status.hard_state.term,
+          "the leader stepped down during catch-up");
+    Check(expired.configuration_index == epoch.configuration_index && expired.voters.peers == initial,
+          "expired catch-up changed the configuration");
+
     isolated_ = *first;
     Submit(*first, "uncommitted");
     // Let the isolated leader time out with the conflicting suffix on disk.
@@ -122,7 +135,12 @@ class Cluster {
          .group_id = "main",
          .local_peer = peers_[i],
          .snapshot_voters = {.peers = std::move(voters), .old_peers = {}}},
-        {.election_timeout_ms = 120, .election_jitter_ms = 100, .heartbeat_ms = 20, .seed = seed_}, now_,
+        {.election_timeout_ms = 120,
+         .election_jitter_ms = 100,
+         .heartbeat_ms = 20,
+         .seed = seed_,
+         .voter_catchup_timeout_ms = 300},
+        now_,
         [this, i](uint64_t index, const raft::StoredLogRecord& entry) {
           auto [it, inserted] = committed_.try_emplace(index, entry);
           const auto& known = it->second;

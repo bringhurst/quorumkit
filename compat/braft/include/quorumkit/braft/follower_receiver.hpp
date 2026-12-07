@@ -120,6 +120,7 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code ReadCommitted(int64_t index, StoredLogRecord& record) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
   [[nodiscard]] bool ChangingVoters() const;
+  [[nodiscard]] bool CatchingUpVoters() const;
   [[nodiscard]] std::optional<std::string> KnownLeader() const;
   [[nodiscard]] std::optional<std::string> PreferredTransferTarget() const;
 
