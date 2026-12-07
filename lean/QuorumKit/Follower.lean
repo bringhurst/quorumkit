@@ -39,6 +39,13 @@ theorem stepAppend_term_monotone (state : State) (term : UInt64) (log : LogView 
       by_cases unchanged : request.entries.length - plan.log.skip = 0 <;>
         simpa [stepAppend, stale, edit, unchanged] using later
 
+theorem stepAppend_accepts_current_term (state : State) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) (edit : AppendEdit)
+    (accepted : (stepAppend state term log request).2 = some edit) : state.term ≤ term := by
+  by_cases stale : term < state.term
+  · simp [stepAppend, stale] at accepted
+  · exact UInt64.not_lt.mp stale
+
 theorem stepAppend_preserves_vote_in_term (state : State) (term : UInt64) (log : LogView UInt64)
     (request : AppendRequest UInt64) (same : (stepAppend state term log request).1.term = state.term) :
     (stepAppend state term log request).1.votedFor = state.votedFor := by
