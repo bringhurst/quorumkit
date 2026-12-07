@@ -103,7 +103,12 @@ std::error_code ReplicaState::RecoverVoters() {
 std::error_code ReplicaState::ReadVotersThrough(uint64_t last, VoterConfiguration& voters,
                                                 uint64_t& configuration_index) const {
   for (uint64_t index = last; index > options_.snapshot.index; --index) {
-    if (storage_->Kind(index) != EntryKind::kConfiguration) {
+    const auto kind = storage_->Kind(index);
+    if (!kind) {
+      return std::make_error_code(std::errc::illegal_byte_sequence);
+    }
+
+    if (*kind != EntryKind::kConfiguration) {
       continue;
     }
 
