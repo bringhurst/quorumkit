@@ -57,6 +57,17 @@ struct TransferResponse {
   bool accepted;
 };
 
+struct SnapshotRequest {
+  Route route;
+  uint64_t term;
+  SnapshotMetadata snapshot;
+};
+
+struct SnapshotResponse {
+  uint64_t term;
+  bool success;
+};
+
 }  // namespace quorumkit::protocol
 
 #endif

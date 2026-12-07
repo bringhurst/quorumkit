@@ -127,7 +127,13 @@ class FollowerReceiver final {
   struct PendingSnapshot {
     uint64_t id;
     uint64_t term;
-    SnapshotManifest expected;
+    SnapshotMetadata expected;
+  };
+
+  struct SnapshotAdmission {
+    std::optional<uint64_t> download_id;
+    protocol::SnapshotResponse reply{};  // Used when no download is needed.
+    bool contact = false;
   };
 
   struct AppendBatch {
@@ -175,6 +181,9 @@ class FollowerReceiver final {
                                                 protocol::TransferResponse& response);
   [[nodiscard]] std::error_code BuildTransfer(std::string_view peer, protocol::TransferRequest& request) const;
   [[nodiscard]] std::error_code CompleteTransfer(const protocol::TransferResponse& response);
+  [[nodiscard]] std::error_code ReceiveSnapshot(protocol::SnapshotRequest request, SnapshotAdmission& result);
+  [[nodiscard]] std::error_code InstallSnapshot(uint64_t id, StagedSnapshot* stage, const LoadSnapshot& load,
+                                                protocol::SnapshotResponse& response);
 
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
