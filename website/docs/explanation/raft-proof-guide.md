@@ -203,6 +203,12 @@ log can only grow through the win. This is the fixed voter argument in
 messages and crash and restart. The model has no joint membership,
 snapshots, leases, or application steps in this theorem.
 
+`commit_prefixes_comparable` compares any two leader commits. In one
+term the commits follow the same series of original writes. Across
+terms the later leader's log contains both prefixes. The commits can
+arrive in either order. `committed_commands_agree` shows that leaders
+cannot commit different commands at an index they both cover.
+
 ### Follow a voter change
 
 The host tracks acknowledgments and gives Lean the durable match indexes.

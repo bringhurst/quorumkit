@@ -37,7 +37,8 @@ private theorem Node.planCommit_has_quorum {node : Node} {voters peer index}
 /-- The prefix chosen in one leader step and the voter writes behind
 that choice. Each voter can have written in a different earlier step. -/
 structure QuorumCommit (voters : List Peer) (before : Cluster) (record : CommitRecord) : Prop where
-  election : ∃ campaign ∈ before.winners, campaign.candidate = record.leader ∧ campaign.term = record.term
+  election : ∃ campaign, (before.nodes record.leader).campaign = some campaign ∧
+    elected (.stable voters) campaign = true
   term : (before.nodes record.leader).hard.term = record.term
   positive : 0 < record.index
   chosen : record.entries = (before.nodes record.leader).entries.take record.index
@@ -51,9 +52,8 @@ private theorem advance_has_quorum {voters before peer index} (reached : Reached
     (advanced : (before.nodes peer).committed < index) :
     QuorumCommit voters before ⟨peer, (before.nodes peer).hard.term, index, (before.nodes peer).entries.take index⟩ := by
   obtain ⟨⟨campaign, active, won⟩, current, quorum⟩ := Node.planCommit_has_quorum planned advanced
-  obtain ⟨owner, term, winner⟩ := active_campaign_identity reached peer campaign active
   have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
-  refine ⟨⟨campaign, winner won, owner, term⟩, rfl, positive, rfl, current, quorum, ?_⟩
+  refine ⟨⟨campaign, active, won⟩, rfl, positive, rfl, current, quorum, ?_⟩
   intro voter matched
   change index ≤ (before.nodes peer).commitMatches peer voter at matched
   by_cases localReplica : voter = peer

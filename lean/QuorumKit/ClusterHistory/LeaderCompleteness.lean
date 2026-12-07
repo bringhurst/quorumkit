@@ -97,18 +97,29 @@ theorem leader_completeness {voters cluster} (reached : Reached voters cluster)
   obtain ⟨write, member, term, chosen⟩ := cert.original_proposal earlier
   exact chosen ▸ cert.later_wins_keep_prefix earlier path write member term chosen _ win elected rfl later
 
+/-- A leader's live log in a higher term contains the committed prefix.
+The leader may have been active before the older leader recorded the
+commit. Its winning log and that commit belong to the same history. -/
+theorem live_leader_completeness_along {voters cluster last} (reached : Reached voters cluster)
+    (path : Continues voters cluster last) (record : CommitRecord) (committed : record ∈ last.commits)
+    (peer : Peer) (campaign : Campaign) (active : (cluster.nodes peer).campaign = some campaign)
+    (won : elected (.stable voters) campaign = true) (later : record.term < campaign.term) :
+    record.entries <+: (cluster.nodes peer).entries := by
+  obtain ⟨owner, term, known⟩ := active_campaign_identity reached peer campaign active
+  obtain ⟨win, member, same⟩ := List.mem_map.mp (known won)
+  subst campaign
+  have preserved := victory_prefix_of_live_campaign reached member (by simpa only [owner] using active)
+    (by simpa only [owner] using term.symm)
+  have recorded := victory_stays_in_history path member
+  exact (leader_completeness (path.reached reached) record committed win recorded later).trans (owner ▸ preserved)
+
 /-- A later leader that is still active has kept the committed prefix
 through all steps since its win. -/
 theorem live_leader_completeness {voters cluster} (reached : Reached voters cluster)
     (record : CommitRecord) (committed : record ∈ cluster.commits)
     (peer : Peer) (campaign : Campaign) (active : (cluster.nodes peer).campaign = some campaign)
-    (elected : elected (.stable voters) campaign = true) (later : record.term < campaign.term) :
-    record.entries <+: (cluster.nodes peer).entries := by
-  obtain ⟨owner, term, known⟩ := active_campaign_identity reached peer campaign active
-  obtain ⟨win, member, same⟩ := List.mem_map.mp (known elected)
-  subst campaign
-  have preserved := victory_prefix_of_live_campaign reached member (by simpa only [owner] using active)
-    (by simpa only [owner] using term.symm)
-  exact (leader_completeness reached record committed win member later).trans (owner ▸ preserved)
+    (won : elected (.stable voters) campaign = true) (later : record.term < campaign.term) :
+    record.entries <+: (cluster.nodes peer).entries :=
+  live_leader_completeness_along reached .here record committed peer campaign active won later
 
 end QuorumKit.ClusterHistory
