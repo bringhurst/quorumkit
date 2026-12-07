@@ -5,11 +5,14 @@ braft adapter reads and writes braft replica directories and talks to braft
 voters over brpc. Northguard's test suite exercises both engines. The broker
 still uses braft.
 
+The [documentation](website/docs/index.md) covers builds, simulation,
+architecture, and braft compatibility.
+
 ## Build and test
 
-Install [Elan](https://github.com/leanprover/elan) and a native C and C++20
-toolchain. Elan reads `lean-toolchain` to select the Lean version. From the
-repository root:
+Install [Elan](https://github.com/leanprover/elan), CMake 3.24 or newer,
+and a native C and C++20 toolchain. Elan reads `lean-toolchain` to select
+the Lean version. From the repository root:
 
 ```sh
 ./test.sh
@@ -100,7 +103,8 @@ term changes on rejection, and log edits after a snapshot boundary.
 
 The compatibility code builds with CMake and a protobuf installation that
 includes `protoc`. Run `cmake -S . -B build` and `cmake --build build` from
-the repository root.
+the repository root. Run `ctest --test-dir build -L simulation` for the
+standalone deterministic driver tests.
 
 The [hard state codec](compat/braft/include/quorumkit/braft/hard_state.hpp)
 reads and writes the term and vote file under `data/raft_meta`. It uses the

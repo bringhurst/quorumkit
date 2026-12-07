@@ -1,0 +1,15 @@
+{
+  "name": "quorumkit-docs",
+  "private": true,
+  "scripts": {
+    "start": "docusaurus start",
+    "build": "docusaurus build --out-dir site-build",
+    "serve": "docusaurus serve --dir site-build"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}
