@@ -139,7 +139,7 @@ class IncomingCall final {
 
 class Service final : public pb::Service {
  public:
-  Service(const pb::ServiceDescriptor& descriptor, std::size_t method_base, RpcDispatch dispatch)
+  Service(const pb::ServiceDescriptor& descriptor, std::size_t method_base, AddressedRpcDispatch dispatch)
       : descriptor_(descriptor), method_base_(method_base), dispatch_(std::move(dispatch)) {}
 
   const pb::ServiceDescriptor* GetDescriptor() override { return &descriptor_; }
@@ -172,7 +172,22 @@ class Service final : public pb::Service {
     auto call = std::make_shared<IncomingCall>(brpc_controller, *response, done);
     guard.release();
     try {
-      dispatch_(id, std::move(packet), [call](std::error_code ec, RpcPacket reply) { call->Complete(ec, reply); });
+      RpcAddress address{.remote_ip = butil::ip2str(brpc_controller.remote_side().ip).c_str(),
+                         .group = {},
+                         .sender = {},
+                         .recipient = {}};
+      const auto* type = request->GetDescriptor();
+      const auto* fields = request->GetReflection();
+      if (id == RpcMethod::kGetFile) {
+        address.reader_id = fields->GetInt64(*request, type->FindFieldByName("reader_id"));
+      } else {
+        address.group = fields->GetString(*request, type->FindFieldByName("group_id"));
+        address.sender = fields->GetString(*request, type->FindFieldByName("server_id"));
+        address.recipient = fields->GetString(*request, type->FindFieldByName("peer_id"));
+      }
+
+      dispatch_(id, address, std::move(packet),
+                [call](std::error_code ec, RpcPacket reply) { call->Complete(ec, reply); });
     } catch (...) {
       call->Complete(std::make_error_code(std::errc::io_error), {});
     }
@@ -181,7 +196,7 @@ class Service final : public pb::Service {
  private:
   const pb::ServiceDescriptor& descriptor_;
   std::size_t method_base_;
-  RpcDispatch dispatch_;
+  AddressedRpcDispatch dispatch_;
 };
 
 class OutgoingCall final : public pb::Closure {
@@ -216,7 +231,7 @@ class OutgoingCall final : public pb::Closure {
   RpcReply reply_;
 };
 
-std::unique_ptr<pb::Service> MakeService(RpcMethod first_method, RpcDispatch dispatch) {
+std::unique_ptr<pb::Service> MakeService(RpcMethod first_method, AddressedRpcDispatch dispatch) {
   const auto* method = RpcSchema().Method(first_method);
   if (method == nullptr || !dispatch) {
     return nullptr;
@@ -225,13 +240,31 @@ std::unique_ptr<pb::Service> MakeService(RpcMethod first_method, RpcDispatch dis
   return std::make_unique<Service>(*method->service(), static_cast<std::size_t>(first_method), std::move(dispatch));
 }
 
+AddressedRpcDispatch IgnoreAddress(RpcDispatch dispatch) {
+  if (!dispatch) {
+    return {};
+  }
+
+  return [dispatch = std::move(dispatch)](RpcMethod method, const RpcAddress&, RpcPacket packet, RpcReply reply) {
+    dispatch(method, std::move(packet), std::move(reply));
+  };
+}
+
 }  // namespace
 
 std::unique_ptr<pb::Service> MakeRaftRpcService(RpcDispatch dispatch) {
-  return MakeService(RpcMethod::kPreVote, std::move(dispatch));
+  return MakeAddressedRaftRpcService(IgnoreAddress(std::move(dispatch)));
 }
 
 std::unique_ptr<pb::Service> MakeFileRpcService(RpcDispatch dispatch) {
+  return MakeAddressedFileRpcService(IgnoreAddress(std::move(dispatch)));
+}
+
+std::unique_ptr<pb::Service> MakeAddressedRaftRpcService(AddressedRpcDispatch dispatch) {
+  return MakeService(RpcMethod::kPreVote, std::move(dispatch));
+}
+
+std::unique_ptr<pb::Service> MakeAddressedFileRpcService(AddressedRpcDispatch dispatch) {
   return MakeService(RpcMethod::kGetFile, std::move(dispatch));
 }
 

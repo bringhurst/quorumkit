@@ -45,7 +45,7 @@ elseif(QUORUMKIT_BUILD_BRPC)
 endif()
 
 if(quorumkit_brpc)
-  add_library(quorumkit_braft_rpc STATIC rpc.cpp)
+  add_library(quorumkit_braft_rpc STATIC rpc.cpp rpc_endpoint.cpp)
   target_include_directories(quorumkit_braft_rpc PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(
     quorumkit_braft_rpc PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot ${quorumkit_brpc}
