@@ -119,6 +119,36 @@ private theorem editSuffix_keeps_committed {Entry : Type} (termOf : Entry → UI
         subst edit
         simp [empty]
 
+/-- A matching prefix stays on disk even when the request ends in the
+middle of it. The edit keeps the whole log when it runs out of input. -/
+private theorem editSuffix_keeps_comparable {Entry : Type} (termOf : Entry → UInt64)
+    (committed : Nat) {localEntries incoming common : List Entry} {edit : LogEdit}
+    (localHas : common <+: localEntries) (compatible : common <+: incoming ∨ incoming <+: common)
+    (planned : editSuffix termOf committed localEntries incoming = some edit) : common.length ≤ edit.keep := by
+  induction common generalizing committed localEntries incoming edit with
+  | nil => simp
+  | cons first common ih =>
+    cases localEntries with
+    | nil => simp at localHas
+    | cons old entries =>
+      obtain ⟨rfl, diskTail⟩ := List.cons_prefix_cons.mp localHas
+      cases incoming with
+      | nil =>
+        simp [editSuffix] at planned
+        subst edit
+        simpa using diskTail.length_le
+      | cons entry incoming =>
+        have ⟨same, tails⟩ : first = entry ∧ (common <+: incoming ∨ incoming <+: common) := by
+          rcases compatible with longer | shorter
+          · obtain ⟨same, tails⟩ := List.cons_prefix_cons.mp longer
+            exact ⟨same, Or.inl tails⟩
+          · obtain ⟨same, tails⟩ := List.cons_prefix_cons.mp shorter
+            exact ⟨same.symm, Or.inr tails⟩
+        subst entry
+        simp [editSuffix] at planned
+        obtain ⟨suffix, rest, rfl⟩ := planned
+        simpa [LogEdit.shift] using ih committed.pred diskTail tails rest
+
 structure AppendEdit where
   log : LogEdit
   committed : Nat
@@ -160,6 +190,33 @@ theorem planAppend_log_counts {Entry : Type} (termOf : Entry → UInt64) (log : 
       · have kept := all same
         omega
       · rw [changed advances]
+  · contradiction
+
+/-- The cut keeps a prefix already on disk if the request agrees with it
+where they overlap. No commit index is needed to protect this prefix. -/
+theorem planAppend_keeps_comparable_on_disk {Entry : Type} (termOf : Entry → UInt64)
+    (log : LogView Entry) (request : AppendRequest Entry) {edit : AppendEdit} {common : List Entry}
+    (localHas : common <+: log.entries)
+    (compatible : common.drop (request.prevIndex - log.baseIndex) <+: request.entries ∨
+      request.entries <+: common.drop (request.prevIndex - log.baseIndex))
+    (planned : planAppend termOf log request = some edit) : common <+: log.entries.take edit.log.keep := by
+  simp only [planAppend] at planned
+  split at planned
+  · split at planned
+    · contradiction
+    · simp only [Option.map_eq_some_iff] at planned
+      obtain ⟨suffix, rest, rfl⟩ := planned
+      have localTail : common.drop (request.prevIndex - log.baseIndex) <+:
+          log.entries.drop (request.prevIndex - log.baseIndex) := by
+        obtain ⟨tail, joined⟩ := localHas
+        rw [← joined, List.drop_append]
+        exact List.prefix_append _ _
+      have kept := editSuffix_keeps_comparable termOf _ localTail compatible rest
+      rw [List.length_drop] at kept
+      apply List.prefix_of_prefix_length_le localHas (List.take_prefix _ _)
+      simp only [List.length_take]
+      have fits := localHas.length_le
+      omega
   · contradiction
 
 /-- The keep count alone protects every local committed entry after the

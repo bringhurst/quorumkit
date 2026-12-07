@@ -122,6 +122,16 @@ private def stopDuringMismatch (disk : AppendDisk) : Option Cluster := do
 example : (stopDuringMismatch .termAndVote).map repairDisk = some (2, 1, 1, [⟨1, 101⟩]) := by decide
 example : (stopDuringMismatch (.suffix 0)).map repairDisk = none := by decide
 
+/-- Two never learns a commit. A retry starts at index zero and matches
+the first two entries. The cut leaves both in place even when the third
+entry never reaches disk. -/
+private def stopDuringExtension : Option Cluster := do
+  let before ← run (secondBatch ++ [.propose 3 404, .sendAppend 3 2 0 3])
+  failAppend before 0 (.suffix 0)
+
+example : stopDuringExtension.map (fun cluster => ((cluster.nodes 2).committed, entriesAt 2 cluster)) =
+    some (0, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+
 /-- Two wins with the prefix from term two. When three comes back, its
 third entry differs. The batch skips the matching second entry and
 replaces the third. A replay after the fourth entry keeps the longer log. -/
