@@ -128,6 +128,9 @@ build `test_quorumkit_hard_state`, `test_quorumkit_log_record`,
 Run `ctest -L quorumkit`
 in that build directory.
 The storage tests reopen term, vote, log, and snapshot metadata with braft.
+A single-voter test stops braft, replays its log with QuorumKit, writes a new
+entry, and restarts braft on the same files. Each engine holds the directory
+alone. The test checks that both writes survive and the term advances.
 They also read and write records using both segment checksums.
 
 [`FollowerReceiver`](compat/braft/include/quorumkit/braft/follower_receiver.hpp)
