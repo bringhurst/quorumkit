@@ -279,10 +279,13 @@ contents or prove crash recovery and application restore.
    to the quorum's writes. Show that a later leader has each committed
    entry. `ComparedGrant.candidate_has_prefix` proves the candidate has
    the prefix if the voter still has the entry and the intervening
-   leaders wrote with that prefix. Follow the matched entry at a shared
-   voter from replication through its later vote to meet those premises.
-   Use these results to prove agreement on commands applied at each
-   index, including across restarts.
+   leaders wrote with that prefix. `QuorumCommit.shared_vote` follows
+   the matched entry at a shared voter from replication to its later
+   vote. A voter cannot go back to the term in which it wrote the entry.
+   This orders the disk write before the vote even when the old leader
+   counts the reply and records the commit after the election. Complete
+   the induction over intervening leaders and use it to prove agreement
+   on commands applied at each index, including across restarts.
 2. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is

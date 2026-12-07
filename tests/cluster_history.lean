@@ -174,4 +174,13 @@ private def replayBeforeWrite : List Action :=
 example : (run replayBeforeWrite).map (fun c => ((c.nodes 2).committed, entriesAt 2 c, acknowledgments c)) =
     some (0, [⟨1, 101⟩], [(0, 0), (1, 1)]) := by decide
 
+/-- The voter writes in term one and later wins in term two. The first
+leader can count the delayed reply and record its commit after the win. -/
+private def delayedCommit : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .append 0,
+    .crash 2, .restart 2, .timeout 2, .request 1, .reply 0, .appendReply 3, .advanceCommit 1]
+
+example : (run delayedCommit).map (fun c => (winners c, entriesAt 2 c, c.commits.map CommitRecord.entries)) =
+    some ([(2, 2), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
+
 end QuorumKit.ClusterHistory

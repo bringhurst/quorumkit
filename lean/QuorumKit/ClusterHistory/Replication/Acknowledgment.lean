@@ -49,7 +49,7 @@ commands on disk through the acknowledged index at that time. -/
 theorem acknowledgment_follows_write {voters cluster} (reached : Reached voters cluster)
     (append : Append) (queued : Message.acknowledged append ∈ cluster.network) :
     ∃ before, Reached voters before ∧ Continues voters before cluster ∧
-      Continues voters (before.handleAppend append) cluster ∧
+      Reached voters (before.handleAppend append) ∧ Continues voters (before.handleAppend append) cluster ∧
       ((before.handleAppend append).nodes append.recipient).hard.term = append.term ∧
       Message.append append ∈ before.network ∧
       ∃ edit, ((before.nodes append.recipient).planReceive append).2 = some edit := by
@@ -57,12 +57,12 @@ theorem acknowledgment_follows_write {voters cluster} (reached : Reached voters 
   | initial => simp at queued
   | next prior action taken ih =>
     rcases acknowledgment_step (step_facts taken) queued with old | new
-    · obtain ⟨before, reached, later, sinceWrite, term, sent, accepted⟩ := ih old
-      exact ⟨before, reached, .next later action taken, .next sinceWrite action taken, term, sent, accepted⟩
+    · obtain ⟨before, reached, later, written, sinceWrite, term, sent, accepted⟩ := ih old
+      exact ⟨before, reached, .next later action taken, written, .next sinceWrite action taken, term, sent, accepted⟩
     · obtain ⟨rfl, sent, accepted⟩ := new
       obtain ⟨edit, planned⟩ := accepted
       have term := Node.receiveAppend_accepted_term planned
-      exact ⟨_, prior, .next .here action taken, .here,
+      exact ⟨_, prior, .next .here action taken, .next prior action taken, .here,
         by simpa [Cluster.handleAppend, Cluster.update] using term, sent, edit, planned⟩
 
 /-- A queued reply from the live term shows that this voter wrote the
@@ -74,13 +74,15 @@ theorem acknowledgment_matches_live_leader {voters cluster} (reached : Reached v
     (sameTerm : (cluster.nodes append.sender).hard.term = append.term)
     (active : (cluster.nodes append.sender).campaign.isSome = true) :
     append.through ≤ (cluster.nodes append.sender).entries.length ∧
-      ∃ written, Continues voters written cluster ∧ (written.nodes append.recipient).hard.term = append.term ∧
+      ∃ written, Reached voters written ∧ Continues voters written cluster ∧
+        (written.nodes append.recipient).hard.term = append.term ∧
         (written.nodes append.recipient).entries.take append.through =
           (cluster.nodes append.sender).entries.take append.through := by
-  obtain ⟨before, prior, later, sinceWrite, term, sent, _, planned⟩ := acknowledgment_follows_write reached append queued
+  obtain ⟨before, prior, later, written, sinceWrite, term, sent, _, planned⟩ :=
+    acknowledgment_follows_write reached append queued
   obtain ⟨source, fromBefore, fromNow, boundary, batch⟩ := live_sender_extends_sent_log prior later append sent sameTerm active
   obtain ⟨fits, covered⟩ := accepted_append_matches_source prior fromBefore boundary batch planned
-  refine ⟨Nat.le_trans fits fromNow.length_le, _, sinceWrite, term, ?_⟩
+  refine ⟨Nat.le_trans fits fromNow.length_le, _, written, sinceWrite, term, ?_⟩
   obtain ⟨suffix, extended⟩ := fromNow
   rw [← extended, List.take_append_of_le_length fits]
   exact covered.symm

@@ -16,15 +16,16 @@ namespace QuorumKit.ClusterHistory
 leader's prefix through `index`. The replica may have changed since. -/
 structure DurableMatch (voters : List Peer) (cluster : Cluster) (leader voter : Peer) (index : Nat) : Prop where
   fits : index ≤ (cluster.nodes leader).entries.length
-  written : ∃ disk, Continues voters disk cluster ∧ (disk.nodes voter).hard.term = (cluster.nodes leader).hard.term ∧
+  written : ∃ disk, Reached voters disk ∧ Continues voters disk cluster ∧
+    (disk.nodes voter).hard.term = (cluster.nodes leader).hard.term ∧
     (cluster.nodes leader).entries.take index <+: (disk.nodes voter).entries
 
 /-- Matching one index also matches every earlier prefix. -/
 theorem DurableMatch.through {voters cluster leader voter earlier later}
     (matched : DurableMatch voters cluster leader voter later) (precedes : earlier ≤ later) :
     DurableMatch voters cluster leader voter earlier := by
-  obtain ⟨disk, path, term, covered⟩ := matched.written
-  exact ⟨Nat.le_trans precedes matched.fits, disk, path, term, (List.take_prefix_take_left precedes).trans covered⟩
+  obtain ⟨disk, reached, path, term, covered⟩ := matched.written
+  exact ⟨Nat.le_trans precedes matched.fits, disk, reached, path, term, (List.take_prefix_take_left precedes).trans covered⟩
 
 private def SoundMatches (voters : List Peer) (cluster : Cluster) : Prop :=
   ∀ leader voter, 0 < (cluster.nodes leader).matchIndex voter →
@@ -58,8 +59,8 @@ private theorem carry_match {voters before after action leader voter}
   refine ⟨?_, ?_⟩
   · rw [kept.index]
     exact Nat.le_trans matchAt.fits kept.logPrefix.length_le
-  · obtain ⟨disk, earlier, voterTerm, matched⟩ := matchAt.written
-    refine ⟨disk, .next earlier action taken, voterTerm.trans kept.term.symm, ?_⟩
+  · obtain ⟨disk, reached, earlier, voterTerm, matched⟩ := matchAt.written
+    refine ⟨disk, reached, .next earlier action taken, voterTerm.trans kept.term.symm, ?_⟩
     obtain ⟨suffix, grew⟩ := kept.logPrefix
     rw [kept.index, ← grew, List.take_append_of_le_length matchAt.fits]
     exact matched
@@ -130,14 +131,15 @@ private theorem matches_next {voters before after action} (reached : Reached vot
         · -- The new score comes from a reply in this leader's term. The
           -- earlier follower write survives as part of this same history.
           obtain ⟨sameTerm, active⟩ := Node.countable_append_reply countable
-          obtain ⟨fits, disk, earlier, term, matched⟩ := acknowledgment_matches_live_leader reached append queued sameTerm active
+          obtain ⟨fits, disk, written, earlier, term, matched⟩ :=
+            acknowledgment_matches_live_leader reached append queued sameTerm active
           have index : ((before.update append.sender (node.recordMatch append.recipient append.through)).nodes append.sender).matchIndex
                 append.recipient = append.through := by
             simp [Cluster.update, Node.recordMatch, Nat.max_eq_right useNew]
           refine ⟨?_, ?_⟩
           · rw [index]
             simpa [Cluster.update, Node.recordMatch] using fits
-          · refine ⟨disk, .next earlier action taken, ?_, ?_⟩
+          · refine ⟨disk, written, .next earlier action taken, ?_, ?_⟩
             · simpa [Cluster.update, Node.recordMatch] using term.trans sameTerm.symm
             · rw [index]
               simpa [Cluster.update, Node.recordMatch, ← matched] using List.take_prefix append.through (disk.nodes append.recipient).entries
