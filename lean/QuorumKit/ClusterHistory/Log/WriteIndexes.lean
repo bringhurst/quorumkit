@@ -80,8 +80,8 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     exact ⟨by simp [active], List.prefix_refl _⟩
   | crash _ =>
     apply progress_update
-    exact ⟨UInt64.le_refl _, by simp⟩
-  | restart peer =>
+    exact ⟨UInt64.le_refl _, by simp [Node.afterCrash]⟩
+  | commit peer _ _ _ | restart peer =>
     apply progress_update
     refine ⟨UInt64.le_refl _, ?_⟩
     intro _ c active

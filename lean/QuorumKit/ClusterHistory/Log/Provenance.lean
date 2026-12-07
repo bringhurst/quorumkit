@@ -194,7 +194,7 @@ private theorem accepted_prefix {voters cluster append edit sender} (reached : R
       fun _ _ _ xa yb term => (same_term_same_prefix reached receiverTrace senderTrace xa yb term).1
     simp only [Option.map_eq_some_iff] at merged
     obtain ⟨entries, edited, result⟩ := merged
-    change mergeAfter Entry.term append.request.prevIndex 0 node.entries append.request.entries = some entries at edited
+    change mergeAfter Entry.term append.request.prevIndex node.committed node.entries append.request.entries = some entries at edited
     rw [batch] at edited
     have same : entries = (node.receiveAppend append).entries := congrArg LogView.entries result
     obtain ⟨origin, covered⟩ := mergeAfter_from_one Entry.term _ _ count node.entries sender entries common shared edited
@@ -245,6 +245,9 @@ private theorem traced_step {voters before after} (reached : Reached voters befo
   | drop slot =>
     exact ⟨traced.disk, fun append member => traced.network append ((List.eraseIdx_sublist _ _).subset member)⟩
   | matchReply append _ _ => exact traced_update traced (traced.disk append.sender)
+  | commit peer index _ _ =>
+    have updated := traced_update (peer := peer) (node := { before.nodes peer with committed := index }) traced (traced.disk peer)
+    exact ⟨updated.disk, updated.network⟩
   | crash peer | restart peer =>
     -- A restart does not invent a new copy or a new command history.
     exact traced_update traced (traced.disk peer)

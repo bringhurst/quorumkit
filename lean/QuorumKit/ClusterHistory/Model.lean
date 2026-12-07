@@ -18,8 +18,9 @@ reply, a duplicated packet, or a quick restart could change who wins.
 Here the caller chooses timeouts and network delivery. Any queued message
 can arrive late, be dropped, or be delivered again. The model starts with
 empty command logs. It sends positive vote and append replies. A live
-leader counts positive replies from its own term. The grant, winner,
-and proposal lists record proof history. No protocol decision reads them.
+leader counts positive replies from its own term. Leaders use those
+matches to advance commit. The grant, winner, proposal, and commit
+records track past events. No protocol decision reads them.
 -/
 
 namespace QuorumKit.ClusterHistory
@@ -47,6 +48,14 @@ structure Proposal where
   prior : List Entry
   entry : Entry
 
+/-- Record the prefix through a leader's commit advance. Followers can
+learn that index in a later append. -/
+structure CommitRecord where
+  leader : Peer
+  term : UInt64
+  index : Nat
+  entries : List Entry
+
 structure Append where
   sender : Peer
   recipient : Peer
@@ -71,6 +80,7 @@ structure Node where
   entries : List Entry := []
   campaign : Option Campaign := none
   matchIndex : Peer → Nat := fun _ => 0
+  committed : Nat := 0
   online : Bool := true
 
 structure Cluster where
@@ -79,6 +89,7 @@ structure Cluster where
   grants : List Grant := []
   winners : List Campaign := []
   proposals : List Proposal := []
+  commits : List CommitRecord := []
 
 /-- A slot names a message in the current queue. Delivering it leaves the
 message available for replay. Dropping it removes only that copy. -/
@@ -90,6 +101,7 @@ inductive Action where
   | sendAppend (sender recipient : Peer) (prev count : Nat)
   | append (slot : Nat)
   | appendReply (slot : Nat)
+  | advanceCommit (peer : Peer)
   | drop (slot : Nat)
   | crash (peer : Peer)
   | restart (peer : Peer)
@@ -108,11 +120,11 @@ def Cluster.saveCampaign (cluster : Cluster) (voters : List Peer) (peer : Peer)
 def maxTerm : UInt64 := 18446744073709551615
 
 /-- Index zero is the empty prefix. Real entries start at one. This fixed
-voter model has no snapshots and has not introduced commit yet. -/
+voter model has no snapshots. -/
 def commandLog (entries : List Entry) : LogView Entry :=
   { baseIndex := 0, baseTerm := 0, entries, committed := 0 }
 
-def Node.log (node : Node) : LogView Entry := commandLog node.entries
+def Node.log (node : Node) : LogView Entry := { commandLog node.entries with committed := node.committed }
 
 /-- Only a campaign with a quorum can order a new command. Each leader
 assigns its own term to the command and writes it at the next index. -/
@@ -132,7 +144,8 @@ A heartbeat is an append request with no entries. -/
 def Node.makeAppend (node : Node) (sender recipient : Peer) (prev count : Nat) : Option Append := do
   let prevTerm ← termAt Entry.term node.log prev
   let entries := (node.entries.drop prev).take count
-  some { sender, recipient, term := node.hard.term, request := { prevIndex := prev, prevTerm, entries, leaderCommit := 0 } }
+  let request : AppendRequest Entry := { prevIndex := prev, prevTerm, entries, leaderCommit := node.committed }
+  some { sender, recipient, term := node.hard.term, request }
 
 def Node.planReceive (node : Node) (append : Append) : State × Option AppendEdit :=
   stepAppend node.hard append.term (node.log.mapEntries Entry.term) (append.request.mapEntries Entry.term)
@@ -148,7 +161,8 @@ def Node.receiveAppend (node : Node) (append : Append) : Node :=
     | some edit => edit.log.apply node.entries append.request.entries
   let campaign := if append.term < node.hard.term then node.campaign else none
   let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
-  { node with hard, entries, campaign, matchIndex }
+  let committed := edit.elim node.committed (·.committed)
+  { node with hard, entries, campaign, matchIndex, committed }
 
 /-- A leader remembers the largest reply from each peer in its term.
 A replay can neither add another voter nor reduce the peer's match. -/
@@ -157,6 +171,11 @@ def Node.recordMatch (node : Node) (peer : Peer) (index : Nat) : Node :=
 
 def Node.canCountAppendReply (node : Node) (voters : List Peer) (append : Append) : Bool :=
   node.online && node.hard.term == append.term && (node.campaign.any (elected (.stable voters)))
+
+/-- The disk keeps terms, votes, and entries. A node learns its commit
+index again after restart. -/
+def Node.afterCrash (node : Node) : Node :=
+  { node with campaign := none, matchIndex := fun _ => 0, committed := 0, online := false }
 
 /-- A positive reply can enter the network in the step that writes the
 successful follower edit. A mismatch or stale term does not acknowledge
@@ -200,6 +219,28 @@ def Cluster.recordProposal (cluster : Cluster) (peer : Peer) (command : Nat) (ne
   let proposal : Proposal := { leader := peer, prior := node.entries, entry := ⟨node.hard.term, command⟩ }
   { cluster.update peer next with proposals := proposal :: cluster.proposals }
 
+/-- The leader can count its own disk directly. Each other voter has to
+acknowledge the write. -/
+def Node.commitMatches (node : Node) (peer : Peer) (voter : Peer) : Nat :=
+  if voter = peer then node.entries.length else node.matchIndex voter
+
+def Node.indexedTerms (node : Node) : List (Nat × UInt64) :=
+  (node.entries.zipIdx 1).map fun (entry, index) => (index, entry.term)
+
+def Node.planCommit (node : Node) (voters : List Peer) (peer : Peer) : Option Nat := do
+  let campaign ← node.campaign
+  let configuration := Configuration.stable voters
+  if won : elected configuration campaign = true then
+    let replica : ReplicaState := { hard := node.hard, role := .leader configuration campaign won }
+    some (commitAsLeader replica (node.commitMatches peer) node.committed node.indexedTerms)
+  else
+    none
+
+def Cluster.recordCommit (cluster : Cluster) (peer : Peer) (index : Nat) : Cluster :=
+  let node := cluster.nodes peer
+  let record : CommitRecord := ⟨peer, node.hard.term, index, node.entries.take index⟩
+  { cluster.update peer { node with committed := index } with commits := record :: cluster.commits }
+
 def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
   | .timeout peer => do
     let node := cluster.nodes peer
@@ -241,9 +282,13 @@ def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
       some (cluster.update append.sender (node.recordMatch append.recipient append.through))
     else
       some cluster
+  | .advanceCommit peer => do
+    let node := cluster.nodes peer
+    if !node.online then none else do
+      let index ← node.planCommit voters peer
+      if node.committed < index then some (cluster.recordCommit peer index) else some cluster
   | .drop slot => some { cluster with network := cluster.network.eraseIdx slot }
-  | .crash peer =>
-    some (cluster.update peer { cluster.nodes peer with campaign := none, matchIndex := fun _ => 0, online := false })
+  | .crash peer => some (cluster.update peer (cluster.nodes peer).afterCrash)
   | .restart peer =>
     if (cluster.nodes peer).online then none else
       some (cluster.update peer { cluster.nodes peer with online := true })

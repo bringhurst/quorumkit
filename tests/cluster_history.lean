@@ -104,4 +104,34 @@ example : (run (firstMatch ++ [.propose 1 102, .sendAppend 1 2 1 1, .append 0,
 example : (run (firstMatch ++ [.crash 1, .restart 1, .timeout 1, .request 0, .reply 0, .appendReply 3])).map
     (fun c => (winners c, (c.nodes 1).matchIndex 2)) = some ([(1, 2), (1, 1)], 0) := by decide
 
+private def beforeQuorum : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101, .advanceCommit 1]
+
+example : (run beforeQuorum).map (fun c => c.commits.length) = some 0 := by decide
+
+/-- Two has the command from term one when it takes over. Even after
+three matches that command, two needs a match on an entry from its own
+term to advance commit. Both commands then commit together. -/
+private def oldTermMatch : List Action :=
+  beforeQuorum ++ [.sendAppend 1 2 0 1, .append 0, .crash 1,
+    .timeout 2, .request 1, .reply 0, .sendAppend 2 3 0 1, .append 0, .appendReply 0, .advanceCommit 2]
+
+example : (run oldTermMatch).map (fun c => (c.nodes 2).matchIndex 3) = some 1 := by decide
+
+example : (run oldTermMatch).map (fun c => c.commits.length) = some 0 := by decide
+
+private def committedPrefix : List Action :=
+  oldTermMatch ++ [.propose 2 202, .sendAppend 2 3 1 1, .append 0, .appendReply 0, .advanceCommit 2]
+
+example : (run committedPrefix).map (fun c => c.commits.map fun record => (record.term, record.index, record.entries)) =
+    some [(2, 2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
+
+private def notified : List Action := committedPrefix ++ [.sendAppend 2 3 2 0, .append 0]
+
+example : (run notified).map (fun c => (c.nodes 3).committed) = some 2 := by decide
+
+example : (run (notified ++ [.crash 3, .restart 3])).map (fun c => ((c.nodes 3).committed, entriesAt 3 c)) =
+    some (0, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+example : (run (notified ++ [.crash 3, .restart 3, .append 1])).map (fun c => (c.nodes 3).committed) = some 2 := by decide
+
 end QuorumKit.ClusterHistory
