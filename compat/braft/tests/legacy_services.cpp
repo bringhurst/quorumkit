@@ -36,7 +36,17 @@ class App final : public braft::StateMachine {
   }
 };
 
-void CheckCliServices(brpc::Server& server, const butil::EndPoint& address) {
+butil::EndPoint LoopbackAddress() {
+  butil::EndPoint address;
+  assert(butil::str2endpoint("127.0.0.1:0", &address) == 0);
+  const butil::fd_guard socket(butil::tcp_listen(address));
+  assert(socket >= 0 && butil::get_local_side(socket, &address) == 0);
+  return address;
+}
+
+void CheckCliServices() {
+  brpc::Server server;
+  const auto address = LoopbackAddress();
   const auto permit_cli = std::make_shared<std::atomic<bool>>(false);
   assert(
       !compat::AttachNodeServices(server, address,
@@ -167,13 +177,7 @@ int main(int argc, char** argv) {
   }
 
   namespace legacy = quorumkit::braft::legacy;
-  butil::EndPoint address;
-  assert(butil::str2endpoint("127.0.0.1:0", &address) == 0);
-  {
-    const butil::fd_guard socket(butil::tcp_listen(address));
-    assert(socket >= 0 && butil::get_local_side(socket, &address) == 0);
-  }
-
+  const auto address = LoopbackAddress();
   brpc::Server server;
   assert(braft::add_service(nullptr, address) == -1 && errno == EINVAL);
   assert(braft::add_service(&server, "invalid address") == -1 && errno == EINVAL);
@@ -205,5 +209,5 @@ int main(int argc, char** argv) {
   duplicate.ClearServices();
   assert(!legacy::FindRuntime(address));
 
-  CheckCliServices(duplicate, address);
+  CheckCliServices();
 }
