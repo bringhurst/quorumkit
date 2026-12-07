@@ -1,0 +1,13 @@
+syntax = "proto2";
+
+// Field numbers match braft/cli.proto.
+package quorumkit.compat.wire;
+
+message GetLeaderRequest {
+  required string group_id = 1;
+  optional string peer_id = 2;
+}
+
+message GetLeaderResponse {
+  required string leader_id = 1;
+}

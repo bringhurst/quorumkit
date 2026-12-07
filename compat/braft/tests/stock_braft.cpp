@@ -1,7 +1,10 @@
+#include <braft/cli.pb.h>
 #include <braft/raft.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot.h>
 #include <brpc/channel.h>
+#include <brpc/controller.h>
+#include <brpc/errno.pb.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 #include <butil/logging.h>
@@ -232,6 +235,32 @@ void Submit(compat::LiveReplica& replica, uint64_t term, std::string_view data) 
       "submit to QuorumKit");
 }
 
+std::optional<std::string> QueryLeader(const std::string& address, std::string_view group,
+                                       std::optional<std::string> peer, std::error_code& error) {
+  brpc::Channel channel;
+  brpc::ChannelOptions options;
+  options.max_retry = 0;
+  options.timeout_ms = 2000;
+  Require(channel.Init(address.c_str(), &options) == 0, "connect to braft CLI");
+
+  brpc::Controller controller;
+  braft::GetLeaderRequest request;
+  request.set_group_id(std::string(group));
+  if (peer) {
+    request.set_peer_id(*peer);
+  }
+
+  braft::GetLeaderResponse response;
+  braft::CliService_Stub(&channel).get_leader(&controller, &request, &response, nullptr);
+  if (controller.Failed()) {
+    error = {controller.ErrorCode(), std::system_category()};
+    return std::nullopt;
+  }
+
+  error.clear();
+  return response.leader_id();
+}
+
 void LimitWaitingRpcBytes() {
   TempDirectory root;
   std::error_code error;
@@ -316,6 +345,8 @@ void LimitWaitingRpcBytes() {
   auto renewed = send();
   Require(renewed.wait_for(kWait) == std::future_status::ready, "reuse the queue budget");
   Check(renewed.get(), "admit another append after the queue drains");
+  Require(!QueryLeader(runtime->Address(), kGroup, local, error) && error.value() == brpc::ENOMETHOD,
+          "keep the CLI listener disabled by default");
   replica->Join();
 }
 
@@ -326,10 +357,16 @@ void MixedPeers() {
   StockServer server;
   const auto braft_peer = server.Peer();
 
+  std::atomic<bool> allow_peer = true;
   std::error_code error;
   auto runtime = compat::LiveRuntime::Start(
       {.listen = "127.0.0.1:0",
-       .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; }},
+       .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; },
+       .authorize_cli =
+           [&allow_peer](auto method, const auto& address) {
+             return method == compat::RpcMethod::kGetLeader && address.remote_ip == "127.0.0.1" &&
+                    address.group == kGroup && (address.recipient.empty() || allow_peer.load());
+           }},
       error);
   Check(error, "listen on QuorumKit port");
   const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
@@ -360,6 +397,19 @@ void MixedPeers() {
                                 error);
   Check(error, "open mixed QuorumKit replica");
   const auto first_term = applied.WaitForLeader();
+  Require(QueryLeader(runtime->Address(), kGroup, local, error) == local && !error, "query the local leader");
+  Require(QueryLeader(runtime->Address(), kGroup, {}, error) == local && !error, "query the group leader");
+  Require(!QueryLeader(runtime->Address(), kGroup, std::string{}, error) && error == std::errc::invalid_argument,
+          "reject an empty peer ID");
+  Require(!QueryLeader(runtime->Address(), "other", local, error) && error == std::errc::permission_denied,
+          "deny CLI for another group");
+  allow_peer = false;
+  Require(!QueryLeader(runtime->Address(), kGroup, local, error) && error == std::errc::permission_denied,
+          "deny CLI for this peer");
+  Require(!QueryLeader(runtime->Address(), kGroup, {}, error) && error == std::errc::permission_denied,
+          "deny discovery through a group query when peer access is denied");
+  allow_peer = true;
+
   Submit(*replica, first_term, first);
   applied.WaitForData({first});
   const auto save = [&first](auto& driver, auto now) {
@@ -378,7 +428,7 @@ void MixedPeers() {
   Check(compat::LoadLatestSnapshot(snapshot_storage, original), "find the first snapshot");
   Require(original.has_value(), "published first snapshot");
 
-  StockNode stock(braft_peer, stock_path, {braft_peer, braft::PeerId(local)}, stock_state, 30000);
+  StockNode stock(braft_peer, stock_path, {braft_peer, braft::PeerId(local)}, stock_state, 1200);
   RunCommand(
       *replica,
       [first_term, &local, &braft_peer](auto& driver, auto now) {
@@ -402,8 +452,13 @@ void MixedPeers() {
   stock.Submit(stock_term, second);
   stock_state.applied.WaitForData({first, second});
   applied.WaitForData({first, second});
+  RunCommand(*replica, [](auto&, auto) { return std::error_code{}; }, "wait for the follower view");
+  Require(QueryLeader(runtime->Address(), kGroup, local, error) == braft_peer.to_string() && !error,
+          "query the leader from a follower after transfer");
   replica->RequestStop();
   replica->Join();
+  Require(!QueryLeader(runtime->Address(), kGroup, local, error) && error == std::errc::no_such_file_or_directory,
+          "remove the CLI route on stop");
 
   std::optional<compat::PublishedSnapshot> latest;
   Check(compat::LoadLatestSnapshot(snapshot_storage, latest), "find the snapshot with the new voters");

@@ -29,6 +29,7 @@ std::optional<RequestKind> Kind(RpcMethod method) {
     case RpcMethod::kTimeoutNow:
       return RequestKind::kTransfer;
     case RpcMethod::kGetFile:
+    case RpcMethod::kGetLeader:
       return std::nullopt;
   }
 

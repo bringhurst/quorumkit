@@ -132,6 +132,7 @@ std::error_code PrepareStorage(const std::filesystem::path& data, detail::File& 
 
 struct LiveRuntime::Impl {
   std::unique_ptr<RpcEndpoint> endpoint;
+  bool cli_enabled = false;
   std::vector<std::unique_ptr<Worker>> replicas;
   std::vector<std::unique_ptr<Worker>> downloads;
   std::atomic<std::size_t> next{0};
@@ -147,8 +148,9 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
   }
 
   auto impl = std::make_unique<Impl>();
-  impl->endpoint =
-      RpcEndpoint::Listen(std::move(options.listen), options.rpc_threads, std::move(options.authorize), ec);
+  impl->cli_enabled = static_cast<bool>(options.authorize_cli);
+  impl->endpoint = RpcEndpoint::Listen(std::move(options.listen), options.rpc_threads, std::move(options.authorize), ec,
+                                       std::move(options.authorize_cli));
   if (ec) {
     return {};
   }
@@ -178,6 +180,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       : endpoint(*runtime.endpoint),
         worker(worker),
         downloads(downloads),
+        cli_enabled(runtime.cli_enabled),
         options(std::move(options)),
         callbacks(std::move(callbacks)),
         joined(stopped.get_future().share()) {}
@@ -234,6 +237,20 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return ec;
     }
 
+    RpcEndpoint::LookupLeader lookup;
+    if (cli_enabled) {
+      lookup = [weak = weak_from_this()]() -> std::optional<std::string> {
+        if (auto self = weak.lock()) {
+          std::scoped_lock lock(self->ingress);
+          if (!self->closing) {
+            return self->known_leader;
+          }
+        }
+
+        return std::nullopt;
+      };
+    }
+
     route = endpoint.Register(
         options.replica.group_id, options.replica.local_peer,
         [weak = weak_from_this()](auto method, auto packet, auto reply) {
@@ -250,7 +267,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
             reply(Busy(), {});
           }
         },
-        ec);
+        ec, std::move(lookup));
     if (!route) {
       return ec;
     }
@@ -423,6 +440,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   void AfterEvent() {
     ReplicaView view;
     if (auto ec = driver->GetView(view)) {
+      if (cli_enabled) {
+        std::scoped_lock lock(ingress);
+        known_leader.reset();
+      }
+
       if (!failed) {
         failed = true;
         route.reset();
@@ -431,6 +453,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         }
       }
       return;
+    }
+
+    if (cli_enabled) {
+      std::scoped_lock lock(ingress);
+      known_leader = view.known_leader;
     }
 
     if (callbacks.view) {
@@ -529,10 +556,12 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   RpcEndpoint& endpoint;
   Worker& worker;
   Worker& downloads;
+  const bool cli_enabled;
   Options options;
   Callbacks callbacks;
 
   std::mutex ingress;
+  std::optional<std::string> known_leader;
   std::size_t queued = 0;
   std::size_t queued_rpc_bytes = 0;
   bool closing = false;

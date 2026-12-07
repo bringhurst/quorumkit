@@ -61,6 +61,12 @@ large enough for a replication batch and its wire headers. The queue returns
 `ENOBUFS` when a packet does not fit. The limit does not cover memory in brpc
 or an RPC the worker has started.
 
+The braft CLI can discover the leader through `braft.CliService.get_leader`.
+Set `LiveRuntime::Options::authorize_cli` to enable the service. This policy
+is separate from the one for Raft and file traffic. Approve a query without a
+peer ID at both the group and peer levels. A reply reports the replica's
+last known leader. It does not grant a read lease.
+
 `ChangeVoters()` starts a change after the outstanding log has committed.
 The leader catches up new peers, commits a joint configuration with both
 quorums, and commits the final configuration. A removed leader steps down.

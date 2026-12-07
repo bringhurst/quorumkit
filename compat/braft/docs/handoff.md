@@ -23,6 +23,11 @@ with QuorumKit. Keep its group, address, and peer ID. Wait for it to catch up
 before switching another voter. To roll back a QuorumKit leader, transfer
 leadership first. Stop and join it before reopening the directory with braft.
 
+Use comparable election timeouts across the group. braft derives its
+heartbeat interval from its election timeout and
+`raft_election_heartbeat_factor`. Set each engine's heartbeat interval well
+below the other engine's shortest election timeout.
+
 CI runs a three-voter handoff with stock braft. The two stock voters commit
 writes while the third voter is offline. The third voter reopens with
 QuorumKit, catches up, and leads a write. It transfers leadership back to
