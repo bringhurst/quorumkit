@@ -43,6 +43,7 @@ uint8_t quorumkit_lean_membership_caught_up(lean_obj_arg state, lean_obj_arg vot
 lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t committed, uint64_t max_index,
                                               lean_obj_arg voters);
 lean_obj_res quorumkit_lean_membership_committed(lean_obj_arg state, uint64_t committed);
+uint8_t quorumkit_lean_has_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 lean_obj_res quorumkit_lean_check_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 uint64_t quorumkit_lean_leader_commit(lean_obj_arg state, uint64_t committed, lean_obj_arg terms, lean_obj_arg peers,
                                       lean_obj_arg indexes);
@@ -334,6 +335,16 @@ bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed,
 quorumkit_status quorumkit_membership_committed(quorumkit_replica* replica, uint64_t committed) {
   replica->state = quorumkit_lean_membership_committed(replica->state, committed);
   return quorumkit_get_status(replica);
+}
+
+bool quorumkit_has_leader_quorum(const quorumkit_replica* replica, const uint64_t* contacts, size_t count,
+                                 bool* has_quorum) {
+  if (replica == NULL || has_quorum == NULL || !valid_array(contacts, count)) {
+    return false;
+  }
+
+  *has_quorum = quorumkit_lean_has_leader_quorum(copy_ref(replica->state), make_array(contacts, count));
+  return true;
 }
 
 bool quorumkit_check_leader_quorum(quorumkit_replica* replica, const uint64_t* contacts, size_t count,

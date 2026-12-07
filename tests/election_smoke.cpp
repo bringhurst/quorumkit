@@ -30,6 +30,15 @@ int main() {
   assert(won.role == QUORUMKIT_LEADER && won.hard_state.term == 5);
   assert(!replica->BeginCampaign(joint, 1, 10));
 
+  constexpr std::array<uint64_t, 4> old_contacts{1, 2, 2, 7};
+  constexpr std::array<uint64_t, 5> joint_contacts{1, 2, 3, 3, 7};
+  const auto& elected = *replica;
+  assert(!elected.HasLeaderQuorum({}) && !elected.HasLeaderQuorum(old_contacts));
+  assert(elected.HasLeaderQuorum(joint_contacts));
+  const auto queried = elected.GetStatus();
+  assert(queried.role == QUORUMKIT_LEADER && queried.hard_state.term == 5 && queried.hard_state.voted_for == 1);
+  assert(replica->CheckLeaderQuorum(joint_contacts)->role == QUORUMKIT_LEADER);
+
   const quorumkit::LogView log{.base = {.term = 3, .index = 6}, .terms = {}, .committed = 6};
   quorumkit::AppendRequest heartbeat{.term = 4, .previous = {.term = 2, .index = 6}, .terms = {}, .leader_commit = 6};
   const auto stale = replica->AppendEntries(log, heartbeat);
@@ -39,6 +48,7 @@ int main() {
   const auto mismatched = replica->AppendEntries(log, heartbeat);
   assert(mismatched && !mismatched->accepted && replica->GetStatus().role == QUORUMKIT_FOLLOWER);
   assert(mismatched->hard_state.has_vote && mismatched->hard_state.voted_for == 1);
+  assert(!elected.HasLeaderQuorum(joint_contacts));
 
   started = replica->BeginCampaign(joint, 1, 10);
   assert(started && started->role == QUORUMKIT_CANDIDATE && started->hard_state.term == 6);

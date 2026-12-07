@@ -11,6 +11,10 @@ int main(void) {
   quorumkit_replica* replica = quorumkit_replica_create((quorumkit_hard_state){.term = 9}, local_log);
   assert(replica != NULL);
 
+  bool has_quorum = true;
+  assert(!quorumkit_has_leader_quorum(replica, NULL, 1, &has_quorum) && has_quorum);
+  assert(quorumkit_has_leader_quorum(replica, NULL, 0, &has_quorum) && !has_quorum);
+
   quorumkit_vote_request request = {.term = 9, .candidate = 0, .last_log = local_log};
   quorumkit_vote_result result = quorumkit_request_vote(replica, request);
   assert(result.granted && result.hard_state.term == 9);
