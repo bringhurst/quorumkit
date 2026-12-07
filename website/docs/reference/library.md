@@ -21,6 +21,10 @@ storage, monotonic clock, transport, and application.
 | `ScheduleCampaign` | Change a follower's timing and schedule one pre-vote. |
 | `SetReadOnly` | Pause new data proposals on this replica. |
 
+Set `append_bytes_target` to finish a batch once its data reaches the
+chosen size. A single entry may bring the batch past that size.
+`max_bytes_per_append` still caps the payload in the batch.
+
 Call the driver with nondecreasing times. Drain the outbox after each
 event. Application and storage callbacks run on the driver thread. They
 must finish without calling back into the driver or throwing.

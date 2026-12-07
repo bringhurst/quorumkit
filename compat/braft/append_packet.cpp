@@ -128,7 +128,7 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
 std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::size_t max_entries,
                                                     std::size_t max_bytes, AppendCall& call) {
   quorumkit::detail::ReplicaState::AppendBatch batch;
-  if (auto ec = state_->BuildAppend(peer, max_entries, max_bytes, batch)) {
+  if (auto ec = state_->BuildAppend(peer, {.entries = max_entries, .bytes = max_bytes}, batch)) {
     return ec;
   }
 

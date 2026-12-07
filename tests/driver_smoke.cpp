@@ -386,6 +386,48 @@ void StopOnRequiredWriteFailure() {
   assert(reply.success && reply.term == 2 && applied == 1 && driver->AppliedIndex() == 1);
 }
 
+void BatchDataToTarget() {
+  Disk disk;
+  auto options = kTiming;
+  options.max_bytes_per_append = 10;
+  options.append_bytes_target = 4;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  LogPosition position;
+  for (const auto payload : {"abc", "def", "large", "tail"}) {
+    assert(!driver->Submit(41, 1, payload, position));
+  }
+
+  assert(!driver->ChangeVoters(42, 1, {"a", "b"}));
+  const auto reply = [&](TimeMs now, bool matched, std::vector<std::string> expected) {
+    const auto sent = driver->TakeRequests();
+    assert(sent.size() == 1 && sent.front().token.kind == RequestKind::kAppend);
+    const auto& batch = std::get<protocol::AppendRequest>(sent.front().request);
+    std::vector<std::string> data;
+    for (const auto& entry : batch.entries) {
+      if (entry.kind == EntryKind::kData) {
+        data.push_back(entry.data);
+      }
+    }
+
+    assert(data == expected);
+    const Reply response = protocol::AppendResponse{.term = 1, .success = matched, .last_index = {0}};
+    assert(!driver->Complete(now, sent.front().token, &response));
+  };
+
+  reply(42, false, {});
+  assert(!driver->Tick(52));
+  reply(52, true, {"abc", "def"});
+  assert(!driver->Tick(62));
+  reply(62, true, {"large"});
+  assert(!driver->Tick(72));
+  reply(72, true, {"tail"});
+}
+
 void RejectOversizedProposal() {
   Disk disk;
   auto options = kTiming;
@@ -458,6 +500,7 @@ int main() {
   quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();
+  quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
   quorumkit::AppendedBeforeApplyFailure();
 }
