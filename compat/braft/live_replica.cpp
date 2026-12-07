@@ -553,6 +553,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       if (!failed) {
         failed = true;
         route.reset();
+        download_stop.request_stop();
         if (callbacks.failed) {
           callbacks.failed(ec);
         }
@@ -787,12 +788,12 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     closing = true;
-    download_stop.request_stop();
     worker.Post([weak = weak_from_this()] {
       if (auto self = weak.lock()) {
         self->stop_pending = true;
         self->route.reset();
         self->download_reply = {};
+        self->download_stop.request_stop();
         self->FinishVoterChange(Canceled());
         if (!self->downloading && !self->pruning) {
           self->FinishStop();
