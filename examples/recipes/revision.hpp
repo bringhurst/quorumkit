@@ -22,6 +22,8 @@ struct Update {
   uint64_t sequence;
   uint64_t expected;
   std::string value;
+
+  bool operator==(const Update&) const = default;
 };
 
 struct Outcome {
@@ -37,11 +39,15 @@ class Cell {
  public:
   [[nodiscard]] std::optional<Outcome> Apply(const Update& request) {
     const auto last = receipts_.find(request.client);
-    if (last != receipts_.end() && last->second.sequence == request.sequence) {
+    if (last != receipts_.end() && last->second.request.sequence == request.sequence) {
+      if (request != last->second.request) {
+        return std::nullopt;
+      }
+
       return last->second.outcome;
     }
 
-    const auto previous = last == receipts_.end() ? 0 : last->second.sequence;
+    const auto previous = last == receipts_.end() ? 0 : last->second.request.sequence;
     if (request.sequence == 0 || request.sequence - 1 != previous) {
       return std::nullopt;
     }
@@ -53,7 +59,7 @@ class Cell {
     }
 
     Outcome outcome{.changed = changed, .current = revision_};
-    receipts_.insert_or_assign(request.client, Receipt{.sequence = request.sequence, .outcome = outcome});
+    receipts_.insert_or_assign(request.client, Receipt{.request = request, .outcome = outcome});
     return outcome;
   }
 
@@ -61,7 +67,7 @@ class Cell {
 
  private:
   struct Receipt {
-    uint64_t sequence;
+    Update request;
     Outcome outcome;
   };
 

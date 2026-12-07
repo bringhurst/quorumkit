@@ -16,9 +16,11 @@ Assign each client a stable ID and allow one unanswered command per client.
 Number commands from one. Submit the client ID, command number, expected
 revision, and new value as one Raft log entry.
 
-On apply, look up the client's last receipt. If the number matches, return
-the receipt and leave state alone. If it is the next number, compare the
-expected revision to the current revision. A match replaces the value and
+On apply, look up the client's last command and its receipt. If the number
+and command fields match, return the receipt and leave state alone. If the
+number matches and the fields differ, reject the command without changing
+the value or receipt. If it is the next number, compare the expected
+revision to the current revision. A match replaces the value and
 increments the revision. Record the outcome and the revision and value seen
 by that command, including when the comparison fails. Older numbers and
 numbers with gaps leave state alone and have no result.
@@ -31,8 +33,8 @@ result of one command at apply time. It does not report the latest value.
 
 ## Recovery
 
-Snapshot the value, its revision, and the last receipt for each client in
-the same application checkpoint. The receipt table grows with the number
+Snapshot the value, its revision, and the last command and receipt for each
+client in the same application checkpoint. The receipt table grows with the number
 of clients. Plan how to retire client IDs before adding a policy to delete
 receipts. Reusing retired IDs can make an old command look new.
 
@@ -45,8 +47,9 @@ an old expected revision from matching a later value.
 The [C++ example](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp)
 implements a single value. The
 [Lean model](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean)
-checks that a retry returns the recorded result, an older command cannot
-change state, and a failed comparison leaves the value alone. The model
+checks that an identical retry returns the recorded result. A different
+command with the same number and an older command both leave state alone.
+A failed comparison leaves the value alone. The model
 assumes that application commands arrive in committed order.
 
 The `revision_simulation` case runs the C++ example with three drivers and
