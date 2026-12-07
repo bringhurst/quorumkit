@@ -1,6 +1,7 @@
 #include <braft/raft.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
+#include <gflags/gflags.h>
 
 #include <atomic>
 #include <cassert>
@@ -15,6 +16,8 @@
 #include <optional>
 #include <thread>
 #include <utility>
+
+#include "quorumkit/braft/election_timing.hpp"
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include <braft/local_file_meta.pb.h>
@@ -357,6 +360,29 @@ void StopOnApplyFailure() {
   assert(status.state == braft::STATE_ERROR);
 }
 
+void CheckElectionFlags() {
+  using quorumkit::braft::ResolveElectionTiming;
+  const auto timing = ResolveElectionTiming(800, 4, 60);
+  assert(timing && timing->heartbeat_ms == 200 && timing->jitter_ms == 60);
+  assert(ResolveElectionTiming(3)->heartbeat_ms == 2);
+
+  GFLAGS_NAMESPACE::FlagSaver flags;
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_election_heartbeat_factor", "1").empty());
+  DataDirectory directory;
+  Server server;
+  App app;
+  braft::Node node("timing", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  assert(node.init(options) == EINVAL);
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_election_heartbeat_factor", "4").empty());
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_election_delay_ms", "60").empty());
+  assert(node.init(options) == 0);
+  (void)app.WaitForLeader();
+  assert(node.reset_election_timeout_ms(250).ok());
+  assert(Submit(node, "timed write") == 0);
+}
+
 void RequestElection() {
   DataDirectory directory;
   Server server;
@@ -639,6 +665,7 @@ int main(int argc, char** argv) {
   ChangeAndTransfer();
   StopOnApplyFailure();
   OpenSeparateLocalStores();
+  CheckElectionFlags();
   RequestElection();
   BootstrapReplica(0);
 #ifdef QUORUMKIT_BRAFT_MERGED_META

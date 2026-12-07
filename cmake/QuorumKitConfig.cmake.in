@@ -41,6 +41,10 @@ endif()
 
 if("BraftNode" IN_LIST QuorumKit_FIND_COMPONENTS AND QuorumKit_BraftRpc_FOUND AND
    EXISTS "${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftNodeTargets.cmake")
+  if(NOT TARGET "@QUORUMKIT_BRAFT_GFLAGS_TARGET@")
+    find_package(gflags CONFIG QUIET)
+  endif()
+
   find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h)
   set(headers_match FALSE)
   if(QUORUMKIT_STOCK_BRAFT_INCLUDE)
@@ -62,7 +66,7 @@ if("BraftNode" IN_LIST QuorumKit_FIND_COMPONENTS AND QuorumKit_BraftRpc_FOUND AN
     endforeach()
   endif()
 
-  if(headers_match)
+  if(headers_match AND TARGET "@QUORUMKIT_BRAFT_GFLAGS_TARGET@")
     if(NOT TARGET QuorumKit::BraftHeaders)
       add_library(QuorumKit::BraftHeaders INTERFACE IMPORTED)
       set_target_properties(QuorumKit::BraftHeaders PROPERTIES
@@ -71,6 +75,8 @@ if("BraftNode" IN_LIST QuorumKit_FIND_COMPONENTS AND QuorumKit_BraftRpc_FOUND AN
 
     include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftNodeTargets.cmake")
     set(QuorumKit_BraftNode_FOUND TRUE)
+  elseif(QuorumKit_FIND_REQUIRED_BraftNode AND headers_match)
+    set(QuorumKit_NOT_FOUND_MESSAGE "BraftNode requires the gflags package used to build it.")
   elseif(QuorumKit_FIND_REQUIRED_BraftNode)
     set(QuorumKit_NOT_FOUND_MESSAGE "BraftNode requires the braft headers used to build it. Set QUORUMKIT_STOCK_BRAFT_INCLUDE.")
   endif()
