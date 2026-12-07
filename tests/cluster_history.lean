@@ -21,6 +21,21 @@ example : (run competing).map winners = some [(1, 1)] := by decide
 
 example : (run competing).map (fun c => (c.nodes 2).hard.votedFor) = some (some 1) := by decide
 
+/-- Both writes return an error and send no reply. After reopen, voter
+two can choose three only if the vote for one was lost. -/
+private def reopenAfterVote (write : VoteWrite) : Option Cluster := do
+  let before ← run [.timeout 1, .timeout 3]
+  let stopped ← deliverVote before 2 write
+  let reopened ← step voters stopped (.restart 2)
+  deliverVote reopened 1 .written
+
+private def voteAndPackets (cluster : Cluster) : Option Peer × Nat :=
+  ((cluster.nodes 2).hard.votedFor, cluster.network.length)
+
+example : (reopenAfterVote .lost).map voteAndPackets = some (some 3, 5) := by decide
+
+example : (reopenAfterVote .survived).map voteAndPackets = some (some 1, 4) := by decide
+
 /-- A leader can crash, start a new campaign, and receive a grant from its
 first term. That grant cannot finish the new campaign. A fresh grant can. -/
 private def staleReply : List Action :=
