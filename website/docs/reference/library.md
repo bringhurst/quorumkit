@@ -16,7 +16,8 @@ use the C++ library. For C, link `quorumkit_native` and include `quorumkit.h`.
 
 Use `RecoverReplica` with a `Storage` implementation to open a replica from
 its term, vote, log, and snapshot position. Recovery verifies a published
-snapshot before discarding a conflicting log suffix.
+snapshot before discarding a conflicting suffix or advancing a log that
+ends before the snapshot.
 
 Keep the handle on one thread. The host stores log payloads and writes each
 term, vote, or log edit before using it to acknowledge a request.

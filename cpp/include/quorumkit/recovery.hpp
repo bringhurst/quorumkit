@@ -22,7 +22,7 @@ using VerifySnapshot = std::function<std::error_code(LogPosition)>;
 
 // Recover a replica from a snapshot position and the durable log suffix.
 // The verifier checks that the snapshot is published before recovery can
-// discard a log suffix from before the snapshot was installed.
+// discard a conflicting suffix or advance a log that ends before the snapshot.
 [[nodiscard]] std::optional<RecoveredReplica> RecoverReplica(Storage& storage, LogPosition snapshot,
                                                              const VerifySnapshot& verify_snapshot,
                                                              std::error_code& ec);
