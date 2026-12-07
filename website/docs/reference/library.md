@@ -25,7 +25,10 @@ storage, monotonic clock, transport, and application.
 
 Set `append_bytes_target` to finish a batch once its data reaches the
 chosen size. A single entry may bring the batch past that size.
-`max_bytes_per_append` still caps the payload in the batch.
+`max_bytes_per_append` caps the sum of data bytes and voter ID bytes in
+an append batch. `ChangeVoters` checks that the joint and final records
+fit before starting learner catch-up. Keep the cap large enough for
+entries already on disk when reopening a replica.
 
 Set `voter_catchup_margin` to allow a confirmed learner to lag that many
 entries before it joins the voter list. All added voters must match at

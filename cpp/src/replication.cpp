@@ -15,17 +15,23 @@ std::error_code NotLeader() { return std::make_error_code(std::errc::operation_n
 
 std::error_code CorruptLog() { return std::make_error_code(std::errc::state_not_recoverable); }
 
-std::size_t PayloadBytes(const LogEntry& entry) {
-  auto bytes = entry.data.size();
-  for (const auto& peer : entry.voters.peers) {
-    bytes += peer.size();
+std::optional<std::size_t> PayloadBytes(LogEntryView entry, std::size_t limit) {
+  if (entry.data.size() > limit) {
+    return std::nullopt;
   }
 
-  for (const auto& peer : entry.voters.old_peers) {
-    bytes += peer.size();
+  auto remaining = limit - entry.data.size();
+  for (const auto voters : {entry.voters, entry.old_voters}) {
+    for (const auto& peer : voters) {
+      if (peer.size() > remaining) {
+        return std::nullopt;
+      }
+
+      remaining -= peer.size();
+    }
   }
 
-  return bytes;
+  return limit - remaining;
 }
 
 bool Contains(std::span<const std::string> peers, std::string_view peer) {
@@ -168,7 +174,7 @@ std::error_code ReplicaState::CompleteTransfer(const protocol::TransferResponse&
   return {};
 }
 
-std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers) {
+std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes) {
   Status leader;
   if (auto ec = GetStatus(leader)) {
     return ec;
@@ -194,11 +200,21 @@ std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
-  // Check the joint record before catching up peers.
-  if (auto ec = storage_->Validate({.term = leader.hard_state.term,
-                                    .kind = EntryKind::kConfiguration,
-                                    .voters = peers,
-                                    .old_voters = voters_.peers})) {
+  const auto validate = [&](LogEntryView entry) {
+    if (!PayloadBytes(entry, max_bytes)) {
+      return std::make_error_code(std::errc::message_size);
+    }
+
+    return storage_->Validate(entry);
+  };
+  LogEntryView entry{
+      .term = leader.hard_state.term, .kind = EntryKind::kConfiguration, .voters = peers, .old_voters = voters_.peers};
+  if (auto ec = validate(entry)) {
+    return ec;
+  }
+
+  entry.old_voters = {};
+  if (auto ec = validate(entry)) {
     return ec;
   }
 
@@ -452,8 +468,13 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
       break;
     }
 
-    const auto bytes = PayloadBytes(entry);
-    if (bytes > limits.bytes) {
+    const LogEntryView view{.term = entry.term,
+                            .kind = entry.kind,
+                            .data = entry.data,
+                            .voters = entry.voters.peers,
+                            .old_voters = entry.voters.old_peers};
+    const auto bytes = PayloadBytes(view, limits.bytes);
+    if (!bytes) {
       if (request.entries.empty()) {
         return std::make_error_code(std::errc::message_size);
       }
@@ -461,7 +482,7 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
       break;
     }
 
-    limits.bytes -= bytes;
+    limits.bytes -= *bytes;
     data_bytes += entry.data.size();
     request.entries.push_back(std::move(entry));
     if (limits.target_bytes != 0 && data_bytes >= limits.target_bytes) {

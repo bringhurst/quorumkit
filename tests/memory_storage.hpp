@@ -15,6 +15,7 @@ struct Disk {
   bool fail_vote = false;
   bool fail_suffix = false;
   bool fail_suffix_sync = false;
+  bool reject_final_configuration = false;
   std::optional<uint64_t> unreadable_kind{};
 };
 
@@ -64,7 +65,13 @@ class MemoryStorage final : public Storage {
     return {};
   }
 
-  std::error_code Validate(LogEntryView) const override { return {}; }
+  std::error_code Validate(LogEntryView entry) const override {
+    if (disk_.reject_final_configuration && entry.kind == EntryKind::kConfiguration && entry.old_voters.empty()) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    return {};
+  }
 
   std::error_code ReplaceSuffix(uint64_t keep, std::span<const LogEntryView> entries) override {
     assert(keep >= FirstIndex() - 1 && keep <= LastIndex());

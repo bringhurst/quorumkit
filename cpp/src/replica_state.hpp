@@ -46,7 +46,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] std::error_code BeginPreCampaign(Status& status);
   [[nodiscard]] std::error_code AppendLocal(EntryKind kind, std::string_view payload, LogPosition& position);
-  [[nodiscard]] std::error_code ChangeVoters(std::vector<std::string> peers);
+  [[nodiscard]] std::error_code ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes);
   [[nodiscard]] std::error_code CancelVoterCatchup();
   [[nodiscard]] uint64_t ConfigurationIndex() const;
   [[nodiscard]] std::vector<std::string> ReplicationPeers() const;
