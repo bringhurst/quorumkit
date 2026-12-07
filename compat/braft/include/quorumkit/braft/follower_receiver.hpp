@@ -37,6 +37,7 @@ struct FollowerOptions {
   SegmentLog::Options log_options{};
 
   // Use three existing directories in place of the ones under data_directory.
+  // None may be inside another.
   // The live adapter still takes its ownership lock on data_directory.
   std::optional<StorageDirectories> storage_directories{};
 };

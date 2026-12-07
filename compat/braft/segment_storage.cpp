@@ -200,6 +200,7 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
 
 std::error_code CheckStoragePaths(const StorageDirectories& paths) {
   const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot};
+  std::array<std::filesystem::path, directories.size()> canonical;
   for (std::size_t i = 0; i < directories.size(); ++i) {
     const auto& path = *directories[i];
     if (!path.has_filename() || path.filename() == "." || path.filename() == "..") {
@@ -216,13 +217,33 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
       return std::make_error_code(std::errc::not_a_directory);
     }
 
-    for (std::size_t j = 0; j < i; ++j) {
-      if (std::filesystem::equivalent(path, *directories[j], ec)) {
-        return std::make_error_code(std::errc::invalid_argument);
+    canonical[i] = std::filesystem::canonical(path, ec);
+    if (ec) {
+      return ec;
+    }
+  }
+
+  // Snapshot cleanup can remove a whole subtree. Compare directory identity
+  // so alternate spellings on a case-insensitive filesystem cannot hide it.
+  for (const auto& path : canonical) {
+    for (const auto& other : canonical) {
+      if (&path == &other) {
+        continue;
       }
 
-      if (ec) {
-        return ec;
+      for (auto ancestor = other;; ancestor = ancestor.parent_path()) {
+        std::error_code ec;
+        if (std::filesystem::equivalent(path, ancestor, ec)) {
+          return std::make_error_code(std::errc::invalid_argument);
+        }
+
+        if (ec) {
+          return ec;
+        }
+
+        if (!ancestor.has_relative_path()) {
+          break;
+        }
       }
     }
   }

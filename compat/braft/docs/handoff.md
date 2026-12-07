@@ -15,7 +15,8 @@ application. Take a snapshot and commit a second write.
 
 When braft uses separate local storage paths, set
 `FollowerOptions::storage_directories` to the three existing directories.
-Pass a separate `data_directory` for the live replica's ownership lock.
+Keep each directory outside the other two. Pass a separate `data_directory`
+for the live replica's ownership lock.
 Create and sync the three directories before opening a new replica with
 this option. QuorumKit does not create missing configured paths.
 

@@ -79,6 +79,18 @@ void RejectInvalidStorageDirectories() {
   alias.snapshot = paths.raft_meta / ".." / paths.log.filename();
   assert(!open(alias) && ec == std::errc::invalid_argument);
   assert(std::filesystem::is_empty(paths.log));
+
+  const auto snapshots = root / "snapshots";
+  const auto published = snapshots / "snapshot_00000000000000000003";
+  std::filesystem::create_directories(published / "entries");
+  auto nested = paths;
+  nested.snapshot = snapshots;
+  nested.log = published / "entries";
+  assert(!open(nested) && ec == std::errc::invalid_argument);
+  std::swap(nested.log, nested.snapshot);
+  assert(!open(nested) && ec == std::errc::invalid_argument);
+  assert(std::filesystem::is_empty(published / "entries"));
+  assert(std::filesystem::is_empty(paths.raft_meta));
   std::filesystem::remove_all(root);
 }
 
