@@ -49,18 +49,33 @@ std::error_code detail::EncodeHardState(const HardState& state, std::string& pay
   return {};
 }
 
-std::error_code LoadHardState(const std::filesystem::path& directory, HardState& state) {
+std::error_code detail::ReadHardStateFile(const std::filesystem::path& directory, std::optional<HardState>& state) {
   std::optional<std::string> payload;
-  if (auto ec = detail::ReadProtoFile(directory, kFileName, detail::kMaxHardStateBytes, payload)) {
+  if (auto ec = ReadProtoFile(directory, kFileName, kMaxHardStateBytes, payload)) {
     return ec;
   }
 
-  if (!payload) {
-    state = {};
-    return {};
+  state.reset();
+  if (payload) {
+    HardState decoded;
+    if (auto ec = DecodeHardState(*payload, decoded)) {
+      return ec;
+    }
+
+    state = std::move(decoded);
   }
 
-  return detail::DecodeHardState(*payload, state);
+  return {};
+}
+
+std::error_code LoadHardState(const std::filesystem::path& directory, HardState& state) {
+  std::optional<HardState> stored;
+  if (auto ec = detail::ReadHardStateFile(directory, stored)) {
+    return ec;
+  }
+
+  state = std::move(stored).value_or(HardState{});
+  return {};
 }
 
 std::error_code SaveHardState(const std::filesystem::path& directory, const HardState& state) {

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "configuration_record.hpp"
+#include "hard_state_codec.hpp"
 #include "merged_hard_state.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/hard_state.hpp"
@@ -72,7 +73,13 @@ class SegmentStorage final : public Storage {
     }
 
     const HardState encoded{.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for};
-    return merged_ ? merged_->Save(encoded) : SaveHardState(metadata_, encoded);
+    if (!metadata_.empty()) {
+      if (auto ec = SaveHardState(metadata_, encoded)) {
+        return ec;
+      }
+    }
+
+    return merged_ ? merged_->Save(encoded) : std::error_code{};
   }
 
   uint64_t FirstIndex() const override { return static_cast<uint64_t>(log_->FirstIndex()); }
@@ -168,6 +175,50 @@ class SegmentStorage final : public Storage {
   std::unique_ptr<MergedHardState> merged_;
 };
 
+std::error_code CheckFlatMetadata(const std::filesystem::path& directory) {
+  for (const auto* name : {"CURRENT", "LOCK"}) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(directory / name, ec);
+    if (status.type() != std::filesystem::file_type::not_found) {
+      return ec ? ec : std::make_error_code(std::errc::invalid_argument);
+    }
+  }
+
+  return {};
+}
+
+std::error_code ReconcileMetadata(const std::filesystem::path& directory, MergedHardState& merged) {
+  std::optional<HardState> flat;
+  if (auto ec = ReadHardStateFile(directory, flat)) {
+    return ec;
+  }
+
+  HardState row;
+  if (auto ec = merged.Load(row)) {
+    return ec;
+  }
+
+  if (!flat) {
+    return row.term != 0 ? SaveHardState(directory, row) : std::error_code{};
+  }
+
+  if (flat->term == row.term) {
+    if (flat->voted_for == row.voted_for) {
+      return {};
+    }
+
+    if (flat->voted_for && row.voted_for) {
+      return std::make_error_code(std::errc::state_not_recoverable);
+    }
+  }
+
+  if (flat->term > row.term || (flat->term == row.term && flat->voted_for)) {
+    return merged.Save(*flat);
+  }
+
+  return SaveHardState(directory, row);
+}
+
 }  // namespace
 
 EntryKind ToEntryKind(EntryType type) {
@@ -206,11 +257,11 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
 }
 
 std::error_code CheckStoragePaths(const StorageDirectories& paths) {
-  const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot};
+  const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta};
   std::array<std::filesystem::path, directories.size()> canonical;
   for (std::size_t i = 0; i < directories.size(); ++i) {
     const auto& path = *directories[i];
-    if (&path == &paths.snapshot && path.empty()) {
+    if ((&path == &paths.snapshot || &path == &paths.merged_raft_meta) && path.empty()) {
       continue;
     }
 
@@ -264,31 +315,34 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
 
 std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
                                      std::error_code& ec) {
-  std::unique_ptr<MergedHardState> merged;
-  if (options.merged_meta_key) {
-    merged = OpenMergedHardState(paths.raft_meta, *options.merged_meta_key, ec);
-    if (!merged) {
+  const bool mixed = !paths.merged_raft_meta.empty();
+  if (mixed && !options.merged_meta_key) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  std::filesystem::path flat;
+  if (mixed || !options.merged_meta_key) {
+    flat = paths.raft_meta;
+    if ((ec = CheckFlatMetadata(flat))) {
       return {};
     }
-  } else {
-    for (const auto* name : {"CURRENT", "LOCK"}) {
-      const auto status = std::filesystem::symlink_status(paths.raft_meta / name, ec);
-      if (status.type() != std::filesystem::file_type::not_found) {
-        if (!ec) {
-          ec = std::make_error_code(std::errc::invalid_argument);
-        }
+  }
 
-        return {};
-      }
+  std::unique_ptr<MergedHardState> merged;
+  if (options.merged_meta_key) {
+    merged = OpenMergedHardState(mixed ? paths.merged_raft_meta : paths.raft_meta, *options.merged_meta_key, ec);
+    if (!merged) {
+      return {};
     }
   }
 
   auto log = SegmentLog::Open(paths.log, options.log_options, ec);
-  if (!log) {
+  if (!log || (mixed && (ec = ReconcileMetadata(flat, *merged)))) {
     return {};
   }
 
-  return std::make_unique<SegmentStorage>(std::move(log), options.log_options.max_entry_bytes, paths.raft_meta,
+  return std::make_unique<SegmentStorage>(std::move(log), options.log_options.max_entry_bytes, std::move(flat),
                                           std::move(merged));
 }
 
