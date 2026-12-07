@@ -144,4 +144,19 @@ example : (run (notified ++ [.crash 3, .restart 3])).map (fun c => ((c.nodes 3).
 
 example : (run (notified ++ [.crash 3, .restart 3, .append 1])).map (fun c => (c.nodes 3).committed) = some 2 := by decide
 
+/-- Both surviving peers have the committed entry. Three has another
+entry from the same term. It refuses the shorter log and wins later
+with the same command at the committed index. -/
+private def sameTermTips : List Action :=
+  firstMatch ++ [.advanceCommit 1, .propose 1 102, .sendAppend 1 3 0 2, .append 0, .crash 1,
+    .timeout 2, .request 1]
+
+example : (run sameTermTips).map (fun cluster =>
+    let hard := (cluster.nodes 3).hard
+    (hard.term, hard.votedFor)) = some (2, none) := by decide
+
+example : (run (sameTermTips ++ [.timeout 3, .request 1, .reply 0])).map (fun cluster =>
+    (winners cluster, (cluster.nodes 3).entries.take 1, cluster.commits.map CommitRecord.entries)) =
+    some ([(3, 3), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
+
 end QuorumKit.ClusterHistory

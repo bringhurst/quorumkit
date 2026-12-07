@@ -2,7 +2,7 @@ import QuorumKit.ClusterHistory.ElectionSafety
 import QuorumKit.ClusterHistory.LogMatching
 import QuorumKit.ClusterHistory.DurableMatches
 import QuorumKit.ClusterHistory.Commit
-import QuorumKit.ClusterHistory.Model.VoteFreshness
+import QuorumKit.ClusterHistory.Election.PrefixChoice
 
 /-!
 # Cluster history proofs

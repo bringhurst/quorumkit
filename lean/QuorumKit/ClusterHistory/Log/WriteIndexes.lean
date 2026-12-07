@@ -119,11 +119,11 @@ theorem campaign_grows_prefix {voters before after} (later : Continues voters be
   obtain ⟨campaign, live⟩ := Option.isSome_iff_exists.mp active
   exact (progress_continues later peer).campaign steady campaign live
 
-/-- An earlier writer can use a fresh term. If it can write in the same
-term, it has gone past the index it used for this proposal. -/
+/-- A writer that is still leading in the proposal's term has the
+whole prefix it wrote. Its next command must extend that prefix. -/
 private def Past (node : Node) (write : Proposal) : Prop :=
   write.entry.term ≤ node.hard.term ∧ (write.entry.term = node.hard.term →
-    node.campaign.isSome = true → write.prior.length < node.entries.length)
+    node.campaign.isSome = true → write.prior ++ [write.entry] <+: node.entries)
 
 private theorem past_grows {old next : Node} {write : Proposal} (known : Past old write)
     (progress : Progress old next) : Past next write := by
@@ -136,7 +136,7 @@ private theorem past_grows {old next : Node} {write : Proposal} (known : Past ol
   have steady : next.hard.term = old.hard.term := sameTerm.symm.trans atOld
   obtain ⟨c, campaign⟩ := Option.isSome_iff_exists.mp active
   obtain ⟨was, grew⟩ := progress.campaign steady c campaign
-  exact Nat.lt_of_lt_of_le (known.2 atOld was) grew.length_le
+  exact (known.2 atOld was).trans grew
 
 private theorem past_recorded {voters} {before : Cluster} {peer command next}
     (written : (before.nodes peer).propose voters command = some next) :
@@ -146,58 +146,97 @@ private theorem past_recorded {voters} {before : Cluster} {peer command next}
 
 private structure Indexed (cluster : Cluster) : Prop where
   past : ∀ write ∈ cluster.proposals, Past (cluster.nodes write.leader) write
-  unique : ∀ a ∈ cluster.proposals, ∀ b ∈ cluster.proposals,
-    a.entry.term = b.entry.term → a.prior.length = b.prior.length → a = b
+  prefixes : ∀ a ∈ cluster.proposals, ∀ b ∈ cluster.proposals, a.entry.term = b.entry.term →
+    a.prior.length ≤ b.prior.length → a.prior ++ [a.entry] <+: b.prior ++ [b.entry]
 
 private theorem indexed_step {voters before after} (known : Indexed before) (reached : Reached voters after)
     (facts : StepFacts voters before after) : Indexed after := by
   have carry := fun write member => past_grows (known.past write member) (progress_step facts write.leader)
-  cases facts <;> try exact ⟨carry, known.unique⟩
+  cases facts <;> try exact ⟨carry, known.prefixes⟩
   case propose peer command next written =>
     let new : Proposal := { leader := peer, prior := (before.nodes peer).entries,
                             entry := ⟨(before.nodes peer).hard.term, command⟩ }
-    have olderAtOtherIndex : ∀ old ∈ before.proposals,
-        old.entry.term = new.entry.term → old.prior.length ≠ new.prior.length := by
+    have writtenPrefix : ∀ old ∈ before.proposals, old.entry.term = new.entry.term →
+        old.prior ++ [old.entry] <+: new.prior := by
       intro old member sameTerm
-      -- Use election safety to identify the writer. The previous tip of
-      -- this same live campaign has already used the older index.
+      -- Election safety identifies the writer. The live campaign can
+      -- only have extended the log since the earlier proposal.
       have sameWriter := proposals_same_term_same_writer reached old new (List.mem_cons_of_mem new member)
         List.mem_cons_self sameTerm
       have past := known.past old member
       change old.leader = peer at sameWriter
       rw [sameWriter] at past
       obtain ⟨_, active, _⟩ := Node.propose_uses_quorum written
-      exact Nat.ne_of_lt (past.2 sameTerm (by simp [active]))
+      exact past.2 sameTerm (by simp [active])
 
     refine ⟨?_, ?_⟩
     · intro write member
       rcases List.mem_cons.mp member with rfl | prior
       · simpa [Cluster.recordProposal, Cluster.update] using past_recorded written
       · exact carry write prior
-    · intro a first b second sameTerm sameIndex
+    · intro a first b second sameTerm positions
       rcases List.mem_cons.mp first with rfl | olderA <;> rcases List.mem_cons.mp second with rfl | olderB
-      · rfl
-      · exact (olderAtOtherIndex b olderB sameTerm.symm sameIndex.symm).elim
-      · exact (olderAtOtherIndex a olderA sameTerm sameIndex).elim
-      · exact known.unique a olderA b olderB sameTerm sameIndex
+      · exact List.prefix_refl _
+      · have shorter := (writtenPrefix b olderB sameTerm.symm).length_le
+        simp [new] at shorter positions
+        omega
+      · exact (writtenPrefix a olderA sameTerm).trans (List.prefix_append _ _)
+      · exact known.prefixes a olderA b olderB sameTerm positions
   case vote voter request _ =>
     have unchanged : (before.handleRequest voter request).proposals = before.proposals := by
       unfold Cluster.handleRequest
       dsimp only
       split <;> rfl
-    exact ⟨fun write member => carry write (unchanged ▸ member), unchanged.symm ▸ known.unique⟩
+    exact ⟨fun write member => carry write (unchanged ▸ member), unchanged.symm ▸ known.prefixes⟩
 
 private theorem reached_indexed {voters cluster} (reached : Reached voters cluster) : Indexed cluster := by
   induction reached with
   | initial => exact ⟨by simp, by simp⟩
   | next prior action taken ih => exact indexed_step ih (.next prior action taken) (step_facts taken)
 
+/-- A live campaign extends each of its earlier writes. Two proposals
+from one term have the same prefix through the earlier index. -/
+theorem proposals_same_term_prefix {voters cluster} (reached : Reached voters cluster)
+    (a b : Proposal) (first : a ∈ cluster.proposals) (second : b ∈ cluster.proposals)
+    (sameTerm : a.entry.term = b.entry.term) (ordered : a.prior.length ≤ b.prior.length) :
+    a.prior ++ [a.entry] <+: b.prior ++ [b.entry] :=
+  (reached_indexed reached).prefixes a first b second sameTerm ordered
+
 /-- A term and log index identify at most one original write in the
-history. The write includes the full prefix as it was when the leader
-first added the entry. -/
+history. At equal indexes the two prefixes have equal lengths. -/
 theorem proposals_same_term_index {voters cluster} (reached : Reached voters cluster)
     (a b : Proposal) (first : a ∈ cluster.proposals) (second : b ∈ cluster.proposals)
-    (sameTerm : a.entry.term = b.entry.term) (sameIndex : a.prior.length = b.prior.length) : a = b :=
-  (reached_indexed reached).unique a first b second sameTerm sameIndex
+    (sameTerm : a.entry.term = b.entry.term) (sameIndex : a.prior.length = b.prior.length) : a = b := by
+  have covers := proposals_same_term_prefix reached a b first second sameTerm (Nat.le_of_eq sameIndex)
+  have sameLog := covers.eq_of_length (by simp [sameIndex])
+  obtain ⟨prior, entry⟩ := List.append_inj' sameLog (by simp)
+  have leader := proposals_same_term_same_writer reached a b first second sameTerm
+  cases a
+  cases b
+  simp_all
+
+/-- An earlier write is still on disk while the original campaign is
+active in that term. -/
+theorem proposal_prefix_at_live_campaign {voters cluster} (reached : Reached voters cluster)
+    (write : Proposal) (member : write ∈ cluster.proposals)
+    (sameTerm : write.entry.term = (cluster.nodes write.leader).hard.term)
+    (active : (cluster.nodes write.leader).campaign.isSome = true) :
+    write.prior ++ [write.entry] <+: (cluster.nodes write.leader).entries :=
+  ((reached_indexed reached).past write member).2 sameTerm active
+
+/-- Old proposals remain in the proof history after their commands leave
+an individual disk. This history is not read by the protocol. -/
+theorem proposal_stays_in_history {voters before after} (later : Continues voters before after)
+    {write : Proposal} (member : write ∈ before.proposals) : write ∈ after.proposals := by
+  induction later with
+  | here => exact member
+  | next prior _ taken ih =>
+    have facts := step_facts taken
+    cases facts <;> try exact ih
+    case vote peer request _ =>
+      unfold Cluster.handleRequest
+      dsimp only
+      split <;> exact ih
+    case propose peer command next written => exact List.mem_cons_of_mem _ ih
 
 end QuorumKit.ClusterHistory
