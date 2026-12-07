@@ -216,7 +216,14 @@ returning success. A failed write stops the replica. Keep the registered
 prototype alive for the life of the process. The custom store owns its
 files and their locks. Keep them outside the local log and snapshot
 directories. Create and sync those directories before opening the node.
-Prepare the custom store through its own implementation for bootstrap.
+
+`braft::bootstrap` can open the same registered metadata URI. It uses
+`_0` because `BootstrapOptions` has no group or peer. When the row has
+term zero, bootstrap tries to write term one with no vote and returns
+`-1` without adding a log entry. Retry with the same empty log and
+snapshot directories after checking the row. With a nonzero term,
+bootstrap leaves the row alone and writes the configuration in that
+term. A bootstrap snapshot uses term one.
 
 For a registered `snapshot_uri`, `braft::gc_raft_data` passes the URI
 parameter to the store's `gc_instance`. The shim holds the local store
@@ -255,9 +262,10 @@ With a nonzero `last_log_index` bootstrap calls the snapshot save callback
 for the application state at that index. It needs the snapshot bridge for
 this mode. Use it
 only before the group starts. Every replica must start with the same
-voters and the same state. The shim refuses nonempty stores. If bootstrap
-fails after a write, keep the replica offline and use new empty stores
-before retrying.
+voters and the same state. The shim refuses nonempty log and snapshot
+stores. A log with only its initial `log_meta` at index one is empty.
+If bootstrap fails after publishing a snapshot or adding entries, keep
+the replica offline and use new empty stores before retrying.
 
 Build with `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` to use
 `local-merged://` for `raft_meta_uri`. This build needs LevelDB and its

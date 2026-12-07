@@ -9,6 +9,7 @@
 #include "../segment_storage.hpp"
 #include "local_path.hpp"
 #include "log_flags.hpp"
+#include "meta_storage.hpp"
 
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 #include "log_storage.hpp"
@@ -24,8 +25,10 @@ namespace {
 namespace compat = quorumkit::braft;
 
 std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::StorageDirectories& paths,
-                               const BootstrapOptions& options, const std::vector<std::string>& peers) {
-  const quorumkit::LogEntryView record{.term = 1, .kind = quorumkit::EntryKind::kConfiguration, .voters = peers};
+                               const BootstrapOptions& options, const std::vector<std::string>& peers,
+                               std::optional<uint64_t> existing_term) {
+  const auto term = existing_term.value_or(1);
+  const quorumkit::LogEntryView record{.term = term, .kind = quorumkit::EntryKind::kConfiguration, .voters = peers};
   if (auto error = storage.Validate(record)) {
     return error;
   }
@@ -47,8 +50,10 @@ std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::Storag
   }
 #endif
 
-  if (auto error = storage.SaveTermVote({.term = 1, .voted_for = {}})) {
-    return error;
+  if (!existing_term) {
+    if (auto error = storage.SaveTermVote({.term = term, .voted_for = {}})) {
+      return error;
+    }
   }
 
   if (stage) {
@@ -93,6 +98,11 @@ int bootstrap(const BootstrapOptions& options) {
 #endif
 
   auto metadata = compat::legacy::LocalPath(options.raft_meta_uri);
+  auto meta_extension = metadata ? std::nullopt : compat::legacy::FindMetaStorageExtension(options.raft_meta_uri);
+  if (meta_extension) {
+    metadata.emplace();
+  }
+
   auto snapshot = options.snapshot_uri.empty() ? std::optional{std::filesystem::path{}}
                                                : compat::legacy::LocalPath(options.snapshot_uri);
   if (!log_path || !metadata || !snapshot) {
@@ -126,6 +136,14 @@ int bootstrap(const BootstrapOptions& options) {
   }
 #endif
 
+  if (meta_extension) {
+    storage.open_hard_state = [ext = std::move(*meta_extension)](auto& ec) {
+      // BootstrapOptions has no group or local peer. Stock braft uses
+      // the empty group and the default peer index zero for this row.
+      return compat::legacy::OpenLegacyMeta(ext, "_0", ec);
+    };
+  }
+
   if (storage.data_directory.empty()) {
     storage.storage_directories = compat::StorageDirectories{
         .log = std::move(*log_path), .raft_meta = std::move(*metadata), .snapshot = std::move(*snapshot)};
@@ -135,12 +153,12 @@ int bootstrap(const BootstrapOptions& options) {
   std::vector<compat::detail::File> locks;
   if (compat::detail::PrepareStorage(storage, paths, locks) ||
       compat::detail::CheckStoragePaths(paths, compat::detail::MissingDirectory::kReject,
-                                        {.log = bool(storage.open_log)})) {
+                                        {.log = bool(storage.open_log), .hard_state = bool(storage.open_hard_state)})) {
     return -1;
   }
 
   std::error_code error;
-  if (!std::filesystem::is_empty(paths.raft_meta, error) ||
+  if ((!storage.open_hard_state && !std::filesystem::is_empty(paths.raft_meta, error)) ||
       (!paths.snapshot.empty() && !std::filesystem::is_empty(paths.snapshot, error))) {
     return -1;
   }
@@ -150,7 +168,24 @@ int bootstrap(const BootstrapOptions& options) {
     return -1;
   }
 
-  error = WriteBootstrap(*opened, paths, options, peers);
+  std::optional<uint64_t> existing_term;
+  if (storage.open_hard_state) {
+    quorumkit::TermVote state;
+    if (opened->LoadTermVote(state)) {
+      return -1;
+    }
+
+    // Stock braft initializes a zero row and returns failure on that
+    // call. A later call can use the initialized term to write the log.
+    if (state.term == 0) {
+      (void)opened->SaveTermVote({.term = 1, .voted_for = {}});
+      return -1;
+    }
+
+    existing_term = state.term;
+  }
+
+  error = WriteBootstrap(*opened, paths, options, peers, existing_term);
   if (options.fsm) {
     options.fsm->on_shutdown();
   }
