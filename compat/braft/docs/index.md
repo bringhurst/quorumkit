@@ -21,6 +21,14 @@ ctest --test-dir build --output-on-failure
 Set `QUORUMKIT_BUILD_BRPC=ON` to locate brpc through `pkg-config`. A parent
 CMake project can provide the `brpc::brpc` target.
 
+With stock braft and its dependencies installed, also set
+`QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON`. Run
+`ctest --test-dir build --output-on-failure -L interop`. CI builds pinned
+upstream braft and brpc for this run. It adds a stock voter after log
+compaction, sends it a snapshot, transfers leadership, and checks writes
+on both peers. A second case opens the same directory with braft,
+QuorumKit, and braft again.
+
 ## Run a replica
 
 `Driver` schedules elections, replication, and ordered apply. The host passes
