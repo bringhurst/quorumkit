@@ -5,8 +5,8 @@
 
 namespace quorumkit {
 
-std::optional<RecoveredReplica> RecoverReplica(Storage& storage, LogPosition snapshot,
-                                               const VerifySnapshot& verify_snapshot, std::error_code& ec) {
+std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot, const VerifySnapshot& verify_snapshot,
+                                       std::error_code& ec) {
   const auto base = snapshot.index;
   if ((base == 0) != (snapshot.term == 0) || base == std::numeric_limits<uint64_t>::max()) {
     ec = std::make_error_code(std::errc::invalid_argument);
@@ -81,16 +81,7 @@ std::optional<RecoveredReplica> RecoverReplica(Storage& storage, LogPosition sna
     terms.push_back(*term);
   }
 
-  // A recovered vote takes slot zero even if its peer left the configuration.
-  auto replica =
-      Replica::Create({.term = durable.term, .voted_for = 0, .has_vote = durable.voted_for.has_value()}, last);
-  if (!replica) {
-    ec = std::make_error_code(std::errc::io_error);
-    return std::nullopt;
-  }
-
-  return RecoveredReplica{
-      .replica = std::move(*replica), .term_vote = std::move(durable), .log_terms = std::move(terms)};
+  return RecoveredLog{.term_vote = std::move(durable), .last_log = last, .log_terms = std::move(terms)};
 }
 
 }  // namespace quorumkit

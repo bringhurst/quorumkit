@@ -84,14 +84,11 @@ class RecoveryFixture final : public quorumkit::Storage {
 void KeepMatchingSuffix() {
   RecoveryFixture storage;
   std::error_code ec;
-  const auto recovered = quorumkit::RecoverReplica(storage, {.term = 2, .index = 2}, {}, ec);
+  const auto recovered = quorumkit::RecoverLog(storage, {.term = 2, .index = 2}, {}, ec);
   assert(recovered && !ec);
-  const auto status = recovered->replica.GetStatus();
-  assert(status.hard_state.term == 3);
-  assert(status.hard_state.has_vote);
-  assert(status.hard_state.voted_for == 0);
+  assert(recovered->term_vote.term == 3);
   assert(recovered->term_vote.voted_for == "voter");
-  assert(status.last_log.term == 3 && status.last_log.index == 3);
+  assert(recovered->last_log.term == 3 && recovered->last_log.index == 3);
   assert(recovered->log_terms == std::vector<uint64_t>{3});
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }
@@ -100,7 +97,7 @@ void RequirePublishedSnapshotBeforeDiscardingSuffix() {
   RecoveryFixture storage;
   const quorumkit::LogPosition snapshot{.term = 3, .index = 2};
   std::error_code ec;
-  assert(!quorumkit::RecoverReplica(storage, snapshot, {}, ec));
+  assert(!quorumkit::RecoverLog(storage, snapshot, {}, ec));
   assert(ec == std::errc::invalid_argument);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 
@@ -110,11 +107,10 @@ void RequirePublishedSnapshotBeforeDiscardingSuffix() {
     return {};
   };
 
-  const auto recovered = quorumkit::RecoverReplica(storage, snapshot, verify, ec);
+  const auto recovered = quorumkit::RecoverLog(storage, snapshot, verify, ec);
   assert(recovered && !ec);
   assert(recovered->log_terms.empty());
-  const auto status = recovered->replica.GetStatus();
-  assert(status.last_log.term == 3 && status.last_log.index == 2);
+  assert(recovered->last_log.term == 3 && recovered->last_log.index == 2);
   assert(storage.FirstIndex() == 3 && storage.LastIndex() == 2);
 }
 
@@ -122,14 +118,14 @@ void RequirePublishedSnapshotBeforeAdvancingLogBase() {
   RecoveryFixture storage;
   const quorumkit::LogPosition snapshot{.term = 3, .index = 4};
   std::error_code ec;
-  assert(!quorumkit::RecoverReplica(storage, snapshot, {}, ec));
+  assert(!quorumkit::RecoverLog(storage, snapshot, {}, ec));
   assert(ec == std::errc::invalid_argument);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 
   const auto unavailable = [](quorumkit::LogPosition) {
     return std::make_error_code(std::errc::no_such_file_or_directory);
   };
-  assert(!quorumkit::RecoverReplica(storage, snapshot, unavailable, ec));
+  assert(!quorumkit::RecoverLog(storage, snapshot, unavailable, ec));
   assert(ec == std::errc::no_such_file_or_directory);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 
@@ -138,10 +134,9 @@ void RequirePublishedSnapshotBeforeAdvancingLogBase() {
     assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
     return {};
   };
-  const auto recovered = quorumkit::RecoverReplica(storage, snapshot, verify, ec);
+  const auto recovered = quorumkit::RecoverLog(storage, snapshot, verify, ec);
   assert(recovered && !ec);
-  const auto status = recovered->replica.GetStatus();
-  assert(status.last_log.term == 3 && status.last_log.index == 4);
+  assert(recovered->last_log.term == 3 && recovered->last_log.index == 4);
   assert(storage.FirstIndex() == 5 && storage.LastIndex() == 4);
 }
 
@@ -149,7 +144,7 @@ void RejectMissingTermAtSnapshotBoundary() {
   RecoveryFixture storage;
   storage.missing = 2;
   std::error_code ec;
-  assert(!quorumkit::RecoverReplica(storage, {.term = 2, .index = 2}, {}, ec));
+  assert(!quorumkit::RecoverLog(storage, {.term = 2, .index = 2}, {}, ec));
   assert(ec == std::errc::illegal_byte_sequence);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }
@@ -158,7 +153,7 @@ void RejectUnavailableTerm() {
   RecoveryFixture storage;
   storage.terms = {1, 4, 3};
   std::error_code ec;
-  assert(!quorumkit::RecoverReplica(storage, {}, {}, ec));
+  assert(!quorumkit::RecoverLog(storage, {}, {}, ec));
   assert(ec == std::errc::illegal_byte_sequence);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }

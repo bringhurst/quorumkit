@@ -18,6 +18,16 @@ std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argum
 
 std::error_code Stopped() { return std::make_error_code(std::errc::state_not_recoverable); }
 
+uint64_t RememberPeer(std::vector<std::string>& peers, std::string_view peer) {
+  const auto it = std::find(peers.begin(), peers.end(), peer);
+  const auto id = static_cast<uint64_t>(it - peers.begin());
+  if (it == peers.end()) {
+    peers.emplace_back(peer);
+  }
+
+  return id;
+}
+
 bool HasVoter(const VoterConfiguration& voters, std::string_view peer) {
   return std::find(voters.peers.begin(), voters.peers.end(), peer) != voters.peers.end() ||
          std::find(voters.old_peers.begin(), voters.old_peers.end(), peer) != voters.old_peers.end();
@@ -48,17 +58,14 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options, LogPositi
 }  // namespace
 
 FollowerReceiver::FollowerReceiver(FollowerOptions options, TermVote durable, Replica replica,
-                                   std::unique_ptr<Storage> storage)
+                                   std::unique_ptr<Storage> storage, std::vector<std::string> peer_ids)
     : options_(std::move(options)),
       durable_(std::move(durable)),
       replica_(std::move(replica)),
       storage_(std::move(storage)),
+      peer_ids_(std::move(peer_ids)),
       configuration_index_(options_.snapshot.index),
-      committed_(options_.snapshot.index) {
-  if (durable_.voted_for) {
-    peer_ids_.push_back(*durable_.voted_for);
-  }
-}
+      committed_(options_.snapshot.index) {}
 
 std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options, std::error_code& ec) {
   const auto snapshot = options.snapshot;
@@ -76,13 +83,28 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
   }
 
   const auto verify = [&options](LogPosition position) { return CheckPublishedSnapshot(options, position); };
-  auto recovered = RecoverReplica(*storage, snapshot, verify, ec);
+  auto recovered = RecoverLog(*storage, snapshot, verify, ec);
   if (!recovered) {
     return nullptr;
   }
 
-  auto receiver = std::unique_ptr<FollowerReceiver>{new FollowerReceiver(
-      std::move(options), std::move(recovered->term_vote), std::move(recovered->replica), std::move(storage))};
+  std::vector<std::string> peer_ids{options.local_peer};
+  HardState hard{.term = recovered->term_vote.term, .voted_for = 0, .has_vote = false};
+  if (const auto& vote = recovered->term_vote.voted_for) {
+    // A peer that has left the configuration still holds its vote in this term.
+    hard.voted_for = RememberPeer(peer_ids, *vote);
+    hard.has_vote = true;
+  }
+
+  auto replica = Replica::Create(hard, recovered->last_log);
+  if (!replica) {
+    ec = std::make_error_code(std::errc::io_error);
+    return nullptr;
+  }
+
+  auto receiver = std::unique_ptr<FollowerReceiver>{
+      new FollowerReceiver(std::move(options), std::move(recovered->term_vote), std::move(*replica), std::move(storage),
+                           std::move(peer_ids))};
   receiver->terms_ = std::move(recovered->log_terms);
 
   ec = receiver->RecoverVoters();
@@ -119,15 +141,7 @@ std::error_code FollowerReceiver::ReadVotersThrough(uint64_t last, VoterConfigur
   return {};
 }
 
-uint64_t FollowerReceiver::PeerNumber(std::string_view peer) {
-  const auto it = std::find(peer_ids_.begin(), peer_ids_.end(), peer);
-  const auto id = static_cast<uint64_t>(it - peer_ids_.begin());
-  if (it == peer_ids_.end()) {
-    peer_ids_.emplace_back(peer);
-  }
-
-  return id;
-}
+uint64_t FollowerReceiver::PeerNumber(std::string_view peer) { return RememberPeer(peer_ids_, peer); }
 
 std::error_code FollowerReceiver::Persist(quorumkit::HardState state) {
   TermVote next{.term = state.term, .voted_for = std::nullopt};

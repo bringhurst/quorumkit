@@ -154,7 +154,8 @@ class FollowerReceiver final {
     std::optional<PendingReplication> pending{};
   };
 
-  FollowerReceiver(FollowerOptions options, TermVote durable, Replica replica, std::unique_ptr<Storage> storage);
+  FollowerReceiver(FollowerOptions options, TermVote durable, Replica replica, std::unique_ptr<Storage> storage,
+                   std::vector<std::string> peer_ids);
 
   [[nodiscard]] std::error_code Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
                                      bool pre_vote);

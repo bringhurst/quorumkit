@@ -14,10 +14,17 @@ use the C++ library. For C, link `quorumkit_native` and include `quorumkit.h`.
 | `AppendMembership`, `MembershipCommitted` | Enter joint consensus and finish a voter change. |
 | `InstallSnapshot` | Check the snapshot position and decide whether to keep the log suffix. |
 
-Use `RecoverReplica` with a `Storage` implementation to open a replica from
-its term, vote, log, and snapshot position. Recovery verifies a published
-snapshot before discarding a conflicting suffix or advancing a log that
-ends before the snapshot.
+Use `RecoverLog` with a `Storage` implementation and a snapshot position.
+Recovery returns the durable term, the peer name in the vote, and the log
+suffix. The replica uses its peer table to map that name to a local ID.
+Recovery verifies a published snapshot before it discards a conflicting
+suffix or advances a log that ends before the snapshot.
+
+Restore the application through the snapshot or a durable application
+checkpoint before receiving traffic. Write the checkpoint's applied index
+with the application state so restart can tell which entries to replay.
+The durable log can contain uncommitted entries. Replay only as Raft
+establishes commit.
 
 For a live install, call `CommitSnapshotInstall()` after `InstallSnapshot`
 accepts the position. Pass a callback to sync and publish the snapshot and
