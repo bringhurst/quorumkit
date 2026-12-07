@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iostream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -312,6 +313,7 @@ void ChangeAndTransfer() {
   assert(first.LeaderAtApply("second") == second_server.peer());
   second.WaitForDataAndVoters({"first", "second"}, 2);
 
+  learner.enter_readonly_mode();
   Done remove;
   learner.remove_peer(first_server.peer(), &remove);
   assert(remove.Result() == 0);
@@ -320,6 +322,8 @@ void ChangeAndTransfer() {
   Done remove_last;
   learner.remove_peer(second_server.peer(), &remove_last);
   assert(remove_last.Result() == EINVAL);
+  assert(learner.readonly());
+  learner.leave_readonly_mode();
   assert(Submit(learner, "third") == 0);
   second.WaitForDataAndVoters({"first", "second", "third"}, 1);
 
@@ -390,6 +394,13 @@ void OpenSeparateLocalStores() {
     braft::Node node("separate", server.peer());
     assert(node.init(make_options(app)) == 0);
     (void)app.WaitForLeader();
+    node.enter_readonly_mode();
+    braft::NodeStatus status;
+    node.get_status(&status);
+    assert(status.readonly && node.readonly());
+    assert(Submit(node, "read-only") == braft::EREADONLY);
+    node.leave_readonly_mode();
+    assert(!node.readonly());
     assert(Submit(node, "durable") == 0);
 
     Done saved;
@@ -593,7 +604,18 @@ void CatchUpFromSnapshot() {
 
   Done added;
   leader.add_peer(learner_server.peer(), &added);
-  assert(added.Result() == 0);
+  const auto error = added.Result();
+  if (error != 0) {
+    braft::NodeStatus primary;
+    braft::NodeStatus replica;
+    leader.get_status(&primary);
+    learner.get_status(&replica);
+    std::cerr << "Snapshot catch-up failed: " << error << ", leader " << primary.peer_id << " term " << primary.term
+              << " tip " << primary.last_index << ", learner " << replica.peer_id << " term " << replica.term << " tip "
+              << replica.last_index << ", restores " << learner_app.restores.load() << '\n';
+  }
+
+  assert(error == 0);
   learner_app.WaitForDataAndVoters({"checkpoint", "suffix"}, 2);
   assert(learner_app.restores == 1);
 

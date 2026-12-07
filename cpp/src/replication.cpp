@@ -69,6 +69,22 @@ std::vector<std::string> ReplicaState::ReplicationPeers() const {
   return peers;
 }
 
+bool ReplicaState::ReadOnly(Status status) const {
+  if (local_read_only_ || status.role != QUORUMKIT_LEADER) {
+    return local_read_only_;
+  }
+
+  const auto writable_majority = [this](const auto& peers) {
+    const auto writable = std::ranges::count_if(peers, [this](const auto& peer) {
+      const auto remote = progress_.find(peer);
+      return remote == progress_.end() || !remote->second.read_only_from;
+    });
+    return static_cast<std::size_t>(writable) > peers.size() / 2;
+  };
+
+  return !writable_majority(voters_.peers) || (!voters_.old_peers.empty() && !writable_majority(voters_.old_peers));
+}
+
 uint64_t ReplicaState::ConfigurationIndex() const { return configuration_index_; }
 
 std::optional<std::string> ReplicaState::PreferredTransferTarget() const {
@@ -305,6 +321,10 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return std::make_error_code(std::errc::invalid_argument);
   }
 
+  if (kind == EntryKind::kData && ReadOnly(status)) {
+    return std::make_error_code(std::errc::read_only_file_system);
+  }
+
   if (catching_up_ || (kind == EntryKind::kData && (!voters_.old_peers.empty() || configuration_index_ > committed_))) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
@@ -389,6 +409,10 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max
       return ec;
     }
 
+    if (progress.read_only_from && index >= *progress.read_only_from && entry.kind != EntryKind::kConfiguration) {
+      break;
+    }
+
     const auto bytes = PayloadBytes(entry);
     if (bytes > max_bytes) {
       if (request.entries.empty()) {
@@ -402,7 +426,8 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max
     request.entries.push_back(std::move(entry));
   }
 
-  progress.pending = {.id = ++replication_id_, .last = previous + request.entries.size()};
+  progress.pending = {
+      .id = ++replication_id_, .last = previous + request.entries.size(), .heartbeat = request.entries.empty()};
   batch = {.id = replication_id_, .request = std::move(request)};
   return {};
 }
@@ -434,7 +459,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     return {};
   }
 
-  const auto sent_last = progress.pending->last;
+  const auto sent = *progress.pending;
   progress.pending.reset();
   if (!response) {
     return {};
@@ -458,8 +483,17 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   if (response->success) {
+    if (sent.heartbeat && response->read_only) {
+      if (!*response->read_only) {
+        progress.read_only_from.reset();
+      } else if (!progress.read_only_from) {
+        // Keep sending the entries accepted before this heartbeat reply.
+        progress.read_only_from = status.last_log.index + 1;
+      }
+    }
+
     progress.confirmed = true;
-    progress.matched = std::max(progress.matched, sent_last);
+    progress.matched = std::max(progress.matched, sent.last);
     progress.next = progress.matched + 1;
     return AdvanceCommit(status);
   }

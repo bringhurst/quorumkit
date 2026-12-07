@@ -267,7 +267,11 @@ class NodeImpl final {
         }
       });
       if (!appended) {
-        Finish(done, ToStatus(error));
+        if (view.read_only && error == std::errc::read_only_file_system) {
+          Finish(done, {EREADONLY, "Node is read-only"});
+        } else {
+          Finish(done, ToStatus(error));
+        }
       }
     });
     if (!queued) {
@@ -364,6 +368,7 @@ class NodeImpl final {
       status.term = static_cast<int64_t>(view.status.hard_state.term);
       status.committed_index = static_cast<int64_t>(view.committed);
       status.known_applied_index = static_cast<int64_t>(view.applied);
+      status.readonly = view.read_only;
       status.first_index = static_cast<int64_t>(view.snapshot.index + 1);
       status.last_index = static_cast<int64_t>(view.status.last_log.index);
       status.disk_index = status.last_index;
@@ -409,6 +414,28 @@ class NodeImpl final {
     }
 
     return result.get();
+  }
+
+  void SetReadOnly(bool read_only) {
+    auto* open = replica.load(std::memory_order_acquire);
+    if (!open || in_callback) {
+      return;
+    }
+
+    auto done = std::make_shared<std::promise<void>>();
+    auto result = done->get_future();
+    if (open->SetReadOnly(read_only, [this, done = std::move(done)](auto error, bool effective) {
+          if (!error) {
+            std::scoped_lock lock(view_mutex_);
+            if (view_) {
+              view_->read_only = effective;
+            }
+          }
+
+          done->set_value();
+        })) {
+      result.wait();
+    }
   }
 
   butil::Status ResetElectionTimeout(int timeout_ms, std::optional<int> drift_ms, bool campaign = false) {
@@ -672,6 +699,12 @@ void Node::reset_election_timeout_ms(int timeout_ms, int drift_ms) {
 }
 
 bool Node::is_leader_lease_valid() { return false; }
+
+void Node::enter_readonly_mode() { _impl->SetReadOnly(true); }
+
+void Node::leave_readonly_mode() { _impl->SetReadOnly(false); }
+
+bool Node::readonly() { return _impl->Status().readonly; }
 
 void Node::get_leader_lease_status(LeaderLeaseStatus* status) { *status = LeaderLeaseStatus{}; }
 

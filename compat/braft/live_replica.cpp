@@ -817,6 +817,22 @@ bool LiveReplica::Post(Command command) {
   return command && impl_->Enqueue([command = std::move(command)](Impl& state) { command(*state.driver, Now()); });
 }
 
+bool LiveReplica::SetReadOnly(bool read_only, std::function<void(std::error_code, bool)> done) {
+  return impl_->Enqueue(
+      [read_only, done = std::move(done)](Impl& state) {
+        auto ec = state.driver->SetReadOnly(read_only);
+        if (done) {
+          ReplicaView view;
+          if (!ec) {
+            ec = state.driver->GetView(view);
+          }
+
+          done(ec, !ec && view.read_only);
+        }
+      },
+      true);
+}
+
 bool LiveReplica::ChangeVoters(uint64_t expected_term, std::vector<std::string> peers, Completion done) {
   return impl_->Enqueue([expected_term, peers = std::move(peers), done = std::move(done)](Impl& state) mutable {
     state.ChangeVoters(expected_term, std::move(peers), std::move(done));

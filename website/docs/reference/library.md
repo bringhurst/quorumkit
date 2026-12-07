@@ -19,6 +19,7 @@ storage, monotonic clock, transport, and application.
 | `GetView` | Read the term, role, leader, voter lists, and snapshot, commit, and apply positions. |
 | `SetElectionTiming` | Change local election and heartbeat timers without starting an election. |
 | `ScheduleCampaign` | Change a follower's timing and schedule one pre-vote. |
+| `SetReadOnly` | Pause new data proposals on this replica. |
 
 Call the driver with nondecreasing times. Drain the outbox after each
 event. Application and storage callbacks run on the driver thread. They

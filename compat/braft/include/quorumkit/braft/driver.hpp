@@ -53,6 +53,7 @@ struct ReplicaView {
   bool changing_voters;
   bool leader_ready;
   bool transferring;
+  bool read_only = false;
 };
 
 // Call on one thread. The host owns the clock, network, and application.
@@ -77,6 +78,7 @@ class Driver final {
   ~Driver();
 
   [[nodiscard]] std::error_code Tick(TimeMs now);
+  [[nodiscard]] std::error_code SetReadOnly(bool read_only);
   [[nodiscard]] std::error_code SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
                                                   uint32_t heartbeat_ms);
   [[nodiscard]] std::error_code ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,

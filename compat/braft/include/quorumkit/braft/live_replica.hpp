@@ -95,6 +95,11 @@ class LiveReplica final {
   // caller still owns its request. Commands can see a failed driver.
   [[nodiscard]] bool Post(Command command);
 
+  // Set local read-only mode even when the request queue is full. Done runs
+  // on the worker with the effective mode on success. A false result means
+  // the replica is stopping and done will not run.
+  [[nodiscard]] bool SetReadOnly(bool read_only, std::function<void(std::error_code, bool)> done = {});
+
   // Done runs on the worker. Success means the final voter list is applied.
   // An error after admission can leave a change for another leader to finish.
   // A false result means the request was not queued and done will not run.

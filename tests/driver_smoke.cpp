@@ -159,6 +159,86 @@ void ChangeElectionTiming() {
   assert(!driver->Tick(22) && disk.term_vote.term == 1 && disk.log.size() == 1);
 }
 
+void ReadOnlyFollowers() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a", "b", "c"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto grant = [&](RequestKind kind, uint64_t term) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 2);
+    const auto& token = requests.front().token;
+    assert(token.peer == "b" && token.kind == kind);
+    const Reply reply = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!driver->Complete(40, token, &reply));
+  };
+  grant(RequestKind::kPreVote, 0);
+  grant(RequestKind::kVote, 1);
+
+  const auto ack = [&](TimeMs now, const OutboundRequest& sent, std::optional<bool> read_only) {
+    const auto& request = std::get<protocol::AppendRequest>(sent.request);
+    const Reply reply = protocol::AppendResponse{.term = 1,
+                                                 .success = true,
+                                                 .last_index = request.header.previous.index + request.entries.size(),
+                                                 .read_only = read_only};
+    assert(!driver->Complete(now, sent.token, &reply));
+  };
+  for (const auto& sent : driver->TakeRequests()) {
+    ack(40, sent, {});
+  }
+
+  assert(!driver->Tick(50));
+  const auto heartbeats = driver->TakeRequests();
+  assert(heartbeats.size() == 2);
+  LogPosition position;
+  assert(!driver->Submit(51, 1, "before", position) && driver->TakeRequests().empty());
+  for (const auto& sent : heartbeats) {
+    ack(52, sent, sent.token.peer == "b");
+  }
+
+  assert(!driver->Tick(61));
+  const auto prefix = driver->TakeRequests();
+  assert(prefix.size() == 2);
+  for (const auto& sent : prefix) {
+    const auto& entries = std::get<protocol::AppendRequest>(sent.request).entries;
+    assert(entries.size() == 1 && entries.front().data == "before");
+    ack(61, sent, false);
+  }
+
+  assert(!driver->Submit(62, 1, "later", position));
+  const auto suffix = driver->TakeRequests();
+  assert(suffix.size() == 2);
+  for (const auto& sent : suffix) {
+    const auto& entries = std::get<protocol::AppendRequest>(sent.request).entries;
+    assert(entries.size() == (sent.token.peer == "b" ? 0 : 1));
+    ack(62, sent, {});
+  }
+
+  assert(!driver->Tick(72));
+  for (const auto& sent : driver->TakeRequests()) {
+    ack(72, sent, true);
+  }
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.read_only && view.leader_ready);
+  assert(driver->Submit(73, 1, "blocked", position) == std::errc::read_only_file_system);
+  assert(disk.log.size() == 3);
+
+  assert(!driver->Tick(82));
+  for (const auto& sent : driver->TakeRequests()) {
+    ack(82, sent, false);
+  }
+  assert(!driver->GetView(view) && !view.read_only);
+  assert(!driver->Submit(83, 1, "resumed", position));
+  const auto resumed = driver->TakeRequests();
+  assert(resumed.size() == 2);
+  const auto& restored = std::get<protocol::AppendRequest>(resumed.front().request).entries;
+  assert(resumed.front().token.peer == "b" && restored.size() == 2);
+  assert(restored[0].data == "later" && restored[1].data == "resumed");
+}
+
 void ReadAppliedData() {
   Disk disk;
   disk.term_vote.term = 4;
@@ -297,6 +377,7 @@ int main() {
   quorumkit::ChangeElectionTiming();
   quorumkit::ScheduleCampaignDuringHeartbeats();
   quorumkit::ReadAppliedData();
+  quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();
   quorumkit::AppendedBeforeApplyFailure();

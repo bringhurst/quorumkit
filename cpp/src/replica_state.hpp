@@ -48,6 +48,8 @@ class ReplicaState final {
   [[nodiscard]] std::error_code CancelVoterCatchup();
   [[nodiscard]] uint64_t ConfigurationIndex() const;
   [[nodiscard]] std::vector<std::string> ReplicationPeers() const;
+  [[nodiscard]] std::error_code SetReadOnly(bool read_only);
+  [[nodiscard]] bool ReadOnly(Status status) const;
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
@@ -99,12 +101,14 @@ class ReplicaState final {
     uint64_t id;
     uint64_t last;
     bool snapshot = false;
+    bool heartbeat = false;
   };
 
   struct Progress {
     uint64_t next;
     uint64_t matched = 0;
     bool confirmed = false;
+    std::optional<uint64_t> read_only_from{};
     std::optional<PendingReplication> pending{};
   };
 
@@ -135,6 +139,7 @@ class ReplicaState final {
   VoterConfiguration voters_;
   uint64_t configuration_index_;
   uint64_t committed_;
+  bool local_read_only_ = false;
   std::map<std::string, Progress, std::less<>> progress_;
   std::optional<std::vector<std::string>> catching_up_;
   uint64_t replication_id_ = 0;
