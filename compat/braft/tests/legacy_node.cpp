@@ -1,5 +1,7 @@
 #include <braft/raft.h>
+#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
 #include <braft/route_table.h>
+#endif
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 #include <gflags/gflags.h>
@@ -25,7 +27,9 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/storage.h>
+#endif
 
+#if defined(QUORUMKIT_BRAFT_CPP_SNAPSHOTS) && defined(QUORUMKIT_BRAFT_GC)
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_manifest.hpp"
 #endif
@@ -298,6 +302,7 @@ void ParseConfiguration() {
   }
 }
 
+#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
 void UpdateRoutes() {
   namespace rtb = braft::rtb;
   braft::PeerId leader;
@@ -322,6 +327,7 @@ void UpdateRoutes() {
   assert(rtb::remove_group("cache") == 0);
   assert(rtb::select_leader("cache", &leader) == -1);
 }
+#endif
 
 void ExpireCatchupForOfflinePeer() {
   DataDirectory directory;
@@ -432,6 +438,7 @@ void ChangeAndTransfer() {
   assert(first.closed == 1 && second.closed == 1);
 }
 
+#ifdef QUORUMKIT_BRAFT_GC
 void RemoveLocalData() {
   DataDirectory directory;
   Server server;
@@ -474,6 +481,7 @@ void RemoveLocalData() {
   assert(!std::filesystem::exists(directory.Path() / "raft_meta"));
   assert(braft::gc_raft_data(gc) == 0);
 }
+#endif
 
 void StopOnApplyFailure() {
   DataDirectory directory;
@@ -700,6 +708,7 @@ void OpenMergedMetadata() {
   assert(log.log_data().to_string() == "first");
 }
 
+#ifdef QUORUMKIT_BRAFT_GC
 void RemoveMergedMetadata(bool mixed) {
   DataDirectory store;
   Server server;
@@ -781,6 +790,7 @@ void RemoveMergedMetadata(bool mixed) {
   assert(kept.read_committed_user_log(3, &log).ok());
   assert(log.log_data().to_string() == "still open");
 }
+#endif
 #endif
 
 braft::BootstrapOptions OptionsForBootstrap(const std::filesystem::path& root, const braft::PeerId& peer, App& app,
@@ -890,6 +900,7 @@ void CaptureAndReopen(bool separate) {
   node.shutdown(nullptr);
   node.join();
 
+#ifdef QUORUMKIT_BRAFT_GC
   const auto snapshot_dir = (separate ? snapshots : directory).Path() / "snapshot";
   std::optional<quorumkit::braft::PublishedSnapshot> latest;
   assert(!quorumkit::braft::LoadLatestSnapshot(snapshot_dir, latest) && latest);
@@ -908,6 +919,7 @@ void CaptureAndReopen(bool separate) {
   reader.reset();
   assert(braft::gc_raft_data(gc) == 0);
   assert(!std::filesystem::exists(snapshot_dir));
+#endif
 }
 
 void CatchUpFromSnapshot() {
@@ -979,10 +991,14 @@ int main(int argc, char** argv) {
 
   assert(argc == 1);
   ParseConfiguration<braft::PeerId>();
+#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
   UpdateRoutes();
+#endif
   ExpireCatchupForOfflinePeer();
   ChangeAndTransfer();
+#ifdef QUORUMKIT_BRAFT_GC
   RemoveLocalData();
+#endif
   StopOnApplyFailure();
   OpenSeparateLocalStores();
   CheckElectionFlags();
@@ -993,8 +1009,10 @@ int main(int argc, char** argv) {
   BootstrapReplica(0);
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
+#ifdef QUORUMKIT_BRAFT_GC
   RemoveMergedMetadata(false);
   RemoveMergedMetadata(true);
+#endif
 #endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   BootstrapReplica(42);
