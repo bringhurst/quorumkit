@@ -39,6 +39,7 @@ that choice. Each voter can have written in a different earlier step. -/
 structure QuorumCommit (voters : List Peer) (before : Cluster) (record : CommitRecord) : Prop where
   election : ∃ campaign ∈ before.winners, campaign.candidate = record.leader ∧ campaign.term = record.term
   term : (before.nodes record.leader).hard.term = record.term
+  positive : 0 < record.index
   chosen : record.entries = (before.nodes record.leader).entries.take record.index
   currentEntry : ∃ entry, (before.nodes record.leader).entries[record.index - 1]? = some entry ∧ entry.term = record.term
   quorum : replicated (.stable voters) ((before.nodes record.leader).commitMatches record.leader) record.index = true
@@ -51,15 +52,15 @@ private theorem advance_has_quorum {voters before peer index} (reached : Reached
     QuorumCommit voters before ⟨peer, (before.nodes peer).hard.term, index, (before.nodes peer).entries.take index⟩ := by
   obtain ⟨⟨campaign, active, won⟩, current, quorum⟩ := Node.planCommit_has_quorum planned advanced
   obtain ⟨owner, term, winner⟩ := active_campaign_identity reached peer campaign active
-  refine ⟨⟨campaign, winner won, owner, term⟩, rfl, rfl, current, quorum, ?_⟩
+  have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
+  refine ⟨⟨campaign, winner won, owner, term⟩, rfl, positive, rfl, current, quorum, ?_⟩
   intro voter matched
   change index ≤ (before.nodes peer).commitMatches peer voter at matched
   by_cases localReplica : voter = peer
   · subst voter
     -- The leader's own write needs no network reply.
-    exact ⟨by simpa [Node.commitMatches] using matched, before, .here, rfl, List.take_prefix _ _⟩
+    exact ⟨by simpa [Node.commitMatches] using matched, before, reached, .here, rfl, List.take_prefix _ _⟩
   · simp [Node.commitMatches, localReplica] at matched
-    have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
     exact (counted_match_is_durable reached peer voter (Nat.lt_of_lt_of_le positive matched)).through matched
 
 private theorem commit_step {voters before after} (reached : Reached voters before) (taken : StepFacts voters before after)
