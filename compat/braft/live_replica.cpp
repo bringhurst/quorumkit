@@ -248,6 +248,8 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
 
 std::string LiveRuntime::Address() const { return impl_->endpoint->Address(); }
 
+bool LiveRuntime::CliEnabled() const { return impl_->cli_enabled; }
+
 struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   using Event = std::function<void(Impl&)>;
 
@@ -262,7 +264,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         worker(worker),
         downloads(downloads),
         authenticator(runtime.authenticator),
-        cli_enabled(runtime.cli_enabled),
+        cli_enabled(runtime.cli_enabled && options.accept_cli),
         options(std::move(options)),
         callbacks(std::move(callbacks)),
         joined(stopped.get_future().share()) {}
@@ -358,7 +360,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
             reply(Busy(), {});
           }
         },
-        ec, std::move(lookup));
+        ec, std::move(lookup), cli_enabled);
     if (!route) {
       return ec;
     }

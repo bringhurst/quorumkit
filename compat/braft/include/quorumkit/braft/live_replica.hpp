@@ -33,6 +33,7 @@ class LiveRuntime final {
   ~LiveRuntime();
 
   [[nodiscard]] std::string Address() const;
+  [[nodiscard]] bool CliEnabled() const;
 
  private:
   friend class LiveReplica;
@@ -60,6 +61,9 @@ class LiveReplica final {
     // Remove superseded snapshots on the snapshot worker. Keep this off if
     // snapshot files can be in use outside a SnapshotFiles reader.
     bool prune_snapshots = false;
+
+    // The runtime also needs a CLI authorization policy.
+    bool accept_cli = true;
   };
 
   struct Callbacks {

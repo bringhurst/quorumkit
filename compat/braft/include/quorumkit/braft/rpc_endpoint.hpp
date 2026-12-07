@@ -39,8 +39,9 @@ class RpcEndpoint final {
   // the callback can still call it. Dispatch should hold only a weak link
   // to the replica queue. Release all queued replies before destruction.
   // The optional leader callback can run concurrently on RPC workers.
+  // A route with accept_cli off still serves Raft RPCs.
   [[nodiscard]] Lease Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
-                               LookupLeader leader = {});
+                               LookupLeader leader = {}, bool accept_cli = true);
 
   // The request token holds the returned reader lease. The host keeps the
   // snapshot directory while a reader can use it.

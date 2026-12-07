@@ -161,6 +161,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   if(QUORUMKIT_INSTALL AND QUORUMKIT_BUILD_BRAFT_CPP_SHIM)
     install(TARGETS quorumkit_braft_cpp_node quorumkit_braft_cpp_services quorumkit_braft_state_machine
       EXPORT QuorumKitBraftNodeTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(FILES include/quorumkit/braft/node_services.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft)
     if(QUORUMKIT_BRAFT_PROTO_DIR)
       install(FILES ${legacy_proto_headers} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto/braft)
     endif()
@@ -185,7 +186,8 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
     add_executable(quorumkit_braft_cpp_services_test tests/legacy_services.cpp)
     target_compile_options(quorumkit_braft_cpp_services_test PRIVATE -UNDEBUG)
-    target_link_libraries(quorumkit_braft_cpp_services_test PRIVATE quorumkit_braft_cpp_services)
+    target_include_directories(quorumkit_braft_cpp_services_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(quorumkit_braft_cpp_services_test PRIVATE QuorumKit::BraftNode)
     add_test(NAME quorumkit-braft-cpp-services COMMAND quorumkit_braft_cpp_services_test)
     set_tests_properties(quorumkit-braft-cpp-services PROPERTIES LABELS interop TIMEOUT 20)
 

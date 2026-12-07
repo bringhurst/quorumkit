@@ -118,8 +118,7 @@ class NodeImpl final {
       return EINVAL;
     }
 
-    if (!options.disable_cli || options.log_storage || options.snapshot_file_system_adaptor ||
-        options.snapshot_throttle) {
+    if (options.log_storage || options.snapshot_file_system_adaptor || options.snapshot_throttle) {
       return ENOTSUP;
     }
 
@@ -148,6 +147,10 @@ class NodeImpl final {
     if (!runtime || address.ip == butil::IP_ANY || butil::str2endpoint(runtime->Address().c_str(), &listening) != 0 ||
         listening.port != address.port || (listening.ip != butil::IP_ANY && listening.ip != address.ip)) {
       return EADDRNOTAVAIL;
+    }
+
+    if (!options.disable_cli && !runtime->CliEnabled()) {
+      return ENOTSUP;
     }
 
     machine_ = options.fsm;
@@ -205,7 +208,8 @@ class NodeImpl final {
                                          {.replica = std::move(storage),
                                           .driver = std::move(timing),
                                           .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
-                                          .prune_snapshots = snapshots},
+                                          .prune_snapshots = snapshots,
+                                          .accept_cli = !options.disable_cli},
                                          std::move(callbacks), error);
     replica.store(replica_.get(), std::memory_order_release);
     return error.value();
