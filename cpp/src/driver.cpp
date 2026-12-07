@@ -766,6 +766,9 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
         wrong_reply = !response;
         if (response) {
           result = replica_->CompleteTransfer(*response);
+          if (!result && !response->accepted && response->term == token.term) {
+            transfer_.reset();
+          }
         }
       }
       break;
@@ -804,6 +807,10 @@ std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, s
 
   if (peer == self_) {
     return {};
+  }
+
+  if (options_.voter_holdoff_ms != 0) {
+    return std::make_error_code(std::errc::operation_not_supported);
   }
 
   if (!peer) {
