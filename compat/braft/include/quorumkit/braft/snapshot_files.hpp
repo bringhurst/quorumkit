@@ -10,9 +10,15 @@
 
 namespace quorumkit::braft {
 
+// Remove snapshots older than the active snapshot. The caller must have
+// restored or captured that snapshot and must hold the replica directory lock.
+// Skip directories in use by SnapshotFiles readers. Other readers must be
+// stopped before pruning.
+[[nodiscard]] std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t active_index);
+
 // Serve one published snapshot through braft's get_file method. The caller
-// assigns the reader ID and keeps the snapshot files in place for the life of
-// the reader. GetFile can run on concurrent transport workers.
+// assigns the reader ID. PruneSnapshots keeps the directory while the reader
+// is open. GetFile can run on concurrent transport workers.
 class SnapshotFiles final {
  public:
   struct Options {

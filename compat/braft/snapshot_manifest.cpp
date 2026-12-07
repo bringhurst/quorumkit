@@ -8,6 +8,7 @@
 
 #include "peer_lists.hpp"
 #include "proto_file.hpp"
+#include "snapshot_directories.hpp"
 #include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
@@ -183,9 +184,8 @@ std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, con
   return detail::WriteProtoFile(directory, kFileName, payload);
 }
 
-std::error_code LoadLatestSnapshot(const std::filesystem::path& storage, std::optional<PublishedSnapshot>& snapshot) {
-  std::filesystem::path latest;
-  int64_t highest = 0;
+std::error_code detail::ListSnapshots(const std::filesystem::path& storage, SnapshotDirectories& snapshots) {
+  SnapshotDirectories directories;
   std::error_code ec;
   std::filesystem::directory_iterator it(storage, ec);
   for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
@@ -212,31 +212,39 @@ std::error_code LoadLatestSnapshot(const std::filesystem::path& storage, std::op
       return Corruption();
     }
 
-    if (index > highest) {
-      highest = index;
-      latest = it->path();
-    }
+    directories.emplace(index, it->path());
   }
 
   if (ec) {
     return ec;
   }
 
-  if (latest.empty()) {
+  snapshots = std::move(directories);
+  return {};
+}
+
+std::error_code LoadLatestSnapshot(const std::filesystem::path& storage, std::optional<PublishedSnapshot>& snapshot) {
+  detail::SnapshotDirectories directories;
+  if (auto ec = detail::ListSnapshots(storage, directories)) {
+    return ec;
+  }
+
+  if (directories.empty()) {
     snapshot.reset();
     return {};
   }
 
+  const auto& [highest, latest] = *directories.rbegin();
   SnapshotManifest manifest;
-  if (auto read_error = LoadSnapshotManifest(latest, manifest)) {
-    return read_error;
+  if (auto ec = LoadSnapshotManifest(latest, manifest)) {
+    return ec;
   }
 
   if (manifest.index != highest) {
     return Corruption();
   }
 
-  snapshot = PublishedSnapshot{.directory = std::move(latest), .manifest = std::move(manifest)};
+  snapshot = PublishedSnapshot{.directory = latest, .manifest = std::move(manifest)};
   return {};
 }
 
