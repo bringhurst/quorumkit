@@ -180,13 +180,18 @@ class StockNode {
  public:
   StockNode(const braft::PeerId& peer, const std::filesystem::path& path, const std::vector<braft::PeerId>& voters,
             StockState& app, int timeout_ms)
+      : StockNode(peer, {.log = path / "log", .raft_meta = path / "raft_meta", .snapshot = path / "snapshot"}, voters,
+                  app, timeout_ms) {}
+
+  StockNode(const braft::PeerId& peer, const compat::StorageDirectories& paths,
+            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms)
       : node_(kGroup, peer) {
     braft::NodeOptions options;
     options.initial_conf = braft::Configuration(voters);
     options.fsm = &app;
-    options.log_uri = "local://" + (path / "log").string();
-    options.raft_meta_uri = "local://" + (path / "raft_meta").string();
-    options.snapshot_uri = "local://" + (path / "snapshot").string();
+    options.log_uri = "local://" + paths.log.string();
+    options.raft_meta_uri = "local://" + paths.raft_meta.string();
+    options.snapshot_uri = "local://" + paths.snapshot.string();
     options.snapshot_interval_s = 0;
     options.election_timeout_ms = timeout_ms;
     options.disable_cli = true;
@@ -627,12 +632,14 @@ void MixedPeers() {
 
 void DiskHandoff() {
   TempDirectory root;
+  const compat::StorageDirectories paths{
+      .log = root.Path() / "entries", .raft_meta = root.Path() / "votes", .snapshot = root.Path() / "images"};
   StockServer server;
   const auto peer = server.Peer();
   uint64_t original_term;
   {
     StockState app;
-    StockNode stock(peer, root.Path(), {peer}, app, 120);
+    StockNode stock(peer, paths, {peer}, app, 120);
     original_term = app.applied.WaitForLeader();
     stock.Submit(original_term, "stock write");
     app.applied.WaitForData({"stock write"});
@@ -643,7 +650,11 @@ void DiskHandoff() {
     std::error_code error;
     std::vector<std::string> data;
     auto driver = compat::Driver::Open(
-        {.data_directory = root.Path(), .group_id = kGroup, .local_peer = peer.to_string(), .snapshot_voters = {}},
+        {.data_directory = root.Path() / "unused",
+         .group_id = kGroup,
+         .local_peer = peer.to_string(),
+         .snapshot_voters = {},
+         .storage_directories = paths},
         {.election_timeout_ms = 100, .election_jitter_ms = 0, .heartbeat_ms = 10}, 0,
         [&](auto, const auto& entry) {
           if (entry.type == compat::EntryType::kData) {
@@ -661,13 +672,24 @@ void DiskHandoff() {
     Require(view.leader_ready && migrated_term > original_term, "check migrated term");
     Require(data == std::vector<std::string>{"stock write"}, "replay stock braft proposal");
 
+    Check(driver->SaveSnapshot(100,
+                               [&](const auto& directory, auto& files) {
+                                 std::ofstream file(directory / "state");
+                                 file << data.front();
+                                 file.close();
+                                 files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+                                 return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+                               }),
+          "capture a snapshot in the configured directory");
+
     quorumkit::LogPosition position;
     Check(driver->Submit(100, migrated_term, "quorumkit write", position), "write QuorumKit proposal");
     Require(driver->AppliedIndex() == position.index, "apply QuorumKit proposal");
   }
 
   StockState recovered;
-  StockNode stock(peer, root.Path(), {}, recovered, 120);
+  Require(!std::filesystem::exists(root.Path() / "unused"), "leave the default layout untouched");
+  StockNode stock(peer, paths, {}, recovered, 120);
   Require(recovered.applied.WaitForLeader() > migrated_term, "check rollback term");
   recovered.applied.WaitForData({"stock write", "quorumkit write"});
 }
@@ -677,6 +699,9 @@ void RollingHandoff() {
   const auto leader_path = root.Path() / "leader";
   const auto follower_path = root.Path() / "follower";
   const auto handoff_path = root.Path() / "handoff";
+  const compat::StorageDirectories handoff_storage{.log = root.Path() / "handoff-entries",
+                                                   .raft_meta = root.Path() / "handoff-votes",
+                                                   .snapshot = root.Path() / "handoff-images"};
   std::filesystem::create_directory(leader_path);
   std::filesystem::create_directory(follower_path);
   std::filesystem::create_directory(handoff_path);
@@ -697,7 +722,7 @@ void RollingHandoff() {
   uint64_t initial_term;
   {
     StockState handoff_state;
-    StockNode handoff(handoff_peer, handoff_path, voters, handoff_state, 4000);
+    StockNode handoff(handoff_peer, handoff_storage, voters, handoff_state, 4000);
     initial_term = leader_state.applied.WaitForLeader();
     leader.Submit(initial_term, expected.back());
     handoff_state.applied.WaitForData(expected);
@@ -725,7 +750,8 @@ void RollingHandoff() {
         {.replica = {.data_directory = handoff_path,
                      .group_id = kGroup,
                      .local_peer = handoff_peer.to_string(),
-                     .snapshot_voters = {}},
+                     .snapshot_voters = {},
+                     .storage_directories = handoff_storage},
          .driver = {.election_timeout_ms = 4000, .election_jitter_ms = 0, .heartbeat_ms = 60}},
         {.apply =
              [&](auto, const auto& entry) {
@@ -741,6 +767,24 @@ void RollingHandoff() {
          .failed = {}},
         error);
     Check(error, "reopen the stock voter with QuorumKit");
+
+    auto other_storage = handoff_storage;
+    other_storage.raft_meta = root.Path() / "other-votes";
+    std::filesystem::create_directory(other_storage.raft_meta);
+    const auto duplicate = compat::LiveReplica::Open(runtime,
+                                                     {.replica = {.data_directory = root.Path() / "other",
+                                                                  .group_id = "other",
+                                                                  .local_peer = handoff_peer.to_string(),
+                                                                  .snapshot_voters = {},
+                                                                  .storage_directories = std::move(other_storage)}},
+                                                     {.apply = [](auto, const auto&) { return std::error_code{}; },
+                                                      .load = {},
+                                                      .capture = {},
+                                                      .view = {},
+                                                      .failed = {}},
+                                                     error);
+    Require(!duplicate && error == std::errc::resource_unavailable_try_again, "lock the configured snapshot store");
+
     applied.WaitForData(expected);
 
     leader.TransferTo(handoff_peer);
@@ -769,7 +813,7 @@ void RollingHandoff() {
 
   StockServer rollback_server(handoff_peer.addr);
   StockState recovered;
-  StockNode rolled_back(handoff_peer, handoff_path, {}, recovered, 4000);
+  StockNode rolled_back(handoff_peer, handoff_storage, {}, recovered, 4000);
   recovered.applied.WaitForData(expected);
 
   expected.push_back("after rollback");

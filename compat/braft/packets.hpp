@@ -43,10 +43,10 @@ struct DownloadOffer {
                                              const protocol::SnapshotRequest& request, SnapshotCall& call);
 [[nodiscard]] std::error_code EncodeSnapshotReply(const protocol::SnapshotResponse& response, RpcPacket& packet);
 [[nodiscard]] std::error_code DecodeSnapshotReply(const RpcPacket& packet, protocol::SnapshotResponse& response);
-[[nodiscard]] std::error_code MakeSnapshotDirectory(const std::filesystem::path& data);
-[[nodiscard]] StagedInstall StageInstall(const std::filesystem::path& data, StagedSnapshot& stage,
+[[nodiscard]] std::error_code MakeSnapshotDirectory(const std::filesystem::path& directory);
+[[nodiscard]] StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapshot& stage,
                                          const FollowerReceiver::LoadSnapshot& load);
-[[nodiscard]] CaptureSnapshot CaptureIn(const std::filesystem::path& data, const StagedSnapshot::Capture& capture);
+[[nodiscard]] CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const StagedSnapshot::Capture& capture);
 
 }  // namespace quorumkit::braft::detail
 

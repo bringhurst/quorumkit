@@ -10,9 +10,10 @@
 namespace quorumkit::braft {
 namespace {
 
-std::error_code CheckPublishedSnapshot(const FollowerOptions& options, LogPosition position) {
+std::error_code CheckPublishedSnapshot(const FollowerOptions& options, const std::filesystem::path& directory,
+                                       LogPosition position) {
   std::optional<PublishedSnapshot> snapshot;
-  if (auto ec = detail::LoadRestorableSnapshot(options.data_directory / "snapshot", snapshot)) {
+  if (auto ec = detail::LoadRestorableSnapshot(directory, snapshot)) {
     return ec;
   }
 
@@ -30,9 +31,9 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options, LogPositi
 
 }  // namespace
 
-FollowerReceiver::FollowerReceiver(std::filesystem::path data_directory,
+FollowerReceiver::FollowerReceiver(std::filesystem::path snapshot_directory,
                                    std::unique_ptr<quorumkit::detail::ReplicaState> state)
-    : data_directory_(std::move(data_directory)), state_(std::move(state)) {}
+    : snapshot_directory_(std::move(snapshot_directory)), state_(std::move(state)) {}
 
 FollowerReceiver::~FollowerReceiver() = default;
 
@@ -43,13 +44,18 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return {};
   }
 
-  auto storage = detail::OpenStorage(options.data_directory, options.log_options, ec);
+  auto paths = detail::StoragePaths(options);
+  if (options.storage_directories && (ec = detail::CheckStoragePaths(paths))) {
+    return {};
+  }
+
+  auto storage = detail::OpenStorage(paths, options.log_options, ec);
   if (!storage) {
     return {};
   }
 
   auto snapshot_voters = options.snapshot_voters;
-  const auto verify = [&](LogPosition position) { return CheckPublishedSnapshot(options, position); };
+  const auto verify = [&](LogPosition position) { return CheckPublishedSnapshot(options, paths.snapshot, position); };
   auto state = quorumkit::detail::ReplicaState::Open({.group_id = std::move(options.group_id),
                                                       .local_peer = std::move(options.local_peer),
                                                       .snapshot = options.snapshot,
@@ -59,7 +65,7 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return {};
   }
 
-  return std::unique_ptr<FollowerReceiver>(new FollowerReceiver(std::move(options.data_directory), std::move(state)));
+  return std::unique_ptr<FollowerReceiver>(new FollowerReceiver(std::move(paths.snapshot), std::move(state)));
 }
 
 std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view payload, LogPosition& position) {

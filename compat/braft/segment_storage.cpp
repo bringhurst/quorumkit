@@ -1,6 +1,7 @@
 #include "segment_storage.hpp"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <limits>
 #include <utility>
@@ -8,7 +9,6 @@
 
 #include "configuration_record.hpp"
 #include "peer_lists.hpp"
-#include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
 namespace quorumkit::braft::detail {
@@ -189,14 +189,55 @@ EntryType ToEntryType(EntryKind kind) {
   std::terminate();
 }
 
-std::unique_ptr<Storage> OpenStorage(const std::filesystem::path& directory, SegmentLog::Options options,
+StorageDirectories StoragePaths(const FollowerOptions& options) {
+  if (options.storage_directories) {
+    return *options.storage_directories;
+  }
+
+  const auto& root = options.data_directory;
+  return {.log = root / "log", .raft_meta = root / "raft_meta", .snapshot = root / "snapshot"};
+}
+
+std::error_code CheckStoragePaths(const StorageDirectories& paths) {
+  const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot};
+  for (std::size_t i = 0; i < directories.size(); ++i) {
+    const auto& path = *directories[i];
+    if (!path.has_filename() || path.filename() == "." || path.filename() == "..") {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (ec) {
+      return ec;
+    }
+
+    if (!std::filesystem::is_directory(status)) {
+      return std::make_error_code(std::errc::not_a_directory);
+    }
+
+    for (std::size_t j = 0; j < i; ++j) {
+      if (std::filesystem::equivalent(path, *directories[j], ec)) {
+        return std::make_error_code(std::errc::invalid_argument);
+      }
+
+      if (ec) {
+        return ec;
+      }
+    }
+  }
+
+  return {};
+}
+
+std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, SegmentLog::Options options,
                                      std::error_code& ec) {
-  auto log = SegmentLog::Open(directory / "log", options, ec);
+  auto log = SegmentLog::Open(paths.log, options, ec);
   if (!log) {
     return {};
   }
 
-  return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes, directory / "raft_meta");
+  return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes, paths.raft_meta);
 }
 
 std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {

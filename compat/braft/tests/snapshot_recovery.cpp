@@ -48,6 +48,40 @@ void MatchSnapshotReaderToPeerEndpoint() {
   }
 }
 
+void RejectInvalidStorageDirectories() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-paths.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  const compat::StorageDirectories paths{
+      .log = root / "entries", .raft_meta = root / "votes", .snapshot = root / "images"};
+  std::filesystem::create_directory(paths.log);
+  std::filesystem::create_directory(paths.raft_meta);
+
+  constexpr auto kPeer = "127.0.0.1:5000:0:0";
+  std::error_code ec;
+  const auto open = [&](compat::StorageDirectories directories) {
+    return compat::Driver::Open(
+        {.data_directory = root / "unused",
+         .group_id = "g",
+         .local_peer = kPeer,
+         .snapshot_voters = {},
+         .storage_directories = std::move(directories)},
+        {}, 0, [](auto, const auto&) { return std::error_code{}; }, ec);
+  };
+  assert(!open(paths) && ec == std::errc::no_such_file_or_directory);
+  assert(std::filesystem::is_empty(paths.log));
+
+  std::filesystem::create_directory_symlink(paths.log, paths.snapshot);
+  assert(!open(paths) && ec == std::errc::not_a_directory);
+  assert(std::filesystem::is_empty(paths.log));
+
+  auto alias = paths;
+  alias.snapshot = paths.raft_meta / ".." / paths.log.filename();
+  assert(!open(alias) && ec == std::errc::invalid_argument);
+  assert(std::filesystem::is_empty(paths.log));
+  std::filesystem::remove_all(root);
+}
+
 void VerifyBeforeRebasing() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-recovery.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -206,6 +240,7 @@ void PruneOnlySupersededSnapshots() {
 
 int main() {
   MatchSnapshotReaderToPeerEndpoint();
+  RejectInvalidStorageDirectories();
   VerifyBeforeRebasing();
   RemoveOnlyAbandonedSnapshots();
   PruneOnlySupersededSnapshots();
