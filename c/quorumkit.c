@@ -38,8 +38,8 @@ lean_obj_res quorumkit_lean_install_snapshot(lean_obj_arg state, uint64_t commit
 lean_obj_res quorumkit_lean_snapshot_state(lean_obj_arg result);
 uint8_t quorumkit_lean_snapshot_edit(lean_obj_arg result);
 lean_obj_res quorumkit_lean_append_local(lean_obj_arg state, uint64_t max_index);
-uint8_t quorumkit_lean_membership_caught_up(lean_obj_arg state, lean_obj_arg voters, lean_obj_arg peers,
-                                            lean_obj_arg indexes);
+uint8_t quorumkit_lean_membership_caught_up_through(lean_obj_arg state, uint64_t barrier, lean_obj_arg voters,
+                                                    lean_obj_arg peers, lean_obj_arg indexes);
 lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t committed, uint64_t max_index,
                                               lean_obj_arg voters);
 lean_obj_res quorumkit_lean_membership_committed(lean_obj_arg state, uint64_t committed);
@@ -305,6 +305,12 @@ static void pack_matches(const quorumkit_match* matches, size_t count, lean_obje
 
 bool quorumkit_membership_caught_up(const quorumkit_replica* replica, const uint64_t* voters, size_t voter_count,
                                     const quorumkit_match* matches, size_t match_count) {
+  return quorumkit_membership_caught_up_through(replica, last_log(replica->state).index, voters, voter_count, matches,
+                                                match_count);
+}
+
+bool quorumkit_membership_caught_up_through(const quorumkit_replica* replica, uint64_t barrier, const uint64_t* voters,
+                                            size_t voter_count, const quorumkit_match* matches, size_t match_count) {
   if (!valid_array(voters, voter_count) || !valid_matches(matches, match_count, last_log(replica->state).index)) {
     return false;
   }
@@ -312,7 +318,8 @@ bool quorumkit_membership_caught_up(const quorumkit_replica* replica, const uint
   lean_object* peers;
   lean_object* indexes;
   pack_matches(matches, match_count, &peers, &indexes);
-  return quorumkit_lean_membership_caught_up(copy_ref(replica->state), make_array(voters, voter_count), peers, indexes);
+  return quorumkit_lean_membership_caught_up_through(copy_ref(replica->state), barrier, make_array(voters, voter_count),
+                                                     peers, indexes);
 }
 
 bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed, uint64_t max_index,

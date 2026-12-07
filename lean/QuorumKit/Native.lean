@@ -78,10 +78,10 @@ def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState Ã
   | none => (state, false)
   | some next => (next, true)
 
-@[export quorumkit_lean_membership_caught_up]
-def membershipReady (state : ReplicaState) (voters peers indexes : Array UInt64) : Bool :=
+@[export quorumkit_lean_membership_caught_up_through]
+def membershipReady (state : ReplicaState) (barrier : UInt64) (voters peers indexes : Array UInt64) : Bool :=
   let positions := peers.toList.zip indexes.toList
-  membershipCaughtUp state voters.toList (fun peer => (positions.lookup peer).map UInt64.toNat)
+  membershipCaughtUpThrough state barrier voters.toList (fun peer => (positions.lookup peer).map UInt64.toNat)
 
 @[export quorumkit_lean_append_membership]
 def appendConfiguration (state : ReplicaState) (committed maxIndex : UInt64) (voters : Array UInt64) :

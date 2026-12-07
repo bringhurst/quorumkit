@@ -146,6 +146,11 @@ bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quor
 bool quorumkit_membership_caught_up(const quorumkit_replica* replica, const uint64_t* voters, size_t voter_count,
                                     const quorumkit_match* matches, size_t match_count);
 
+// Use a barrier at or before the leader's log tip. Every added voter still
+// needs a confirmed durable match at or beyond the barrier.
+bool quorumkit_membership_caught_up_through(const quorumkit_replica* replica, uint64_t barrier, const uint64_t* voters,
+                                            size_t voter_count, const quorumkit_match* matches, size_t match_count);
+
 // Reserve a joint configuration entry with the given new voters. Pass an
 // empty list to reserve a final entry for the new voters in the joint entry.
 // Call with no pending log entries. Sync the record before using the position

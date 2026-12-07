@@ -27,6 +27,7 @@ struct DriverOptions {
   // Zero uses the election timeout at the start of the change.
   uint32_t voter_catchup_timeout_ms = 10000;
   bool renew_voter_catchup = false;
+  uint32_t voter_catchup_margin = 0;
 };
 
 struct RequestToken {

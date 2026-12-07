@@ -34,9 +34,12 @@ entry terms in the range it checks.
 
 The host tracks acknowledgments and gives Lean the durable match indexes.
 `votersCaughtUp_has_match` shows that each added voter has a match through
-the chosen index. `membershipCaughtUp_has_match` uses the leader's log tip
-as that index. An existing voter can lag. The host can cancel learner
-catch-up before a joint entry is written.
+the chosen index. `membershipCaughtUpThrough_has_match` applies that rule
+while a stable leader checks its learners. `membershipCaughtUp_has_match`
+uses the leader's log tip as the index. The driver can choose an earlier
+index with a catch-up margin. It never chooses an index before its current
+snapshot. An existing voter can lag. The host can cancel learner catch-up
+before a joint entry is written.
 
 The leader waits for its pending log entries to commit before changing
 quorums. `appendMembership_drains_log` states that rule.

@@ -173,6 +173,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
                                         .append_bytes_target = options.append_bytes_target,
                                         .voter_catchup_timeout_ms = options.voter_catchup_timeout_ms,
                                         .renew_voter_catchup = options.renew_voter_catchup,
+                                        .voter_catchup_margin = options.voter_catchup_margin,
                                         .send_snapshots = !paths.snapshot.empty() && options.start_snapshot_reader};
   auto driver = quorumkit::Driver::Open(
       {.group_id = std::move(replica.group_id),

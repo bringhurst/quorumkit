@@ -21,6 +21,7 @@ struct ReplicaOptions {
   std::string local_peer;
   LogPosition snapshot{};
   VoterConfiguration snapshot_voters;
+  uint32_t voter_catchup_margin = 0;
 };
 
 // Private state shared by the driver and the legacy follower entry points.
@@ -133,6 +134,7 @@ class ReplicaState final {
   void StartReplication(Status leader);
   void AddReplicationPeers(std::span<const std::string> peers, uint64_t next);
   void PruneReplicationPeers();
+  [[nodiscard]] uint64_t LearnerBarrier(uint64_t tip) const;
   [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);
   [[nodiscard]] std::error_code AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters);

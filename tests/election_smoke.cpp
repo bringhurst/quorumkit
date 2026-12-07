@@ -135,6 +135,10 @@ int main() {
   assert(member->MembershipCaughtUp(solo, {}));
   assert(!member->MembershipCaughtUp(replacement, empty_match));
   assert(member->MembershipCaughtUp(replacement, ready_match));
+  assert(member->MembershipCaughtUpThrough(0, replacement, empty_match));
+  assert(!member->MembershipCaughtUpThrough(0, replacement, {}));
+  assert(!member->MembershipCaughtUpThrough(1, replacement, empty_match));
+  assert(!member->MembershipCaughtUpThrough(2, replacement, ready_match));
   assert(!member->AppendMembership(0, 10, replacement));
   assert(member->AppendMembership(1, 10, replacement)->index == 2);
   assert(!member->MembershipCaughtUp(replacement, ready_match));
