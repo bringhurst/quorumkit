@@ -7,7 +7,9 @@
 #include <mutex>
 #include <random>
 #include <utility>
+#include <vector>
 
+#include "cli.pb.h"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 
@@ -16,9 +18,14 @@ namespace {
 
 using ReplicaKey = std::pair<std::string, std::string>;
 
+struct ReplicaRoute {
+  RpcDispatch dispatch;
+  RpcEndpoint::LookupLeader leader;
+};
+
 struct Routes {
   std::mutex mutex;
-  std::map<ReplicaKey, std::shared_ptr<const RpcDispatch>> replicas;
+  std::map<ReplicaKey, std::shared_ptr<const ReplicaRoute>> replicas;
   std::map<int64_t, std::shared_ptr<const SnapshotFiles>> readers;
   std::random_device entropy;
 };
@@ -69,12 +76,69 @@ std::error_code NotFound() { return std::make_error_code(std::errc::no_such_file
 
 std::error_code Denied() { return std::make_error_code(std::errc::permission_denied); }
 
+std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> LeaderRoutes(Routes& routes,
+                                                                                      const RpcAddress& address) {
+  std::scoped_lock lock(routes.mutex);
+  std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> matches;
+  for (auto it = routes.replicas.lower_bound({address.group, address.recipient});
+       it != routes.replicas.end() && it->first.first == address.group; ++it) {
+    const auto& peer = it->first.second;
+    if (!address.recipient.empty() && peer != address.recipient) {
+      break;
+    }
+
+    if (it->second->leader) {
+      matches.emplace_back(peer, it->second);
+    }
+  }
+
+  return matches;
+}
+
+std::error_code GetLeader(Routes& routes, const RpcEndpoint::Authorize& authorize, RpcAddress address,
+                          RpcPacket& response) {
+  constexpr auto method = RpcMethod::kGetLeader;
+  if (!detail::ValidId(address.group) || address.recipient.find('\0') != std::string::npos) {
+    return Invalid();
+  }
+
+  if (!authorize(method, address)) {
+    return Denied();
+  }
+
+  const auto matches = LeaderRoutes(routes, address);
+  if (matches.empty()) {
+    return NotFound();
+  }
+
+  const bool group_query = address.recipient.empty();
+  bool allowed = false;
+  for (const auto& [peer, route] : matches) {
+    if (group_query) {
+      address.recipient = peer;
+      if (!authorize(method, address)) {
+        continue;
+      }
+    }
+
+    allowed = true;
+    if (auto leader = route->leader(); leader && !leader->empty()) {
+      compat::wire::GetLeaderResponse reply;
+      reply.set_leader_id(*leader);
+      return reply.SerializeToString(&response.body) ? std::error_code{} : std::make_error_code(std::errc::io_error);
+    }
+  }
+
+  return allowed ? std::make_error_code(std::errc::resource_unavailable_try_again) : Denied();
+}
+
 }  // namespace
 
 struct RpcEndpoint::Impl {
   std::shared_ptr<Routes> routes = std::make_shared<Routes>();
   std::unique_ptr<google::protobuf::Service> raft;
   std::unique_ptr<google::protobuf::Service> files;
+  std::unique_ptr<google::protobuf::Service> cli;
   brpc::Server server;
 };
 
@@ -86,7 +150,7 @@ RpcEndpoint::~RpcEndpoint() {
 }
 
 std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int threads, Authorize authorize,
-                                                 std::error_code& ec) {
+                                                 std::error_code& ec, Authorize authorize_cli) {
   if (!detail::ValidId(address) || threads < 0 || !authorize) {
     ec = Invalid();
     return {};
@@ -101,13 +165,13 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int thread
           return;
         }
 
-        const auto dispatch = Find(*routes, &Routes::replicas, ReplicaKey{from.group, from.recipient});
-        if (!dispatch) {
+        const auto route = Find(*routes, &Routes::replicas, ReplicaKey{from.group, from.recipient});
+        if (!route) {
           done(NotFound(), {});
           return;
         }
 
-        (*dispatch)(method, std::move(packet), std::move(done));
+        route->dispatch(method, std::move(packet), std::move(done));
       });
   impl->files = MakeAddressedFileRpcService(
       [routes = impl->routes, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
@@ -132,6 +196,19 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int thread
     return {};
   }
 
+  if (authorize_cli) {
+    impl->cli = MakeAddressedCliRpcService(
+        [routes = impl->routes, policy = std::move(authorize_cli)](auto, const auto& from, auto packet, auto done) {
+          RpcPacket reply;
+          const auto error = packet.attachment.empty() ? GetLeader(*routes, policy, from, reply) : Invalid();
+          done(error, std::move(reply));
+        });
+    if (!impl->cli || impl->server.AddService(impl->cli.get(), brpc::SERVER_DOESNT_OWN_SERVICE) != 0) {
+      ec = std::make_error_code(std::errc::io_error);
+      return {};
+    }
+  }
+
   brpc::ServerOptions options;
   options.num_threads = threads;
   options.has_builtin_services = false;
@@ -146,15 +223,15 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int thread
 
 std::string RpcEndpoint::Address() const { return butil::endpoint2str(impl_->server.listen_address()).c_str(); }
 
-RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, RpcDispatch dispatch,
-                                         std::error_code& ec) {
+RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
+                                         LookupLeader leader) {
   if (!detail::ValidId(group) || !detail::ValidId(peer) || !dispatch) {
     ec = Invalid();
     return {};
   }
 
   auto lease = Add(impl_->routes, &Routes::replicas, ReplicaKey{std::move(group), std::move(peer)},
-                   std::make_shared<const RpcDispatch>(std::move(dispatch)));
+                   std::make_shared<const ReplicaRoute>(ReplicaRoute{std::move(dispatch), std::move(leader)}));
   ec = lease ? std::error_code{} : std::make_error_code(std::errc::address_in_use);
   return lease;
 }

@@ -11,6 +11,7 @@ deployment.
 | Snapshots | Read and write manifests. Capture, fetch, install, and reopen published snapshots. |
 | Raft RPC | Serve pre-vote, vote, append, install snapshot, and leadership transfer over brpc. |
 | File RPC | Serve braft snapshot reads by reader ID. |
+| CLI | Serve `get_leader` when the host enables it. |
 | Membership | Catch up learners. Commit joint and final voter lists. Finish a committed joint change after restart. |
 
 Use the deployed peer ID spelling throughout the group. The transport accepts
@@ -19,5 +20,6 @@ peer ID. Do not mix the two spellings for the same replica. Mixed-engine
 tests run with the braft leader lease disabled. The host sets the network
 access policy. The peer IDs in an RPC are claims made by the sender.
 
-The adapter has no drop-in braft C++ ABI and no braft CLI service. It rejects
-voter lists with witnesses in configuration records and snapshots.
+The adapter has no drop-in braft C++ ABI. It rejects voter lists with
+witnesses in configuration records and snapshots. CLI writes and
+forced recovery commands are not available.

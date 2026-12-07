@@ -88,7 +88,8 @@ endif()
 
 if(quorumkit_brpc)
   find_package(Threads REQUIRED)
-  add_library(quorumkit_braft_rpc STATIC live_replica.cpp rpc.cpp rpc_endpoint.cpp)
+  add_library(quorumkit_braft_rpc STATIC live_replica.cpp rpc.cpp rpc_endpoint.cpp cli.proto)
+  protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
   target_include_directories(quorumkit_braft_rpc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_rpc
     PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot

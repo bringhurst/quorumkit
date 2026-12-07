@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "append_entries.pb.h"
+#include "cli.pb.h"
 #include "request_vote.pb.h"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
@@ -22,8 +23,7 @@ namespace {
 namespace wire = compat::wire;
 namespace pb = google::protobuf;
 
-constexpr std::size_t kMethodCount = 6;
-constexpr std::size_t kFileMethod = static_cast<std::size_t>(RpcMethod::kGetFile);
+constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kGetLeader) + 1;
 
 struct MethodSpec {
   const char* name;
@@ -36,7 +36,8 @@ class Schema {
   Schema() : factory_(&pool_) {
     const std::array files{wire::RequestVoteRequest::descriptor()->file(),
                            wire::AppendEntriesRequest::descriptor()->file(), wire::SnapshotMeta::descriptor()->file(),
-                           wire::InstallSnapshotRequest::descriptor()->file()};
+                           wire::InstallSnapshotRequest::descriptor()->file(),
+                           wire::GetLeaderRequest::descriptor()->file()};
     pb::FileDescriptorProto services;
     services.set_name("quorumkit/braft/transport_services.proto");
     services.set_package("braft");
@@ -60,28 +61,29 @@ class Schema {
         {"install_snapshot", wire::InstallSnapshotRequest::descriptor(), wire::InstallSnapshotResponse::descriptor()},
         {"timeout_now", wire::TimeoutNowRequest::descriptor(), wire::TimeoutNowResponse::descriptor()},
         {"get_file", wire::GetFileRequest::descriptor(), wire::GetFileResponse::descriptor()},
+        {"get_leader", wire::GetLeaderRequest::descriptor(), wire::GetLeaderResponse::descriptor()},
     }};
-    auto* raft = services.add_service();
-    raft->set_name("RaftService");
-    auto* file = services.add_service();
-    file->set_name("FileService");
-    for (std::size_t i = 0; i < methods.size(); ++i) {
-      auto* method = (i == kFileMethod ? file : raft)->add_method();
-      method->set_name(methods[i].name);
-      method->set_input_type("." + std::string(methods[i].request->full_name()));
-      method->set_output_type("." + std::string(methods[i].response->full_name()));
+    const std::array names{"RaftService", "FileService", "CliService"};
+    const std::array starts{std::size_t{0}, static_cast<std::size_t>(RpcMethod::kGetFile),
+                            static_cast<std::size_t>(RpcMethod::kGetLeader), methods.size()};
+    for (std::size_t service = 0; service < names.size(); ++service) {
+      auto* descriptor = services.add_service();
+      descriptor->set_name(names[service]);
+      for (auto i = starts[service]; i < starts[service + 1]; ++i) {
+        auto* method = descriptor->add_method();
+        method->set_name(methods[i].name);
+        method->set_input_type("." + std::string(methods[i].request->full_name()));
+        method->set_output_type("." + std::string(methods[i].response->full_name()));
+      }
     }
 
-    const auto* built = pool_.BuildFile(services);
-    if (built == nullptr) {
-      return;
+    if (const auto* built = pool_.BuildFile(services)) {
+      for (std::size_t service = 0; service < names.size(); ++service) {
+        for (auto i = starts[service]; i < starts[service + 1]; ++i) {
+          methods_[i] = built->service(static_cast<int>(service))->method(static_cast<int>(i - starts[service]));
+        }
+      }
     }
-
-    for (std::size_t i = 0; i < kFileMethod; ++i) {
-      methods_[i] = built->service(0)->method(static_cast<int>(i));
-    }
-
-    methods_[kFileMethod] = built->service(1)->method(0);
   }
 
   const pb::MethodDescriptor* Method(RpcMethod method) const {
@@ -182,8 +184,14 @@ class Service final : public pb::Service {
         address.reader_id = fields->GetInt64(*request, type->FindFieldByName("reader_id"));
       } else {
         address.group = fields->GetString(*request, type->FindFieldByName("group_id"));
-        address.sender = fields->GetString(*request, type->FindFieldByName("server_id"));
-        address.recipient = fields->GetString(*request, type->FindFieldByName("peer_id"));
+        const auto* peer = type->FindFieldByName("peer_id");
+        address.recipient = fields->GetString(*request, peer);
+        if (id != RpcMethod::kGetLeader) {
+          address.sender = fields->GetString(*request, type->FindFieldByName("server_id"));
+        } else if (fields->HasField(*request, peer) && address.recipient.empty()) {
+          call->Complete(std::make_error_code(std::errc::invalid_argument), {});
+          return;
+        }
       }
 
       dispatch_(id, address, std::move(packet),
@@ -266,6 +274,10 @@ std::unique_ptr<pb::Service> MakeAddressedRaftRpcService(AddressedRpcDispatch di
 
 std::unique_ptr<pb::Service> MakeAddressedFileRpcService(AddressedRpcDispatch dispatch) {
   return MakeService(RpcMethod::kGetFile, std::move(dispatch));
+}
+
+std::unique_ptr<pb::Service> MakeAddressedCliRpcService(AddressedRpcDispatch dispatch) {
+  return MakeService(RpcMethod::kGetLeader, std::move(dispatch));
 }
 
 void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcReply reply) {

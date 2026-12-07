@@ -1,6 +1,8 @@
 #ifndef QUORUMKIT_BRAFT_RPC_ENDPOINT_HPP
 #define QUORUMKIT_BRAFT_RPC_ENDPOINT_HPP
 
+#include <optional>
+
 #include "quorumkit/braft/rpc.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
@@ -13,9 +15,12 @@ class RpcEndpoint final {
  public:
   using Authorize = std::function<bool(RpcMethod, const RpcAddress&)>;
   using Lease = std::shared_ptr<const void>;
+  using LookupLeader = std::function<std::optional<std::string>()>;
 
+  // A CLI policy enables leader discovery on this listener. A group query
+  // without a peer ID needs approval for the group and for each peer queried.
   [[nodiscard]] static std::unique_ptr<RpcEndpoint> Listen(std::string address, int threads, Authorize authorize,
-                                                           std::error_code& ec);
+                                                           std::error_code& ec, Authorize authorize_cli = {});
   ~RpcEndpoint();
 
   [[nodiscard]] std::string Address() const;
@@ -23,7 +28,9 @@ class RpcEndpoint final {
   // Drop the lease to stop routing new calls. A worker that already took
   // the callback can still call it. Dispatch should hold only a weak link
   // to the replica queue. Release all queued replies before destruction.
-  [[nodiscard]] Lease Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec);
+  // The optional leader callback can run concurrently on RPC workers.
+  [[nodiscard]] Lease Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
+                               LookupLeader leader = {});
 
   // The request token holds the returned reader lease. The host keeps the
   // snapshot directory while a reader can use it.

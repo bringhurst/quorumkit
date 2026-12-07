@@ -36,9 +36,11 @@ using AddressedRpcDispatch = std::function<void(RpcMethod, const RpcAddress&, Rp
 [[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeFileRpcService(RpcDispatch dispatch);
 
 // Raft calls carry a group, sender, and recipient. File calls carry a reader
-// ID. The remote IP comes from the connection in both cases.
+// ID. CLI leader queries carry a group and an optional recipient. The remote
+// IP comes from the connection.
 [[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeAddressedRaftRpcService(AddressedRpcDispatch dispatch);
 [[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeAddressedFileRpcService(AddressedRpcDispatch dispatch);
+[[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeAddressedCliRpcService(AddressedRpcDispatch dispatch);
 
 // Send through a channel configured for baidu_std. The reply can run inline
 // when the request is invalid. The caller keeps the channel and its reply
