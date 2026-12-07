@@ -1,0 +1,540 @@
+#include "quorumkit/braft/live_replica.hpp"
+
+#include <brpc/channel.h>
+#include <fcntl.h>
+#include <sys/file.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <future>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <utility>
+
+#include "file.hpp"
+
+namespace quorumkit::braft {
+namespace {
+
+TimeMs Now() {
+  using Clock = std::chrono::steady_clock;
+  static const auto epoch = Clock::now();
+  return static_cast<TimeMs>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - epoch).count());
+}
+
+std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
+
+std::error_code Busy() { return std::make_error_code(std::errc::no_buffer_space); }
+
+std::error_code Canceled() { return std::make_error_code(std::errc::operation_canceled); }
+
+class Worker final {
+ public:
+  Worker() : thread_([this] { Run(); }) {}
+
+  ~Worker() {
+    {
+      std::scoped_lock lock(mutex_);
+      stopping_ = true;
+    }
+
+    ready_.notify_one();
+    thread_.join();
+  }
+
+  void Post(std::function<void()> task, TimeMs due = Now()) {
+    {
+      std::scoped_lock lock(mutex_);
+      jobs_.emplace(due, std::move(task));
+    }
+
+    ready_.notify_one();
+  }
+
+ private:
+  void Run() {
+    std::unique_lock lock(mutex_);
+    while (!stopping_) {
+      if (jobs_.empty()) {
+        ready_.wait(lock);
+        continue;
+      }
+
+      const auto now = Now();
+      const auto first = jobs_.begin();
+      if (first->first > now) {
+        ready_.wait_for(lock, std::chrono::milliseconds(first->first - now));
+        continue;
+      }
+
+      auto task = std::move(first->second);
+      jobs_.erase(first);
+      lock.unlock();
+      task();
+      task = {};
+      lock.lock();
+    }
+  }
+
+  std::mutex mutex_;
+  std::condition_variable ready_;
+  std::multimap<TimeMs, std::function<void()>> jobs_;
+  bool stopping_ = false;
+  std::thread thread_;
+};
+
+std::string PeerAddress(std::string_view peer) {
+  const auto index = peer.rfind(':');
+  if (index == std::string_view::npos || peer.substr(0, index).find(':') == std::string_view::npos) {
+    return {};
+  }
+
+  return std::string(peer.substr(0, index));
+}
+
+std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_ms) {
+  brpc::ChannelOptions options;
+  options.protocol = "baidu_std";
+  options.max_retry = 0;
+  options.timeout_ms = timeout_ms;
+  options.connect_timeout_ms = std::min(1000, timeout_ms);
+  auto channel = std::make_shared<brpc::Channel>();
+  return channel->Init(address.c_str(), &options) == 0 ? channel : nullptr;
+}
+
+std::error_code PrepareStorage(const std::filesystem::path& data, detail::File& lock) {
+  std::error_code ec;
+  std::filesystem::create_directories(data, ec);
+  if (ec) {
+    return ec;
+  }
+
+  constexpr int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
+  lock = detail::File(open(data.c_str(), flags));
+  if (lock.Get() < 0 || flock(lock.Get(), LOCK_EX | LOCK_NB) != 0) {
+    return detail::SysError();
+  }
+
+  for (const auto* name : {"log", "raft_meta", "snapshot"}) {
+    std::filesystem::create_directory(data / name, ec);
+    if (ec) {
+      return ec;
+    }
+  }
+
+  if (auto error = detail::SyncDirectory(lock.Get())) {
+    return error;
+  }
+
+  const auto parent_path = data.parent_path();
+  const detail::File parent(open(parent_path.empty() ? "." : parent_path.c_str(), flags));
+  return parent.Get() >= 0 ? detail::SyncDirectory(parent.Get()) : detail::SysError();
+}
+
+}  // namespace
+
+struct LiveRuntime::Impl {
+  std::unique_ptr<RpcEndpoint> endpoint;
+  std::vector<std::unique_ptr<Worker>> replicas;
+  std::vector<std::unique_ptr<Worker>> downloads;
+  std::atomic<std::size_t> next{0};
+};
+
+LiveRuntime::LiveRuntime(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+LiveRuntime::~LiveRuntime() = default;
+
+std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code& ec) {
+  if (options.replica_workers == 0 || options.snapshot_workers == 0) {
+    ec = Invalid();
+    return {};
+  }
+
+  auto impl = std::make_unique<Impl>();
+  impl->endpoint =
+      RpcEndpoint::Listen(std::move(options.listen), options.rpc_threads, std::move(options.authorize), ec);
+  if (ec) {
+    return {};
+  }
+
+  try {
+    for (std::size_t i = 0; i < options.replica_workers; ++i) {
+      impl->replicas.push_back(std::make_unique<Worker>());
+    }
+
+    for (std::size_t i = 0; i < options.snapshot_workers; ++i) {
+      impl->downloads.push_back(std::make_unique<Worker>());
+    }
+  } catch (const std::system_error& error) {
+    ec = error.code();
+    return {};
+  }
+
+  return std::shared_ptr<LiveRuntime>(new LiveRuntime(std::move(impl)));
+}
+
+std::string LiveRuntime::Address() const { return impl_->endpoint->Address(); }
+
+struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
+  using Event = std::function<void(Impl&)>;
+
+  Impl(LiveRuntime::Impl& runtime, Worker& worker, Worker& downloads, Options options, Callbacks callbacks)
+      : endpoint(*runtime.endpoint),
+        worker(worker),
+        downloads(downloads),
+        options(std::move(options)),
+        callbacks(std::move(callbacks)),
+        joined(stopped.get_future().share()) {}
+
+  bool Enqueue(Event event, bool completion = false) {
+    std::scoped_lock lock(ingress);
+    if (closing || (!completion && queued >= options.max_queued)) {
+      return false;
+    }
+
+    worker.Post([weak = weak_from_this(), event = std::move(event)] {
+      if (auto self = weak.lock()) {
+        {
+          std::scoped_lock lock(self->ingress);
+          --self->queued;
+        }
+
+        event(*self);
+        self->AfterEvent();
+      }
+    });
+    ++queued;
+    return true;
+  }
+
+  std::error_code Open() {
+    const auto address = PeerAddress(options.replica.local_peer);
+    if (address.empty()) {
+      return Invalid();
+    }
+
+    if (auto ec = PrepareStorage(options.replica.data_directory, directory_lock)) {
+      return ec;
+    }
+
+    std::optional<PublishedSnapshot> latest;
+    if (auto ec = LoadLatestSnapshot(options.replica.data_directory / "snapshot", latest)) {
+      return ec;
+    }
+
+    if (latest) {
+      if (!callbacks.load) {
+        return Invalid();
+      }
+
+      if (auto ec = callbacks.load(latest->directory, latest->manifest)) {
+        return ec;
+      }
+
+      const auto& manifest = latest->manifest;
+      options.replica.snapshot = {.term = static_cast<uint64_t>(manifest.term),
+                                  .index = static_cast<uint64_t>(manifest.index)};
+      options.replica.snapshot_voters = {.peers = manifest.peers, .old_peers = manifest.old_peers};
+    } else if (options.replica.snapshot.index != 0 || options.replica.snapshot.term != 0) {
+      return Invalid();
+    }
+
+    if (!options.driver.start_snapshot_reader) {
+      options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
+        return endpoint.Export(snapshot, address, reader);
+      };
+    }
+
+    std::error_code ec;
+    driver = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec);
+    if (ec) {
+      return ec;
+    }
+
+    route = endpoint.Register(
+        options.replica.group_id, options.replica.local_peer,
+        [weak = weak_from_this()](auto method, auto packet, auto reply) {
+          const auto self = weak.lock();
+          if (!self) {
+            reply(Canceled(), {});
+            return;
+          }
+
+          if (!self->Enqueue([method, packet = std::move(packet), reply](Impl& state) mutable {
+                state.Receive(method, packet, std::move(reply));
+              })) {
+            reply(Busy(), {});
+          }
+        },
+        ec);
+    if (!route) {
+      driver.reset();
+      return ec;
+    }
+
+    saved_through = options.replica.snapshot.index;
+    if (options.snapshot_interval_ms != 0 && callbacks.capture) {
+      snapshot_due = Now() + options.snapshot_interval_ms;
+    }
+
+    AfterEvent();
+    return {};
+  }
+
+  void Receive(RpcMethod method, const RpcPacket& packet, RpcReply reply) {
+    RpcPacket response;
+    if (method != RpcMethod::kInstallSnapshot) {
+      const auto ec = driver->Receive(Now(), method, packet, response);
+      reply(ec, std::move(response));
+      return;
+    }
+
+    if (download_reply) {
+      reply(std::make_error_code(std::errc::operation_in_progress), {});
+      return;
+    }
+
+    std::optional<SnapshotDownloadTask> task;
+    const auto ec = driver->BeginSnapshotInstall(Now(), packet, task, response);
+    if (ec || !task) {
+      reply(ec, std::move(response));
+      return;
+    }
+
+    download_reply = std::move(reply);
+    downloading = true;
+    downloads.Post([weak = weak_from_this(), task = std::move(*task), timeout = options.rpc_timeout_ms,
+                    limits = options.download, canceled = canceled] {
+      const auto channel = canceled->load() ? nullptr : Connect(task.reader.address, timeout);
+      std::shared_ptr<StagedSnapshot> stage;
+      if (channel) {
+        const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
+          if (canceled->load()) {
+            return Canceled();
+          }
+
+          auto done = std::make_shared<std::promise<std::error_code>>();
+          auto completed = done->get_future();
+          SendRpc(*channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
+            response = std::move(packet);
+            done->set_value(error);
+          });
+          return completed.get();
+        };
+        std::error_code ignored;
+        stage = StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch, ignored);
+      }
+
+      if (auto self = weak.lock()) {
+        self->worker.Post([weak, id = task.id, stage = std::move(stage)]() mutable {
+          if (auto state = weak.lock()) {
+            state->FinishDownload(id, std::move(stage));
+          }
+        });
+      }
+    });
+  }
+
+  void FinishDownload(uint64_t id, std::shared_ptr<StagedSnapshot> stage) {
+    downloading = false;
+    if (!driver) {
+      stage.reset();
+      FinishStop();
+      return;
+    }
+
+    RpcPacket response;
+    auto reply = std::exchange(download_reply, {});
+    const auto ec = driver->CompleteSnapshotInstall(Now(), id, stage.get(), callbacks.load, response);
+    if (stage && stage->Published()) {
+      saved_through = static_cast<uint64_t>(stage->Manifest().index);
+    }
+
+    reply(ec, std::move(response));
+    AfterEvent();
+  }
+
+  void Send(OutboundRequest request) {
+    const auto address = PeerAddress(request.token.peer);
+    const auto method = request.token.method;
+    const auto timeout = method == RpcMethod::kInstallSnapshot ? options.install_timeout_ms : options.rpc_timeout_ms;
+    const auto key = std::make_pair(address, timeout);
+    auto existing = channels.find(key);
+    if (existing == channels.end() && !address.empty()) {
+      if (auto channel = Connect(address, timeout)) {
+        if (channels.size() >= 256) {
+          channels.clear();
+        }
+
+        existing = channels.emplace(key, std::move(channel)).first;
+      }
+    }
+
+    const auto complete = [weak = weak_from_this(), token = std::move(request.token)](std::error_code ec,
+                                                                                      RpcPacket reply) {
+      if (auto self = weak.lock()) {
+        (void)self->Enqueue(
+            [token, ec, reply = std::move(reply)](Impl& state) mutable {
+              (void)state.driver->Complete(Now(), token, ec ? std::nullopt : std::optional{std::move(reply)});
+            },
+            true);
+      }
+    };
+    if (existing == channels.end()) {
+      complete(std::make_error_code(std::errc::host_unreachable), {});
+      return;
+    }
+
+    const auto channel = existing->second;
+    SendRpc(*channel, method, std::move(request.packet),
+            [channel, complete](auto ec, auto reply) { complete(ec, std::move(reply)); });
+  }
+
+  void AfterEvent() {
+    ReplicaView view;
+    if (auto ec = driver->GetView(view)) {
+      if (!failed) {
+        failed = true;
+        route.reset();
+        if (callbacks.failed) {
+          callbacks.failed(ec);
+        }
+      }
+      return;
+    }
+
+    if (callbacks.view) {
+      callbacks.view(view);
+    }
+
+    for (auto& request : driver->TakeRequests()) {
+      Send(std::move(request));
+    }
+
+    auto due = driver->NextDeadline();
+    if (due && snapshot_due) {
+      due = std::min(*due, *snapshot_due);
+    }
+
+    if (!due || (timer && *timer <= *due)) {
+      return;
+    }
+
+    timer = due;
+    worker.Post(
+        [weak = weak_from_this(), due] {
+          if (const auto self = weak.lock(); self && self->driver && self->timer == due) {
+            self->timer.reset();
+            self->Tick();
+          }
+        },
+        *due);
+  }
+
+  void Tick() {
+    const auto now = Now();
+    (void)driver->Tick(now);
+    if (snapshot_due && now >= *snapshot_due) {
+      snapshot_due = now + options.snapshot_interval_ms;
+      const auto applied = driver->AppliedIndex();
+      if (applied > saved_through && !driver->SaveSnapshot(now, callbacks.capture)) {
+        saved_through = applied;
+      }
+    }
+
+    AfterEvent();
+  }
+
+  void RequestStop() {
+    std::scoped_lock lock(ingress);
+    if (closing) {
+      return;
+    }
+
+    closing = true;
+    canceled->store(true);
+    worker.Post([weak = weak_from_this()] {
+      if (auto self = weak.lock()) {
+        self->route.reset();
+        self->download_reply = {};
+        self->driver.reset();
+        if (!self->downloading) {
+          self->FinishStop();
+        }
+      }
+    });
+  }
+
+  void FinishStop() {
+    directory_lock = detail::File(-1);
+    stopped.set_value();
+  }
+
+  RpcEndpoint& endpoint;
+  Worker& worker;
+  Worker& downloads;
+  Options options;
+  Callbacks callbacks;
+
+  std::mutex ingress;
+  std::size_t queued = 0;
+  bool closing = false;
+  std::promise<void> stopped;
+  std::shared_future<void> joined;
+
+  detail::File directory_lock{-1};
+  std::unique_ptr<Driver> driver;
+  RpcEndpoint::Lease route;
+  std::map<std::pair<std::string, int>, std::shared_ptr<brpc::Channel>> channels;
+  RpcReply download_reply;
+  std::shared_ptr<std::atomic<bool>> canceled = std::make_shared<std::atomic<bool>>(false);
+  std::optional<TimeMs> timer;
+  std::optional<TimeMs> snapshot_due;
+  uint64_t saved_through = 0;
+  bool downloading = false;
+  bool failed = false;
+};
+
+LiveReplica::LiveReplica(std::shared_ptr<LiveRuntime> runtime, std::shared_ptr<Impl> impl)
+    : runtime_(std::move(runtime)), impl_(std::move(impl)) {}
+
+LiveReplica::~LiveReplica() { Join(); }
+
+std::unique_ptr<LiveReplica> LiveReplica::Open(std::shared_ptr<LiveRuntime> runtime, Options options,
+                                               Callbacks callbacks, std::error_code& ec) {
+  if (!runtime || !callbacks.apply || options.max_queued == 0 || options.rpc_timeout_ms <= 0 ||
+      options.install_timeout_ms < options.rpc_timeout_ms) {
+    ec = Invalid();
+    return {};
+  }
+
+  auto& shared = *runtime->impl_;
+  const auto slot = shared.next.fetch_add(1, std::memory_order_relaxed);
+  auto& worker = *shared.replicas[slot % shared.replicas.size()];
+  auto& downloads = *shared.downloads[slot % shared.downloads.size()];
+  auto state = std::make_shared<Impl>(shared, worker, downloads, std::move(options), std::move(callbacks));
+  auto result = std::make_shared<std::promise<std::error_code>>();
+  auto opened = result->get_future();
+  worker.Post([state, result] { result->set_value(state->Open()); });
+  ec = opened.get();
+  if (ec) {
+    return {};
+  }
+
+  return std::unique_ptr<LiveReplica>(new LiveReplica(std::move(runtime), std::move(state)));
+}
+
+bool LiveReplica::Post(Command command) {
+  return command && impl_->Enqueue([command = std::move(command)](Impl& state) { command(*state.driver, Now()); });
+}
+
+void LiveReplica::RequestStop() { impl_->RequestStop(); }
+
+void LiveReplica::Join() {
+  RequestStop();
+  impl_->joined.wait();
+}
+
+}  // namespace quorumkit::braft

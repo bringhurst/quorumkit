@@ -62,9 +62,10 @@ changing the quorum.
 
 ## What the host does
 
-[`quorumkit.h`](cpp/include/quorumkit.h) is the C ABI. Call
-`quorumkit_initialize()` at startup and use the API on that thread. Create an
-opaque replica from its hard state and last log position, then call
+[`quorumkit.h`](cpp/include/quorumkit.h) is the C ABI. Create an opaque replica
+from its hard state and last log position. Creation initializes Lean for the
+process and attaches the calling thread. Create, use, and destroy each replica
+on the same worker. Keep the library loaded until workers exit. Call
 `quorumkit_request_vote()`. It returns a decision and the next hard state. A
 host must persist a changed term or vote before sending a reply. A denied vote
 can still advance the term.
@@ -210,5 +211,14 @@ The mixed braft test transfers leadership in both directions with braft's
 leader lease disabled. The driver stops on apply errors. Northguard driver
 tests use a virtual clock and a network queue to test failover, log repair,
 membership changes, leadership transfer, and replay.
+
+[`LiveRuntime` and `LiveReplica`](compat/braft/include/quorumkit/braft/live_replica.hpp)
+run the driver over brpc. Replicas share the listener and worker threads.
+Each replica owns its directory lock and keeps its driver on one worker.
+Snapshot downloads use separate workers. The host sets the network policy
+and writes and loads application data on the replica worker. Pass the
+advertised peer ID in braft's `host:port:index` form. Stop and join the
+replica before opening its files with a different engine. Stock braft does
+not take the QuorumKit directory lock.
 
 The proofs cover the Lean rules. Broker integration remains open.

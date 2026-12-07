@@ -1,0 +1,78 @@
+#ifndef QUORUMKIT_BRAFT_LIVE_REPLICA_HPP
+#define QUORUMKIT_BRAFT_LIVE_REPLICA_HPP
+
+#include "quorumkit/braft/driver.hpp"
+#include "quorumkit/braft/rpc_endpoint.hpp"
+
+namespace quorumkit::braft {
+
+// Share RPC, replica workers, and snapshot workers inside one process.
+class LiveRuntime final {
+ public:
+  struct Options {
+    std::string listen;
+    RpcEndpoint::Authorize authorize;
+    int rpc_threads = 0;
+    std::size_t replica_workers = 1;
+    std::size_t snapshot_workers = 1;
+  };
+
+  [[nodiscard]] static std::shared_ptr<LiveRuntime> Start(Options options, std::error_code& ec);
+  ~LiveRuntime();
+
+  [[nodiscard]] std::string Address() const;
+
+ private:
+  friend class LiveReplica;
+  struct Impl;
+  explicit LiveRuntime(std::unique_ptr<Impl> impl);
+
+  std::unique_ptr<Impl> impl_;
+};
+
+// The worker owns the driver and its directory lock. Apply, snapshot load,
+// capture, and view callbacks run on that worker. Callbacks must not throw
+// or wait for a worker, including through Open or Join.
+class LiveReplica final {
+ public:
+  struct Options {
+    FollowerOptions replica;
+    DriverOptions driver{};
+    SnapshotDownloadOptions download{};
+    uint32_t snapshot_interval_ms = 0;
+    int rpc_timeout_ms = 1000;
+    int install_timeout_ms = 120000;
+    std::size_t max_queued = 1024;
+  };
+
+  struct Callbacks {
+    Driver::Apply apply;
+    FollowerReceiver::LoadSnapshot load;
+    StagedSnapshot::Capture capture;
+    std::function<void(const ReplicaView&)> view;
+    std::function<void(std::error_code)> failed;
+  };
+
+  using Command = std::function<void(Driver&, TimeMs)>;
+
+  [[nodiscard]] static std::unique_ptr<LiveReplica> Open(std::shared_ptr<LiveRuntime> runtime, Options options,
+                                                         Callbacks callbacks, std::error_code& ec);
+  ~LiveReplica();
+
+  // Commands admitted before stop run in order. A false result means the
+  // caller still owns its request. Commands can see a failed driver.
+  [[nodiscard]] bool Post(Command command);
+  void RequestStop();
+  void Join();
+
+ private:
+  struct Impl;
+  LiveReplica(std::shared_ptr<LiveRuntime> runtime, std::shared_ptr<Impl> impl);
+
+  std::shared_ptr<LiveRuntime> runtime_;
+  std::shared_ptr<Impl> impl_;
+};
+
+}  // namespace quorumkit::braft
+
+#endif
