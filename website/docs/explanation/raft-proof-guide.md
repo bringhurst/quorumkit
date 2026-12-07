@@ -72,9 +72,12 @@ shows that a competing election cannot win while a contact quorum still
 blocks voting. Both configurations must require a majority of one shared
 voter list. `lease_window_covers` compares the send time and the voter
 receipt time on a common scale. It assumes the voter's wait lasts at least
-as long as the leader's window on that scale. These lemmas do not enable
-leases. The runtime would also need to prove those timing assumptions and
-handle restarts and early release during leader transfer.
+as long as the leader's window on that scale.
+`lease_delays_election_after_reopen` allows the wait to start again on
+reopen. The full wait must start at or after the original receipt.
+
+These lemmas do not enable leases. The runtime must enforce the wait,
+establish the timing bounds, and handle early release during transfer.
 
 ### Follow a snapshot install
 
