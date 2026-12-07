@@ -38,6 +38,23 @@ theorem leaderCommit_monotone (configuration : Configuration) (matchIndex : UInt
     · exact Nat.le_trans (Nat.le_max_left ..) (ih _)
     · exact ih _
 
+/-- Commit reaches every local entry from the leader's term with a quorum
+of matches. The order of the candidate entries does not affect this rule. -/
+theorem leaderCommit_covers_replicated (configuration : Configuration) (matchIndex : UInt64 → Nat)
+    (term : UInt64) (index committed : Nat) (entries : List (Nat × UInt64))
+    (entry : (index, term) ∈ entries) (quorum : replicated configuration matchIndex index = true) :
+    index ≤ leaderCommit configuration matchIndex term committed entries := by
+  induction entries generalizing committed with
+  | nil => simp at entry
+  | cons head tail ih =>
+    obtain ⟨tip, entryTerm⟩ := head
+    rcases List.mem_cons.mp entry with same | member
+    · cases same
+      rw [leaderCommit, ite_eq_left ⟨rfl, quorum⟩]
+      exact Nat.le_trans (Nat.le_max_right ..) (leaderCommit_monotone configuration matchIndex term _ tail)
+    · rw [leaderCommit]
+      split <;> exact ih _ member
+
 /-- An advance names a local entry from this term and a quorum of matches.
 The final index comes from either the entry at hand or the rest of the list. -/
 theorem leaderCommit_has_certificate (configuration : Configuration) (matchIndex : UInt64 → Nat) (term : UInt64)
