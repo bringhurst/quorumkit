@@ -7,12 +7,11 @@
 #include <string_view>
 #include <vector>
 
-#include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
-#include "quorumkit/log_storage.hpp"
 #include "quorumkit/protocol.hpp"
 #include "quorumkit/replica.hpp"
+#include "quorumkit/storage.hpp"
 
 namespace quorumkit::braft {
 
@@ -127,7 +126,7 @@ class FollowerReceiver final {
  private:
   struct PendingSnapshot {
     uint64_t id;
-    int64_t term;
+    uint64_t term;
     SnapshotManifest expected;
   };
 
@@ -144,7 +143,7 @@ class FollowerReceiver final {
     std::optional<PendingReplication> pending{};
   };
 
-  FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<LogStorage> log);
+  FollowerReceiver(FollowerOptions options, TermVote durable, Replica replica, std::unique_ptr<Storage> storage);
 
   [[nodiscard]] std::error_code Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
                                      bool pre_vote);
@@ -174,9 +173,9 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code WriteLocal(uint64_t previous, LogEntryView entry);
 
   FollowerOptions options_;
-  HardState durable_;
+  TermVote durable_;
   Replica replica_;
-  std::unique_ptr<LogStorage> log_;
+  std::unique_ptr<Storage> storage_;
   std::vector<uint64_t> terms_;
   std::vector<std::string> peer_ids_;
   VoterConfiguration voters_;
@@ -187,7 +186,7 @@ class FollowerReceiver final {
   uint64_t replication_id_ = 0;
   uint64_t snapshot_id_ = 0;
   std::optional<PendingSnapshot> pending_snapshot_;
-  int64_t heard_leader_term_ = 0;
+  uint64_t heard_leader_term_ = 0;
   std::string heard_leader_;
   uint64_t pre_vote_round_ = 0;
   bool failed_ = false;

@@ -47,14 +47,14 @@ std::error_code FollowerReceiver::TimeoutNow(const RpcPacket& request, RpcPacket
   }
 
   bool accepted = false;
+  const auto term = static_cast<uint64_t>(message.term());
   const auto is_self = [&](const auto& peer) { return peer == options_.local_peer; };
-  if (message.term() > durable_.term) {
-    if (auto ec = ObserveHigherTerm(static_cast<uint64_t>(message.term()))) {
+  if (term > durable_.term) {
+    if (auto ec = ObserveHigherTerm(term)) {
       return ec;
     }
-  } else if (message.term() == durable_.term && status.role == QUORUMKIT_FOLLOWER &&
-             heard_leader_term_ == message.term() && heard_leader_ == message.server_id() &&
-             durable_.term < std::numeric_limits<int64_t>::max() &&
+  } else if (term == durable_.term && status.role == QUORUMKIT_FOLLOWER && heard_leader_term_ == term &&
+             heard_leader_ == message.server_id() && durable_.term < std::numeric_limits<int64_t>::max() &&
              (std::ranges::any_of(voters_.peers, is_self) || std::ranges::any_of(voters_.old_peers, is_self))) {
     if (auto ec = BeginCampaign(status)) {
       return ec;
@@ -64,7 +64,7 @@ std::error_code FollowerReceiver::TimeoutNow(const RpcPacket& request, RpcPacket
   }
 
   wire::TimeoutNowResponse reply;
-  reply.set_term(durable_.term);
+  reply.set_term(static_cast<int64_t>(durable_.term));
   reply.set_success(accepted);
   return Encode(reply, response);
 }
@@ -96,7 +96,7 @@ std::error_code FollowerReceiver::MakeTimeoutNow(std::string_view peer, RpcPacke
   message.set_group_id(options_.group_id);
   message.set_server_id(options_.local_peer);
   message.set_peer_id(remote->first);
-  message.set_term(durable_.term);
+  message.set_term(static_cast<int64_t>(durable_.term));
   message.set_old_leader_stepped_down(false);
   return Encode(message, request);
 }
@@ -113,8 +113,9 @@ std::error_code FollowerReceiver::FinishTimeoutNow(const RpcPacket& response) {
     return Invalid();
   }
 
-  if (reply.term() > durable_.term) {
-    return ObserveHigherTerm(static_cast<uint64_t>(reply.term()));
+  const auto term = static_cast<uint64_t>(reply.term());
+  if (term > durable_.term) {
+    return ObserveHigherTerm(term);
   }
 
   return {};

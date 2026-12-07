@@ -9,6 +9,7 @@
 #include "configuration_record.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "quorumkit/braft/hard_state.hpp"
 
 namespace quorumkit::braft::detail {
 namespace {
@@ -45,10 +46,28 @@ std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string&
   return {};
 }
 
-class SegmentStorage final : public LogStorage {
+class SegmentStorage final : public Storage {
  public:
-  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes)
-      : log_(std::move(log)), max_bytes_(std::min(kMaxBytes, max_bytes)) {}
+  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes, std::filesystem::path metadata)
+      : log_(std::move(log)), max_bytes_(std::min(kMaxBytes, max_bytes)), metadata_(std::move(metadata)) {}
+
+  std::error_code LoadTermVote(TermVote& state) const override {
+    HardState decoded;
+    if (auto ec = LoadHardState(metadata_, decoded)) {
+      return ec;
+    }
+
+    state = {.term = static_cast<uint64_t>(decoded.term), .voted_for = std::move(decoded.voted_for)};
+    return {};
+  }
+
+  std::error_code SaveTermVote(const TermVote& state) override {
+    if (state.term > kMaxIndex) {
+      return std::make_error_code(std::errc::value_too_large);
+    }
+
+    return SaveHardState(metadata_, {.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for});
+  }
 
   uint64_t FirstIndex() const override { return static_cast<uint64_t>(log_->FirstIndex()); }
   uint64_t LastIndex() const override { return static_cast<uint64_t>(log_->LastIndex()); }
@@ -139,6 +158,7 @@ class SegmentStorage final : public LogStorage {
  private:
   std::unique_ptr<SegmentLog> log_;
   std::size_t max_bytes_;
+  std::filesystem::path metadata_;
 };
 
 }  // namespace
@@ -169,14 +189,14 @@ EntryType ToEntryType(EntryKind kind) {
   std::terminate();
 }
 
-std::unique_ptr<LogStorage> OpenSegmentStorage(const std::filesystem::path& directory, SegmentLog::Options options,
-                                               std::error_code& ec) {
-  auto log = SegmentLog::Open(directory, options, ec);
+std::unique_ptr<Storage> OpenStorage(const std::filesystem::path& directory, SegmentLog::Options options,
+                                     std::error_code& ec) {
+  auto log = SegmentLog::Open(directory / "log", options, ec);
   if (!log) {
     return {};
   }
 
-  return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes);
+  return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes, directory / "raft_meta");
 }
 
 }  // namespace quorumkit::braft::detail
