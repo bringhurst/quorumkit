@@ -1,7 +1,17 @@
 import QuorumKit.Log
 
+/-!
+# AppendEntries specification
+
+Check the index and term that precede the new entries. A successful RPC
+can move commit through the last entry it matched. See Raft (ATC 2014),
+Figure 2 and §5.3. `Edit.lean` turns this reference merge into an edit plan.
+-/
+
 namespace QuorumKit
 
+/-- The first entry in `entries` follows `baseIndex`. The commit index is
+absolute, just like the indexes in an append request. -/
 structure LogView (Entry : Type) where
   baseIndex : Nat
   baseTerm : UInt64
@@ -37,6 +47,8 @@ def appendLog {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
   else
     none
 
+/-- The matched prefix and the protected part of the suffix keep their
+original entries. This is a local preservation result for one append. -/
 theorem appendLog_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
     (log next : LogView Entry) (request : AppendRequest Entry)
     (ok : appendLog termOf log request = some next) :

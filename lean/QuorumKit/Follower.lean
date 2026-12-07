@@ -1,6 +1,14 @@
 import QuorumKit.Edit
 import QuorumKit.Vote
 
+/-!
+# Receiving an append
+
+Process the sender's term first. A follower can discover a later term
+from an append whose previous entry does not match. See Raft (ATC 2014),
+Figure 2, Rules for Servers and AppendEntries.
+-/
+
 namespace QuorumKit
 
 /-- Update follower state and describe the write after an AppendEntries request.

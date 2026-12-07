@@ -14,3 +14,5 @@ apply failure.
 
 The proofs cover the Lean transitions under their stated assumptions.
 Storage, transport, and application behavior need their own tests.
+The [Raft papers and proof guide](./raft-proof-guide.md) gives a reading
+order for the Lean modules and links to the rules they implement.

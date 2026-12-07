@@ -3,6 +3,14 @@ import QuorumKit.Election
 import QuorumKit.Follower
 import QuorumKit.Membership
 
+/-!
+# Replica transitions
+
+Join voting, log replication, and membership in one local state. A leader
+carries the quorum that elected it. Its active voter list can then change
+as it appends configuration entries.
+-/
+
 namespace QuorumKit
 
 inductive Role where
@@ -20,6 +28,8 @@ structure ReplicaState where
   role : Role
   preCampaign : Option PreCampaign := none
   leaderMembership : Option Membership := none
+
+/-! ## Elections and messages -/
 
 private def validVoters (voters : List UInt64) : Bool :=
   decide (voters ≠ [] ∧ voters.Nodup)
@@ -94,8 +104,9 @@ def beginPreCampaign (state : ReplicaState) (configuration : Configuration) (sel
     some { state with role := .follower, preCampaign := some { configuration, campaign, round } }
   | _ => some next
 
-/-- braft reports its current term in a pre-vote reply, not the proposed
-term. Count a grant for the proposed term unless the voter is ahead of us. -/
+/-- The reply's term is the voter's current term. Count a grant in the
+prospective term after checking that the reply belongs to this round and
+the voter is not ahead of us. See Ongaro's thesis, §9.6 for pre-vote. -/
 def receivePreVoteReply (state : ReplicaState) (round : UInt64) (reply : VoteReply) : ReplicaState :=
   match state.preCampaign with
   | none => state
@@ -126,6 +137,8 @@ theorem preVoteWithoutQuorum_preserves_hard (state : ReplicaState) (pending : Pr
   simp only [receivePreVoteReply, active, UInt64.not_lt.mpr current, ite_false, notWon, Bool.false_eq_true]
   split <;> rfl
 
+/-! ## Local log writes -/
+
 /-- Assign the next log position in the leader's term. The host must finish
 writing this entry before using the new position in a replication request. -/
 def appendLocal (state : ReplicaState) (maxIndex : UInt64) : Option ReplicaState :=
@@ -153,6 +166,8 @@ theorem appendLocal_extends (state next : ReplicaState) (maxIndex : UInt64)
     · simp only [appendLocal, role, ite_eq_left fits, Option.some.injEq] at appended
       subst next
       refine ⟨?_, rfl, rfl, rfl, rfl⟩
+
+      -- The index limit keeps the fixed-width addition from wrapping.
       rw [UInt64.toNat_add]
       apply Nat.mod_eq_of_lt
       have below := UInt64.lt_iff_toNat_lt.mp fits
@@ -161,11 +176,17 @@ theorem appendLocal_extends (state next : ReplicaState) (maxIndex : UInt64)
       omega
     · simp [appendLocal, role, fits] at appended
 
+/-! ## Membership and commit -/
+
+/-- Use the election's configuration until the leader writes a newer one. -/
 def activeMembership (state : ReplicaState) : Option Membership :=
   match state.role with
   | .leader configuration .. => some (state.leaderMembership.getD { index := 0, configuration })
   | _ => none
 
+/-- Only a stable leader can start a change. Compare each added voter's
+match with the leader's current log tip. This is the learner check from
+Ongaro's thesis, §4.2.1. -/
 def membershipCaughtUp (state : ReplicaState) (newVoters : List UInt64)
     (matchIndex : UInt64 → Option Nat) : Bool :=
   match (activeMembership state).map Membership.configuration with
@@ -202,6 +223,20 @@ theorem appendMembership_drains_log (state next : ReplicaState) (committed maxIn
   · exact ready
   · simp [appendMembership, ready] at appended
 
+private theorem activeMembership_afterLocal (state entry : ReplicaState) (maxIndex : UInt64)
+    (current updated : Membership) (before : activeMembership state = some current)
+    (assigned : appendLocal state maxIndex = some entry) :
+    activeMembership { entry with leaderMembership := some updated } = some updated := by
+  obtain ⟨_, _, _, _, sameRole⟩ := appendLocal_extends state entry maxIndex assigned
+  cases role : state.role with
+  | follower => simp [activeMembership, role] at before
+  | candidate _ _ => simp [activeMembership, role] at before
+  | leader _ _ _ =>
+    rw [role] at sameRole
+    simp [activeMembership, sameRole]
+
+/-- A successful append changes the active quorum using exactly the
+configuration from the membership plan. Use its intersection proof. -/
 theorem appendMembership_quorums_intersect (state next : ReplicaState) (committed maxIndex : UInt64)
     (change : MembershipChange) (current updated : Membership)
     (appended : appendMembership state committed maxIndex change = some next)
@@ -219,18 +254,15 @@ theorem appendMembership_quorums_intersect (state next : ReplicaState) (committe
     | some membership =>
       simp [before, assigned, planned] at appended
       subst next
-      have roleKept := (appendLocal_extends state entry maxIndex assigned).2.2.2.2
-      cases role : state.role with
-      | follower => simp [activeMembership, role] at before
-      | candidate _ _ => simp [activeMembership, role] at before
-      | leader _ _ _ =>
-        rw [role] at roleKept
-        simp [activeMembership, roleKept] at after
-        subst updated
-        exact planMembership_quorums_intersect _ _ _ _ _ planned _ _ old new
+
+      have active := activeMembership_afterLocal state entry maxIndex current membership before assigned
+      rw [active] at after
+      cases Option.some.inj after
+      exact planMembership_quorums_intersect _ _ _ _ _ planned _ _ old new
 
 /-- A leader removed by a final configuration steps down after that record
-commits. Until then it can replicate the record to the new voters. -/
+commits. Until then it can replicate the record to the new voters.
+See Ongaro's thesis, §4.2.2. -/
 def membershipCommitted (state : ReplicaState) (committed : Nat) : ReplicaState :=
   match state.role, state.leaderMembership with
   | .leader _ campaign _, some membership =>
@@ -249,7 +281,8 @@ def commitAsLeader (state : ReplicaState) (matchIndex : UInt64 → Nat) (committ
   | none => committed
 
 /-- Step down when replies in the leader's contact window do not form a
-quorum. The check grants no lease and does not change the term or vote. -/
+quorum. See Ongaro's thesis, §6.2. The check grants no lease and does not
+change the term or vote. The host tracks contact times. -/
 def checkLeaderQuorum (state : ReplicaState) (contacts : List UInt64) : ReplicaState :=
   match activeMembership state with
   | none => state

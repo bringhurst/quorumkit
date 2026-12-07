@@ -1,5 +1,14 @@
 import QuorumKit.Edit
 
+/-!
+# Append over a log window
+
+A host with a long log can read just the suffix an append may edit.
+The window changes the base index. The request and commit indexes stay
+absolute. The proofs account for the skipped prefix when translating the
+edit back to the full log.
+-/
+
 namespace QuorumKit
 
 /-- Present a suffix of the local log with a known term at its first index.
@@ -34,13 +43,19 @@ theorem planAppend_window {Entry : Type} (termOf : Entry → UInt64) (log : LogV
   rw [found]
   split
   · simp only [logWindow, List.length_drop, List.drop_drop]
+
+    -- These offsets name the same previous entry from two different bases.
     let short := request.prevIndex - (log.baseIndex + cut)
     let full := request.prevIndex - log.baseIndex
-    have offset : cut + short = full := by dsimp [short, full]; omega
+    have offset : cut + short = full := by
+      dsimp [short, full]
+      omega
     have tooFar : log.entries.length - cut < short ↔ log.entries.length < full := by omega
     have committed : log.committed - (log.baseIndex + cut) - short = log.committed - log.baseIndex - full := by
       dsimp [short, full]
       omega
+
+    -- Both versions protect the same committed entries after that point.
     dsimp [short, full] at tooFar
     simp only [tooFar]
     split

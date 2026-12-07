@@ -1,7 +1,20 @@
 import QuorumKit.Quorum
 
+/-!
+# Membership changes
+
+A stable configuration changes to a joint configuration with both voter
+lists. Once the joint entry commits, the leader can append the final
+configuration. See Raft (ATC 2014), §6, and Ongaro's thesis, §4.3.
+
+Catch up learners before appending the joint entry. This keeps a slow
+learner from becoming a voter too early. See Ongaro's thesis, §4.2.1.
+The host measures progress and decides when to give up on a slow learner.
+-/
+
 namespace QuorumKit
 
+/-- The latest configuration and the log index that introduced it. -/
 structure Membership where
   index : Nat
   configuration : Configuration
@@ -52,6 +65,8 @@ theorem planMembership_waits_for_commit (current next : Membership) (committed n
   · exact ready
   · simp [planMembership, ready] at planned
 
+/-- Finishing a change uses the joint entry's new voters. A caller cannot
+choose a different voter list at this step. -/
 theorem planMembership_finishes_committed_joint (current next : Membership) (committed nextIndex : Nat)
     (planned : planMembership current committed nextIndex .finish = some next) :
     ∃ oldVoters newVoters, current.configuration = .joint oldVoters newVoters ∧
@@ -64,6 +79,8 @@ theorem planMembership_finishes_committed_joint (current next : Membership) (com
     subst next
     exact ⟨oldVoters, newVoters, rfl, rfl, ready.1⟩
 
+/-- The two steps share a majority on the side that stays the same. This
+compares adjacent configurations, one successful plan at a time. -/
 theorem planMembership_quorums_intersect (current next : Membership) (committed nextIndex : Nat)
     (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next)
     (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
