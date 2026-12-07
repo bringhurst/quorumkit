@@ -7,25 +7,23 @@
 #include <system_error>
 #include <vector>
 
-#include "quorumkit/replica.hpp"
 #include "quorumkit/storage.hpp"
 
 namespace quorumkit {
 
-struct RecoveredReplica {
-  Replica replica;
+struct RecoveredLog {
   TermVote term_vote;
+  LogPosition last_log;
   std::vector<uint64_t> log_terms;
 };
 
 using VerifySnapshot = std::function<std::error_code(LogPosition)>;
 
-// Recover a replica from a snapshot position and the durable log suffix.
-// The verifier checks that the snapshot is published before recovery can
-// discard a conflicting suffix or advance a log that ends before the snapshot.
-[[nodiscard]] std::optional<RecoveredReplica> RecoverReplica(Storage& storage, LogPosition snapshot,
-                                                             const VerifySnapshot& verify_snapshot,
-                                                             std::error_code& ec);
+// Recover the term, vote, and log suffix after a snapshot. The caller maps
+// the durable vote's peer name to a local ID when it creates the replica.
+// The verifier checks publication before recovery can discard log entries.
+[[nodiscard]] std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot,
+                                                     const VerifySnapshot& verify_snapshot, std::error_code& ec);
 
 }  // namespace quorumkit
 
