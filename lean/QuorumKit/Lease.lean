@@ -7,9 +7,9 @@ A lease needs contact from a quorum. Each contact must keep its voter from
 voting until the leader's window ends. See Ongaro's thesis, §6.4, for the
 clock requirement on lease-based reads.
 
-Times here use a common elapsed-time scale. A host with separate clocks
-must establish the timing inequalities. This model does not define when
-a contact is trusted or when an earlier leader gives up its lease.
+The first lemmas use a common elapsed-time scale. The final lemmas compare
+elapsed ticks on separate clocks. This model does not define when a contact
+is trusted or when an earlier leader gives up its lease.
 -/
 
 namespace QuorumKit
@@ -68,5 +68,47 @@ theorem lease_delays_election_after_reopen (leader candidate : Configuration) (v
   obtain ⟨receipt, causal, startsAfter⟩ := received peer sent ack
   exact lease_window_covers sent (guardFrom peer) window (guardWindow peer)
     (Nat.le_trans causal startsAfter) (duration peer)
+
+/-- Compare elapsed ticks without synchronizing the clocks. The leader's
+minimum tick rate and the voter's maximum tick rate use the same units.
+The caller allows for clock granularity in the scaled error term. -/
+theorem voter_waits_through_leader_window (leaderTicks voterTicks leaderWindow voterWindow : Nat)
+    (leaderMinRate voterMaxRate clockError : Nat) (positive : 0 < voterMaxRate)
+    (elapsed : voterTicks * leaderMinRate ≤ leaderTicks * voterMaxRate + clockError)
+    (windows : leaderWindow * voterMaxRate + clockError ≤ voterWindow * leaderMinRate)
+    (active : leaderTicks < leaderWindow) : voterTicks < voterWindow := by
+  apply Nat.lt_of_not_ge
+  intro expired
+  have below := Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_right active positive) clockError
+  exact (Nat.not_lt_of_ge (Nat.mul_le_mul_right leaderMinRate expired))
+    (Nat.lt_of_lt_of_le (Nat.lt_of_le_of_lt elapsed below) windows)
+
+/-- Election exclusion using elapsed ticks on separate clocks. Each inserted
+contact records elapsed leader ticks from send. Voter ticks count from receipt
+or a later restart. Both measurements refer to the same observation instant. -/
+theorem lease_delays_election_on_local_clocks (leader candidate : Configuration) (voters : List UInt64)
+    (contactTicks : UInt64 → Option Nat) (voterTicks voterWindow voterMaxRate clockError : UInt64 → Nat)
+    (granted : UInt64 → Bool) (leaderWindow leaderMinRate : Nat)
+    (leaderSide : leader.HasSide voters) (candidateSide : candidate.HasSide voters)
+    (lease : hasQuorum leader (fun peer => (contactTicks peer).any (fun ticks => decide (ticks < leaderWindow))) = true)
+    (positive : ∀ peer, 0 < voterMaxRate peer)
+    (elapsed : ∀ peer ticks, contactTicks peer = some ticks →
+      voterTicks peer * leaderMinRate ≤ ticks * voterMaxRate peer + clockError peer)
+    (windows : ∀ peer, leaderWindow * voterMaxRate peer + clockError peer ≤ voterWindow peer * leaderMinRate)
+    (waited : ∀ peer, granted peer = true → voterWindow peer ≤ voterTicks peer) :
+    hasQuorum candidate granted = false := by
+  cases won : hasQuorum candidate granted with
+  | false => rfl
+  | true =>
+    obtain ⟨peer, _, recent, vote⟩ :=
+      quorums_intersect_on leader candidate voters _ granted leaderSide candidateSide lease won
+    cases clock : contactTicks peer with
+    | none => simp [clock] at recent
+    | some ticks =>
+      have active : ticks < leaderWindow := by simpa [clock] using recent
+      have stillWaiting := voter_waits_through_leader_window ticks (voterTicks peer) leaderWindow
+        (voterWindow peer) leaderMinRate (voterMaxRate peer) (clockError peer) (positive peer) (elapsed peer ticks clock)
+        (windows peer) active
+      exact (Nat.not_lt_of_ge (waited peer vote) stillWaiting).elim
 
 end QuorumKit
