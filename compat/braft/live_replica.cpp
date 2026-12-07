@@ -122,33 +122,40 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
 }
 
 std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
-                                   const std::atomic<bool>& canceled, TimeMs retry_window_ms) {
-  constexpr TimeMs kRetryDelayMs = 100;
-  const auto deadline = Now() + retry_window_ms;
-  while (!canceled.load()) {
-    auto done = std::make_shared<std::promise<std::error_code>>();
-    auto completed = done->get_future();
-    SendRpc(channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
-      response = std::move(packet);
-      done->set_value(error);
-    });
-    const auto ec = completed.get();
-    if (ec != std::errc::resource_unavailable_try_again) {
-      return ec;
-    }
-
-    const auto now = Now();
-    if (now >= deadline || deadline - now <= kRetryDelayMs) {
-      return std::make_error_code(std::errc::timed_out);
-    }
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(kRetryDelayMs));
-    if (Now() >= deadline) {
-      return std::make_error_code(std::errc::timed_out);
-    }
+                                   const std::atomic<bool>& canceled) {
+  if (canceled.load()) {
+    return Canceled();
   }
 
-  return Canceled();
+  auto done = std::make_shared<std::promise<std::error_code>>();
+  auto completed = done->get_future();
+  SendRpc(channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
+    response = std::move(packet);
+    done->set_value(error);
+  });
+  return completed.get();
+}
+
+std::error_code WaitForSnapshotRetry(std::chrono::steady_clock::duration elapsed, std::chrono::milliseconds window,
+                                     const std::atomic<bool>& canceled) {
+  using Clock = std::chrono::steady_clock;
+  constexpr auto delay = std::chrono::milliseconds(100);
+  if (canceled.load()) {
+    return Canceled();
+  }
+
+  const auto timeout = std::make_error_code(std::errc::timed_out);
+  if (elapsed + delay >= window) {
+    return timeout;
+  }
+
+  const auto started = Clock::now();
+  std::this_thread::sleep_for(delay);
+  if (canceled.load()) {
+    return Canceled();
+  }
+
+  return elapsed + (Clock::now() - started) >= window ? timeout : std::error_code{};
 }
 
 }  // namespace
@@ -392,10 +399,14 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
-          return FetchSnapshotChunk(*channel, request, response, *canceled, static_cast<TimeMs>(retry_window_ms));
+          return FetchSnapshotChunk(*channel, request, response, *canceled);
+        };
+        const StagedSnapshot::WaitForRetry retry = [&](auto elapsed) {
+          return WaitForSnapshotRetry(elapsed, std::chrono::milliseconds(retry_window_ms), *canceled);
         };
         std::error_code ignored;
-        stage = StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch, ignored);
+        stage =
+            StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch, ignored, retry);
       }
 
       if (auto self = weak.lock()) {

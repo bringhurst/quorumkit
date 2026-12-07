@@ -524,7 +524,7 @@ void LimitServedSnapshotBytes() {
   Require(calls == 3 && returned == 2, "limit only file payloads");
 }
 
-enum class SnapshotDownload { kRetry, kExpire, kStop };
+enum class SnapshotDownload { kRetry, kExpire, kStop, kLocalLimit };
 
 void DownloadSnapshot(SnapshotDownload scenario) {
   TempDirectory root;
@@ -542,6 +542,8 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   std::unique_ptr<compat::SnapshotFiles> reader;
   std::atomic<const compat::SnapshotFiles*> active_reader = nullptr;
   std::atomic<int> chunk_attempts = 0;
+  std::atomic<int> reservations = 0;
+  const bool local_limit = scenario == SnapshotDownload::kLocalLimit;
   auto files = compat::MakeFileRpcService([&](auto, auto packet, auto reply) {
     braft::GetFileRequest request;
     if (!request.ParseFromString(packet.body)) {
@@ -549,14 +551,22 @@ void DownloadSnapshot(SnapshotDownload scenario) {
       return;
     }
 
-    if (request.filename() == "state" && request.offset() == 4) {
-      const auto attempt = ++chunk_attempts;
-      if (scenario == SnapshotDownload::kExpire || (scenario == SnapshotDownload::kRetry && attempt == 1)) {
-        reply(std::make_error_code(std::errc::resource_unavailable_try_again), {});
-      } else {
-        pending.set_value({std::move(packet), std::move(reply)});
+    if (request.filename() == "state") {
+      if (local_limit) {
+        ++chunk_attempts;
+        if (request.count() != 2) {
+          reply(std::make_error_code(std::errc::invalid_argument), {});
+          return;
+        }
+      } else if (request.offset() == 4) {
+        const auto attempt = ++chunk_attempts;
+        if (scenario == SnapshotDownload::kExpire || (scenario == SnapshotDownload::kRetry && attempt == 1)) {
+          reply(std::make_error_code(std::errc::resource_unavailable_try_again), {});
+        } else {
+          pending.set_value({std::move(packet), std::move(reply)});
+        }
+        return;
       }
-      return;
     }
 
     compat::RpcPacket response;
@@ -595,11 +605,14 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Check(error, "start the receiver runtime");
   const auto receiver = runtime->Address() + ":7";
   const bool expire = scenario == SnapshotDownload::kExpire;
+  const auto budget = local_limit ? std::make_shared<const compat::SnapshotRateLimit>(compat::SnapshotRateLimit{
+                                        .reserve = [&](auto) -> std::size_t { return ++reservations == 1 ? 0 : 2; }})
+                                  : nullptr;
   const compat::LiveReplica::Options options{.replica = {.data_directory = destination,
                                                          .group_id = kGroup,
                                                          .local_peer = receiver,
                                                          .snapshot_voters = {.peers = {sender}, .old_peers = {}}},
-                                             .download = {.chunk_bytes = 4},
+                                             .download = {.chunk_bytes = 4, .rate_limit = budget},
                                              .rpc_timeout_ms = expire ? 500 : 10000,
                                              .install_timeout_ms = expire ? 500 : 120000};
   std::atomic<int> restored = 0;
@@ -648,6 +661,16 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   };
 
   const auto storage = destination / "snapshot";
+  if (local_limit) {
+    const auto [ec, packet] = wait_for_install();
+    Check(ec, "finish the locally throttled install");
+    braft::InstallSnapshotResponse response;
+    Require(response.ParseFromString(packet.body) && response.success() && restored == 1,
+            "restore a snapshot read with a local byte budget");
+    Require(chunk_attempts == 8 && reservations == chunk_attempts + 1, "wait for local bytes before sending a request");
+    return;
+  }
+
   if (expire) {
     const auto [ec, packet] = wait_for_install();
     Check(ec, "finish the stalled snapshot install");
@@ -1838,6 +1861,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "snapshot-retry") {
       DownloadSnapshot(SnapshotDownload::kRetry);
       DownloadSnapshot(SnapshotDownload::kExpire);
+      DownloadSnapshot(SnapshotDownload::kLocalLimit);
       return 0;
     }
 
