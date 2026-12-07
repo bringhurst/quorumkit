@@ -118,8 +118,10 @@ ones at the indexes the leader gave them.
 `proposals_same_term_index` shows that each term and index name one
 original write. The proof uses election safety to identify the writer.
 A leader writes after its log tip. It must leave the campaign to receive
-a log edit and start in a higher term to lead again. Two replicas with
-the same term at the same index therefore have the same command there.
+a log edit and start in a higher term to lead again.
+`proposals_same_term_prefix` shows that successive proposals from one
+term extend each other's prefixes in index order. At the same index
+there is just one original write and one command.
 
 `log_matching` also shows that the two replicas agree on every command
 through that index. Each original write records the prefix the leader
@@ -268,9 +270,12 @@ contents or prove crash recovery and application restore.
 
 1. The fixed voter model proves log matching and connects leader commit
    to the quorum's writes. Show that a later leader has each committed
-   entry. Follow the matched entry at a shared voter from replication
-   through its later vote. Use these results to show that two replicas never apply
-   different commands at the same index, including across restarts.
+   entry. `ComparedGrant.candidate_has_prefix` proves the candidate has
+   the prefix if the voter still has the entry and the intervening
+   leaders wrote with that prefix. Follow the matched entry at a shared
+   voter from replication through its later vote to meet those premises.
+   Use these results to prove agreement on commands applied at each
+   index, including across restarts.
 2. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is
