@@ -98,6 +98,20 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
   rw [← planAppend_applies, planned]
   simp [Node.receiveAppend, accepted, Node.log, commandLog]
 
+/-- The append term comes from the sender's durable state. The boundary
+and batch come from a single log view. -/
+theorem Node.makeAppend_source {node : Node} {sender recipient : Peer} {prev count : Nat} {append : Append}
+    (sent : node.makeAppend sender recipient prev count = some append) :
+    append.sender = sender ∧ append.recipient = recipient ∧ append.term = node.hard.term ∧
+      termAt Entry.term node.log append.request.prevIndex = some append.request.prevTerm ∧
+      append.request.entries = (node.entries.drop append.request.prevIndex).take count := by
+  cases boundary : termAt Entry.term node.log prev with
+  | none => simp [Node.makeAppend, boundary] at sent
+  | some term =>
+    simp [Node.makeAppend, boundary] at sent
+    subst append
+    exact ⟨rfl, rfl, rfl, boundary, rfl⟩
+
 /-- A packet gets its entries from the sender's disk at send time. Its
 first entry follows `prev`, so a list offset in the packet adds to `prev`
 to give the same list offset in the sender's log. -/

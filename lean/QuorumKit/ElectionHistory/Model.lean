@@ -234,4 +234,23 @@ inductive Reached (voters : List Peer) : Cluster → Prop
   | next {before after : Cluster} (prior : Reached voters before) (action : Action)
       (taken : step voters before action = some after) : Reached voters after
 
+/-- The steps of one history after an earlier state. Use this to relate
+queued messages to earlier actions, even across a crash and restart. -/
+inductive Continues (voters : List Peer) (earlier : Cluster) : Cluster → Prop where
+  | here : Continues voters earlier earlier
+  | next {before after : Cluster} (prior : Continues voters earlier before) (action : Action)
+      (taken : step voters before action = some after) : Continues voters earlier after
+
+theorem Continues.trans {voters a b c} (first : Continues voters a b) (second : Continues voters b c) :
+    Continues voters a c := by
+  induction second with
+  | here => exact first
+  | next _ action taken ih => exact .next ih action taken
+
+theorem Continues.reached {voters before after} (later : Continues voters before after)
+    (earlier : Reached voters before) : Reached voters after := by
+  induction later with
+  | here => exact earlier
+  | next _ action taken ih => exact .next ih action taken
+
 end QuorumKit.ElectionHistory

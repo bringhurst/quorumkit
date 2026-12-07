@@ -1,3 +1,4 @@
+import QuorumKit.ElectionHistory.AppendSource
 import QuorumKit.ElectionHistory.Provenance
 
 /-!
@@ -11,13 +12,6 @@ terms, so it cannot certify what is on disk at delivery time.
 -/
 
 namespace QuorumKit.ElectionHistory
-
-/-- The steps of one history after an earlier state. Use this to relate
-an acknowledgment to the write that preceded it, even after a crash. -/
-inductive Continues (voters : List Peer) (earlier : Cluster) : Cluster → Prop where
-  | here : Continues voters earlier earlier
-  | next {before after : Cluster} (prior : Continues voters earlier before) (action : Action)
-      (taken : step voters before action = some after) : Continues voters earlier after
 
 private theorem acknowledgment_step {voters before after} (facts : StepFacts voters before after)
     {append : Append} (queued : Message.acknowledged append ∈ after.network) :
@@ -53,7 +47,8 @@ Together with `accepted_append_covers_prefix`, this identifies the exact
 commands on disk through the acknowledged index at that time. -/
 theorem acknowledgment_follows_write {voters cluster} (reached : Reached voters cluster)
     (append : Append) (queued : Message.acknowledged append ∈ cluster.network) :
-    ∃ before, Reached voters before ∧ Continues voters (before.handleAppend append) cluster ∧
+    ∃ before, Reached voters before ∧ Continues voters before cluster ∧
+      Continues voters (before.handleAppend append) cluster ∧
       ((before.handleAppend append).nodes append.recipient).hard.term = append.term ∧
       Message.append append ∈ before.network ∧
       ∃ edit, ((before.nodes append.recipient).planReceive append).2 = some edit := by
@@ -61,11 +56,32 @@ theorem acknowledgment_follows_write {voters cluster} (reached : Reached voters 
   | initial => simp at queued
   | next prior action taken ih =>
     rcases acknowledgment_step (step_facts taken) queued with old | new
-    · obtain ⟨before, reached, later, sent, accepted⟩ := ih old
-      exact ⟨before, reached, .next later action taken, sent, accepted⟩
+    · obtain ⟨before, reached, later, sinceWrite, term, sent, accepted⟩ := ih old
+      exact ⟨before, reached, .next later action taken, .next sinceWrite action taken, term, sent, accepted⟩
     · obtain ⟨rfl, sent, accepted⟩ := new
       obtain ⟨edit, planned⟩ := accepted
       have term := Node.receiveAppend_accepted_term planned
-      exact ⟨_, prior, .here, by simpa [Cluster.handleAppend, Cluster.update] using term, sent, edit, planned⟩
+      exact ⟨_, prior, .next .here action taken, .here,
+        by simpa [Cluster.handleAppend, Cluster.update] using term, sent, edit, planned⟩
+
+/-- A leader can use a queued reply from its live term as evidence that
+this voter wrote the leader's current prefix through the reply's index.
+The witness describes the voter when it accepted the append. It makes
+no claim about what the voter has on disk at delivery. -/
+theorem acknowledgment_matches_live_leader {voters cluster} (reached : Reached voters cluster)
+    (append : Append) (queued : Message.acknowledged append ∈ cluster.network)
+    (sameTerm : (cluster.nodes append.sender).hard.term = append.term)
+    (active : (cluster.nodes append.sender).campaign.isSome = true) :
+    append.through ≤ (cluster.nodes append.sender).entries.length ∧
+      ∃ written, Continues voters written cluster ∧ (written.nodes append.recipient).hard.term = append.term ∧
+        (written.nodes append.recipient).entries.take append.through =
+          (cluster.nodes append.sender).entries.take append.through := by
+  obtain ⟨before, prior, later, sinceWrite, term, sent, _, planned⟩ := acknowledgment_follows_write reached append queued
+  obtain ⟨source, fromBefore, fromNow, boundary, batch⟩ := live_sender_extends_sent_log prior later append sent sameTerm active
+  obtain ⟨fits, covered⟩ := accepted_append_matches_source prior fromBefore boundary batch planned
+  refine ⟨Nat.le_trans fits fromNow.length_le, _, sinceWrite, term, ?_⟩
+  obtain ⟨suffix, extended⟩ := fromNow
+  rw [← extended, List.take_append_of_le_length fits]
+  exact covered.symm
 
 end QuorumKit.ElectionHistory

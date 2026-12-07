@@ -13,17 +13,17 @@ the current leader has already used.
 
 namespace QuorumKit.ElectionHistory
 
-/-- A step that leaves a campaign in the same term cannot move the tip
-backwards. The campaign also had to exist before the step. -/
+/-- A step that leaves a campaign in the same term keeps the old log
+as a prefix. The campaign also had to exist before the step. -/
 private structure Progress (old next : Node) : Prop where
   term : old.hard.term ≤ next.hard.term
   campaign : next.hard.term = old.hard.term → ∀ c, next.campaign = some c →
-    old.campaign.isSome = true ∧ old.entries.length ≤ next.entries.length
+    old.campaign.isSome = true ∧ old.entries <+: next.entries
 
 private theorem progress_same (node : Node) : Progress node node := by
   refine ⟨UInt64.le_refl _, ?_⟩
   intro _ _ active
-  simp [active]
+  exact ⟨by simp [active], List.prefix_refl _⟩
 
 private theorem progress_update {cluster : Cluster} {peer node} (changed : Progress (cluster.nodes peer) node) (id : Peer) :
     Progress (cluster.nodes id) ((cluster.update peer node).nodes id) := by
@@ -53,10 +53,10 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     all_goals
       intro _ c active
       simp at active
-      simp [active]
+      exact ⟨by simp [active], List.prefix_refl _⟩
   | grant grant c _ active _ =>
     apply progress_update
-    exact ⟨UInt64.le_refl _, by simp [active]⟩
+    exact ⟨UInt64.le_refl _, fun _ _ _ => ⟨by simp [active], List.prefix_refl _⟩⟩
   | propose peer _ next written =>
     obtain ⟨entries, term, _, campaign⟩ := Node.propose_writes_command written
     apply progress_update
@@ -70,7 +70,7 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     intro _ c active
     have campaign := node.receiveAppend_campaign append c active
     have kept := (node.receiveAppend_campaign_keeps_log append c active).2
-    change node.campaign.isSome = true ∧ node.entries.length ≤ (node.receiveAppend append).entries.length
+    change node.campaign.isSome = true ∧ node.entries <+: (node.receiveAppend append).entries
     simp [campaign, kept]
   | crash _ =>
     apply progress_update
@@ -80,8 +80,38 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     refine ⟨UInt64.le_refl _, ?_⟩
     intro _ c active
     change (before.nodes peer).campaign = some c at active
-    exact ⟨by simp [active], Nat.le_refl _⟩
+    exact ⟨by simp [active], List.prefix_refl _⟩
   | send _ _ _ _ _ _ _ _ _ | drop _ | unchanged => exact progress_same _
+
+private theorem Progress.trans {a b c : Node} (first : Progress a b) (second : Progress b c) : Progress a c := by
+  refine ⟨UInt64.le_trans first.term second.term, ?_⟩
+  intro same campaign active
+  -- Equal endpoint terms force each intermediate term to be the same.
+  have middle : b.hard.term = a.hard.term := UInt64.le_antisymm (same ▸ second.term) first.term
+  obtain ⟨live, forward⟩ := second.campaign (same.trans middle.symm) campaign active
+  obtain ⟨priorCampaign, priorLive⟩ := Option.isSome_iff_exists.mp live
+  obtain ⟨was, grew⟩ := first.campaign middle priorCampaign priorLive
+  exact ⟨was, grew.trans forward⟩
+
+private theorem progress_continues {voters before after} (later : Continues voters before after) (peer : Peer) :
+    Progress (before.nodes peer) (after.nodes peer) := by
+  induction later with
+  | here => exact progress_same _
+  | next _ _ step ih => exact ih.trans (progress_step (step_facts step) peer)
+
+/-- A replica's durable term never goes backwards, including on reopen. -/
+theorem term_monotone {voters before after} (later : Continues voters before after) (peer : Peer) :
+    (before.nodes peer).hard.term ≤ (after.nodes peer).hard.term := (progress_continues later peer).term
+
+/-- If a campaign is still active in the same term, the replica has kept
+its old log and might have added new entries. In particular, a leader
+that sent an append in this term still has the entries it sent. -/
+theorem campaign_grows_prefix {voters before after} (later : Continues voters before after) (peer : Peer)
+    (steady : (after.nodes peer).hard.term = (before.nodes peer).hard.term)
+    (active : (after.nodes peer).campaign.isSome = true) :
+    (before.nodes peer).campaign.isSome = true ∧ (before.nodes peer).entries <+: (after.nodes peer).entries := by
+  obtain ⟨campaign, live⟩ := Option.isSome_iff_exists.mp active
+  exact (progress_continues later peer).campaign steady campaign live
 
 /-- An earlier writer can use a fresh term. If it can write in the same
 term, it has gone past the index it used for this proposal. -/
@@ -100,7 +130,7 @@ private theorem past_grows {old next : Node} {write : Proposal} (known : Past ol
   have steady : next.hard.term = old.hard.term := sameTerm.symm.trans atOld
   obtain ⟨c, campaign⟩ := Option.isSome_iff_exists.mp active
   obtain ⟨was, grew⟩ := progress.campaign steady c campaign
-  exact Nat.lt_of_lt_of_le (known.2 atOld was) grew
+  exact Nat.lt_of_lt_of_le (known.2 atOld was) grew.length_le
 
 private theorem past_recorded {voters} {before : Cluster} {peer command next}
     (written : (before.nodes peer).propose voters command = some next) :
