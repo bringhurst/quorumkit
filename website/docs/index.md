@@ -13,3 +13,4 @@ bindings can use the C ABI to call the Lean transitions.
 - [How-to guides](./how-to/build-and-test.md) cover builds and testing.
 - [Reference](./reference/library.md) describes the public interfaces.
 - [Explanation](./explanation/architecture-overview.md) describes the core and host.
+- [Recipes](./recipes/versioned-value.md) cover retry-safe updates and worker fencing.

@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 lake build
 lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit
 lake env lean tests/axiom_audit.lean
+lake env lean -DwarningAsError=true examples/recipes/Revision.lean
 
 out=.lake/build/smoke-cmake
 cmake -S tests -B "$out"
