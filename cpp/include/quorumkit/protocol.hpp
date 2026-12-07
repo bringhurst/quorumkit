@@ -60,6 +60,7 @@ struct AppendResponse {
 struct TransferRequest {
   Route route;
   uint64_t term;
+  std::optional<bool> old_leader_stepped_down{};
 };
 
 struct TransferResponse {
