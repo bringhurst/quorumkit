@@ -15,6 +15,16 @@ the leader's log. A match at a later index includes the earlier prefix. -/
 def replicated (configuration : Configuration) (matchIndex : UInt64 → Nat) (index : Nat) : Bool :=
   hasQuorum configuration (fun voter => decide (index ≤ matchIndex voter))
 
+/-- A quorum that matches an index also matches its prefix. Increasing
+any voter match index preserves that quorum. -/
+theorem replicated_mono (configuration : Configuration) (first second : UInt64 → Nat)
+    (earlier later : Nat) (precedes : earlier ≤ later) (grow : ∀ voter, first voter ≤ second voter)
+    (quorum : replicated configuration first later = true) :
+    replicated configuration second earlier = true := by
+  apply hasQuorum_mono configuration _ _ _ quorum
+  intro voter matched
+  exact decide_eq_true (Nat.le_trans precedes (Nat.le_trans (of_decide_eq_true matched) (grow voter)))
+
 /-- A leader advances commit through an entry from its own term. Entries
 before that entry commit with it. The input lists local index and term pairs. -/
 def leaderCommit (configuration : Configuration) (matchIndex : UInt64 → Nat) (term : UInt64) :
@@ -85,6 +95,20 @@ theorem leaderCommit_has_certificate (configuration : Configuration) (matchIndex
     · rw [leaderCommit, ite_eq_right reaches] at advanced ⊢
       rcases ih committed advanced with ⟨mem, majority⟩
       exact ⟨List.mem_cons_of_mem _ mem, majority⟩
+
+/-- Under one configuration and term, increasing the durable match indexes
+cannot lower the commit index selected from the same log. -/
+theorem leaderCommit_mono_matches (configuration : Configuration) (first second : UInt64 → Nat)
+    (term : UInt64) (committed : Nat) (entries : List (Nat × UInt64))
+    (grow : ∀ voter, first voter ≤ second voter) :
+    leaderCommit configuration first term committed entries ≤
+      leaderCommit configuration second term committed entries := by
+  by_cases advanced : committed < leaderCommit configuration first term committed entries
+  · obtain ⟨entry, quorum⟩ := leaderCommit_has_certificate configuration first term committed entries advanced
+    exact leaderCommit_covers_replicated configuration second term _ committed entries entry
+      (replicated_mono configuration first second _ _ (Nat.le_refl _) grow quorum)
+  · exact Nat.le_trans (Nat.le_of_not_gt advanced)
+      (leaderCommit_monotone configuration second term committed entries)
 
 private def matchExample (peer : UInt64) : Nat :=
   if peer = 1 then 6 else if peer = 2 then 5 else if peer = 3 then 4 else 0

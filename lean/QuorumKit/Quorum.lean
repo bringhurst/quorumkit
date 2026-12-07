@@ -21,6 +21,25 @@ def hasQuorum (configuration : Configuration) (votes : UInt64 → Bool) : Bool :
   | .stable voters => hasMajority voters votes
   | .joint oldVoters newVoters => hasMajority oldVoters votes && hasMajority newVoters votes
 
+private theorem hasMajority_mono (voters : List UInt64) (first second : UInt64 → Bool)
+    (extend : ∀ voter, first voter = true → second voter = true)
+    (majority : hasMajority voters first = true) : hasMajority voters second = true := by
+  have counts : voters.countP first ≤ voters.countP second :=
+    List.countP_mono_left fun voter _ vote => extend voter vote
+  simp only [hasMajority, decide_eq_true_eq] at majority ⊢
+  omega
+
+/-- Additional votes preserve a quorum, including both sides of a joint one. -/
+theorem hasQuorum_mono (configuration : Configuration) (first second : UInt64 → Bool)
+    (extend : ∀ voter, first voter = true → second voter = true)
+    (quorum : hasQuorum configuration first = true) : hasQuorum configuration second = true := by
+  cases configuration with
+  | stable voters => exact hasMajority_mono voters first second extend quorum
+  | joint oldVoters newVoters =>
+    obtain ⟨old, new⟩ := Bool.and_eq_true_iff.mp quorum
+    exact Bool.and_eq_true_iff.mpr
+      ⟨hasMajority_mono oldVoters first second extend old, hasMajority_mono newVoters first second extend new⟩
+
 /-- Without a shared voter, each peer contributes at most one vote to the
 sum of the two counts. -/
 private theorem disjoint_votes_fit (voters : List UInt64) (a b : UInt64 → Bool)
