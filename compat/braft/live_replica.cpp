@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "file.hpp"
+#include "peer_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "snapshot_payload.hpp"
 
@@ -87,15 +88,6 @@ class Worker final {
   bool stopping_ = false;
   std::thread thread_;
 };
-
-std::string PeerAddress(std::string_view peer) {
-  const auto index = peer.rfind(':');
-  if (index == std::string_view::npos || peer.substr(0, index).find(':') == std::string_view::npos) {
-    return {};
-  }
-
-  return std::string(peer.substr(0, index));
-}
 
 std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_ms) {
   brpc::ChannelOptions options;
@@ -212,7 +204,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   std::error_code Open() {
-    const auto address = PeerAddress(options.replica.local_peer);
+    const std::string address(detail::PeerEndpoint(options.replica.local_peer));
     if (address.empty()) {
       return Invalid();
     }
@@ -351,7 +343,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   void Send(OutboundRequest request) {
-    const auto address = PeerAddress(request.token.peer);
+    const std::string address(detail::PeerEndpoint(request.token.peer));
     const auto method = request.token.method;
     const auto timeout = method == RpcMethod::kInstallSnapshot ? options.install_timeout_ms : options.rpc_timeout_ms;
     const auto key = std::make_pair(address, timeout);

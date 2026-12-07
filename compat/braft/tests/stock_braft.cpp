@@ -241,7 +241,7 @@ void MixedPeers() {
        .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; }},
       error);
   Check(error, "listen on QuorumKit port");
-  const auto local = runtime->Address() + ":7";
+  const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
 
   const std::string first("quorumkit\0write", 15);
   StockState stock_state;
