@@ -44,6 +44,9 @@ the joint entry's new voters and that the joint entry has committed.
 the replica. When entering joint consensus the shared voter comes from
 the old list. When leaving it the shared voter comes from the new list.
 The old and new stable lists can be disjoint.
+`elected_same_candidate_after_membership_append` uses the shared voter
+across either step. Two winning campaigns in one term name the same
+candidate when their grants agree with one vote record for that term.
 
 These are properties of local transitions. An end-to-end proof needs to
 show which configurations can hold authority at the same time across
