@@ -182,17 +182,19 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         callbacks(std::move(callbacks)),
         joined(stopped.get_future().share()) {}
 
-  bool Enqueue(Event event, bool completion = false) {
+  bool Enqueue(Event event, bool completion = false, std::size_t rpc_bytes = 0) {
     std::scoped_lock lock(ingress);
-    if (closing || (!completion && queued >= options.max_queued)) {
+    if (closing || (!completion && queued >= options.max_queued) ||
+        rpc_bytes > options.max_queued_rpc_bytes - queued_rpc_bytes) {
       return false;
     }
 
-    worker.Post([weak = weak_from_this(), event = std::move(event)] {
+    worker.Post([weak = weak_from_this(), event = std::move(event), rpc_bytes] {
       if (auto self = weak.lock()) {
         {
           std::scoped_lock lock(self->ingress);
           --self->queued;
+          self->queued_rpc_bytes -= rpc_bytes;
         }
 
         event(*self);
@@ -200,6 +202,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       }
     });
     ++queued;
+    queued_rpc_bytes += rpc_bytes;
     return true;
   }
 
@@ -240,9 +243,10 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
             return;
           }
 
-          if (!self->Enqueue([method, packet = std::move(packet), reply](Impl& state) mutable {
-                state.Receive(method, packet, std::move(reply));
-              })) {
+          const auto bytes = packet.body.size() + packet.attachment.size();
+          if (!self->Enqueue([method, packet = std::move(packet),
+                              reply](Impl& state) mutable { state.Receive(method, packet, std::move(reply)); },
+                             false, bytes)) {
             reply(Busy(), {});
           }
         },
@@ -530,6 +534,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   std::mutex ingress;
   std::size_t queued = 0;
+  std::size_t queued_rpc_bytes = 0;
   bool closing = false;
   bool stop_complete = false;
   std::vector<std::function<void()>> stop_callbacks;
@@ -558,8 +563,8 @@ LiveReplica::~LiveReplica() { Join(); }
 
 std::unique_ptr<LiveReplica> LiveReplica::Open(std::shared_ptr<LiveRuntime> runtime, Options options,
                                                Callbacks callbacks, std::error_code& ec) {
-  if (!runtime || !callbacks.apply || options.max_queued == 0 || options.rpc_timeout_ms <= 0 ||
-      options.install_timeout_ms < options.rpc_timeout_ms) {
+  if (!runtime || !callbacks.apply || options.max_queued == 0 || options.max_queued_rpc_bytes == 0 ||
+      options.rpc_timeout_ms <= 0 || options.install_timeout_ms < options.rpc_timeout_ms) {
     ec = Invalid();
     return {};
   }

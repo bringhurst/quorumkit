@@ -43,6 +43,7 @@ class LiveReplica final {
     int rpc_timeout_ms = 1000;
     int install_timeout_ms = 120000;
     std::size_t max_queued = 1024;
+    std::size_t max_queued_rpc_bytes = 128 * 1024 * 1024;  // Request bodies and attachments waiting to run.
 
     // Remove superseded snapshots on the snapshot worker. Keep this off if
     // snapshot files can be in use outside a SnapshotFiles reader.
