@@ -314,7 +314,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
       if (!options.driver.start_snapshot_reader) {
         options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
-          return endpoint.Export(snapshot, address, reader);
+          return endpoint.Export(snapshot, address, reader, options.snapshot_read_limit);
         };
       }
     }

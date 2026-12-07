@@ -12,6 +12,7 @@
 
 #include "file.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
+#include "snapshot_budget.hpp"
 #include "snapshot_directories.hpp"
 #include "snapshot_payload.hpp"
 #include "snapshot_transfer.pb.h"
@@ -68,8 +69,8 @@ std::error_code ReadFileSize(int fd, off_t& size) {
   return {};
 }
 
-std::error_code ReadChunk(int root, const wire::GetFileRequest& request, std::size_t max_size, std::string& bytes,
-                          bool& eof) {
+std::error_code ReadChunk(int root, const wire::GetFileRequest& request, const SnapshotFiles::Options& options,
+                          std::string& bytes, bool& eof) {
   std::error_code ec;
   const auto file = OpenSnapshotFile(root, request.filename(), ec);
   if (ec) {
@@ -88,18 +89,25 @@ std::error_code ReadChunk(int root, const wire::GetFileRequest& request, std::si
   }
 
   const auto remaining = static_cast<uint64_t>(size - request.offset());
-  uint64_t count = std::min(remaining, static_cast<uint64_t>(request.count()));
-  if (count > max_size && !request.read_partly()) {
+  const auto count = std::min(remaining, static_cast<uint64_t>(request.count()));
+  if (count > options.max_chunk_bytes && !request.read_partly()) {
     return std::make_error_code(std::errc::message_size);
   }
 
-  count = std::min(count, static_cast<uint64_t>(max_size));
-  bytes.resize(static_cast<std::size_t>(count));
+  const auto max_bytes = static_cast<std::size_t>(std::min<uint64_t>(count, options.max_chunk_bytes));
+  detail::SnapshotBudget budget(options.rate_limit.get(), max_bytes);
+  const auto allowed = budget.Available();
+  if (allowed == 0 || (allowed < max_bytes && !request.read_partly())) {
+    return std::make_error_code(std::errc::resource_unavailable_try_again);
+  }
+
+  bytes.resize(allowed);
+  budget.Consume(allowed);
   if (auto read_error = detail::ReadAt(file.Get(), static_cast<off_t>(request.offset()), bytes)) {
     return read_error;
   }
 
-  eof = count == remaining;
+  eof = allowed == remaining;
   return {};
 }
 
@@ -258,7 +266,7 @@ std::error_code SnapshotFiles::GetFile(const RpcPacket& request, RpcPacket& resp
       return std::make_error_code(std::errc::operation_not_permitted);
     }
 
-    if (auto ec = ReadChunk(impl_->directory.Get(), message, impl_->options.max_chunk_bytes, bytes, eof)) {
+    if (auto ec = ReadChunk(impl_->directory.Get(), message, impl_->options, bytes, eof)) {
       return ec;
     }
 

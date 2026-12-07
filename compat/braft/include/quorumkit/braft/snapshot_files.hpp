@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "quorumkit/braft/message.hpp"
+#include "quorumkit/braft/snapshot_rate_limit.hpp"
 
 namespace quorumkit::braft {
 
@@ -24,6 +25,7 @@ class SnapshotFiles final {
   struct Options {
     int64_t reader_id;
     std::size_t max_chunk_bytes = 1024 * 1024;
+    std::shared_ptr<const SnapshotRateLimit> rate_limit{};
   };
 
   [[nodiscard]] static std::unique_ptr<SnapshotFiles> Open(const std::filesystem::path& directory, Options options,

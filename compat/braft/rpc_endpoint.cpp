@@ -304,7 +304,7 @@ RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, Rp
 }
 
 std::error_code RpcEndpoint::Export(const PublishedSnapshot& snapshot, std::string_view advertised_address,
-                                    SnapshotExport& offer) {
+                                    SnapshotExport& offer, std::shared_ptr<const SnapshotRateLimit> rate_limit) {
   int64_t id;
   {
     std::scoped_lock lock(impl_->routes->mutex);
@@ -319,7 +319,8 @@ std::error_code RpcEndpoint::Export(const PublishedSnapshot& snapshot, std::stri
   }
 
   std::error_code ec;
-  std::shared_ptr<const SnapshotFiles> files = SnapshotFiles::Open(snapshot.directory, {.reader_id = id}, ec);
+  std::shared_ptr<const SnapshotFiles> files =
+      SnapshotFiles::Open(snapshot.directory, {.reader_id = id, .rate_limit = std::move(rate_limit)}, ec);
   if (ec) {
     return ec;
   }
