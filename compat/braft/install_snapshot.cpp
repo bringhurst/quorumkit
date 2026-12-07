@@ -191,4 +191,185 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
   return ec;
 }
 
+std::error_code FollowerReceiver::SaveSnapshot(uint64_t applied, const StagedSnapshot::Capture& capture) {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (applied <= options_.snapshot.index || applied > committed_ || !capture) {
+    return Invalid();
+  }
+
+  const auto offset = static_cast<std::size_t>(applied - options_.snapshot.index);
+  const auto term = terms_.at(offset - 1);
+  VoterConfiguration voters;
+  uint64_t index;
+  if (auto ec = ReadVotersThrough(applied, voters, index)) {
+    failed_ = true;
+    return ec;
+  }
+
+  if (voters.peers.empty()) {
+    return Invalid();
+  }
+
+  if (auto ec = MakeSnapshotDirectory(options_.data_directory)) {
+    return ec;
+  }
+
+  std::error_code ec;
+  auto stage = StagedSnapshot::CaptureLocal(options_.data_directory / "snapshot",
+                                            {.index = static_cast<int64_t>(applied),
+                                             .term = static_cast<int64_t>(term),
+                                             .peers = voters.peers,
+                                             .old_peers = voters.old_peers,
+                                             .files = {}},
+                                            capture, ec);
+  if (ec) {
+    return ec;
+  }
+
+  if (auto error = stage->Publish()) {
+    failed_ = stage->Published();
+    return error;
+  }
+
+  failed_ = true;
+  if (auto error = log_->CompactPrefix(static_cast<int64_t>(applied) + 1)) {
+    return error;
+  }
+
+  terms_.erase(terms_.begin(), terms_.begin() + offset);
+  options_.snapshot = {.term = term, .index = applied};
+  options_.snapshot_voters = std::move(voters);
+  if (configuration_index_ <= applied) {
+    configuration_index_ = applied;
+  }
+
+  failed_ = false;
+  return {};
+}
+
+std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, const StartSnapshotReader& start,
+                                                      SnapshotCall& call) {
+  Status leader;
+  if (auto ec = GetStatus(leader)) {
+    return ec;
+  }
+
+  if (leader.role != QUORUMKIT_LEADER) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  const auto remote = progress_.find(peer);
+  if (!start || remote == progress_.end() || remote->second.next > options_.snapshot.index) {
+    return Invalid();
+  }
+
+  auto& progress = remote->second;
+  if (progress.pending) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  if (replication_id_ == std::numeric_limits<uint64_t>::max()) {
+    return std::make_error_code(std::errc::value_too_large);
+  }
+
+  std::optional<PublishedSnapshot> snapshot;
+  if (auto ec = LoadLatestSnapshot(options_.data_directory / "snapshot", snapshot)) {
+    return ec;
+  }
+
+  const SnapshotManifest applied{.index = static_cast<int64_t>(options_.snapshot.index),
+                                 .term = static_cast<int64_t>(options_.snapshot.term),
+                                 .peers = options_.snapshot_voters.peers,
+                                 .old_peers = options_.snapshot_voters.old_peers,
+                                 .files = {}};
+  if (!snapshot || !SameSnapshotMetadata(snapshot->manifest, applied)) {
+    return Invalid();
+  }
+
+  SnapshotExport offered;
+  if (auto ec = start(*snapshot, offered)) {
+    return ec;
+  }
+
+  RemoteSnapshotReader reader;
+  if (!offered.reader || ParseSnapshotUri(offered.uri, reader) ||
+      !ReaderMatchesSender(reader.address, options_.local_peer)) {
+    return Invalid();
+  }
+
+  SnapshotCall next{.id = replication_id_ + 1, .packet = {}, .reader = std::move(offered.reader)};
+  const InstallSnapshotRequest request{.group_id = options_.group_id,
+                                       .server_id = options_.local_peer,
+                                       .peer_id = remote->first,
+                                       .term = durable_.term,
+                                       .snapshot = applied,
+                                       .uri = std::move(offered.uri)};
+  if (auto ec = EncodeInstallSnapshot(request, next.packet)) {
+    return ec;
+  }
+
+  replication_id_ = next.id;
+  progress.pending = {.id = next.id, .last = options_.snapshot.index, .snapshot = true};
+  call = std::move(next);
+  return {};
+}
+
+std::error_code FollowerReceiver::FinishSnapshot(std::string_view peer, uint64_t call_id, const RpcPacket* response,
+                                                 bool* contact) {
+  if (contact) {
+    *contact = false;
+  }
+
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  const auto remote = progress_.find(peer);
+  if (status.role != QUORUMKIT_LEADER || remote == progress_.end()) {
+    return {};
+  }
+
+  auto& progress = remote->second;
+  if (!progress.pending || !progress.pending->snapshot || progress.pending->id != call_id) {
+    return {};
+  }
+
+  const auto installed = progress.pending->last;
+  progress.pending.reset();
+  if (!response) {
+    return {};
+  }
+
+  InstallSnapshotResponse reply;
+  if (auto ec = DecodeInstallResponse(*response, reply)) {
+    return ec;
+  }
+
+  if (reply.term > durable_.term) {
+    return ObserveHigherTerm(static_cast<uint64_t>(reply.term));
+  }
+
+  if (reply.term < durable_.term) {
+    return {};
+  }
+
+  if (contact) {
+    *contact = true;
+  }
+
+  if (reply.success) {
+    progress.confirmed = true;
+    progress.matched = installed;
+    progress.next = installed + 1;
+    return AdvanceCommit(status);
+  }
+
+  return {};
+}
+
 }  // namespace quorumkit::braft

@@ -172,7 +172,12 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
 }
 
 std::error_code FollowerReceiver::RecoverVoters() {
-  for (int64_t index = log_->LastIndex(); index > static_cast<int64_t>(options_.snapshot.index); --index) {
+  return ReadVotersThrough(static_cast<uint64_t>(log_->LastIndex()), voters_, configuration_index_);
+}
+
+std::error_code FollowerReceiver::ReadVotersThrough(uint64_t last, VoterConfiguration& voters,
+                                                    uint64_t& configuration_index) const {
+  for (int64_t index = static_cast<int64_t>(last); index > static_cast<int64_t>(options_.snapshot.index); --index) {
     if (log_->Type(index) != EntryType::kConfiguration) {
       continue;
     }
@@ -187,19 +192,19 @@ std::error_code FollowerReceiver::RecoverVoters() {
       return std::make_error_code(std::errc::illegal_byte_sequence);
     }
 
-    VoterConfiguration voters{.peers = {configuration.peers().begin(), configuration.peers().end()},
-                              .old_peers = {configuration.old_peers().begin(), configuration.old_peers().end()}};
-    if (!ValidVoters(voters)) {
+    VoterConfiguration recovered{.peers = {configuration.peers().begin(), configuration.peers().end()},
+                                 .old_peers = {configuration.old_peers().begin(), configuration.old_peers().end()}};
+    if (!ValidVoters(recovered)) {
       return std::make_error_code(std::errc::illegal_byte_sequence);
     }
 
-    voters_ = std::move(voters);
-    configuration_index_ = static_cast<uint64_t>(index);
+    voters = std::move(recovered);
+    configuration_index = static_cast<uint64_t>(index);
     return {};
   }
 
-  voters_ = options_.snapshot_voters;
-  configuration_index_ = options_.snapshot.index;
+  voters = options_.snapshot_voters;
+  configuration_index = options_.snapshot.index;
   return {};
 }
 

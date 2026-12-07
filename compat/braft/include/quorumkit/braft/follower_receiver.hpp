@@ -88,6 +88,16 @@ class FollowerReceiver final {
                                              std::optional<std::string_view> response, bool* contact = nullptr);
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
 
+  // Use the published snapshot when the next append needs a compacted
+  // entry. Keep the returned reader alive until the reply or timeout.
+  [[nodiscard]] std::error_code MakeSnapshotRequest(std::string_view peer, const StartSnapshotReader& start,
+                                                    SnapshotCall& call);
+  [[nodiscard]] std::error_code FinishSnapshot(std::string_view peer, uint64_t call_id, const RpcPacket* response,
+                                               bool* contact = nullptr);
+
+  // Capture application state at an applied index and compact through it.
+  [[nodiscard]] std::error_code SaveSnapshot(uint64_t applied, const StagedSnapshot::Capture& capture);
+
   using LoadSnapshot = std::function<std::error_code(const std::filesystem::path&, const SnapshotManifest&)>;
 
   // A pending download leaves the response untouched. Fetch on a worker,
@@ -111,16 +121,17 @@ class FollowerReceiver final {
     SnapshotManifest expected;
   };
 
-  struct PendingAppend {
+  struct PendingReplication {
     uint64_t id;
     uint64_t last;
+    bool snapshot = false;
   };
 
   struct Progress {
     uint64_t next;
     uint64_t matched = 0;
     bool confirmed = false;
-    std::optional<PendingAppend> pending{};
+    std::optional<PendingReplication> pending{};
   };
 
   FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
@@ -131,7 +142,10 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
                                                      uint64_t request_term, std::string_view response, Status& status);
   [[nodiscard]] std::error_code RecoverVoters();
+  [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
+                                                  uint64_t& configuration_index) const;
   [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
+  [[nodiscard]] std::error_code ObserveHigherTerm(uint64_t term);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);
   void StartReplication(Status leader);
   void AddReplicationPeers(std::span<const std::string> peers, uint64_t next);
@@ -153,7 +167,7 @@ class FollowerReceiver final {
   uint64_t committed_;
   std::map<std::string, Progress, std::less<>> progress_;
   std::optional<std::vector<std::string>> catching_up_;
-  uint64_t append_id_ = 0;
+  uint64_t replication_id_ = 0;
   uint64_t snapshot_id_ = 0;
   std::optional<PendingSnapshot> pending_snapshot_;
   uint64_t pre_vote_round_ = 0;

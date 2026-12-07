@@ -22,6 +22,7 @@ struct DriverOptions {
   uint64_t seed = 0;
   std::size_t max_entries_per_append = 128;
   std::size_t max_bytes_per_append = 64 * 1024 * 1024;
+  StartSnapshotReader start_snapshot_reader{};
 };
 
 struct RequestToken {
@@ -29,8 +30,9 @@ struct RequestToken {
   RpcMethod method;
   uint64_t term = 0;
   uint64_t round = 0;
-  uint64_t append_id = 0;
+  uint64_t replication_id = 0;
   TimeMs queued_at = 0;
+  std::shared_ptr<const void> snapshot_reader{};
 };
 
 struct OutboundRequest {
@@ -61,6 +63,9 @@ class Driver final {
   [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
                                                         const FollowerReceiver::LoadSnapshot& load,
                                                         RpcPacket& response);
+  // Capture application state on the driver thread at AppliedIndex(). The
+  // callback must not call back into the driver.
+  [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& capture);
   [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
 
   // The position identifies a durable local entry. The host observes its

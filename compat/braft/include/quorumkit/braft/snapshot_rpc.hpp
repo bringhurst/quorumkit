@@ -25,6 +25,21 @@ struct InstallSnapshotResponse {
 [[nodiscard]] std::error_code DecodeInstallResponse(const RpcPacket& packet, InstallSnapshotResponse& response);
 [[nodiscard]] std::error_code EncodeInstallResponse(const InstallSnapshotResponse& response, RpcPacket& packet);
 
+struct SnapshotExport {
+  std::string uri;
+  std::shared_ptr<const void> reader;
+};
+
+// Open a reader for the published files. The returned handle keeps the
+// reader and files available until the install request completes.
+using StartSnapshotReader = std::function<std::error_code(const PublishedSnapshot&, SnapshotExport&)>;
+
+struct SnapshotCall {
+  uint64_t id;
+  RpcPacket packet;
+  std::shared_ptr<const void> reader;
+};
+
 struct SnapshotDownloadTask {
   uint64_t id;
   RemoteSnapshotReader reader;

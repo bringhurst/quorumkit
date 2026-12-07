@@ -33,12 +33,12 @@ Driver::Driver(std::unique_ptr<FollowerReceiver> replica, std::string self, Driv
                uint64_t applied, Apply apply)
     : replica_(std::move(replica)),
       self_(std::move(self)),
-      options_(options),
+      options_(std::move(options)),
       apply_(std::move(apply)),
       now_(now),
       election_deadline_(now),
       applied_(applied),
-      random_state_(PeerSeed(self_, options.seed)) {
+      random_state_(PeerSeed(self_, options_.seed)) {
   ResetElection();
 }
 
@@ -58,7 +58,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions options, DriverOptions driv
   }
 
   return std::unique_ptr<Driver>(
-      new Driver(std::move(replica), std::move(self), driver, now, applied, std::move(apply)));
+      new Driver(std::move(replica), std::move(self), std::move(driver), now, applied, std::move(apply)));
 }
 
 std::error_code Driver::GetStatus(Status& status) const {
@@ -187,7 +187,26 @@ std::error_code Driver::QueueAppends() {
     AppendCall call;
     const auto ec =
         replica_->MakeAppendRequest(peer, options_.max_entries_per_append, options_.max_bytes_per_append, call);
-    if (ec == std::errc::operation_in_progress || ec == std::errc::result_out_of_range) {
+    if (ec == std::errc::operation_in_progress) {
+      continue;
+    }
+
+    if (ec == std::errc::result_out_of_range) {
+      if (!options_.start_snapshot_reader) {
+        continue;
+      }
+
+      SnapshotCall install;
+      if (auto error = replica_->MakeSnapshotRequest(peer, options_.start_snapshot_reader, install)) {
+        return error;
+      }
+
+      outgoing_.push_back({.token = {.peer = peer,
+                                     .method = RpcMethod::kInstallSnapshot,
+                                     .replication_id = install.id,
+                                     .queued_at = now_,
+                                     .snapshot_reader = std::move(install.reader)},
+                           .packet = std::move(install.packet)});
       continue;
     }
 
@@ -201,7 +220,7 @@ std::error_code Driver::QueueAppends() {
     }
 
     outgoing_.push_back(
-        {.token = {.peer = peer, .method = RpcMethod::kAppendEntries, .append_id = call.id, .queued_at = now_},
+        {.token = {.peer = peer, .method = RpcMethod::kAppendEntries, .replication_id = call.id, .queued_at = now_},
          .packet = {.body = std::move(call.body), .attachment = std::move(call.attachment)}});
   }
 
@@ -303,6 +322,15 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& reques
   return EndEvent(before, result, contact);
 }
 
+std::error_code Driver::SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& capture) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  return EndEvent(before, replica_->SaveSnapshot(applied_, capture));
+}
+
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
                                                 const FollowerReceiver::LoadSnapshot& load, RpcPacket& response) {
   Status before;
@@ -325,9 +353,15 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
     return ec;
   }
 
-  if (reply && !reply->attachment.empty()) {
+  const bool append = token.method == RpcMethod::kAppendEntries;
+  const bool snapshot = token.method == RpcMethod::kInstallSnapshot;
+  if ((append || snapshot) && token.queued_at > now) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (!snapshot && reply && !reply->attachment.empty()) {
     if (token.method == RpcMethod::kAppendEntries) {
-      if (auto ec = replica_->FinishAppend(token.peer, token.append_id, std::nullopt)) {
+      if (auto ec = replica_->FinishAppend(token.peer, token.replication_id, std::nullopt)) {
         return EndEvent(before, ec);
       }
     }
@@ -348,14 +382,16 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
         result = replica_->ReceiveVoteReply(token.peer, token.term, reply->body, after);
       }
       break;
-    case RpcMethod::kAppendEntries: {
-      if (token.queued_at > now) {
-        return std::make_error_code(std::errc::invalid_argument);
+    case RpcMethod::kAppendEntries:
+    case RpcMethod::kInstallSnapshot: {
+      bool contact;
+      if (append) {
+        result = replica_->FinishAppend(token.peer, token.replication_id,
+                                        reply ? std::optional<std::string_view>{reply->body} : std::nullopt, &contact);
+      } else {
+        result = replica_->FinishSnapshot(token.peer, token.replication_id, reply ? &*reply : nullptr, &contact);
       }
 
-      bool contact;
-      result = replica_->FinishAppend(token.peer, token.append_id,
-                                      reply ? std::optional<std::string_view>{reply->body} : std::nullopt, &contact);
       if (!result && contact) {
         last_contact_[token.peer] = token.queued_at;
       }

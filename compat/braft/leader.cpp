@@ -330,7 +330,7 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
     return std::make_error_code(std::errc::result_out_of_range);
   }
 
-  if (append_id_ == std::numeric_limits<uint64_t>::max()) {
+  if (replication_id_ == std::numeric_limits<uint64_t>::max()) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
@@ -372,12 +372,12 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
     request.entries.push_back(std::move(entry));
   }
 
-  AppendCall next{.id = append_id_ + 1, .body = {}, .attachment = {}};
+  AppendCall next{.id = replication_id_ + 1, .body = {}, .attachment = {}};
   if (auto ec = EncodeAppendEntries(request, next.body, next.attachment)) {
     return ec;
   }
 
-  append_id_ = next.id;
+  replication_id_ = next.id;
   progress.pending = {.id = next.id, .last = previous + request.entries.size()};
   call = std::move(next);
   return {};
@@ -400,7 +400,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   }
 
   auto& progress = remote->second;
-  if (!progress.pending || progress.pending->id != call_id) {
+  if (!progress.pending || progress.pending->snapshot || progress.pending->id != call_id) {
     return {};
   }
 
@@ -420,14 +420,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   }
 
   if (reply.term > durable_.term) {
-    const auto next = replica_.ObserveTerm(static_cast<uint64_t>(reply.term));
-    failed_ = true;
-    if (auto ec = Persist(next.hard_state)) {
-      return ec;
-    }
-
-    failed_ = false;
-    return {};
+    return ObserveHigherTerm(static_cast<uint64_t>(reply.term));
   }
 
   if (reply.term < durable_.term) {
@@ -451,6 +444,19 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   }
 
   progress.next = std::max(next, progress.matched + 1);
+  return {};
+}
+
+std::error_code FollowerReceiver::ObserveHigherTerm(uint64_t term) {
+  const auto next = replica_.ObserveTerm(term);
+  failed_ = true;
+  if (auto ec = Persist(next.hard_state)) {
+    return ec;
+  }
+
+  progress_.clear();
+  catching_up_.reset();
+  failed_ = false;
   return {};
 }
 

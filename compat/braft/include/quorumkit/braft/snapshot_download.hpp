@@ -23,13 +23,22 @@ struct SnapshotDownloadOptions {
   uint64_t max_snapshot_bytes = uint64_t{1} << 40;
 };
 
-// Download on a worker. Fetch sends one get_file call and waits for its
-// reply. The caller authenticates the peer and owns the RPC timeouts.
-// Only the position and voter lists in expected are used.
+// Own a private directory until publication. Downloads can run on a worker.
+// Fetch sends one get_file call and waits for its reply. The caller
+// authenticates the peer and owns RPC timeouts.
 class StagedSnapshot final {
  public:
   using Fetch = std::function<std::error_code(const RpcPacket& request, RpcPacket& response)>;
+  using Capture = std::function<std::error_code(const std::filesystem::path&, std::vector<SnapshotFile>&)>;
 
+  // Write the application state into the given directory. List every file
+  // and close it before returning. Only regular files and directories are
+  // allowed. The caller does not need to sync them.
+  [[nodiscard]] static std::unique_ptr<StagedSnapshot> CaptureLocal(const std::filesystem::path& storage,
+                                                                    SnapshotManifest metadata, const Capture& capture,
+                                                                    std::error_code& ec);
+
+  // Only the position and voter lists in expected are used.
   [[nodiscard]] static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage,
                                                                 const SnapshotManifest& expected, int64_t reader_id,
                                                                 SnapshotDownloadOptions options, const Fetch& fetch,
@@ -50,6 +59,8 @@ class StagedSnapshot final {
 
  private:
   StagedSnapshot(std::filesystem::path directory, SnapshotManifest manifest);
+  static std::unique_ptr<StagedSnapshot> Create(const std::filesystem::path& storage, SnapshotManifest manifest,
+                                                std::error_code& ec);
 
   std::filesystem::path directory_;
   SnapshotManifest manifest_;

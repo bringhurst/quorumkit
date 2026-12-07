@@ -118,7 +118,8 @@ back to braft and reads their contents.
 The [snapshot manifest codec](compat/braft/include/quorumkit/braft/snapshot_manifest.hpp)
 reads `__raft_snapshot_meta` from the latest published snapshot directory. It
 preserves the snapshot position, joint configuration, and per-file metadata.
-The host owns snapshot files and directory publication.
+The host writes and loads application files. QuorumKit syncs and publishes the
+snapshot directory before compacting the log.
 
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
 build `test_quorumkit_hard_state`, `test_quorumkit_log_record`,
@@ -192,13 +193,16 @@ or timeout. `NextDeadline()` tells the host when to call `Tick()`. Route incomin
 call `CompleteSnapshotInstall()` on the replica thread. Installation checks the
 term again, publishes the snapshot, and loads it before replying. Pass that
 published snapshot on reopen. Recovery can finish the log rebase if the replica
-stopped after publication. The driver
+stopped after publication. Use `SaveSnapshot()` to capture the state at the last
+applied index and compact through it. Set `start_snapshot_reader` so the leader
+can offer its published snapshot to a peer that needs compacted entries. Keep
+the reader in the request token until completion or timeout. The host manages
+snapshot cleanup and must keep a directory while a reader uses it. The driver
 checks the expected term on proposals and applies commits in order. A leader
 steps down when current replies no longer reach a quorum. This check does not
 grant a read lease. The driver stops on apply errors. The Northguard driver
 tests use a virtual clock and a network
 queue to test failover, log repair, membership changes, and replay.
 
-The proofs cover the Lean rules. A leader still needs to offer a snapshot
-when a follower falls behind the available log. Leadership transfer and
-broker integration still need drivers.
+The proofs cover the Lean rules. Leadership transfer and broker integration
+remain open.

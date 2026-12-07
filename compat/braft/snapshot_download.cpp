@@ -167,6 +167,50 @@ std::error_code SyncDirectories(const std::set<std::filesystem::path>& directori
   return {};
 }
 
+std::error_code SyncCapturedFiles(const std::filesystem::path& root, const SnapshotManifest& manifest,
+                                  std::set<std::filesystem::path>& directories) {
+  const auto invalid = std::make_error_code(std::errc::invalid_argument);
+  std::set<std::string> names;
+  for (const auto& file : manifest.files) {
+    if (file.source == FileSource::kReference || !names.insert(file.name).second) {
+      return invalid;
+    }
+  }
+
+  std::error_code ec;
+  const std::filesystem::recursive_directory_iterator end;
+  for (std::filesystem::recursive_directory_iterator it(root, ec); it != end && !ec; it.increment(ec)) {
+    const auto status = it->symlink_status(ec);
+    if (ec) {
+      return ec;
+    }
+
+    if (std::filesystem::is_directory(status)) {
+      directories.insert(it->path());
+      continue;
+    }
+
+    if (!std::filesystem::is_regular_file(status) || names.erase(it->path().lexically_relative(root).string()) == 0) {
+      return invalid;
+    }
+
+    const detail::File file(open(it->path().c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+    if (file.Get() < 0) {
+      return detail::SysError();
+    }
+
+    if (auto error = detail::SyncFile(file.Get())) {
+      return error;
+    }
+  }
+
+  if (ec) {
+    return ec;
+  }
+
+  return names.empty() ? std::error_code{} : invalid;
+}
+
 }  // namespace
 
 std::error_code ParseSnapshotUri(std::string_view uri, RemoteSnapshotReader& reader) {
@@ -204,6 +248,50 @@ StagedSnapshot::~StagedSnapshot() {
   }
 }
 
+std::unique_ptr<StagedSnapshot> StagedSnapshot::Create(const std::filesystem::path& storage, SnapshotManifest manifest,
+                                                       std::error_code& ec) {
+  const detail::File parent(open(storage.c_str(), kReadDirectory));
+  if (parent.Get() < 0) {
+    ec = detail::SysError();
+    return {};
+  }
+
+  auto directory = (storage / "stage.XXXXXX").string();
+  if (!mkdtemp(directory.data())) {
+    ec = detail::SysError();
+    return {};
+  }
+
+  ec.clear();
+  return std::unique_ptr<StagedSnapshot>(new StagedSnapshot(std::move(directory), std::move(manifest)));
+}
+
+std::unique_ptr<StagedSnapshot> StagedSnapshot::CaptureLocal(const std::filesystem::path& storage,
+                                                             SnapshotManifest metadata, const Capture& capture,
+                                                             std::error_code& ec) {
+  if (!capture || !metadata.files.empty() || metadata.index <= 0 || metadata.term <= 0) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  auto stage = Create(storage, std::move(metadata), ec);
+  if (!stage || (ec = capture(stage->directory_, stage->manifest_.files))) {
+    return {};
+  }
+
+  std::set<std::filesystem::path> directories{stage->directory_};
+  ec = SyncCapturedFiles(stage->directory_, stage->manifest_, directories);
+  if (!ec) {
+    ec = SaveSnapshotManifest(stage->directory_, stage->manifest_);
+  }
+
+  if (!ec) {
+    ec = SyncDirectories(directories);
+  }
+
+  return ec ? nullptr : std::move(stage);
+}
+
 std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::path& storage,
                                                          const SnapshotManifest& expected, int64_t reader_id,
                                                          SnapshotDownloadOptions options, const Fetch& fetch,
@@ -214,25 +302,17 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
     return {};
   }
 
-  const detail::File parent(open(storage.c_str(), kReadDirectory));
-  if (parent.Get() < 0) {
-    ec = detail::SysError();
-    return {};
-  }
-
   SnapshotManifest manifest;
   ec = FetchManifest(fetch, reader_id, options.chunk_bytes, expected, manifest);
   if (ec) {
     return {};
   }
 
-  auto temporary = (storage / "download.XXXXXX").string();
-  if (!mkdtemp(temporary.data())) {
-    ec = detail::SysError();
+  auto stage = Create(storage, std::move(manifest), ec);
+  if (!stage) {
     return {};
   }
 
-  auto stage = std::unique_ptr<StagedSnapshot>(new StagedSnapshot(std::move(temporary), std::move(manifest)));
   std::set<std::filesystem::path> directories{stage->directory_};
   uint64_t budget = options.max_snapshot_bytes;
   for (const auto& file : stage->manifest_.files) {
