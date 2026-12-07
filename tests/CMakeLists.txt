@@ -7,7 +7,7 @@ find_package(Threads REQUIRED)
 
 add_executable(vote_c vote_smoke.c)
 set_target_properties(vote_c PROPERTIES C_STANDARD 11)
-target_link_libraries(vote_c PRIVATE quorumkit_native)
+target_link_libraries(vote_c PRIVATE QuorumKit::C)
 add_test(NAME vote_c COMMAND vote_c)
 
 foreach(name vote append election snapshot threads recovery)

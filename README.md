@@ -19,8 +19,8 @@ dependencies, and exercise the C and C++ interfaces.
 ## Library layout
 
 - [`lean/`](lean/) contains the consensus rules and their proofs.
-- [`cpp/include/quorumkit.h`](cpp/include/quorumkit.h) defines the C ABI.
-- [`cpp/include/quorumkit/`](cpp/include/quorumkit/) contains the C++ API.
+- [`c/`](c/) wraps Lean and defines the C ABI in [`quorumkit.h`](c/include/quorumkit.h).
+- [`cpp/`](cpp/) builds the C++ library on that ABI.
 - [`compat/`](compat/) contains optional compatibility adapters.
 
 Create, use, and destroy each `Replica` on one thread. A direct caller must

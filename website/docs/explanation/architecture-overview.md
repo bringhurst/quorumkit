@@ -1,4 +1,14 @@
+---
+description: How the Lean core, C ABI, C++ library, and host fit together.
+---
+
 # Architecture
+
+![Concentric circles showing the Lean core, the C ABI, the C++ library, and the host or adapter](./layers.svg)
+
+Read the rings from the center out. Each layer wraps the one inside it.
+The host picks the C or C++ interface it needs. An adapter uses the library
+as a host would.
 
 The Lean library decides Raft transitions. It tracks terms, votes, leader
 state, and voter lists. It checks log edits and commit advances.
