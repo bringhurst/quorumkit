@@ -1420,6 +1420,53 @@ void OpenLegacyLogStorage(bool registered) {
 #endif
 }
 
+void BootstrapRegisteredLog(int64_t snapshot_index) {
+  DataDirectory directory;
+  Server server;
+  const bool snapshot = snapshot_index != 0;
+  static LegacyLogDisk empty;
+  static LegacyLogDisk compacted;
+  static const TestLogStorage empty_extension(empty);
+  static const TestLogStorage compacted_extension(compacted);
+  auto& disk = snapshot ? compacted : empty;
+  const auto* scheme = snapshot ? "checkpoint-store" : "bootstrap-store";
+  braft::log_storage_extension()->RegisterOrDie(scheme, snapshot ? &compacted_extension : &empty_extension);
+
+  App seed(snapshot ? std::vector<std::string>{"checkpoint"} : std::vector<std::string>{});
+  auto bootstrap = OptionsForBootstrap(directory.Path(), server.peer(), seed, snapshot_index);
+  bootstrap.log_uri = std::string(scheme) + "://test- disk";
+  const auto meta = directory.Path() / "raft_meta";
+  std::filesystem::create_directory(meta);
+  if (snapshot) {
+    std::filesystem::create_directory(directory.Path() / "snapshot");
+  }
+
+  disk.first = 5;
+  assert(braft::bootstrap(bootstrap) == -1 && seed.closed == 0);
+  assert(disk.first == 5 && disk.entries.empty() && disk.opens == 1 && disk.closes == 1);
+  assert(std::filesystem::is_empty(meta));
+
+  disk.first = 1;
+  assert(braft::bootstrap(bootstrap) == 0 && seed.closed == 1);
+  assert(disk.first == snapshot_index + 1 && disk.entries.size() == 1);
+  const auto& entry = *disk.entries.front();
+  assert(entry.type == braft::ENTRY_TYPE_CONFIGURATION && entry.id.index == snapshot_index + 1 && entry.id.term == 1);
+  assert(entry.peers && *entry.peers == std::vector{server.peer()});
+  assert(!std::filesystem::exists(directory.Path() / "log"));
+  assert(braft::bootstrap(bootstrap) == -1 && seed.closed == 1 && disk.opens == 2 && disk.closes == 2);
+
+  App recovered;
+  braft::Node node("boot-custom-log", server.peer());
+  auto options = directory.Options(recovered);
+  options.log_uri = bootstrap.log_uri;
+  options.snapshot_uri = bootstrap.snapshot_uri;
+  options.snapshot_interval_s = 0;
+  assert(node.init(options) == 0 && recovered.restores == int(snapshot));
+  assert(recovered.WaitForLeader() > 1 && Submit(node, "new write") == 0);
+  recovered.WaitForDataAndVoters(
+      snapshot ? std::vector<std::string>{"checkpoint", "new write"} : std::vector<std::string>{"new write"}, 1);
+}
+
 void ReadLegacyConfigurationRecords() {
   braft::PeerId a;
   braft::PeerId b;
@@ -1579,6 +1626,8 @@ int main(int argc, char** argv) {
   ReadLegacyConfigurationRecords();
   OpenLegacyLogStorage(false);
   OpenLegacyLogStorage(true);
+  BootstrapRegisteredLog(0);
+  BootstrapRegisteredLog(42);
 #endif
   CatchUpFromSnapshot();
 #endif

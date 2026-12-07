@@ -258,4 +258,10 @@ std::unique_ptr<LogStorage> OpenLegacyLog(std::unique_ptr<::braft::LogStorage> l
   return opened;
 }
 
+std::unique_ptr<LogStorage> OpenLegacyLog(const LogStorageExtension& extension, std::size_t max_entry_bytes,
+                                          std::error_code& ec) {
+  std::unique_ptr<::braft::LogStorage> instance(extension.type->new_instance(extension.parameter));
+  return OpenLegacyLog(std::move(instance), max_entry_bytes, ec);
+}
+
 }  // namespace quorumkit::braft::legacy

@@ -20,6 +20,8 @@ using LogStorageExtension = StorageExtension<::braft::LogStorage>;
 
 [[nodiscard]] std::unique_ptr<LogStorage> OpenLegacyLog(std::unique_ptr<::braft::LogStorage> log,
                                                         std::size_t max_entry_bytes, std::error_code& ec);
+[[nodiscard]] std::unique_ptr<LogStorage> OpenLegacyLog(const LogStorageExtension& extension,
+                                                        std::size_t max_entry_bytes, std::error_code& ec);
 
 }  // namespace quorumkit::braft::legacy
 
