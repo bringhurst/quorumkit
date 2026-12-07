@@ -26,3 +26,21 @@ target_link_libraries(
   PRIVATE quorumkit_braft_append protobuf::libprotobuf
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
+
+if(TARGET brpc::brpc)
+  set(quorumkit_brpc brpc::brpc)
+elseif(QUORUMKIT_BUILD_BRPC)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(QUORUMKIT_BRPC REQUIRED IMPORTED_TARGET brpc)
+  set(quorumkit_brpc PkgConfig::QUORUMKIT_BRPC)
+endif()
+
+if(quorumkit_brpc)
+  add_library(quorumkit_braft_rpc STATIC rpc.cpp snapshot_transfer.proto)
+  target_include_directories(quorumkit_braft_rpc PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(
+    quorumkit_braft_rpc PUBLIC protobuf::libprotobuf quorumkit_braft_follower ${quorumkit_brpc}
+    PRIVATE quorumkit_braft_meta quorumkit_braft_append
+  )
+  protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
+endif()

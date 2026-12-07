@@ -1,0 +1,283 @@
+#include "quorumkit/braft/rpc.hpp"
+
+#include <brpc/channel.h>
+#include <brpc/closure_guard.h>
+#include <brpc/controller.h>
+#include <google/protobuf/descriptor.pb.h>
+#include <google/protobuf/dynamic_message.h>
+
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <utility>
+
+#include "append_entries.pb.h"
+#include "quorumkit/braft/follower_receiver.hpp"
+#include "request_vote.pb.h"
+#include "snapshot_transfer.pb.h"
+#include "storage_meta.pb.h"
+
+namespace quorumkit::braft {
+namespace {
+
+namespace wire = compat::wire;
+namespace pb = google::protobuf;
+
+constexpr std::size_t kMethodCount = 6;
+constexpr std::size_t kFileMethod = static_cast<std::size_t>(RpcMethod::kGetFile);
+
+struct MethodSpec {
+  const char* name;
+  const pb::Descriptor* request;
+  const pb::Descriptor* response;
+};
+
+class Schema {
+ public:
+  Schema() : factory_(&pool_) {
+    const std::array files{wire::RequestVoteRequest::descriptor()->file(),
+                           wire::AppendEntriesRequest::descriptor()->file(), wire::SnapshotMeta::descriptor()->file(),
+                           wire::InstallSnapshotRequest::descriptor()->file()};
+    pb::FileDescriptorProto services;
+    services.set_name("quorumkit/braft/transport_services.proto");
+    services.set_package("braft");
+    services.set_syntax("proto2");
+    for (const auto* file : files) {
+      pb::FileDescriptorProto imported;
+      file->CopyTo(&imported);
+      if (pool_.BuildFile(imported) == nullptr) {
+        return;
+      }
+
+      services.add_dependency(file->name());
+    }
+
+    // The messages are private to QuorumKit. The brpc method names match
+    // braft's names. Use a separate pool so braft can be linked too.
+    const std::array<MethodSpec, kMethodCount> methods{{
+        {"pre_vote", wire::RequestVoteRequest::descriptor(), wire::RequestVoteResponse::descriptor()},
+        {"request_vote", wire::RequestVoteRequest::descriptor(), wire::RequestVoteResponse::descriptor()},
+        {"append_entries", wire::AppendEntriesRequest::descriptor(), wire::AppendEntriesResponse::descriptor()},
+        {"install_snapshot", wire::InstallSnapshotRequest::descriptor(), wire::InstallSnapshotResponse::descriptor()},
+        {"timeout_now", wire::TimeoutNowRequest::descriptor(), wire::TimeoutNowResponse::descriptor()},
+        {"get_file", wire::GetFileRequest::descriptor(), wire::GetFileResponse::descriptor()},
+    }};
+    auto* raft = services.add_service();
+    raft->set_name("RaftService");
+    auto* file = services.add_service();
+    file->set_name("FileService");
+    for (std::size_t i = 0; i < methods.size(); ++i) {
+      auto* method = (i == kFileMethod ? file : raft)->add_method();
+      method->set_name(methods[i].name);
+      method->set_input_type("." + methods[i].request->full_name());
+      method->set_output_type("." + methods[i].response->full_name());
+    }
+
+    const auto* built = pool_.BuildFile(services);
+    if (built == nullptr) {
+      return;
+    }
+
+    for (std::size_t i = 0; i < kFileMethod; ++i) {
+      methods_[i] = built->service(0)->method(static_cast<int>(i));
+    }
+
+    methods_[kFileMethod] = built->service(1)->method(0);
+  }
+
+  const pb::MethodDescriptor* Method(RpcMethod method) const {
+    const auto index = static_cast<std::size_t>(method);
+    return index < methods_.size() ? methods_[index] : nullptr;
+  }
+
+  const pb::Message& Prototype(const pb::Descriptor* type) { return *factory_.GetPrototype(type); }
+
+ private:
+  pb::DescriptorPool pool_;
+  pb::DynamicMessageFactory factory_;
+  std::array<const pb::MethodDescriptor*, kMethodCount> methods_{};
+};
+
+Schema& RpcSchema() {
+  static Schema schema;
+  return schema;
+}
+
+class IncomingCall final {
+ public:
+  IncomingCall(brpc::Controller& controller, pb::Message& response, pb::Closure* done)
+      : controller_(controller), response_(response), done_(done) {}
+
+  ~IncomingCall() { Complete(std::make_error_code(std::errc::operation_canceled), {}); }
+
+  void Complete(std::error_code ec, const RpcPacket& packet) {
+    if (finished_.exchange(true)) {
+      return;
+    }
+
+    brpc::ClosureGuard done(done_);
+    if (ec) {
+      controller_.SetFailed(ec.value(), "QuorumKit RPC failed: %s", ec.message().c_str());
+      return;
+    }
+
+    if (!response_.ParseFromString(packet.body)) {
+      controller_.SetFailed(EINVAL, "QuorumKit returned a malformed reply");
+      return;
+    }
+
+    if (!packet.attachment.empty() && controller_.response_attachment().append(packet.attachment) != 0) {
+      controller_.SetFailed(ENOMEM, "Could not attach the QuorumKit reply");
+    }
+  }
+
+ private:
+  brpc::Controller& controller_;
+  pb::Message& response_;
+  pb::Closure* done_;
+  std::atomic<bool> finished_{false};
+};
+
+class Service final : public pb::Service {
+ public:
+  Service(const pb::ServiceDescriptor& descriptor, std::size_t method_base, RpcDispatch dispatch)
+      : descriptor_(descriptor), method_base_(method_base), dispatch_(std::move(dispatch)) {}
+
+  const pb::ServiceDescriptor* GetDescriptor() override { return &descriptor_; }
+
+  const pb::Message& GetRequestPrototype(const pb::MethodDescriptor* method) const override {
+    return RpcSchema().Prototype(method->input_type());
+  }
+
+  const pb::Message& GetResponsePrototype(const pb::MethodDescriptor* method) const override {
+    return RpcSchema().Prototype(method->output_type());
+  }
+
+  void CallMethod(const pb::MethodDescriptor* method, pb::RpcController* controller, const pb::Message* request,
+                  pb::Message* response, pb::Closure* done) override {
+    auto& brpc_controller = static_cast<brpc::Controller&>(*controller);
+    brpc::ClosureGuard guard(done);
+    if (method->service() != &descriptor_) {
+      controller->SetFailed("RPC method does not belong to this service");
+      return;
+    }
+
+    RpcPacket packet;
+    if (!request->SerializeToString(&packet.body)) {
+      controller->SetFailed("Invalid QuorumKit RPC request");
+      return;
+    }
+
+    packet.attachment = brpc_controller.request_attachment().to_string();
+    const auto id = static_cast<RpcMethod>(method_base_ + static_cast<std::size_t>(method->index()));
+    auto call = std::make_shared<IncomingCall>(brpc_controller, *response, done);
+    guard.release();
+    try {
+      dispatch_(id, std::move(packet), [call](std::error_code ec, RpcPacket reply) { call->Complete(ec, reply); });
+    } catch (...) {
+      call->Complete(std::make_error_code(std::errc::io_error), {});
+    }
+  }
+
+ private:
+  const pb::ServiceDescriptor& descriptor_;
+  std::size_t method_base_;
+  RpcDispatch dispatch_;
+};
+
+class OutgoingCall final : public pb::Closure {
+ public:
+  explicit OutgoingCall(const pb::MethodDescriptor& method, RpcReply reply)
+      : request(RpcSchema().Prototype(method.input_type()).New()),
+        response(RpcSchema().Prototype(method.output_type()).New()),
+        reply_(std::move(reply)) {}
+
+  void Run() override {
+    const std::unique_ptr<OutgoingCall> self(this);
+    if (controller.Failed()) {
+      reply_({controller.ErrorCode(), std::system_category()}, {});
+      return;
+    }
+
+    RpcPacket packet;
+    if (!response->SerializeToString(&packet.body)) {
+      reply_(std::make_error_code(std::errc::bad_message), {});
+      return;
+    }
+
+    packet.attachment = controller.response_attachment().to_string();
+    reply_({}, std::move(packet));
+  }
+
+  brpc::Controller controller;
+  std::unique_ptr<pb::Message> request;
+  std::unique_ptr<pb::Message> response;
+
+ private:
+  RpcReply reply_;
+};
+
+std::unique_ptr<pb::Service> MakeService(RpcMethod first_method, RpcDispatch dispatch) {
+  const auto* method = RpcSchema().Method(first_method);
+  if (method == nullptr || !dispatch) {
+    return nullptr;
+  }
+
+  return std::make_unique<Service>(*method->service(), static_cast<std::size_t>(first_method), std::move(dispatch));
+}
+
+}  // namespace
+
+std::unique_ptr<pb::Service> MakeRaftRpcService(RpcDispatch dispatch) {
+  return MakeService(RpcMethod::kPreVote, std::move(dispatch));
+}
+
+std::unique_ptr<pb::Service> MakeFileRpcService(RpcDispatch dispatch) {
+  return MakeService(RpcMethod::kGetFile, std::move(dispatch));
+}
+
+void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcReply reply) {
+  const auto* descriptor = RpcSchema().Method(method);
+  if (descriptor == nullptr) {
+    reply(std::make_error_code(std::errc::invalid_argument), {});
+    return;
+  }
+
+  auto call = std::make_unique<OutgoingCall>(*descriptor, std::move(reply));
+  if (!call->request->ParseFromString(packet.body)) {
+    call->controller.SetFailed(EINVAL, "Invalid QuorumKit RPC request");
+    call.release()->Run();
+    return;
+  }
+
+  if (!packet.attachment.empty() && call->controller.request_attachment().append(packet.attachment) != 0) {
+    call->controller.SetFailed(ENOMEM, "Could not attach the QuorumKit request");
+    call.release()->Run();
+    return;
+  }
+
+  auto* pending = call.release();
+  channel.CallMethod(descriptor, &pending->controller, pending->request.get(), pending->response.get(), pending);
+}
+
+std::error_code HandleFollowerRpc(FollowerReceiver& follower, RpcMethod method, const RpcPacket& request,
+                                  RpcPacket& response) {
+  if (method == RpcMethod::kAppendEntries) {
+    return follower.AppendEntries(request.body, request.attachment, response.body);
+  }
+
+  if (!request.attachment.empty()) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  switch (method) {
+    case RpcMethod::kPreVote:
+      return follower.PreVote(request.body, response.body);
+    case RpcMethod::kRequestVote:
+      return follower.RequestVote(request.body, response.body);
+    default:
+      return std::make_error_code(std::errc::operation_not_supported);
+  }
+}
+
+}  // namespace quorumkit::braft

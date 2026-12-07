@@ -103,8 +103,9 @@ The host owns snapshot files and directory publication.
 
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
 build `test_quorumkit_hard_state`, `test_quorumkit_log_record`,
-`test_quorumkit_append_entries`, `test_quorumkit_follower`, and
-`test_quorumkit_snapshot`. Run `ctest -L quorumkit` in that build directory.
+`test_quorumkit_append_entries`, `test_quorumkit_follower`,
+`test_quorumkit_snapshot`, and `test_quorumkit_rpc`. Run `ctest -L quorumkit`
+in that build directory.
 The storage tests reopen term, vote, log, and snapshot metadata with braft.
 They also read and write records using both segment checksums.
 
@@ -126,7 +127,18 @@ The [append codec](compat/braft/include/quorumkit/braft/append_entries.hpp)
 encodes and decodes `AppendEntries` protobuf bodies and the data attachment.
 The Northguard test checks binary payloads, a joint configuration, and the
 optional reply fields against braft. It also sends a decoded conflict to the
-Lean core and checks the log edit. The codec does not send network requests.
+Lean core and checks the log edit.
 
-The proofs cover the Lean rules. The prototype has no election driver,
-replication driver, runtime membership changes, or network transport.
+The [RPC adapter](compat/braft/include/quorumkit/braft/rpc.hpp) registers
+`braft.RaftService` and `braft.FileService` with brpc and sends calls over
+`baidu_std`. It uses its own protobuf descriptor pool so both engines can
+link in one process. Dispatch hands the request to the host's replica queue.
+Northguard tests use braft stubs over loopback to vote and append against a
+durable QuorumKit follower. They also check snapshot request fields and file
+attachments over the wire.
+
+Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
+`pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
+
+The proofs cover the Lean rules. Elections, replication, runtime membership
+changes, snapshot transfer, and leadership transfer still need drivers.
