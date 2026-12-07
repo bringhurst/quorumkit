@@ -5,6 +5,7 @@ import QuorumKit.ClusterHistory.Commit
 import QuorumKit.ClusterHistory.StateMachineSafety
 import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 import QuorumKit.ClusterHistory.Runtime.VoteStorage
+import QuorumKit.ClusterHistory.Runtime.AppendStorage
 
 /-!
 # Cluster history proofs

@@ -86,6 +86,42 @@ example : (run secondBatch).map (entriesAt 2) = some [⟨2, 202⟩, ⟨2, 303⟩
 example : (run secondBatch).map (fun c => c.proposals.map fun p => (p.prior.length, p.entry)) =
     some [(1, ⟨2, 303⟩), (0, ⟨2, 202⟩), (0, ⟨1, 101⟩)] := by decide
 
+/-- One still has its term-one entry when three sends two replacements.
+Stop before the cut, after the cut, or after writing either record. -/
+private def stopDuringRepair (disk : AppendDisk) : Option Cluster := do
+  let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 0 2])
+  failAppend before 0 disk
+
+private def repairDisk (cluster : Cluster) : UInt64 × UInt64 × UInt64 × List Entry :=
+  let node := cluster.nodes 1
+  (node.hard.term, node.hard.lastLogTerm, node.hard.lastLogIndex, node.entries)
+
+example : (stopDuringRepair .unchanged).map repairDisk = some (1, 1, 1, [⟨1, 101⟩]) := by decide
+example : (stopDuringRepair .termAndVote).map repairDisk = some (2, 1, 1, [⟨1, 101⟩]) := by decide
+example : (stopDuringRepair (.suffix 0)).map repairDisk = some (2, 0, 0, []) := by decide
+example : (stopDuringRepair (.suffix 1)).map repairDisk = some (2, 2, 1, [⟨2, 202⟩]) := by decide
+example : (stopDuringRepair (.suffix 2)).map repairDisk = some (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+example : (stopDuringRepair (.suffix 3)).map repairDisk = none := by decide
+
+/-- A partial edit leaves the packet queued. The offline replica cannot
+answer a replay. Reopen and deliver the same packet to finish the edit. -/
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    step voters stopped (.append 0)).map repairDisk = none := by decide
+
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    let reopened ← step voters stopped (.restart 1)
+    step voters reopened (.append 0)).map repairDisk = some (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+
+/-- A mismatch can still write a higher term. No suffix write follows it. -/
+private def stopDuringMismatch (disk : AppendDisk) : Option Cluster := do
+  let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 1 1])
+  failAppend before 0 disk
+
+example : (stopDuringMismatch .termAndVote).map repairDisk = some (2, 1, 1, [⟨1, 101⟩]) := by decide
+example : (stopDuringMismatch (.suffix 0)).map repairDisk = none := by decide
+
 /-- Two wins with the prefix from term two. When three comes back, its
 third entry differs. The batch skips the matching second entry and
 replaces the third. A replay after the fourth entry keeps the longer log. -/

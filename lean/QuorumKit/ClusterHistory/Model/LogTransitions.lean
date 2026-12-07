@@ -114,6 +114,15 @@ theorem Node.receiveAppend_campaign_keeps_log (node : Node) (append : Append) (c
   · simp [Node.receiveAppend, Node.planReceive, stepAppend, stale]
   · simp [Node.receiveAppend, stale] at active
 
+/-- The term check and term-only window do not change the keep and skip
+counts of an accepted edit when it is used on full log entries. -/
+theorem Node.planReceive_edit {node : Node} {append : Append} {edit : AppendEdit}
+    (accepted : (node.planReceive append).2 = some edit) :
+    planAppend Entry.term node.log append.request = some edit := by
+  have current := stepAppend_accepts_current_term _ _ _ _ _ accepted
+  rw [← planAppend_map_terms]
+  exact (stepAppend_edit_of_current_term _ _ _ _ current).symm.trans accepted
+
 /-- If the follower accepts a request, the commands on disk agree with
 applying the reference merge to the old log and the delivered request.
 This relates the representation of the edit to whole entries. Showing
@@ -122,13 +131,7 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
     (accepted : (node.planReceive append).2 = some edit) :
     appendLog Entry.term node.log append.request = some
       { node.log with entries := (node.receiveAppend append).entries, committed := edit.committed } := by
-  have current := stepAppend_accepts_current_term _ _ _ _ _ accepted
-  have planned : planAppend Entry.term node.log append.request = some edit := by
-    rw [← planAppend_map_terms]
-    exact (stepAppend_edit_of_current_term _ _ _ _ current).symm.trans accepted
-
-  -- Decode the same edit over command entries and use the merge theorem.
-  rw [← planAppend_applies, planned]
+  rw [← planAppend_applies, Node.planReceive_edit accepted]
   simp [Node.receiveAppend, accepted, Node.log, commandLog]
 
 /-- A follower keeps its known committed prefix. It can learn a new

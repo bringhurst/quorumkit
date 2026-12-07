@@ -53,6 +53,16 @@ theorem stepAppend_edit_of_current_term (state : State) (term : UInt64) (log : L
     (stepAppend state term log request).2 = planAppend id log request := by
   cases result : planAppend id log request <;> simp [stepAppend, UInt64.not_lt.mpr current, result]
 
+/-- A rejection can change the term and vote, leaving the log tip intact. -/
+theorem stepAppend_rejected_keeps_tip (state : State) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) (rejected : (stepAppend state term log request).2 = none) :
+    (stepAppend state term log request).1.lastLogTerm = state.lastLogTerm ∧
+      (stepAppend state term log request).1.lastLogIndex = state.lastLogIndex := by
+  by_cases stale : term < state.term
+  · simp [stepAppend, stale]
+  · have planned := (stepAppend_edit_of_current_term state term log request (UInt64.not_lt.mp stale)).symm.trans rejected
+    simp [stepAppend, stale, planned]
+
 theorem stepAppend_preserves_term_order (state : State) (term : UInt64) (log : LogView UInt64)
     (request : AppendRequest UInt64) (edit : AppendEdit)
     (localOrder : (log.baseTerm :: log.entries).Pairwise (· ≤ ·))
