@@ -20,6 +20,8 @@ main proofs sit together in `ClusterHistory/`.
 | [`LogMatching.lean`][log-matching] | Show that logs agree through an entry they share at the same term and index. | Raft §5.3 |
 | [`DurableMatches.lean`][durable-matches] | Tie each match a leader counts to a follower's write of that prefix. | Raft Figure 2, §5.3 |
 | [`Commit.lean`][cluster-commit] | Show that each leader commit has a majority of disk writes of the chosen prefix. | Raft §5.4.2 |
+| [`LeaderCompleteness.lean`][leader-completeness] | Show that a later leader has the committed prefix when it wins. | Raft §5.4.3 |
+| [`StateMachineSafety.lean`][state-machine-safety] | Show that apply and replay use the same command at each index. | Raft Figure 3 |
 
 `Model/` gives the facts from a [cluster step][step-facts]. It follows
 [votes][vote-history] from disk to campaigns and relates the term-only
@@ -59,8 +61,9 @@ It calls `startElection` for a self vote, `step` for a remote vote, and
 the same step as the durable vote. Crash and restart leave the term,
 vote, and command log on disk. A queued message can arrive in any order,
 arrive again, or be dropped. The model assumes crash faults and stable
-peer identity. It leaves out denied replies, application, and pre-vote.
-The native library uses the local transition rules.
+peer identity. It leaves out denied replies and pre-vote. The application
+model adds apply and replay on top of these consensus steps. The native
+library uses the local transition rules.
 The model is built and checked with `./test.sh`.
 
 `one_candidate_per_vote` shows that any two grants in the history from
@@ -216,6 +219,21 @@ terms the later leader's log contains both prefixes. The commits can
 arrive in either order. `committed_commands_agree` shows that leaders
 cannot commit different commands at an index they both cover.
 
+### Follow a command through apply and replay
+
+The [application model][application] can apply only the next entry, and
+only when the local commit index covers it. A crash loses the apply
+cursor and the known commit index. The node waits to learn commit again
+before replaying. A step records the index and full command it applies.
+The record is part of the proof history and does not affect decisions.
+
+`applied_command_was_committed` follows each apply event to the original
+leader commit. `applied_commands_agree` compares two such events at
+one index. They apply the same command, including when a replica applies
+the entry again after restart. This proves agreement on apply inputs in
+the fixed voter model. Client responses, the effects of a command, and
+the storage used by a real application need separate proofs.
+
 ### Follow a voter change
 
 The host tracks acknowledgments and gives Lean the durable match indexes.
@@ -313,18 +331,14 @@ contents or prove crash recovery and application restore.
 
 ## End-to-end proof work
 
-1. Use log matching and leader completeness to prove agreement on
-   commands applied at each index, including across restarts. Connect
-   each follower commit notification to the original leader commit.
-   Model an apply step that can use only that committed prefix.
-2. Connect runtime executions to model steps. Each successful append
+1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is
    to move these decisions to an executable Lean driver that releases
    replies after storage completion. Another is to prove that the C++
    driver implements the model directly. Both need separate arguments
    for storage, the C boundary, and authenticated peer identity.
-3. Add joint membership and snapshots. Cover a leader change after the
+2. Add joint membership and snapshots. Cover a leader change after the
    joint entry and crashes after snapshot publication before compaction.
    Show that a restored application state agrees with replay of the
    committed prefix. Prove client linearizability against a deterministic
@@ -390,6 +404,9 @@ them as a source for a rule.
 [log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean
 [durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/DurableMatches.lean
 [cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Commit.lean
+[leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LeaderCompleteness.lean
+[application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
+[state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
 [vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean

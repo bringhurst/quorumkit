@@ -2,8 +2,7 @@ import QuorumKit.ClusterHistory.ElectionSafety
 import QuorumKit.ClusterHistory.LogMatching
 import QuorumKit.ClusterHistory.DurableMatches
 import QuorumKit.ClusterHistory.Commit
-import QuorumKit.ClusterHistory.CommitAgreement
-import QuorumKit.ClusterHistory.CommitKnowledge
+import QuorumKit.ClusterHistory.StateMachineSafety
 import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 
 /-!
