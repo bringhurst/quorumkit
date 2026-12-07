@@ -35,6 +35,7 @@ struct DriverOptions {
   uint64_t seed = 0;
   std::size_t max_entries_per_append = 128;
   std::size_t max_bytes_per_append = 64 * 1024 * 1024;
+  // Zero uses the election timeout at the start of the change.
   uint32_t voter_catchup_timeout_ms = 10000;
   bool send_snapshots = true;
 };

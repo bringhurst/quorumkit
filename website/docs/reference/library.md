@@ -13,7 +13,7 @@ storage, monotonic clock, transport, and application.
 | `ReceiveVote`, `ReceiveAppend`, `ReceiveTransfer` | Deliver typed requests from authenticated peers. |
 | `TakeRequests`, `Complete` | Send outgoing messages and return their tokens with a reply or transport failure. |
 | `Submit` | Write a proposal in the caller's expected term. It rejects data larger than `max_bytes_per_append` before writing. |
-| `ChangeVoters` | Catch up new voters and begin a joint configuration change. |
+| `ChangeVoters` | Catch up new voters and begin a joint configuration change. A zero `voter_catchup_timeout_ms` uses the election timeout at the start of the change. |
 | `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. This does not establish a read lease. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
 | `GetView` | Read the term, role, leader, voter lists, snapshot, commit, and apply positions. A leader also reports its local replication progress for each peer. |

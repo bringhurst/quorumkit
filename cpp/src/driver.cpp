@@ -50,8 +50,7 @@ Driver::~Driver() = default;
 std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options, std::unique_ptr<Storage> storage,
                                      const Startup& startup, TimeMs now, Apply apply, std::error_code& ec) {
   if (!apply || !storage || !ValidTiming(options.election_timeout_ms, options.heartbeat_ms) ||
-      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 ||
-      options.voter_catchup_timeout_ms == 0) {
+      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
@@ -811,7 +810,9 @@ std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::ve
   }
 
   if (replica_->CatchingUpVoters()) {
-    catchup_deadline_ = After(now_, options_.voter_catchup_timeout_ms);
+    const auto timeout =
+        options_.voter_catchup_timeout_ms == 0 ? options_.election_timeout_ms : options_.voter_catchup_timeout_ms;
+    catchup_deadline_ = After(now_, timeout);
   }
 
   return QueueAppends();
