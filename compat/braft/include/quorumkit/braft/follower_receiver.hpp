@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 #include "quorumkit/log_storage.hpp"
@@ -51,6 +52,10 @@ struct FollowerOptions {
   // Replace the segment log. Set storage_directories and leave its log path
   // empty. The returned store owns its files and must sync required writes.
   std::function<std::unique_ptr<LogStorage>(std::error_code&)> open_log{};
+
+  // Set storage_directories and leave both metadata paths and merged_meta_key
+  // unset. The returned store owns its files and their locks.
+  std::function<std::unique_ptr<HardStateStorage>(std::error_code&)> open_hard_state{};
 };
 
 struct VoteCall {

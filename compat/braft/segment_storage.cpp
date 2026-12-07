@@ -148,16 +148,43 @@ class SegmentStorage final : public LogStorage {
   std::size_t max_bytes_;
 };
 
+class LocalHardState final : public HardStateStorage {
+ public:
+  LocalHardState(std::filesystem::path flat, std::unique_ptr<MergedHardState> merged)
+      : flat_(std::move(flat)), merged_(std::move(merged)) {}
+
+  std::error_code Load(HardState& state) const override {
+    return merged_ ? merged_->Load(state) : LoadHardState(flat_, state);
+  }
+
+  std::error_code Save(const HardState& state) override {
+    if (!flat_.empty()) {
+      if (auto ec = SaveHardState(flat_, state)) {
+        return ec;
+      }
+    }
+
+    return merged_ ? merged_->Save(state) : std::error_code{};
+  }
+
+ private:
+  std::filesystem::path flat_;
+  std::unique_ptr<MergedHardState> merged_;
+};
+
 class ReplicaStorage final : public Storage {
  public:
-  ReplicaStorage(std::unique_ptr<LogStorage> log, std::filesystem::path metadata,
-                 std::unique_ptr<MergedHardState> merged)
-      : log_(std::move(log)), metadata_(std::move(metadata)), merged_(std::move(merged)) {}
+  ReplicaStorage(std::unique_ptr<LogStorage> log, std::unique_ptr<HardStateStorage> hard_state)
+      : log_(std::move(log)), hard_state_(std::move(hard_state)) {}
 
   std::error_code LoadTermVote(TermVote& state) const override {
     HardState decoded;
-    if (auto ec = merged_ ? merged_->Load(decoded) : LoadHardState(metadata_, decoded)) {
+    if (auto ec = hard_state_->Load(decoded)) {
       return ec;
+    }
+
+    if (decoded.term < 0) {
+      return Corruption();
     }
 
     state = {.term = static_cast<uint64_t>(decoded.term), .voted_for = std::move(decoded.voted_for)};
@@ -169,14 +196,7 @@ class ReplicaStorage final : public Storage {
       return std::make_error_code(std::errc::value_too_large);
     }
 
-    const HardState encoded{.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for};
-    if (!metadata_.empty()) {
-      if (auto ec = SaveHardState(metadata_, encoded)) {
-        return ec;
-      }
-    }
-
-    return merged_ ? merged_->Save(encoded) : std::error_code{};
+    return hard_state_->Save({.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for});
   }
 
   uint64_t FirstIndex() const override { return log_->FirstIndex(); }
@@ -194,8 +214,7 @@ class ReplicaStorage final : public Storage {
 
  private:
   std::unique_ptr<LogStorage> log_;
-  std::filesystem::path metadata_;
-  std::unique_ptr<MergedHardState> merged_;
+  std::unique_ptr<HardStateStorage> hard_state_;
 };
 
 }  // namespace
@@ -329,15 +348,20 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
 
 namespace {
 
-std::error_code CheckPaths(const StorageDirectories& paths, MissingDirectory missing, bool external_log) {
+struct ExternalStorage {
+  bool log = false;
+  bool hard_state = false;
+};
+
+std::error_code CheckPaths(const StorageDirectories& paths, MissingDirectory missing, ExternalStorage external = {}) {
   const bool allow_missing = missing == MissingDirectory::kAllow;
   const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta};
   std::array<std::filesystem::path, directories.size()> canonical;
   std::array<bool, directories.size()> present{};
   for (std::size_t i = 0; i < directories.size(); ++i) {
     const auto& path = *directories[i];
-    if (path.empty() &&
-        (&path == &paths.snapshot || &path == &paths.merged_raft_meta || (&path == &paths.log && external_log))) {
+    if (path.empty() && (&path == &paths.snapshot || &path == &paths.merged_raft_meta ||
+                         (&path == &paths.log && external.log) || (&path == &paths.raft_meta && external.hard_state))) {
       continue;
     }
 
@@ -406,7 +430,7 @@ std::error_code CheckPaths(const StorageDirectories& paths, MissingDirectory mis
 }  // namespace
 
 std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing) {
-  return CheckPaths(paths, missing, false);
+  return CheckPaths(paths, missing);
 }
 
 std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths) {
@@ -414,8 +438,15 @@ std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const S
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  return options.storage_directories ? CheckPaths(paths, MissingDirectory::kReject, bool(options.open_log))
-                                     : std::error_code{};
+  if (options.open_hard_state && (!options.storage_directories || !paths.raft_meta.empty() ||
+                                  !paths.merged_raft_meta.empty() || options.merged_meta_key)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  return options.storage_directories
+             ? CheckPaths(paths, MissingDirectory::kReject,
+                          {.log = bool(options.open_log), .hard_state = bool(options.open_hard_state)})
+             : std::error_code{};
 }
 
 std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
@@ -434,7 +465,7 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
     }
   }
 
-  if (!options.merged_meta_key || !paths.merged_raft_meta.empty()) {
+  if (!options.open_hard_state && (!options.merged_meta_key || !paths.merged_raft_meta.empty())) {
     if (auto ec = LockDirectory(paths.raft_meta, locks)) {
       return ec;
     }
@@ -453,7 +484,7 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
   }
 
   std::filesystem::path flat;
-  if (mixed || !options.merged_meta_key) {
+  if (!options.open_hard_state && (mixed || !options.merged_meta_key)) {
     flat = paths.raft_meta;
     if ((ec = CheckFlatMetadata(flat))) {
       return {};
@@ -486,7 +517,17 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
     return {};
   }
 
-  return std::make_unique<ReplicaStorage>(std::move(log), std::move(flat), std::move(merged));
+  auto hard_state = options.open_hard_state ? options.open_hard_state(ec)
+                                            : std::make_unique<LocalHardState>(std::move(flat), std::move(merged));
+  if (ec || !hard_state) {
+    if (!ec) {
+      ec = std::make_error_code(std::errc::io_error);
+    }
+
+    return {};
+  }
+
+  return std::make_unique<ReplicaStorage>(std::move(log), std::move(hard_state));
 }
 
 std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {
