@@ -142,7 +142,10 @@ example : (run notified).map (fun c => (c.nodes 3).committed) = some 2 := by dec
 example : (run (notified ++ [.crash 3, .restart 3])).map (fun c => ((c.nodes 3).committed, entriesAt 3 c)) =
     some (0, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
 
-example : (run (notified ++ [.crash 3, .restart 3, .append 1])).map (fun c => (c.nodes 3).committed) = some 2 := by decide
+/-- The old commit notification still describes the matching log after
+both the sender and receiver crash. -/
+example : (run (notified ++ [.crash 2, .crash 3, .restart 3, .append 1])).map
+    (fun c => ((c.nodes 3).committed, entriesAt 3 c)) = some (2, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
 
 /-- A short batch can teach the restarted follower only the index it
 covers. Matching the short batch keeps the longer prefix on disk. -/
