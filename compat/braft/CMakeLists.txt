@@ -50,6 +50,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
     add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
     set_tests_properties(quorumkit-simulation-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
   endforeach()
+
+  add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
+  target_link_libraries(quorumkit_snapshot_recovery PRIVATE quorumkit_braft_follower)
+  target_compile_options(quorumkit_snapshot_recovery PRIVATE -UNDEBUG)
+  add_test(NAME quorumkit-snapshot-recovery COMMAND quorumkit_snapshot_recovery)
+  set_tests_properties(quorumkit-snapshot-recovery PROPERTIES LABELS simulation TIMEOUT 20)
 endif()
 
 if(TARGET brpc::brpc)

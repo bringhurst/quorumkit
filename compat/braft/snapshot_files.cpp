@@ -11,7 +11,7 @@
 
 #include "file.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
-#include "quorumkit/braft/snapshot_manifest.hpp"
+#include "snapshot_payload.hpp"
 #include "snapshot_transfer.pb.h"
 
 namespace quorumkit::braft {
@@ -52,6 +52,20 @@ detail::File OpenSnapshotFile(int root, std::string_view name, std::error_code& 
   }
 }
 
+std::error_code ReadFileSize(int fd, off_t& size) {
+  struct stat info{};
+  if (fstat(fd, &info) < 0) {
+    return detail::SysError();
+  }
+
+  if (!S_ISREG(info.st_mode) || info.st_size < 0) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  size = info.st_size;
+  return {};
+}
+
 std::error_code ReadChunk(int root, const wire::GetFileRequest& request, std::size_t max_size, std::string& bytes,
                           bool& eof) {
   std::error_code ec;
@@ -60,22 +74,18 @@ std::error_code ReadChunk(int root, const wire::GetFileRequest& request, std::si
     return ec;
   }
 
-  struct stat info{};
-  if (fstat(file.Get(), &info) < 0) {
-    return detail::SysError();
+  off_t size;
+  if (auto error = ReadFileSize(file.Get(), size)) {
+    return error;
   }
 
-  if (!S_ISREG(info.st_mode) || info.st_size < 0) {
-    return std::make_error_code(std::errc::invalid_argument);
-  }
-
-  if (request.offset() >= info.st_size) {
+  if (request.offset() >= size) {
     bytes.clear();
     eof = true;
     return {};
   }
 
-  const auto remaining = static_cast<uint64_t>(info.st_size - request.offset());
+  const auto remaining = static_cast<uint64_t>(size - request.offset());
   uint64_t count = std::min(remaining, static_cast<uint64_t>(request.count()));
   if (count > max_size && !request.read_partly()) {
     return std::make_error_code(std::errc::message_size);
@@ -92,6 +102,37 @@ std::error_code ReadChunk(int root, const wire::GetFileRequest& request, std::si
 }
 
 }  // namespace
+
+std::error_code detail::LoadRestorableSnapshot(const std::filesystem::path& storage,
+                                               std::optional<PublishedSnapshot>& snapshot) {
+  std::optional<PublishedSnapshot> latest;
+  if (auto ec = LoadLatestSnapshot(storage, latest)) {
+    return ec;
+  }
+
+  if (latest) {
+    const File directory(open(latest->directory.c_str(), kReadFlags | O_DIRECTORY));
+    if (directory.Get() < 0) {
+      return SysError();
+    }
+
+    for (const auto& entry : latest->manifest.files) {
+      std::error_code ec;
+      const auto file = OpenSnapshotFile(directory.Get(), entry.name, ec);
+      if (ec) {
+        return ec;
+      }
+
+      off_t size;
+      if (auto error = ReadFileSize(file.Get(), size)) {
+        return error;
+      }
+    }
+  }
+
+  snapshot = std::move(latest);
+  return {};
+}
 
 struct SnapshotFiles::Impl {
   Impl(const std::filesystem::path& path, Options opts)

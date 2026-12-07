@@ -4,13 +4,14 @@
 
 #include "replica_state.hpp"
 #include "segment_storage.hpp"
+#include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
 namespace {
 
 std::error_code CheckPublishedSnapshot(const FollowerOptions& options, LogPosition position) {
   std::optional<PublishedSnapshot> snapshot;
-  if (auto ec = LoadLatestSnapshot(options.data_directory / "snapshot", snapshot)) {
+  if (auto ec = detail::LoadRestorableSnapshot(options.data_directory / "snapshot", snapshot)) {
     return ec;
   }
 
