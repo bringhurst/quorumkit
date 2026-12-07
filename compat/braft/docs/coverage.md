@@ -30,8 +30,8 @@ or shutdown.
 The shim implements `braft::add_service()` to register Raft and file RPCs on
 a caller-owned server. Use a fixed port on a private network. The shim
 checks that the address claimed by the Raft sender matches the source IP.
-The CLI service is off. Set `NodeOptions::disable_cli` when using
-`braft::add_service()`.
+The CLI service is off. `NodeOptions::disable_cli` only affects a node
+on a listener that serves CLI requests.
 
 Use `quorumkit::braft::AttachNodeServices()` from `quorumkit/braft/node_services.hpp`
 to set Raft and file authorization, outgoing credentials, and a separate CLI

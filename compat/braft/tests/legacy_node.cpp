@@ -44,7 +44,6 @@ class DataDirectory {
   braft::NodeOptions Options(braft::StateMachine& machine) const {
     braft::NodeOptions options;
     options.fsm = &machine;
-    options.disable_cli = true;
     options.log_uri = "local://" + (path_ / "log").string();
     options.raft_meta_uri = "local://" + (path_ / "raft_meta").string();
     options.election_timeout_ms = 300;

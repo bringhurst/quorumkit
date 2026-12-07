@@ -173,10 +173,6 @@ class NodeImpl final {
       return EADDRNOTAVAIL;
     }
 
-    if (!options.disable_cli && !runtime->CliEnabled()) {
-      return ENOTSUP;
-    }
-
     machine_ = options.fsm;
     if (options.node_owns_fsm) {
       owned_machine_.reset(machine_);
