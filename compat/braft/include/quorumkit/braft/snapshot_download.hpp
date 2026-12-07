@@ -1,0 +1,72 @@
+#ifndef QUORUMKIT_BRAFT_SNAPSHOT_DOWNLOAD_HPP
+#define QUORUMKIT_BRAFT_SNAPSHOT_DOWNLOAD_HPP
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+#include "quorumkit/braft/message.hpp"
+#include "quorumkit/braft/snapshot_manifest.hpp"
+
+namespace quorumkit::braft {
+
+struct RemoteSnapshotReader {
+  std::string address;
+  int64_t reader_id;
+};
+
+[[nodiscard]] std::error_code ParseSnapshotUri(std::string_view uri, RemoteSnapshotReader& reader);
+
+struct SnapshotDownloadOptions {
+  std::size_t chunk_bytes = 128 * 1024;
+  uint64_t max_snapshot_bytes = uint64_t{1} << 40;
+};
+
+// Own a private directory until publication. Downloads can run on a worker.
+// Fetch sends one get_file call and waits for its reply. The caller
+// authenticates the peer and owns RPC timeouts.
+class StagedSnapshot final {
+ public:
+  using Fetch = std::function<std::error_code(const RpcPacket& request, RpcPacket& response)>;
+  using Capture = std::function<std::error_code(const std::filesystem::path&, std::vector<SnapshotFile>&)>;
+
+  // Write the application state into the given directory. List every file
+  // and close it before returning. Only regular files and directories are
+  // allowed. The caller does not need to sync them.
+  [[nodiscard]] static std::unique_ptr<StagedSnapshot> CaptureLocal(const std::filesystem::path& storage,
+                                                                    SnapshotManifest metadata, const Capture& capture,
+                                                                    std::error_code& ec);
+
+  // Only the position and voter lists in expected are used.
+  [[nodiscard]] static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage,
+                                                                const SnapshotManifest& expected, int64_t reader_id,
+                                                                SnapshotDownloadOptions options, const Fetch& fetch,
+                                                                std::error_code& ec);
+  ~StagedSnapshot();
+
+  StagedSnapshot(const StagedSnapshot&) = delete;
+  StagedSnapshot& operator=(const StagedSnapshot&) = delete;
+
+  [[nodiscard]] const std::filesystem::path& Directory() const { return directory_; }
+  [[nodiscard]] const SnapshotManifest& Manifest() const { return manifest_; }
+  [[nodiscard]] bool Published() const { return published_; }
+
+  // Call on the replica's thread after checking that the install is still
+  // current. Only one owner may publish snapshots in a storage directory.
+  // If syncing the parent fails after the rename, stop and recover from disk.
+  [[nodiscard]] std::error_code Publish();
+
+ private:
+  StagedSnapshot(std::filesystem::path directory, SnapshotManifest manifest);
+  static std::unique_ptr<StagedSnapshot> Create(const std::filesystem::path& storage, SnapshotManifest manifest,
+                                                std::error_code& ec);
+
+  std::filesystem::path directory_;
+  SnapshotManifest manifest_;
+  bool published_ = false;
+};
+
+}  // namespace quorumkit::braft
+
+#endif

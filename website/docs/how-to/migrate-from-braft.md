@@ -1,30 +1,22 @@
----
-title: Migrate from braft
-sidebar_position: 4
----
+# Test a braft handoff
 
-# Migrate from braft
+Start with a disposable single-voter group and the exact braft build you
+intend to replace. Commit a write that you can verify through the
+application. Take a snapshot and commit a second write.
 
-If you have existing code that uses braft, you do not need to change it all at once. The compatibility headers under `include/braft/` still work -- they call into the QuorumKit implementation underneath.
+1. Stop and join the braft node. Copy its replica directory for the test.
+2. Open the copy with `LiveReplica`. Use the same group, peer ID, and
+   application encoding. Point it at the directory containing `log`,
+   `raft_meta`, and `snapshot`.
+3. Verify that the snapshot and the log suffix restore both writes. Commit
+   a third write through QuorumKit.
+4. Stop and join QuorumKit. Reopen the copy with braft. Verify all three
+   writes and check that the election term advanced across the handoff.
 
-The first question is not "how fast should I migrate?" It is "does my code stay inside the documented compatibility contract?" If it does, QuorumKit intends it to compile unchanged through the braft layer. See [braft compatibility contract](../reference/braft-compatibility-contract).
+QuorumKit locks the replica directory. Stock braft does not take that lock.
+The host must prevent two owners from opening the same files.
 
-If you are planning a live rollout rather than an offline replacement, the broader design is described in [rolling migration contract](../reference/rolling-migration-contract). That is the page that ties source compatibility, wire compatibility, and storage migration together.
-
-## Recommended order
-
-1. **Keep running on the braft headers.** If your code only uses the documented compatibility surface, it should keep compiling and working through the compatibility layer.
-
-2. **Write new code against `include/quorumkit/`.** New modules, new services, new tests -- all of these should use the QuorumKit headers from the start.
-
-3. **Migrate tests and examples.** Move your test code to the QuorumKit API. This is low-risk and gives you early experience with the new surface before touching production paths.
-
-4. **Migrate application code.** Replace `#include <braft/...>` with `#include <quorumkit/...>` and update namespaces and type names. The braft compatibility layer can tell you where you still have old references -- if it still compiles only through `include/braft`, it has not been migrated yet.
-
-5. **Plan storage migration separately.** If you have persisted Raft logs and snapshots on disk, changing the storage backend is a distinct step from changing headers. QuorumKit supports the existing braft storage backends, so you can migrate the API without touching storage. That includes the common case where your node still uses legacy `local://` values in `log_uri`, `raft_meta_uri`, and `snapshot_uri`. When you are ready to change backends, use the storage migration path QuorumKit requires: bootstrap the target backend family from the current one, run both in dual-write mode, validate equivalence, then cut over. See [Storage layer](../explanation/storage-layer) and [Storage backend contract](../reference/storage-backend-contract).
-
-## What the compatibility layer does and does not do
-
-The braft headers are not frozen copies of old code. They are thin adapters that forward to the QuorumKit implementation. They preserve the old names, namespaces, and calling patterns listed in the compatibility contract. They do not preserve internal implementation details, log-storage internals, or undocumented behavior.
-
-For the design rationale behind the compatibility boundary, see [Compatibility and migration](../explanation/compatibility-and-migration).
+This check covers one replica and a fixed configuration. Test mixed voters,
+interrupted snapshots, and membership changes before a rolling handoff.
+See the [compatibility reference](../reference/compatibility.md) for the
+supported peer ID and storage formats.

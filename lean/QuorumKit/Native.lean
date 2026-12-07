@@ -1,0 +1,149 @@
+import QuorumKit.Snapshot
+
+namespace QuorumKit.Native
+
+@[export quorumkit_lean_create]
+def create (term : UInt64) (hasVote : Bool) (votedFor lastLogTerm lastLogIndex : UInt64) : ReplicaState :=
+  { hard := { term, votedFor := if hasVote then some votedFor else none, lastLogTerm, lastLogIndex },
+    role := .follower }
+
+@[export quorumkit_lean_request_vote]
+def requestVote (state : ReplicaState) (term candidate lastLogTerm lastLogIndex : UInt64) : ReplicaState × Bool :=
+  receiveVote state { term, candidate, lastLogTerm, lastLogIndex }
+
+@[export quorumkit_lean_pre_vote]
+def checkPreVote (state : ReplicaState) (term lastLogTerm lastLogIndex : UInt64) : Bool :=
+  preVote state.hard { term, candidate := 0, lastLogTerm, lastLogIndex }
+
+private def configurationOf (voters oldVoters : Array UInt64) : Configuration :=
+  if oldVoters.isEmpty then .stable voters.toList else .joint oldVoters.toList voters.toList
+
+@[export quorumkit_lean_begin_campaign]
+def begin (state : ReplicaState) (self maxTerm : UInt64) (voters oldVoters : Array UInt64) : ReplicaState × Bool :=
+  match beginCampaign state (configurationOf voters oldVoters) self maxTerm with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_begin_pre_campaign]
+def beginPre (state : ReplicaState) (self maxTerm round : UInt64) (voters oldVoters : Array UInt64) :
+    ReplicaState × Bool :=
+  match beginPreCampaign state (configurationOf voters oldVoters) self maxTerm round with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_pre_vote_reply]
+def preVoteReply (state : ReplicaState) (round peer requestTerm term : UInt64) (granted : Bool) : ReplicaState :=
+  receivePreVoteReply state round { peer, requestTerm, term, granted }
+
+@[export quorumkit_lean_pre_vote_term]
+def preVoteTerm (state : ReplicaState) : UInt64 := (state.preCampaign.map (·.campaign.term)).getD 0
+
+@[export quorumkit_lean_pre_vote_round]
+def preVoteRound (state : ReplicaState) : UInt64 := (state.preCampaign.map (·.round)).getD 0
+
+@[export quorumkit_lean_vote_reply]
+def voteReply (state : ReplicaState) (peer requestTerm term : UInt64) (granted : Bool) : ReplicaState :=
+  receiveVoteReply state { peer, requestTerm, term, granted }
+
+@[export quorumkit_lean_observe_term]
+def observe (state : ReplicaState) (term : UInt64) : ReplicaState := observeTerm state term
+
+@[export quorumkit_lean_hear_leader]
+def heard (state : ReplicaState) (term : UInt64) : ReplicaState := hearLeader state term
+
+@[export quorumkit_lean_install_snapshot]
+def install (state : ReplicaState) (committed index term boundaryTerm : UInt64) : ReplicaState × UInt8 :=
+  let boundary := if boundaryTerm = 0 then none else some boundaryTerm
+  match installSnapshot state committed index term boundary with
+  | none => (state, 0)
+  | some (next, keep) => (next, if keep then 2 else 1)
+
+@[export quorumkit_lean_snapshot_state]
+def snapshotState (result : ReplicaState × UInt8) : ReplicaState := result.1
+
+@[export quorumkit_lean_snapshot_edit]
+def snapshotEdit (result : ReplicaState × UInt8) : UInt8 := result.2
+
+@[export quorumkit_lean_append_local]
+def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=
+  match appendLocal state maxIndex with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_append_membership]
+def appendConfiguration (state : ReplicaState) (committed maxIndex : UInt64) (voters : Array UInt64) :
+    ReplicaState × Bool :=
+  let change := if voters.isEmpty then MembershipChange.finish else MembershipChange.start voters.toList
+  match appendMembership state committed maxIndex change with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_membership_committed]
+def finishConfiguration (state : ReplicaState) (committed : UInt64) : ReplicaState :=
+  membershipCommitted state committed.toNat
+
+@[export quorumkit_lean_check_leader_quorum]
+def checkContacts (state : ReplicaState) (contacts : Array UInt64) : ReplicaState :=
+  checkLeaderQuorum state contacts.toList
+
+@[export quorumkit_lean_leader_commit]
+def commit (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64) : UInt64 :=
+  let positions := peers.toList.zip indexes.toList
+  let matchIndex := fun peer => ((positions.lookup peer).getD 0).toNat
+  let entries := (terms.toList.zipIdx (committed.toNat + 1)).map Prod.swap
+  UInt64.ofNat (commitAsLeader state matchIndex committed.toNat entries)
+
+@[export quorumkit_lean_result_state]
+def resultState (result : ReplicaState × Bool) : ReplicaState := result.1
+
+@[export quorumkit_lean_result_granted]
+def resultGranted (result : ReplicaState × Bool) : Bool := result.2
+
+@[export quorumkit_lean_state_term]
+def stateTerm (state : ReplicaState) : UInt64 := state.hard.term
+
+@[export quorumkit_lean_state_has_vote]
+def stateHasVote (state : ReplicaState) : Bool := state.hard.votedFor.isSome
+
+@[export quorumkit_lean_state_voted_for]
+def stateVotedFor (state : ReplicaState) : UInt64 := state.hard.votedFor.getD 0
+
+@[export quorumkit_lean_state_last_term]
+def stateLastTerm (state : ReplicaState) : UInt64 := state.hard.lastLogTerm
+
+@[export quorumkit_lean_state_last_index]
+def stateLastIndex (state : ReplicaState) : UInt64 := state.hard.lastLogIndex
+
+@[export quorumkit_lean_state_role]
+def stateRole (state : ReplicaState) : UInt8 :=
+  match state.role with
+  | .follower => 0
+  | .candidate .. => 1
+  | .leader .. => 2
+
+@[export quorumkit_lean_append]
+def append (state : ReplicaState) (term baseTerm baseIndex committed prevTerm prevIndex leaderCommit : UInt64)
+    (localTerms incomingTerms : Array UInt64) : ReplicaState × Option AppendEdit :=
+  receiveAppend state term
+    { baseIndex := baseIndex.toNat, baseTerm, entries := localTerms.toList, committed := committed.toNat }
+    { prevIndex := prevIndex.toNat, prevTerm, entries := incomingTerms.toList, leaderCommit := leaderCommit.toNat }
+
+@[export quorumkit_lean_append_state]
+def appendState (result : ReplicaState × Option AppendEdit) : ReplicaState := result.1
+
+@[export quorumkit_lean_append_accepted]
+def appendAccepted (result : ReplicaState × Option AppendEdit) : Bool := result.2.isSome
+
+@[export quorumkit_lean_append_keep]
+def appendKeep (result : ReplicaState × Option AppendEdit) : UInt64 :=
+  (result.2.map fun edit => UInt64.ofNat edit.log.keep).getD 0
+
+@[export quorumkit_lean_append_skip]
+def appendSkip (result : ReplicaState × Option AppendEdit) : UInt64 :=
+  (result.2.map fun edit => UInt64.ofNat edit.log.skip).getD 0
+
+@[export quorumkit_lean_append_committed]
+def appendCommitted (result : ReplicaState × Option AppendEdit) : UInt64 :=
+  (result.2.map fun edit => UInt64.ofNat edit.committed).getD 0
+
+end QuorumKit.Native

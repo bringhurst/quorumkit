@@ -1,0 +1,183 @@
+#ifndef QUORUMKIT_H
+#define QUORUMKIT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct quorumkit_replica quorumkit_replica;
+
+typedef struct {
+  uint64_t term;
+  uint64_t voted_for;  // Valid when has_vote is true.
+  bool has_vote;
+} quorumkit_hard_state;
+
+typedef struct {
+  uint64_t term;
+  uint64_t index;
+} quorumkit_log_position;
+
+typedef struct {
+  uint64_t term;
+  uint64_t candidate;
+  quorumkit_log_position last_log;
+} quorumkit_vote_request;
+
+typedef struct {
+  quorumkit_hard_state hard_state;
+  bool granted;
+} quorumkit_vote_result;
+
+typedef struct {
+  const uint64_t* data;
+  size_t count;
+} quorumkit_terms;
+
+typedef struct {
+  quorumkit_log_position base;
+  quorumkit_terms terms;  // Indexed from base.index + 1.
+  uint64_t committed;
+} quorumkit_log_view;
+
+typedef struct {
+  uint64_t term;
+  quorumkit_log_position previous;
+  quorumkit_terms terms;
+  uint64_t leader_commit;
+} quorumkit_append_request;
+
+typedef struct {
+  quorumkit_hard_state hard_state;
+  quorumkit_log_position last_log;
+  bool accepted;
+  // Valid when accepted. Keep this many local entries after the base. Then
+  // append the request entries after skipping the matching prefix.
+  size_t keep;
+  size_t skip;
+  uint64_t committed;
+} quorumkit_append_result;
+
+typedef enum {
+  QUORUMKIT_FOLLOWER = 0,
+  QUORUMKIT_CANDIDATE = 1,
+  QUORUMKIT_LEADER = 2,
+} quorumkit_role;
+
+typedef struct {
+  quorumkit_hard_state hard_state;
+  quorumkit_log_position last_log;
+  quorumkit_role role;
+  uint64_t pre_vote_term;  // Zero when no pre-vote is in progress.
+  uint64_t pre_vote_round;
+} quorumkit_status;
+
+typedef struct {
+  const uint64_t* voters;
+  size_t count;
+  const uint64_t* old_voters;
+  size_t old_count;  // Zero for a stable configuration.
+} quorumkit_configuration;
+
+typedef struct {
+  uint64_t peer;
+  uint64_t index;
+} quorumkit_match;
+
+typedef struct {
+  uint64_t peer;
+  uint64_t request_term;
+  uint64_t term;
+  bool granted;
+} quorumkit_vote_reply;
+
+// Initialize the process and attach the calling thread. Create also attaches
+// the calling thread. Create, use, and destroy a replica on one thread.
+// Keep the library loaded until threads that called it have exited.
+bool quorumkit_initialize(void);
+
+// Pass the recovered term, vote and log position. Returns NULL on failure.
+quorumkit_replica* quorumkit_replica_create(quorumkit_hard_state hard_state, quorumkit_log_position last_log);
+void quorumkit_replica_destroy(quorumkit_replica* replica);
+quorumkit_status quorumkit_get_status(const quorumkit_replica* replica);
+
+// Start a pre-vote round without writing a vote. Use a new round number
+// for each try. A self quorum can start the election in this call.
+// Persist any changed term and vote before sending requests.
+bool quorumkit_begin_pre_campaign(quorumkit_replica* replica, quorumkit_configuration configuration, uint64_t self,
+                                  uint64_t max_term, uint64_t round);
+quorumkit_status quorumkit_receive_pre_vote_reply(quorumkit_replica* replica, uint64_t round,
+                                                  quorumkit_vote_reply reply);
+
+// Start after the host's pre-vote checks. Persist the new term and self vote
+// before sending requests or acting as leader. False leaves state unchanged.
+bool quorumkit_begin_campaign(quorumkit_replica* replica, quorumkit_configuration configuration, uint64_t self,
+                              uint64_t max_term);
+
+// Pass the term of the sent request separately from the remote reply term.
+// Persist any term change before sending more requests.
+quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorumkit_vote_reply reply);
+
+// Observe a term from an authenticated peer. Only a higher term changes
+// state. Persist the resulting hard state before handling another event.
+quorumkit_status quorumkit_observe_term(quorumkit_replica* replica, uint64_t term);
+
+// Accept a leader in the current term or a later one. Sync any term change
+// before acknowledging the leader or starting a snapshot download.
+quorumkit_status quorumkit_hear_leader(quorumkit_replica* replica, uint64_t term);
+
+// Install a snapshot ahead of commit. Pass the local term at its index, or
+// zero if missing. A true result commits through the snapshot position.
+// Publish the snapshot before removing old log records. A false result
+// leaves state and output unchanged.
+bool quorumkit_install_snapshot(quorumkit_replica* replica, uint64_t committed, quorumkit_log_position snapshot,
+                                uint64_t boundary_term, bool* keep_suffix);
+
+// Reserve one leader entry. Write it at the returned position before using
+// the position in an RPC or commit. False leaves state and output unchanged.
+bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quorumkit_log_position* position);
+
+// Reserve a joint configuration entry with the given new voters. Pass an
+// empty list to reserve a final entry for the new voters in the joint entry.
+// Call with no pending log entries. Sync the record before using the position
+// or checking commit. False leaves state and output unchanged.
+bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed, uint64_t max_index,
+                                 const uint64_t* voters, size_t count, quorumkit_log_position* position);
+
+// Report the accepted commit index. A removed leader becomes a follower
+// once the final configuration entry commits.
+quorumkit_status quorumkit_membership_committed(quorumkit_replica* replica, uint64_t committed);
+
+// Step down if the contacts do not form a quorum of the active voters.
+// Include the local peer in contacts. This check does not grant a lease.
+bool quorumkit_check_leader_quorum(quorumkit_replica* replica, const uint64_t* contacts, size_t count,
+                                   quorumkit_status* status);
+
+// Use the active configuration to check commit. Pass one durable match
+// per peer and all local terms after the commit position. On a follower or
+// candidate the returned index stays at committed.index.
+bool quorumkit_leader_commit(const quorumkit_replica* replica, quorumkit_log_position committed, quorumkit_terms terms,
+                             const quorumkit_match* matches, size_t count, uint64_t* index);
+
+// Check a prospective election without changing hard state.
+bool quorumkit_pre_vote(const quorumkit_replica* replica, uint64_t term, quorumkit_log_position last_log);
+
+// Update in-memory state. Persist any changed hard state before sending a reply.
+quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumkit_vote_request request);
+
+// Pass the current log and commit index. A false return leaves state and
+// result unchanged. A true return updates volatile state even on rejection.
+// Persist the returned hard state and any log edit before replying. Stop the
+// replica on a write error and recover it from storage.
+bool quorumkit_append_entries(quorumkit_replica* replica, quorumkit_log_view log, quorumkit_append_request request,
+                              quorumkit_append_result* result);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

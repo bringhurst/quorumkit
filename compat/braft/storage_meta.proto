@@ -1,0 +1,46 @@
+syntax = "proto2";
+
+// Match the field numbers in braft/local_storage.proto. Use distinct names so
+// both libraries can load their generated descriptors in one process.
+package quorumkit.compat.wire;
+
+message StableMeta {
+  required int64 term = 1;
+  required string votedfor = 2;
+}
+
+message LogMeta {
+  required int64 first_log_index = 1;
+}
+
+message ConfigurationMeta {
+  repeated string peers = 1;
+  repeated string old_peers = 2;
+}
+
+message SnapshotMeta {
+  required int64 last_included_index = 1;
+  required int64 last_included_term = 2;
+  repeated string peers = 3;
+  repeated string old_peers = 4;
+}
+
+enum FileSource {
+  FILE_SOURCE_LOCAL = 0;
+  FILE_SOURCE_REFERENCE = 1;
+}
+
+message LocalFileMeta {
+  optional bytes user_meta = 1;
+  optional FileSource source = 2;
+  optional string checksum = 3;
+}
+
+message LocalSnapshotMeta {
+  message File {
+    required string name = 1;
+    optional LocalFileMeta meta = 2;
+  }
+  optional SnapshotMeta meta = 1;
+  repeated File files = 2;
+}

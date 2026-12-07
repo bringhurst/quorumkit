@@ -1,0 +1,295 @@
+import QuorumKit.Commit
+import QuorumKit.Election
+import QuorumKit.Follower
+import QuorumKit.Membership
+
+namespace QuorumKit
+
+inductive Role where
+  | follower
+  | candidate (configuration : Configuration) (campaign : Campaign)
+  | leader (configuration : Configuration) (campaign : Campaign) (quorum : elected configuration campaign = true)
+
+structure PreCampaign where
+  configuration : Configuration
+  campaign : Campaign
+  round : UInt64
+
+structure ReplicaState where
+  hard : State
+  role : Role
+  preCampaign : Option PreCampaign := none
+  leaderMembership : Option Membership := none
+
+private def validVoters (voters : List UInt64) : Bool :=
+  decide (voters ≠ [] ∧ voters.Nodup)
+
+def validConfiguration : Configuration → Bool
+  | .stable voters => validVoters voters
+  | .joint oldVoters newVoters => validVoters oldVoters && validVoters newVoters
+
+private def campaignRole (configuration : Configuration) (campaign : Campaign) : Role :=
+  if won : elected configuration campaign = true then
+    .leader configuration campaign won
+  else
+    .candidate configuration campaign
+
+/-- Start a campaign after the host's election timeout and pre-vote checks.
+The host writes the new hard state before sending requests or acting as leader. -/
+def beginCampaign (state : ReplicaState) (configuration : Configuration) (self maxTerm : UInt64) :
+    Option ReplicaState :=
+  match state.role with
+  | .leader .. => none
+  | _ =>
+    if validConfiguration configuration then
+      (startElection state.hard configuration self maxTerm).map fun (hard, campaign) =>
+        { hard, role := campaignRole configuration campaign }
+    else
+      none
+
+def observeTerm (state : ReplicaState) (term : UInt64) : ReplicaState :=
+  if state.hard.term < term then
+    { hard := { state.hard with term, votedFor := none }, role := .follower }
+  else
+    state
+
+theorem observeTerm_monotone (state : ReplicaState) (term : UInt64) :
+    state.hard.term ≤ (observeTerm state term).hard.term := by
+  by_cases later : state.hard.term < term
+  · simpa [observeTerm, later] using UInt64.le_of_lt later
+  · simp [observeTerm, later]
+
+/-- Count only replies for the active campaign from its voters. A higher term
+in such a reply ends the campaign and clears the vote. -/
+def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :=
+  match state.role with
+  | .candidate configuration campaign =>
+    if reply.requestTerm = campaign.term ∧ isVoter configuration reply.peer = true then
+      if state.hard.term < reply.term then
+        observeTerm state reply.term
+      else
+        { state with role := campaignRole configuration (recordGrant configuration campaign reply) }
+    else
+      state
+  | _ => state
+
+def receiveVote (state : ReplicaState) (request : VoteRequest) : ReplicaState × Bool :=
+  let (hard, granted) := step state.hard request
+  let updated := if state.hard.term < hard.term then { hard, role := .follower } else { state with hard }
+  (updated, granted)
+
+def receiveAppend (state : ReplicaState) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) : ReplicaState × Option AppendEdit :=
+  let (hard, edit) := stepAppend state.hard term log request
+  let updated := if term < state.hard.term then state else { hard, role := .follower }
+  (updated, edit)
+
+/-- Start a pre-vote round. A quorum of one can enter the election at once.
+A larger quorum needs remote grants before the term and vote change. -/
+def beginPreCampaign (state : ReplicaState) (configuration : Configuration) (self maxTerm round : UInt64) :
+    Option ReplicaState := do
+  let next ← beginCampaign state configuration self maxTerm
+  match next.role with
+  | .candidate _ campaign =>
+    some { state with role := .follower, preCampaign := some { configuration, campaign, round } }
+  | _ => some next
+
+/-- braft reports its current term in a pre-vote reply, not the proposed
+term. Count a grant for the proposed term unless the voter is ahead of us. -/
+def receivePreVoteReply (state : ReplicaState) (round : UInt64) (reply : VoteReply) : ReplicaState :=
+  match state.preCampaign with
+  | none => state
+  | some pending =>
+    if round = pending.round ∧ reply.requestTerm = pending.campaign.term ∧
+        isVoter pending.configuration reply.peer = true then
+      if state.hard.term < reply.term then
+        observeTerm state reply.term
+      else
+        let campaign := recordGrant pending.configuration pending.campaign { reply with term := pending.campaign.term }
+        if elected pending.configuration campaign then
+          (beginCampaign state pending.configuration campaign.candidate campaign.term).getD state
+        else
+          { state with preCampaign := some { pending with campaign } }
+    else
+      state
+
+theorem stalePreVoteRound_unchanged (state : ReplicaState) (pending : PreCampaign) (round : UInt64)
+    (reply : VoteReply) (active : state.preCampaign = some pending) (stale : round ≠ pending.round) :
+    receivePreVoteReply state round reply = state := by
+  simp [receivePreVoteReply, active, stale]
+
+theorem preVoteWithoutQuorum_preserves_hard (state : ReplicaState) (pending : PreCampaign) (round : UInt64)
+    (reply : VoteReply) (active : state.preCampaign = some pending) (current : reply.term ≤ state.hard.term)
+    (notWon : elected pending.configuration
+      (recordGrant pending.configuration pending.campaign { reply with term := pending.campaign.term }) = false) :
+    (receivePreVoteReply state round reply).hard = state.hard := by
+  simp only [receivePreVoteReply, active, UInt64.not_lt.mpr current, ite_false, notWon, Bool.false_eq_true]
+  split <;> rfl
+
+/-- Assign the next log position in the leader's term. The host must finish
+writing this entry before using the new position in a replication request. -/
+def appendLocal (state : ReplicaState) (maxIndex : UInt64) : Option ReplicaState :=
+  match state.role with
+  | .leader .. =>
+    if state.hard.lastLogIndex < maxIndex then
+      let hard := { state.hard with
+        lastLogIndex := state.hard.lastLogIndex + 1
+        lastLogTerm := state.hard.term }
+      some { state with hard }
+    else
+      none
+  | _ => none
+
+theorem appendLocal_extends (state next : ReplicaState) (maxIndex : UInt64)
+    (appended : appendLocal state maxIndex = some next) :
+    next.hard.lastLogIndex.toNat = state.hard.lastLogIndex.toNat + 1 ∧
+      next.hard.lastLogTerm = state.hard.term ∧ next.hard.term = state.hard.term ∧
+      next.hard.votedFor = state.hard.votedFor ∧ next.role = state.role := by
+  cases role : state.role with
+  | follower => simp [appendLocal, role] at appended
+  | candidate _ _ => simp [appendLocal, role] at appended
+  | leader _ _ _ =>
+    by_cases fits : state.hard.lastLogIndex < maxIndex
+    · simp only [appendLocal, role, ite_eq_left fits, Option.some.injEq] at appended
+      subst next
+      refine ⟨?_, rfl, rfl, rfl, rfl⟩
+      rw [UInt64.toNat_add]
+      apply Nat.mod_eq_of_lt
+      have below := UInt64.lt_iff_toNat_lt.mp fits
+      have limit := maxIndex.toNat_lt
+      change state.hard.lastLogIndex.toNat + 1 < 2 ^ 64
+      omega
+    · simp [appendLocal, role, fits] at appended
+
+def activeMembership (state : ReplicaState) : Option Membership :=
+  match state.role with
+  | .leader configuration .. => some (state.leaderMembership.getD { index := 0, configuration })
+  | _ => none
+
+/-- Change the quorum for a configuration entry and the entries that follow
+it. Drain the old quorum's pending entries first. The configuration record
+must be durable before using the new position or quorum. -/
+def appendMembership (state : ReplicaState) (committed maxIndex : UInt64) (change : MembershipChange) :
+    Option ReplicaState :=
+  if committed = state.hard.lastLogIndex then do
+    let current ← activeMembership state
+    let next ← appendLocal state maxIndex
+    let membership ← planMembership current committed.toNat next.hard.lastLogIndex.toNat change
+    some { next with leaderMembership := some membership }
+  else
+    none
+
+theorem appendMembership_drains_log (state next : ReplicaState) (committed maxIndex : UInt64)
+    (change : MembershipChange) (appended : appendMembership state committed maxIndex change = some next) :
+    committed = state.hard.lastLogIndex := by
+  by_cases ready : committed = state.hard.lastLogIndex
+  · exact ready
+  · simp [appendMembership, ready] at appended
+
+theorem appendMembership_quorums_intersect (state next : ReplicaState) (committed maxIndex : UInt64)
+    (change : MembershipChange) (current updated : Membership)
+    (appended : appendMembership state committed maxIndex change = some next)
+    (before : activeMembership state = some current) (after : activeMembership next = some updated)
+    (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
+    (new : hasQuorum updated.configuration newVotes = true) :
+    ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+  have ready := appendMembership_drains_log state next committed maxIndex change appended
+  rw [appendMembership, ite_eq_left ready] at appended
+  cases assigned : appendLocal state maxIndex with
+  | none => simp [before, assigned] at appended
+  | some entry =>
+    cases planned : planMembership current committed.toNat entry.hard.lastLogIndex.toNat change with
+    | none => simp [before, assigned, planned] at appended
+    | some membership =>
+      simp [before, assigned, planned] at appended
+      subst next
+      have roleKept := (appendLocal_extends state entry maxIndex assigned).2.2.2.2
+      cases role : state.role with
+      | follower => simp [activeMembership, role] at before
+      | candidate _ _ => simp [activeMembership, role] at before
+      | leader _ _ _ =>
+        rw [role] at roleKept
+        simp [activeMembership, roleKept] at after
+        subst updated
+        exact planMembership_quorums_intersect _ _ _ _ _ planned _ _ old new
+
+/-- A leader removed by a final configuration steps down after that record
+commits. Until then it can replicate the record to the new voters. -/
+def membershipCommitted (state : ReplicaState) (committed : Nat) : ReplicaState :=
+  match state.role, state.leaderMembership with
+  | .leader _ campaign _, some membership =>
+    if membership.index ≤ committed ∧ isVoter membership.configuration campaign.candidate = false then
+      { hard := state.hard, role := .follower }
+    else
+      state
+  | _, _ => state
+
+/-- The host passes only durable matches. Use the campaign configuration
+until the leader appends a membership record. -/
+def commitAsLeader (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
+    (entries : List (Nat × UInt64)) : Nat :=
+  match activeMembership state with
+  | some membership => leaderCommit membership.configuration matchIndex state.hard.term committed entries
+  | none => committed
+
+/-- Step down when replies in the leader's contact window do not form a
+quorum. The check grants no lease and does not change the term or vote. -/
+def checkLeaderQuorum (state : ReplicaState) (contacts : List UInt64) : ReplicaState :=
+  match activeMembership state with
+  | none => state
+  | some membership =>
+    if hasQuorum membership.configuration contacts.contains then state
+    else { hard := state.hard, role := .follower }
+
+theorem checkLeaderQuorum_preserves_hard (state : ReplicaState) (contacts : List UInt64) :
+    (checkLeaderQuorum state contacts).hard = state.hard := by
+  cases active : activeMembership state with
+  | none => simp [checkLeaderQuorum, active]
+  | some membership =>
+    by_cases reached : hasQuorum membership.configuration contacts.contains = true <;>
+      simp [checkLeaderQuorum, active, reached]
+
+theorem checkLeaderQuorum_steps_down (state : ReplicaState) (contacts : List UInt64) (membership : Membership)
+    (active : activeMembership state = some membership)
+    (unreachable : hasQuorum membership.configuration contacts.contains = false) :
+    (checkLeaderQuorum state contacts).role = .follower := by
+  simp [checkLeaderQuorum, active, unreachable]
+
+theorem commitAsLeader_monotone (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
+    (entries : List (Nat × UInt64)) : committed ≤ commitAsLeader state matchIndex committed entries := by
+  cases active : activeMembership state with
+  | none => simp [commitAsLeader, active]
+  | some membership =>
+    simpa [commitAsLeader, active] using
+      leaderCommit_monotone membership.configuration matchIndex state.hard.term committed entries
+
+theorem commitAsLeader_has_certificate (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
+    (entries : List (Nat × UInt64)) (advanced : committed < commitAsLeader state matchIndex committed entries) :
+    ∃ membership, activeMembership state = some membership ∧
+      let index := commitAsLeader state matchIndex committed entries
+      (index, state.hard.term) ∈ entries ∧ replicated membership.configuration matchIndex index = true := by
+  cases active : activeMembership state with
+  | none => simp [commitAsLeader, active] at advanced
+  | some membership =>
+    rw [commitAsLeader, active] at advanced
+    exact ⟨membership, rfl,
+      by simpa [commitAsLeader, active] using leaderCommit_has_certificate _ _ _ _ _ advanced⟩
+
+theorem receiveVoteReply_term_monotone (state : ReplicaState) (reply : VoteReply) :
+    state.hard.term ≤ (receiveVoteReply state reply).hard.term := by
+  cases role : state.role with
+  | follower => simp [receiveVoteReply, role]
+  | leader _ _ _ => simp [receiveVoteReply, role]
+  | candidate configuration campaign =>
+    by_cases active : reply.requestTerm = campaign.term ∧ isVoter configuration reply.peer = true
+    · by_cases later : state.hard.term < reply.term
+      · simpa [receiveVoteReply, role, active, later] using observeTerm_monotone state reply.term
+      · simp [receiveVoteReply, role, active, later]
+    · simp [receiveVoteReply, role, active]
+
+theorem receiveAppend_follows (state : ReplicaState) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) (current : state.hard.term ≤ term) :
+    (receiveAppend state term log request).1.role = .follower := by
+  simp [receiveAppend, UInt64.not_lt.mpr current]
+
+end QuorumKit

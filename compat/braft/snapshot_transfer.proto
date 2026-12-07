@@ -1,0 +1,46 @@
+syntax = "proto2";
+
+import "storage_meta.proto";
+
+// Match braft/raft.proto and braft/file_service.proto.
+package quorumkit.compat.wire;
+
+message InstallSnapshotRequest {
+  required string group_id = 1;
+  required string server_id = 2;
+  required string peer_id = 3;
+  required int64 term = 4;
+  required SnapshotMeta meta = 5;
+  required string uri = 6;
+}
+
+message InstallSnapshotResponse {
+  required int64 term = 1;
+  required bool success = 2;
+}
+
+message TimeoutNowRequest {
+  required string group_id = 1;
+  required string server_id = 2;
+  required string peer_id = 3;
+  required int64 term = 4;
+  optional bool old_leader_stepped_down = 5;
+}
+
+message TimeoutNowResponse {
+  required int64 term = 1;
+  required bool success = 2;
+}
+
+message GetFileRequest {
+  required int64 reader_id = 1;
+  required string filename = 2;
+  required int64 count = 3;
+  required int64 offset = 4;
+  optional bool read_partly = 5;
+}
+
+message GetFileResponse {
+  required bool eof = 1;
+  optional int64 read_size = 2;
+}

@@ -1,0 +1,21 @@
+# braft compatibility
+
+The adapter targets stock braft replicas with local segment logs, term and
+vote files, and local snapshots. Test the exact braft build used in your
+deployment.
+
+| Surface | Coverage |
+| --- | --- |
+| Term and vote | Read and write the length-prefixed `raft_meta` file. |
+| Log | Read, repair, and write braft segments and `log_meta`. Check MurmurHash3 and CRC32C. |
+| Snapshots | Read and write manifests. Capture, fetch, install, and reopen published snapshots. |
+| Raft RPC | Serve pre-vote, vote, append, install snapshot, and leadership transfer over brpc. |
+| File RPC | Serve braft snapshot reads by reader ID. |
+| Membership | Catch up learners. Commit joint and final voter lists. Finish a committed joint change after restart. |
+
+Use the deployed `host:port:index` peer ID spelling. Mixed-engine tests run
+with the braft leader lease disabled. The host sets the network access policy.
+The peer IDs in an RPC are claims made by the sender.
+
+The adapter has no drop-in braft C++ ABI and no braft CLI service. Witnesses
+and role-suffixed peer IDs are outside the tested surface.

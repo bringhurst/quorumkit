@@ -1,0 +1,76 @@
+namespace QuorumKit
+
+/-- Merge the suffix after a matching log entry. `committed` counts the entries
+in this suffix that have already committed. The payload stays opaque. -/
+def mergeSuffix {Entry : Type} (termOf : Entry → UInt64) :
+    Nat → List Entry → List Entry → Option (List Entry)
+  | _, localEntries, [] => some localEntries
+  | committed, [], entry :: incoming =>
+    if committed = 0 then some (entry :: incoming) else none
+  | committed, localEntry :: localEntries, entry :: incoming =>
+    if termOf localEntry = termOf entry then
+      (mergeSuffix termOf committed.pred localEntries incoming).map (localEntry :: ·)
+    else if committed = 0 then
+      some (entry :: incoming)
+    else
+      none
+
+theorem mergeSuffix_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
+    (committed : Nat) (localEntries incoming merged : List Entry)
+    (ok : mergeSuffix termOf committed localEntries incoming = some merged) :
+    merged.take committed = localEntries.take committed := by
+  induction incoming generalizing committed localEntries merged with
+  | nil =>
+    simp [mergeSuffix] at ok
+    subst merged
+    rfl
+  | cons entry tail ih =>
+    cases localEntries with
+    | nil =>
+      by_cases empty : committed = 0
+      · simp [empty]
+      · simp [mergeSuffix, empty] at ok
+    | cons localEntry localTail =>
+      by_cases same : termOf localEntry = termOf entry
+      · simp [mergeSuffix, same] at ok
+        obtain ⟨rest, suffix, rfl⟩ := ok
+        cases committed with
+        | zero => rfl
+        | succ count =>
+          have kept := ih count localTail rest suffix
+          simp [kept]
+      · by_cases empty : committed = 0
+        · simp [empty]
+        · simp [mergeSuffix, same, empty] at ok
+
+/-- Replace entries after a matched prefix. Both counts are relative to the
+snapshot boundary. The caller checks the term at the prefix boundary. -/
+def mergeAfter {Entry : Type} (termOf : Entry → UInt64) (prefixLength committed : Nat)
+    (localEntries incoming : List Entry) : Option (List Entry) :=
+  if localEntries.length < prefixLength then
+    none
+  else
+    (mergeSuffix termOf (committed - prefixLength) (localEntries.drop prefixLength) incoming).map
+      (localEntries.take prefixLength ++ ·)
+
+theorem mergeAfter_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
+    (prefixLength committed : Nat) (localEntries incoming merged : List Entry)
+    (ok : mergeAfter termOf prefixLength committed localEntries incoming = some merged) :
+    merged.take committed = localEntries.take committed := by
+  by_cases tooFar : localEntries.length < prefixLength
+  · simp [mergeAfter, tooFar] at ok
+  · have within : prefixLength ≤ localEntries.length := Nat.le_of_not_gt tooFar
+    simp [mergeAfter, tooFar] at ok
+    obtain ⟨suffix, mergeOk, rfl⟩ := ok
+    have kept := mergeSuffix_keeps_committed termOf (committed - prefixLength)
+      (localEntries.drop prefixLength) incoming suffix mergeOk
+    calc
+      _ = (localEntries.take prefixLength ++ localEntries.drop prefixLength).take committed := by
+        simp only [List.take_append, List.length_take, Nat.min_eq_left within, kept]
+      _ = _ := by rw [List.take_append_drop]
+
+example : mergeSuffix id 0 ([1, 2, 3] : List UInt64) [1, 4] = some [1, 4] := by decide
+example : mergeSuffix id 2 ([1, 2, 3] : List UInt64) [1, 4] = none := by decide
+example : mergeSuffix id 2 ([1, 2, 3] : List UInt64) [1, 2] = some [1, 2, 3] := by decide
+
+end QuorumKit

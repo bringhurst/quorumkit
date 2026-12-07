@@ -1,0 +1,137 @@
+#include <array>
+#include <cassert>
+
+#include "quorumkit/replica.hpp"
+
+int main() {
+  auto replica = quorumkit::Replica::Create({.term = 4, .voted_for = 8, .has_vote = true}, {.term = 3, .index = 6});
+  assert(replica && replica->GetStatus().role == QUORUMKIT_FOLLOWER);
+
+  constexpr std::array<uint64_t, 3> old_voters{1, 2, 5};
+  constexpr std::array<uint64_t, 3> voters{1, 3, 4};
+  const quorumkit::ConfigurationView joint{.voters = voters, .old_voters = old_voters};
+  constexpr std::array<uint64_t, 3> duplicates{1, 1, 3};
+  assert(!replica->BeginCampaign({.voters = duplicates}, 1, 10));
+  assert(!replica->BeginCampaign(joint, 9, 10));
+  assert(!replica->BeginCampaign(joint, 1, 4));
+
+  auto started = replica->BeginCampaign(joint, 1, 10);
+  assert(started && started->role == QUORUMKIT_CANDIDATE);
+  assert(started->hard_state.term == 5 && started->hard_state.has_vote && started->hard_state.voted_for == 1);
+  assert(started->last_log.index == 6 && started->last_log.term == 3);
+
+  const auto old_grant = quorumkit::VoteReply{.peer = 2, .request_term = 5, .term = 5, .granted = true};
+  assert(replica->ReceiveVoteReply(old_grant).role == QUORUMKIT_CANDIDATE);
+  assert(replica->ReceiveVoteReply(old_grant).role == QUORUMKIT_CANDIDATE);
+  assert(replica->ReceiveVoteReply({.peer = 3, .request_term = 4, .term = 5, .granted = true}).role ==
+         QUORUMKIT_CANDIDATE);
+
+  const auto won = replica->ReceiveVoteReply({.peer = 3, .request_term = 5, .term = 5, .granted = true});
+  assert(won.role == QUORUMKIT_LEADER && won.hard_state.term == 5);
+  assert(!replica->BeginCampaign(joint, 1, 10));
+
+  const quorumkit::LogView log{.base = {.term = 3, .index = 6}, .terms = {}, .committed = 6};
+  quorumkit::AppendRequest heartbeat{.term = 4, .previous = {.term = 2, .index = 6}, .terms = {}, .leader_commit = 6};
+  const auto stale = replica->AppendEntries(log, heartbeat);
+  assert(stale && !stale->accepted && replica->GetStatus().role == QUORUMKIT_LEADER);
+
+  heartbeat.term = 5;
+  const auto mismatched = replica->AppendEntries(log, heartbeat);
+  assert(mismatched && !mismatched->accepted && replica->GetStatus().role == QUORUMKIT_FOLLOWER);
+  assert(mismatched->hard_state.has_vote && mismatched->hard_state.voted_for == 1);
+
+  started = replica->BeginCampaign(joint, 1, 10);
+  assert(started && started->role == QUORUMKIT_CANDIDATE && started->hard_state.term == 6);
+  const auto stranger = replica->ReceiveVoteReply({.peer = 7, .request_term = 6, .term = 9, .granted = false});
+  assert(stranger.role == QUORUMKIT_CANDIDATE && stranger.hard_state.term == 6);
+
+  const auto superseded = replica->ReceiveVoteReply({.peer = 3, .request_term = 6, .term = 7, .granted = false});
+  assert(superseded.role == QUORUMKIT_FOLLOWER && superseded.hard_state.term == 7 && !superseded.hard_state.has_vote);
+
+  constexpr std::array<uint64_t, 1> solo{1};
+  started = replica->BeginCampaign({.voters = solo}, 1, 8);
+  assert(started && started->role == QUORUMKIT_LEADER && started->hard_state.term == 8);
+  assert(started->hard_state.has_vote && started->hard_state.voted_for == 1);
+
+  auto replica_with_suffix = quorumkit::Replica::Create({}, {});
+  assert(replica_with_suffix);
+  auto& leader = *replica_with_suffix;
+  constexpr std::array<uint64_t, 1> previous_terms{1};
+  assert(!leader.AppendLocal(10));
+  const auto appended = leader.AppendEntries({.base = {}, .terms = {}, .committed = 0},
+                                             {.term = 1, .previous = {}, .terms = previous_terms, .leader_commit = 0});
+  assert(appended && appended->accepted);
+
+  assert(leader.BeginCampaign(joint, 1, 10));
+  assert(leader.ReceiveVoteReply({.peer = 2, .request_term = 2, .term = 2, .granted = true}).role ==
+         QUORUMKIT_CANDIDATE);
+  assert(leader.ReceiveVoteReply({.peer = 3, .request_term = 2, .term = 2, .granted = true}).role == QUORUMKIT_LEADER);
+  constexpr std::array<quorumkit::Match, 3> matched_through_one{{{1, 1}, {2, 1}, {3, 1}}};
+  assert(leader.LeaderCommit({}, previous_terms, matched_through_one) == 0);
+
+  const auto position = leader.AppendLocal(2);
+  assert(position && position->term == 2 && position->index == 2);
+  assert(!leader.AppendLocal(2));
+  constexpr std::array<uint64_t, 2> terms{1, 2};
+  constexpr std::array<quorumkit::Match, 3> old_majority{{{1, 2}, {2, 2}, {3, 1}}};
+  constexpr std::array<quorumkit::Match, 3> both_majorities{{{1, 2}, {2, 2}, {3, 2}}};
+  constexpr std::array<quorumkit::Match, 2> beyond_last{{{1, 3}, {2, 3}}};
+  assert(!leader.LeaderCommit({}, terms, beyond_last));
+  assert(leader.LeaderCommit({}, terms, old_majority) == 0);
+  assert(leader.LeaderCommit({}, terms, both_majorities) == 2);
+
+  const auto stepped_down = leader.RequestVote({.term = 3, .candidate = 2, .last_log = *position});
+  assert(stepped_down.granted && leader.GetStatus().role == QUORUMKIT_FOLLOWER);
+  assert(!leader.AppendLocal(10));
+  assert(leader.LeaderCommit({}, terms, both_majorities) == 0);
+
+  auto pre_voter = quorumkit::Replica::Create({.term = 4, .voted_for = 8, .has_vote = true}, {});
+  assert(pre_voter);
+  auto pre = pre_voter->BeginPreCampaign(joint, 1, 10, 10);
+  assert(pre && pre->pre_vote_term == 5 && pre->pre_vote_round == 10);
+  assert(pre->role == QUORUMKIT_FOLLOWER && pre->hard_state.term == 4 && pre->hard_state.voted_for == 8);
+
+  pre = pre_voter->BeginPreCampaign(joint, 1, 10, 11);
+  assert(pre && pre->pre_vote_term == 5 && pre->pre_vote_round == 11);
+  const quorumkit::VoteReply pre_grant{.peer = 2, .request_term = 5, .term = 4, .granted = true};
+  assert(pre_voter->ReceivePreVoteReply(10, pre_grant).hard_state.term == 4);
+  const quorumkit::VoteReply new_pre_grant{.peer = 3, .request_term = 5, .term = 3, .granted = true};
+  assert(pre_voter->ReceivePreVoteReply(11, new_pre_grant).hard_state.term == 4);
+  const auto election = pre_voter->ReceivePreVoteReply(11, pre_grant);
+  assert(election.role == QUORUMKIT_CANDIDATE && election.pre_vote_term == 0);
+  assert(election.hard_state.term == 5 && election.hard_state.voted_for == 1);
+
+  pre = pre_voter->BeginPreCampaign(joint, 1, 10, 12);
+  assert(pre && pre->pre_vote_term == 6);
+  const auto heard_leader = pre_voter->AppendEntries({.base = {}, .terms = {}, .committed = 0},
+                                                     {.term = 5, .previous = {}, .terms = {}, .leader_commit = 0});
+  assert(heard_leader && heard_leader->accepted && pre_voter->GetStatus().pre_vote_term == 0);
+  const quorumkit::VoteReply ahead{.peer = 2, .request_term = 6, .term = 7, .granted = false};
+  assert(pre_voter->ReceivePreVoteReply(12, ahead).hard_state.term == 5);
+  assert(pre_voter->BeginPreCampaign(joint, 1, 10, 13));
+  const auto higher = pre_voter->ReceivePreVoteReply(13, ahead);
+  assert(higher.hard_state.term == 7 && !higher.hard_state.has_vote && higher.pre_vote_term == 0);
+
+  auto member = quorumkit::Replica::Create({}, {});
+  assert(member && member->BeginCampaign({.voters = solo}, 1, 10));
+  assert(!member->AppendMembership(0, 10));
+  assert(member->AppendLocal(10));
+  constexpr std::array<uint64_t, 1> replacement{2};
+  assert(!member->AppendMembership(0, 10, replacement));
+  assert(member->AppendMembership(1, 10, replacement)->index == 2);
+  assert(!member->AppendMembership(1, 10));
+
+  constexpr std::array<uint64_t, 1> membership_term{1};
+  constexpr std::array<quorumkit::Match, 1> old_match{{{1, 2}}};
+  constexpr std::array<quorumkit::Match, 2> joint_matches{{{1, 2}, {2, 2}}};
+  assert(member->LeaderCommit({.term = 1, .index = 1}, membership_term, old_match) == 1);
+  assert(member->LeaderCommit({.term = 1, .index = 1}, membership_term, joint_matches) == 2);
+  assert(member->MembershipCommitted(2).role == QUORUMKIT_LEADER);
+  assert(member->AppendMembership(2, 10)->index == 3);
+  assert(member->MembershipCommitted(2).role == QUORUMKIT_LEADER);
+
+  constexpr std::array<quorumkit::Match, 1> replacement_match{{{2, 3}}};
+  assert(member->LeaderCommit({.term = 1, .index = 2}, membership_term, replacement_match) == 3);
+  const auto removed = member->MembershipCommitted(3);
+  assert(removed.role == QUORUMKIT_FOLLOWER && removed.hard_state.term == 1 && removed.hard_state.voted_for == 1);
+}

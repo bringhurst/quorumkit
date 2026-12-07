@@ -1,99 +1,29 @@
----
-title: Build and test
-sidebar_position: 1
----
-
 # Build and test
 
-QuorumKit uses [Conan 2](https://conan.io/) for dependency management and CMake for building. Make sure you have all [prerequisites](./prerequisites) installed before starting.
-
-## One-time setup
-
-brpc is not on Conan Center, so export the local recipe first:
+Install [Elan](https://github.com/leanprover/elan) and a native C and C++20
+compiler. Elan uses the Lean version in `lean-toolchain`.
 
 ```sh
-conan export contrib/brpc/
+./test.sh
 ```
 
-You only need to re-run this if the brpc recipe in `contrib/brpc/conanfile.py` changes.
+This builds the Lean core, rechecks its compiled declarations, checks their
+axioms, and runs the native smoke tests.
 
-## Install dependencies
+Install CMake 3.24 or newer and protobuf with `protoc` to build the braft
+adapter and run the deterministic driver tests.
 
 ```sh
-conan install . --output-folder=build --build=missing
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-This downloads and builds all dependencies (protobuf, gflags, leveldb, openssl, zlib, brpc, gtest) and generates CMake presets under `build/`.
+Run `ctest --test-dir build -L simulation` for the simulator seeds. Run
+`./build/quorumkit_driver_simulation <seed>` to reproduce a run.
 
-The first run takes a while because it builds brpc and protobuf from source. Subsequent runs use the Conan cache and finish in seconds.
+Set `QUORUMKIT_BUILD_BRPC=ON` to locate brpc through `pkg-config`. A parent
+CMake build can provide `brpc::brpc` directly.
 
-## Build the library
-
-```sh
-cmake --preset conan-release
-cmake --build --preset conan-release
-```
-
-The library (`libbraft.a`) and test binaries land under `build/`.
-
-## Build with tests
-
-Tests are on by default in the Conan recipe. To pass the option explicitly to CMake:
-
-```sh
-cmake --preset conan-release -DBUILD_UNIT_TESTS=ON
-cmake --build --preset conan-release
-```
-
-## Build with examples
-
-```sh
-cmake --preset conan-release -DBUILD_EXAMPLES=ON
-cmake --build --preset conan-release
-```
-
-This adds the example binaries under `build/build/Release/examples/` without changing the default library/test workflow.
-
-## Run tests
-
-```sh
-ctest --preset conan-release --output-on-failure -LE known_crash
-```
-
-The `-LE known_crash` flag excludes three tests that crash due to upstream braft bugs in configuration-change code paths. See `UPSTREAM_BUGS.md` for details. To run only the crashing tests (for investigation):
-
-```sh
-ctest --preset conan-release -L known_crash
-```
-
-## Build the docs site
-
-```sh
-cd website
-npm ci
-npm run build
-```
-
-The static output goes into `website/site-build/`. For a local preview with live reload:
-
-```sh
-cd website
-npm start
-```
-
-The docs are served at `http://localhost:3000/docs/`.
-
-## Key paths
-
-| What | Where |
-|---|---|
-| Conan recipe (QuorumKit) | `conanfile.py` |
-| Conan recipe (brpc) | `contrib/brpc/conanfile.py` |
-| CMake root | `CMakeLists.txt` |
-| Library source + protos | `src/braft/` |
-| Examples | `examples/` |
-| Tests | `tests/` |
-| Docusaurus config | `website/docusaurus.config.js` |
-| Docs source | `website/docs/` |
-| CI workflow (C++) | `.github/workflows/ci.yml` |
-| CI workflow (docs) | `.github/workflows/docs-pages.yml` |
+Run the [handoff test](./migrate-from-braft.md) with your braft build before
+using an existing replica directory with QuorumKit.

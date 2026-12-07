@@ -1,0 +1,70 @@
+if(NOT TARGET protobuf::libprotobuf)
+  find_package(Protobuf CONFIG QUIET)
+endif()
+
+if(NOT TARGET protobuf::libprotobuf)
+  find_package(Protobuf MODULE REQUIRED)
+endif()
+
+add_library(quorumkit_braft_meta STATIC hard_state.cpp log_metadata.cpp proto_file.cpp snapshot_manifest.cpp storage_meta.proto)
+target_compile_features(quorumkit_braft_meta PUBLIC cxx_std_20)
+target_include_directories(quorumkit_braft_meta PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
+protobuf_generate(TARGET quorumkit_braft_meta APPEND_PATH)
+
+add_library(quorumkit_braft_log STATIC log_record.cpp segment_log.cpp)
+target_compile_features(quorumkit_braft_log PUBLIC cxx_std_20)
+target_include_directories(quorumkit_braft_log PUBLIC include)
+target_link_libraries(quorumkit_braft_log PRIVATE quorumkit_braft_meta)
+
+add_library(quorumkit_braft_append STATIC append_entries.cpp append_entries.proto)
+target_compile_features(quorumkit_braft_append PUBLIC cxx_std_20)
+target_include_directories(quorumkit_braft_append PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(quorumkit_braft_append PRIVATE protobuf::libprotobuf)
+protobuf_generate(TARGET quorumkit_braft_append APPEND_PATH)
+
+add_library(quorumkit_braft_snapshot STATIC
+  file_pieces.cpp snapshot_download.cpp snapshot_files.cpp snapshot_rpc.cpp snapshot_transfer.proto
+)
+target_include_directories(quorumkit_braft_snapshot PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
+protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
+
+add_library(quorumkit_braft_follower STATIC
+  driver.cpp follower_receiver.cpp install_snapshot.cpp leader.cpp message.cpp timeout_now.cpp request_vote.proto
+)
+target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(
+  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot quorumkit_native
+  PRIVATE quorumkit_braft_append protobuf::libprotobuf
+)
+protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
+
+if(QUORUMKIT_BUILD_SIMULATION_TESTS)
+  add_executable(quorumkit_driver_simulation tests/driver_simulation.cpp)
+  target_link_libraries(quorumkit_driver_simulation PRIVATE quorumkit_braft_follower)
+  set_target_properties(quorumkit_driver_simulation PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+
+  foreach(seed 1 7 21 42 100 1729)
+    add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
+    set_tests_properties(quorumkit-simulation-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
+  endforeach()
+endif()
+
+if(TARGET brpc::brpc)
+  set(quorumkit_brpc brpc::brpc)
+elseif(QUORUMKIT_BUILD_BRPC)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(QUORUMKIT_BRPC REQUIRED IMPORTED_TARGET brpc)
+  set(quorumkit_brpc PkgConfig::QUORUMKIT_BRPC)
+endif()
+
+if(quorumkit_brpc)
+  find_package(Threads REQUIRED)
+  add_library(quorumkit_braft_rpc STATIC live_replica.cpp rpc.cpp rpc_endpoint.cpp)
+  target_include_directories(quorumkit_braft_rpc PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(
+    quorumkit_braft_rpc PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot ${quorumkit_brpc}
+    PRIVATE quorumkit_braft_append Threads::Threads
+  )
+endif()
