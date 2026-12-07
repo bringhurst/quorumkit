@@ -193,6 +193,15 @@ stores. It removes snapshots and term and vote state after the log store
 reports success. The log store owns locking and syncing its removal. It
 must allow a retry if a later removal step fails.
 
+The static `create` and `destroy` calls on `braft::LogStorage`,
+`braft::RaftMetaStorage`, and `braft::SnapshotStorage` use their respective
+extension registries. `create` returns the store from `new_instance`.
+The caller owns it and calls `init`. `destroy` calls `gc_instance` and
+returns its status. Close the store before calling `destroy`. The store
+owns locking and durability. The shim does not register the stock
+built-in storage types in these registries. Registering a snapshot store
+for direct use does not change the Node snapshot path.
+
 Use `local://` URIs for the local log, term and vote file, and snapshots.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
