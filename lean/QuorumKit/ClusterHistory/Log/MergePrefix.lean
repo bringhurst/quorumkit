@@ -94,4 +94,60 @@ theorem mergeAfter_from_one {Entry : Type} (termOf : Entry → UInt64)
       rw [batchLength]
       exact (List.prefix_append_right_inj _).mpr covered
 
+private theorem mergeSuffix_keeps_prefix {Entry : Type} (termOf : Entry → UInt64) (committed : Nat)
+    {incoming old : List Entry} (alreadyThere : incoming <+: old) :
+    mergeSuffix termOf committed old incoming = some old := by
+  obtain ⟨rest, rfl⟩ := alreadyThere
+  induction incoming generalizing committed with
+  | nil => simp [mergeSuffix]
+  | cons head incoming ih => simp [mergeSuffix, ih]
+
+/-- A request from a log that agrees with the protected prefix cannot
+remove it. If the batch ends inside the prefix, it only matches entries.
+If the batch ends later, the accepted merge covers the entire prefix. -/
+theorem mergeAfter_keeps_shared_prefix {Entry : Type} (termOf : Entry → UInt64)
+    (cut committed count : Nat) {localEntries sender merged common : List Entry}
+    (cutFits : cut ≤ sender.length) (beforeCut : localEntries.take cut = sender.take cut)
+    (shared : TermsIdentify termOf localEntries sender)
+    (localHas : common <+: localEntries) (senderHas : common <+: sender ∨ sender <+: common)
+    (ok : mergeAfter termOf cut committed localEntries ((sender.drop cut).take count) = some merged) :
+    common <+: merged := by
+  let batch := (sender.drop cut).take count
+  let through := cut + batch.length
+  have throughFits : through ≤ sender.length := by
+    simp only [through, batch, List.length_take, List.length_drop]
+    omega
+
+  by_cases short : through ≤ common.length
+  · have sentInCommon : sender.take through <+: common := by
+      rcases senderHas with longer | shorter
+      · apply List.prefix_of_prefix_length_le (List.take_prefix _ _) longer
+        rwa [List.length_take_of_le throughFits]
+      · exact (List.take_prefix _ _).trans shorter
+
+    have matchThrough := List.prefix_iff_eq_take.mp (sentInCommon.trans localHas)
+    rw [List.length_take_of_le throughFits] at matchThrough
+    have isBatch : (sender.take through).drop cut = batch := by
+      rw [List.drop_take, show through - cut = batch.length from Nat.add_sub_cancel_left ..]
+      exact (List.prefix_iff_eq_take.mp (List.take_prefix count (sender.drop cut))).symm
+    have alreadyThere : batch <+: localEntries.drop cut := by
+      rw [← isBatch, matchThrough, List.drop_take]
+      exact List.take_prefix _ _
+
+    -- Matching never truncates, even when the input ends before the old
+    -- tip. Keep the old log instead of shortening it to the batch length.
+    have fits : cut ≤ localEntries.length := Nat.le_trans (by dsimp [through] at short; omega) localHas.length_le
+    rw [mergeAfter, ite_eq_right (Nat.not_lt_of_ge fits), mergeSuffix_keeps_prefix termOf _ alreadyThere] at ok
+    simp only [Option.map_some, List.take_append_drop, Option.some.injEq] at ok
+    exact ok ▸ localHas
+  · have senderLong : common <+: sender := by
+      rcases senderHas with longer | shorter
+      · exact longer
+      · exact (short (Nat.le_trans throughFits shorter.length_le)).elim
+    have included : common <+: sender.take through := by
+      apply List.prefix_of_prefix_length_le senderLong (List.take_prefix _ _)
+      rw [List.length_take_of_le throughFits]
+      exact Nat.le_of_lt (Nat.lt_of_not_ge short)
+    exact included.trans (mergeAfter_from_one termOf cut committed count localEntries sender merged beforeCut shared ok).2
+
 end QuorumKit.ClusterHistory

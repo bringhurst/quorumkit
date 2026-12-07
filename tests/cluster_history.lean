@@ -144,6 +144,11 @@ example : (run (notified ++ [.crash 3, .restart 3])).map (fun c => ((c.nodes 3).
 
 example : (run (notified ++ [.crash 3, .restart 3, .append 1])).map (fun c => (c.nodes 3).committed) = some 2 := by decide
 
+/-- A short batch can teach the restarted follower only the index it
+covers. Matching the short batch keeps the longer prefix on disk. -/
+example : (run (notified ++ [.sendAppend 2 3 0 1, .crash 3, .restart 3, .append 0])).map
+    (fun c => ((c.nodes 3).committed, entriesAt 3 c)) = some (1, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
 /-- Both surviving peers have the committed entry. Three has another
 entry from the same term. It refuses the shorter log and wins later
 with the same command at the committed index. -/
