@@ -2,12 +2,18 @@ name: Documentation
 
 on:
   push:
-    paths: ['website/**', '.github/workflows/docs.yml']
+    branches: [master]
+    paths: ['website/**', 'compat/braft/docs/**', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['website/**', '.github/workflows/docs.yml']
+    paths: ['website/**', 'compat/braft/docs/**', '.github/workflows/docs.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -25,3 +31,22 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: website/site-build
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
