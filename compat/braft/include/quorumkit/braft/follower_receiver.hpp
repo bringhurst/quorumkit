@@ -15,10 +15,7 @@
 
 namespace quorumkit::braft {
 
-struct VoterConfiguration {
-  std::vector<std::string> peers;
-  std::vector<std::string> old_peers;
-};
+using quorumkit::VoterConfiguration;
 
 struct FollowerOptions {
   std::filesystem::path data_directory;

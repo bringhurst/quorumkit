@@ -1,0 +1,50 @@
+#include "configuration_record.hpp"
+
+#include <limits>
+#include <utility>
+
+#include "peer_lists.hpp"
+#include "storage_meta.pb.h"
+
+namespace quorumkit::braft::detail {
+
+std::error_code DecodeConfiguration(std::string_view bytes, VoterConfiguration& voters) {
+  compat::wire::ConfigurationMeta message;
+  if (bytes.size() > std::numeric_limits<int>::max() ||
+      !message.ParseFromArray(bytes.data(), static_cast<int>(bytes.size()))) {
+    return std::make_error_code(std::errc::illegal_byte_sequence);
+  }
+
+  VoterConfiguration decoded{.peers = {message.peers().begin(), message.peers().end()},
+                             .old_peers = {message.old_peers().begin(), message.old_peers().end()}};
+  if (decoded.peers.empty() || !ValidPeers(decoded.peers) || !ValidPeers(decoded.old_peers)) {
+    return std::make_error_code(std::errc::illegal_byte_sequence);
+  }
+
+  voters = std::move(decoded);
+  return {};
+}
+
+std::error_code EncodeConfiguration(const VoterConfiguration& voters, std::size_t max_bytes, std::string& bytes) {
+  compat::wire::ConfigurationMeta message;
+  for (const auto& peer : voters.peers) {
+    message.add_peers(peer);
+  }
+
+  for (const auto& peer : voters.old_peers) {
+    message.add_old_peers(peer);
+  }
+
+  const auto size = message.ByteSizeLong();
+  if (size > max_bytes || size > std::numeric_limits<int>::max()) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  if (!message.SerializeToString(&bytes)) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  return {};
+}
+
+}  // namespace quorumkit::braft::detail

@@ -3,10 +3,10 @@
 #include <limits>
 #include <utility>
 
+#include "configuration_record.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
-#include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
 namespace {
@@ -18,42 +18,20 @@ std::error_code NotLeader() { return std::make_error_code(std::errc::operation_n
 
 std::error_code CorruptLog() { return std::make_error_code(std::errc::state_not_recoverable); }
 
-bool ToAppendEntry(const StoredLogRecord& row, AppendEntry& entry) {
+std::error_code ToAppendEntry(const StoredLogRecord& row, AppendEntry& entry) {
   entry = {.term = row.term, .type = row.type, .data = row.payload, .peers = {}, .old_peers = {}};
   if (row.type != EntryType::kConfiguration) {
-    return true;
+    return {};
   }
 
-  compat::wire::ConfigurationMeta configuration;
-  if (!configuration.ParseFromString(row.payload)) {
-    return false;
+  VoterConfiguration voters;
+  if (auto ec = detail::DecodeConfiguration(row.payload, voters)) {
+    return ec;
   }
 
   entry.data = {};
-  entry.peers.assign(configuration.peers().begin(), configuration.peers().end());
-  entry.old_peers.assign(configuration.old_peers().begin(), configuration.old_peers().end());
-  return true;
-}
-
-std::error_code EncodeVoters(const VoterConfiguration& voters, std::size_t limit, std::string& payload) {
-  compat::wire::ConfigurationMeta message;
-  for (const auto& peer : voters.peers) {
-    message.add_peers(peer);
-  }
-
-  for (const auto& peer : voters.old_peers) {
-    message.add_old_peers(peer);
-  }
-
-  const auto size = message.ByteSizeLong();
-  if (size > limit || size > std::numeric_limits<int>::max()) {
-    return std::make_error_code(std::errc::message_size);
-  }
-
-  if (!message.SerializeToString(&payload)) {
-    return std::make_error_code(std::errc::io_error);
-  }
-
+  entry.peers = std::move(voters.peers);
+  entry.old_peers = std::move(voters.old_peers);
   return {};
 }
 
@@ -146,8 +124,8 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
 
   // Check the larger of the two configuration records before catching up peers.
   std::string payload;
-  if (auto ec =
-          EncodeVoters({.peers = peers, .old_peers = voters_.peers}, options_.log_options.max_entry_bytes, payload)) {
+  if (auto ec = detail::EncodeConfiguration({.peers = peers, .old_peers = voters_.peers},
+                                            options_.log_options.max_entry_bytes, payload)) {
     return ec;
   }
 
@@ -242,7 +220,7 @@ std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint
   VoterConfiguration voters{.peers = joint ? catching_up_.value() : voters_.peers,
                             .old_peers = joint ? voters_.peers : std::vector<std::string>{}};
   std::string payload;
-  if (auto ec = EncodeVoters(voters, options_.log_options.max_entry_bytes, payload)) {
+  if (auto ec = detail::EncodeConfiguration(voters, options_.log_options.max_entry_bytes, payload)) {
     failed_ = true;
     return ec;
   }
@@ -382,9 +360,9 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
     max_bytes -= row.payload.size();
     rows.push_back(std::move(row));
     AppendEntry entry;
-    if (!ToAppendEntry(rows.back(), entry)) {
+    if (auto ec = ToAppendEntry(rows.back(), entry)) {
       failed_ = true;
-      return CorruptLog();
+      return ec;
     }
 
     request.entries.push_back(std::move(entry));

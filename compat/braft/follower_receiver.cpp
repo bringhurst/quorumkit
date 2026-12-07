@@ -4,14 +4,12 @@
 #include <limits>
 #include <utility>
 
+#include "configuration_record.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
-#include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
 namespace {
-
-namespace wire = compat::wire;
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 constexpr auto kMaxTerm = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -42,23 +40,6 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options) {
                                    .files = {}};
   if (!snapshot || !SameSnapshotMetadata(snapshot->manifest, recovered)) {
     return Invalid();
-  }
-
-  return {};
-}
-
-std::error_code EncodeConfiguration(const AppendEntry& entry, std::string& payload) {
-  wire::ConfigurationMeta configuration;
-  for (const auto& peer : entry.peers) {
-    configuration.add_peers(peer);
-  }
-
-  for (const auto& peer : entry.old_peers) {
-    configuration.add_old_peers(peer);
-  }
-
-  if (!configuration.SerializeToString(&payload)) {
-    return std::make_error_code(std::errc::invalid_argument);
   }
 
   return {};
@@ -185,18 +166,10 @@ std::error_code FollowerReceiver::ReadVotersThrough(uint64_t last, VoterConfigur
       return ec;
     }
 
-    wire::ConfigurationMeta configuration;
-    if (!configuration.ParseFromString(row.payload)) {
-      return std::make_error_code(std::errc::illegal_byte_sequence);
+    if (auto ec = detail::DecodeConfiguration(row.payload, voters)) {
+      return ec;
     }
 
-    VoterConfiguration recovered{.peers = {configuration.peers().begin(), configuration.peers().end()},
-                                 .old_peers = {configuration.old_peers().begin(), configuration.old_peers().end()}};
-    if (!ValidVoters(recovered)) {
-      return std::make_error_code(std::errc::illegal_byte_sequence);
-    }
-
-    voters = std::move(recovered);
     configuration_index = static_cast<uint64_t>(index);
     return {};
   }
@@ -285,13 +258,32 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     return Invalid();
   }
 
+  const auto count = message.entries.size();
+  const auto max_bytes = options_.log_options.max_entry_bytes;
+  std::vector<std::string> configurations;
+  std::vector<LogRecord> records;
   std::vector<uint64_t> incoming;
-  incoming.reserve(message.entries.size());
-  for (const auto& entry : message.entries) {
-    if (entry.data.size() > options_.log_options.max_entry_bytes) {
+  records.reserve(count);
+  incoming.reserve(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& entry = message.entries[i];
+    auto data = entry.data;
+    if (entry.type == EntryType::kConfiguration) {
+      if (configurations.empty()) {
+        configurations.resize(count);
+      }
+
+      const VoterConfiguration voters{.peers = entry.peers, .old_peers = entry.old_peers};
+      if (auto ec = detail::EncodeConfiguration(voters, max_bytes, configurations[i])) {
+        return ec;
+      }
+
+      data = configurations[i];
+    } else if (data.size() > max_bytes) {
       return std::make_error_code(std::errc::message_size);
     }
 
+    records.push_back({.term = entry.term, .type = entry.type, .payload = data});
     incoming.push_back(static_cast<uint64_t>(entry.term));
   }
 
@@ -321,33 +313,16 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     }
 
     if (edit->skip < incoming.size()) {
-      const auto appended = std::span<const AppendEntry>{message.entries}.subspan(edit->skip);
+      const auto appended = std::span<const LogRecord>{records}.subspan(edit->skip);
       const auto keep = base_index + edit->keep;
-      bool update_voters = keep < configuration_index_;
-      std::vector<std::string> configuration_payloads(appended.size());
-      std::vector<LogRecord> records;
-      records.reserve(appended.size());
-      for (std::size_t i = 0; i < appended.size(); ++i) {
-        const auto& entry = appended[i];
-        auto data = entry.data;
-        if (entry.type == EntryType::kConfiguration) {
-          if (auto ec = EncodeConfiguration(entry, configuration_payloads[i])) {
-            return ec;
-          }
-
-          data = configuration_payloads[i];
-          update_voters = true;
-        }
-
-        records.push_back({.term = entry.term, .type = entry.type, .payload = data});
-      }
-
-      if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(keep), records)) {
+      if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(keep), appended)) {
         return ec;
       }
 
       terms_.resize(cut + edit->keep);
       terms_.insert(terms_.end(), incoming.begin() + edit->skip, incoming.end());
+      const bool update_voters = keep < configuration_index_ || std::ranges::find(appended, EntryType::kConfiguration,
+                                                                                  &LogRecord::type) != appended.end();
       if (update_voters) {
         if (auto ec = RecoverVoters()) {
           return ec;
