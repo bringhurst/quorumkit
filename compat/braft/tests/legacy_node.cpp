@@ -183,10 +183,14 @@ void ChangeAndTransfer() {
   assert(leader.read_committed_user_log(log.log_index() + 1, &log).error_code() == braft::ENOMOREUSERLOG);
 
   Done change;
+  leader.change_peers(options.initial_conf, &change);
+  assert(change.Result() == 0);
+
+  Done add;
+  leader.add_peer(second_server.peer(), &add);
+  assert(add.Result() == 0);
   auto voters = options.initial_conf;
   voters.add_peer(second_server.peer());
-  leader.change_peers(voters, &change);
-  assert(change.Result() == 0);
   std::vector<braft::PeerId> listed;
   assert(leader.list_peers(&listed).ok() && voters.equals(listed));
   second.WaitForDataAndVoters({"first"}, 2);
@@ -196,6 +200,17 @@ void ChangeAndTransfer() {
   assert(Submit(learner, "second") == 0);
   first.WaitForDataAndVoters({"first", "second"}, 2);
   second.WaitForDataAndVoters({"first", "second"}, 2);
+
+  Done remove;
+  learner.remove_peer(first_server.peer(), &remove);
+  assert(remove.Result() == 0);
+  assert(learner.list_peers(&listed).ok() && listed == std::vector{second_server.peer()});
+
+  Done remove_last;
+  learner.remove_peer(second_server.peer(), &remove_last);
+  assert(remove_last.Result() == EINVAL);
+  assert(Submit(learner, "third") == 0);
+  second.WaitForDataAndVoters({"first", "second", "third"}, 1);
 
   Done first_stop;
   Done second_stop;

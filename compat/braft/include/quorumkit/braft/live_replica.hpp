@@ -93,6 +93,11 @@ class LiveReplica final {
   // A false result means the request was not queued and done will not run.
   [[nodiscard]] bool ChangeVoters(uint64_t expected_term, std::vector<std::string> peers, Completion done);
 
+  // Apply an edit to the voter list on the worker. These use the same
+  // completion rules as ChangeVoters.
+  [[nodiscard]] bool AddVoter(uint64_t expected_term, std::string peer, Completion done);
+  [[nodiscard]] bool RemoveVoter(uint64_t expected_term, std::string peer, Completion done);
+
   // Done runs after the storage lock is released. It runs on the replica
   // worker unless shutdown has already finished. It must not wait on a worker.
   void RequestStop(std::function<void()> done = {});

@@ -185,7 +185,8 @@ class NodeImpl final {
     }
   }
 
-  void ChangeVoters(const Configuration& voters, Closure* done) {
+  template <typename Change>
+  void ChangeVoters(Change change, Closure* done) {
     auto* open = replica.load(std::memory_order_acquire);
     if (!open) {
       Finish(done, {ENODESHUTDOWN, "Node is not open"});
@@ -198,8 +199,7 @@ class NodeImpl final {
       return;
     }
 
-    if (!open->ChangeVoters(static_cast<uint64_t>(status.term), Names(voters),
-                            [done](auto error) { Finish(done, ToStatus(error)); })) {
+    if (!change(*open, static_cast<uint64_t>(status.term), [done](auto error) { Finish(done, ToStatus(error)); })) {
       Finish(done, {EBUSY, "Node is stopping or its queue is full"});
     }
   }
@@ -465,7 +465,23 @@ void Node::apply(const Task& task) { _impl->Submit(task); }
 
 butil::Status Node::list_peers(std::vector<PeerId>* peers) { return _impl->ListPeers(*peers); }
 
-void Node::change_peers(const Configuration& voters, Closure* done) { _impl->ChangeVoters(voters, done); }
+void Node::change_peers(const Configuration& voters, Closure* done) {
+  _impl->ChangeVoters(
+      [&](auto& replica, auto term, auto callback) { return replica.ChangeVoters(term, Names(voters), callback); },
+      done);
+}
+
+void Node::add_peer(const PeerId& voter, Closure* done) {
+  _impl->ChangeVoters(
+      [&](auto& replica, auto term, auto callback) { return replica.AddVoter(term, voter.to_string(), callback); },
+      done);
+}
+
+void Node::remove_peer(const PeerId& voter, Closure* done) {
+  _impl->ChangeVoters(
+      [&](auto& replica, auto term, auto callback) { return replica.RemoveVoter(term, voter.to_string(), callback); },
+      done);
+}
 
 bool Node::is_leader_lease_valid() { return false; }
 

@@ -33,7 +33,8 @@ The CLI service is off.
 `QuorumKit::BraftNode` is a build-tree target for an application using the
 selected `braft::Node` headers. Link it without libbraft. It covers
 opening and closing a node, applying tasks, reporting node status, reading
-local applied data, replacing voters, and transferring leadership. The node
+local applied data, adding and removing voters, replacing the voter list,
+and transferring leadership. The node
 uses local `log` and `raft_meta` directories under one replica directory.
 Set `disable_cli` and leave `snapshot_uri` empty. Lease validation stays off.
 Close the nodes before destroying their server. Run blocking node methods
