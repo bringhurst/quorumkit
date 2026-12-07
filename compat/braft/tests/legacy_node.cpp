@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -268,6 +269,30 @@ int Submit(braft::Node& node, const char* bytes, int64_t term = -1) {
   node.apply(task);
   assert(data.empty());
   return done.Result();
+}
+
+template <typename Peer>
+void ParseConfiguration() {
+  const auto first = Peer("127.0.0.1:5001:0");
+  const auto second = Peer("127.0.0.1:5002:7");
+  braft::Configuration voters;
+  assert(voters.parse_from("127.0.0.1:5002:7:0,,127.0.0.1:5001,127.0.0.1:5002:7") == 0);
+  assert(voters.equals(std::vector<braft::PeerId>{first, second}));
+  std::ostringstream text;
+  text << voters;
+  assert(text.str() == first.to_string() + "," + second.to_string());
+
+  assert(voters.parse_from("127.0.0.1:5001:0,127.0.0.1:65536:0") == -1);
+  assert(voters.equals(std::vector<braft::PeerId>{first}));
+  assert(voters.parse_from("127.0.0.1:5001:2147483648") == -1 && voters.empty());
+  assert(voters.parse_from("") == 0 && voters.empty());
+
+  if constexpr (requires(Peer peer) { peer.role; }) {
+    assert(voters.parse_from("127.0.0.1:5001:4:1") == 0);
+    assert(voters.begin()->to_string() == "127.0.0.1:5001:4:1");
+  } else {
+    assert(voters.parse_from("127.0.0.1:5001:4:1") == -1);
+  }
 }
 
 void ChangeAndTransfer() {
@@ -707,6 +732,7 @@ int main(int argc, char** argv) {
   }
 
   assert(argc == 1);
+  ParseConfiguration<braft::PeerId>();
   ChangeAndTransfer();
   StopOnApplyFailure();
   OpenSeparateLocalStores();
