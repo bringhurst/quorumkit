@@ -36,8 +36,8 @@ add_library(quorumkit_braft_follower STATIC
 )
 target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(
-  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::QuorumKit
-  PRIVATE quorumkit_braft_append protobuf::libprotobuf
+  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
+  PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 

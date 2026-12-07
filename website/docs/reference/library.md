@@ -1,8 +1,13 @@
 # Library reference
 
-Link `QuorumKit::QuorumKit` in CMake and include `quorumkit/replica.hpp` to
-use the C++ library. Bindings can link `QuorumKit::C` and include
-[`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit.h).
+Link `QuorumKit::QuorumKit` in CMake for the C++ storage and recovery API.
+It uses C++ types in its public headers.
+
+## Low-level interfaces
+
+Link `QuorumKit::Core` and include `quorumkit/replica.hpp` to call the
+core transitions from C++. Language bindings can link `QuorumKit::C` and
+include [`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit.h).
 
 | Interface | Use |
 | --- | --- |
@@ -14,6 +19,8 @@ use the C++ library. Bindings can link `QuorumKit::C` and include
 | `AppendLocal`, `LeaderCommit` | Advance the leader's log and commit entries using durable matches. |
 | `AppendMembership`, `MembershipCommitted` | Enter joint consensus and finish a voter change. |
 | `InstallSnapshot` | Check the snapshot position and decide whether to keep the log suffix. |
+
+## Storage and recovery
 
 Use `RecoverLog` with a `Storage` implementation and a snapshot position.
 Recovery returns the durable term, the peer name in the vote, and the log

@@ -1,13 +1,43 @@
 #ifndef QUORUMKIT_REPLICA_HPP
 #define QUORUMKIT_REPLICA_HPP
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <span>
 
+#include "quorumkit.h"
 #include "quorumkit/types.hpp"
 
 namespace quorumkit {
+
+using HardState = quorumkit_hard_state;
+using VoteResult = quorumkit_vote_result;
+using VoteReply = quorumkit_vote_reply;
+using Match = quorumkit_match;
+
+struct VoteRequest {
+  uint64_t term;
+  uint64_t candidate;
+  LogPosition last_log;
+};
+
+struct Status {
+  HardState hard_state;
+  LogPosition last_log;
+  quorumkit_role role;
+  uint64_t pre_vote_term;
+  uint64_t pre_vote_round;
+};
+
+struct AppendResult {
+  HardState hard_state;
+  LogPosition last_log;
+  bool accepted;
+  std::size_t keep;
+  std::size_t skip;
+  uint64_t committed;
+};
 
 struct LogView {
   LogPosition base{};
@@ -30,7 +60,7 @@ struct ConfigurationView {
 class Replica final {
  public:
   [[nodiscard]] static std::optional<Replica> Create(HardState hard_state, LogPosition last_log) {
-    auto* replica = quorumkit_replica_create(hard_state, last_log);
+    auto* replica = quorumkit_replica_create(hard_state, ToC(last_log));
     if (replica == nullptr) {
       return std::nullopt;
     }
@@ -38,7 +68,7 @@ class Replica final {
     return Replica{replica};
   }
 
-  [[nodiscard]] Status GetStatus() const { return quorumkit_get_status(replica_.get()); }
+  [[nodiscard]] Status GetStatus() const { return FromC(quorumkit_get_status(replica_.get())); }
 
   [[nodiscard]] std::optional<Status> BeginPreCampaign(ConfigurationView configuration, uint64_t self,
                                                        uint64_t max_term, uint64_t round) {
@@ -50,7 +80,7 @@ class Replica final {
   }
 
   [[nodiscard]] Status ReceivePreVoteReply(uint64_t round, VoteReply reply) {
-    return quorumkit_receive_pre_vote_reply(replica_.get(), round, reply);
+    return FromC(quorumkit_receive_pre_vote_reply(replica_.get(), round, reply));
   }
 
   // The host syncs the term and self vote before sending requests or serving
@@ -63,15 +93,17 @@ class Replica final {
     return GetStatus();
   }
 
-  [[nodiscard]] Status ReceiveVoteReply(VoteReply reply) { return quorumkit_receive_vote_reply(replica_.get(), reply); }
+  [[nodiscard]] Status ReceiveVoteReply(VoteReply reply) {
+    return FromC(quorumkit_receive_vote_reply(replica_.get(), reply));
+  }
 
-  [[nodiscard]] Status ObserveTerm(uint64_t term) { return quorumkit_observe_term(replica_.get(), term); }
+  [[nodiscard]] Status ObserveTerm(uint64_t term) { return FromC(quorumkit_observe_term(replica_.get(), term)); }
 
-  [[nodiscard]] Status HearLeader(uint64_t term) { return quorumkit_hear_leader(replica_.get(), term); }
+  [[nodiscard]] Status HearLeader(uint64_t term) { return FromC(quorumkit_hear_leader(replica_.get(), term)); }
 
   [[nodiscard]] std::optional<bool> InstallSnapshot(uint64_t committed, LogPosition snapshot, uint64_t boundary_term) {
     bool keep;
-    if (!quorumkit_install_snapshot(replica_.get(), committed, snapshot, boundary_term, &keep)) {
+    if (!quorumkit_install_snapshot(replica_.get(), committed, ToC(snapshot), boundary_term, &keep)) {
       return std::nullopt;
     }
 
@@ -79,12 +111,12 @@ class Replica final {
   }
 
   [[nodiscard]] std::optional<LogPosition> AppendLocal(uint64_t max_index) {
-    LogPosition next;
+    quorumkit_log_position next;
     if (!quorumkit_append_local(replica_.get(), max_index, &next)) {
       return std::nullopt;
     }
 
-    return next;
+    return FromC(next);
   }
 
   [[nodiscard]] bool MembershipCaughtUp(std::span<const uint64_t> voters, std::span<const Match> matches) const {
@@ -93,32 +125,32 @@ class Replica final {
 
   [[nodiscard]] std::optional<LogPosition> AppendMembership(uint64_t committed, uint64_t max_index,
                                                             std::span<const uint64_t> new_voters = {}) {
-    LogPosition next;
+    quorumkit_log_position next;
     if (!quorumkit_append_membership(replica_.get(), committed, max_index, new_voters.data(), new_voters.size(),
                                      &next)) {
       return std::nullopt;
     }
 
-    return next;
+    return FromC(next);
   }
 
   [[nodiscard]] Status MembershipCommitted(uint64_t committed) {
-    return quorumkit_membership_committed(replica_.get(), committed);
+    return FromC(quorumkit_membership_committed(replica_.get(), committed));
   }
 
   [[nodiscard]] std::optional<Status> CheckLeaderQuorum(std::span<const uint64_t> contacts) {
-    Status status;
+    quorumkit_status status;
     if (!quorumkit_check_leader_quorum(replica_.get(), contacts.data(), contacts.size(), &status)) {
       return std::nullopt;
     }
 
-    return status;
+    return FromC(status);
   }
 
   [[nodiscard]] std::optional<uint64_t> LeaderCommit(LogPosition committed, std::span<const uint64_t> terms,
                                                      std::span<const Match> matches) const {
     uint64_t index;
-    if (!quorumkit_leader_commit(replica_.get(), committed, {terms.data(), terms.size()}, matches.data(),
+    if (!quorumkit_leader_commit(replica_.get(), ToC(committed), {terms.data(), terms.size()}, matches.data(),
                                  matches.size(), &index)) {
       return std::nullopt;
     }
@@ -127,28 +159,47 @@ class Replica final {
   }
 
   [[nodiscard]] bool PreVote(uint64_t term, LogPosition last_log) const {
-    return quorumkit_pre_vote(replica_.get(), term, last_log);
+    return quorumkit_pre_vote(replica_.get(), term, ToC(last_log));
   }
 
   // The host writes the new term and vote to storage before replying.
-  [[nodiscard]] VoteResult RequestVote(VoteRequest request) { return quorumkit_request_vote(replica_.get(), request); }
+  [[nodiscard]] VoteResult RequestVote(VoteRequest request) {
+    return quorumkit_request_vote(replica_.get(), {request.term, request.candidate, ToC(request.last_log)});
+  }
 
   // An empty result means the inputs are invalid. A rejected append can still
   // change the term and vote. Persist changes before replying.
   [[nodiscard]] std::optional<AppendResult> AppendEntries(LogView log, AppendRequest request) {
-    AppendResult result;
+    quorumkit_append_result result;
     if (!quorumkit_append_entries(
-            replica_.get(), {log.base, {log.terms.data(), log.terms.size()}, log.committed},
-            {request.term, request.previous, {request.terms.data(), request.terms.size()}, request.leader_commit},
+            replica_.get(), {ToC(log.base), {log.terms.data(), log.terms.size()}, log.committed},
+            {request.term, ToC(request.previous), {request.terms.data(), request.terms.size()}, request.leader_commit},
             &result)) {
       return std::nullopt;
     }
 
-    return result;
+    return AppendResult{.hard_state = result.hard_state,
+                        .last_log = FromC(result.last_log),
+                        .accepted = result.accepted,
+                        .keep = result.keep,
+                        .skip = result.skip,
+                        .committed = result.committed};
   }
 
  private:
   explicit Replica(quorumkit_replica* replica) : replica_{replica, quorumkit_replica_destroy} {}
+
+  static quorumkit_log_position ToC(LogPosition position) { return {position.term, position.index}; }
+
+  static LogPosition FromC(quorumkit_log_position position) { return {position.term, position.index}; }
+
+  static Status FromC(quorumkit_status status) {
+    return {.hard_state = status.hard_state,
+            .last_log = FromC(status.last_log),
+            .role = status.role,
+            .pre_vote_term = status.pre_vote_term,
+            .pre_vote_round = status.pre_vote_round};
+  }
 
   static quorumkit_configuration ToC(ConfigurationView configuration) {
     return {configuration.voters.data(), configuration.voters.size(), configuration.old_voters.data(),
