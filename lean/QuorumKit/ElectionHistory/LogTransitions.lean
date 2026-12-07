@@ -88,7 +88,7 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
 
   -- Decode the same edit over command entries and use the merge theorem.
   rw [← planAppend_applies, planned]
-  simp [Node.receiveAppend, accepted, Node.log]
+  simp [Node.receiveAppend, accepted, Node.log, commandLog]
 
 /-- A packet gets its entries from the sender's disk at send time. Its
 first entry follows `prev`, so a list offset in the packet adds to `prev`

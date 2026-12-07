@@ -99,8 +99,10 @@ def maxTerm : UInt64 := 18446744073709551615
 
 /-- Index zero is the empty prefix. Real entries start at one. This fixed
 voter model has no snapshots and has not introduced commit yet. -/
-def Node.log (node : Node) : LogView Entry :=
-  { baseIndex := 0, baseTerm := 0, entries := node.entries, committed := 0 }
+def commandLog (entries : List Entry) : LogView Entry :=
+  { baseIndex := 0, baseTerm := 0, entries, committed := 0 }
+
+def Node.log (node : Node) : LogView Entry := commandLog node.entries
 
 /-- Only a campaign with a quorum can order a new command. Each leader
 assigns its own term to the command and writes it at the next index. -/

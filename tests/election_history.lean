@@ -65,4 +65,17 @@ example : (run secondBatch).map (entriesAt 2) = some [⟨2, 202⟩, ⟨2, 303⟩
 example : (run secondBatch).map (fun c => c.proposals.map fun p => (p.prior.length, p.entry)) =
     some [(1, ⟨2, 303⟩), (0, ⟨2, 202⟩), (0, ⟨1, 101⟩)] := by decide
 
+/-- Two wins with the prefix from term two. When three comes back, its
+third entry differs. The batch skips the matching second entry and
+replaces the third. A replay after the fourth entry keeps the longer log. -/
+private def repairedPrefix : List Action :=
+  secondBatch ++ [.restart 1, .sendAppend 3 1 0 2, .append 0, .propose 3 404, .crash 3,
+    .timeout 2, .request 0, .reply 0, .propose 2 505, .propose 2 606, .restart 3,
+    .sendAppend 2 3 1 2, .append 0, .sendAppend 2 3 3 1, .append 0, .append 1, .crash 3, .restart 3]
+
+example : (run repairedPrefix).map winners = some [(2, 3), (3, 2), (1, 1)] := by decide
+
+example : (run repairedPrefix).map (entriesAt 3) =
+    some [⟨2, 202⟩, ⟨2, 303⟩, ⟨3, 505⟩, ⟨3, 606⟩] := by decide
+
 end QuorumKit.ElectionHistory

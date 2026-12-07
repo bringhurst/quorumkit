@@ -79,8 +79,14 @@ original write. The proof uses election safety to identify the writer.
 A leader writes after its log tip. It must leave the campaign to receive
 a log edit and start in a higher term to lead again. Two replicas with
 the same term at the same index therefore have the same command there.
-`same_term_index_same_entry` states this result. Full log matching also
-needs agreement on the prefix through that entry.
+
+`log_matching` also shows that the two replicas agree on every command
+through that index. Each original write records the prefix the leader
+had before writing the entry. When an append finds a matching previous
+term, both prefixes through that index come from the same write. The
+receiver can keep its log or repair it with a prefix of the sender's log
+at send time. Both choices preserve the link to the original writes.
+Crash and restart leave the disk log unchanged.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies

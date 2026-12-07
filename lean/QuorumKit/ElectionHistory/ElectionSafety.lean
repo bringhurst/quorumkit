@@ -1,4 +1,5 @@
-import QuorumKit.ElectionHistory.Provenance
+import QuorumKit.ElectionHistory.LogTransitions
+import QuorumKit.ElectionHistory.StepFacts
 
 /-!
 # Election safety across a history
