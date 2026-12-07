@@ -329,6 +329,66 @@ void ReadOnlyFollowers() {
   assert(!driver->GetView(view) && view.replication.size() == 2);
 }
 
+void WaitForReadBarrier() {
+  Disk disk;
+  std::vector<std::string> data;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [&](uint64_t, const LogEntry& entry) {
+        if (entry.kind == EntryKind::kData) {
+          data.push_back(entry.data);
+        }
+        return std::error_code{};
+      },
+      ec);
+  assert(driver && !ec);
+
+  LogPosition barrier{};
+  assert(driver->AppendReadBarrier(0, 0, barrier) == std::errc::operation_not_permitted);
+  assert(!driver->Tick(40));
+  for (const auto term : {0u, 1u}) {
+    const auto election = driver->TakeRequests();
+    assert(election.size() == 1);
+    const Reply vote = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!driver->Complete(40, election.front().token, &vote));
+  }
+
+  const auto ack = [&](TimeMs now, const std::vector<OutboundRequest>& requests, uint64_t index) {
+    assert(requests.size() == 1 && requests.front().token.kind == RequestKind::kAppend);
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    assert(append.header.previous.index + append.entries.size() == index);
+    const Reply reply = protocol::AppendResponse{.term = 1, .success = true, .last_index = index, .read_only = {}};
+    assert(!driver->Complete(now, requests.front().token, &reply));
+  };
+  ack(40, driver->TakeRequests(), 1);
+
+  LogPosition write;
+  assert(!driver->Submit(41, 1, "value", write));
+  const auto sent = driver->TakeRequests();
+  assert(!driver->AppendReadBarrier(41, 1, barrier) && barrier.index == write.index + 1 && barrier.term == 1);
+  assert(driver->TakeRequests().empty() && data.empty());
+  assert(driver->CheckReadBarrier(barrier) == std::errc::resource_unavailable_try_again);
+
+  ack(42, sent, write.index);
+  assert(data == std::vector<std::string>{"value"});
+  assert(driver->CheckReadBarrier(barrier) == std::errc::resource_unavailable_try_again);
+  assert(!driver->Tick(51));
+  const auto requests = driver->TakeRequests();
+  assert(requests.size() == 1);
+  const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+  assert(append.entries.size() == 1 && append.entries.front().kind == EntryKind::kNoOp);
+  ack(51, requests, barrier.index);
+  assert(!driver->CheckReadBarrier(barrier) && driver->AppliedIndex() == barrier.index);
+  assert(data == std::vector<std::string>{"value"});
+
+  protocol::AppendResponse response;
+  const protocol::AppendHeader later{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = barrier, .leader_commit = barrier.index};
+  assert(!driver->ReceiveAppend(52, later, {}, response) && response.success);
+  assert(driver->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
+}
+
 void ReadAppliedData() {
   Disk disk;
   disk.term_vote.term = 4;
@@ -579,6 +639,7 @@ int main() {
   quorumkit::RenewCatchupWhileLearnersRespond(true);
   quorumkit::RenewCatchupWhileLearnersRespond(false);
   quorumkit::ScheduleCampaignDuringHeartbeats();
+  quorumkit::WaitForReadBarrier();
   quorumkit::ReadAppliedData();
   quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();

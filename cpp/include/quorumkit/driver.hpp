@@ -174,6 +174,13 @@ class Driver final {
   // A term match fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
                                        LogPosition& position, const Appended& appended = {});
+  // Append a no-op after the read arrives. Keep the returned position with the request.
+  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position);
+  // Pass a position returned by AppendReadBarrier on this driver. A pending
+  // barrier returns resource_unavailable_try_again. On success, read the
+  // application state before processing another driver event.
+  [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
+
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   // Cancel only before a joint configuration is written.
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
@@ -206,6 +213,9 @@ class Driver final {
   [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
   [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
+  [[nodiscard]] std::error_code AppendProposal(TimeMs now, uint64_t expected_term, EntryKind kind,
+                                               std::string_view payload, LogPosition& position,
+                                               const Appended& appended);
   [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
   [[nodiscard]] std::error_code QueueAppends();
   [[nodiscard]] std::error_code QueueTransfer(uint64_t term);

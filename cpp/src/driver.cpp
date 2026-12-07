@@ -793,6 +793,33 @@ std::error_code Driver::SetReadOnly(bool read_only) {
 
 std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,
                                const Appended& appended) {
+  return AppendProposal(now, expected_term, EntryKind::kData, payload, position, appended);
+}
+
+std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position) {
+  return AppendProposal(now, expected_term, EntryKind::kNoOp, {}, position, {});
+}
+
+std::error_code Driver::CheckReadBarrier(LogPosition position) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(position.term, status)) {
+    return ec;
+  }
+
+  if (position.index == 0 || position.index > status.last_log.index) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  return applied_ >= position.index ? std::error_code{}
+                                    : std::make_error_code(std::errc::resource_unavailable_try_again);
+}
+
+std::error_code Driver::AppendProposal(TimeMs now, uint64_t expected_term, EntryKind kind, std::string_view payload,
+                                       LogPosition& position, const Appended& appended) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -806,7 +833,7 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
     return std::make_error_code(std::errc::message_size);
   }
 
-  const auto ec = replica_->AppendLocal(EntryKind::kData, payload, position);
+  const auto ec = replica_->AppendLocal(kind, payload, position);
   if (!ec && appended) {
     appended(position);
   }

@@ -111,6 +111,9 @@ class Driver final {
                                        LogPosition& position, const Appended& appended = {});
   // The catch-up timeout cancels a change only before the joint record.
   // Check the view to learn whether the target configuration committed.
+  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position);
+  [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
+
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
 
