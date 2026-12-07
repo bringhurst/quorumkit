@@ -79,6 +79,8 @@ class Driver final {
   [[nodiscard]] std::error_code Tick(TimeMs now);
   [[nodiscard]] std::error_code SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
                                                   uint32_t heartbeat_ms);
+  [[nodiscard]] std::error_code ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
+                                                 uint32_t heartbeat_ms);
   [[nodiscard]] std::error_code Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response);
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply);
   [[nodiscard]] std::vector<OutboundRequest> TakeRequests();

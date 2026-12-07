@@ -200,6 +200,10 @@ std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint3
   return driver_->SetElectionTiming(now, timeout_ms, jitter_ms, heartbeat_ms);
 }
 
+std::error_code Driver::ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms) {
+  return driver_->ScheduleCampaign(now, timeout_ms, jitter_ms, heartbeat_ms);
+}
+
 std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response) {
   Status status;
   if (auto ec = GetStatus(status)) {

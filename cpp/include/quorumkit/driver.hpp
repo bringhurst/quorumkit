@@ -123,6 +123,10 @@ class Driver final {
   // Change the local timers without starting an election or changing term.
   [[nodiscard]] std::error_code SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
                                                   uint32_t heartbeat_ms);
+  // Change a follower's local timers and request one pre-vote at the new
+  // deadline. Incoming heartbeats may reset the normal election timer.
+  [[nodiscard]] std::error_code ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
+                                                 uint32_t heartbeat_ms);
   [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
   [[nodiscard]] std::vector<OutboundRequest> TakeRequests();
 
@@ -189,6 +193,8 @@ class Driver final {
   [[nodiscard]] std::error_code ApplyCommitted();
   void ObserveFollowing(const Status& status);
   void ResetElection();
+  [[nodiscard]] std::error_code UpdateElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
+                                                     uint32_t heartbeat_ms, bool campaign);
 
   std::unique_ptr<detail::ReplicaState> replica_;
   std::string self_;
@@ -200,6 +206,7 @@ class Driver final {
   std::map<std::string, TimeMs> last_contact_;
   TimeMs now_;
   TimeMs election_deadline_;
+  std::optional<TimeMs> campaign_deadline_;
   TimeMs heartbeat_deadline_ = 0;
   TimeMs quorum_deadline_ = 0;
   uint64_t applied_;
