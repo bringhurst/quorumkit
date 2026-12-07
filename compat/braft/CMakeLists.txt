@@ -117,16 +117,24 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
   find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h REQUIRED)
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
-  target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
-  target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::Core "${quorumkit_brpc}" protobuf::libprotobuf)
+  target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
+  target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::Core protobuf::libprotobuf
+    $<BUILD_INTERFACE:${quorumkit_brpc}>
+    $<INSTALL_INTERFACE:PkgConfig::QUORUMKIT_BRPC>
+    $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>
+  )
+  set_target_properties(quorumkit_braft_state_machine PROPERTIES EXPORT_NAME BraftStateMachine)
 
   add_library(quorumkit_braft_cpp_services STATIC legacy/services.cpp)
-  target_include_directories(quorumkit_braft_cpp_services SYSTEM PUBLIC "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
-  target_link_libraries(quorumkit_braft_cpp_services PUBLIC quorumkit_braft_rpc)
+  target_include_directories(quorumkit_braft_cpp_services SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
+  target_link_libraries(quorumkit_braft_cpp_services PUBLIC quorumkit_braft_rpc
+    $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>)
+  set_target_properties(quorumkit_braft_cpp_services PROPERTIES EXPORT_NAME BraftServices)
 
   add_library(quorumkit_braft_cpp_node STATIC legacy/node.cpp)
   target_link_libraries(quorumkit_braft_cpp_node PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine)
   add_library(QuorumKit::BraftNode ALIAS quorumkit_braft_cpp_node)
+  set_target_properties(quorumkit_braft_cpp_node PROPERTIES EXPORT_NAME BraftNode)
 
   if(QUORUMKIT_BRAFT_PROTO_DIR)
     set(legacy_proto_output "${CMAKE_CURRENT_BINARY_DIR}/legacy-proto")
@@ -143,8 +151,29 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       VERBATIM
     )
     target_sources(quorumkit_braft_cpp_node PRIVATE legacy/snapshot.cpp ${legacy_proto_sources} ${legacy_proto_headers})
-    target_include_directories(quorumkit_braft_cpp_node PUBLIC "${legacy_proto_output}")
+    target_include_directories(quorumkit_braft_cpp_node PUBLIC
+      $<BUILD_INTERFACE:${legacy_proto_output}>
+      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto>
+    )
     target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_CPP_SNAPSHOTS=1)
+  endif()
+
+  if(QUORUMKIT_INSTALL AND QUORUMKIT_BUILD_BRAFT_CPP_SHIM)
+    install(TARGETS quorumkit_braft_cpp_node quorumkit_braft_cpp_services quorumkit_braft_state_machine
+      EXPORT QuorumKitBraftNodeTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    if(QUORUMKIT_BRAFT_PROTO_DIR)
+      install(FILES ${legacy_proto_headers} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto/braft)
+    endif()
+
+    set(header_names raft.h configuration.h storage.h)
+    foreach(header IN LISTS header_names)
+      set(path "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/${header}")
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+      file(SHA256 "${path}" hash)
+      list(APPEND header_hashes "${hash}")
+    endforeach()
+    set(QUORUMKIT_BRAFT_HEADER_NAMES "${header_names}" PARENT_SCOPE)
+    set(QUORUMKIT_BRAFT_HEADER_HASHES "${header_hashes}" PARENT_SCOPE)
   endif()
 
   if(BUILD_TESTING)

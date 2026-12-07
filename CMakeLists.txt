@@ -40,6 +40,10 @@ if(QUORUMKIT_INSTALL)
     install(EXPORT QuorumKitBraftRpcTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
   endif()
 
+  if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM)
+    install(EXPORT QuorumKitBraftNodeTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
+  endif()
+
   configure_package_config_file(cmake/QuorumKitConfig.cmake.in "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake"
                                 INSTALL_DESTINATION "${package_directory}")
   install(EXPORT QuorumKitTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
