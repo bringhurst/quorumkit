@@ -25,6 +25,7 @@ struct RpcAddress {
   std::string sender;
   std::string recipient;
   int64_t reader_id = 0;
+  std::string authenticated_user{};  // The name set by the server's authenticator, if any.
 };
 
 using AddressedRpcDispatch = std::function<void(RpcMethod, const RpcAddress&, RpcPacket, RpcReply)>;

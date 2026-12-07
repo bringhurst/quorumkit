@@ -1,5 +1,6 @@
 #include "quorumkit/braft/rpc.hpp"
 
+#include <brpc/authenticator.h>
 #include <brpc/channel.h>
 #include <brpc/closure_guard.h>
 #include <brpc/controller.h>
@@ -183,6 +184,10 @@ class Service final : public pb::Service {
                          .group = {},
                          .sender = {},
                          .recipient = {}};
+      if (const auto* auth = brpc_controller.auth_context()) {
+        address.authenticated_user = auth->user();
+      }
+
       const auto* type = request->GetDescriptor();
       const auto* fields = request->GetReflection();
       if (id == RpcMethod::kGetFile) {

@@ -3,6 +3,7 @@
 #include <braft/raft.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot.h>
+#include <brpc/authenticator.h>
 #include <brpc/channel.h>
 #include <brpc/controller.h>
 #include <brpc/errno.pb.h>
@@ -249,11 +250,13 @@ std::error_code VoterChangeResult(std::future<std::error_code> result) {
 }
 
 std::optional<std::string> QueryLeader(const std::string& address, std::string_view group,
-                                       std::optional<std::string> peer, std::error_code& error) {
+                                       std::optional<std::string> peer, std::error_code& error,
+                                       const brpc::Authenticator* authenticator = nullptr) {
   brpc::Channel channel;
   brpc::ChannelOptions options;
   options.max_retry = 0;
   options.timeout_ms = 2000;
+  options.auth = authenticator;
   Require(channel.Init(address.c_str(), &options) == 0, "connect to braft CLI");
 
   brpc::Controller controller;
@@ -322,6 +325,141 @@ void AttachListener() {
           "close routing while the server still runs");
   server.Stop(0);
   server.Join();
+}
+
+class TestAuthenticator final : public brpc::Authenticator {
+ public:
+  explicit TestAuthenticator(std::string user) : user_(std::move(user)) {}
+
+  int GenerateCredential(std::string* credential) const override {
+    *credential = user_;
+    return 0;
+  }
+
+  int VerifyCredential(const std::string& credential, const butil::EndPoint&,
+                       brpc::AuthContext* context) const override {
+    if (credential != "first" && credential != "second") {
+      return -1;
+    }
+
+    context->set_user(credential);
+    return 0;
+  }
+
+ private:
+  std::string user_;
+};
+
+void AuthenticateRaftAndSnapshot() {
+  TempDirectory root;
+  const auto first_auth = std::make_shared<TestAuthenticator>("first");
+  const auto second_auth = std::make_shared<TestAuthenticator>("second");
+  brpc::Server first_server;
+  brpc::Server second_server;
+  std::error_code error;
+  const auto authorize_raft = [](std::string user) {
+    return [user = std::move(user)](auto method, const auto& address) {
+      return address.authenticated_user == user && (method == compat::RpcMethod::kGetFile || address.group == kGroup);
+    };
+  };
+
+  auto first_runtime = compat::LiveRuntime::Start(
+      {.authorize = authorize_raft("second"),
+       .authorize_cli = [](auto, const auto& address) { return address.authenticated_user == "second"; },
+       .server = &first_server,
+       .client_authenticator = first_auth},
+      error);
+  Check(error, "attach first authenticated runtime");
+  auto second_runtime = compat::LiveRuntime::Start(
+      {.authorize = authorize_raft("first"), .server = &second_server, .client_authenticator = second_auth}, error);
+  Check(error, "attach second authenticated runtime");
+
+  brpc::ServerOptions options;
+  options.has_builtin_services = false;
+  options.auth = first_auth.get();
+  Require(first_server.Start("127.0.0.1:0", &options) == 0, "start first authenticated server");
+  options.auth = second_auth.get();
+  Require(second_server.Start("127.0.0.1:0", &options) == 0, "start second authenticated server");
+  const auto first_peer = first_runtime->Address() + ":7";
+  const auto second_peer = second_runtime->Address() + ":7";
+
+  const auto apply = [](auto, const auto&) { return std::error_code{}; };
+  Applied first;
+  auto leader = compat::LiveReplica::Open(
+      first_runtime,
+      {.replica = {.data_directory = root.Path() / "first",
+                   .group_id = kGroup,
+                   .local_peer = first_peer,
+                   .snapshot_voters = {.peers = {first_peer}, .old_peers = {}}},
+       .driver = {.election_timeout_ms = 400, .election_jitter_ms = 0, .heartbeat_ms = 60}},
+      {.apply = apply, .load = {}, .capture = {}, .view = [&](const auto& view) { first.Observe(view); }, .failed = {}},
+      error);
+  Check(error, "open first authenticated replica");
+  const auto term = first.WaitForLeader();
+
+  Require(!QueryLeader(first_runtime->Address(), kGroup, first_peer, error) && error.value() == brpc::ERPCAUTH,
+          "reject a CLI call without credentials");
+  Require(!QueryLeader(first_runtime->Address(), kGroup, first_peer, error, first_auth.get()) &&
+              error == std::errc::permission_denied,
+          "deny a verified user without CLI permission");
+  Require(QueryLeader(first_runtime->Address(), kGroup, first_peer, error, second_auth.get()) == first_peer && !error,
+          "allow a verified CLI user");
+
+  Submit(*leader, term, "before snapshot");
+  RunCommand(
+      *leader,
+      [](auto& driver, auto now) {
+        return driver.SaveSnapshot(now, [](const auto& directory, auto& files) {
+          std::ofstream file(directory / "state");
+          file << "before snapshot";
+          file.close();
+          files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+          return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+        });
+      },
+      "publish a snapshot for the learner");
+
+  Applied second;
+  auto learner = compat::LiveReplica::Open(second_runtime,
+                                           {.replica = {.data_directory = root.Path() / "second",
+                                                        .group_id = kGroup,
+                                                        .local_peer = second_peer,
+                                                        .snapshot_voters = {.peers = {}, .old_peers = {}}}},
+                                           {.apply =
+                                                [&](auto, const auto& entry) {
+                                                  if (entry.type == compat::EntryType::kData) {
+                                                    second.Append(entry.payload);
+                                                  }
+
+                                                  return std::error_code{};
+                                                },
+                                            .load =
+                                                [&](const auto& directory, const auto&) {
+                                                  std::ifstream file(directory / "state");
+                                                  if (!file) {
+                                                    return std::make_error_code(std::errc::io_error);
+                                                  }
+
+                                                  second.Append(std::string(std::istreambuf_iterator<char>{file}, {}));
+                                                  return std::error_code{};
+                                                },
+                                            .capture = {},
+                                            .view = {},
+                                            .failed = {}},
+                                           error);
+  Check(error, "open authenticated learner");
+  Check(VoterChangeResult(ChangeVoters(*leader, term, {first_peer, second_peer})), "add the authenticated learner");
+  Submit(*leader, term, "after snapshot");
+  second.WaitForData({"before snapshot", "after snapshot"});
+
+  learner.reset();
+  leader.reset();
+  second_runtime.reset();
+  first_runtime.reset();
+  second_server.Stop(0);
+  first_server.Stop(0);
+  second_server.Join();
+  first_server.Join();
 }
 
 void LimitWaitingRpcBytes() {
@@ -791,6 +929,7 @@ int main(int argc, char** argv) {
     } else {
       Require(argc == 1, "unknown interop scenario");
       AttachListener();
+      AuthenticateRaftAndSnapshot();
       LimitWaitingRpcBytes();
       VoterChangeCompletion();
       MixedPeers();
