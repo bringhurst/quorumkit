@@ -72,11 +72,14 @@ have separate correctness requirements.
 
 [Read.lean][read] shows that a fresh contact quorum excludes a prior
 higher-term election if the two quorums require majorities of a shared
-voter list. A voter that accepts the append must do so before voting in
-the higher term. The read driver tracks which requests were queued after
-the read arrived, checks the leader term and configuration, and waits for
-local apply through the starting commit index. The lemma does not prove
-that every driver execution satisfies these assumptions.
+voter list. `read_quorum_excludes_prior_election_by_term` uses monotone
+voter terms and counts the reading leader. A remote voter cannot accept
+an older append after granting a higher-term vote. The leader's own term
+also excludes a prior higher-term vote by that replica. The read driver
+tracks which requests were queued after the read arrived, checks the
+leader term and configuration, and waits for local apply through the
+starting commit index. These lemmas do not prove that every driver
+execution satisfies the assumptions.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still
