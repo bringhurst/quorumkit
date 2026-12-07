@@ -11,6 +11,7 @@
 #include "quorumkit/braft/snapshot_rpc.hpp"
 #include "quorumkit/protocol.hpp"
 #include "quorumkit/replica.hpp"
+#include "quorumkit/snapshot.hpp"
 #include "quorumkit/storage.hpp"
 
 namespace quorumkit::braft {
@@ -182,9 +183,16 @@ class FollowerReceiver final {
                                                 protocol::TransferResponse& response);
   [[nodiscard]] std::error_code BuildTransfer(std::string_view peer, protocol::TransferRequest& request) const;
   [[nodiscard]] std::error_code CompleteTransfer(const protocol::TransferResponse& response);
-  [[nodiscard]] std::error_code ReceiveSnapshot(protocol::SnapshotRequest request, SnapshotAdmission& result);
-  [[nodiscard]] std::error_code InstallSnapshot(uint64_t id, StagedSnapshot* stage, const LoadSnapshot& load,
+  [[nodiscard]] std::error_code ReceiveSnapshot(protocol::SnapshotRequest request,
+                                                const std::function<std::error_code()>& prepare,
+                                                SnapshotAdmission& result);
+  [[nodiscard]] std::error_code InstallSnapshot(uint64_t id, const StagedInstall* stage,
                                                 protocol::SnapshotResponse& response);
+  [[nodiscard]] std::error_code CaptureAt(uint64_t applied, const CaptureSnapshot& capture);
+  [[nodiscard]] std::error_code BuildSnapshot(std::string_view peer, protocol::SnapshotRequest& request, uint64_t& id);
+  [[nodiscard]] bool HasPendingSnapshot(std::string_view peer, uint64_t id) const;
+  [[nodiscard]] std::error_code CompleteSnapshot(std::string_view peer, uint64_t id,
+                                                 const protocol::SnapshotResponse* response, bool* contact);
 
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
