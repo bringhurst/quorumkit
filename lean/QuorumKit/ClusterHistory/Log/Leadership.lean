@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.ElectionSafety
+import QuorumKit.ClusterHistory.ElectionSafety
 
 /-!
 # Which election authorized a write
@@ -14,7 +14,7 @@ a command was written by a replica that had won that term. Each archived
 proposal names that winner.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-- A live campaign runs on the candidate and in the term it claims. A
 winning campaign is already in the history. -/
@@ -50,7 +50,7 @@ private theorem authorized_update {voters cluster peer node} (known : Authorized
   · simpa [Cluster.update, atPeer] using known.live id
 
 /-- Save a new campaign. In addition to the new winner, keep every older
-winner available as evidence for the writes already in the history. -/
+winner available to justify the writes already in the history. -/
 private theorem authorized_save {voters cluster peer node c} (known : Authorized voters cluster)
     (owner : c.candidate = peer) (term : c.term = node.hard.term) :
     Authorized voters (cluster.saveCampaign voters peer node c) := by
@@ -176,4 +176,4 @@ theorem proposals_same_term_same_writer {voters cluster} (reached : Reached vote
   have same := election_safety reached leaderA leaderB wonA wonB (termA.trans (sameTerm.trans termB.symm))
   exact ownerA.symm.trans (same.trans ownerB)
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

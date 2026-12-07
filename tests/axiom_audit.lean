@@ -1,7 +1,7 @@
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
-import QuorumKit.ElectionHistory
+import QuorumKit.ClusterHistory
 
 open Lean
 

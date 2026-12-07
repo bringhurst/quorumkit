@@ -1,22 +1,20 @@
-import QuorumKit.ElectionHistory.LogTransitions
-import QuorumKit.ElectionHistory.StepFacts
+import QuorumKit.ClusterHistory.Model.LogTransitions
+import QuorumKit.ClusterHistory.Model.StepFacts
 
 /-!
-# Election safety across a history
+# Where votes came from
 
 A replica keeps only its current term and vote on disk. Once it moves to a
 newer term it can forget the previous vote because it will refuse every
 request in that older term. An old reply can still reach a candidate that
 has not heard about the new term.
 
-The proof records all grants ever sent, including the candidate's own vote.
-We show that adding a grant cannot contradict the history. We then show
-that every counted vote came from that history. Two winning campaigns in
-one term share a voter by majority intersection. That voter's single
-choice makes the two winners the same replica.
+The proof records all grants ever sent, including the candidate's own
+vote. Adding a grant leaves the history consistent. Every vote in a
+winning campaign came from such a grant.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-! ## The history invariant -/
 
@@ -30,9 +28,9 @@ private def Consistent (grants : List Grant) : Prop :=
 private def Supported (grants : List Grant) (campaign : Campaign) : Prop :=
   ∀ voter ∈ campaign.votes, (⟨voter, campaign.term, campaign.candidate⟩ : Grant) ∈ grants
 
-/-- Follow the evidence from disk to network to campaign. The durable field
-compares each historical grant with the latest disk state. The candidates
-and winners carry proof that every counted vote came from that history. -/
+/-- Follow votes from disk to network to campaign. The durable field
+compares each past grant with the latest disk state. The candidates
+and winners count only votes from that history. -/
 private structure Sound (voters : List Peer) (cluster : Cluster) : Prop where
   consistent : Consistent cluster.grants
   durable : ∀ g ∈ cluster.grants, Holds (cluster.nodes g.voter).hard g
@@ -42,8 +40,8 @@ private structure Sound (voters : List Peer) (cluster : Cluster) : Prop where
 
 /-! ## Changes to disk, history, and campaigns -/
 
-/-- To keep evidence for old grants, a disk update must not lower the term
-or erase a vote in the same term. -/
+/-- A disk update keeps old grants valid by preserving the term and vote
+or moving to a later term. -/
 private theorem holds_later {old next : State} {g : Grant} (held : Holds old g)
     (monotone : old.term ≤ next.term)
     (keeps : ∀ c, old.term = next.term → old.votedFor = some c → next.votedFor = some c) :
@@ -177,7 +175,7 @@ private theorem sound_timeout {voters cluster peer hard c} (sound : Sound voters
   · exact List.mem_cons_of_mem g (sound.network grant old)
 
 /-- A request may advance the term. In every case it preserves the history,
-and a positive reply gets its evidence from the newly written vote. -/
+and a positive reply comes from the newly written vote. -/
 private theorem sound_request {voters cluster voter request} (sound : Sound voters cluster) :
     Sound voters (cluster.handleRequest voter request) := by
   let node := cluster.nodes voter
@@ -306,19 +304,11 @@ theorem one_candidate_per_vote {voters cluster} (reached : Reached voters cluste
     (sameVoter : a.voter = b.voter) (sameTerm : a.term = b.term) : a.candidate = b.candidate :=
   (reached_sound reached).consistent a first b second sameVoter sameTerm
 
-/-- Two elections in the same history and term choose the same leader.
-The winners include campaigns that finished before a crash or term change. -/
-theorem election_safety {voters cluster} (reached : Reached voters cluster)
-    (a b : Campaign) (first : a ∈ cluster.winners) (second : b ∈ cluster.winners)
-    (sameTerm : a.term = b.term) : a.candidate = b.candidate := by
-  have sound := reached_sound reached
-  obtain ⟨aWon, aVotes⟩ := sound.winners a first
-  obtain ⟨bWon, bVotes⟩ := sound.winners b second
+/-- A winner has a quorum and every vote it counted came from a grant. -/
+theorem winning_campaign_has_grants {voters cluster} (reached : Reached voters cluster)
+    (campaign : Campaign) (winner : campaign ∈ cluster.winners) :
+    elected (.stable voters) campaign = true ∧ ∀ voter ∈ campaign.votes,
+      (⟨voter, campaign.term, campaign.candidate⟩ : Grant) ∈ cluster.grants :=
+  (reached_sound reached).winners campaign winner
 
-  -- Both majorities counted this voter. Its durable vote ties the two
-  -- grants to the same candidate even if the replies arrived far apart.
-  obtain ⟨voter, _, aVote, bVote⟩ := majorities_intersect voters _ _ aWon bWon
-  exact one_candidate_per_vote reached _ _ (aVotes voter (List.contains_iff_mem.mp aVote))
-    (bVotes voter (List.contains_iff_mem.mp bVote)) rfl sameTerm
-
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

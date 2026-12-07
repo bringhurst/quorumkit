@@ -1,13 +1,13 @@
-import QuorumKit.ElectionHistory.WriteIndexes
-import QuorumKit.LogPrefix
+import QuorumKit.ClusterHistory.Log.MergePrefix
+import QuorumKit.ClusterHistory.Log.WriteIndexes
 
 /-!
 # The history of a log prefix
 
 A leader writes a command after the prefix it has at that moment.
 Followers receive copies. This proof links every entry and its prefix
-back to the original write. We keep the evidence for in-flight copies
-from send time, since the sender may have changed its log by delivery.
+back to the original write. For a packet in flight, use the log at send
+time. The sender may have changed its log by delivery.
 
 Raft compares just the term at the previous index. The comparison is
 safe because a term and index identify one original write, including
@@ -15,7 +15,7 @@ its prefix. Use that fact before the append, then show the edit keeps
 the prefix history true. List offsets start at zero in these proofs.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-- The leader's log length before the write is the entry's offset. -/
 def Issued (proposals : List Proposal) (offset : Nat) (entry : Entry) : Prop :=
@@ -23,10 +23,12 @@ def Issued (proposals : List Proposal) (offset : Nat) (entry : Entry) : Prop :=
 
 /-- Seeing an entry also identifies the log through that entry. Keep the
 whole prefix in the witness so matching terms can justify the next repair. -/
+def PrefixOrigin (proposals : List Proposal) (entries : List Entry) (offset : Nat) (entry : Entry) : Prop :=
+  ∃ write ∈ proposals, write.prior.length = offset ∧ write.entry = entry ∧
+    write.prior ++ [write.entry] = entries.take (offset + 1)
+
 private def Traces (proposals : List Proposal) (entries : List Entry) : Prop :=
-  ∀ (offset : Nat) entry, entries[offset]? = some entry →
-    ∃ write ∈ proposals, write.prior.length = offset ∧ write.entry = entry ∧
-      write.prior ++ [write.entry] = entries.take (offset + 1)
+  ∀ (offset : Nat) entry, entries[offset]? = some entry → PrefixOrigin proposals entries offset entry
 
 private def BatchSource (append : Append) (entries : List Entry) : Prop :=
   termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm ∧
@@ -59,17 +61,23 @@ private theorem traces_of_prefix {proposals entries shorter} (known : Traces pro
 /-- When terms match, both entries came from the same write. That write
 records one command and one prefix. This applies to a disk log and a copy
 in flight as well as to two disks. -/
-private theorem same_term_same_prefix {voters cluster} (reached : Reached voters cluster)
-    {a b : List Entry} (first : Traces cluster.proposals a) (second : Traces cluster.proposals b)
-    {offset : Nat} {x y : Entry} (xa : a[offset]? = some x) (yb : b[offset]? = some y) (term : x.term = y.term) :
+theorem same_term_same_origin {voters cluster} (reached : Reached voters cluster) {a b : List Entry}
+    {offset : Nat} {x y : Entry} (first : PrefixOrigin cluster.proposals a offset x)
+    (second : PrefixOrigin cluster.proposals b offset y) (term : x.term = y.term) :
     x = y ∧ a.take (offset + 1) = b.take (offset + 1) := by
-  obtain ⟨p, memberP, indexP, entryP, logP⟩ := first offset x xa
-  obtain ⟨q, memberQ, indexQ, entryQ, logQ⟩ := second offset y yb
+  obtain ⟨p, memberP, indexP, entryP, logP⟩ := first
+  obtain ⟨q, memberQ, indexQ, entryQ, logQ⟩ := second
   have same := proposals_same_term_index reached p q memberP memberQ
     (congrArg Entry.term entryP |>.trans (term.trans (congrArg Entry.term entryQ).symm))
     (indexP.trans indexQ.symm)
   subst q
   exact ⟨entryP.symm.trans entryQ, logP.symm.trans logQ⟩
+
+private theorem same_term_same_prefix {voters cluster} (reached : Reached voters cluster)
+    {a b : List Entry} (first : Traces cluster.proposals a) (second : Traces cluster.proposals b)
+    {offset : Nat} {x y : Entry} (xa : a[offset]? = some x) (yb : b[offset]? = some y) (term : x.term = y.term) :
+    x = y ∧ a.take (offset + 1) = b.take (offset + 1) :=
+  same_term_same_origin reached (first offset x xa) (second offset y yb) term
 
 /-- Index zero has no command before the batch. For a positive index,
 look up the element one position earlier in the list and compare its term. -/
@@ -149,6 +157,7 @@ private theorem traced_propose {cluster peer voters command node} (traced : Trac
       rw [List.getElem?_append] at present
       split at present
       · rename_i original
+        unfold PrefixOrigin
         rw [List.take_append_of_le_length (Nat.succ_le_of_lt original)]
         exact traces_cons _ (traced.disk peer) offset entry present
       · rename_i added
@@ -223,8 +232,8 @@ private theorem traced_step {voters before after} (reached : Reached voters befo
   | grant _ _ _ _ _ => exact traced_save traced rfl
   | propose _ _ _ written => exact traced_propose traced written
   | send sender recipient prev count _ _ _ _ made =>
-    -- Freeze the evidence for the packet at send time. A later receiver
-    -- uses this log image even if the sender has changed its entries.
+    -- Use the sender log at the time it made the packet. The sender
+    -- might change that log before the packet arrives.
     refine ⟨traced.disk, ?_⟩
     intro packet member
     simp only [List.mem_cons, Message.append.injEq] at member
@@ -302,8 +311,7 @@ theorem accepted_append_covers_prefix {voters cluster append edit} (reached : Re
 /-- A disk entry and the prefix through it match an earlier proposal. -/
 theorem replica_prefix_was_proposed {voters cluster} (reached : Reached voters cluster)
     (peer : Peer) (offset : Nat) (entry : Entry) (present : (cluster.nodes peer).entries[offset]? = some entry) :
-    ∃ write ∈ cluster.proposals, write.prior.length = offset ∧ write.entry = entry ∧
-      write.prior ++ [write.entry] = (cluster.nodes peer).entries.take (offset + 1) :=
+    PrefixOrigin cluster.proposals (cluster.nodes peer).entries offset entry :=
   (reached_traced reached).disk peer offset entry present
 
 /-- The term, command, and offset on disk come from one proposal. -/
@@ -325,23 +333,4 @@ theorem packet_entry_was_proposed {voters cluster} (reached : Reached voters clu
   obtain ⟨write, member, index, command, _⟩ := source _ entry present.2
   exact ⟨write, member, index, command⟩
 
-/-- Log Matching, Figure 3 of the Raft paper. If two replicas have the
-same term at an index, their logs agree on the entry and every command
-before it. This holds at every reached state, including after a crash
-and restart. The model has no log compaction or snapshot installation. -/
-theorem log_matching {voters cluster} (reached : Reached voters cluster)
-    (a b : Peer) (offset : Nat) (x y : Entry)
-    (first : (cluster.nodes a).entries[offset]? = some x)
-    (second : (cluster.nodes b).entries[offset]? = some y) (sameTerm : x.term = y.term) :
-    x = y ∧ (cluster.nodes a).entries.take (offset + 1) = (cluster.nodes b).entries.take (offset + 1) := by
-  have traced := reached_traced reached
-  exact same_term_same_prefix reached (traced.disk a) (traced.disk b) first second sameTerm
-
-/-- Sharing an index and term also shares the command identity there. -/
-theorem same_term_index_same_entry {voters cluster} (reached : Reached voters cluster)
-    (a b : Peer) (offset : Nat) (x y : Entry)
-    (first : (cluster.nodes a).entries[offset]? = some x)
-    (second : (cluster.nodes b).entries[offset]? = some y) (sameTerm : x.term = y.term) : x = y :=
-  (log_matching reached a b offset x y first second sameTerm).1
-
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

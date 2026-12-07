@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.Model
+import QuorumKit.ClusterHistory.Model
 
 /-!
 # Facts from each cluster step
@@ -9,12 +9,12 @@ which message was delivered and what ruled the transition. This view
 names those facts once so each history proof can focus on its invariant.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-- A view of a completed step. For example, a received append names a
 message from the old queue and a new disk state obtained from that exact
-message. This relation records evidence about `step`. It does not define
-which histories are reachable. -/
+message. This relation describes what `step` did. Reachability comes
+from the executable steps. -/
 inductive StepFacts (voters : List Peer) (before : Cluster) : Cluster → Prop where
   | start (peer : Peer) (hard : State) (campaign : Campaign)
       (started : startElection (before.nodes peer).hard (.stable voters) peer maxTerm = some (hard, campaign)) :
@@ -47,7 +47,7 @@ inductive StepFacts (voters : List Peer) (before : Cluster) : Cluster → Prop w
       StepFacts voters before (before.update peer { before.nodes peer with online := true })
   | unchanged : StepFacts voters before before
 
-/-- Read the evidence out of an executable step. Every queued fact below
+/-- Read the facts from an executable step. Every queued message below
 comes from the slot the caller selected. Offline actions and wrong types
 of messages have no successful step to analyze. -/
 theorem step_facts {voters before after} {action : Action} (taken : step voters before action = some after) :
@@ -147,4 +147,4 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
     · cases Option.some.inj taken
       exact .restart peer
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

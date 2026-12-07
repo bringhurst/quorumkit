@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.Leadership
+import QuorumKit.ClusterHistory.Log.Leadership
 
 /-!
 # One original write per term and index
@@ -11,7 +11,7 @@ which raises its term. This lets the history keep track of which indexes
 the current leader has already used.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-- A step that leaves a campaign in the same term keeps the old log
 as a prefix. The campaign also had to exist before the step. -/
@@ -200,4 +200,4 @@ theorem proposals_same_term_index {voters cluster} (reached : Reached voters clu
     (sameTerm : a.entry.term = b.entry.term) (sameIndex : a.prior.length = b.prior.length) : a = b :=
   (reached_indexed reached).unique a first b second sameTerm sameIndex
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

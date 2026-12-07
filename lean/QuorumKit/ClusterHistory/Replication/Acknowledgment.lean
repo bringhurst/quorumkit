@@ -1,17 +1,17 @@
-import QuorumKit.ElectionHistory.AppendSource
-import QuorumKit.ElectionHistory.Provenance
+import QuorumKit.ClusterHistory.Log.Provenance
+import QuorumKit.ClusterHistory.Replication.AppendSource
 
 /-!
 # Acknowledgments and durable matches
 
-A leader needs evidence that other replicas have made the same writes.
+A leader needs to know which replicas made the same writes.
 The reply to an accepted append identifies the request and the last
 index it covered. It records a match at the moment of the write. An
 older reply can arrive after the follower has restarted or changed
 terms, so it cannot certify what is on disk at delivery time.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 private theorem acknowledgment_step {voters before after} (facts : StepFacts voters before after)
     {append : Append} (queued : Message.acknowledged append ∈ after.network) :
@@ -64,8 +64,8 @@ theorem acknowledgment_follows_write {voters cluster} (reached : Reached voters 
       exact ⟨_, prior, .next .here action taken, .here,
         by simpa [Cluster.handleAppend, Cluster.update] using term, sent, edit, planned⟩
 
-/-- A leader can use a queued reply from its live term as evidence that
-this voter wrote the leader's current prefix through the reply's index.
+/-- A queued reply from the live term shows that this voter wrote the
+leader's current prefix through the reply's index.
 The witness describes the voter when it accepted the append. It makes
 no claim about what the voter has on disk at delivery. -/
 theorem acknowledgment_matches_live_leader {voters cluster} (reached : Reached voters cluster)
@@ -84,4 +84,4 @@ theorem acknowledgment_matches_live_leader {voters cluster} (reached : Reached v
   rw [← extended, List.take_append_of_le_length fits]
   exact covered.symm
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory
