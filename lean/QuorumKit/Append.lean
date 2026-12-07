@@ -79,6 +79,20 @@ theorem appendLog_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
     exact mergeAfter_keeps_committed termOf _ _ _ _ entries merged
   · simp [appendLog, matched] at ok
 
+/-- The follower's merge preserves the source of every installed entry.
+The offset converts the request's absolute index to the log's list index. -/
+theorem appendLog_entry_source {Entry : Type} (termOf : Entry → UInt64)
+    (log next : LogView Entry) (request : AppendRequest Entry) (index : Nat) (entry : Entry)
+    (ok : appendLog termOf log request = some next) (present : next.entries[index]? = some entry) :
+    log.entries[index]? = some entry ∨
+      ((request.prevIndex - log.baseIndex) ≤ index ∧
+        request.entries[index - (request.prevIndex - log.baseIndex)]? = some entry) := by
+  by_cases matched : termAt termOf log request.prevIndex = some request.prevTerm
+  · simp [appendLog, matched] at ok
+    obtain ⟨entries, merged, rfl⟩ := ok
+    exact mergeAfter_entry_source termOf _ _ _ _ entries index entry merged present
+  · simp [appendLog, matched] at ok
+
 theorem appendLog_commit_monotone {Entry : Type} (termOf : Entry → UInt64)
     (log next : LogView Entry) (request : AppendRequest Entry)
     (ok : appendLog termOf log request = some next) : log.committed ≤ next.committed := by
