@@ -104,6 +104,15 @@ class Replica final {
     return quorumkit_membership_committed(replica_.get(), committed);
   }
 
+  [[nodiscard]] std::optional<Status> CheckLeaderQuorum(std::span<const uint64_t> contacts) {
+    Status status;
+    if (!quorumkit_check_leader_quorum(replica_.get(), contacts.data(), contacts.size(), &status)) {
+      return std::nullopt;
+    }
+
+    return status;
+  }
+
   [[nodiscard]] std::optional<uint64_t> LeaderCommit(LogPosition committed, std::span<const uint64_t> terms,
                                                      std::span<const Match> matches) const {
     uint64_t index;

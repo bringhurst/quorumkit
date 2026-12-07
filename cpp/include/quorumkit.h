@@ -139,6 +139,11 @@ bool quorumkit_append_membership(quorumkit_replica* replica, uint64_t committed,
 // once the final configuration entry commits.
 quorumkit_status quorumkit_membership_committed(quorumkit_replica* replica, uint64_t committed);
 
+// Step down if the contacts do not form a quorum of the active voters.
+// Include the local peer in contacts. This check does not grant a lease.
+bool quorumkit_check_leader_quorum(quorumkit_replica* replica, const uint64_t* contacts, size_t count,
+                                   quorumkit_status* status);
+
 // Use the active configuration to check commit. Pass one durable match
 // per peer and all local terms after the commit position. On a follower or
 // candidate the returned index stays at committed.index.

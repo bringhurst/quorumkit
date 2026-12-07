@@ -232,6 +232,29 @@ def commitAsLeader (state : ReplicaState) (matchIndex : UInt64 → Nat) (committ
   | some membership => leaderCommit membership.configuration matchIndex state.hard.term committed entries
   | none => committed
 
+/-- Step down when replies in the leader's contact window do not form a
+quorum. The check grants no lease and does not change the term or vote. -/
+def checkLeaderQuorum (state : ReplicaState) (contacts : List UInt64) : ReplicaState :=
+  match activeMembership state with
+  | none => state
+  | some membership =>
+    if hasQuorum membership.configuration contacts.contains then state
+    else { hard := state.hard, role := .follower }
+
+theorem checkLeaderQuorum_preserves_hard (state : ReplicaState) (contacts : List UInt64) :
+    (checkLeaderQuorum state contacts).hard = state.hard := by
+  cases active : activeMembership state with
+  | none => simp [checkLeaderQuorum, active]
+  | some membership =>
+    by_cases reached : hasQuorum membership.configuration contacts.contains = true <;>
+      simp [checkLeaderQuorum, active, reached]
+
+theorem checkLeaderQuorum_steps_down (state : ReplicaState) (contacts : List UInt64) (membership : Membership)
+    (active : activeMembership state = some membership)
+    (unreachable : hasQuorum membership.configuration contacts.contains = false) :
+    (checkLeaderQuorum state contacts).role = .follower := by
+  simp [checkLeaderQuorum, active, unreachable]
+
 theorem commitAsLeader_monotone (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
     (entries : List (Nat × UInt64)) : committed ≤ commitAsLeader state matchIndex committed entries := by
   cases active : activeMembership state with

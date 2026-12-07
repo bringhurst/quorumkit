@@ -66,6 +66,10 @@ def appendConfiguration (state : ReplicaState) (committed maxIndex : UInt64) (vo
 def finishConfiguration (state : ReplicaState) (committed : UInt64) : ReplicaState :=
   membershipCommitted state committed.toNat
 
+@[export quorumkit_lean_check_leader_quorum]
+def checkContacts (state : ReplicaState) (contacts : Array UInt64) : ReplicaState :=
+  checkLeaderQuorum state contacts.toList
+
 @[export quorumkit_lean_leader_commit]
 def commit (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64) : UInt64 :=
   let positions := peers.toList.zip indexes.toList
