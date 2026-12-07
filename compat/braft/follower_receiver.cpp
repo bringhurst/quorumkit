@@ -552,8 +552,10 @@ std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& 
 const VoterConfiguration& FollowerReceiver::LatestVoters() const { return voters_; }
 
 bool FollowerReceiver::ChangingVoters() const {
-  return catching_up_.has_value() || !voters_.old_peers.empty() || configuration_index_ > committed_;
+  return CatchingUpVoters() || !voters_.old_peers.empty() || configuration_index_ > committed_;
 }
+
+bool FollowerReceiver::CatchingUpVoters() const { return catching_up_.has_value(); }
 
 std::optional<std::string> FollowerReceiver::KnownLeader() const {
   Status status;

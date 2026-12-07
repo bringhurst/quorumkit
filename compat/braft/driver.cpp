@@ -43,7 +43,8 @@ Driver::Driver(std::unique_ptr<FollowerReceiver> replica, std::string self, Driv
 std::unique_ptr<Driver> Driver::Open(FollowerOptions options, DriverOptions driver, TimeMs now, Apply apply,
                                      std::error_code& ec) {
   if (!apply || driver.heartbeat_ms == 0 || driver.election_timeout_ms <= driver.heartbeat_ms ||
-      driver.max_entries_per_append == 0 || driver.max_bytes_per_append < options.log_options.max_entry_bytes) {
+      driver.max_entries_per_append == 0 || driver.max_bytes_per_append < options.log_options.max_entry_bytes ||
+      driver.voter_catchup_timeout_ms == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
@@ -95,8 +96,12 @@ std::optional<TimeMs> Driver::NextDeadline() const {
     return election_deadline_;
   }
 
-  const auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
-  return transfer_ ? std::min(deadline, transfer_->deadline) : deadline;
+  auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
+  if (transfer_) {
+    deadline = std::min(deadline, transfer_->deadline);
+  }
+
+  return catchup_deadline_ ? std::min(deadline, *catchup_deadline_) : deadline;
 }
 
 uint64_t Driver::AppliedIndex() const { return applied_; }
@@ -124,7 +129,16 @@ std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
     std::erase_if(outgoing_, [](const auto& out) { return out.token.method == RpcMethod::kTimeoutNow; });
   }
 
-  return GetStatus(before);
+  if (auto ec = GetStatus(before)) {
+    return ec;
+  }
+
+  if (catchup_deadline_ && now >= *catchup_deadline_) {
+    catchup_deadline_.reset();
+    return replica_->CancelVoterCatchup();
+  }
+
+  return {};
 }
 
 std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
@@ -146,6 +160,10 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 
   if (reset_election || after.hard_state.term != before.hard_state.term || stepped_down) {
     ResetElection();
+  }
+
+  if (!replica_->CatchingUpVoters()) {
+    catchup_deadline_.reset();
   }
 
   if (result) {
@@ -555,6 +573,10 @@ std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::ve
 
   if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers)))) {
     return ec;
+  }
+
+  if (replica_->CatchingUpVoters()) {
+    catchup_deadline_ = After(now_, options_.voter_catchup_timeout_ms);
   }
 
   return QueueAppends();

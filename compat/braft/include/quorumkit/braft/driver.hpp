@@ -23,6 +23,7 @@ struct DriverOptions {
   std::size_t max_entries_per_append = 128;
   std::size_t max_bytes_per_append = 64 * 1024 * 1024;
   StartSnapshotReader start_snapshot_reader{};
+  uint32_t voter_catchup_timeout_ms = 10000;
 };
 
 struct RequestToken {
@@ -87,6 +88,8 @@ class Driver final {
   // A matching term fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
                                        LogPosition& position, const Appended& appended = {});
+  // The catch-up timeout cancels a change only before the joint record.
+  // Check the view to learn whether the target configuration committed.
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
 
@@ -135,6 +138,7 @@ class Driver final {
   uint64_t random_state_;
   uint64_t transfer_id_ = 0;
   std::optional<Transfer> transfer_;
+  std::optional<TimeMs> catchup_deadline_;
   std::error_code stop_error_;
 };
 
