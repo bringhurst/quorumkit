@@ -83,6 +83,11 @@ typedef struct {
 
 typedef struct {
   uint64_t peer;
+  uint64_t index;
+} quorumkit_match;
+
+typedef struct {
+  uint64_t peer;
   uint64_t request_term;
   uint64_t term;
   bool granted;
@@ -104,6 +109,16 @@ bool quorumkit_begin_campaign(quorumkit_replica* replica, quorumkit_configuratio
 // Pass the term of the sent request separately from the remote reply term.
 // Persist any term change before sending more requests.
 quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorumkit_vote_reply reply);
+
+// Reserve one leader entry. Write it at the returned position before using
+// the position in an RPC or commit. False leaves state and output unchanged.
+bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quorumkit_log_position* position);
+
+// Use the campaign configuration to check commit. Pass one durable match
+// per peer and all local terms after the commit position. On a follower or
+// candidate the returned index stays at committed.index.
+bool quorumkit_leader_commit(const quorumkit_replica* replica, quorumkit_log_position committed, quorumkit_terms terms,
+                             const quorumkit_match* matches, size_t count, uint64_t* index);
 
 // Check a prospective election without changing hard state.
 bool quorumkit_pre_vote(const quorumkit_replica* replica, uint64_t term, quorumkit_log_position last_log);

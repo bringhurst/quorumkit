@@ -54,7 +54,7 @@ never falls and that each advance meets the term and quorum checks.
 [`Membership.lean`](lean/QuorumKit/Membership.lean) plans joint and stable
 configuration entries. Lean proves that the previous configuration entry must
 commit first and that adjacent configurations have intersecting quorums.
-Leader commit and configuration planning run in Lean tests today.
+Configuration planning runs in Lean tests today.
 
 ## What the host does
 
@@ -75,6 +75,9 @@ committed entries in order.
 the new term and self vote before sending vote requests or acting as leader.
 `quorumkit_receive_vote_reply()` takes the term of the request and the term of
 the reply. The host syncs any term change before sending more requests.
+`quorumkit_append_local()` assigns a log position in the leader's term.
+`quorumkit_leader_commit()` checks commit using the campaign configuration
+and the durable matches reported by the host.
 
 The [C++ API](cpp/include/quorumkit/replica.hpp) owns the C handle. The
 [native tests](tests/) cover recovered votes, joint elections, append retries,

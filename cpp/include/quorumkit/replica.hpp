@@ -14,6 +14,7 @@ using LogPosition = quorumkit_log_position;
 using VoteRequest = quorumkit_vote_request;
 using VoteResult = quorumkit_vote_result;
 using VoteReply = quorumkit_vote_reply;
+using Match = quorumkit_match;
 using Status = quorumkit_status;
 using AppendResult = quorumkit_append_result;
 
@@ -66,6 +67,26 @@ class Replica final {
   }
 
   [[nodiscard]] Status ReceiveVoteReply(VoteReply reply) { return quorumkit_receive_vote_reply(replica_.get(), reply); }
+
+  [[nodiscard]] std::optional<LogPosition> AppendLocal(uint64_t max_index) {
+    LogPosition next;
+    if (!quorumkit_append_local(replica_.get(), max_index, &next)) {
+      return std::nullopt;
+    }
+
+    return next;
+  }
+
+  [[nodiscard]] std::optional<uint64_t> LeaderCommit(LogPosition committed, std::span<const uint64_t> terms,
+                                                     std::span<const Match> matches) const {
+    uint64_t index;
+    if (!quorumkit_leader_commit(replica_.get(), committed, {terms.data(), terms.size()}, matches.data(),
+                                 matches.size(), &index)) {
+      return std::nullopt;
+    }
+
+    return index;
+  }
 
   [[nodiscard]] bool PreVote(uint64_t term, LogPosition last_log) const {
     return quorumkit_pre_vote(replica_.get(), term, last_log);

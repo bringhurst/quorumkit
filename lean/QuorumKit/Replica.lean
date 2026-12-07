@@ -1,3 +1,4 @@
+import QuorumKit.Commit
 import QuorumKit.Election
 import QuorumKit.Follower
 
@@ -62,6 +63,70 @@ def receiveAppend (state : ReplicaState) (term : UInt64) (log : LogView UInt64)
   let (hard, edit) := stepAppend state.hard term log request
   let role := if term < state.hard.term then state.role else Role.follower
   ({ hard, role }, edit)
+
+/-- Assign the next log position in the leader's term. The host must finish
+writing this entry before using the new position in a replication request. -/
+def appendLocal (state : ReplicaState) (maxIndex : UInt64) : Option ReplicaState :=
+  match state.role with
+  | .leader .. =>
+    if state.hard.lastLogIndex < maxIndex then
+      let hard := { state.hard with
+        lastLogIndex := state.hard.lastLogIndex + 1
+        lastLogTerm := state.hard.term }
+      some { state with hard }
+    else
+      none
+  | _ => none
+
+theorem appendLocal_extends (state next : ReplicaState) (maxIndex : UInt64)
+    (appended : appendLocal state maxIndex = some next) :
+    next.hard.lastLogIndex.toNat = state.hard.lastLogIndex.toNat + 1 ∧
+      next.hard.lastLogTerm = state.hard.term ∧ next.hard.term = state.hard.term ∧
+      next.hard.votedFor = state.hard.votedFor ∧ next.role = state.role := by
+  cases role : state.role with
+  | follower => simp [appendLocal, role] at appended
+  | candidate _ _ => simp [appendLocal, role] at appended
+  | leader _ _ _ =>
+    by_cases fits : state.hard.lastLogIndex < maxIndex
+    · simp only [appendLocal, role, ite_eq_left fits, Option.some.injEq] at appended
+      subst next
+      refine ⟨?_, rfl, rfl, rfl, rfl⟩
+      rw [UInt64.toNat_add]
+      apply Nat.mod_eq_of_lt
+      have below := UInt64.lt_iff_toNat_lt.mp fits
+      have limit := maxIndex.toNat_lt
+      change state.hard.lastLogIndex.toNat + 1 < 2 ^ 64
+      omega
+    · simp [appendLocal, role, fits] at appended
+
+/-- Commit entries using the campaign configuration. This path applies while
+that configuration has not changed. The host passes only durable matches. -/
+def commitAsLeader (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
+    (entries : List (Nat × UInt64)) : Nat :=
+  match state.role with
+  | .leader configuration .. => leaderCommit configuration matchIndex state.hard.term committed entries
+  | _ => committed
+
+theorem commitAsLeader_monotone (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
+    (entries : List (Nat × UInt64)) : committed ≤ commitAsLeader state matchIndex committed entries := by
+  cases role : state.role with
+  | follower => simp [commitAsLeader, role]
+  | candidate _ _ => simp [commitAsLeader, role]
+  | leader configuration _ _ =>
+    simpa [commitAsLeader, role] using leaderCommit_monotone configuration matchIndex state.hard.term committed entries
+
+theorem commitAsLeader_has_certificate (state : ReplicaState) (matchIndex : UInt64 → Nat) (committed : Nat)
+    (entries : List (Nat × UInt64)) (advanced : committed < commitAsLeader state matchIndex committed entries) :
+    ∃ configuration campaign won, state.role = .leader configuration campaign won ∧
+      let index := commitAsLeader state matchIndex committed entries
+      (index, state.hard.term) ∈ entries ∧ replicated configuration matchIndex index = true := by
+  cases role : state.role with
+  | follower => simp [commitAsLeader, role] at advanced
+  | candidate _ _ => simp [commitAsLeader, role] at advanced
+  | leader configuration campaign won =>
+    rw [commitAsLeader, role] at advanced
+    exact ⟨configuration, campaign, won, rfl,
+      by simpa [commitAsLeader, role] using leaderCommit_has_certificate _ _ _ _ _ advanced⟩
 
 theorem receiveVoteReply_term_monotone (state : ReplicaState) (reply : VoteReply) :
     state.hard.term ≤ (receiveVoteReply state reply).hard.term := by

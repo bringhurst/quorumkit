@@ -26,6 +26,19 @@ def begin (state : ReplicaState) (self maxTerm : UInt64) (voters oldVoters : Arr
 def voteReply (state : ReplicaState) (peer requestTerm term : UInt64) (granted : Bool) : ReplicaState :=
   receiveVoteReply state { peer, requestTerm, term, granted }
 
+@[export quorumkit_lean_append_local]
+def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=
+  match appendLocal state maxIndex with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_leader_commit]
+def commit (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64) : UInt64 :=
+  let positions := peers.toList.zip indexes.toList
+  let matchIndex := fun peer => ((positions.lookup peer).getD 0).toNat
+  let entries := (terms.toList.zipIdx (committed.toNat + 1)).map Prod.swap
+  UInt64.ofNat (commitAsLeader state matchIndex committed.toNat entries)
+
 @[export quorumkit_lean_result_state]
 def resultState (result : ReplicaState × Bool) : ReplicaState := result.1
 

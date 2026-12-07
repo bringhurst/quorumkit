@@ -52,4 +52,36 @@ int main() {
   started = replica->BeginCampaign({.voters = solo}, 1, 8);
   assert(started && started->role == QUORUMKIT_LEADER && started->hard_state.term == 8);
   assert(started->hard_state.has_vote && started->hard_state.voted_for == 1);
+
+  auto replica_with_suffix = quorumkit::Replica::Create({}, {});
+  assert(replica_with_suffix);
+  auto& leader = *replica_with_suffix;
+  constexpr std::array<uint64_t, 1> previous_terms{1};
+  assert(!leader.AppendLocal(10));
+  const auto appended = leader.AppendEntries({.base = {}, .terms = {}, .committed = 0},
+                                             {.term = 1, .previous = {}, .terms = previous_terms, .leader_commit = 0});
+  assert(appended && appended->accepted);
+
+  assert(leader.BeginCampaign(joint, 1, 10));
+  assert(leader.ReceiveVoteReply({.peer = 2, .request_term = 2, .term = 2, .granted = true}).role ==
+         QUORUMKIT_CANDIDATE);
+  assert(leader.ReceiveVoteReply({.peer = 3, .request_term = 2, .term = 2, .granted = true}).role == QUORUMKIT_LEADER);
+  constexpr std::array<quorumkit::Match, 3> matched_through_one{{{1, 1}, {2, 1}, {3, 1}}};
+  assert(leader.LeaderCommit({}, previous_terms, matched_through_one) == 0);
+
+  const auto position = leader.AppendLocal(2);
+  assert(position && position->term == 2 && position->index == 2);
+  assert(!leader.AppendLocal(2));
+  constexpr std::array<uint64_t, 2> terms{1, 2};
+  constexpr std::array<quorumkit::Match, 3> old_majority{{{1, 2}, {2, 2}, {3, 1}}};
+  constexpr std::array<quorumkit::Match, 3> both_majorities{{{1, 2}, {2, 2}, {3, 2}}};
+  constexpr std::array<quorumkit::Match, 2> beyond_last{{{1, 3}, {2, 3}}};
+  assert(!leader.LeaderCommit({}, terms, beyond_last));
+  assert(leader.LeaderCommit({}, terms, old_majority) == 0);
+  assert(leader.LeaderCommit({}, terms, both_majorities) == 2);
+
+  const auto stepped_down = leader.RequestVote({.term = 3, .candidate = 2, .last_log = *position});
+  assert(stepped_down.granted && leader.GetStatus().role == QUORUMKIT_FOLLOWER);
+  assert(!leader.AppendLocal(10));
+  assert(leader.LeaderCommit({}, terms, both_majorities) == 0);
 }
