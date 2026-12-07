@@ -25,7 +25,12 @@ struct FollowerOptions {
   SegmentLog::Options log_options{};
 };
 
-// Serve braft follower messages against one replica directory. The host
+struct VoteCall {
+  uint64_t term;
+  std::string body;
+};
+
+// Own the consensus state and storage for one replica directory. The host
 // authenticates the sender and calls the receiver on one thread. The host
 // loads the snapshot and passes its position and voter lists on open.
 class FollowerReceiver final {
@@ -37,6 +42,14 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code RequestVote(std::string_view request, std::string& response);
   [[nodiscard]] std::error_code AppendEntries(std::string_view request, std::string_view attachment,
                                               std::string& response);
+
+  // Call after the election timeout and pre-vote. A successful campaign
+  // status always follows a durable self vote.
+  [[nodiscard]] std::error_code BeginCampaign(Status& status);
+  [[nodiscard]] std::error_code GetStatus(Status& status) const;
+  [[nodiscard]] std::error_code MakeVoteRequest(std::string_view peer, VoteCall& call) const;
+  [[nodiscard]] std::error_code ReceiveVoteReply(std::string_view peer, uint64_t request_term,
+                                                 std::string_view response, Status& status);
 
   // The host reads and applies these entries in index order after the snapshot.
   [[nodiscard]] uint64_t CommitIndex() const;

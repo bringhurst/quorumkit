@@ -15,7 +15,8 @@ namespace {
 namespace wire = compat::wire;
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
-constexpr std::size_t kMaxVoteRequestSize = 4096;
+constexpr auto kMaxTerm = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+constexpr std::size_t kMaxVoteMessageSize = 4096;
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
 
@@ -212,7 +213,7 @@ std::error_code FollowerReceiver::Vote(std::string_view request, std::string& re
   }
 
   wire::RequestVoteRequest message;
-  if (request.size() > kMaxVoteRequestSize ||
+  if (request.size() > kMaxVoteMessageSize ||
       !message.ParseFromArray(request.data(), static_cast<int>(request.size())) ||
       message.group_id() != options_.group_id || message.peer_id() != options_.local_peer || message.term() <= 0 ||
       !detail::ValidId(message.server_id()) || message.last_log_term() < 0 ||
@@ -347,6 +348,98 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
       response);
   failed_ = static_cast<bool>(ec);
   return ec;
+}
+
+std::error_code FollowerReceiver::BeginCampaign(Status& status) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  const auto number = [this](const std::string& peer) { return PeerNumber(peer); };
+  std::vector<uint64_t> voters(voters_.peers.size()), old_voters(voters_.old_peers.size());
+  std::transform(voters_.peers.begin(), voters_.peers.end(), voters.begin(), number);
+  std::transform(voters_.old_peers.begin(), voters_.old_peers.end(), old_voters.begin(), number);
+
+  const auto next =
+      replica_.BeginCampaign({.voters = voters, .old_voters = old_voters}, PeerNumber(options_.local_peer), kMaxTerm);
+  if (!next) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  failed_ = true;
+  if (auto ec = Persist(next->hard_state)) {
+    return ec;
+  }
+
+  failed_ = false;
+  status = *next;
+  return {};
+}
+
+std::error_code FollowerReceiver::GetStatus(Status& status) const {
+  if (failed_) {
+    return Stopped();
+  }
+
+  status = replica_.GetStatus();
+  return {};
+}
+
+std::error_code FollowerReceiver::MakeVoteRequest(std::string_view peer, VoteCall& call) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (status.role != QUORUMKIT_CANDIDATE || peer == options_.local_peer || !HasVoter(voters_, peer)) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  wire::RequestVoteRequest request;
+  request.set_group_id(options_.group_id);
+  request.set_server_id(options_.local_peer);
+  request.set_peer_id(peer.data(), peer.size());
+  request.set_term(static_cast<int64_t>(status.hard_state.term));
+  request.set_last_log_index(static_cast<int64_t>(status.last_log.index));
+  request.set_last_log_term(static_cast<int64_t>(status.last_log.term));
+  VoteCall next{.term = status.hard_state.term, .body = {}};
+  if (!request.SerializeToString(&next.body)) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  call = std::move(next);
+  return {};
+}
+
+std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64_t request_term,
+                                                   std::string_view response, Status& status) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  wire::RequestVoteResponse reply;
+  if (peer == options_.local_peer || !detail::ValidId(peer) || request_term == 0 || request_term > kMaxTerm ||
+      response.size() > kMaxVoteMessageSize ||
+      !reply.ParseFromArray(response.data(), static_cast<int>(response.size())) || reply.term() < 0) {
+    return Invalid();
+  }
+
+  if (!HasVoter(voters_, peer)) {
+    return GetStatus(status);
+  }
+
+  const auto next = replica_.ReceiveVoteReply({.peer = PeerNumber(peer),
+                                               .request_term = request_term,
+                                               .term = static_cast<uint64_t>(reply.term()),
+                                               .granted = reply.granted()});
+  failed_ = true;
+  if (auto ec = Persist(next.hard_state)) {
+    return ec;
+  }
+
+  failed_ = false;
+  status = next;
+  return {};
 }
 
 uint64_t FollowerReceiver::CommitIndex() const { return committed_; }

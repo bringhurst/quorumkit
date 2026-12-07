@@ -123,7 +123,9 @@ and syncs changed term, vote, and log state before replying. A storage failure
 stops replies until the receiver is reopened from disk. The host passes peer
 IDs as they appear on the wire and the position and voters from its snapshot.
 The receiver recovers the latest voter lists from the log. The host reads newly
-committed entries by index and applies them in order.
+committed entries by index and applies them in order. It can also start a
+campaign, build braft vote requests, and pass replies back to Lean. The
+receiver writes the self vote before returning the campaign status.
 
 The Northguard tests use braft protobuf types and reopen the files with braft.
 They exercise suffix replacement, recovery of joint and final configurations,
@@ -150,5 +152,6 @@ manifest and a file in several chunks.
 Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
 
-The proofs cover the Lean rules. Elections, replication, runtime membership
-changes, snapshot installation, and leadership transfer still need drivers.
+The proofs cover the Lean rules. The host still needs to drive election
+timeouts, pre-votes, replication, runtime membership changes, snapshot
+installation, and leadership transfer.
