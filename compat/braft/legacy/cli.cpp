@@ -1,4 +1,5 @@
-#include <braft/cli.h>
+#include "cli.hpp"
+
 #include <brpc/channel.h>
 #include <butil/errno.h>
 
@@ -11,10 +12,14 @@
 #include "peer_id.hpp"
 #include "quorumkit/braft/cli_client.hpp"
 
-namespace braft::cli {
-namespace {
+namespace quorumkit::braft::legacy {
 
-namespace compat = quorumkit::braft;
+using ::braft::Configuration;
+using ::braft::GroupId;
+using ::braft::PeerId;
+using ::braft::cli::CliOptions;
+
+namespace {
 
 butil::Status WithReplica(const GroupId& group, const PeerId& peer, std::string_view id, const CliOptions& options,
                           const auto& call) {
@@ -31,17 +36,14 @@ butil::Status WithReplica(const GroupId& group, const PeerId& peer, std::string_
     return {EHOSTUNREACH, "Cannot open CLI channel to %s", peer.to_string().c_str()};
   }
 
-  if (auto error = call(compat::CliClient(channel, group, id))) {
+  if (auto error = call(CliClient(channel, group, id))) {
     return {error.value(), "CLI call to %s: %s", peer.to_string().c_str(), berror(error.value())};
   }
 
   return {};
 }
 
-struct Leader {
-  PeerId peer;
-  std::string id;
-};
+}  // namespace
 
 butil::Status FindLeader(const GroupId& group, const Configuration& voters, const CliOptions& options, Leader& leader) {
   if (group.empty() || voters.empty()) {
@@ -56,7 +58,7 @@ butil::Status FindLeader(const GroupId& group, const Configuration& voters, cons
       continue;
     }
 
-    const auto reported = compat::legacy::DecodePeerId(leader.id);
+    const auto reported = DecodePeerId(leader.id);
     if (!reported || reported->is_empty()) {
       status.set_error(EPROTO, "Invalid CLI leader reply from %s", peer.to_string().c_str());
       continue;
@@ -68,6 +70,16 @@ butil::Status FindLeader(const GroupId& group, const Configuration& voters, cons
 
   return status;
 }
+
+}  // namespace quorumkit::braft::legacy
+
+namespace braft::cli {
+namespace {
+
+namespace compat = quorumkit::braft;
+using compat::legacy::FindLeader;
+using compat::legacy::Leader;
+using compat::legacy::WithReplica;
 
 using VoterEdit = std::error_code (compat::CliClient::*)(std::string_view) const;
 
