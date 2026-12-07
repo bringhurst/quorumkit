@@ -115,6 +115,12 @@ The shim uses its usual local storage path and rejects custom adaptors.
 The package also links the buffered sequential read and write base classes
 for callers that use those helpers directly.
 
+With `protobuf_file.h`, callers can use `braft::ProtoBufFile` with the default
+or a custom file adaptor. The file stores a four-byte big-endian length and
+a serialized protobuf message. A synced POSIX save syncs the file and its
+parent directory. Custom adaptors handle durability through their file sync
+and rename methods. Serialize saves to the same path.
+
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the
 `braft/*.proto` files used to build the selected headers. The shim can then
 capture and restore through the braft snapshot callbacks. Use the same
