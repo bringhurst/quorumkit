@@ -17,9 +17,9 @@ reply, a duplicated packet, or a quick restart could change who wins.
 
 Here the caller chooses timeouts and network delivery. Any queued message
 can arrive late, be dropped, or be delivered again. The model starts with
-empty command logs. It sends positive vote replies and does not send
-append replies yet. The grant, winner, and proposal lists record proof
-history. No protocol decision reads them.
+empty command logs. It sends positive vote and append replies. The
+leader does not count append replies yet. The grant, winner, and
+proposal lists record proof history. No protocol decision reads them.
 -/
 
 namespace QuorumKit.ElectionHistory
@@ -53,10 +53,18 @@ structure Append where
   term : UInt64
   request : AppendRequest Entry
 
+/-- The last index covered by the request. A heartbeat covers the
+previous index even though the batch is empty. -/
+def Append.through (append : Append) : Nat :=
+  append.request.prevIndex + append.request.entries.length
+
 inductive Message where
   | request (voter : Peer) (request : VoteRequest)
   | grant (grant : Grant)
   | append (append : Append)
+  /-- The request itself models the caller's correlation token. It does
+  not represent bytes echoed in a reply. -/
+  | acknowledged (append : Append)
 
 structure Node where
   hard : State := { term := 0, votedFor := none, lastLogTerm := 0, lastLogIndex := 0 }
@@ -139,6 +147,16 @@ def Node.receiveAppend (node : Node) (append : Append) : Node :=
   let campaign := if append.term < node.hard.term then node.campaign else none
   { node with hard, entries, campaign }
 
+/-- A positive reply can enter the network in the step that writes the
+successful follower edit. A mismatch or stale term does not acknowledge
+any entries. -/
+def Cluster.handleAppend (cluster : Cluster) (append : Append) : Cluster :=
+  let node := cluster.nodes append.recipient
+  let updated := cluster.update append.recipient (node.receiveAppend append)
+  { updated with network := if (node.planReceive append).2.isSome then
+                              .acknowledged append :: cluster.network
+                            else cluster.network }
+
 /-- The self vote is durable before the campaign can win or send requests. -/
 def Cluster.start (cluster : Cluster) (voters : List Peer) (peer : Peer) (hard : State)
     (campaign : Campaign) : Cluster :=
@@ -203,7 +221,7 @@ def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
   | .append slot => do
     let .append append ← cluster.network[slot]? | none
     let node := cluster.nodes append.recipient
-    if !node.online then none else some (cluster.update append.recipient (node.receiveAppend append))
+    if !node.online then none else some (cluster.handleAppend append)
   | .drop slot => some { cluster with network := cluster.network.eraseIdx slot }
   | .crash peer => some (cluster.update peer { cluster.nodes peer with campaign := none, online := false })
   | .restart peer =>

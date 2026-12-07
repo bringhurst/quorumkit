@@ -16,6 +16,7 @@ uses to drive the protocol.
 | [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory/ElectionSafety.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
 | [`ElectionHistory/LogTransitions.lean`][election-log], [`ElectionHistory/Provenance.lean`][provenance] | Follow a command from the first leader write through replication at the same index. | Raft Figure 2, §5.3 |
 | [`ElectionHistory/Leadership.lean`][write-leadership], [`ElectionHistory/WriteIndexes.lean`][write-indexes] | Tie every write to a winning campaign. Show that a term and index name one original write. | Raft §5.3 |
+| [`ElectionHistory/Acknowledgment.lean`][acknowledgment] | Connect an append reply in flight to a durable prefix at the time of the write. | Raft Figure 2, §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
@@ -38,8 +39,8 @@ It calls `startElection` for a self vote, `step` for a remote vote, and
 the same step as the durable vote. Crash and restart leave the term,
 vote, and command log on disk. A queued message can arrive in any order,
 arrive again, or be dropped. The model assumes crash faults and stable
-peer identity. It leaves out denied vote replies, append replies, commit,
-and pre-vote. The native library uses the local transition rules.
+peer identity. It leaves out denied replies, commit, and pre-vote.
+The native library uses the local transition rules.
 The model is built and checked with `./test.sh`.
 
 `one_candidate_per_vote` shows that any two grants in the history from
@@ -87,6 +88,13 @@ term, both prefixes through that index come from the same write. The
 receiver can keep its log or repair it with a prefix of the sender's log
 at send time. Both choices preserve the link to the original writes.
 Crash and restart leave the disk log unchanged.
+
+`acknowledgment_follows_write` ties a queued reply to a step on the same
+history that accepted the request. `accepted_append_covers_prefix` shows
+that the receiver had the sender's exact prefix through the acknowledged
+index in that step. An empty batch confirms the prefix through the
+previous index. A delayed reply describes the disk at acceptance time.
+The model does not count those replies toward commit yet.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -281,6 +289,7 @@ them as a source for a rule.
 [provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Provenance.lean
 [write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Leadership.lean
 [write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/WriteIndexes.lean
+[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Acknowledgment.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean

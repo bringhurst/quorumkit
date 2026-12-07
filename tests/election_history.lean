@@ -39,7 +39,7 @@ private def oldLeader : List Action :=
 command at index one. Two gets the new append before the old one. -/
 private def newLeader : List Action :=
   oldLeader ++ [.timeout 3, .timeout 3, .request 1, .reply 0, .propose 3 202,
-    .sendAppend 3 2 0 1, .append 0, .append 6, .crash 2, .restart 2]
+    .sendAppend 3 2 0 1, .append 0, .append 7, .crash 2, .restart 2]
 
 private def entriesAt (peer : Peer) (cluster : Cluster) : List Entry :=
   (cluster.nodes peer).entries
@@ -71,11 +71,26 @@ replaces the third. A replay after the fourth entry keeps the longer log. -/
 private def repairedPrefix : List Action :=
   secondBatch ++ [.restart 1, .sendAppend 3 1 0 2, .append 0, .propose 3 404, .crash 3,
     .timeout 2, .request 0, .reply 0, .propose 2 505, .propose 2 606, .restart 3,
-    .sendAppend 2 3 1 2, .append 0, .sendAppend 2 3 3 1, .append 0, .append 1, .crash 3, .restart 3]
+    .sendAppend 2 3 1 2, .append 0, .sendAppend 2 3 3 1, .append 0, .append 3, .crash 3, .restart 3]
 
 example : (run repairedPrefix).map winners = some [(2, 3), (3, 2), (1, 1)] := by decide
 
 example : (run repairedPrefix).map (entriesAt 3) =
     some [⟨2, 202⟩, ⟨2, 303⟩, ⟨3, 505⟩, ⟨3, 606⟩] := by decide
+
+private def acknowledgments (cluster : Cluster) : List (Nat × Nat) :=
+  cluster.network.filterMap fun packet => match packet with
+    | .acknowledged append => some (append.through, append.request.entries.length)
+    | _ => none
+
+/-- A heartbeat at a missing index gets no positive reply. After an
+append and disk reopen, a replay of that heartbeat can confirm the entry. -/
+private def missingBoundary : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 1 0, .append 0]
+
+example : (run missingBoundary).map acknowledgments = some [] := by decide
+
+example : (run (missingBoundary ++ [.sendAppend 1 2 0 1, .append 0, .crash 2, .restart 2, .append 2])).map
+    acknowledgments = some [(1, 0), (1, 1)] := by decide
 
 end QuorumKit.ElectionHistory

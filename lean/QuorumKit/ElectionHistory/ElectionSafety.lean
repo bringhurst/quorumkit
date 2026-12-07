@@ -265,11 +265,19 @@ private theorem sound_step {voters before after} (sound : Sound voters before)
     -- with the latest term and vote on disk.
     let node := before.nodes append.recipient
     obtain ⟨monotone, keeps⟩ := node.receiveAppend_preserves_vote append
-    refine sound_update sound (fun g member same => ?_) (fun c active => ?_)
-    · have held := sound.durable g member
+    have updated := sound_update (peer := append.recipient) (node := node.receiveAppend append) sound (by
+      intro g member same
+      have held := sound.durable g member
       rw [same] at held
-      exact holds_later held monotone (fun _ term vote => (keeps term.symm).trans vote)
-    · exact sound.campaigns append.recipient c (node.receiveAppend_campaign append c active)
+      exact holds_later held monotone (fun _ term vote => (keeps term.symm).trans vote)) (by
+      intro c active
+      exact sound.campaigns append.recipient c (node.receiveAppend_campaign append c active))
+    refine ⟨updated.consistent, updated.durable, ?_, updated.campaigns, updated.winners⟩
+    intro grant member
+    apply sound.network grant
+    unfold Cluster.handleAppend at member
+    dsimp only at member
+    split at member <;> simpa using member
   | drop slot =>
     -- Loss removes network messages and leaves the grant history alone.
     exact ⟨sound.consistent, sound.durable,

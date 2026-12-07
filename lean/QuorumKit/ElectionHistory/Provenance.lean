@@ -163,39 +163,56 @@ private theorem traced_propose {cluster peer voters command node} (traced : Trac
     obtain ⟨sender, source, batch⟩ := traced.network append member
     exact ⟨sender, traces_cons _ source, batch⟩
 
-private theorem traced_receive {voters cluster append} (reached : Reached voters cluster) (traced : Traced cluster)
-    (sent : Message.append append ∈ cluster.network) :
-    Traced (cluster.update append.recipient ((cluster.nodes append.recipient).receiveAppend append)) := by
-  apply traced_update traced
+private theorem accepted_prefix {voters cluster append edit} (reached : Reached voters cluster)
+    (traced : Traced cluster) (sent : Message.append append ∈ cluster.network)
+    (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
+    let node := cluster.nodes append.recipient
+    let written := (node.receiveAppend append).entries
+    ∃ sender, Traces cluster.proposals sender ∧ BatchSource append sender ∧
+      (written = node.entries ∨ written <+: sender) ∧ sender.take append.through <+: written := by
   let node := cluster.nodes append.recipient
-  cases planned : (node.planReceive append).2 with
-  | none =>
-    change Traces cluster.proposals (node.receiveAppend append).entries
-    simpa [Node.receiveAppend, planned] using traced.disk append.recipient
-  | some edit =>
-    obtain ⟨sender, senderTrace, senderPrev, count, batch⟩ := traced.network append sent
-    have receiverTrace := traced.disk append.recipient
-    have merged := Node.receiveAppend_merges_entries planned
-    simp only [appendLog] at merged
-    split at merged
-    · rename_i receiverPrev
-      -- The matched term certifies the prefix before the batch. Term
-      -- matches inside the batch certify each command the merge skips.
-      have common := matched_previous_prefix reached receiverTrace senderTrace
-        append.request.prevIndex append.request.prevTerm receiverPrev senderPrev
-      have shared : TermsIdentify Entry.term node.entries sender :=
-        fun _ _ _ xa yb term => (same_term_same_prefix reached receiverTrace senderTrace xa yb term).1
-      simp only [Option.map_eq_some_iff] at merged
-      obtain ⟨entries, edited, result⟩ := merged
-      change mergeAfter Entry.term append.request.prevIndex 0 node.entries append.request.entries = some entries at edited
-      rw [batch] at edited
-      have same : entries = (node.receiveAppend append).entries := congrArg LogView.entries result
-      rcases mergeAfter_from_one Entry.term _ _ count node.entries sender entries common shared edited with kept | copied
-      · rw [← same, kept]
-        exact receiverTrace
-      · rw [← same]
-        exact traces_of_prefix senderTrace copied
-    · contradiction
+  obtain ⟨sender, senderTrace, senderPrev, count, batch⟩ := traced.network append sent
+  have receiverTrace := traced.disk append.recipient
+  have merged := Node.receiveAppend_merges_entries planned
+  simp only [appendLog] at merged
+  split at merged
+  · rename_i receiverPrev
+    -- The matched term certifies the prefix before the batch. Term
+    -- matches inside the batch certify each command the merge skips.
+    have common := matched_previous_prefix reached receiverTrace senderTrace
+      append.request.prevIndex append.request.prevTerm receiverPrev senderPrev
+    have shared : TermsIdentify Entry.term node.entries sender :=
+      fun _ _ _ xa yb term => (same_term_same_prefix reached receiverTrace senderTrace xa yb term).1
+    simp only [Option.map_eq_some_iff] at merged
+    obtain ⟨entries, edited, result⟩ := merged
+    change mergeAfter Entry.term append.request.prevIndex 0 node.entries append.request.entries = some entries at edited
+    rw [batch] at edited
+    have same : entries = (node.receiveAppend append).entries := congrArg LogView.entries result
+    obtain ⟨origin, covered⟩ := mergeAfter_from_one Entry.term _ _ count node.entries sender entries common shared edited
+    refine ⟨sender, senderTrace, ⟨senderPrev, count, batch⟩, same ▸ origin, ?_⟩
+    change sender.take append.through <+: (node.receiveAppend append).entries
+    rw [← same]
+    simpa [Append.through, batch] using covered
+  · contradiction
+
+private theorem traced_receive {voters cluster append} (reached : Reached voters cluster) (traced : Traced cluster)
+    (sent : Message.append append ∈ cluster.network) : Traced (cluster.handleAppend append) := by
+  have written : Traces cluster.proposals ((cluster.nodes append.recipient).receiveAppend append).entries := by
+    cases planned : ((cluster.nodes append.recipient).planReceive append).2 with
+    | none => simpa [Node.receiveAppend, planned] using traced.disk append.recipient
+    | some edit =>
+      obtain ⟨_, senderTrace, _, origin, _⟩ := accepted_prefix reached traced sent planned
+      rcases origin with kept | copied
+      · rw [kept]
+        exact traced.disk append.recipient
+      · exact traces_of_prefix senderTrace copied
+  have updated := traced_update (peer := append.recipient) traced written
+  refine ⟨updated.disk, ?_⟩
+  intro packet member
+  apply traced.network packet
+  unfold Cluster.handleAppend at member
+  dsimp only at member
+  split at member <;> simpa using member
 
 private theorem traced_step {voters before after} (reached : Reached voters before) (traced : Traced before)
     (taken : StepFacts voters before after) : Traced after := by
@@ -230,6 +247,34 @@ private theorem reached_traced {voters cluster} (reached : Reached voters cluste
   induction reached with
   | initial => exact ⟨by simp [Traces], by simp⟩
   | next prior _ taken ih => exact traced_step prior ih (step_facts taken)
+
+/-- A successful reply covers the exact prefix in the sender's log at
+send time. A heartbeat covers the prefix through its previous index.
+This theorem describes the receiver at the step that writes the edit.
+A reply may arrive at the leader after the receiver has changed again. -/
+theorem accepted_append_covers_prefix {voters cluster append edit} (reached : Reached voters cluster)
+    (sent : Message.append append ∈ cluster.network)
+    (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
+    ∃ source : List Entry, append.through ≤ source.length ∧
+      termAt Entry.term (commandLog source) append.request.prevIndex = some append.request.prevTerm ∧
+      source.take append.through = ((cluster.handleAppend append).nodes append.recipient).entries.take append.through ∧
+      (source.drop append.request.prevIndex).take append.request.entries.length = append.request.entries := by
+  obtain ⟨source, _, ⟨boundary, count, batch⟩, _, covered⟩ := accepted_prefix reached (reached_traced reached) sent planned
+  have fits : append.request.prevIndex ≤ source.length := by
+    cases prev : append.request.prevIndex with
+    | zero => simp
+    | succ offset =>
+      simp [prev, termAt, commandLog, Option.map_eq_some_iff] at boundary
+      obtain ⟨entry, atIndex, _⟩ := boundary
+      exact Nat.succ_le_of_lt (List.getElem?_eq_some_iff.mp atIndex).choose
+  have through : append.through ≤ source.length := by
+    simp [Append.through, batch, List.length_take]
+    omega
+  refine ⟨source, through, boundary, ?_, ?_⟩
+  · have exactlyCovered := List.prefix_iff_eq_take.mp covered
+    rw [List.length_take_of_le through] at exactlyCovered
+    simpa [Cluster.handleAppend, Cluster.update] using exactlyCovered
+  · rw [batch, List.length_take, ← List.take_take, List.take_length]
 
 /-- A disk entry and the prefix through it match an earlier proposal. -/
 theorem replica_prefix_was_proposed {voters cluster} (reached : Reached voters cluster)

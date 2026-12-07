@@ -35,7 +35,7 @@ inductive StepFacts (voters : List Peer) (before : Cluster) : Cluster → Prop w
       StepFacts voters before { before with network := .append append :: before.network }
   | receive (append : Append) (queued : Message.append append ∈ before.network) :
       StepFacts voters before
-        (before.update append.recipient ((before.nodes append.recipient).receiveAppend append))
+        (before.handleAppend append)
   | drop (slot : Nat) : StepFacts voters before { before with network := before.network.eraseIdx slot }
   | crash (peer : Peer) :
       StepFacts voters before (before.update peer { before.nodes peer with campaign := none, online := false })
@@ -65,7 +65,7 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
     | none => simp [step, message] at taken
     | some packet =>
       cases packet with
-      | grant _ | append _ => simp [step, message] at taken
+      | grant _ | append _ | acknowledged _ => simp [step, message] at taken
       | request voter request =>
         simp [step, message] at taken
         rw [← taken.2]
@@ -75,7 +75,7 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
     | none => simp [step, message] at taken
     | some packet =>
       cases packet with
-      | request _ _ | append _ => simp [step, message] at taken
+      | request _ _ | append _ | acknowledged _ => simp [step, message] at taken
       | grant grant =>
         cases active : (before.nodes grant.candidate).campaign with
         | none => simp [step, message, active] at taken
@@ -111,7 +111,7 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
     | none => simp [step, message] at taken
     | some packet =>
       cases packet with
-      | request _ _ | grant _ => simp [step, message] at taken
+      | request _ _ | grant _ | acknowledged _ => simp [step, message] at taken
       | append append =>
         simp [step, message] at taken
         rw [← taken.2]
