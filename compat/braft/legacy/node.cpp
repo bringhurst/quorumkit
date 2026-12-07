@@ -18,6 +18,12 @@
 #include "services.hpp"
 #include "state_machine.hpp"
 
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+#include <braft/file_system_adaptor.h>
+
+#include <typeinfo>
+#endif
+
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include "snapshot.hpp"
 #include "snapshot_throttle.hpp"
@@ -71,6 +77,19 @@ bool WitnessRequested(const Options& options) {
   return false;
 }
 
+bool SupportsSnapshotFileSystem(const NodeOptions& options) {
+  if (!options.snapshot_file_system_adaptor) {
+    return true;
+  }
+
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+  const auto* fs = options.snapshot_file_system_adaptor->get();
+  return !fs || typeid(*fs) == typeid(PosixFileSystemAdaptor);
+#else
+  return false;
+#endif
+}
+
 std::optional<compat::ElectionTiming> Timing(int timeout_ms) {
   return compat::ResolveElectionTiming(timeout_ms, FLAGS_raft_election_heartbeat_factor,
                                        FLAGS_raft_max_election_delay_ms);
@@ -116,7 +135,7 @@ class NodeImpl final {
     }
 
     auto local_peer = id.peer_id.to_string();
-    if (FLAGS_raft_enable_leader_lease || options.log_storage || options.snapshot_file_system_adaptor ||
+    if (FLAGS_raft_enable_leader_lease || options.log_storage || !SupportsSnapshotFileSystem(options) ||
         WitnessRequested(options) || compat::detail::SplitPeerId(local_peer).role != "0") {
       return ENOTSUP;
     }

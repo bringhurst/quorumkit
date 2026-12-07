@@ -107,6 +107,12 @@ checks `raft.h`, `cli.h`, `configuration.h`, and `storage.h` against the
 build headers. It also checks `route_table.h` and `snapshot_throttle.h` when
 it uses them. The rest of the braft headers, brpc, and protobuf must also match the build.
 
+With `file_system_adaptor.h`, the shim links the POSIX file and directory
+helpers, including `braft::default_file_system()`. Its file sync uses the
+same durability calls as the adapter's local storage. You can pass the
+stock POSIX adaptor through `NodeOptions::snapshot_file_system_adaptor`.
+The shim uses its usual local storage path and rejects custom adaptors.
+
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the
 `braft/*.proto` files used to build the selected headers. The shim can then
 capture and restore through the braft snapshot callbacks. Use the same
