@@ -43,6 +43,10 @@ callback returns it. `Startup::prepare` prepares the application and
 start with empty application state. Replay only as Raft establishes
 commit. The durable log can contain uncommitted entries.
 
+Set `Startup::following_changed` to observe the leader this replica follows.
+The callback runs on the driver thread before delivering entries from a new
+leader. An empty value clears the leader. The host handles failure and stop.
+
 ## Snapshots
 
 Use `SaveSnapshot` to capture state at the driver's applied index. Sync

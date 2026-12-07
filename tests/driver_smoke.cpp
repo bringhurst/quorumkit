@@ -70,6 +70,47 @@ void RestoreBeforeTraffic() {
   assert(ec == std::errc::invalid_argument && order == std::vector{1});
 }
 
+void ObserveFollowingBeforeApply() {
+  Disk disk;
+  std::vector<std::string> events;
+  const Startup startup{
+      .find_snapshot = {}, .prepare = {}, .load_snapshot = {}, .following_changed = [&](const auto& leader) {
+        if (leader) {
+          assert(disk.term_vote.term == leader->term);
+          events.push_back(leader->peer + ":" + std::to_string(leader->term));
+        } else {
+          events.emplace_back("stopped");
+        }
+      }};
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a", "b", "c"}), kTiming, std::make_unique<MemoryStorage>(disk), startup, 0,
+      [&](uint64_t, const LogEntry& record) {
+        events.push_back(record.data);
+        return std::error_code{};
+      },
+      ec);
+  assert(driver && !ec && events.empty());
+
+  protocol::AppendResponse reply;
+  protocol::AppendHeader append{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 1, .previous = {}, .leader_commit = 1};
+  LogEntryView entry{.term = 1, .kind = EntryKind::kData, .data = "first", .voters = {}, .old_voters = {}};
+  assert(!driver->ReceiveAppend(1, append, {&entry, 1}, reply) && reply.success);
+  assert(!driver->ReceiveAppend(2, append, {&entry, 1}, reply) && reply.success);
+  assert((events == std::vector<std::string>{"b:1", "first"}));
+
+  append.route.from = "c";
+  append.term = 2;
+  append.previous = {.term = 1, .index = 1};
+  append.leader_commit = 2;
+  entry.term = 2;
+  entry.data = "second";
+  assert(!driver->ReceiveAppend(3, append, {&entry, 1}, reply) && reply.success);
+  assert(!driver->Tick(43));
+  assert((events == std::vector<std::string>{"b:1", "first", "c:2", "second", "stopped"}));
+}
+
 void ReadAppliedData() {
   Disk disk;
   disk.term_vote.term = 4;
@@ -204,6 +245,7 @@ void AppendedBeforeApplyFailure() {
 
 int main() {
   quorumkit::RestoreBeforeTraffic();
+  quorumkit::ObserveFollowingBeforeApply();
   quorumkit::ReadAppliedData();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();

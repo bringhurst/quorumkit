@@ -45,11 +45,24 @@ struct ReplicaConfig {
   VoterConfiguration initial_voters;
 };
 
+struct Following {
+  std::string peer;
+  uint64_t term;
+
+  bool operator==(const Following&) const = default;
+};
+
+using FollowingChanged = std::function<void(const std::optional<Following>&)>;
+
 struct Startup {
   // Return the latest complete published snapshot, if there is one.
   std::function<std::error_code(std::optional<SnapshotMetadata>&)> find_snapshot;
   std::function<std::error_code()> prepare;
   std::function<std::error_code(const SnapshotMetadata&)> load_snapshot;
+
+  // Observe follower transitions before delivering entries from the new leader.
+  // An empty value clears the leader. The host handles driver failure and stop.
+  FollowingChanged following_changed{};
 };
 
 enum class RequestKind { kPreVote, kVote, kAppend, kSnapshot, kTransfer };
@@ -158,7 +171,7 @@ class Driver final {
   };
 
   Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
-         uint64_t applied, Apply apply);
+         uint64_t applied, Apply apply, FollowingChanged following_changed);
 
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] bool ExpectsReply(const RequestToken& token, TimeMs now, const Status& status) const;
@@ -170,12 +183,15 @@ class Driver final {
   [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
   [[nodiscard]] std::error_code CheckQuorum();
   [[nodiscard]] std::error_code ApplyCommitted();
+  void ObserveFollowing(const Status& status);
   void ResetElection();
 
   std::unique_ptr<detail::ReplicaState> replica_;
   std::string self_;
   DriverOptions options_;
   Apply apply_;
+  FollowingChanged following_changed_;
+  std::optional<Following> following_;
   std::vector<OutboundRequest> outgoing_;
   std::map<std::string, TimeMs> last_contact_;
   TimeMs now_;

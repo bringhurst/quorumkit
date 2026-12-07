@@ -151,6 +151,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
 
   if (startup) {
     boot.prepare = startup->prepare;
+    boot.following_changed = startup->following_changed;
     if (startup->load) {
       boot.load_snapshot = [&](const SnapshotMetadata&) { return startup->load(latest->directory, latest->manifest); };
     }
