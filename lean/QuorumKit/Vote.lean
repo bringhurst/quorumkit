@@ -21,7 +21,7 @@ structure VoteRequest where
   lastLogIndex : UInt64
 
 /-- Compare the last term first. Compare the indexes only when the terms match. -/
-private def logIsCurrent (state : State) (request : VoteRequest) : Prop :=
+def logIsCurrent (state : State) (request : VoteRequest) : Prop :=
   state.lastLogTerm < request.lastLogTerm ∨
     (state.lastLogTerm = request.lastLogTerm ∧ state.lastLogIndex ≤ request.lastLogIndex)
 
@@ -57,6 +57,13 @@ theorem step_term_monotone (state : State) (request : VoteRequest) :
   · exact UInt64.le_refl _
   · rename_i notStale
     exact UInt64.not_lt.mp notStale
+
+theorem step_grant_needs_current_term_and_log (state : State) (request : VoteRequest)
+    (granted : (step state request).2 = true) : state.term ≤ request.term ∧ logIsCurrent state request := by
+  by_cases stale : request.term < state.term
+  · simp [step, stale] at granted
+  · simp only [step, ite_eq_right stale] at granted
+    exact ⟨UInt64.not_lt.mp stale, (of_decide_eq_true granted).2⟩
 
 theorem step_grant_records_vote (state : State) (request : VoteRequest)
     (granted : (step state request).2 = true) :

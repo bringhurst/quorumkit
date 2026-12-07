@@ -53,6 +53,16 @@ theorem startElection_raises_term (state next : State) (configuration : Configur
       omega
   · simp [startElection, ready] at started
 
+/-- A candidate sends the disk tip it had when it voted for itself. -/
+theorem startElection_keeps_tip {state next : State} {configuration self maxTerm campaign}
+    (started : startElection state configuration self maxTerm = some (next, campaign)) :
+    next.lastLogIndex = state.lastLogIndex ∧ next.lastLogTerm = state.lastLogTerm := by
+  unfold startElection at started
+  split at started
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj started)
+    exact ⟨rfl, rfl⟩
+  · contradiction
+
 /-- The campaign takes its identity from the replica that started it.
 The only vote it can count before replies arrive is its own vote. -/
 theorem startElection_self_vote (state next : State) (configuration : Configuration) (peer limit : UInt64)

@@ -70,6 +70,12 @@ uses the grant that the two majority quorums share. The winner history
 lets the theorem compare elections even after the replicas have moved
 on to other campaigns.
 
+`grant_follows_comparison` identifies the candidate's log at campaign
+start and the voter's log when it writes the vote. The grant means the
+candidate had a newer last term or at least as many entries in the case
+of equal last terms. The result still holds after both messages leave
+the queue. The self vote compares the candidate's log with itself.
+
 ### Follow an append
 
 `appendLog_preserves_term_order` shows that an accepted append keeps

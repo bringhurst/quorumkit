@@ -120,15 +120,6 @@ private theorem tips_update {cluster peer node} (tips : Tips cluster) (tip : nod
   · simpa [Cluster.update, same] using tip
   · simpa [Cluster.update, same] using tips.disk id
 
-private theorem start_keeps_tip {state hard campaign peer voters}
-    (started : startElection state (.stable voters) peer maxTerm = some (hard, campaign)) :
-    hard.lastLogIndex = state.lastLogIndex ∧ hard.lastLogTerm = state.lastLogTerm := by
-  unfold startElection at started
-  split at started
-  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj started)
-    exact ⟨rfl, rfl⟩
-  · contradiction
-
 private theorem vote_keeps_tip (state : State) (request : VoteRequest) :
     (QuorumKit.step state request).1.lastLogIndex = state.lastLogIndex ∧
     (QuorumKit.step state request).1.lastLogTerm = state.lastLogTerm := by
@@ -139,7 +130,7 @@ private theorem tips_step {voters before after} (tips : Tips before) (taken : St
     Tips after := by
   cases taken with
   | start peer hard campaign started =>
-    have ⟨index, term⟩ := start_keeps_tip started
+    have ⟨index, term⟩ := startElection_keeps_tip started
     have updated := tips_update (peer := peer) (node := { before.nodes peer with
       hard, campaign := some campaign, matchIndex := fun _ => 0 }) tips
       ⟨by simpa [index] using (tips.disk peer).index, by simpa [term] using (tips.disk peer).term⟩
