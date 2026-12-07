@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -69,6 +70,7 @@ class Cluster {
     // Let the isolated leader time out with the conflicting suffix on disk.
     Until([&] { return !View(*first).leader_ready; });
     Stop(*first);
+    const auto [segment, clean_size] = TearOpenTail(*first);
 
     std::optional<std::size_t> second;
     Until([&] { return (second = Leader()).has_value(); });
@@ -78,6 +80,7 @@ class Cluster {
 
     isolated_.reset();
     Open(*first, initial);
+    Check(std::filesystem::file_size(segment) == clean_size, "recovery did not trim the torn header");
     Until([&] { return Applied("after", *first); });
     Check(Applied("before", *first) && !Applied("uncommitted", *first), "restart did not repair the suffix");
 
@@ -142,6 +145,27 @@ class Cluster {
     node.driver.reset();
     node.applied.clear();
     Trace(i, "stop");
+  }
+
+  std::pair<std::filesystem::path, uintmax_t> TearOpenTail(std::size_t i) {
+    for (const auto& entry : std::filesystem::directory_iterator(root_ / peers_[i] / "log")) {
+      const auto& path = entry.path();
+      if (!path.filename().string().starts_with("log_inprogress_")) {
+        continue;
+      }
+
+      const auto size = entry.file_size();
+      constexpr std::size_t header_bytes = 24;
+      const std::string partial_header(1 + random_() % (header_bytes - 1), '\0');
+      std::ofstream out(path, std::ios::binary | std::ios::app);
+      out.write(partial_header.data(), static_cast<std::streamsize>(partial_header.size()));
+      out.close();
+      Check(static_cast<bool>(out), "write torn header");
+      Trace(i, "torn header " + std::to_string(partial_header.size()));
+      return {path, size};
+    }
+
+    throw std::runtime_error("no open segment at crash");
   }
 
   bool Applied(const std::string& payload, std::size_t i) const {
