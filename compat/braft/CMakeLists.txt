@@ -120,12 +120,22 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
   target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::Core "${quorumkit_brpc}" protobuf::libprotobuf)
 
+  add_library(quorumkit_braft_cpp_services STATIC legacy/services.cpp)
+  target_include_directories(quorumkit_braft_cpp_services SYSTEM PUBLIC "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
+  target_link_libraries(quorumkit_braft_cpp_services PUBLIC quorumkit_braft_rpc)
+
   if(BUILD_TESTING)
     add_executable(quorumkit_braft_state_machine_test tests/legacy_state_machine.cpp)
     target_compile_options(quorumkit_braft_state_machine_test PRIVATE -UNDEBUG)
     target_link_libraries(quorumkit_braft_state_machine_test PRIVATE quorumkit_braft_state_machine)
     add_test(NAME quorumkit-braft-state-machine COMMAND quorumkit_braft_state_machine_test)
     set_tests_properties(quorumkit-braft-state-machine PROPERTIES LABELS interop TIMEOUT 20)
+
+    add_executable(quorumkit_braft_cpp_services_test tests/legacy_services.cpp)
+    target_compile_options(quorumkit_braft_cpp_services_test PRIVATE -UNDEBUG)
+    target_link_libraries(quorumkit_braft_cpp_services_test PRIVATE quorumkit_braft_cpp_services)
+    add_test(NAME quorumkit-braft-cpp-services COMMAND quorumkit_braft_cpp_services_test)
+    set_tests_properties(quorumkit-braft-cpp-services PROPERTIES LABELS interop TIMEOUT 20)
   endif()
 endif()
 
