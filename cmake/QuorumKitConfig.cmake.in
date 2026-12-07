@@ -13,7 +13,11 @@ if("Braft" IN_LIST QuorumKit_FIND_COMPONENTS OR "BraftRpc" IN_LIST QuorumKit_FIN
       find_package(Protobuf MODULE QUIET)
     endif()
 
-    if(TARGET protobuf::libprotobuf)
+    if(@QUORUMKIT_BUILD_BRAFT_MERGED_META@ AND NOT TARGET leveldb::leveldb)
+      find_package(leveldb CONFIG QUIET)
+    endif()
+
+    if(TARGET protobuf::libprotobuf AND (NOT @QUORUMKIT_BUILD_BRAFT_MERGED_META@ OR TARGET leveldb::leveldb))
       include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftTargets.cmake")
       set(QuorumKit_Braft_FOUND TRUE)
     endif()

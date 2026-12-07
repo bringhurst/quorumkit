@@ -40,6 +40,10 @@ struct FollowerOptions {
   // None may be inside another. The live adapter locks each store and also
   // locks data_directory if given.
   std::optional<StorageDirectories> storage_directories{};
+
+  // Use this LevelDB row in raft_meta. Requires an existing directory and
+  // QUORUMKIT_BUILD_BRAFT_MERGED_META. Leave unset for the flat metadata file.
+  std::optional<std::string> merged_meta_key{};
 };
 
 struct VoteCall {

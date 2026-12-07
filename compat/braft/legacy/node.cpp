@@ -88,8 +88,7 @@ bool DecodeVoters(std::span<const std::string> names, std::vector<PeerId>& voter
   return true;
 }
 
-std::optional<std::filesystem::path> LocalPath(std::string_view uri) {
-  constexpr std::string_view scheme = "local://";
+std::optional<std::filesystem::path> LocalPath(std::string_view uri, std::string_view scheme = "local://") {
   if (!uri.starts_with(scheme) || uri.size() == scheme.size() || uri.find('\0') != std::string_view::npos) {
     return std::nullopt;
   }
@@ -124,7 +123,8 @@ class NodeImpl final {
 
     const bool snapshots = !options.snapshot_uri.empty();
     auto log = LocalPath(options.log_uri);
-    auto metadata = LocalPath(options.raft_meta_uri);
+    auto merged = LocalPath(options.raft_meta_uri, "local-merged://");
+    auto metadata = merged ? merged : LocalPath(options.raft_meta_uri);
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
     if (!log || !metadata || !snapshot) {
       return ENOTSUP;
@@ -194,7 +194,11 @@ class NodeImpl final {
                                     .local_peer = id.peer_id.to_string(),
                                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
     const auto root = log->parent_path();
-    if (!root.empty() && log->filename() == "log" && *metadata == root / "raft_meta" &&
+    if (merged) {
+      storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
+    }
+
+    if (!merged && !root.empty() && log->filename() == "log" && *metadata == root / "raft_meta" &&
         (!snapshots || *snapshot == root / "snapshot")) {
       storage.data_directory = root;
     } else {

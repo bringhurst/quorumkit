@@ -8,7 +8,7 @@ namespace quorumkit::braft::detail {
 
 [[nodiscard]] StorageDirectories StoragePaths(const FollowerOptions& options);
 [[nodiscard]] std::error_code CheckStoragePaths(const StorageDirectories& paths);
-[[nodiscard]] std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, SegmentLog::Options options,
+[[nodiscard]] std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
                                                    std::error_code& ec);
 [[nodiscard]] EntryKind ToEntryKind(EntryType type);
 [[nodiscard]] EntryType ToEntryType(EntryKind kind);
