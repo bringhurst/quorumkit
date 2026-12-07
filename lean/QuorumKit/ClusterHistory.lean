@@ -3,6 +3,7 @@ import QuorumKit.ClusterHistory.LogMatching
 import QuorumKit.ClusterHistory.DurableMatches
 import QuorumKit.ClusterHistory.Commit
 import QuorumKit.ClusterHistory.Election.PrefixChoice
+import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 
 /-!
 # Cluster history proofs

@@ -133,7 +133,10 @@ at send time. Both choices preserve the link to the original writes.
 agrees with a prefix cannot erase it. A short batch just matches the
 entries it covers. A longer batch keeps or copies the whole prefix.
 The result makes no assumption about what commit index the receiver
-still knows after restart.
+still knows after restart. `same_term_append_keeps_proposal` applies this
+rule to replays from the leader that originally wrote the prefix. Its
+log at send time was either an initial part of the written prefix or an
+extension of it.
 
 `acknowledgment_follows_write` ties a queued reply to a step on the same
 history that accepted the request. `accepted_append_covers_prefix` shows
