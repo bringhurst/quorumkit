@@ -274,6 +274,13 @@ void ChangeAndTransfer() {
 
   const auto term = first.WaitForLeader();
   assert(leader.is_leader() && leader.leader_id() == first_server.peer() && !leader.is_leader_lease_valid());
+  const auto timing_budget = options.election_timeout_ms + options.max_clock_drift_ms;
+  assert(leader.reset_election_timeout_ms(timing_budget + 1).error_code() == EINVAL);
+  assert(leader.reset_election_timeout_ms(745).ok());
+  leader.reset_election_timeout_ms(600, 0);
+  assert(leader.reset_election_timeout_ms(601).error_code() == EINVAL);
+  assert(leader.reset_election_timeout_ms(599).ok());
+
   assert(Submit(leader, "stale", term + 1) == EPERM);
   assert(Submit(leader, "first") == 0);
 
