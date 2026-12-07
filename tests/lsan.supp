@@ -1,0 +1,2 @@
+# Lean's GMP allocations reported during runtime startup.
+leak:__gmp_default_allocate

@@ -16,6 +16,24 @@ second checkout, CMake uses a separate Lean workspace for that checkout.
 Use `./test.sh` to run the proof audit and native smoke tests directly.
 The audit allows `propext`, `Classical.choice`, and `Quot.sound`.
 
+## Run with sanitizers
+
+Install Clang and the protobuf compiler and development libraries. Run:
+
+```sh
+./test-sanitizers.sh
+```
+
+The script enables AddressSanitizer and UndefinedBehaviorSanitizer for the
+CMake C and C++ builds. It runs the native tests and the adapter simulations.
+Use a new build directory when changing compilers or flags. Pass its path
+as the first argument. `CC` and `CXX` select the compiler.
+
+The Linux CI job uses this script. Lake and installed dependencies use
+their own builds. The job does not instrument the installed Lean runtime.
+The script lets Lean manage its alternate signal stack and suppresses
+LeakSanitizer reports from Lean's GMP allocator.
+
 ## Install the library
 
 On Linux or macOS, install the built library to a prefix:
