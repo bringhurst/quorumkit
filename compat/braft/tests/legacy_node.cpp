@@ -924,6 +924,26 @@ void CaptureAndReopen(bool separate) {
 #endif
 }
 
+void LimitSnapshotThroughput() {
+  GFLAGS_NAMESPACE::FlagSaver restore_flags;
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_install_snapshot_tasks_num", "1").empty());
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_minimal_throttle_threshold_mb", "0").empty());
+  scoped_refptr<braft::ThroughputSnapshotThrottle> throttle = new braft::ThroughputSnapshotThrottle(128, 1);
+  assert(throttle->get_throughput() == 128 && throttle->get_cycle() == 1);
+  assert(throttle->throttled_by_throughput(256) == 128);
+  throttle->return_unused_throughput(128, 32, 0);
+  assert(throttle->throttled_by_throughput(64) == 64);
+
+  assert(throttle->add_one_more_task(false));
+  assert(!throttle->add_one_more_task(false));
+  assert(throttle->add_one_more_task(true));
+  throttle->finish_one_task(true);
+  assert(!throttle->add_one_more_task(false));
+  throttle->finish_one_task(false);
+  assert(throttle->add_one_more_task(false));
+  throttle->finish_one_task(false);
+}
+
 class TestThrottle final : public braft::SnapshotThrottle {
  public:
   explicit TestThrottle(bool sender) : sender_(sender) {}
@@ -1062,6 +1082,7 @@ int main(int argc, char** argv) {
   FailBootstrapSnapshot();
   CaptureAndReopen(false);
   CaptureAndReopen(true);
+  LimitSnapshotThroughput();
   CatchUpFromSnapshot();
 #endif
 }

@@ -124,7 +124,10 @@ holds its slot through the download. Set
 `raft_enable_throttle_when_install_snapshot=false` before opening nodes to
 skip the byte budget. Task slots still apply. When the byte budget runs out,
 the downloader retries using the throttle's retry interval. Manifests do
-not count toward the byte budget.
+not count toward the byte budget. `braft::ThroughputSnapshotThrottle`
+shares credit by time slice and caps concurrent follower downloads.
+`raft_minimal_throttle_threshold_mb` sets a throughput floor in MiB per
+second. `raft_max_install_snapshot_tasks_num` sets the follower task limit.
 
 Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
