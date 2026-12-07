@@ -928,7 +928,7 @@ std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::ve
     return ec;
   }
 
-  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers)))) {
+  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers), options_.max_bytes_per_append))) {
     return ec;
   }
 

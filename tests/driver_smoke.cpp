@@ -827,6 +827,56 @@ void RejectOversizedProposal() {
   assert(appended && position.index == 2 && applied == std::vector<std::string>{"fits"});
 }
 
+void CheckVoterChangeBudget() {
+  Disk disk;
+  auto options = kTiming;
+  options.max_bytes_per_append = 3;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  ReplicaView view;
+  assert(driver->ChangeVoters(41, 1, {"a", "bc"}) == std::errc::message_size);
+  assert(!driver->GetView(view) && view.leader_ready && !view.changing_voters);
+  assert(view.configuration_index == 0 && view.replication.empty());
+  assert(disk.log.size() == 1 && driver->TakeRequests().empty());
+
+  LogPosition position;
+  assert(!driver->Submit(42, 1, "yes", position) && position.index == 2);
+
+  disk.reject_final_configuration = true;
+  assert(driver->ChangeVoters(43, 1, {"a", "b"}) == std::errc::invalid_argument);
+  assert(!driver->GetView(view) && !view.changing_voters && view.replication.empty());
+  assert(disk.log.size() == 2 && driver->TakeRequests().empty());
+  disk.reject_final_configuration = false;
+
+  assert(!driver->ChangeVoters(44, 1, {"a", "b"}));
+  const auto reply = [&](TimeMs now, bool success, uint64_t last) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b");
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    if (success) {
+      assert(append.header.previous.index + append.entries.size() == last);
+    }
+
+    const Reply response = protocol::AppendResponse{.term = 1, .success = success, .last_index = last};
+    assert(!driver->Complete(now, requests.front().token, &response));
+  };
+  reply(44, false, 0);
+  assert(!driver->Tick(54));
+  reply(54, true, 2);
+  assert(disk.log.size() == 3 && disk.log.back().voters.old_peers == std::vector<std::string>{"a"});
+  assert(!driver->Tick(64));
+  reply(64, true, 3);
+  assert(disk.log.size() == 4 && disk.log.back().voters.old_peers.empty());
+  assert(!driver->Tick(74));
+  reply(74, true, 4);
+  assert(!driver->GetView(view) && view.applied == 4 && !view.changing_voters);
+  assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+}
+
 void RecoverAfterProposalWriteFailure(bool record_survives) {
   Disk disk;
   std::error_code ec;
@@ -925,6 +975,7 @@ int main() {
   quorumkit::StopOnRequiredWriteFailure();
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
+  quorumkit::CheckVoterChangeBudget();
   quorumkit::RecoverAfterProposalWriteFailure(false);
   quorumkit::RecoverAfterProposalWriteFailure(true);
   quorumkit::AppendedBeforeApplyFailure();

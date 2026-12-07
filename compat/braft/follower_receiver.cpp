@@ -1,5 +1,6 @@
 #include "quorumkit/braft/follower_receiver.hpp"
 
+#include <limits>
 #include <utility>
 
 #include "peer_lists.hpp"
@@ -92,7 +93,8 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  return state_->ChangeVoters(std::move(peers));
+  // This receiver has no fixed append budget. Its caller sets one per request.
+  return state_->ChangeVoters(std::move(peers), std::numeric_limits<std::size_t>::max());
 }
 
 std::error_code FollowerReceiver::CancelVoterCatchup() { return state_->CancelVoterCatchup(); }
