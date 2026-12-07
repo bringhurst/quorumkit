@@ -9,9 +9,11 @@
 #include <limits>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "file.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
+#include "snapshot_payload.hpp"
 #include "snapshot_transfer.pb.h"
 
 namespace quorumkit::braft {
@@ -21,6 +23,8 @@ namespace wire = compat::wire;
 
 constexpr int kReadDirectory = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
 constexpr std::size_t kMaxReplyBody = 4096;
+constexpr std::string_view kStagePrefix = "stage.";
+constexpr std::string_view kStageSuffix = "XXXXXX";
 
 std::error_code BadReply() { return std::make_error_code(std::errc::illegal_byte_sequence); }
 
@@ -213,6 +217,41 @@ std::error_code SyncCapturedFiles(const std::filesystem::path& root, const Snaps
 
 }  // namespace
 
+std::error_code detail::RemoveAbandonedSnapshots(const std::filesystem::path& storage) {
+  const File parent(open(storage.c_str(), kReadDirectory));
+  if (parent.Get() < 0) {
+    return SysError();
+  }
+
+  constexpr std::string_view alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  std::vector<std::filesystem::path> abandoned;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it(storage, ec), end; !ec && it != end; it.increment(ec)) {
+    const auto name = it->path().filename().string();
+    if (!name.starts_with(kStagePrefix) || name.size() != kStagePrefix.size() + kStageSuffix.size() ||
+        name.find_first_not_of(alphabet, kStagePrefix.size()) != std::string::npos) {
+      continue;
+    }
+
+    if (std::filesystem::is_directory(it->symlink_status(ec))) {
+      abandoned.push_back(it->path());
+    }
+  }
+
+  if (ec || abandoned.empty()) {
+    return ec;
+  }
+
+  for (const auto& path : abandoned) {
+    std::filesystem::remove_all(path, ec);
+    if (ec) {
+      return ec;
+    }
+  }
+
+  return SyncDirectory(parent.Get());
+}
+
 std::error_code ParseSnapshotUri(std::string_view uri, RemoteSnapshotReader& reader) {
   constexpr std::string_view prefix = "remote://";
   const auto invalid = std::make_error_code(std::errc::invalid_argument);
@@ -256,7 +295,7 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Create(const std::filesystem::pa
     return {};
   }
 
-  auto directory = (storage / "stage.XXXXXX").string();
+  auto directory = (storage / (std::string(kStagePrefix) + std::string(kStageSuffix))).string();
   if (!mkdtemp(directory.data())) {
     ec = detail::SysError();
     return {};

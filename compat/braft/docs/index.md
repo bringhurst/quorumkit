@@ -49,10 +49,11 @@ when it shares the snapshot term at that index. The live worker recovers Raft
 state, prepares the application, and loads the snapshot while holding the
 directory lock. Recovery checks that the published snapshot lists regular
 files it can open before using it to advance the log base. The application
-checks the payload when it loads it. The worker registers the RPC route
-after recovery. Snapshot downloads
-run on separate workers. The replica checks the term and position again
-before installing the result.
+checks the payload when it loads it. While holding the directory lock,
+startup removes abandoned `stage.XXXXXX` directories from earlier runs.
+The worker registers the RPC route after recovery. Snapshot downloads run
+on separate workers. The replica checks the term and position again before
+installing the result.
 
 ## More information
 
