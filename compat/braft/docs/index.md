@@ -21,6 +21,24 @@ ctest --test-dir build --output-on-failure
 Set `QUORUMKIT_BUILD_BRPC=ON` to locate brpc through `pkg-config`. A parent
 CMake project can provide the `brpc::brpc` target.
 
+## Install
+
+Run `cmake --install build --prefix /path/to/prefix` with `QUORUMKIT_INSTALL`
+turned on. The adapter is installed when it is built. Request the component
+that your application uses:
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
+target_link_libraries(my_replica PRIVATE QuorumKit::Braft)
+```
+
+`Braft` provides the braft wire codecs, storage, and packet driver. It needs
+protobuf. Use `BraftRpc` and `QuorumKit::BraftRpc` for `LiveRuntime` and
+`LiveReplica`. That component also looks up brpc through `pkg-config`. Use
+the same protobuf and brpc builds that you used to build QuorumKit.
+
+## Stock braft tests
+
 With stock braft and its dependencies installed, also set
 `QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON`. Run
 `ctest --test-dir build --output-on-failure -L interop`. CI builds pinned

@@ -64,3 +64,11 @@ jobs:
             -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON
           cmake --build interop-build --target quorumkit_stock_braft --parallel 4
           ctest --test-dir interop-build --output-on-failure -L '^interop$'
+
+          cmake --install interop-build --prefix "$RUNNER_TEMP/quorumkit-stage"
+          prefix="$RUNNER_TEMP/quorumkit-installed"
+          mv "$RUNNER_TEMP/quorumkit-stage" "$prefix"
+          cmake -S tests/install -B consumer-build -G Ninja -DTEST_BRAFT_RPC=ON \
+            -DCMAKE_PREFIX_PATH="$prefix;$STOCK_PREFIX"
+          cmake --build consumer-build --parallel 4
+          ctest --test-dir consumer-build --output-on-failure
