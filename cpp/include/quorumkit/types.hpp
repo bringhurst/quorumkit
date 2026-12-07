@@ -22,6 +22,13 @@ struct VoterConfiguration {
   std::vector<std::string> old_peers;
 };
 
+// Consensus metadata at the last included log entry. The storage backend
+// describes the snapshot payload separately.
+struct SnapshotMetadata {
+  LogPosition position;
+  VoterConfiguration voters;
+};
+
 }  // namespace quorumkit
 
 #endif
