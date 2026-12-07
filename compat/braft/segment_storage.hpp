@@ -10,6 +10,7 @@ namespace quorumkit::braft::detail {
                                                    std::error_code& ec);
 [[nodiscard]] EntryKind ToEntryKind(EntryType type);
 [[nodiscard]] EntryType ToEntryType(EntryKind kind);
+[[nodiscard]] std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record);
 
 }  // namespace quorumkit::braft::detail
 

@@ -1,19 +1,95 @@
-#include <cstddef>
-#include <cstdint>
 #include <utility>
-#include <vector>
 
-#include "quorumkit/braft/append_entries.hpp"
-#include "quorumkit/braft/follower_receiver.hpp"
+#include "packets.hpp"
 #include "replica_state.hpp"
 #include "segment_storage.hpp"
 
 namespace quorumkit::braft {
-namespace {
+namespace detail {
 
-constexpr std::size_t kMaxReplyBytes = 4096;
+std::vector<LogEntryView> DecodedAppend::Views() const {
+  std::vector<LogEntryView> views;
+  views.reserve(entries.size());
+  for (const auto& entry : entries) {
+    views.push_back({.term = static_cast<uint64_t>(entry.term),
+                     .kind = ToEntryKind(entry.type),
+                     .data = entry.data,
+                     .voters = entry.peers,
+                     .old_voters = entry.old_peers});
+  }
 
-}  // namespace
+  return views;
+}
+
+std::error_code DecodeAppend(std::string_view body, std::string_view attachment, DecodedAppend& request) {
+  AppendEntriesRequest packet;
+  if (auto ec = DecodeAppendEntries(body, attachment, packet)) {
+    return ec;
+  }
+
+  request = {.header = {.route = {.group = std::move(packet.group_id),
+                                  .from = std::move(packet.server_id),
+                                  .to = std::move(packet.peer_id)},
+                        .term = static_cast<uint64_t>(packet.term),
+                        .previous = {.term = static_cast<uint64_t>(packet.prev_log_term),
+                                     .index = static_cast<uint64_t>(packet.prev_log_index)},
+                        .leader_commit = static_cast<uint64_t>(packet.committed_index)},
+             .entries = std::move(packet.entries)};
+  return {};
+}
+
+std::error_code EncodeAppend(const protocol::AppendRequest& request, std::string& body, std::string& attachment) {
+  const auto& header = request.header;
+  AppendEntriesRequest packet{.group_id = header.route.group,
+                              .server_id = header.route.from,
+                              .peer_id = header.route.to,
+                              .term = static_cast<int64_t>(header.term),
+                              .prev_log_term = static_cast<int64_t>(header.previous.term),
+                              .prev_log_index = static_cast<int64_t>(header.previous.index),
+                              .committed_index = static_cast<int64_t>(header.leader_commit),
+                              .entries = {}};
+  packet.entries.reserve(request.entries.size());
+  for (const auto& entry : request.entries) {
+    packet.entries.push_back({.term = static_cast<int64_t>(entry.term),
+                              .type = ToEntryType(entry.kind),
+                              .data = entry.data,
+                              .peers = entry.voters.peers,
+                              .old_peers = entry.voters.old_peers});
+  }
+
+  return EncodeAppendEntries(packet, body, attachment);
+}
+
+std::error_code EncodeAppendReply(const protocol::AppendResponse& response, std::string& body) {
+  AppendEntriesResponse packet{
+      .term = static_cast<int64_t>(response.term), .success = response.success, .last_log_index = {}, .readonly = {}};
+  if (response.last_index) {
+    packet.last_log_index = static_cast<int64_t>(*response.last_index);
+  }
+
+  return EncodeAppendResponse(packet, body);
+}
+
+std::error_code DecodeAppendReply(std::string_view body, protocol::AppendResponse& response) {
+  constexpr std::size_t kMaxReplyBytes = 4096;
+  if (body.size() > kMaxReplyBytes) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  AppendEntriesResponse packet;
+  if (auto ec = DecodeAppendResponse(body, packet)) {
+    return ec;
+  }
+
+  response = {.term = static_cast<uint64_t>(packet.term), .success = packet.success, .last_index = {}};
+  if (packet.last_log_index) {
+    response.last_index = static_cast<uint64_t>(*packet.last_log_index);
+  }
+
+  return {};
+}
+
+}  // namespace detail
 
 std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::string_view attachment,
                                                 std::string& response, bool* leader_contact) {
@@ -22,41 +98,18 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     return ec;
   }
 
-  AppendEntriesRequest packet;
-  if (auto ec = DecodeAppendEntries(request, attachment, packet)) {
+  detail::DecodedAppend packet;
+  if (auto ec = detail::DecodeAppend(request, attachment, packet)) {
     return ec;
-  }
-
-  const protocol::AppendHeader header{.route = {.group = std::move(packet.group_id),
-                                                .from = std::move(packet.server_id),
-                                                .to = std::move(packet.peer_id)},
-                                      .term = static_cast<uint64_t>(packet.term),
-                                      .previous = {.term = static_cast<uint64_t>(packet.prev_log_term),
-                                                   .index = static_cast<uint64_t>(packet.prev_log_index)},
-                                      .leader_commit = static_cast<uint64_t>(packet.committed_index)};
-  std::vector<LogEntryView> entries;
-  entries.reserve(packet.entries.size());
-  for (const auto& entry : packet.entries) {
-    entries.push_back({.term = static_cast<uint64_t>(entry.term),
-                       .kind = detail::ToEntryKind(entry.type),
-                       .data = entry.data,
-                       .voters = entry.peers,
-                       .old_voters = entry.old_peers});
   }
 
   protocol::AppendResponse reply;
   bool contact;
-  if (auto ec = state_->ReceiveAppend(header, entries, reply, contact)) {
+  if (auto ec = state_->ReceiveAppend(packet.header, packet.Views(), reply, contact)) {
     return ec;
   }
 
-  AppendEntriesResponse encoded{
-      .term = static_cast<int64_t>(reply.term), .success = reply.success, .last_log_index = {}, .readonly = {}};
-  if (reply.last_index) {
-    encoded.last_log_index = static_cast<int64_t>(*reply.last_index);
-  }
-
-  if (auto ec = EncodeAppendResponse(encoded, response)) {
+  if (auto ec = detail::EncodeAppendReply(reply, response)) {
     return ec;
   }
 
@@ -74,26 +127,8 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
     return ec;
   }
 
-  auto& header = batch.request.header;
-  AppendEntriesRequest packet{.group_id = std::move(header.route.group),
-                              .server_id = std::move(header.route.from),
-                              .peer_id = std::move(header.route.to),
-                              .term = static_cast<int64_t>(header.term),
-                              .prev_log_term = static_cast<int64_t>(header.previous.term),
-                              .prev_log_index = static_cast<int64_t>(header.previous.index),
-                              .committed_index = static_cast<int64_t>(header.leader_commit),
-                              .entries = {}};
-  packet.entries.reserve(batch.request.entries.size());
-  for (auto& entry : batch.request.entries) {
-    packet.entries.push_back({.term = static_cast<int64_t>(entry.term),
-                              .type = detail::ToEntryType(entry.kind),
-                              .data = entry.data,
-                              .peers = std::move(entry.voters.peers),
-                              .old_peers = std::move(entry.voters.old_peers)});
-  }
-
   AppendCall next{.id = batch.id, .body = {}, .attachment = {}};
-  if (auto ec = EncodeAppendEntries(packet, next.body, next.attachment)) {
+  if (auto ec = detail::EncodeAppend(batch.request, next.body, next.attachment)) {
     if (auto release = state_->CompleteAppend(peer, batch.id, nullptr, nullptr)) {
       return release;
     }
@@ -124,21 +159,13 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return {};
   }
 
-  AppendEntriesResponse packet;
-  auto ec = response->size() > kMaxReplyBytes ? std::make_error_code(std::errc::message_size)
-                                              : DecodeAppendResponse(*response, packet);
-  if (ec) {
+  protocol::AppendResponse reply;
+  if (auto ec = detail::DecodeAppendReply(*response, reply)) {
     if (auto release = state_->CompleteAppend(peer, call_id, nullptr, contact)) {
       return release;
     }
 
     return ec;
-  }
-
-  protocol::AppendResponse reply{
-      .term = static_cast<uint64_t>(packet.term), .success = packet.success, .last_index = {}};
-  if (packet.last_log_index) {
-    reply.last_index = static_cast<uint64_t>(*packet.last_log_index);
   }
 
   return state_->CompleteAppend(peer, call_id, &reply, contact);

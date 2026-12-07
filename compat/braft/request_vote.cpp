@@ -1,6 +1,6 @@
 #include <utility>
 
-#include "quorumkit/braft/follower_receiver.hpp"
+#include "packets.hpp"
 #include "replica_state.hpp"
 #include "request_vote.pb.h"
 
@@ -31,6 +31,55 @@ std::error_code Encode(const Message& message, std::string& body) {
 
 }  // namespace
 
+namespace detail {
+
+std::error_code DecodeVote(std::string_view body, protocol::VoteRequest& request) {
+  wire::RequestVoteRequest message;
+  if (!Parse(body, message) || message.term() < 0 || message.last_log_term() < 0 || message.last_log_index() < 0) {
+    return Invalid();
+  }
+
+  request = {.route = {.group = message.group_id(), .from = message.server_id(), .to = message.peer_id()},
+             .term = static_cast<uint64_t>(message.term()),
+             .last_log = {.term = static_cast<uint64_t>(message.last_log_term()),
+                          .index = static_cast<uint64_t>(message.last_log_index())}};
+  return {};
+}
+
+std::error_code EncodeVote(const protocol::VoteRequest& request, std::string& body) {
+  wire::RequestVoteRequest encoded;
+  encoded.set_group_id(request.route.group);
+  encoded.set_server_id(request.route.from);
+  encoded.set_peer_id(request.route.to);
+  encoded.set_term(static_cast<int64_t>(request.term));
+  encoded.set_last_log_term(static_cast<int64_t>(request.last_log.term));
+  encoded.set_last_log_index(static_cast<int64_t>(request.last_log.index));
+  return Encode(encoded, body);
+}
+
+std::error_code EncodeVoteReply(const protocol::VoteResponse& response, std::string& body) {
+  wire::RequestVoteResponse encoded;
+  encoded.set_term(static_cast<int64_t>(response.term));
+  encoded.set_granted(response.granted);
+  if (response.previous_term) {
+    encoded.set_previous_term(static_cast<int64_t>(*response.previous_term));
+  }
+
+  return Encode(encoded, body);
+}
+
+std::error_code DecodeVoteReply(std::string_view body, protocol::VoteResponse& response) {
+  wire::RequestVoteResponse message;
+  if (!Parse(body, message) || message.term() < 0) {
+    return Invalid();
+  }
+
+  response = {.term = static_cast<uint64_t>(message.term()), .granted = message.granted(), .previous_term = {}};
+  return {};
+}
+
+}  // namespace detail
+
 std::error_code FollowerReceiver::PreVote(std::string_view request, std::string& response) {
   return VotePacket(request, response, true, nullptr);
 }
@@ -46,29 +95,17 @@ std::error_code FollowerReceiver::VotePacket(std::string_view request, std::stri
     return ec;
   }
 
-  wire::RequestVoteRequest message;
-  if (!Parse(request, message) || message.term() < 0 || message.last_log_term() < 0 || message.last_log_index() < 0) {
-    return Invalid();
+  protocol::VoteRequest vote;
+  if (auto ec = detail::DecodeVote(request, vote)) {
+    return ec;
   }
 
-  const protocol::VoteRequest vote{
-      .route = {.group = message.group_id(), .from = message.server_id(), .to = message.peer_id()},
-      .term = static_cast<uint64_t>(message.term()),
-      .last_log = {.term = static_cast<uint64_t>(message.last_log_term()),
-                   .index = static_cast<uint64_t>(message.last_log_index())}};
   protocol::VoteResponse reply;
   if (auto ec = state_->Vote(vote, reply, pre_vote)) {
     return ec;
   }
 
-  wire::RequestVoteResponse encoded;
-  encoded.set_term(static_cast<int64_t>(reply.term));
-  encoded.set_granted(reply.granted);
-  if (reply.previous_term) {
-    encoded.set_previous_term(static_cast<int64_t>(*reply.previous_term));
-  }
-
-  if (auto ec = Encode(encoded, response)) {
+  if (auto ec = detail::EncodeVoteReply(reply, response)) {
     return ec;
   }
 
@@ -94,16 +131,8 @@ std::error_code FollowerReceiver::MakeElectionPacket(std::string_view peer, bool
     return ec;
   }
 
-  wire::RequestVoteRequest encoded;
-  encoded.set_group_id(request.route.group);
-  encoded.set_server_id(request.route.from);
-  encoded.set_peer_id(request.route.to);
-  encoded.set_term(static_cast<int64_t>(request.term));
-  encoded.set_last_log_term(static_cast<int64_t>(request.last_log.term));
-  encoded.set_last_log_index(static_cast<int64_t>(request.last_log.index));
-
   VoteCall next{.term = request.term, .body = {}, .round = round};
-  if (auto ec = Encode(encoded, next.body)) {
+  if (auto ec = detail::EncodeVote(request, next.body)) {
     return ec;
   }
 
@@ -124,17 +153,16 @@ std::error_code FollowerReceiver::ReceivePreVoteReply(std::string_view peer, uin
 std::error_code FollowerReceiver::ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
                                                         uint64_t request_term, std::string_view response,
                                                         Status& status) {
-  if (auto ec = GetStatus(status)) {
+  Status current;
+  if (auto ec = GetStatus(current)) {
     return ec;
   }
 
-  wire::RequestVoteResponse message;
-  if (!Parse(response, message) || message.term() < 0) {
-    return Invalid();
+  protocol::VoteResponse vote;
+  if (auto ec = detail::DecodeVoteReply(response, vote)) {
+    return ec;
   }
 
-  const protocol::VoteResponse vote{
-      .term = static_cast<uint64_t>(message.term()), .granted = message.granted(), .previous_term = {}};
   return state_->ReceiveElectionReply(peer, round, request_term, vote, status);
 }
 
