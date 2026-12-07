@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "quorumkit/braft/rpc.hpp"
+#include "quorumkit/braft/snapshot_rate_limit.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
 namespace brpc {
@@ -46,7 +47,7 @@ class RpcEndpoint final {
   // The request token holds the returned reader lease. The host keeps the
   // snapshot directory while a reader can use it.
   [[nodiscard]] std::error_code Export(const PublishedSnapshot& snapshot, std::string_view advertised_address,
-                                       SnapshotExport& offer);
+                                       SnapshotExport& offer, std::shared_ptr<const SnapshotRateLimit> rate_limit = {});
 
  private:
   struct Impl;

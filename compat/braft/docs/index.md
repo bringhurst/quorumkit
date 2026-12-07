@@ -140,6 +140,11 @@ the same file offset after 100 milliseconds. `install_timeout_ms` limits
 the retry window for each chunk. The replica checks the term and position
 again before installing the result.
 
+Set `LiveReplica::Options::snapshot_read_limit` to share a byte budget
+across snapshot readers. A reader asks the budget before reading a file
+chunk. It returns `EAGAIN` when no bytes are available or the budget
+cannot cover an indivisible read. The budget does not count manifests.
+
 A host can call `PruneSnapshots()` after it captures or restores a snapshot.
 Hold the replica directory lock and pass the index of the active snapshot.
 The helper checks that the latest published snapshot matches that index and

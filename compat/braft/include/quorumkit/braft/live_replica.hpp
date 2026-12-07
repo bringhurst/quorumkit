@@ -52,6 +52,7 @@ class LiveReplica final {
     FollowerOptions replica;
     DriverOptions driver{};
     SnapshotDownloadOptions download{};
+    std::shared_ptr<const SnapshotRateLimit> snapshot_read_limit{};
     uint32_t snapshot_interval_ms = 0;
     int rpc_timeout_ms = 1000;
     // Timeout for outgoing installs and the retry window for a throttled file chunk.

@@ -20,6 +20,7 @@
 extern char** environ;
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -42,6 +43,7 @@ extern char** environ;
 
 #include "../packets.hpp"
 #include "quorumkit/braft/cli_client.hpp"
+#include "quorumkit/braft/file_pieces.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 #include "quorumkit/braft/rpc.hpp"
@@ -442,6 +444,84 @@ void AttachListener() {
           "close routing while the server still runs");
   server.Stop(0);
   server.Join();
+}
+
+void LimitServedSnapshotBytes() {
+  TempDirectory root;
+  constexpr std::string_view payload = "snapshot payload";
+  std::error_code ec;
+  const compat::SnapshotManifest manifest{.index = 3, .term = 2, .peers = {"127.0.0.1:8001:0"}};
+  auto publication = compat::StagedSnapshot::CaptureLocal(
+      root.Path(), manifest,
+      [&](const auto& directory, auto& entries) {
+        std::ofstream file(directory / "state");
+        file << payload;
+        file.close();
+        entries.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+        return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+      },
+      ec);
+  Check(ec, "capture snapshot for rate limit");
+  Check(publication->Publish(), "publish snapshot for rate limit");
+
+  std::atomic<std::size_t> limit = 2;
+  std::atomic<std::size_t> calls = 0;
+  std::atomic<std::size_t> returned = 0;
+  auto quota = std::make_shared<const compat::SnapshotRateLimit>(
+      compat::SnapshotRateLimit{.reserve =
+                                    [&](auto requested) {
+                                      ++calls;
+                                      return std::min(limit.load(), requested);
+                                    },
+                                .return_unused = [&](auto reserved, auto used, auto) { returned += reserved - used; }});
+  auto endpoint = compat::RpcEndpoint::Listen("127.0.0.1:0", 2, [](auto, const auto&) { return true; }, ec);
+  Check(ec, "listen for snapshot reads");
+  compat::SnapshotExport offer;
+  const auto address = endpoint->Address();
+  Check(endpoint->Export({.directory = publication->Directory(), .manifest = manifest}, address, offer, quota),
+        "export snapshot with a shared rate limit");
+  compat::RemoteSnapshotReader reader;
+  Check(compat::ParseSnapshotUri(offer.uri, reader), "decode reader ID");
+
+  brpc::Channel channel;
+  brpc::ChannelOptions options;
+  options.protocol = "baidu_std";
+  options.max_retry = 0;
+  options.timeout_ms = 1000;
+  Require(channel.Init(address.c_str(), &options) == 0, "connect to the snapshot reader");
+  const auto get = [&](const char* filename, int64_t offset, bool partial) {
+    braft::GetFileRequest request;
+    request.set_reader_id(reader.reader_id);
+    request.set_filename(filename);
+    request.set_offset(offset);
+    request.set_count(4);
+    request.set_read_partly(partial);
+    using Result = std::pair<std::error_code, compat::RpcPacket>;
+    auto promise = std::make_shared<std::promise<Result>>();
+    auto done = promise->get_future();
+    compat::SendRpc(channel, compat::RpcMethod::kGetFile, {.body = request.SerializeAsString(), .attachment = {}},
+                    [promise](auto error, auto packet) { promise->set_value({error, std::move(packet)}); });
+    Require(done.wait_for(kWait) == std::future_status::ready, "wait for the file reply");
+    return done.get();
+  };
+
+  Require(get("state", 0, false).first == std::errc::resource_unavailable_try_again && calls == 1 && returned == 2,
+          "return the unused budget on an indivisible read");
+  const auto [read_error, packet] = get("state", 1, true);
+  Check(read_error, "read with a partial budget");
+  braft::GetFileResponse response;
+  Require(response.ParseFromString(packet.body) && response.read_size() == 2 && !response.eof(),
+          "report the partial chunk size");
+  std::vector<compat::FilePiece> pieces;
+  Check(compat::DecodeFilePieces(packet.attachment, 1, 2, pieces), "decode the partial chunk");
+  Require(pieces.size() == 1 && pieces[0].offset == 1 && pieces[0].data == payload.substr(1, 2),
+          "read the requested offset");
+  Require(calls == 2 && returned == 2, "charge the bytes read");
+
+  limit = 0;
+  Require(get("state", 3, true).first == std::errc::resource_unavailable_try_again, "deny a read with no budget");
+  Check(get("__raft_snapshot_meta", 0, true).first, "serve the manifest without reserving bytes");
+  Require(calls == 3 && returned == 2, "limit only file payloads");
 }
 
 enum class SnapshotDownload { kRetry, kExpire, kStop };
@@ -1795,6 +1875,7 @@ int main(int argc, char** argv) {
     } else {
       Require(argc == 1, "unknown interop scenario");
       VoteDisruptionWireFields();
+      LimitServedSnapshotBytes();
       AttachListener();
       AuthenticateRaftAndSnapshot();
       ReserveRouteBeforePrepare();
