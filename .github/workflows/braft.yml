@@ -62,7 +62,8 @@ jobs:
           export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
           cmake -S . -B interop-build -G Ninja -DCMAKE_PREFIX_PATH="$STOCK_PREFIX" \
             -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON
-          cmake --build interop-build --target quorumkit_stock_braft quorumkit_braft_state_machine_test --parallel 4
+          cmake --build interop-build --parallel 4 --target \
+            quorumkit_stock_braft quorumkit_braft_state_machine_test quorumkit_braft_cpp_services_test
           ctest --test-dir interop-build --output-on-failure -L '^interop$'
 
           cmake --install interop-build --prefix "$RUNNER_TEMP/quorumkit-stage"
