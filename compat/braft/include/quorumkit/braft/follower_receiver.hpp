@@ -171,6 +171,11 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code CompleteAppend(std::string_view peer, uint64_t call_id,
                                                const protocol::AppendResponse* response, bool* contact);
   [[nodiscard]] bool HasPendingAppend(std::string_view peer, uint64_t call_id) const;
+  [[nodiscard]] std::error_code ReceiveTransfer(const protocol::TransferRequest& request,
+                                                protocol::TransferResponse& response);
+  [[nodiscard]] std::error_code BuildTransfer(std::string_view peer, protocol::TransferRequest& request) const;
+  [[nodiscard]] std::error_code CompleteTransfer(const protocol::TransferResponse& response);
+
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
                                                   uint64_t& configuration_index) const;

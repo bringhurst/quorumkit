@@ -112,6 +112,15 @@ class Cluster {
 
     Submit(*second, "new configuration");
     Until([&] { return Applied("new configuration", learner); });
+
+    const auto term = View(*second).status.hard_state.term;
+    Check(nodes_[*second].driver->TransferLeadership(now_, term, peers_[learner]), "transfer to the new voter");
+    Send(*second);
+    Until([&] { return View(learner).leader_ready; });
+    Check(Leader() == learner && View(learner).status.hard_state.term > term, "transfer did not establish a new term");
+
+    Submit(learner, "after transfer");
+    Until([&] { return Applied("after transfer", *second); });
     return trace_;
   }
 
