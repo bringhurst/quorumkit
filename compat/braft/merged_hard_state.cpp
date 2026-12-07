@@ -49,7 +49,10 @@ std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, MergedStore 
   const DirectoryId id{info.st_dev, info.st_ino};
   if (auto it = stores.find(id); it != stores.end()) {
     if (auto store = it->second.lock()) {
-      return store;
+      // A row can reopen while another replica still has the database
+      // open. A failed save may have left a directory sync outstanding.
+      ec = SyncDirectory(store->directory.Get());
+      return ec ? nullptr : store;
     }
   }
 
