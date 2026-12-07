@@ -135,7 +135,7 @@ class Driver final {
   uint64_t random_state_;
   uint64_t transfer_id_ = 0;
   std::optional<Transfer> transfer_;
-  bool stopped_ = false;
+  std::error_code stop_error_;
 };
 
 }  // namespace quorumkit::braft

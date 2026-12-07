@@ -8,8 +8,6 @@
 namespace quorumkit::braft {
 namespace {
 
-std::error_code Stopped() { return std::make_error_code(std::errc::state_not_recoverable); }
-
 TimeMs After(TimeMs now, TimeMs delay) { return now + std::min(delay, std::numeric_limits<TimeMs>::max() - now); }
 
 uint64_t PeerSeed(std::string_view peer, uint64_t seed) {
@@ -62,8 +60,8 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions options, DriverOptions driv
 }
 
 std::error_code Driver::GetStatus(Status& status) const {
-  if (stopped_) {
-    return Stopped();
+  if (stop_error_) {
+    return stop_error_;
   }
 
   return replica_->GetStatus(status);
@@ -132,10 +130,10 @@ std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
 std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
   Status after;
   if (auto ec = GetStatus(after)) {
-    stopped_ = true;
+    stop_error_ = result ? result : ec;
     transfer_.reset();
     outgoing_.clear();
-    return result ? result : ec;
+    return stop_error_;
   }
 
   const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
@@ -160,7 +158,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     quorum_deadline_ = After(now_, options_.election_timeout_ms);
     LogPosition noop;
     if (auto ec = replica_->AppendLocal(EntryType::kNoOp, {}, noop)) {
-      stopped_ = true;
+      stop_error_ = ec;
       outgoing_.clear();
       return ec;
     }
@@ -250,7 +248,7 @@ std::error_code Driver::QueueAppends() {
     if (ec) {
       Status status;
       if (replica_->GetStatus(status)) {
-        stopped_ = true;
+        stop_error_ = ec;
         outgoing_.clear();
       }
       return ec;
@@ -308,7 +306,7 @@ std::error_code Driver::ApplyCommitted() {
     }
 
     if (ec) {
-      stopped_ = true;
+      stop_error_ = ec;
       outgoing_.clear();
       return ec;
     }
@@ -481,7 +479,7 @@ std::error_code Driver::CheckLeader(uint64_t expected_term, Status before) const
   return {};
 }
 
-bool Driver::TransferInProgress() const { return !stopped_ && transfer_.has_value(); }
+bool Driver::TransferInProgress() const { return !stop_error_ && transfer_.has_value(); }
 
 std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer) {
   Status before;
