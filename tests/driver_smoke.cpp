@@ -353,6 +353,66 @@ void WaitForLearnerMatch(uint32_t margin) {
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
 }
 
+void CheckQuorumAfterSlowSnapshot(bool learner_replies) {
+  Disk disk;
+  disk.term_vote.term = 2;
+  disk.first = 5;
+  auto timing = kTiming;
+  timing.send_snapshots = true;
+  timing.voter_catchup_margin = 1000;
+  const auto config = Config({"a"});
+  const Startup startup{.find_snapshot =
+                            [&](std::optional<SnapshotMetadata>& snapshot) {
+                              snapshot = SnapshotMetadata{.position = {.term = 2, .index = 4},
+                                                          .voters = config.initial_voters};
+                              return std::error_code{};
+                            },
+                        .prepare = {},
+                        .load_snapshot = [](const SnapshotMetadata&) { return std::error_code{}; }};
+  std::error_code ec;
+  auto driver = Driver::Open(
+      config, timing, std::make_unique<MemoryStorage>(disk), startup, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+  assert(!driver->ChangeVoters(40, 3, {"a", "b"}));
+
+  const auto take = [&](RequestKind kind) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b" && requests.front().token.kind == kind);
+    return requests.front().token;
+  };
+  const Reply mismatch = protocol::AppendResponse{.term = 3, .success = false, .last_index = 0};
+  assert(!driver->Complete(41, take(RequestKind::kAppend), &mismatch));
+  assert(!driver->Tick(50));
+  const auto snapshot = take(RequestKind::kSnapshot);
+
+  // The old quorum stays up while the snapshot is in flight. Install
+  // completes on the next quorum deadline with an old send timestamp.
+  assert(!driver->Tick(80) && !driver->Tick(90));
+  const Reply installed = protocol::SnapshotResponse{.term = 3, .success = true};
+  assert(!driver->Complete(100, snapshot, &installed));
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.role == Role::kLeader && !view.voters.old_peers.empty());
+
+  assert(!driver->Tick(100));
+  assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 5);
+  const auto joint = take(RequestKind::kAppend);
+  if (!learner_replies) {
+    assert(!driver->Complete(139, snapshot, &installed));
+    assert(!driver->Tick(140));
+    assert(!driver->GetView(view) && view.role == Role::kFollower && view.applied == 5);
+    return;
+  }
+
+  const Reply joint_reply = protocol::AppendResponse{.term = 3, .success = true, .last_index = 6};
+  assert(!driver->Complete(101, joint, &joint_reply));
+  assert(!driver->Tick(110));
+  const Reply final_reply = protocol::AppendResponse{.term = 3, .success = true, .last_index = 7};
+  assert(!driver->Complete(111, take(RequestKind::kAppend), &final_reply));
+  assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 7 && !view.changing_voters);
+  assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+}
+
 void ReportReplicationErrors() {
   Disk disk;
   disk.term_vote.term = 2;
@@ -1114,6 +1174,8 @@ int main() {
   quorumkit::WaitForLearnerMatch(0);
   quorumkit::WaitForLearnerMatch(1);
   quorumkit::ReadOnlyFollowers();
+  quorumkit::CheckQuorumAfterSlowSnapshot(true);
+  quorumkit::CheckQuorumAfterSlowSnapshot(false);
   quorumkit::ReportReplicationErrors();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::ReadWithinLeaderLease();

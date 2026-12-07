@@ -329,7 +329,6 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
   const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
   if (became_leader) {
     last_contact_.clear();
-    quorum_deadline_ = After(now_, options_.election_timeout_ms);
     LogPosition noop;
     if (auto ec = replica_->AppendLocal(EntryKind::kNoOp, {}, noop)) {
       stop_error_ = ec;
@@ -338,6 +337,19 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     }
 
     leader_barrier_ = noop.index;
+  }
+
+  if (after.role == QUORUMKIT_LEADER) {
+    const auto configuration = replica_->ConfigurationIndex();
+    const bool entered_joint =
+        configuration != quorum_configuration_index_ && !replica_->LatestVoters().old_peers.empty();
+    if (became_leader || entered_joint) {
+      // A slow snapshot can qualify a learner using a reply to an old send.
+      // Give the joint quorum time to answer new appends before checking it.
+      quorum_deadline_ = After(now_, options_.election_timeout_ms);
+    }
+
+    quorum_configuration_index_ = configuration;
   }
 
   if (auto ec = ApplyCommitted()) {

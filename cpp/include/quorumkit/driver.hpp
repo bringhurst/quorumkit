@@ -283,6 +283,7 @@ class Driver final {
   std::optional<TimeMs> campaign_deadline_;
   TimeMs heartbeat_deadline_ = 0;
   TimeMs quorum_deadline_ = 0;
+  uint64_t quorum_configuration_index_ = 0;
   uint64_t applied_;
   uint64_t leader_barrier_ = 0;
   uint64_t random_state_;
