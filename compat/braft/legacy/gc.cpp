@@ -11,12 +11,15 @@
 #include "log_storage.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
+#include "storage_uri.hpp"
 
 namespace braft {
 namespace {
 
 namespace compat = quorumkit::braft;
 namespace storage = compat::detail;
+
+using SnapshotStorageExtension = compat::legacy::StorageExtension<SnapshotStorage>;
 
 struct Removal {
   std::optional<std::filesystem::path> path;
@@ -54,7 +57,8 @@ std::error_code PrepareRemoval(const std::filesystem::path& path, std::vector<st
 
 std::error_code RemoveReplica(const compat::StorageDirectories& paths, const VersionedGroupId& key, bool merged,
                               const std::optional<compat::legacy::LogStorageExtension>& external_log,
-                              const std::optional<compat::legacy::MetaStorageExtension>& external_meta) {
+                              const std::optional<compat::legacy::MetaStorageExtension>& external_meta,
+                              const std::optional<SnapshotStorageExtension>& external_snapshot) {
   if (auto ec = storage::CheckStoragePaths(paths, storage::MissingDirectory::kAllow,
                                            {.log = bool(external_log), .hard_state = bool(external_meta)})) {
     return ec;
@@ -122,6 +126,13 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
     }
   }
 
+  if (external_snapshot) {
+    const auto status = external_snapshot->type->gc_instance(external_snapshot->parameter);
+    if (!status.ok()) {
+      return {status.error_code(), std::generic_category()};
+    }
+  }
+
   // Keep the vote until after the replica's log and snapshot are gone.
   for (const auto& removal : removals) {
     if (removal.path) {
@@ -161,6 +172,14 @@ int gc_raft_data(const GCOptions& options) {
 
   auto snapshot = options.snapshot_uri.empty() ? std::optional{std::filesystem::path{}}
                                                : compat::legacy::LocalPath(options.snapshot_uri);
+  std::optional<SnapshotStorageExtension> external_snapshot;
+  if (!snapshot) {
+    external_snapshot = compat::legacy::FindStorageExtension(options.snapshot_uri, snapshot_storage_extension(), {"local"});
+    if (external_snapshot) {
+      snapshot.emplace();
+    }
+  }
+
   if (!log || !meta || !snapshot) {
     errno = ENOTSUP;
     return -1;
@@ -170,7 +189,7 @@ int gc_raft_data(const GCOptions& options) {
                                          .raft_meta = std::move(meta->primary),
                                          .snapshot = std::move(*snapshot),
                                          .merged_raft_meta = std::move(meta->mixed_db)};
-  if (auto ec = RemoveReplica(paths, options.vgid, meta->uses_leveldb, external_log, external_meta)) {
+  if (auto ec = RemoveReplica(paths, options.vgid, meta->uses_leveldb, external_log, external_meta, external_snapshot)) {
     errno = ec.value();
     return -1;
   }
