@@ -5,8 +5,10 @@
 #include <cerrno>
 #include <map>
 #include <mutex>
+#include <utility>
 
 #include "../peer_endpoint.hpp"
+#include "quorumkit/braft/node_services.hpp"
 
 namespace quorumkit::braft::legacy {
 namespace {
@@ -14,17 +16,7 @@ namespace {
 struct Registration {
   std::shared_ptr<LiveRuntime> runtime;
 
-  bool Allow(RpcMethod method, const RpcAddress& from) const {
-    if (method == RpcMethod::kGetFile) {
-      return true;
-    }
-
-    const std::string address(detail::PeerEndpoint(from.sender));
-    butil::EndPoint sender;
-    butil::ip_t remote;
-    return !address.empty() && butil::str2endpoint(address.c_str(), &sender) == 0 &&
-           butil::str2ip(from.remote_ip.c_str(), &remote) == 0 && sender.ip == remote;
-  }
+  RpcEndpoint::Authorize authorize;
 };
 
 struct Registry {
@@ -48,34 +40,33 @@ std::shared_ptr<LiveRuntime> Lookup(const Registry& registry, butil::EndPoint ad
   return {};
 }
 
-int AddService(brpc::Server* server, butil::EndPoint address) {
-  if (!server || address.port <= 0 || address.port > 65535) {
-    errno = EINVAL;
-    return -1;
+std::error_code RegisterServices(brpc::Server& server, const butil::EndPoint& address, LiveRuntime::Options options) {
+  if (options.server || address.port <= 0 || address.port > 65535 || !options.authorize) {
+    return std::make_error_code(std::errc::invalid_argument);
   }
 
   auto& registry = Runtimes();
   std::scoped_lock lock(registry.mutex);
   std::erase_if(registry.entries, [](const auto& entry) { return entry.second.expired(); });
   if (registry.entries.contains(address)) {
-    errno = EADDRINUSE;
-    return -1;
+    return std::make_error_code(std::errc::address_in_use);
   }
 
   // The services own the registration. The attached runtime does not own
   // the server, so destroying the services releases the runtime.
   auto entry = std::make_shared<Registration>();
+  entry->authorize = std::move(options.authorize);
+  options.authorize = [entry](auto method, const auto& from) { return entry->authorize(method, from); };
+  options.server = &server;
+
   std::error_code error;
-  entry->runtime = LiveRuntime::Start(
-      {.authorize = [entry](auto method, const auto& from) { return entry->Allow(method, from); }, .server = server},
-      error);
+  entry->runtime = LiveRuntime::Start(std::move(options), error);
   if (!entry->runtime) {
-    errno = error.value();
-    return -1;
+    return error;
   }
 
   registry.entries.emplace(address, entry);
-  return 0;
+  return {};
 }
 
 }  // namespace
@@ -92,10 +83,43 @@ std::shared_ptr<LiveRuntime> FindRuntime(butil::EndPoint address) {
 
 }  // namespace quorumkit::braft::legacy
 
+namespace quorumkit::braft {
+
+std::error_code AttachNodeServices(brpc::Server& server, const butil::EndPoint& address, LiveRuntime::Options options) {
+  return legacy::RegisterServices(server, address, std::move(options));
+}
+
+}  // namespace quorumkit::braft
+
 namespace braft {
+namespace {
+
+bool MatchSourceAddress(quorumkit::braft::RpcMethod method, const quorumkit::braft::RpcAddress& from) {
+  if (method == quorumkit::braft::RpcMethod::kGetFile) {
+    return true;
+  }
+
+  const std::string address(quorumkit::braft::detail::PeerEndpoint(from.sender));
+  butil::EndPoint sender;
+  butil::ip_t remote;
+  return !address.empty() && butil::str2endpoint(address.c_str(), &sender) == 0 &&
+         butil::str2ip(from.remote_ip.c_str(), &remote) == 0 && sender.ip == remote;
+}
+
+}  // namespace
 
 int add_service(brpc::Server* server, const butil::EndPoint& address) {
-  return quorumkit::braft::legacy::AddService(server, address);
+  if (!server) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  if (const auto ec = quorumkit::braft::AttachNodeServices(*server, address, {.authorize = MatchSourceAddress})) {
+    errno = ec.value();
+    return -1;
+  }
+
+  return 0;
 }
 
 int add_service(brpc::Server* server, int port) { return add_service(server, butil::EndPoint(butil::IP_ANY, port)); }

@@ -23,6 +23,7 @@ using ReplicaKey = std::pair<std::string, std::string>;
 struct ReplicaRoute {
   RpcDispatch dispatch;
   RpcEndpoint::LookupLeader leader;
+  bool accept_cli;
 };
 
 struct Routes {
@@ -93,7 +94,7 @@ std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> CliRout
       break;
     }
 
-    if (method != RpcMethod::kGetLeader || it->second->leader) {
+    if (it->second->accept_cli && (method != RpcMethod::kGetLeader || it->second->leader)) {
       matches.emplace_back(peer, it->second);
     }
   }
@@ -289,14 +290,15 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Attach(brpc::Server& server, Authorize
 std::string RpcEndpoint::Address() const { return butil::endpoint2str(impl_->server->listen_address()).c_str(); }
 
 RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
-                                         LookupLeader leader) {
+                                         LookupLeader leader, bool accept_cli) {
   if (!detail::ValidId(group) || !detail::ValidId(peer) || !dispatch) {
     ec = Invalid();
     return {};
   }
 
-  auto lease = Add(impl_->routes, &Routes::replicas, ReplicaKey{std::move(group), std::move(peer)},
-                   std::make_shared<const ReplicaRoute>(ReplicaRoute{std::move(dispatch), std::move(leader)}));
+  auto lease =
+      Add(impl_->routes, &Routes::replicas, ReplicaKey{std::move(group), std::move(peer)},
+          std::make_shared<const ReplicaRoute>(ReplicaRoute{std::move(dispatch), std::move(leader), accept_cli}));
   ec = lease ? std::error_code{} : std::make_error_code(std::errc::address_in_use);
   return lease;
 }

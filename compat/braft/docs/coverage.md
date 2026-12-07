@@ -30,19 +30,25 @@ or shutdown.
 The shim implements `braft::add_service()` to register Raft and file RPCs on
 a caller-owned server. Use a fixed port on a private network. The shim
 checks that the address claimed by the Raft sender matches the source IP.
-The CLI service is off.
+The CLI service is off. Set `NodeOptions::disable_cli` when using
+`braft::add_service()`.
+
+Use `quorumkit::braft::AttachNodeServices()` from `quorumkit/braft/node_services.hpp`
+to set Raft and file authorization, outgoing credentials, and a separate CLI
+policy. Set incoming credentials in `brpc::ServerOptions` before starting the
+listener. An empty CLI policy keeps the service off. Set `disable_cli` to
+exclude a node from CLI routing even when the listener serves other nodes.
 
 `QuorumKit::BraftNode` is the target for an application using the selected
 `braft::Node` headers. Link it without libbraft. It covers
 opening and closing a node, applying tasks, reporting node status, reading
 local applied data, adding and removing voters, replacing the voter list,
-and transferring leadership. Set `disable_cli`. Lease validation stays off. Close the nodes before
-destroying their server. Run blocking node methods outside the replica
-callbacks. `reset_election_timeout_ms` changes the local election and
-heartbeat timers without starting an election. The one-argument form
-keeps the sum of the election timeout and clock drift. The two-argument
-form ignores invalid timing. These timers do not establish a lease.
-The target covers part of the braft C++ ABI.
+and transferring leadership. Close the nodes before destroying their server.
+Run blocking node methods outside the replica callbacks.
+`reset_election_timeout_ms` changes the local election and heartbeat timers
+without starting an election. The one-argument form keeps the sum of the
+election timeout and clock drift. The two-argument form ignores invalid
+timing. Lease validation stays off. The target covers part of the braft C++ ABI.
 
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the
