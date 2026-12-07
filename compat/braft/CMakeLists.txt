@@ -166,6 +166,13 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
   if(QUORUMKIT_BRAFT_PROTO_DIR)
     list(APPEND header_names snapshot_throttle.h)
+    if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/log_entry.h" AND
+       EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/configuration_manager.h")
+      list(APPEND header_names log_entry.h configuration_manager.h)
+      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/log_entry.cpp)
+      target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_LOG_ENTRIES=1)
+    endif()
+
     set(legacy_proto_output "${CMAKE_CURRENT_BINARY_DIR}/legacy-proto")
     file(MAKE_DIRECTORY "${legacy_proto_output}")
     foreach(name enum local_file_meta raft)
