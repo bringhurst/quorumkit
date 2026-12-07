@@ -462,16 +462,32 @@ std::unique_ptr<SegmentLog> SegmentLog::Open(const std::filesystem::path& direct
     return nullptr;
   }
 
-  if (options.require_empty && !std::filesystem::is_empty(directory, ec)) {
-    if (!ec) {
-      ec = std::make_error_code(std::errc::directory_not_empty);
+  if (options.require_empty) {
+    // An earlier open may have initialized the index without writing
+    // any entries. Do not repair or open segment files for bootstrap.
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(directory, ec); !ec && it != end; it.increment(ec)) {
+      if (it->path().filename() != "log_meta" || !std::filesystem::is_regular_file(it->symlink_status(ec))) {
+        if (!ec) {
+          ec = std::make_error_code(std::errc::directory_not_empty);
+        }
+
+        return nullptr;
+      }
     }
 
-    return nullptr;
+    if (ec) {
+      return nullptr;
+    }
   }
 
   ec = impl->Recover();
   if (ec) {
+    return nullptr;
+  }
+
+  if (options.require_empty && impl->first != 1) {
+    ec = std::make_error_code(std::errc::directory_not_empty);
     return nullptr;
   }
 

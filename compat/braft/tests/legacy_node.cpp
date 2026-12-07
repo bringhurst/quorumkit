@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "quorumkit/braft/election_timing.hpp"
+#include "quorumkit/braft/segment_log.hpp"
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 #include <braft/configuration_manager.h>
 #include <braft/log_entry.h>
@@ -728,6 +729,8 @@ void OpenSeparateLocalStores() {
 struct MetaDisk {
   int64_t term = 1;
   braft::PeerId vote;
+  std::string_view key = "custom-meta_7";
+  bool fail_load = false;
   bool fail_save = false;
   bool fail_remove = false;
   unsigned opens = 0;
@@ -744,7 +747,7 @@ class TestMetaStorage final : public braft::RaftMetaStorage {
 
   butil::Status set_term_and_votedfor(int64_t term, const braft::PeerId& peer,
                                       const braft::VersionedGroupId& key) override {
-    assert(key == "custom-meta_7");
+    assert(key == disk_.key);
     if (disk_.fail_save) {
       return {EIO, "Could not sync term and vote"};
     }
@@ -755,7 +758,11 @@ class TestMetaStorage final : public braft::RaftMetaStorage {
   }
 
   butil::Status get_term_and_votedfor(int64_t* term, braft::PeerId* peer, const braft::VersionedGroupId& key) override {
-    assert(key == "custom-meta_7");
+    assert(key == disk_.key);
+    if (disk_.fail_load) {
+      return {EIO, "Could not read term and vote"};
+    }
+
     *term = disk_.term;
     *peer = disk_.vote;
     return {};
@@ -771,7 +778,7 @@ class TestMetaStorage final : public braft::RaftMetaStorage {
   }
 
   butil::Status gc_instance(const std::string& parameter, const braft::VersionedGroupId& key) const override {
-    assert(parameter == "test-metadata" && key == "custom-meta_7" && disk_.opens == disk_.closes);
+    assert(parameter == "test-metadata" && key == disk_.key && disk_.opens == disk_.closes);
     ++disk_.removals;
     if (disk_.fail_remove) {
       return {EIO, "Could not remove term and vote"};
@@ -1173,6 +1180,59 @@ void BootstrapReplica(int64_t snapshot_index) {
 }
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+void BootstrapRegisteredMetadata(int64_t snapshot_index) {
+  static MetaDisk disk;
+  static const TestMetaStorage extension(disk);
+  static const int registered = braft::meta_storage_extension()->RegisterOrDie("bootstrap-meta", &extension);
+  (void)registered;
+
+  DataDirectory directory;
+  const auto log_path = directory.Path() / "log";
+  std::filesystem::create_directory(log_path);
+  if (snapshot_index != 0) {
+    std::filesystem::create_directory(directory.Path() / "snapshot");
+  }
+
+  const braft::PeerId peer("127.0.0.1:8401:7");
+  App seed({"checkpoint"});
+  auto options = OptionsForBootstrap(directory.Path(), peer, seed, snapshot_index);
+  options.raft_meta_uri = "bootstrap-meta://test-metadata";
+  disk = {.term = 0, .vote = {}, .key = "_0", .fail_load = true};
+
+  assert(braft::bootstrap(options) == -1 && seed.closed == 0);
+  assert(disk.opens == 1 && disk.closes == 1 && disk.term == 0);
+
+  // Stock bootstrap writes term one for a zero row and asks the caller
+  // to reopen. A failed write must leave both the row and the log alone.
+  disk.fail_load = false;
+  disk.fail_save = true;
+  assert(braft::bootstrap(options) == -1 && seed.closed == 0);
+  assert(disk.term == 0);
+
+  disk.fail_save = false;
+  assert(braft::bootstrap(options) == -1 && seed.closed == 0);
+  assert(disk.term == 1 && disk.vote.is_empty());
+  assert(disk.opens == 3 && disk.closes == 3);
+  {
+    std::error_code error;
+    auto log = quorumkit::braft::SegmentLog::Open(log_path, {}, error);
+    assert(log && !error && log->FirstIndex() == 1 && log->LastIndex() == 0);
+  }
+
+  disk.term = 6;
+  disk.vote = peer;
+  assert(braft::bootstrap(options) == 0 && seed.closed == 1);
+  assert(disk.term == 6 && disk.vote == peer && disk.opens == 4 && disk.closes == 4);
+  assert(!std::filesystem::exists(directory.Path() / "raft_meta"));
+  assert(braft::bootstrap(options) == -1 && seed.closed == 1 && disk.opens == 4);
+
+  std::error_code error;
+  auto log = quorumkit::braft::SegmentLog::Open(log_path, {}, error);
+  const auto index = snapshot_index + 1;
+  assert(log && !error && log->FirstIndex() == index && log->LastIndex() == index);
+  assert(log->Term(index) == 6 && log->Type(index) == quorumkit::braft::EntryType::kConfiguration);
+}
+
 void FailBootstrapSnapshot() {
   DataDirectory directory;
   App seed({"checkpoint"});
@@ -1182,7 +1242,11 @@ void FailBootstrapSnapshot() {
   assert(seed.closed == 1);
   assert(std::filesystem::is_empty(directory.Path() / "raft_meta"));
   assert(std::filesystem::is_empty(directory.Path() / "snapshot"));
-  assert(braft::bootstrap(options) == -1 && seed.closed == 1);
+
+  // Only the empty log index was written. A new state machine can retry.
+  App retry({"checkpoint"});
+  const auto retry_options = OptionsForBootstrap(directory.Path(), braft::PeerId("127.0.0.1:8401:7"), retry, 42);
+  assert(braft::bootstrap(retry_options) == 0 && retry.closed == 1);
 }
 
 void CaptureAndReopen(bool separate) {
@@ -1750,6 +1814,7 @@ int main(int argc, char** argv) {
   RejectLeaderLease();
   RequestElection();
   BootstrapReplica(0);
+  BootstrapRegisteredMetadata(0);
   CreateRegisteredMetadata();
   CreateRegisteredSnapshots();
 #ifdef QUORUMKIT_BRAFT_GC
@@ -1765,6 +1830,7 @@ int main(int argc, char** argv) {
 #endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   BootstrapReplica(42);
+  BootstrapRegisteredMetadata(42);
   FailBootstrapSnapshot();
   CaptureAndReopen(false);
   CaptureAndReopen(true);

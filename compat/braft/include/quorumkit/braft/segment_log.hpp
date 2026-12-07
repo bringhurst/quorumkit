@@ -25,6 +25,8 @@ class SegmentLog final {
     std::size_t max_entry_bytes = 64 * 1024 * 1024;
     std::size_t segment_bytes = 8 * 1024 * 1024;
     Checksum checksum = Checksum::kCrc32c;
+
+    // Allow an empty directory or just log_meta at first index one.
     bool require_empty = false;
   };
 
