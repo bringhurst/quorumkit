@@ -104,8 +104,8 @@ An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 braft headers used to build the shim on the include search path, or set
 `QUORUMKIT_STOCK_BRAFT_INCLUDE` to their include directory. The package
 checks `raft.h`, `cli.h`, `configuration.h`, and `storage.h` against the
-build headers. It also checks `route_table.h` when the shim includes it.
-The rest of the braft headers, brpc, and protobuf must also match the build.
+build headers. It also checks `route_table.h` and `snapshot_throttle.h` when
+it uses them. The rest of the braft headers, brpc, and protobuf must also match the build.
 
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the
 `braft/*.proto` files used to build the selected headers. The shim can then
@@ -116,6 +116,15 @@ and their metadata through the writer. Finish using the writer before
 running the save closure. The replica worker waits for that closure before
 it can apply more entries or stop. A save callback must not wait for other
 work on the same replica.
+
+Set `NodeOptions::snapshot_throttle` to share one throttle across nodes.
+The shim takes a reference during open. A refused task slot delays the
+transfer. The sender holds its slot through the install RPC. The receiver
+holds its slot through the download. Set
+`raft_enable_throttle_when_install_snapshot=false` before opening nodes to
+skip the byte budget. Task slots still apply. When the byte budget runs out,
+the downloader retries using the throttle's retry interval. Manifests do
+not count toward the byte budget.
 
 Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with

@@ -9,6 +9,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <stop_token>
 #include <thread>
 #include <utility>
 
@@ -122,8 +123,8 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
 }
 
 std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
-                                   const std::atomic<bool>& canceled) {
-  if (canceled.load()) {
+                                   std::stop_token stop) {
+  if (stop.stop_requested()) {
     return Canceled();
   }
 
@@ -137,21 +138,24 @@ std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& requ
 }
 
 std::error_code WaitForSnapshotRetry(std::chrono::steady_clock::duration elapsed, std::chrono::milliseconds window,
-                                     const std::atomic<bool>& canceled) {
+                                     std::chrono::milliseconds delay, std::stop_token stop) {
   using Clock = std::chrono::steady_clock;
-  constexpr auto delay = std::chrono::milliseconds(100);
-  if (canceled.load()) {
+  if (stop.stop_requested()) {
     return Canceled();
   }
 
+  delay = std::clamp(delay, std::chrono::milliseconds(1), window);
   const auto timeout = std::make_error_code(std::errc::timed_out);
   if (elapsed + delay >= window) {
     return timeout;
   }
 
   const auto started = Clock::now();
-  std::this_thread::sleep_for(delay);
-  if (canceled.load()) {
+  std::condition_variable_any ready;
+  std::mutex mutex;
+  std::unique_lock lock(mutex);
+  ready.wait_for(lock, stop, delay, [] { return false; });
+  if (stop.stop_requested()) {
     return Canceled();
   }
 
@@ -383,6 +387,15 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return;
     }
 
+    std::shared_ptr<const void> slot;
+    if (options.admit_snapshot) {
+      slot = options.admit_snapshot(SnapshotDirection::kReceive);
+      if (!slot) {
+        reply(std::make_error_code(std::errc::device_or_resource_busy), {});
+        return;
+      }
+    }
+
     std::optional<SnapshotDownloadTask> task;
     const auto ec = driver->BeginSnapshotInstall(Now(), packet, task, response);
     if (ec || !task) {
@@ -393,22 +406,25 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     download_reply = std::move(reply);
     downloading = true;
     downloads.Post([weak = weak_from_this(), task = std::move(*task), timeout = options.rpc_timeout_ms,
-                    retry_window_ms = options.install_timeout_ms, limits = options.download, canceled = canceled,
-                    authenticator = authenticator] {
-      const auto channel = canceled->load() ? nullptr : Connect(task.reader.address, timeout, authenticator);
+                    retry_window_ms = options.install_timeout_ms, limits = options.download,
+                    stop = download_stop.get_token(), authenticator = authenticator, slot = std::move(slot)]() mutable {
+      const auto channel = stop.stop_requested() ? nullptr : Connect(task.reader.address, timeout, authenticator);
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
-          return FetchSnapshotChunk(*channel, request, response, *canceled);
+          return FetchSnapshotChunk(*channel, request, response, stop);
         };
         const StagedSnapshot::WaitForRetry retry = [&](auto elapsed) {
-          return WaitForSnapshotRetry(elapsed, std::chrono::milliseconds(retry_window_ms), *canceled);
+          const auto& rate = limits.rate_limit;
+          const auto delay = rate && rate->retry_delay ? rate->retry_delay() : std::chrono::milliseconds(100);
+          return WaitForSnapshotRetry(elapsed, std::chrono::milliseconds(retry_window_ms), delay, stop);
         };
         std::error_code ignored;
         stage =
             StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch, ignored, retry);
       }
 
+      slot.reset();
       if (auto self = weak.lock()) {
         self->worker.Post([weak, id = task.id, stage = std::move(stage)]() mutable {
           if (auto state = weak.lock()) {
@@ -471,9 +487,21 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return;
     }
 
+    std::shared_ptr<const void> slot;
+    if (method == RpcMethod::kInstallSnapshot && options.admit_snapshot) {
+      slot = options.admit_snapshot(SnapshotDirection::kSend);
+      if (!slot) {
+        complete(std::make_error_code(std::errc::device_or_resource_busy), {});
+        return;
+      }
+    }
+
     const auto channel = existing->second;
     SendRpc(*channel, method, std::move(request.packet),
-            [channel, complete](auto ec, auto reply) { complete(ec, std::move(reply)); });
+            [channel, complete, slot = std::move(slot)](auto ec, auto reply) mutable {
+              slot.reset();
+              complete(ec, std::move(reply));
+            });
   }
 
   void QueuePrune(uint64_t index) {
@@ -759,7 +787,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     closing = true;
-    canceled->store(true);
+    download_stop.request_stop();
     worker.Post([weak = weak_from_this()] {
       if (auto self = weak.lock()) {
         self->stop_pending = true;
@@ -817,7 +845,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   RpcEndpoint::Lease route;
   std::map<std::pair<std::string, int>, std::shared_ptr<brpc::Channel>> channels;
   RpcReply download_reply;
-  std::shared_ptr<std::atomic<bool>> canceled = std::make_shared<std::atomic<bool>>(false);
+  std::stop_source download_stop;
   std::optional<TimeMs> timer;
   std::optional<TimeMs> snapshot_due;
   uint64_t saved_through = 0;

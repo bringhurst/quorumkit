@@ -48,11 +48,17 @@ class LiveRuntime final {
 // or wait for a worker, including through Open or Join.
 class LiveReplica final {
  public:
+  enum class SnapshotDirection { kSend, kReceive };
+
   struct Options {
     FollowerOptions replica;
     DriverOptions driver{};
     SnapshotDownloadOptions download{};
     std::shared_ptr<const SnapshotRateLimit> snapshot_read_limit{};
+
+    // Return a slot on the replica worker or return empty to refuse the transfer.
+    // The downloader or RPC completion can release the slot on another thread.
+    std::function<std::shared_ptr<const void>(SnapshotDirection)> admit_snapshot{};
     uint32_t snapshot_interval_ms = 0;
     int rpc_timeout_ms = 1000;
     // Timeout for outgoing installs and the retry window for a throttled file chunk.

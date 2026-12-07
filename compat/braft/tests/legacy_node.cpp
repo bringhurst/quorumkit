@@ -6,6 +6,7 @@
 #include <butil/fd_guard.h>
 #include <gflags/gflags.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -26,6 +27,7 @@
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
+#include <braft/snapshot_throttle.h>
 #include <braft/storage.h>
 #endif
 
@@ -922,6 +924,36 @@ void CaptureAndReopen(bool separate) {
 #endif
 }
 
+class TestThrottle final : public braft::SnapshotThrottle {
+ public:
+  explicit TestThrottle(bool sender) : sender_(sender) {}
+
+  size_t throttled_by_throughput(int64_t bytes) override {
+    return ++reservations == 1 ? 0 : static_cast<size_t>(std::min<int64_t>(bytes, 13));
+  }
+
+  bool add_one_more_task(bool sender) override {
+    assert(sender == sender_);
+    if (++attempts == 1) {
+      return false;
+    }
+
+    ++active;
+    return true;
+  }
+
+  void finish_one_task(bool sender) override { assert(sender == sender_ && active.fetch_sub(1) > 0); }
+
+  int64_t get_retry_interval_ms() override { return 5; }
+
+  std::atomic<int> attempts = 0;
+  std::atomic<int> active = 0;
+  std::atomic<int> reservations = 0;
+
+ private:
+  bool sender_;
+};
+
 void CatchUpFromSnapshot() {
   DataDirectory leader_directory;
   DataDirectory learner_directory;
@@ -929,6 +961,10 @@ void CatchUpFromSnapshot() {
   Server learner_server;
   App leader_app;
   App learner_app;
+  scoped_refptr<TestThrottle> send = new TestThrottle(true);
+  scoped_refptr<TestThrottle> receive = new TestThrottle(false);
+  scoped_refptr<braft::SnapshotThrottle> send_policy = send.get();
+  scoped_refptr<braft::SnapshotThrottle> receive_policy = receive.get();
   braft::Node leader("catchup", leader_server.peer());
   braft::Node learner("catchup", learner_server.peer());
 
@@ -936,6 +972,7 @@ void CatchUpFromSnapshot() {
   options.initial_conf.add_peer(leader_server.peer());
   options.snapshot_uri = leader_directory.SnapshotUri();
   options.snapshot_interval_s = 0;
+  options.snapshot_throttle = &send_policy;
   assert(leader.init(options) == 0);
   (void)leader_app.WaitForLeader();
   assert(Submit(leader, "checkpoint") == 0);
@@ -956,7 +993,10 @@ void CatchUpFromSnapshot() {
   options = learner_directory.Options(learner_app);
   options.snapshot_uri = learner_directory.SnapshotUri();
   options.snapshot_interval_s = 0;
+  options.snapshot_throttle = &receive_policy;
   assert(learner.init(options) == 0);
+  send_policy = nullptr;
+  receive_policy = nullptr;
 
   Done added;
   leader.add_peer(learner_server.peer(), &added);
@@ -974,6 +1014,9 @@ void CatchUpFromSnapshot() {
   assert(error == 0);
   learner_app.WaitForDataAndVoters({"checkpoint", "suffix"}, 2);
   assert(learner_app.restores == 1);
+  for (const auto* throttle : {send.get(), receive.get()}) {
+    assert(throttle->attempts >= 2 && throttle->active == 0 && throttle->reservations >= 2);
+  }
 
   assert(Submit(leader, "following") == 0);
   learner_app.WaitForDataAndVoters({"checkpoint", "suffix", "following"}, 2);

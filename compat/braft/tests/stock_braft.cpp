@@ -524,7 +524,7 @@ void LimitServedSnapshotBytes() {
   Require(calls == 3 && returned == 2, "limit only file payloads");
 }
 
-enum class SnapshotDownload { kRetry, kExpire, kStop, kLocalLimit };
+enum class SnapshotDownload { kRetry, kExpire, kStop, kLocalLimit, kStopWaiting };
 
 void DownloadSnapshot(SnapshotDownload scenario) {
   TempDirectory root;
@@ -605,9 +605,23 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Check(error, "start the receiver runtime");
   const auto receiver = runtime->Address() + ":7";
   const bool expire = scenario == SnapshotDownload::kExpire;
-  const auto budget = local_limit ? std::make_shared<const compat::SnapshotRateLimit>(compat::SnapshotRateLimit{
-                                        .reserve = [&](auto) -> std::size_t { return ++reservations == 1 ? 0 : 2; }})
-                                  : nullptr;
+  const bool stop_waiting = scenario == SnapshotDownload::kStopWaiting;
+  std::promise<void> waiting;
+  auto throttled = waiting.get_future();
+  std::shared_ptr<const compat::SnapshotRateLimit> budget;
+  if (local_limit) {
+    budget = std::make_shared<const compat::SnapshotRateLimit>(
+        compat::SnapshotRateLimit{.reserve = [&](auto) -> std::size_t { return ++reservations == 1 ? 0 : 2; }});
+  } else if (stop_waiting) {
+    budget = std::make_shared<const compat::SnapshotRateLimit>(
+        compat::SnapshotRateLimit{.reserve = [](auto) { return 0; },
+                                  .retry_delay =
+                                      [&] {
+                                        waiting.set_value();
+                                        return std::chrono::milliseconds(60000);
+                                      }});
+  }
+
   const compat::LiveReplica::Options options{.replica = {.data_directory = destination,
                                                          .group_id = kGroup,
                                                          .local_peer = receiver,
@@ -681,15 +695,21 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     return;
   }
 
-  Require(requested.wait_for(kWait) == std::future_status::ready, "wait for the snapshot payload request");
-  auto request = requested.get();
+  std::optional<PendingFile> request;
+  if (stop_waiting) {
+    Require(throttled.wait_for(kWait) == std::future_status::ready, "wait for the snapshot retry delay");
+  } else {
+    Require(requested.wait_for(kWait) == std::future_status::ready, "wait for the snapshot payload request");
+    request = requested.get();
+  }
+
   Require(!std::filesystem::is_empty(storage), "keep the staged snapshot while fetching payload");
 
   if (scenario == SnapshotDownload::kRetry) {
     Require(chunk_attempts == 2, "retry the throttled payload offset");
     compat::RpcPacket response;
-    const auto file_error = reader->GetFile(request.packet, response);
-    request.reply(file_error, std::move(response));
+    const auto file_error = reader->GetFile(request->packet, response);
+    request->reply(file_error, std::move(response));
     const auto [ec, packet] = wait_for_install();
     Check(ec, "finish the snapshot install");
     braft::InstallSnapshotResponse installed_snapshot;
@@ -703,13 +723,16 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   compat::LiveReplica* self = replica.get();
   replica->RequestStop([self, finished] { self->RequestStop([finished] { finished->set_value(); }); });
   Require(wait_for_install().first == std::errc::operation_canceled, "cancel the pending install reply on stop");
-  Require(stopped.wait_for(0ms) == std::future_status::timeout, "wait for download before releasing storage");
-  auto duplicate = compat::LiveReplica::Open(runtime, options, callbacks, error);
-  Require(!duplicate && error == std::errc::resource_unavailable_try_again, "keep the receiver directory locked");
+  if (request) {
+    Require(stopped.wait_for(0ms) == std::future_status::timeout, "wait for download before releasing storage");
+    auto duplicate = compat::LiveReplica::Open(runtime, options, callbacks, error);
+    Require(!duplicate && error == std::errc::resource_unavailable_try_again, "keep the receiver directory locked");
 
-  compat::RpcPacket response;
-  const auto file_error = reader->GetFile(request.packet, response);
-  request.reply(file_error, std::move(response));
+    compat::RpcPacket response;
+    const auto file_error = reader->GetFile(request->packet, response);
+    request->reply(file_error, std::move(response));
+  }
+
   Require(stopped.wait_for(kWait) == std::future_status::ready, "drain the repeated stop callbacks");
   replica->Join();
   replica.reset();
@@ -1855,6 +1878,7 @@ int main(int argc, char** argv) {
 
     if (argc == 2 && std::string_view(argv[1]) == "snapshot-stop") {
       DownloadSnapshot(SnapshotDownload::kStop);
+      DownloadSnapshot(SnapshotDownload::kStopWaiting);
       return 0;
     }
 
