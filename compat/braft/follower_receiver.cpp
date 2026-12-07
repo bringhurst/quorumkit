@@ -6,7 +6,6 @@
 
 #include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
-#include "request_vote.pb.h"
 #include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
@@ -16,7 +15,6 @@ namespace wire = compat::wire;
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 constexpr auto kMaxTerm = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
-constexpr std::size_t kMaxVoteMessageSize = 4096;
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
 
@@ -235,42 +233,29 @@ std::error_code FollowerReceiver::Persist(quorumkit::HardState state) {
   return {};
 }
 
-std::error_code FollowerReceiver::PreVote(std::string_view request, std::string& response) {
-  return Vote(request, response, true, nullptr);
-}
-
-std::error_code FollowerReceiver::RequestVote(std::string_view request, std::string& response, bool* granted) {
-  return Vote(request, response, false, granted);
-}
-
-std::error_code FollowerReceiver::Vote(std::string_view request, std::string& response, bool pre_vote,
-                                       bool* vote_granted) {
+std::error_code FollowerReceiver::Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
+                                       bool pre_vote) {
   if (failed_) {
     return Stopped();
   }
 
-  wire::RequestVoteRequest message;
-  if (request.size() > kMaxVoteMessageSize ||
-      !message.ParseFromArray(request.data(), static_cast<int>(request.size())) ||
-      message.group_id() != options_.group_id || message.peer_id() != options_.local_peer || message.term() <= 0 ||
-      !detail::ValidId(message.server_id()) || message.last_log_term() < 0 ||
-      message.last_log_term() > message.term() || message.last_log_index() < 0 ||
-      (message.last_log_index() == 0) != (message.last_log_term() == 0)) {
+  if (request.route.group != options_.group_id || request.route.to != options_.local_peer ||
+      !detail::ValidId(request.route.from) || request.term == 0 || request.term > kMaxTerm ||
+      request.last_log.term > request.term || request.last_log.index > kMaxIndex ||
+      (request.last_log.index == 0) != (request.last_log.term == 0)) {
     return Invalid();
   }
 
-  const auto previous_term = durable_.term;
+  const auto previous_term = static_cast<uint64_t>(durable_.term);
   bool granted = false;
-  if (HasVoter(voters_, options_.local_peer) && HasVoter(voters_, message.server_id())) {
-    const auto term = static_cast<uint64_t>(message.term());
-    const quorumkit::LogPosition last{.term = static_cast<uint64_t>(message.last_log_term()),
-                                      .index = static_cast<uint64_t>(message.last_log_index())};
+  if (HasVoter(voters_, options_.local_peer) && HasVoter(voters_, request.route.from)) {
     if (pre_vote) {
-      granted = replica_.PreVote(term, last);
+      granted = replica_.PreVote(request.term, request.last_log);
     } else {
-      const auto candidate = PeerNumber(message.server_id());
+      const auto candidate = PeerNumber(request.route.from);
       failed_ = true;
-      const auto result = replica_.RequestVote({.term = term, .candidate = candidate, .last_log = last});
+      const auto result =
+          replica_.RequestVote({.term = request.term, .candidate = candidate, .last_log = request.last_log});
       if (auto ec = Persist(result.hard_state)) {
         return ec;
       }
@@ -280,18 +265,7 @@ std::error_code FollowerReceiver::Vote(std::string_view request, std::string& re
     }
   }
 
-  wire::RequestVoteResponse reply;
-  reply.set_term(durable_.term);
-  reply.set_granted(granted);
-  reply.set_previous_term(previous_term);
-  if (!reply.SerializeToString(&response)) {
-    return std::make_error_code(std::errc::io_error);
-  }
-
-  if (vote_granted) {
-    *vote_granted = granted;
-  }
-
+  response = {.term = static_cast<uint64_t>(durable_.term), .granted = granted, .previous_term = previous_term};
   return {};
 }
 
@@ -451,15 +425,8 @@ std::error_code FollowerReceiver::GetStatus(Status& status) const {
   return {};
 }
 
-std::error_code FollowerReceiver::MakeVoteRequest(std::string_view peer, VoteCall& call) const {
-  return MakeElectionRequest(peer, false, call);
-}
-
-std::error_code FollowerReceiver::MakePreVoteRequest(std::string_view peer, VoteCall& call) const {
-  return MakeElectionRequest(peer, true, call);
-}
-
-std::error_code FollowerReceiver::MakeElectionRequest(std::string_view peer, bool pre_vote, VoteCall& call) const {
+std::error_code FollowerReceiver::MakeElectionRequest(std::string_view peer, bool pre_vote,
+                                                      protocol::VoteRequest& request, uint64_t& round) const {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -470,44 +437,22 @@ std::error_code FollowerReceiver::MakeElectionRequest(std::string_view peer, boo
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
-  wire::RequestVoteRequest request;
-  request.set_group_id(options_.group_id);
-  request.set_server_id(options_.local_peer);
-  request.set_peer_id(peer.data(), peer.size());
-  const auto term = pre_vote ? status.pre_vote_term : status.hard_state.term;
-  request.set_term(static_cast<int64_t>(term));
-  request.set_last_log_index(static_cast<int64_t>(status.last_log.index));
-  request.set_last_log_term(static_cast<int64_t>(status.last_log.term));
-  VoteCall next{.term = term, .body = {}, .round = pre_vote ? status.pre_vote_round : 0};
-  if (!request.SerializeToString(&next.body)) {
-    return std::make_error_code(std::errc::io_error);
-  }
-
-  call = std::move(next);
+  request = {.route = {.group = options_.group_id, .from = options_.local_peer, .to = std::string(peer)},
+             .term = pre_vote ? status.pre_vote_term : status.hard_state.term,
+             .last_log = status.last_log};
+  round = pre_vote ? status.pre_vote_round : 0;
   return {};
 }
 
-std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64_t request_term,
-                                                   std::string_view response, Status& status) {
-  return ReceiveElectionReply(peer, std::nullopt, request_term, response, status);
-}
-
-std::error_code FollowerReceiver::ReceivePreVoteReply(std::string_view peer, uint64_t round, uint64_t request_term,
-                                                      std::string_view response, Status& status) {
-  return ReceiveElectionReply(peer, round, request_term, response, status);
-}
-
 std::error_code FollowerReceiver::ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
-                                                       uint64_t request_term, std::string_view response,
+                                                       uint64_t request_term, const protocol::VoteResponse& response,
                                                        Status& status) {
   if (failed_) {
     return Stopped();
   }
 
-  wire::RequestVoteResponse reply;
   if (peer == options_.local_peer || !detail::ValidId(peer) || request_term == 0 || request_term > kMaxTerm ||
-      response.size() > kMaxVoteMessageSize ||
-      !reply.ParseFromArray(response.data(), static_cast<int>(response.size())) || reply.term() < 0) {
+      response.term > kMaxTerm) {
     return Invalid();
   }
 
@@ -516,10 +461,8 @@ std::error_code FollowerReceiver::ReceiveElectionReply(std::string_view peer, st
   }
 
   const auto previous_role = replica_.GetStatus().role;
-  const VoteReply vote{.peer = PeerNumber(peer),
-                       .request_term = request_term,
-                       .term = static_cast<uint64_t>(reply.term()),
-                       .granted = reply.granted()};
+  const VoteReply vote{
+      .peer = PeerNumber(peer), .request_term = request_term, .term = response.term, .granted = response.granted};
   const auto next = round ? replica_.ReceivePreVoteReply(*round, vote) : replica_.ReceiveVoteReply(vote);
   failed_ = true;
   if (auto ec = Persist(next.hard_state)) {
