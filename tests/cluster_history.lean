@@ -1,6 +1,6 @@
-import QuorumKit.ElectionHistory
+import QuorumKit.ClusterHistory
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 private def voters : List Peer := [1, 2, 3]
 
@@ -104,4 +104,4 @@ example : (run (firstMatch ++ [.propose 1 102, .sendAppend 1 2 1 1, .append 0,
 example : (run (firstMatch ++ [.crash 1, .restart 1, .timeout 1, .request 0, .reply 0, .appendReply 3])).map
     (fun c => (winners c, (c.nodes 1).matchIndex 2)) = some ([(1, 2), (1, 1)], 0) := by decide
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

@@ -11,7 +11,7 @@ must match the sender's, and each pair of compared entries with equal
 terms must carry equal commands.
 -/
 
-namespace QuorumKit
+namespace QuorumKit.ClusterHistory
 
 /-- Equal terms at the same offset identify the same whole entry. This
 property is an assumption about these two lists. A cluster proof has to
@@ -94,4 +94,4 @@ theorem mergeAfter_from_one {Entry : Type} (termOf : Entry → UInt64)
       rw [batchLength]
       exact (List.prefix_append_right_inj _).mpr covered
 
-end QuorumKit
+end QuorumKit.ClusterHistory

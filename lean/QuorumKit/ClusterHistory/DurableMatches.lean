@@ -1,7 +1,7 @@
-import QuorumKit.ElectionHistory.Acknowledgment
+import QuorumKit.ClusterHistory.Replication.Acknowledgment
 
 /-!
-# What a match index means
+# Durable matches
 
 The leader keeps one match index per peer. A nonzero index means the
 peer wrote the leader's prefix through that index in the leader's term.
@@ -10,7 +10,7 @@ changed terms. A leader needs this fact for each voter it counts toward
 commit.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-- This replica's write in the current leader term contained the
 leader's prefix through `index`. The replica may have changed since. -/
@@ -175,4 +175,4 @@ theorem counted_match_is_durable {voters cluster} (reached : Reached voters clus
     DurableMatch voters cluster leader voter ((cluster.nodes leader).matchIndex voter) :=
   reached_matches reached leader voter positive
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

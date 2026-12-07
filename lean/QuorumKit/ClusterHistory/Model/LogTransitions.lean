@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.Model
+import QuorumKit.ClusterHistory.Model
 
 /-!
 # Command writes in the cluster model
@@ -10,7 +10,7 @@ commands into Lean. The command view lets a cluster proof name the
 entries that survive the edit.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 /-- A leader adds exactly one command in its current term. Writing that
 command leaves the leader's vote and campaign in place. -/
@@ -168,4 +168,4 @@ theorem Node.receiveAppend_entry_source {node : Node} {append : Append} {index :
     have merged := Node.receiveAppend_merges_entries planned
     exact appendLog_entry_source Entry.term _ _ _ _ _ merged present
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

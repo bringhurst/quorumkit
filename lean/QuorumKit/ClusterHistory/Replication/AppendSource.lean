@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.WriteIndexes
+import QuorumKit.ClusterHistory.Log.WriteIndexes
 
 /-!
 # Which log a request came from
@@ -9,7 +9,7 @@ the campaign is live in the request's term, any work since the send can
 only have extended the leader's prefix.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 private theorem append_source_step {voters before after} (facts : StepFacts voters before after)
     {append : Append} (queued : Message.append append ∈ after.network) :
@@ -75,4 +75,4 @@ theorem live_sender_extends_sent_log {voters before after} (reached : Reached vo
   have ⟨_, original⟩ := campaign_grows_prefix sinceSent peer beforeTerm live
   exact ⟨(sent.nodes peer).entries, original, original.trans forward, boundary, count, batch⟩
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory

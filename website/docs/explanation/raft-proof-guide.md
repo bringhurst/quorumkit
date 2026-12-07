@@ -8,21 +8,40 @@ gives the longer treatment. The [Raft TLA+ model][tla] is a companion
 specification. The Lean code implements local decisions that the runtime
 uses to drive the protocol.
 
-## Read the Lean core
+## Read the cluster proofs
+
+Start at [`ClusterHistory.lean`][cluster-history]. The model and the
+main proofs sit together in `ClusterHistory/`.
+
+| File | What to look for | Paper |
+| --- | --- | --- |
+| [`Model.lean`][cluster-model] | Run elections and replication with fixed voters, disk state, crashes, and a message queue. | Raft Figure 2 |
+| [`ElectionSafety.lean`][election-safety] | Follow disk votes to a single winner per term. | Raft §5.2 |
+| [`LogMatching.lean`][log-matching] | Show that logs agree through an entry they share at the same term and index. | Raft §5.3 |
+| [`DurableMatches.lean`][durable-matches] | Tie each match a leader counts to a follower's write of that prefix. | Raft Figure 2, §5.3 |
+
+`Model/` gives the facts from a [cluster step][step-facts]. It follows
+[votes][vote-history] from disk to campaigns and relates the term-only
+[log edit][log-transitions] to full commands.
+`Log/` connects writes to [elections][write-leadership], shows that a term
+and index identify [one write][write-indexes], and follows that write's
+[prefix][provenance] through [log repair][merge-prefix].
+`Replication/` traces [requests][append-source] back to the sender and
+[replies][acknowledgment] back to disk writes.
+
+## Read the local rules
 
 | Start here | What to look for | Paper |
 | --- | --- | --- |
 | [`Vote.lean`][vote], [`Election.lean`][election] | Compare the candidate's last log term, then its last index. Record one vote per term. An election quorum shares a voter with any other election quorum for the same configuration. | Raft Figure 2, §5.2, §5.4.1 |
-| [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory/ElectionSafety.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
-| [`ElectionHistory/LogTransitions.lean`][election-log], [`ElectionHistory/Provenance.lean`][provenance] | Follow a command from the first leader write through replication at the same index. | Raft Figure 2, §5.3 |
-| [`ElectionHistory/Leadership.lean`][write-leadership], [`ElectionHistory/WriteIndexes.lean`][write-indexes] | Tie every write to a winning campaign. Show that a term and index name one original write. | Raft §5.3 |
-| [`ElectionHistory/AppendSource.lean`][append-source], [`ElectionHistory/Acknowledgment.lean`][acknowledgment], [`ElectionHistory/MatchHistory.lean`][match-history] | Connect a leader's record of a peer match to the write of that prefix. | Raft Figure 2, §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
 | [`Quorum.lean`][quorum], [`Membership.lean`][membership] | Catch up added voters, enter joint consensus with two majorities, and commit the joint entry before writing the final configuration. | Raft §6, thesis §4.2.1 and §4.3 |
 | [`Replica.lean`][replica] | Track pre-vote rounds, act on term changes, change the active quorum, and step down after losing contact or after a committed configuration removes the leader. | Raft Figure 2 and §6, thesis §4.2.2, §6.2, §9.6 |
 | [`Snapshot.lean`][snapshot] | Check that a snapshot advances commit. Use the term at its last index to decide whether the local suffix can stay. | Raft §7, Figure 13, thesis Chapter 5 |
+
+## Follow the protocol
 
 ### Follow an election across a cluster
 
@@ -293,15 +312,20 @@ them as a source for a rule.
 [engraft]: https://doi.org/10.1145/3548606.3560639
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
-[election-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Model.lean
-[election-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/ElectionSafety.lean
-[election-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/LogTransitions.lean
-[provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Provenance.lean
-[write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Leadership.lean
-[write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/WriteIndexes.lean
-[append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/AppendSource.lean
-[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Acknowledgment.lean
-[match-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/MatchHistory.lean
+[cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
+[cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
+[election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
+[log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean
+[durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/DurableMatches.lean
+[step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
+[log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
+[vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean
+[write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Leadership.lean
+[write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/WriteIndexes.lean
+[merge-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/MergePrefix.lean
+[provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Provenance.lean
+[append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Replication/AppendSource.lean
+[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Replication/Acknowledgment.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean

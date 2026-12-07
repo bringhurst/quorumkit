@@ -1,7 +1,7 @@
 import QuorumKit.Replica
 
 /-!
-# Fixed voter election model
+# Fixed voter cluster model
 
 Raft replicas agree on a sequence of commands. A leader puts the commands
 in order. An election picks that leader for a term, a number that increases
@@ -22,7 +22,7 @@ leader counts positive replies from its own term. The grant, winner,
 and proposal lists record proof history. No protocol decision reads them.
 -/
 
-namespace QuorumKit.ElectionHistory
+namespace QuorumKit.ClusterHistory
 
 abbrev Peer := UInt64
 
@@ -273,4 +273,4 @@ theorem Continues.reached {voters before after} (later : Continues voters before
   | here => exact earlier
   | next _ action taken ih => exact .next ih action taken
 
-end QuorumKit.ElectionHistory
+end QuorumKit.ClusterHistory
