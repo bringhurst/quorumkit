@@ -123,6 +123,10 @@ class App final : public braft::StateMachine {
         return;
       }
 
+      if (applying) {
+        applying(records.index());
+      }
+
       {
         std::scoped_lock lock(mutex_);
         data_.push_back(bytes);
@@ -257,6 +261,7 @@ class App final : public braft::StateMachine {
   }
 
   int closed = 0;
+  std::function<void(int64_t)> applying;
 
  private:
   std::mutex mutex_;
@@ -507,6 +512,49 @@ void StopOnApplyFailure() {
   braft::NodeStatus status;
   node.get_status(&status);
   assert(status.state == braft::STATE_ERROR);
+}
+
+void ReportApplyingIndex() {
+  DataDirectory directory;
+  Server server;
+  std::promise<int64_t> applying;
+  std::promise<void> release;
+  auto started = applying.get_future();
+  auto resume = release.get_future();
+  App app;
+  app.applying = [&](int64_t index) {
+    applying.set_value(index);
+    assert(resume.wait_for(kWait) == std::future_status::ready);
+  };
+
+  braft::Node node("applying", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  assert(node.init(options) == 0);
+  auto result = std::async(std::launch::async, [&] { return Submit(node, "value", app.WaitForLeader()); });
+  assert(started.wait_for(kWait) == std::future_status::ready);
+  const auto index = started.get();
+
+  braft::NodeStatus status;
+  node.get_status(&status);
+  assert(index > 0 && status.applying_index == index);
+  assert(status.known_applied_index < index);
+  assert(status.committed_index >= index && status.disk_index >= index);
+  assert(status.pending_queue_size == 0);
+
+  release.set_value();
+  assert(result.wait_for(kWait) == std::future_status::ready && result.get() == 0);
+  const auto deadline = std::chrono::steady_clock::now() + kWait;
+  do {
+    node.get_status(&status);
+    if (status.known_applied_index >= index) {
+      assert(status.applying_index == 0);
+      return;
+    }
+
+    std::this_thread::sleep_for(1ms);
+  } while (std::chrono::steady_clock::now() < deadline);
+  assert(false && "The applied index did not advance");
 }
 
 void CheckElectionFlags() {
@@ -1133,6 +1181,7 @@ int main(int argc, char** argv) {
   RemoveLocalData();
 #endif
   StopOnApplyFailure();
+  ReportApplyingIndex();
   OpenSeparateLocalStores();
   CheckElectionFlags();
   CheckLogFlags();

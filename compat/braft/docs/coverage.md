@@ -49,8 +49,9 @@ list in peer order. Close the nodes before destroying their server.
 Run blocking node methods outside the replica callbacks.
 Leader status includes the pending log range and peer replication progress.
 Peers in the current voter list are stable followers. Other replication targets
-are unstable followers. The shim leaves per-peer send times and error counts
-and the applying index at zero.
+are unstable followers. `applying_index` reports the entry being applied
+and clears when apply returns. The shim leaves per-peer send times and
+error counts at zero.
 
 `reset_election_timeout_ms` changes the local election and heartbeat timers
 without starting an election. The one-argument form keeps the sum of the
