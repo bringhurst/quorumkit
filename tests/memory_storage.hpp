@@ -13,6 +13,7 @@ struct Disk {
   uint64_t first = 1;
   std::vector<LogEntry> log;
   bool fail_vote = false;
+  bool fail_vote_sync = false;
   bool fail_suffix = false;
   bool fail_suffix_sync = false;
   bool reject_final_configuration = false;
@@ -34,7 +35,7 @@ class MemoryStorage final : public Storage {
     }
 
     disk_.term_vote = vote;
-    return {};
+    return disk_.fail_vote_sync ? std::make_error_code(std::errc::io_error) : std::error_code{};
   }
 
   uint64_t FirstIndex() const override { return disk_.first; }

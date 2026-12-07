@@ -965,7 +965,42 @@ void HoldVotesAfterSnapshotAndReopen() {
   assert(disk.term_vote.term == 2 && disk.term_vote.voted_for == "b");
 }
 
-void StopOnRequiredWriteFailure() {
+void RecoverAfterVoteWriteFailure(bool vote_survives) {
+  Disk disk;
+  std::error_code ec;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(
+        Config({"a", "b", "c"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  };
+
+  auto driver = open(0);
+  assert(driver && !ec);
+  disk.fail_vote = !vote_survives;
+  disk.fail_vote_sync = vote_survives;
+
+  const protocol::VoteRequest vote_b{.route = {.group = "g", .from = "b", .to = "a"}, .term = 1, .last_log = {}};
+  protocol::VoteResponse reply{.term = 99, .granted = false, .previous_term = {}};
+  assert(driver->ReceiveVote(1, vote_b, false, reply) == std::errc::io_error);
+  assert(reply.term == 99 && !reply.granted);
+  assert(disk.term_vote.term == (vote_survives ? 1 : 0));
+  assert(driver->Tick(2) == std::errc::io_error && driver->TakeRequests().empty());
+  driver.reset();
+
+  disk.fail_vote = false;
+  disk.fail_vote_sync = false;
+  driver = open(3);
+  assert(driver && !ec);
+
+  auto vote_c = vote_b;
+  vote_c.route.from = "c";
+  assert(!driver->ReceiveVote(4, vote_c, false, reply));
+  assert(reply.term == 1 && reply.granted == !vote_survives);
+  assert(!driver->ReceiveVote(5, vote_b, false, reply));
+  assert(reply.term == 1 && reply.granted == vote_survives);
+}
+
+void RecoverAfterFollowerWriteFailure(bool record_survives) {
   Disk disk;
   auto applied = 0;
   const auto apply = [&](uint64_t index, const LogEntry& entry) {
@@ -974,34 +1009,35 @@ void StopOnRequiredWriteFailure() {
     return std::error_code{};
   };
   std::error_code ec;
+  disk.term_vote = {.term = 1, .voted_for = "b"};
   auto driver = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0, apply, ec);
   assert(driver && !ec);
 
-  disk.fail_vote = true;
-  const protocol::VoteRequest request{.route = {.group = "g", .from = "b", .to = "a"}, .term = 1, .last_log = {}};
-  protocol::VoteResponse vote{.term = 99, .granted = true, .previous_term = {}};
-  assert(driver->ReceiveVote(1, request, false, vote) == std::errc::io_error);
-  assert(vote.term == 99 && disk.term_vote.term == 0 && !disk.term_vote.voted_for);
-  assert(driver->Tick(2) == std::errc::io_error && driver->TakeRequests().empty());
-  driver.reset();
-
-  disk.fail_vote = false;
-  driver = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 3, apply, ec);
-  assert(driver && !ec && !driver->ReceiveVote(4, request, false, vote));
-  assert(vote.granted && vote.term == 1 && disk.term_vote.voted_for == "b");
-
-  const protocol::AppendHeader append{.route = request.route, .term = 2, .previous = {}, .leader_commit = 1};
+  const protocol::AppendHeader append{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {}, .leader_commit = 1};
   const LogEntryView entry{.term = 2, .kind = EntryKind::kData, .data = "x"};
   protocol::AppendResponse reply{.term = 99, .success = true, .last_index = {}};
-  disk.fail_suffix = true;
+  disk.fail_suffix = !record_survives;
+  disk.fail_suffix_sync = record_survives;
   assert(driver->ReceiveAppend(5, append, std::span{&entry, 1}, reply) == std::errc::io_error);
-  assert(reply.term == 99 && disk.term_vote.term == 2 && disk.log.empty() && applied == 0);
+  assert(reply.term == 99 && disk.term_vote.term == 2 && !disk.term_vote.voted_for && applied == 0);
+  assert(disk.log.size() == (record_survives ? 1 : 0));
   assert(driver->Tick(6) == std::errc::io_error && driver->TakeRequests().empty());
   driver.reset();
 
   disk.fail_suffix = false;
+  disk.fail_suffix_sync = false;
   driver = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 7, apply, ec);
-  assert(driver && !ec && !driver->ReceiveAppend(8, append, std::span{&entry, 1}, reply));
+  assert(driver && !ec && applied == 0);
+
+  // The term survived, but success depends on the log found at reopen.
+  auto heartbeat = append;
+  heartbeat.previous = {.term = 2, .index = 1};
+  assert(!driver->ReceiveAppend(8, heartbeat, {}, reply));
+  assert(reply.success == record_survives && reply.term == 2);
+  assert(applied == (record_survives ? 1 : 0));
+
+  assert(!driver->ReceiveAppend(9, append, std::span{&entry, 1}, reply));
   assert(reply.success && reply.term == 2 && applied == 1 && driver->AppliedIndex() == 1);
 }
 
@@ -1225,7 +1261,10 @@ int main() {
   quorumkit::WaitBeforeCampaigning();
   quorumkit::HoldVotesAfterLeaderContact();
   quorumkit::HoldVotesAfterSnapshotAndReopen();
-  quorumkit::StopOnRequiredWriteFailure();
+  quorumkit::RecoverAfterVoteWriteFailure(false);
+  quorumkit::RecoverAfterVoteWriteFailure(true);
+  quorumkit::RecoverAfterFollowerWriteFailure(false);
+  quorumkit::RecoverAfterFollowerWriteFailure(true);
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
   quorumkit::CheckVoterChangeBudget();
