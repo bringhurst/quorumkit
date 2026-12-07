@@ -48,8 +48,7 @@ std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
   result.contact = true;
 
   if (before.role == QUORUMKIT_LEADER) {
-    progress_.clear();
-    catching_up_.reset();
+    StopReplication();
   }
 
   if (position.index <= committed_) {

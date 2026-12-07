@@ -35,10 +35,14 @@ bool Contains(std::span<const std::string> peers, std::string_view peer) {
 }  // namespace
 
 void ReplicaState::StartReplication(Status leader) {
-  progress_.clear();
-  catching_up_.reset();
+  StopReplication();
   AddReplicationPeers(voters_.peers, leader.last_log.index + 1);
   AddReplicationPeers(voters_.old_peers, leader.last_log.index + 1);
+}
+
+void ReplicaState::StopReplication() {
+  progress_.clear();
+  catching_up_.reset();
 }
 
 void ReplicaState::AddReplicationPeers(std::span<const std::string> peers, uint64_t next) {
@@ -274,7 +278,7 @@ std::error_code ReplicaState::AdvanceCommit(Status leader) {
 
     leader = replica_.MembershipCommitted(committed_);
     if (leader.role != QUORUMKIT_LEADER) {
-      progress_.clear();
+      StopReplication();
       return {};
     }
 
@@ -558,8 +562,7 @@ std::error_code ReplicaState::ObserveHigherTerm(uint64_t term) {
     return ec;
   }
 
-  progress_.clear();
-  catching_up_.reset();
+  StopReplication();
   failed_ = false;
   return {};
 }
@@ -600,8 +603,7 @@ std::error_code ReplicaState::CheckLeaderQuorum(std::span<const std::string_view
   }
 
   if (after->role != QUORUMKIT_LEADER) {
-    progress_.clear();
-    catching_up_.reset();
+    StopReplication();
   }
 
   return {};

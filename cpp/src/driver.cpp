@@ -275,6 +275,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
   if (auto ec = GetStatus(after)) {
     stop_error_ = result ? result : ec;
     transfer_.reset();
+    catchup_deadline_.reset();
     outgoing_.clear();
     return stop_error_;
   }
@@ -291,7 +292,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     ResetElection();
   }
 
-  if (!replica_->CatchingUpVoters()) {
+  if (stepped_down || !replica_->CatchingUpVoters()) {
     catchup_deadline_.reset();
   }
 
