@@ -1,4 +1,7 @@
 #include <braft/raft.h>
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+#include <braft/file_system_adaptor.h>
+#endif
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
 #include <braft/route_table.h>
 #endif
@@ -854,6 +857,9 @@ void CaptureAndReopen(bool separate) {
   DataDirectory directory;
   DataDirectory snapshots;
   Server server;
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+  scoped_refptr<braft::FileSystemAdaptor> fs = braft::default_file_system();
+#endif
   if (separate) {
     std::filesystem::create_directory(directory.Path() / "log");
     std::filesystem::create_directory(directory.Path() / "raft_meta");
@@ -864,6 +870,9 @@ void CaptureAndReopen(bool separate) {
     auto options = directory.Options(app);
     options.snapshot_uri = (separate ? snapshots : directory).SnapshotUri();
     options.snapshot_interval_s = 0;
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    options.snapshot_file_system_adaptor = &fs;
+#endif
     return options;
   };
   {
@@ -871,6 +880,13 @@ void CaptureAndReopen(bool separate) {
     braft::Node node("snapshots", server.peer());
     auto options = make_options(app);
     options.initial_conf.add_peer(server.peer());
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    class CustomFileSystem final : public braft::PosixFileSystemAdaptor {};
+    scoped_refptr<braft::FileSystemAdaptor> custom = new CustomFileSystem;
+    auto unsupported = options;
+    unsupported.snapshot_file_system_adaptor = &custom;
+    assert(node.init(unsupported) == ENOTSUP);
+#endif
     assert(node.init(options) == 0);
     (void)app.WaitForLeader();
     assert(Submit(node, "checkpoint") == 0);
