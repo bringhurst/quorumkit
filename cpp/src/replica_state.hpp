@@ -50,6 +50,7 @@ class ReplicaState final {
   [[nodiscard]] std::vector<std::string> ReplicationPeers() const;
   [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
   [[nodiscard]] uint64_t CommitIndex() const;
+  [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
   [[nodiscard]] std::error_code ReadCommitted(uint64_t index, LogEntry& entry) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
   [[nodiscard]] bool ChangingVoters() const;

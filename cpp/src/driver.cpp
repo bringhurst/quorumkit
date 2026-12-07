@@ -131,6 +131,7 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .configuration_index = replica_->ConfigurationIndex(),
           .committed = replica_->CommitIndex(),
           .applied = applied_,
+          .snapshot = replica_->SnapshotPosition(),
           .changing_voters = replica_->ChangingVoters(),
           .leader_ready = status.role == QUORUMKIT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
           .transferring = TransferInProgress()};

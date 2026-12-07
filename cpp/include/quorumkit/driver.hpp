@@ -84,6 +84,7 @@ struct ReplicaView {
   uint64_t configuration_index;
   uint64_t committed;
   uint64_t applied;
+  LogPosition snapshot;  // The published log base. Zero before the first snapshot.
   bool changing_voters;
   bool leader_ready;
   bool transferring;
