@@ -1,6 +1,7 @@
 #include <utility>
 
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "replica_state.hpp"
 #include "request_vote.pb.h"
 
 namespace quorumkit::braft {
@@ -11,8 +12,6 @@ namespace wire = compat::wire;
 constexpr std::size_t kMaxVoteMessageSize = 4096;
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
-
-std::error_code Stopped() { return std::make_error_code(std::errc::state_not_recoverable); }
 
 template <typename Message>
 bool Parse(std::string_view body, Message& message) {
@@ -42,8 +41,9 @@ std::error_code FollowerReceiver::RequestVote(std::string_view request, std::str
 
 std::error_code FollowerReceiver::VotePacket(std::string_view request, std::string& response, bool pre_vote,
                                              bool* granted) {
-  if (failed_) {
-    return Stopped();
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
   }
 
   wire::RequestVoteRequest message;
@@ -57,7 +57,7 @@ std::error_code FollowerReceiver::VotePacket(std::string_view request, std::stri
       .last_log = {.term = static_cast<uint64_t>(message.last_log_term()),
                    .index = static_cast<uint64_t>(message.last_log_index())}};
   protocol::VoteResponse reply;
-  if (auto ec = Vote(vote, reply, pre_vote)) {
+  if (auto ec = state_->Vote(vote, reply, pre_vote)) {
     return ec;
   }
 
@@ -90,7 +90,7 @@ std::error_code FollowerReceiver::MakePreVoteRequest(std::string_view peer, Vote
 std::error_code FollowerReceiver::MakeElectionPacket(std::string_view peer, bool pre_vote, VoteCall& call) const {
   protocol::VoteRequest request;
   uint64_t round;
-  if (auto ec = MakeElectionRequest(peer, pre_vote, request, round)) {
+  if (auto ec = state_->MakeElectionRequest(peer, pre_vote, request, round)) {
     return ec;
   }
 
@@ -124,8 +124,8 @@ std::error_code FollowerReceiver::ReceivePreVoteReply(std::string_view peer, uin
 std::error_code FollowerReceiver::ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
                                                         uint64_t request_term, std::string_view response,
                                                         Status& status) {
-  if (failed_) {
-    return Stopped();
+  if (auto ec = GetStatus(status)) {
+    return ec;
   }
 
   wire::RequestVoteResponse message;
@@ -135,7 +135,7 @@ std::error_code FollowerReceiver::ReceiveElectionPacket(std::string_view peer, s
 
   const protocol::VoteResponse vote{
       .term = static_cast<uint64_t>(message.term()), .granted = message.granted(), .previous_term = {}};
-  return ReceiveElectionReply(peer, round, request_term, vote, status);
+  return state_->ReceiveElectionReply(peer, round, request_term, vote, status);
 }
 
 }  // namespace quorumkit::braft

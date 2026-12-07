@@ -2,11 +2,10 @@
 #include <limits>
 #include <utility>
 
-#include "peer_lists.hpp"
-#include "quorumkit/braft/follower_receiver.hpp"
-#include "segment_storage.hpp"
+#include "peer_ids.hpp"
+#include "replica_state.hpp"
 
-namespace quorumkit::braft {
+namespace quorumkit::detail {
 namespace {
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -35,14 +34,14 @@ bool Contains(std::span<const std::string> peers, std::string_view peer) {
 
 }  // namespace
 
-void FollowerReceiver::StartReplication(Status leader) {
+void ReplicaState::StartReplication(Status leader) {
   progress_.clear();
   catching_up_.reset();
   AddReplicationPeers(voters_.peers, leader.last_log.index + 1);
   AddReplicationPeers(voters_.old_peers, leader.last_log.index + 1);
 }
 
-void FollowerReceiver::AddReplicationPeers(std::span<const std::string> peers, uint64_t next) {
+void ReplicaState::AddReplicationPeers(std::span<const std::string> peers, uint64_t next) {
   for (const auto& peer : peers) {
     if (peer != options_.local_peer) {
       progress_.try_emplace(peer, Progress{.next = next});
@@ -50,13 +49,13 @@ void FollowerReceiver::AddReplicationPeers(std::span<const std::string> peers, u
   }
 }
 
-void FollowerReceiver::PruneReplicationPeers() {
+void ReplicaState::PruneReplicationPeers() {
   std::erase_if(progress_, [this](const auto& row) {
     return !Contains(voters_.peers, row.first) && !Contains(voters_.old_peers, row.first);
   });
 }
 
-std::vector<std::string> FollowerReceiver::ReplicationPeers() const {
+std::vector<std::string> ReplicaState::ReplicationPeers() const {
   if (failed_ || replica_.GetStatus().role != QUORUMKIT_LEADER) {
     return {};
   }
@@ -70,9 +69,9 @@ std::vector<std::string> FollowerReceiver::ReplicationPeers() const {
   return peers;
 }
 
-uint64_t FollowerReceiver::ConfigurationIndex() const { return configuration_index_; }
+uint64_t ReplicaState::ConfigurationIndex() const { return configuration_index_; }
 
-std::optional<std::string> FollowerReceiver::PreferredTransferTarget() const {
+std::optional<std::string> ReplicaState::PreferredTransferTarget() const {
   Status status;
   if (GetStatus(status) || status.role != QUORUMKIT_LEADER || ChangingVoters()) {
     return {};
@@ -90,7 +89,7 @@ std::optional<std::string> FollowerReceiver::PreferredTransferTarget() const {
   return target;
 }
 
-std::error_code FollowerReceiver::BuildTransfer(std::string_view peer, protocol::TransferRequest& request) const {
+std::error_code ReplicaState::BuildTransfer(std::string_view peer, protocol::TransferRequest& request) const {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -119,7 +118,7 @@ std::error_code FollowerReceiver::BuildTransfer(std::string_view peer, protocol:
   return {};
 }
 
-std::error_code FollowerReceiver::CompleteTransfer(const protocol::TransferResponse& response) {
+std::error_code ReplicaState::CompleteTransfer(const protocol::TransferResponse& response) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -137,7 +136,7 @@ std::error_code FollowerReceiver::CompleteTransfer(const protocol::TransferRespo
   return {};
 }
 
-std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
+std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers) {
   Status leader;
   if (auto ec = GetStatus(leader)) {
     return ec;
@@ -151,7 +150,7 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  if (peers.empty() || !detail::ValidPeers(peers)) {
+  if (peers.empty() || !ValidPeers(peers)) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
@@ -176,7 +175,7 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
   return AdvanceCommit(leader);
 }
 
-std::error_code FollowerReceiver::CancelVoterCatchup() {
+std::error_code ReplicaState::CancelVoterCatchup() {
   Status leader;
   if (auto ec = GetStatus(leader)) {
     return ec;
@@ -191,7 +190,7 @@ std::error_code FollowerReceiver::CancelVoterCatchup() {
   return {};
 }
 
-std::error_code FollowerReceiver::CheckCommit(Status leader) {
+std::error_code ReplicaState::CheckCommit(Status leader) {
   const auto skip = static_cast<std::size_t>(committed_ - options_.snapshot.index);
   const auto term = skip == 0 ? options_.snapshot.term : terms_.at(skip - 1);
   std::vector<Match> matches;
@@ -212,7 +211,7 @@ std::error_code FollowerReceiver::CheckCommit(Status leader) {
   return {};
 }
 
-std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
+std::error_code ReplicaState::AdvanceCommit(Status leader) {
   for (;;) {
     if (auto ec = CheckCommit(leader)) {
       return ec;
@@ -263,7 +262,7 @@ std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
   }
 }
 
-std::error_code FollowerReceiver::AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters) {
+std::error_code ReplicaState::AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters) {
   const bool joint = !new_voters.empty();
   VoterConfiguration voters{.peers = joint ? catching_up_.value() : voters_.peers,
                             .old_peers = joint ? voters_.peers : std::vector<std::string>{}};
@@ -292,7 +291,7 @@ std::error_code FollowerReceiver::AppendConfiguration(Status& leader, std::span<
   return {};
 }
 
-std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view payload, LogPosition& position) {
+std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view payload, LogPosition& position) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -302,15 +301,15 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
     return NotLeader();
   }
 
-  if (type != EntryType::kData && (type != EntryType::kNoOp || !payload.empty())) {
+  if (kind != EntryKind::kData && (kind != EntryKind::kNoOp || !payload.empty())) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  if (catching_up_ || (type == EntryType::kData && (!voters_.old_peers.empty() || configuration_index_ > committed_))) {
+  if (catching_up_ || (kind == EntryKind::kData && (!voters_.old_peers.empty() || configuration_index_ > committed_))) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  const LogEntryView entry{.term = status.hard_state.term, .kind = detail::ToEntryKind(type), .data = payload};
+  const LogEntryView entry{.term = status.hard_state.term, .kind = kind, .data = payload};
   if (auto ec = storage_->Validate(entry)) {
     return ec;
   }
@@ -333,7 +332,7 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
   return {};
 }
 
-std::error_code FollowerReceiver::WriteLocal(uint64_t previous, LogEntryView entry) {
+std::error_code ReplicaState::WriteLocal(uint64_t previous, LogEntryView entry) {
   failed_ = true;
   if (auto ec = storage_->ReplaceSuffix(previous, std::span{&entry, 1})) {
     return ec;
@@ -344,8 +343,8 @@ std::error_code FollowerReceiver::WriteLocal(uint64_t previous, LogEntryView ent
   return {};
 }
 
-std::error_code FollowerReceiver::BuildAppend(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
-                                              AppendBatch& batch) {
+std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
+                                          AppendBatch& batch) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -408,14 +407,14 @@ std::error_code FollowerReceiver::BuildAppend(std::string_view peer, std::size_t
   return {};
 }
 
-bool FollowerReceiver::HasPendingAppend(std::string_view peer, uint64_t call_id) const {
+bool ReplicaState::HasPendingAppend(std::string_view peer, uint64_t call_id) const {
   const auto remote = progress_.find(peer);
   return remote != progress_.end() && remote->second.pending && !remote->second.pending->snapshot &&
          remote->second.pending->id == call_id;
 }
 
-std::error_code FollowerReceiver::CompleteAppend(std::string_view peer, uint64_t call_id,
-                                                 const protocol::AppendResponse* response, bool* contact) {
+std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t call_id,
+                                             const protocol::AppendResponse* response, bool* contact) {
   if (contact) {
     *contact = false;
   }
@@ -474,7 +473,7 @@ std::error_code FollowerReceiver::CompleteAppend(std::string_view peer, uint64_t
   return {};
 }
 
-std::error_code FollowerReceiver::ObserveHigherTerm(uint64_t term) {
+std::error_code ReplicaState::ObserveHigherTerm(uint64_t term) {
   const auto next = replica_.ObserveTerm(term);
   failed_ = true;
   if (auto ec = Persist(next.hard_state)) {
@@ -487,7 +486,7 @@ std::error_code FollowerReceiver::ObserveHigherTerm(uint64_t term) {
   return {};
 }
 
-std::error_code FollowerReceiver::CheckLeaderQuorum(std::span<const std::string_view> contacts) {
+std::error_code ReplicaState::CheckLeaderQuorum(std::span<const std::string_view> contacts) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -518,4 +517,4 @@ std::error_code FollowerReceiver::CheckLeaderQuorum(std::span<const std::string_
   return {};
 }
 
-}  // namespace quorumkit::braft
+}  // namespace quorumkit::detail

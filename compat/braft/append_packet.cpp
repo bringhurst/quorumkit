@@ -5,6 +5,7 @@
 
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "replica_state.hpp"
 #include "segment_storage.hpp"
 
 namespace quorumkit::braft {
@@ -16,8 +17,9 @@ constexpr std::size_t kMaxReplyBytes = 4096;
 
 std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::string_view attachment,
                                                 std::string& response, bool* leader_contact) {
-  if (failed_) {
-    return std::make_error_code(std::errc::state_not_recoverable);
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
   }
 
   AppendEntriesRequest packet;
@@ -44,7 +46,7 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
 
   protocol::AppendResponse reply;
   bool contact;
-  if (auto ec = ReceiveAppend(header, entries, reply, contact)) {
+  if (auto ec = state_->ReceiveAppend(header, entries, reply, contact)) {
     return ec;
   }
 
@@ -67,8 +69,8 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
 
 std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::size_t max_entries,
                                                     std::size_t max_bytes, AppendCall& call) {
-  AppendBatch batch;
-  if (auto ec = BuildAppend(peer, max_entries, max_bytes, batch)) {
+  quorumkit::detail::ReplicaState::AppendBatch batch;
+  if (auto ec = state_->BuildAppend(peer, max_entries, max_bytes, batch)) {
     return ec;
   }
 
@@ -92,7 +94,7 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
 
   AppendCall next{.id = batch.id, .body = {}, .attachment = {}};
   if (auto ec = EncodeAppendEntries(packet, next.body, next.attachment)) {
-    if (auto release = CompleteAppend(peer, batch.id, nullptr, nullptr)) {
+    if (auto release = state_->CompleteAppend(peer, batch.id, nullptr, nullptr)) {
       return release;
     }
 
@@ -106,7 +108,7 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
 std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t call_id,
                                                std::optional<std::string_view> response, bool* contact) {
   if (!response) {
-    return CompleteAppend(peer, call_id, nullptr, contact);
+    return state_->CompleteAppend(peer, call_id, nullptr, contact);
   }
 
   if (contact) {
@@ -118,7 +120,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER || !HasPendingAppend(peer, call_id)) {
+  if (status.role != QUORUMKIT_LEADER || !state_->HasPendingAppend(peer, call_id)) {
     return {};
   }
 
@@ -126,7 +128,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   auto ec = response->size() > kMaxReplyBytes ? std::make_error_code(std::errc::message_size)
                                               : DecodeAppendResponse(*response, packet);
   if (ec) {
-    if (auto release = CompleteAppend(peer, call_id, nullptr, contact)) {
+    if (auto release = state_->CompleteAppend(peer, call_id, nullptr, contact)) {
       return release;
     }
 
@@ -139,7 +141,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     reply.last_index = static_cast<uint64_t>(*packet.last_log_index);
   }
 
-  return CompleteAppend(peer, call_id, &reply, contact);
+  return state_->CompleteAppend(peer, call_id, &reply, contact);
 }
 
 }  // namespace quorumkit::braft

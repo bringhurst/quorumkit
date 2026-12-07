@@ -5,6 +5,7 @@
 
 #include "file.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "replica_state.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -80,9 +81,9 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
       .snapshot = {.position = {.term = static_cast<uint64_t>(message.snapshot.term),
                                 .index = static_cast<uint64_t>(message.snapshot.index)},
                    .voters = {.peers = message.snapshot.peers, .old_peers = message.snapshot.old_peers}}};
-  SnapshotAdmission result;
+  quorumkit::detail::ReplicaState::SnapshotAdmission result;
   const auto ec =
-      ReceiveSnapshot(std::move(install), [&] { return MakeSnapshotDirectory(options_.data_directory); }, result);
+      state_->ReceiveSnapshot(std::move(install), [&] { return MakeSnapshotDirectory(data_directory_); }, result);
   if (contact) {
     *contact = result.contact;
   }
@@ -99,7 +100,7 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
   download = SnapshotDownloadTask{.id = *result.download_id,
                                   .reader = std::move(reader),
                                   .expected = std::move(message.snapshot),
-                                  .storage = options_.data_directory / "snapshot"};
+                                  .storage = data_directory_ / "snapshot"};
   return {};
 }
 
@@ -108,7 +109,7 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
   const StagedInstall install{.verify =
                                   [&](const SnapshotMetadata& expected) {
                                     if (!load || stage->Published() ||
-                                        stage->Directory().parent_path() != options_.data_directory / "snapshot" ||
+                                        stage->Directory().parent_path() != data_directory_ / "snapshot" ||
                                         !SameSnapshotMetadata(stage->Manifest(), ToManifest(expected))) {
                                       return Invalid();
                                     }
@@ -118,7 +119,7 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
                               .actions = {.publish = [&] { return stage->Publish(); },
                                           .load = [&] { return load(stage->Directory(), stage->Manifest()); }}};
   protocol::SnapshotResponse result;
-  if (auto ec = InstallSnapshot(id, stage ? &install : nullptr, result)) {
+  if (auto ec = state_->InstallSnapshot(id, stage ? &install : nullptr, result)) {
     return ec;
   }
 
@@ -126,17 +127,17 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
 }
 
 std::error_code FollowerReceiver::SaveSnapshot(uint64_t applied, const StagedSnapshot::Capture& capture) {
-  return CaptureAt(applied, [&](const SnapshotMetadata& metadata) -> SnapshotPublication {
+  return state_->CaptureAt(applied, [&](const SnapshotMetadata& metadata) -> SnapshotPublication {
     if (!capture) {
       return {.error = Invalid()};
     }
 
-    if (auto ec = MakeSnapshotDirectory(options_.data_directory)) {
+    if (auto ec = MakeSnapshotDirectory(data_directory_)) {
       return {.error = ec};
     }
 
     std::error_code ec;
-    auto stage = StagedSnapshot::CaptureLocal(options_.data_directory / "snapshot", ToManifest(metadata), capture, ec);
+    auto stage = StagedSnapshot::CaptureLocal(data_directory_ / "snapshot", ToManifest(metadata), capture, ec);
     if (ec) {
       return {.error = ec};
     }
@@ -154,13 +155,13 @@ std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, con
 
   protocol::SnapshotRequest request;
   uint64_t id;
-  if (auto ec = BuildSnapshot(peer, request, id)) {
+  if (auto ec = state_->BuildSnapshot(peer, request, id)) {
     return ec;
   }
 
   const auto encode = [&]() -> std::error_code {
     std::optional<PublishedSnapshot> snapshot;
-    if (auto ec = LoadLatestSnapshot(options_.data_directory / "snapshot", snapshot)) {
+    if (auto ec = LoadLatestSnapshot(data_directory_ / "snapshot", snapshot)) {
       return ec;
     }
 
@@ -195,7 +196,7 @@ std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, con
     return {};
   };
   if (auto ec = encode()) {
-    (void)CompleteSnapshot(peer, id, nullptr, nullptr);
+    (void)state_->CompleteSnapshot(peer, id, nullptr, nullptr);
     return ec;
   }
 
@@ -213,22 +214,22 @@ std::error_code FollowerReceiver::FinishSnapshot(std::string_view peer, uint64_t
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER || !HasPendingSnapshot(peer, call_id)) {
+  if (status.role != QUORUMKIT_LEADER || !state_->HasPendingSnapshot(peer, call_id)) {
     return {};
   }
 
   if (!response) {
-    return CompleteSnapshot(peer, call_id, nullptr, contact);
+    return state_->CompleteSnapshot(peer, call_id, nullptr, contact);
   }
 
   InstallSnapshotResponse reply;
   if (auto ec = DecodeInstallResponse(*response, reply)) {
-    (void)CompleteSnapshot(peer, call_id, nullptr, nullptr);
+    (void)state_->CompleteSnapshot(peer, call_id, nullptr, nullptr);
     return ec;
   }
 
   const protocol::SnapshotResponse result{.term = static_cast<uint64_t>(reply.term), .success = reply.success};
-  return CompleteSnapshot(peer, call_id, &result, contact);
+  return state_->CompleteSnapshot(peer, call_id, &result, contact);
 }
 
 }  // namespace quorumkit::braft
