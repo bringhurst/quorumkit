@@ -1,0 +1,461 @@
+#include "replica_state.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <utility>
+
+#include "peer_ids.hpp"
+
+namespace quorumkit::detail {
+namespace {
+
+constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+constexpr auto kMaxTerm = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+
+std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
+
+std::error_code Stopped() { return std::make_error_code(std::errc::state_not_recoverable); }
+
+uint64_t RememberPeer(std::vector<std::string>& peers, std::string_view peer) {
+  const auto it = std::find(peers.begin(), peers.end(), peer);
+  const auto id = static_cast<uint64_t>(it - peers.begin());
+  if (it == peers.end()) {
+    peers.emplace_back(peer);
+  }
+
+  return id;
+}
+
+bool HasVoter(const VoterConfiguration& voters, std::string_view peer) {
+  return std::find(voters.peers.begin(), voters.peers.end(), peer) != voters.peers.end() ||
+         std::find(voters.old_peers.begin(), voters.old_peers.end(), peer) != voters.old_peers.end();
+}
+
+bool ValidVoters(const VoterConfiguration& voters) {
+  return !voters.peers.empty() && ValidPeers(voters.peers) && ValidPeers(voters.old_peers);
+}
+
+}  // namespace
+
+ReplicaState::ReplicaState(ReplicaOptions options, TermVote durable, Replica replica, std::unique_ptr<Storage> storage,
+                           std::vector<std::string> peer_ids)
+    : options_(std::move(options)),
+      durable_(std::move(durable)),
+      replica_(std::move(replica)),
+      storage_(std::move(storage)),
+      peer_ids_(std::move(peer_ids)),
+      configuration_index_(options_.snapshot.index),
+      committed_(options_.snapshot.index) {}
+
+std::unique_ptr<ReplicaState> ReplicaState::Open(ReplicaOptions options, std::unique_ptr<Storage> storage,
+                                                 const VerifySnapshot& verify, std::error_code& ec) {
+  const auto snapshot = options.snapshot;
+  const bool empty_config = options.snapshot_voters.peers.empty() && options.snapshot_voters.old_peers.empty();
+  if (!storage || !ValidId(options.group_id) || !ValidId(options.local_peer) || snapshot.index >= kMaxIndex ||
+      (snapshot.index == 0) != (snapshot.term == 0) ||
+      (!ValidVoters(options.snapshot_voters) && !(snapshot.index == 0 && empty_config))) {
+    ec = Invalid();
+    return nullptr;
+  }
+
+  auto recovered = RecoverLog(*storage, snapshot, verify, ec);
+  if (!recovered) {
+    return nullptr;
+  }
+
+  if (recovered->last_log.index > kMaxIndex || recovered->term_vote.term > kMaxTerm ||
+      (recovered->term_vote.voted_for && !ValidId(*recovered->term_vote.voted_for))) {
+    ec = Invalid();
+    return nullptr;
+  }
+
+  std::vector<std::string> peer_ids{options.local_peer};
+  HardState hard{.term = recovered->term_vote.term, .voted_for = 0, .has_vote = false};
+  if (const auto& vote = recovered->term_vote.voted_for) {
+    // A peer that has left the configuration still holds its vote in this term.
+    hard.voted_for = RememberPeer(peer_ids, *vote);
+    hard.has_vote = true;
+  }
+
+  auto replica = Replica::Create(hard, recovered->last_log);
+  if (!replica) {
+    ec = std::make_error_code(std::errc::io_error);
+    return nullptr;
+  }
+
+  auto receiver =
+      std::unique_ptr<ReplicaState>{new ReplicaState(std::move(options), std::move(recovered->term_vote),
+                                                     std::move(*replica), std::move(storage), std::move(peer_ids))};
+  receiver->terms_ = std::move(recovered->log_terms);
+
+  ec = receiver->RecoverVoters();
+  if (ec) {
+    return nullptr;
+  }
+
+  return receiver;
+}
+
+std::error_code ReplicaState::RecoverVoters() {
+  return ReadVotersThrough(storage_->LastIndex(), voters_, configuration_index_);
+}
+
+std::error_code ReplicaState::ReadVotersThrough(uint64_t last, VoterConfiguration& voters,
+                                                uint64_t& configuration_index) const {
+  for (uint64_t index = last; index > options_.snapshot.index; --index) {
+    if (storage_->Kind(index) != EntryKind::kConfiguration) {
+      continue;
+    }
+
+    LogEntry entry;
+    if (auto ec = storage_->Read(index, entry)) {
+      return ec;
+    }
+
+    if (!ValidVoters(entry.voters)) {
+      return std::make_error_code(std::errc::illegal_byte_sequence);
+    }
+
+    voters = std::move(entry.voters);
+    configuration_index = index;
+    return {};
+  }
+
+  voters = options_.snapshot_voters;
+  configuration_index = options_.snapshot.index;
+  return {};
+}
+
+uint64_t ReplicaState::PeerNumber(std::string_view peer) { return RememberPeer(peer_ids_, peer); }
+
+std::error_code ReplicaState::Persist(quorumkit::HardState state) {
+  TermVote next{.term = state.term, .voted_for = std::nullopt};
+  if (state.has_vote) {
+    next.voted_for = peer_ids_.at(state.voted_for);
+  }
+
+  if (next.term != durable_.term || next.voted_for != durable_.voted_for) {
+    if (auto ec = storage_->SaveTermVote(next)) {
+      return ec;
+    }
+
+    durable_ = std::move(next);
+  }
+
+  return {};
+}
+
+std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
+                                   bool pre_vote) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  if (request.route.group != options_.group_id || request.route.to != options_.local_peer ||
+      !ValidId(request.route.from) || request.term == 0 || request.term > kMaxTerm ||
+      request.last_log.term > request.term || request.last_log.index > kMaxIndex ||
+      (request.last_log.index == 0) != (request.last_log.term == 0)) {
+    return Invalid();
+  }
+
+  const auto previous_term = durable_.term;
+  bool granted = false;
+  if (HasVoter(voters_, options_.local_peer) && HasVoter(voters_, request.route.from)) {
+    if (pre_vote) {
+      granted = replica_.PreVote(request.term, request.last_log);
+    } else {
+      const auto candidate = PeerNumber(request.route.from);
+      failed_ = true;
+      const auto result =
+          replica_.RequestVote({.term = request.term, .candidate = candidate, .last_log = request.last_log});
+      if (auto ec = Persist(result.hard_state)) {
+        return ec;
+      }
+
+      granted = result.granted;
+      failed_ = false;
+    }
+  }
+
+  response = {.term = durable_.term, .granted = granted, .previous_term = previous_term};
+  return {};
+}
+
+std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header, std::span<const LogEntryView> entries,
+                                            protocol::AppendResponse& response, bool& leader_contact) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  if (header.route.group != options_.group_id || header.route.to != options_.local_peer ||
+      header.route.from == options_.local_peer || !ValidId(header.route.from) || header.term == 0 ||
+      header.term > kMaxTerm || header.previous.term > header.term || header.previous.index > kMaxIndex ||
+      entries.size() > kMaxIndex - header.previous.index || header.leader_commit > kMaxIndex ||
+      (header.previous.index == 0) != (header.previous.term == 0)) {
+    return Invalid();
+  }
+
+  std::vector<uint64_t> incoming;
+  incoming.reserve(entries.size());
+  auto previous_term = header.previous.term;
+  for (const auto& entry : entries) {
+    if (entry.term == 0 || entry.term < previous_term || entry.term > header.term) {
+      return Invalid();
+    }
+
+    switch (entry.kind) {
+      case EntryKind::kConfiguration:
+        if (!entry.data.empty() || entry.voters.empty() || !ValidPeers(entry.voters) || !ValidPeers(entry.old_voters)) {
+          return Invalid();
+        }
+        break;
+      case EntryKind::kNoOp:
+      case EntryKind::kData:
+        if (!entry.voters.empty() || !entry.old_voters.empty() ||
+            (entry.kind == EntryKind::kNoOp && !entry.data.empty())) {
+          return Invalid();
+        }
+        break;
+      default:
+        return Invalid();
+    }
+
+    if (auto ec = storage_->Validate(entry)) {
+      return ec;
+    }
+
+    previous_term = entry.term;
+    incoming.push_back(entry.term);
+  }
+
+  const auto base_index = std::max(options_.snapshot.index, std::min(committed_, header.previous.index));
+  const auto cut = static_cast<std::size_t>(base_index - options_.snapshot.index);
+  const auto base_term = cut == 0 ? options_.snapshot.term : terms_.at(cut - 1);
+  const auto window = std::span<const uint64_t>{terms_}.subspan(cut);
+  const auto edit = replica_.AppendEntries(
+      {.base = {.term = base_term, .index = base_index}, .terms = window, .committed = committed_},
+      {.term = header.term, .previous = header.previous, .terms = incoming, .leader_commit = header.leader_commit});
+  if (!edit) {
+    return Invalid();
+  }
+
+  failed_ = true;
+  if (auto ec = Persist(edit->hard_state)) {
+    return ec;
+  }
+
+  if (edit->accepted) {
+    if (edit->keep > window.size() || edit->skip > incoming.size() || edit->committed < committed_) {
+      return Stopped();
+    }
+
+    if (edit->skip < incoming.size()) {
+      const auto appended = entries.subspan(edit->skip);
+      const auto keep = base_index + edit->keep;
+      if (auto ec = storage_->ReplaceSuffix(keep, appended)) {
+        return ec;
+      }
+
+      terms_.resize(cut + edit->keep);
+      terms_.insert(terms_.end(), incoming.begin() + edit->skip, incoming.end());
+      const bool update_voters =
+          keep < configuration_index_ ||
+          std::ranges::find(appended, EntryKind::kConfiguration, &LogEntryView::kind) != appended.end();
+      if (update_voters) {
+        if (auto ec = RecoverVoters()) {
+          return ec;
+        }
+      }
+    }
+
+    committed_ = edit->committed;
+  }
+
+  leader_contact = header.term == durable_.term;
+  if (leader_contact) {
+    heard_leader_term_ = header.term;
+    heard_leader_ = header.route.from;
+  }
+
+  response = {.term = durable_.term, .success = edit->accepted, .last_index = storage_->LastIndex()};
+  failed_ = false;
+  return {};
+}
+
+std::error_code ReplicaState::ReceiveTransfer(const protocol::TransferRequest& request,
+                                              protocol::TransferResponse& response) {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (request.route.group != options_.group_id || request.route.to != options_.local_peer ||
+      request.route.from == options_.local_peer || !ValidId(request.route.from) || request.term == 0 ||
+      request.term > kMaxTerm) {
+    return Invalid();
+  }
+
+  bool accepted = false;
+  if (request.term > durable_.term) {
+    if (auto ec = ObserveHigherTerm(request.term)) {
+      return ec;
+    }
+  } else if (request.term == durable_.term && status.role == QUORUMKIT_FOLLOWER && heard_leader_term_ == request.term &&
+             heard_leader_ == request.route.from && durable_.term < kMaxTerm &&
+             HasVoter(voters_, options_.local_peer)) {
+    if (auto ec = BeginCampaign(status)) {
+      return ec;
+    }
+
+    accepted = true;
+  }
+
+  response = {.term = durable_.term, .accepted = accepted};
+  return {};
+}
+
+std::error_code ReplicaState::BeginCampaign(Status& status) { return StartCampaign(std::nullopt, status); }
+
+std::error_code ReplicaState::BeginPreCampaign(Status& status) {
+  if (pre_vote_round_ == std::numeric_limits<uint64_t>::max()) {
+    return std::make_error_code(std::errc::value_too_large);
+  }
+
+  return StartCampaign(++pre_vote_round_, status);
+}
+
+std::error_code ReplicaState::StartCampaign(std::optional<uint64_t> round, Status& status) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  const auto number = [this](const std::string& peer) { return PeerNumber(peer); };
+  std::vector<uint64_t> voters(voters_.peers.size()), old_voters(voters_.old_peers.size());
+  std::transform(voters_.peers.begin(), voters_.peers.end(), voters.begin(), number);
+  std::transform(voters_.old_peers.begin(), voters_.old_peers.end(), old_voters.begin(), number);
+
+  const ConfigurationView configuration{.voters = voters, .old_voters = old_voters};
+  const auto self = PeerNumber(options_.local_peer);
+  const auto next = round ? replica_.BeginPreCampaign(configuration, self, kMaxTerm, *round)
+                          : replica_.BeginCampaign(configuration, self, kMaxTerm);
+  if (!next) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  failed_ = true;
+  if (auto ec = Persist(next->hard_state)) {
+    return ec;
+  }
+
+  if (next->role == QUORUMKIT_LEADER) {
+    StartReplication(*next);
+  }
+
+  failed_ = false;
+  status = *next;
+  return {};
+}
+
+std::error_code ReplicaState::GetStatus(Status& status) const {
+  if (failed_) {
+    return Stopped();
+  }
+
+  status = replica_.GetStatus();
+  return {};
+}
+
+std::error_code ReplicaState::MakeElectionRequest(std::string_view peer, bool pre_vote, protocol::VoteRequest& request,
+                                                  uint64_t& round) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  const bool active = pre_vote ? status.pre_vote_term != 0 : status.role == QUORUMKIT_CANDIDATE;
+  if (!active || peer == options_.local_peer || !HasVoter(voters_, peer)) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  request = {.route = {.group = options_.group_id, .from = options_.local_peer, .to = std::string(peer)},
+             .term = pre_vote ? status.pre_vote_term : status.hard_state.term,
+             .last_log = status.last_log};
+  round = pre_vote ? status.pre_vote_round : 0;
+  return {};
+}
+
+std::error_code ReplicaState::ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
+                                                   uint64_t request_term, const protocol::VoteResponse& response,
+                                                   Status& status) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  if (peer == options_.local_peer || !ValidId(peer) || request_term == 0 || request_term > kMaxTerm ||
+      response.term > kMaxTerm) {
+    return Invalid();
+  }
+
+  if (!HasVoter(voters_, peer)) {
+    return GetStatus(status);
+  }
+
+  const auto previous_role = replica_.GetStatus().role;
+  const VoteReply vote{
+      .peer = PeerNumber(peer), .request_term = request_term, .term = response.term, .granted = response.granted};
+  const auto next = round ? replica_.ReceivePreVoteReply(*round, vote) : replica_.ReceiveVoteReply(vote);
+  failed_ = true;
+  if (auto ec = Persist(next.hard_state)) {
+    return ec;
+  }
+
+  if (previous_role != QUORUMKIT_LEADER && next.role == QUORUMKIT_LEADER) {
+    StartReplication(next);
+  }
+
+  failed_ = false;
+  status = next;
+  return {};
+}
+
+uint64_t ReplicaState::CommitIndex() const { return committed_; }
+
+std::error_code ReplicaState::ReadCommitted(uint64_t index, LogEntry& entry) const {
+  if (failed_) {
+    return Stopped();
+  }
+
+  if (index <= options_.snapshot.index || index > committed_) {
+    return Invalid();
+  }
+
+  return storage_->Read(index, entry);
+}
+
+const VoterConfiguration& ReplicaState::LatestVoters() const { return voters_; }
+
+bool ReplicaState::ChangingVoters() const {
+  return CatchingUpVoters() || !voters_.old_peers.empty() || configuration_index_ > committed_;
+}
+
+bool ReplicaState::CatchingUpVoters() const { return catching_up_.has_value(); }
+
+std::optional<std::string> ReplicaState::KnownLeader() const {
+  Status status;
+  if (GetStatus(status)) {
+    return {};
+  }
+
+  if (status.role == QUORUMKIT_LEADER) {
+    return options_.local_peer;
+  }
+
+  if (status.role == QUORUMKIT_FOLLOWER && status.pre_vote_term == 0 && heard_leader_term_ == durable_.term &&
+      !heard_leader_.empty()) {
+    return heard_leader_;
+  }
+
+  return {};
+}
+
+}  // namespace quorumkit::detail

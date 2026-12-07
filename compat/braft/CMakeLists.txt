@@ -31,10 +31,10 @@ target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVA
 protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
 
 add_library(quorumkit_braft_follower STATIC
-  append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp leader.cpp
-  message.cpp request_vote.cpp segment_storage.cpp snapshot_state.cpp timeout_now.cpp request_vote.proto
+  append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
+  message.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
 )
-target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../../cpp/src)
 target_link_libraries(
   quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
   PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf

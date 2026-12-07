@@ -1,10 +1,10 @@
 #include <limits>
 #include <utility>
 
-#include "peer_lists.hpp"
-#include "quorumkit/braft/follower_receiver.hpp"
+#include "peer_ids.hpp"
+#include "replica_state.hpp"
 
-namespace quorumkit::braft {
+namespace quorumkit::detail {
 namespace {
 
 constexpr auto kMaxPosition = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -13,9 +13,9 @@ std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argum
 
 }  // namespace
 
-std::error_code FollowerReceiver::ReceiveSnapshot(protocol::SnapshotRequest request,
-                                                  const std::function<std::error_code()>& prepare,
-                                                  SnapshotAdmission& result) {
+std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
+                                              const std::function<std::error_code()>& prepare,
+                                              SnapshotAdmission& result) {
   Status before;
   if (auto ec = GetStatus(before)) {
     return ec;
@@ -23,10 +23,10 @@ std::error_code FollowerReceiver::ReceiveSnapshot(protocol::SnapshotRequest requ
 
   const auto& [position, voters] = request.snapshot;
   if (request.route.group != options_.group_id || request.route.to != options_.local_peer ||
-      request.route.from == options_.local_peer || !detail::ValidId(request.route.from) || !prepare ||
-      request.term == 0 || request.term > kMaxPosition || position.index == 0 || position.index >= kMaxPosition ||
-      position.term == 0 || position.term > request.term || voters.peers.empty() || !detail::ValidPeers(voters.peers) ||
-      !detail::ValidPeers(voters.old_peers)) {
+      request.route.from == options_.local_peer || !ValidId(request.route.from) || !prepare || request.term == 0 ||
+      request.term > kMaxPosition || position.index == 0 || position.index >= kMaxPosition || position.term == 0 ||
+      position.term > request.term || voters.peers.empty() || !ValidPeers(voters.peers) ||
+      !ValidPeers(voters.old_peers)) {
     return Invalid();
   }
 
@@ -70,8 +70,8 @@ std::error_code FollowerReceiver::ReceiveSnapshot(protocol::SnapshotRequest requ
   return {};
 }
 
-std::error_code FollowerReceiver::InstallSnapshot(uint64_t id, const StagedInstall* stage,
-                                                  protocol::SnapshotResponse& response) {
+std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* stage,
+                                              protocol::SnapshotResponse& response) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -138,7 +138,7 @@ std::error_code FollowerReceiver::InstallSnapshot(uint64_t id, const StagedInsta
   return reply(true);
 }
 
-std::error_code FollowerReceiver::CaptureAt(uint64_t applied, const CaptureSnapshot& capture) {
+std::error_code ReplicaState::CaptureAt(uint64_t applied, const CaptureSnapshot& capture) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -186,8 +186,7 @@ std::error_code FollowerReceiver::CaptureAt(uint64_t applied, const CaptureSnaps
   return {};
 }
 
-std::error_code FollowerReceiver::BuildSnapshot(std::string_view peer, protocol::SnapshotRequest& request,
-                                                uint64_t& id) {
+std::error_code ReplicaState::BuildSnapshot(std::string_view peer, protocol::SnapshotRequest& request, uint64_t& id) {
   Status leader;
   if (auto ec = GetStatus(leader)) {
     return ec;
@@ -219,14 +218,14 @@ std::error_code FollowerReceiver::BuildSnapshot(std::string_view peer, protocol:
   return {};
 }
 
-bool FollowerReceiver::HasPendingSnapshot(std::string_view peer, uint64_t id) const {
+bool ReplicaState::HasPendingSnapshot(std::string_view peer, uint64_t id) const {
   const auto remote = progress_.find(peer);
   return remote != progress_.end() && remote->second.pending && remote->second.pending->snapshot &&
          remote->second.pending->id == id;
 }
 
-std::error_code FollowerReceiver::CompleteSnapshot(std::string_view peer, uint64_t id,
-                                                   const protocol::SnapshotResponse* response, bool* contact) {
+std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t id,
+                                               const protocol::SnapshotResponse* response, bool* contact) {
   if (contact) {
     *contact = false;
   }
@@ -274,4 +273,4 @@ std::error_code FollowerReceiver::CompleteSnapshot(std::string_view peer, uint64
   return {};
 }
 
-}  // namespace quorumkit::braft
+}  // namespace quorumkit::detail

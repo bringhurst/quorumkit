@@ -1,6 +1,7 @@
 #include <utility>
 
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "replica_state.hpp"
 #include "snapshot_transfer.pb.h"
 
 namespace quorumkit::braft {
@@ -41,7 +42,7 @@ std::error_code FollowerReceiver::TimeoutNow(const RpcPacket& request, RpcPacket
   const protocol::TransferRequest transfer{
       .route = {.group = message.group_id(), .from = message.server_id(), .to = message.peer_id()},
       .term = static_cast<uint64_t>(message.term())};
-  if (auto ec = ReceiveTransfer(transfer, result)) {
+  if (auto ec = state_->ReceiveTransfer(transfer, result)) {
     return ec;
   }
 
@@ -53,7 +54,7 @@ std::error_code FollowerReceiver::TimeoutNow(const RpcPacket& request, RpcPacket
 
 std::error_code FollowerReceiver::MakeTimeoutNow(std::string_view peer, RpcPacket& request) const {
   protocol::TransferRequest transfer;
-  if (auto ec = BuildTransfer(peer, transfer)) {
+  if (auto ec = state_->BuildTransfer(peer, transfer)) {
     return ec;
   }
 
@@ -72,7 +73,7 @@ std::error_code FollowerReceiver::FinishTimeoutNow(const RpcPacket& response) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  return CompleteTransfer({.term = static_cast<uint64_t>(reply.term()), .accepted = reply.success()});
+  return state_->CompleteTransfer({.term = static_cast<uint64_t>(reply.term()), .accepted = reply.success()});
 }
 
 }  // namespace quorumkit::braft
