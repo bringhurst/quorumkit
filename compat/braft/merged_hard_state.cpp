@@ -33,7 +33,7 @@ struct Store {
   std::set<std::string> keys;
 };
 
-std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, std::error_code& ec) {
+std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, MergedStore mode, std::error_code& ec) {
   File directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
   struct stat info{};
   if (directory.Get() < 0 || fstat(directory.Get(), &info) != 0) {
@@ -68,11 +68,19 @@ std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, std::error_c
     return {};
   }
 
-  // Only an empty directory may start a database. Do not replace a store
-  // that lost its CURRENT file.
+  // Only an empty directory may start a database. Removal requires an
+  // existing database so an empty metadata directory cannot pass validation.
   leveldb::Options options;
-  options.create_if_missing = std::filesystem::is_empty(path, ec);
-  if (ec) {
+  if (mode == MergedStore::kCreateIfEmpty) {
+    options.create_if_missing = std::filesystem::is_empty(path, ec);
+    if (ec) {
+      return {};
+    }
+  } else if (fstatat(directory.Get(), "CURRENT", &info, AT_SYMLINK_NOFOLLOW) != 0) {
+    ec = SysError();
+    return {};
+  } else if (!S_ISREG(info.st_mode)) {
+    ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
 
@@ -129,6 +137,13 @@ class Row final : public MergedHardState {
     return status.ok() ? SyncDirectory(store_->directory.Get()) : DatabaseError(status);
   }
 
+  std::error_code Remove() override {
+    leveldb::WriteOptions options;
+    options.sync = true;
+    const auto status = store_->db->Delete(options, key_);
+    return status.ok() ? SyncDirectory(store_->directory.Get()) : DatabaseError(status);
+  }
+
  private:
   std::shared_ptr<Store> store_;
   std::string key_;
@@ -137,14 +152,14 @@ class Row final : public MergedHardState {
 }  // namespace
 
 std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path& directory, const std::string& key,
-                                                     std::error_code& ec) {
+                                                     std::error_code& ec, MergedStore mode) {
   ec.clear();
   if (key.empty() || key.find('\0') != std::string::npos) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
 
-  auto store = OpenStore(directory, ec);
+  auto store = OpenStore(directory, mode, ec);
   if (!store) {
     return {};
   }
@@ -159,7 +174,7 @@ std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path
 }
 #else
 std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path&, const std::string&,
-                                                     std::error_code& ec) {
+                                                     std::error_code& ec, MergedStore) {
   ec = std::make_error_code(std::errc::not_supported);
   return {};
 }

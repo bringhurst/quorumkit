@@ -11,8 +11,8 @@
 
 #include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
-#include "local_path.hpp"
 #include "log_flags.hpp"
+#include "metadata_paths.hpp"
 #include "peer_id.hpp"
 #include "quorumkit/braft/election_timing.hpp"
 #include "services.hpp"
@@ -98,37 +98,6 @@ bool DecodeVoters(std::span<const std::string> names, std::vector<PeerId>& voter
   return true;
 }
 
-struct MetaPaths {
-  std::filesystem::path primary;
-  std::filesystem::path mixed_db{};
-  bool uses_leveldb = false;
-};
-
-std::optional<MetaPaths> ParseMetaPaths(std::string_view uri) {
-  if (auto path = LocalPath(uri)) {
-    return MetaPaths{.primary = std::move(*path)};
-  }
-
-  if (auto path = LocalPath(uri, "local-merged://")) {
-    return MetaPaths{.primary = std::move(*path), .uses_leveldb = true};
-  }
-
-  constexpr std::string_view prefix = "local-mixed://merged_path=";
-  constexpr std::string_view separator = "&&single_path=";
-  const auto split = uri.find(separator, prefix.size());
-  if (!uri.starts_with(prefix) || split == uri.npos) {
-    return std::nullopt;
-  }
-
-  auto db = LocalPath(uri.substr(prefix.size(), split - prefix.size()), "");
-  auto flat = LocalPath(uri.substr(split + separator.size()), "");
-  if (!db || !flat) {
-    return std::nullopt;
-  }
-
-  return MetaPaths{.primary = std::move(*flat), .mixed_db = std::move(*db), .uses_leveldb = true};
-}
-
 }  // namespace
 
 class NodeImpl final {
@@ -153,7 +122,7 @@ class NodeImpl final {
 
     const bool snapshots = !options.snapshot_uri.empty();
     auto log = LocalPath(options.log_uri);
-    auto metadata = ParseMetaPaths(options.raft_meta_uri);
+    auto metadata = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
     if (!log || !metadata || !snapshot) {
       return ENOTSUP;

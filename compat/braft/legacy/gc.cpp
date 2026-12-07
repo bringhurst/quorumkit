@@ -5,9 +5,10 @@
 #include <utility>
 #include <vector>
 
+#include "../merged_hard_state.hpp"
 #include "../segment_storage.hpp"
 #include "../snapshot_directories.hpp"
-#include "local_path.hpp"
+#include "metadata_paths.hpp"
 
 namespace braft {
 namespace {
@@ -49,13 +50,16 @@ std::error_code PrepareRemoval(const std::filesystem::path& path, std::vector<st
   return {};
 }
 
-std::error_code RemoveLocalData(const compat::StorageDirectories& paths) {
+std::error_code RemoveReplica(const compat::StorageDirectories& paths, const std::string* merged_key) {
   if (auto ec = storage::CheckStoragePaths(paths, storage::MissingDirectory::kAllow)) {
     return ec;
   }
 
+  const bool flat = !merged_key || !paths.merged_raft_meta.empty();
+  const auto local_meta = flat ? paths.raft_meta : std::filesystem::path{};
   std::vector<storage::File> locks;
-  const auto root = compat::legacy::StandardStorageRoot(paths.log, paths.raft_meta, paths.snapshot);
+  const auto root =
+      merged_key ? std::filesystem::path{} : compat::legacy::StandardStorageRoot(paths.log, local_meta, paths.snapshot);
   std::error_code error;
   if (!root.empty() && std::filesystem::exists(root, error)) {
     if (auto ec = storage::LockDirectory(root, locks)) {
@@ -68,14 +72,16 @@ std::error_code RemoveLocalData(const compat::StorageDirectories& paths) {
   }
 
   std::vector<Removal> removals;
-  for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot}) {
+  for (const auto* path : {&paths.log, &paths.snapshot, &local_meta}) {
     if (auto ec = PrepareRemoval(*path, locks, removals)) {
       return ec;
     }
   }
 
-  if (auto ec = storage::CheckFlatMetadata(paths.raft_meta)) {
-    return ec;
+  if (flat) {
+    if (auto ec = storage::CheckFlatMetadata(local_meta)) {
+      return ec;
+    }
   }
 
   if (!paths.snapshot.empty() && std::filesystem::exists(paths.snapshot, error)) {
@@ -95,6 +101,16 @@ std::error_code RemoveLocalData(const compat::StorageDirectories& paths) {
     return error;
   }
 
+  std::unique_ptr<storage::MergedHardState> row;
+  if (merged_key) {
+    const auto& db = flat ? paths.merged_raft_meta : paths.raft_meta;
+    row = storage::OpenMergedHardState(db, *merged_key, error, storage::MergedStore::kExisting);
+    if (error) {
+      return error;
+    }
+  }
+
+  // Keep the vote until after the replica's log and snapshot are gone.
   for (const auto& removal : removals) {
     if (removal.path) {
       std::filesystem::remove_all(*removal.path, error);
@@ -108,14 +124,14 @@ std::error_code RemoveLocalData(const compat::StorageDirectories& paths) {
     }
   }
 
-  return {};
+  return row ? row->Remove() : std::error_code{};
 }
 
 }  // namespace
 
 int gc_raft_data(const GCOptions& options) {
   auto log = compat::legacy::LocalPath(options.log_uri);
-  auto meta = compat::legacy::LocalPath(options.raft_meta_uri);
+  auto meta = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
   auto snapshot = options.snapshot_uri.empty() ? std::optional{std::filesystem::path{}}
                                                : compat::legacy::LocalPath(options.snapshot_uri);
   if (!log || !meta || !snapshot) {
@@ -123,8 +139,11 @@ int gc_raft_data(const GCOptions& options) {
     return -1;
   }
 
-  if (auto ec =
-          RemoveLocalData({.log = std::move(*log), .raft_meta = std::move(*meta), .snapshot = std::move(*snapshot)})) {
+  const compat::StorageDirectories paths{.log = std::move(*log),
+                                         .raft_meta = std::move(meta->primary),
+                                         .snapshot = std::move(*snapshot),
+                                         .merged_raft_meta = std::move(meta->mixed_db)};
+  if (auto ec = RemoveReplica(paths, meta->uses_leveldb ? &options.vgid : nullptr)) {
     errno = ec.value();
     return -1;
   }

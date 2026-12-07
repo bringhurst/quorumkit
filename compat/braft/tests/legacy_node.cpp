@@ -699,6 +699,88 @@ void OpenMergedMetadata() {
   assert(reopened.read_committed_user_log(1, &log).ok());
   assert(log.log_data().to_string() == "first");
 }
+
+void RemoveMergedMetadata(bool mixed) {
+  DataDirectory store;
+  Server server;
+  const auto db = store.Path() / "shared";
+  const auto flat = store.Path() / "flat";
+  const auto records = store.Path() / "first";
+  const auto other_records = store.Path() / "other";
+  for (const auto& path : {db, flat, records, other_records}) {
+    assert(std::filesystem::create_directory(path));
+  }
+
+  App app;
+  App other_app;
+  auto options = store.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  options.log_uri = "local://" + records.string();
+  options.raft_meta_uri = mixed ? "local-mixed://merged_path=" + db.string() + "&&single_path=" + flat.string()
+                                : "local-merged://" + db.string();
+  auto other_options = options;
+  other_options.fsm = &other_app;
+  other_options.log_uri = "local://" + other_records.string();
+  other_options.raft_meta_uri = "local-merged://" + db.string();
+
+  braft::Node node("remove", server.peer());
+  braft::Node other("keep", server.peer());
+  assert(node.init(options) == 0 && other.init(other_options) == 0);
+  const auto term = app.WaitForLeader();
+  assert(other_app.WaitForLeader() == term);
+  assert(Submit(node, "discard") == 0 && Submit(other, "keep") == 0);
+
+  const braft::GCOptions gc{
+      .vgid = "remove_7", .log_uri = options.log_uri, .raft_meta_uri = options.raft_meta_uri, .snapshot_uri = {}};
+  auto row_only = gc;
+  row_only.log_uri = "local://" + (store.Path() / "absent").string();
+  row_only.raft_meta_uri = other_options.raft_meta_uri;
+  assert(braft::gc_raft_data(row_only) == -1 && errno == EBUSY);
+  assert(braft::gc_raft_data(gc) == -1);
+
+  node.shutdown(nullptr);
+  node.join();
+  const auto empty = store.Path() / "empty";
+  assert(std::filesystem::create_directory(empty));
+  auto wrong_db = gc;
+  wrong_db.raft_meta_uri = "local-merged://" + empty.string();
+  assert(braft::gc_raft_data(wrong_db) == -1 && errno == ENOENT);
+  assert(std::filesystem::is_empty(empty) && std::filesystem::exists(records));
+
+  assert(braft::gc_raft_data(gc) == 0);
+  assert(!std::filesystem::exists(records));
+  assert(std::filesystem::exists(flat) == !mixed);
+  assert(std::filesystem::is_regular_file(db / "CURRENT"));
+  assert(braft::gc_raft_data(gc) == 0);
+  assert(Submit(other, "still open") == 0);
+
+  assert(std::filesystem::create_directory(records));
+  if (mixed) {
+    assert(std::filesystem::create_directory(flat));
+  }
+
+  App fresh;
+  options.fsm = &fresh;
+  braft::Node reopened("remove", server.peer());
+  assert(reopened.init(options) == 0);
+  assert(fresh.WaitForLeader() == term);
+  assert(Submit(reopened, "fresh") == 0);
+  braft::UserLog log;
+  assert(reopened.read_committed_user_log(1, &log).ok());
+  assert(log.log_data().to_string() == "fresh");
+
+  other.shutdown(nullptr);
+  other.join();
+  App recovered;
+  other_options.fsm = &recovered;
+  braft::Node kept("keep", server.peer());
+  assert(kept.init(other_options) == 0);
+  assert(recovered.WaitForLeader() > term);
+  assert(kept.read_committed_user_log(1, &log).ok());
+  assert(log.log_data().to_string() == "keep");
+  assert(kept.read_committed_user_log(3, &log).ok());
+  assert(log.log_data().to_string() == "still open");
+}
 #endif
 
 braft::BootstrapOptions OptionsForBootstrap(const std::filesystem::path& root, const braft::PeerId& peer, App& app,
@@ -911,6 +993,8 @@ int main(int argc, char** argv) {
   BootstrapReplica(0);
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
+  RemoveMergedMetadata(false);
+  RemoveMergedMetadata(true);
 #endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   BootstrapReplica(42);
