@@ -151,7 +151,7 @@ std::error_code ReplicaState::Persist(quorumkit::HardState state) {
 }
 
 std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protocol::VoteResponse& response,
-                                   bool pre_vote) {
+                                   bool pre_vote, bool hold_vote) {
   if (failed_) {
     return Stopped();
   }
@@ -165,8 +165,11 @@ std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protoco
 
   const auto previous_term = durable_.term;
   bool granted = false;
+  std::optional<bool> rejected_by_lease;
   if (HasVoter(voters_, options_.local_peer) && HasVoter(voters_, request.route.from)) {
-    if (pre_vote) {
+    if (hold_vote) {
+      rejected_by_lease = replica_.PreVote(request.term, request.last_log);
+    } else if (pre_vote) {
       granted = replica_.PreVote(request.term, request.last_log);
     } else {
       const auto candidate = PeerNumber(request.route.from);
@@ -182,7 +185,10 @@ std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protoco
     }
   }
 
-  response = {.term = durable_.term, .granted = granted, .previous_term = previous_term};
+  response = {.term = durable_.term,
+              .granted = granted,
+              .previous_term = previous_term,
+              .rejected_by_lease = rejected_by_lease};
   return {};
 }
 
@@ -292,7 +298,7 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
 }
 
 std::error_code ReplicaState::ReceiveTransfer(const protocol::TransferRequest& request,
-                                              protocol::TransferResponse& response) {
+                                              protocol::TransferResponse& response, bool hold_vote) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -309,8 +315,8 @@ std::error_code ReplicaState::ReceiveTransfer(const protocol::TransferRequest& r
     if (auto ec = ObserveHigherTerm(request.term)) {
       return ec;
     }
-  } else if (request.term == durable_.term && status.role == QUORUMKIT_FOLLOWER && heard_leader_term_ == request.term &&
-             heard_leader_ == request.route.from && durable_.term < kMaxTerm &&
+  } else if (!hold_vote && request.term == durable_.term && status.role == QUORUMKIT_FOLLOWER &&
+             heard_leader_term_ == request.term && heard_leader_ == request.route.from && durable_.term < kMaxTerm &&
              HasVoter(voters_, options_.local_peer)) {
     if (auto ec = BeginCampaign(status)) {
       return ec;

@@ -39,6 +39,7 @@ Driver::Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, 
       apply_(std::move(apply)),
       following_changed_(std::move(following_changed)),
       now_(now),
+      vote_wait_started_(now),
       election_deadline_(now),
       applied_(applied),
       random_state_(PeerSeed(self_, options_.seed)) {
@@ -150,7 +151,7 @@ std::optional<TimeMs> Driver::NextDeadline() const {
   }
 
   if (status.role != QUORUMKIT_LEADER) {
-    return std::min(election_deadline_, campaign_deadline_.value_or(election_deadline_));
+    return ElectionDeadline();
   }
 
   auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
@@ -209,6 +210,17 @@ void Driver::ResetElection() {
   const auto jitter = sample % (static_cast<uint64_t>(options_.election_jitter_ms) + 1);
   election_deadline_ = After(now_, options_.election_timeout_ms + jitter);
 }
+
+TimeMs Driver::ElectionDeadline() const {
+  auto deadline = std::min(election_deadline_, campaign_deadline_.value_or(election_deadline_));
+  if (options_.voter_holdoff_ms != 0) {
+    deadline = std::max(deadline, After(vote_wait_started_, options_.voter_holdoff_ms));
+  }
+
+  return deadline;
+}
+
+bool Driver::HoldingVotes() const { return now_ - vote_wait_started_ < options_.voter_holdoff_ms; }
 
 void Driver::ResetVoterCatchup() {
   const auto timeout =
@@ -497,7 +509,7 @@ std::error_code Driver::Tick(TimeMs now) {
     return before.role == QUORUMKIT_LEADER && now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
   }
 
-  if (now < std::min(election_deadline_, campaign_deadline_.value_or(election_deadline_))) {
+  if (now < ElectionDeadline() || HoldingVotes()) {
     return {};
   }
 
@@ -559,7 +571,7 @@ std::error_code Driver::ReceiveVote(TimeMs now, const protocol::VoteRequest& req
   }
 
   protocol::VoteResponse response{};
-  const auto result = replica_->Vote(request, response, pre_vote);
+  const auto result = replica_->Vote(request, response, pre_vote, HoldingVotes());
   if (auto ec = EndEvent(before, result, !pre_vote && response.granted)) {
     return ec;
   }
@@ -578,6 +590,10 @@ std::error_code Driver::ReceiveAppend(TimeMs now, const protocol::AppendHeader& 
   protocol::AppendResponse response;
   bool contact = false;
   const auto result = replica_->ReceiveAppend(header, entries, response, contact);
+  if (contact) {
+    vote_wait_started_ = now;
+  }
+
   if (auto ec = EndEvent(before, result, contact)) {
     return ec;
   }
@@ -594,7 +610,7 @@ std::error_code Driver::ReceiveTransfer(TimeMs now, const protocol::TransferRequ
   }
 
   protocol::TransferResponse response;
-  if (auto ec = EndEvent(before, replica_->ReceiveTransfer(request, response))) {
+  if (auto ec = EndEvent(before, replica_->ReceiveTransfer(request, response, HoldingVotes()))) {
     return ec;
   }
 
@@ -612,6 +628,10 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, protocol::SnapshotReque
 
   detail::ReplicaState::SnapshotAdmission result;
   const auto ec = replica_->ReceiveSnapshot(std::move(request), prepare, result);
+  if (result.contact) {
+    vote_wait_started_ = now;
+  }
+
   if (auto error = EndEvent(before, ec, result.contact)) {
     return error;
   }

@@ -29,6 +29,9 @@ struct DriverOptions {
   bool renew_voter_catchup = false;
   uint32_t voter_catchup_margin = 0;
 
+  // Delay votes and campaigns after open or leader contact. Zero turns it off.
+  uint32_t voter_holdoff_ms = 0;
+
   // The address used by this replica's snapshot reader. With an empty
   // value, offers must use the endpoint in the local braft ID.
   std::string snapshot_address{};

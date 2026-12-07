@@ -44,6 +44,10 @@ struct DriverOptions {
   // Allow a confirmed learner to lag this many entries, past the snapshot base.
   uint32_t voter_catchup_margin = 0;
   bool send_snapshots = true;
+
+  // Wait this long after opening or hearing a leader before voting. Zero
+  // turns it off. Use a clock that measures elapsed time at the voter.
+  uint32_t voter_holdoff_ms = 0;
 };
 
 struct ReplicaConfig {
@@ -245,6 +249,8 @@ class Driver final {
   [[nodiscard]] std::error_code ApplyCommitted();
   void ObserveFollowing(const Status& status);
   void ResetElection();
+  [[nodiscard]] TimeMs ElectionDeadline() const;
+  [[nodiscard]] bool HoldingVotes() const;
   void ResetVoterCatchup();
   [[nodiscard]] std::error_code UpdateElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
                                                      uint32_t heartbeat_ms, bool campaign);
@@ -258,6 +264,7 @@ class Driver final {
   std::vector<OutboundRequest> outgoing_;
   std::map<std::string, TimeMs, std::less<>> last_contact_;
   TimeMs now_;
+  TimeMs vote_wait_started_;
   TimeMs election_deadline_;
   std::optional<TimeMs> campaign_deadline_;
   TimeMs heartbeat_deadline_ = 0;

@@ -42,6 +42,13 @@ move to a new address or use several addresses without changing the voter
 list. Deliver the reply with the original request token, even when the
 transport chooses a different address for the next request.
 
+`voter_holdoff_ms` delays votes, pre-votes, and local campaigns after open
+or contact from a leader. This includes campaigns requested by a transfer.
+A vote refused during the wait leaves the term and vote unchanged. Zero
+keeps the default election behavior. The host must use a clock that
+measures elapsed time and authorize leader traffic. This option does not
+establish a leader lease for reading application state.
+
 `Appended` means a proposal is durable in the local log. It runs before
 inline apply so the host can register a callback for client completion.
 A proposal can still be lost if the leader changes before it commits.
