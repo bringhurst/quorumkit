@@ -11,3 +11,10 @@ message GetLeaderRequest {
 message GetLeaderResponse {
   required string leader_id = 1;
 }
+
+message SnapshotRequest {
+  required string group_id = 1;
+  optional string peer_id = 2;
+}
+
+message SnapshotResponse {}

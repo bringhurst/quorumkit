@@ -67,6 +67,12 @@ is separate from the one for Raft and file traffic. Approve a query without a
 peer ID at both the group and peer levels. A reply reports the replica's
 last known leader. It does not grant a read lease.
 
+The CLI can also take a snapshot when the policy allows `kCaptureSnapshot`
+and the replica has a capture callback. Choose a peer when the listener
+hosts several replicas of the group. The replica captures state at its
+applied index and replies after storing the snapshot. A snapshot already at
+that index needs no new write.
+
 `ChangeVoters()` starts a change after the outstanding log has committed.
 The leader catches up new peers, commits a joint configuration with both
 quorums, and commits the final configuration. A removed leader steps down.

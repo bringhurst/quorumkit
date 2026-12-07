@@ -76,8 +76,9 @@ std::error_code NotFound() { return std::make_error_code(std::errc::no_such_file
 
 std::error_code Denied() { return std::make_error_code(std::errc::permission_denied); }
 
-std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> LeaderRoutes(Routes& routes,
-                                                                                      const RpcAddress& address) {
+std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> CliRoutes(Routes& routes,
+                                                                                   const RpcAddress& address,
+                                                                                   RpcMethod method) {
   std::scoped_lock lock(routes.mutex);
   std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> matches;
   for (auto it = routes.replicas.lower_bound({address.group, address.recipient});
@@ -87,7 +88,7 @@ std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> LeaderR
       break;
     }
 
-    if (it->second->leader) {
+    if (method != RpcMethod::kGetLeader || it->second->leader) {
       matches.emplace_back(peer, it->second);
     }
   }
@@ -95,20 +96,28 @@ std::vector<std::pair<std::string, std::shared_ptr<const ReplicaRoute>>> LeaderR
   return matches;
 }
 
-std::error_code GetLeader(Routes& routes, const RpcEndpoint::Authorize& authorize, RpcAddress address,
-                          RpcPacket& response) {
-  constexpr auto method = RpcMethod::kGetLeader;
-  if (!detail::ValidId(address.group) || address.recipient.find('\0') != std::string::npos) {
-    return Invalid();
+void DispatchCli(Routes& routes, const RpcEndpoint::Authorize& authorize, RpcMethod method, RpcAddress address,
+                 RpcPacket packet, RpcReply done) {
+  if (!packet.attachment.empty() || !detail::ValidId(address.group) ||
+      address.recipient.find('\0') != std::string::npos) {
+    done(Invalid(), {});
+    return;
   }
 
   if (!authorize(method, address)) {
-    return Denied();
+    done(Denied(), {});
+    return;
   }
 
-  const auto matches = LeaderRoutes(routes, address);
+  const auto matches = CliRoutes(routes, address, method);
   if (matches.empty()) {
-    return NotFound();
+    done(NotFound(), {});
+    return;
+  }
+
+  if (method != RpcMethod::kGetLeader && matches.size() != 1) {
+    done(Invalid(), {});
+    return;
   }
 
   const bool group_query = address.recipient.empty();
@@ -122,14 +131,23 @@ std::error_code GetLeader(Routes& routes, const RpcEndpoint::Authorize& authoriz
     }
 
     allowed = true;
+    if (method != RpcMethod::kGetLeader) {
+      route->dispatch(method, std::move(packet), std::move(done));
+      return;
+    }
+
     if (auto leader = route->leader(); leader && !leader->empty()) {
       compat::wire::GetLeaderResponse reply;
       reply.set_leader_id(*leader);
-      return reply.SerializeToString(&response.body) ? std::error_code{} : std::make_error_code(std::errc::io_error);
+      RpcPacket response;
+      const auto error =
+          reply.SerializeToString(&response.body) ? std::error_code{} : std::make_error_code(std::errc::io_error);
+      done(error, std::move(response));
+      return;
     }
   }
 
-  return allowed ? std::make_error_code(std::errc::resource_unavailable_try_again) : Denied();
+  done(allowed ? std::make_error_code(std::errc::resource_unavailable_try_again) : Denied(), {});
 }
 
 }  // namespace
@@ -197,12 +215,10 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Listen(std::string address, int thread
   }
 
   if (authorize_cli) {
-    impl->cli = MakeAddressedCliRpcService(
-        [routes = impl->routes, policy = std::move(authorize_cli)](auto, const auto& from, auto packet, auto done) {
-          RpcPacket reply;
-          const auto error = packet.attachment.empty() ? GetLeader(*routes, policy, from, reply) : Invalid();
-          done(error, std::move(reply));
-        });
+    impl->cli = MakeAddressedCliRpcService([routes = impl->routes, policy = std::move(authorize_cli)](
+                                               auto method, const auto& from, auto packet, auto done) {
+      DispatchCli(*routes, policy, method, from, std::move(packet), std::move(done));
+    });
     if (!impl->cli || impl->server.AddService(impl->cli.get(), brpc::SERVER_DOESNT_OWN_SERVICE) != 0) {
       ec = std::make_error_code(std::errc::io_error);
       return {};

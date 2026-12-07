@@ -1,3 +1,4 @@
+#include <braft/cli.h>
 #include <braft/cli.pb.h>
 #include <braft/raft.h>
 #include <braft/raft.pb.h>
@@ -358,20 +359,38 @@ void MixedPeers() {
   const auto braft_peer = server.Peer();
 
   std::atomic<bool> allow_peer = true;
+  std::atomic<bool> allow_snapshot = false;
   std::error_code error;
   auto runtime = compat::LiveRuntime::Start(
       {.listen = "127.0.0.1:0",
        .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; },
        .authorize_cli =
-           [&allow_peer](auto method, const auto& address) {
-             return method == compat::RpcMethod::kGetLeader && address.remote_ip == "127.0.0.1" &&
-                    address.group == kGroup && (address.recipient.empty() || allow_peer.load());
+           [&allow_peer, &allow_snapshot](auto method, const auto& address) {
+             const bool allowed = method == compat::RpcMethod::kGetLeader ||
+                                  (method == compat::RpcMethod::kCaptureSnapshot && allow_snapshot.load());
+             return allowed && address.remote_ip == "127.0.0.1" && address.group == kGroup &&
+                    (address.recipient.empty() || allow_peer.load());
            }},
       error);
   Check(error, "listen on QuorumKit port");
   const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
 
   const std::string first("quorumkit\0write", 15);
+  std::atomic<bool> fail_capture = false;
+  std::atomic<unsigned> captures = 0;
+  const auto capture = [&](const auto& directory, auto& files) {
+    ++captures;
+    if (fail_capture) {
+      return std::make_error_code(std::errc::io_error);
+    }
+
+    std::ofstream file(directory / "state", std::ios::binary);
+    file.write(first.data(), first.size());
+    file.close();
+    files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+    return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+  };
+
   StockState stock_state;
   Applied applied;
   auto replica =
@@ -391,7 +410,7 @@ void MixedPeers() {
                                        return std::error_code{};
                                      },
                                  .load = {},
-                                 .capture = {},
+                                 .capture = capture,
                                  .view = [&](const auto& view) { applied.Observe(view); },
                                  .failed = {}},
                                 error);
@@ -412,16 +431,19 @@ void MixedPeers() {
 
   Submit(*replica, first_term, first);
   applied.WaitForData({first});
-  const auto save = [&first](auto& driver, auto now) {
-    return driver.SaveSnapshot(now, [&first](const auto& directory, auto& files) {
-      std::ofstream file(directory / "state", std::ios::binary);
-      file.write(first.data(), first.size());
-      file.close();
-      files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
-      return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
-    });
-  };
-  RunCommand(*replica, save, "publish QuorumKit snapshot");
+
+  braft::cli::CliOptions cli;
+  cli.timeout_ms = 3000;
+  cli.max_retry = 0;
+  const auto save = [&] { return braft::cli::snapshot(kGroup, braft::PeerId(local), cli); };
+  Require(save().error_code() == EACCES, "deny snapshot requests by method");
+  Require(captures == 0, "do not capture on denial");
+  allow_snapshot = true;
+  fail_capture = true;
+  Require(save().error_code() == EIO, "report capture errors");
+  fail_capture = false;
+  Require(save().ok(), "publish QuorumKit snapshot through braft CLI");
+  Require(save().ok() && captures == 2, "skip capture at the current snapshot index");
 
   const auto snapshot_storage = root.Path() / "quorumkit" / "snapshot";
   std::optional<compat::PublishedSnapshot> original;
@@ -437,7 +459,7 @@ void MixedPeers() {
       "add a stock braft voter");
   stock_state.applied.WaitForData({first});
   applied.WaitForTwoVoters();
-  RunCommand(*replica, save, "publish snapshot with the new voters");
+  Require(save().ok() && captures == 3, "publish a snapshot with the new voters");
 
   RunCommand(
       *replica,
