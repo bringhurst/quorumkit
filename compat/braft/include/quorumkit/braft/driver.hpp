@@ -135,6 +135,7 @@ class Driver final {
   // Pause proposals and membership changes for one election timeout. Send
   // TimeoutNow once the target catches up. Pass no peer to select the voter
   // with the highest confirmed match. Observe the new leader by term.
+  // Transfer to another voter is unsupported with voter holdoff enabled.
   [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer);
   [[nodiscard]] bool TransferInProgress() const;
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;

@@ -223,6 +223,7 @@ class Driver final {
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   // Cancel only before a joint configuration is written.
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
+  // Transfer to another voter is unsupported with voter holdoff enabled.
   [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer);
   [[nodiscard]] bool TransferInProgress() const;
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;

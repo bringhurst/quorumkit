@@ -56,8 +56,13 @@ transport chooses a different address for the next request.
 
 `voter_holdoff_ms` delays votes, pre-votes, and local campaigns after open
 or contact from a leader. This includes campaigns requested by a transfer.
-A vote refused during the wait leaves the term and vote unchanged. Zero
-keeps the default election behavior. The host must use a clock that
+A vote refused during the wait leaves the term and vote unchanged.
+With holdoff enabled, a leader refuses transfer to another voter with
+`operation_not_supported`. A heartbeat can renew the target's holdoff
+right before a transfer request. A current-term refusal from the target
+ends an admitted transfer and lets the leader accept proposals again.
+
+Zero keeps the default election behavior. The host must use a clock that
 measures elapsed time and authorize leader traffic. This option does not
 establish a leader lease for reading application state.
 
