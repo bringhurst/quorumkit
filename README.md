@@ -96,12 +96,17 @@ It also appends and replaces suffixes, rotates segment files, and advances
 while QuorumKit owns the directory. The storage test gives rewritten segments
 back to braft and reads their contents.
 
+The [snapshot manifest codec](compat/braft/include/quorumkit/braft/snapshot_manifest.hpp)
+reads `__raft_snapshot_meta` from the latest published snapshot directory. It
+preserves the snapshot position, joint configuration, and per-file metadata.
+The host owns snapshot files and directory publication.
+
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
 build `test_quorumkit_hard_state`, `test_quorumkit_log_record`,
-`test_quorumkit_append_entries`, and `test_quorumkit_follower`. Run
-`ctest -L quorumkit` in that build directory. The storage tests reopen term,
-vote, and log metadata with braft. They also read and write records using
-both segment checksums.
+`test_quorumkit_append_entries`, `test_quorumkit_follower`, and
+`test_quorumkit_snapshot`. Run `ctest -L quorumkit` in that build directory.
+The storage tests reopen term, vote, log, and snapshot metadata with braft.
+They also read and write records using both segment checksums.
 
 [`FollowerReceiver`](compat/braft/include/quorumkit/braft/follower_receiver.hpp)
 reads braft pre-vote, `RequestVote`, and `AppendEntries` bodies. It runs the Lean rules
@@ -113,7 +118,9 @@ committed entries by index and applies them in order.
 
 The Northguard tests use braft protobuf types and reopen the files with braft.
 They exercise suffix replacement, recovery of joint and final configurations,
-and errors before the vote and append replies.
+and errors before the vote and append replies. One test starts from a braft
+snapshot manifest and log suffix, writes through QuorumKit, then reopens the
+log with braft.
 
 The [append codec](compat/braft/include/quorumkit/braft/append_entries.hpp)
 encodes and decodes `AppendEntries` protobuf bodies and the data attachment.
