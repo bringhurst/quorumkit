@@ -23,7 +23,9 @@ access policy. The peer IDs in an RPC are claims made by the sender.
 `QUORUMKIT_BUILD_BRAFT_CPP_SHIM` builds the `StateMachine` and `Iterator`
 callbacks against the selected braft headers. The callback library needs no
 braft binary. Each apply call presents one committed data entry. A failed
-apply stops the replica.
+apply stops the replica. `on_start_following` runs before applying entries
+from the new leader. `on_stop_following` runs on leader loss, term change,
+or shutdown.
 
 The shim implements `braft::add_service()` to register Raft and file RPCs on
 a caller-owned server. Use a fixed port on a private network. The shim

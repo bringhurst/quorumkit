@@ -9,10 +9,7 @@
 
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/braft/message.hpp"
-
-namespace quorumkit {
-class Driver;
-}
+#include "quorumkit/driver.hpp"
 
 namespace quorumkit::braft {
 
@@ -69,6 +66,7 @@ class Driver final {
   struct StartupCallbacks {
     std::function<std::error_code()> prepare;
     FollowerReceiver::LoadSnapshot load;
+    FollowingChanged following_changed{};
   };
 
   // The live host passes startup callbacks to select and load the published

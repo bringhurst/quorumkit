@@ -9,7 +9,9 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
@@ -98,6 +100,10 @@ class App final : public braft::StateMachine {
       {
         std::scoped_lock lock(mutex_);
         data_.push_back(bytes);
+        if (following_) {
+          leaders_at_apply_[bytes] = *following_;
+        }
+
         ready_.notify_all();
       }
 
@@ -117,11 +123,29 @@ class App final : public braft::StateMachine {
 
   void on_leader_start(int64_t term) override {
     std::scoped_lock lock(mutex_);
+    assert(!following_);
     term_ = term;
     ready_.notify_all();
   }
 
-  void on_shutdown() override { ++closed; }
+  void on_start_following(const braft::LeaderChangeContext& context) override {
+    std::scoped_lock lock(mutex_);
+    assert(!following_ && context.term() > 0);
+    following_ = context.leader_id();
+    following_term_ = context.term();
+  }
+
+  void on_stop_following(const braft::LeaderChangeContext& context) override {
+    std::scoped_lock lock(mutex_);
+    assert(following_ == context.leader_id() && following_term_ == context.term());
+    following_.reset();
+  }
+
+  void on_shutdown() override {
+    std::scoped_lock lock(mutex_);
+    assert(!following_);
+    ++closed;
+  }
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   void on_snapshot_save(braft::SnapshotWriter* writer, braft::Closure* done) override {
@@ -196,12 +220,20 @@ class App final : public braft::StateMachine {
     assert(data_ == expected);
   }
 
+  braft::PeerId LeaderAtApply(const std::string& data) {
+    std::scoped_lock lock(mutex_);
+    return leaders_at_apply_.at(data);
+  }
+
   int closed = 0;
 
  private:
   std::mutex mutex_;
   std::condition_variable ready_;
   std::vector<std::string> data_;
+  std::map<std::string, braft::PeerId> leaders_at_apply_;
+  std::optional<braft::PeerId> following_;
+  int64_t following_term_ = 0;
   std::size_t voters_ = 0;
   int64_t term_ = 0;
   std::promise<int> failed_;
@@ -259,11 +291,13 @@ void ChangeAndTransfer() {
   std::vector<braft::PeerId> listed;
   assert(leader.list_peers(&listed).ok() && voters.equals(listed));
   second.WaitForDataAndVoters({"first"}, 2);
+  assert(second.LeaderAtApply("first") == first_server.peer());
 
   assert(leader.transfer_leadership_to(second_server.peer()) == 0);
   assert(second.WaitForLeader() > term);
   assert(Submit(learner, "second") == 0);
   first.WaitForDataAndVoters({"first", "second"}, 2);
+  assert(first.LeaderAtApply("second") == second_server.peer());
   second.WaitForDataAndVoters({"first", "second"}, 2);
 
   Done remove;

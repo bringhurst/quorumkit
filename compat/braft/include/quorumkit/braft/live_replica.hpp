@@ -75,6 +75,9 @@ class LiveReplica final {
 
     // Report maintenance errors on the replica worker. The driver keeps running.
     std::function<void(std::error_code)> prune_failed{};
+
+    // Observe follower transitions before applying entries from the leader.
+    FollowingChanged following_changed{};
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;

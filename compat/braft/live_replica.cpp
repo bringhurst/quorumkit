@@ -306,7 +306,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     std::error_code ec;
-    const Driver::StartupCallbacks startup{.prepare = callbacks.prepare, .load = callbacks.load};
+    const Driver::StartupCallbacks startup{
+        .prepare = callbacks.prepare, .load = callbacks.load, .following_changed = callbacks.following_changed};
     auto opened = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec, &startup);
     if (!opened) {
       return ec;

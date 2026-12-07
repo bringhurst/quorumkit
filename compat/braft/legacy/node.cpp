@@ -152,7 +152,8 @@ class NodeImpl final {
         .load = {},
         .capture = {},
         .view = [this](const auto& view) { Publish(view); },
-        .failed = [this](auto error) { Fail(error); }};
+        .failed = [this](auto error) { Fail(error); },
+        .following_changed = [this](const auto& leader) { ObserveFollowing(leader); }};
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (snapshots) {
@@ -286,7 +287,9 @@ class NodeImpl final {
       }
 
       if (notify) {
-        EndLeadership({ENODESHUTDOWN, "Node is shut down"});
+        const butil::Status status{ENODESHUTDOWN, "Node is shut down"};
+        EndLeadership(status);
+        EndFollowing(status);
         machine_->on_shutdown();
         stopped_.set_value();
       }
@@ -348,10 +351,11 @@ class NodeImpl final {
       return {ENODESHUTDOWN, "Node is not open"};
     }
 
-    std::promise<butil::Status> done;
-    auto result = done.get_future();
-    if (!open->Post(
-            [&done, command = std::move(command)](auto& driver, auto now) { done.set_value(command(driver, now)); })) {
+    auto done = std::make_shared<std::promise<butil::Status>>();
+    auto result = done->get_future();
+    if (!open->Post([done = std::move(done), command = std::move(command)](auto& driver, auto now) {
+          done->set_value(command(driver, now));
+        })) {
       return {EBUSY, "Node is stopping or its queue is full"};
     }
 
@@ -361,6 +365,11 @@ class NodeImpl final {
   const NodeId id;
 
  private:
+  struct FollowedLeader {
+    PeerId peer;
+    int64_t term;
+  };
+
   struct Proposal {
     uint64_t term;
     Closure* done;
@@ -451,6 +460,37 @@ class NodeImpl final {
     }
   }
 
+  void ObserveFollowing(const std::optional<quorumkit::Following>& leader) {
+    CallbackScope callback;
+    if (!leader) {
+      EndFollowing({EPERM, "Node no longer follows the leader"});
+      return;
+    }
+
+    {
+      std::scoped_lock lock(view_mutex_);
+      if (state_ != STATE_SHUTTING) {
+        state_ = STATE_FOLLOWER;
+      }
+    }
+
+    const butil::Status status{ENEWLEADER, "Node follows a new leader"};
+    EndLeadership(status);
+    EndFollowing(status);
+    if (const auto peer = DecodePeer(leader->peer)) {
+      followed_ = FollowedLeader{.peer = *peer, .term = static_cast<int64_t>(leader->term)};
+      const LeaderChangeContext context(followed_->peer, followed_->term, status);
+      machine_->on_start_following(context);
+    }
+  }
+
+  void EndFollowing(const butil::Status& status) {
+    if (const auto old = std::exchange(followed_, std::nullopt)) {
+      const LeaderChangeContext context(old->peer, old->term, status);
+      machine_->on_stop_following(context);
+    }
+  }
+
   void Fail(std::error_code error) {
     CallbackScope callback;
     {
@@ -463,6 +503,7 @@ class NodeImpl final {
 
     const auto status = apply_error_.ok() ? ToStatus(error) : apply_error_;
     EndLeadership(status);
+    EndFollowing(status);
     Error failure;
     failure.set_type(apply_error_.ok() ? ERROR_TYPE_LOG : ERROR_TYPE_STATE_MACHINE);
     failure.status() = status;
@@ -493,6 +534,7 @@ class NodeImpl final {
   State state_ = STATE_UNINITIALIZED;
 
   uint64_t leader_term_ = 0;
+  std::optional<FollowedLeader> followed_;
   std::map<uint64_t, Proposal> pending_;
   butil::Status apply_error_;
 };

@@ -30,11 +30,12 @@ std::set<std::string> Voters(const VoterConfiguration& configuration) {
 }  // namespace
 
 Driver::Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
-               uint64_t applied, Apply apply)
+               uint64_t applied, Apply apply, FollowingChanged following_changed)
     : replica_(std::move(replica)),
       self_(std::move(self)),
       options_(std::move(options)),
       apply_(std::move(apply)),
+      following_changed_(std::move(following_changed)),
       now_(now),
       election_deadline_(now),
       applied_(applied),
@@ -98,8 +99,8 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
     }
   }
 
-  return std::unique_ptr<Driver>(
-      new Driver(std::move(replica), std::move(config.local_peer), options, now, position.index, std::move(apply)));
+  return std::unique_ptr<Driver>(new Driver(std::move(replica), std::move(config.local_peer), options, now,
+                                            position.index, std::move(apply), startup.following_changed));
 }
 
 std::error_code Driver::GetStatus(Status& status) const {
@@ -228,6 +229,24 @@ std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
   return {};
 }
 
+void Driver::ObserveFollowing(const Status& status) {
+  if (!following_changed_) {
+    return;
+  }
+
+  std::optional<Following> current;
+  if (status.role == QUORUMKIT_FOLLOWER) {
+    if (auto peer = replica_->KnownLeader()) {
+      current = Following{.peer = std::move(*peer), .term = status.hard_state.term};
+    }
+  }
+
+  if (current != following_) {
+    following_ = std::move(current);
+    following_changed_(following_);
+  }
+}
+
 std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
   Status after;
   if (auto ec = GetStatus(after)) {
@@ -253,6 +272,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     catchup_deadline_.reset();
   }
 
+  ObserveFollowing(after);
   if (result) {
     return result;
   }
