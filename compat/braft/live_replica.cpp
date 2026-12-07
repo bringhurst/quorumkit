@@ -301,6 +301,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return;
     }
 
+    if (!callbacks.load) {
+      reply(std::make_error_code(std::errc::not_supported), {});
+      return;
+    }
+
     if (download_reply) {
       reply(std::make_error_code(std::errc::operation_in_progress), {});
       return;
@@ -492,17 +497,17 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   void FinishStop() {
     directory_lock = detail::File(-1);
 
-    std::vector<std::function<void()>> notify;
-    {
-      std::scoped_lock lock(ingress);
-      stop_complete = true;
-      notify.swap(stop_callbacks);
+    std::unique_lock lock(ingress);
+    while (!stop_callbacks.empty()) {
+      auto notify = std::exchange(stop_callbacks, {});
+      lock.unlock();
+      for (const auto& done : notify) {
+        done();
+      }
+      lock.lock();
     }
 
-    for (const auto& done : notify) {
-      done();
-    }
-
+    stop_complete = true;
     stopped.set_value();
   }
 
