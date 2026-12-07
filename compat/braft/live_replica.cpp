@@ -301,6 +301,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return;
     }
 
+    if (method == RpcMethod::kAddPeer || method == RpcMethod::kRemovePeer || method == RpcMethod::kChangePeers) {
+      ChangePeers(method, packet, std::move(reply));
+      return;
+    }
+
     RpcPacket response;
     if (method != RpcMethod::kInstallSnapshot) {
       const auto ec = driver->Receive(Now(), method, packet, response);
@@ -532,6 +537,63 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     return driver->TransferLeadership(Now(), status.hard_state.term, std::move(peer));
+  }
+
+  void ChangePeers(RpcMethod method, const RpcPacket& packet, RpcReply reply) {
+    ReplicaView view;
+    if (auto ec = driver->GetView(view)) {
+      reply(ec, {});
+      return;
+    }
+
+    const auto& current = view.voters.peers;
+    std::vector<std::string> target;
+    if (method == RpcMethod::kChangePeers) {
+      compat::wire::ChangePeersRequest request;
+      if (!request.ParseFromString(packet.body)) {
+        reply(Invalid(), {});
+        return;
+      }
+
+      target.assign(request.new_peers().begin(), request.new_peers().end());
+    } else {
+      compat::wire::PeerChangeRequest request;
+      if (!request.ParseFromString(packet.body) || detail::PeerEndpoint(request.peer_id()).empty()) {
+        reply(Invalid(), {});
+        return;
+      }
+
+      target = current;
+      if (method == RpcMethod::kRemovePeer) {
+        std::erase(target, request.peer_id());
+      } else if (std::ranges::find(target, request.peer_id()) == target.end()) {
+        target.push_back(request.peer_id());
+      }
+    }
+
+    if (std::ranges::any_of(target, [](const auto& peer) { return detail::PeerEndpoint(peer).empty(); })) {
+      reply(Invalid(), {});
+      return;
+    }
+
+    compat::wire::ChangePeersResponse response;
+    for (const auto& peer : current) {
+      response.add_old_peers(peer);
+    }
+
+    for (const auto& peer : target) {
+      response.add_new_peers(peer);
+    }
+
+    RpcPacket result;
+    if (!response.SerializeToString(&result.body)) {
+      reply(std::make_error_code(std::errc::io_error), {});
+      return;
+    }
+
+    ChangeVoters(
+        view.status.hard_state.term, std::move(target),
+        [reply = std::move(reply), result = std::move(result)](auto ec) mutable { reply(ec, std::move(result)); });
   }
 
   void ChangeVoters(uint64_t term, std::vector<std::string> peers, Completion done) {

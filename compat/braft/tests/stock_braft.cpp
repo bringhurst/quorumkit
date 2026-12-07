@@ -418,15 +418,20 @@ void MixedPeers() {
   std::atomic<bool> allow_peer = true;
   std::atomic<bool> allow_snapshot = false;
   std::atomic<bool> allow_transfer = false;
+  std::atomic<bool> allow_membership = false;
   std::error_code error;
   auto runtime = compat::LiveRuntime::Start(
       {.listen = "127.0.0.1:0",
        .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; },
        .authorize_cli =
-           [&allow_peer, &allow_snapshot, &allow_transfer](auto method, const auto& address) {
+           [&allow_peer, &allow_snapshot, &allow_transfer, &allow_membership](auto method, const auto& address) {
+             const bool membership = method == compat::RpcMethod::kAddPeer ||
+                                     method == compat::RpcMethod::kRemovePeer ||
+                                     method == compat::RpcMethod::kChangePeers;
              const bool allowed = method == compat::RpcMethod::kGetLeader ||
                                   (method == compat::RpcMethod::kCaptureSnapshot && allow_snapshot.load()) ||
-                                  (method == compat::RpcMethod::kTransferLeader && allow_transfer.load());
+                                  (method == compat::RpcMethod::kTransferLeader && allow_transfer.load()) ||
+                                  (membership && allow_membership.load());
              return allowed && address.remote_ip == "127.0.0.1" && address.group == kGroup &&
                     (address.recipient.empty() || allow_peer.load());
            }},
@@ -510,13 +515,40 @@ void MixedPeers() {
   Require(original.has_value(), "published first snapshot");
 
   StockNode stock(braft_peer, stock_path, {braft_peer, braft::PeerId(local)}, stock_state, 1200);
-  Check(VoterChangeResult(ChangeVoters(*replica, first_term, {local, braft_peer.to_string()})),
-        "commit a stock braft voter");
+  const braft::Configuration cli_peers(std::vector{braft::PeerId(local)});
+  const auto add = [&] { return braft::cli::add_peer(kGroup, cli_peers, braft_peer, cli); };
+  Require(add().error_code() == EACCES, "deny membership requests by method");
+  allow_membership = true;
+  Require(braft::cli::remove_peer(kGroup, cli_peers, braft::PeerId(local), cli).error_code() == EINVAL,
+          "do not remove the last voter");
+  Require(add().ok(), "commit a stock braft voter through the CLI");
   stock_state.applied.WaitForData({first});
+  applied.WaitForTwoVoters();
+
+  brpc::Channel channel;
+  brpc::ChannelOptions options;
+  options.timeout_ms = cli.timeout_ms;
+  options.max_retry = 0;
+  Require(channel.Init(runtime->Address().c_str(), &options) == 0, "connect to the leader CLI");
+
+  brpc::Controller controller;
+  braft::RemovePeerRequest remove;
+  remove.set_group_id(kGroup);
+  remove.set_leader_id(local);
+  remove.set_peer_id(braft_peer.to_string());
+  braft::RemovePeerResponse removed;
+  braft::CliService_Stub(&channel).remove_peer(&controller, &remove, &removed, nullptr);
+  Require(!controller.Failed(), "remove the stock voter");
+  Require(removed.old_peers_size() == 2 && removed.old_peers(0) == local &&
+              removed.old_peers(1) == braft_peer.to_string() && removed.new_peers_size() == 1 &&
+              removed.new_peers(0) == local,
+          "report old and new voters");
+
+  const braft::Configuration both(std::vector{braft::PeerId(local), braft_peer});
+  Require(braft::cli::change_peers(kGroup, cli_peers, both, cli).ok(), "replace the voter list through the CLI");
   applied.WaitForTwoVoters();
   Require(save().ok() && captures == 3, "publish a snapshot with the new voters");
 
-  const braft::Configuration cli_peers(std::vector{braft::PeerId(local)});
   const auto transfer = [&](const auto& peer) { return braft::cli::transfer_leader(kGroup, cli_peers, peer, cli); };
   Require(transfer(braft_peer).error_code() == EACCES, "deny transfer requests by method");
   allow_transfer = true;

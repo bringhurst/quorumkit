@@ -32,6 +32,9 @@ std::optional<RequestKind> Kind(RpcMethod method) {
     case RpcMethod::kGetLeader:
     case RpcMethod::kCaptureSnapshot:
     case RpcMethod::kTransferLeader:
+    case RpcMethod::kAddPeer:
+    case RpcMethod::kRemovePeer:
+    case RpcMethod::kChangePeers:
       return std::nullopt;
   }
 

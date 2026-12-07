@@ -18,6 +18,9 @@ enum class RpcMethod {
   kGetLeader,
   kCaptureSnapshot,
   kTransferLeader,
+  kAddPeer,
+  kRemovePeer,
+  kChangePeers,
 };
 
 struct RpcPacket {

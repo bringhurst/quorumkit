@@ -77,6 +77,11 @@ Allow `kTransferLeader` to let the CLI start a leadership transfer. The
 request goes to the named leader. A successful reply means the transfer
 started. Query the leader again to check the result.
 
+Allow `kAddPeer`, `kRemovePeer`, or `kChangePeers` to change the voter list
+through the CLI. The request goes to the named leader. Each method uses the
+normal membership protocol. The reply includes the old and new lists after
+the final list is applied on that replica.
+
 `Driver::ChangeVoters()` starts a change after the outstanding log has
 committed. `LiveReplica::ChangeVoters()` queues the change on the replica
 worker. Its callback reports success after the replica applies the final
