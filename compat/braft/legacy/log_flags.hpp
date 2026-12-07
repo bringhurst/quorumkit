@@ -1,0 +1,13 @@
+#ifndef QUORUMKIT_BRAFT_LEGACY_LOG_FLAGS_HPP
+#define QUORUMKIT_BRAFT_LEGACY_LOG_FLAGS_HPP
+
+#include <gflags/gflags.h>
+
+namespace braft {
+
+DECLARE_int32(raft_max_segment_size);
+DECLARE_int32(raft_max_entries_size);
+
+}  // namespace braft
+
+#endif

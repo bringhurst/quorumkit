@@ -12,6 +12,7 @@
 #include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
 #include "local_path.hpp"
+#include "log_flags.hpp"
 #include "peer_id.hpp"
 #include "quorumkit/braft/election_timing.hpp"
 #include "services.hpp"
@@ -136,7 +137,10 @@ class NodeImpl final {
 
   int Init(const NodeOptions& options) {
     const auto election = Timing(options.election_timeout_ms);
-    if (machine_ || !options.fsm || !election || options.catchup_timeout_ms < 0 || options.max_clock_drift_ms < 0) {
+    const auto segment_bytes = FLAGS_raft_max_segment_size;
+    const auto append_entries = FLAGS_raft_max_entries_size;
+    if (machine_ || !options.fsm || !election || options.catchup_timeout_ms < 0 || options.max_clock_drift_ms < 0 ||
+        segment_bytes <= 0 || append_entries <= 0) {
       return EINVAL;
     }
 
@@ -182,6 +186,7 @@ class NodeImpl final {
     auto timing = compat::DriverOptions{.election_timeout_ms = election->timeout_ms,
                                         .election_jitter_ms = election->jitter_ms,
                                         .heartbeat_ms = election->heartbeat_ms,
+                                        .max_entries_per_append = static_cast<std::size_t>(append_entries),
                                         .voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms)};
 
     compat::LiveReplica::Callbacks callbacks{
@@ -210,6 +215,7 @@ class NodeImpl final {
                                     .group_id = id.group_id,
                                     .local_peer = std::move(local_peer),
                                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
+    storage.log_options.segment_bytes = static_cast<std::size_t>(segment_bytes);
     if (metadata->uses_leveldb) {
       storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
     } else {

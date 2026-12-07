@@ -444,6 +444,31 @@ void CheckElectionFlags() {
   assert(Submit(node, "timed write") == 0);
 }
 
+void CheckLogFlags() {
+  GFLAGS_NAMESPACE::FlagSaver flags;
+  DataDirectory directory;
+  Server server;
+  App app;
+  braft::Node node("limits", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_segment_size", "0").empty());
+  assert(node.init(options) == EINVAL);
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_segment_size", "24").empty());
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_entries_size", "0").empty());
+  assert(node.init(options) == EINVAL);
+  assert(std::filesystem::is_empty(directory.Path()));
+
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_entries_size", "1").empty());
+  assert(node.init(options) == 0);
+  app.WaitForLeader();
+  assert(Submit(node, "rotate") == 0);
+  assert(std::filesystem::is_regular_file(directory.Path() / "log" / "log_00000000000000000001_00000000000000000001"));
+  node.shutdown(nullptr);
+  node.join();
+}
+
 template <typename Options, typename Peer>
 void RejectWitness() {
   if constexpr (requires(Options options, Peer peer) {
@@ -785,6 +810,7 @@ int main(int argc, char** argv) {
   StopOnApplyFailure();
   OpenSeparateLocalStores();
   CheckElectionFlags();
+  CheckLogFlags();
   RejectWitness<braft::NodeOptions, braft::PeerId>();
   RejectLeaderLease();
   RequestElection();

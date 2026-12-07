@@ -8,6 +8,7 @@
 #include "../peer_lists.hpp"
 #include "../segment_storage.hpp"
 #include "local_path.hpp"
+#include "log_flags.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
@@ -65,7 +66,8 @@ BootstrapOptions::BootstrapOptions()
     : last_log_index(0), fsm(nullptr), node_owns_fsm(false), usercode_in_pthread(false) {}
 
 int bootstrap(const BootstrapOptions& options) {
-  if (options.group_conf.empty() || options.last_log_index < 0 ||
+  const auto segment_bytes = FLAGS_raft_max_segment_size;
+  if (segment_bytes <= 0 || options.group_conf.empty() || options.last_log_index < 0 ||
       options.last_log_index >= std::numeric_limits<int64_t>::max() - 1 ||
       (options.last_log_index != 0 && (!options.fsm || options.snapshot_uri.empty()))) {
     return -1;
@@ -92,7 +94,8 @@ int bootstrap(const BootstrapOptions& options) {
     peers.push_back(peer.to_string());
   }
 
-  const compat::SegmentLog::Options log_options{.require_empty = true};
+  const compat::SegmentLog::Options log_options{.segment_bytes = static_cast<std::size_t>(segment_bytes),
+                                                .require_empty = true};
   std::string configuration;
   if (!compat::detail::ValidPeers(peers) ||
       compat::detail::EncodeConfiguration(peers, {}, log_options.max_entry_bytes, configuration)) {
