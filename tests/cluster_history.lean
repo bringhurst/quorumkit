@@ -164,4 +164,14 @@ example : (run (sameTermTips ++ [.timeout 3, .request 1, .reply 0])).map (fun cl
     (winners cluster, (cluster.nodes 3).entries.take 1, cluster.commits.map CommitRecord.entries)) =
     some ([(3, 3), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
 
+/-- A heartbeat sent before the first proposal can arrive after that
+command commits and the follower restarts. It matches the empty prefix
+without removing the newly written entry. -/
+private def replayBeforeWrite : List Action :=
+  [.timeout 1, .request 0, .reply 0, .sendAppend 1 2 0 0, .propose 1 101,
+    .sendAppend 1 2 0 1, .append 0, .appendReply 0, .advanceCommit 1, .crash 2, .restart 2, .append 2]
+
+example : (run replayBeforeWrite).map (fun c => ((c.nodes 2).committed, entriesAt 2 c, acknowledgments c)) =
+    some (0, [⟨1, 101⟩], [(0, 0), (1, 1)]) := by decide
+
 end QuorumKit.ClusterHistory

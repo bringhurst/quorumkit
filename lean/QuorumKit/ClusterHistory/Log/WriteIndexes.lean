@@ -239,4 +239,25 @@ theorem proposal_stays_in_history {voters before after} (later : Continues voter
       split <;> exact ih
     case propose peer command next written => exact List.mem_cons_of_mem _ ih
 
+/-- A proposal that first appears along this path names the log and the
+active campaign in the step just before its write. -/
+theorem proposal_follows_write {voters before after} (later : Continues voters before after)
+    {write : Proposal} (new : write ∉ before.proposals) (member : write ∈ after.proposals) :
+    ∃ atWrite, Continues voters before atWrite ∧ (atWrite.nodes write.leader).hard.term = write.entry.term ∧
+      (atWrite.nodes write.leader).campaign.isSome = true ∧ (atWrite.nodes write.leader).entries = write.prior := by
+  induction later with
+  | here => exact (new member).elim
+  | next path action taken ih =>
+    cases step_facts taken <;> try exact ih member
+    case vote peer request _ =>
+      apply ih
+      unfold Cluster.handleRequest at member
+      dsimp only at member
+      split at member <;> exact member
+    case propose peer command next written =>
+      rcases List.mem_cons.mp member with rfl | old
+      · obtain ⟨_, active, _⟩ := Node.propose_uses_quorum written
+        exact ⟨_, path, rfl, by simp [active], rfl⟩
+      · exact ih old
+
 end QuorumKit.ClusterHistory

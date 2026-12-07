@@ -188,4 +188,26 @@ theorem proposals_same_term_same_writer {voters cluster} (reached : Reached vote
   have same := election_safety reached leaderA leaderB wonA wonB (termA.trans (sameTerm.trans termB.symm))
   exact ownerA.symm.trans (same.trans ownerB)
 
+/-- Losing a campaign never removes its win from the history. -/
+theorem winner_stays_in_history {voters before after} (later : Continues voters before after)
+    {campaign : Campaign} (member : campaign ∈ before.winners) : campaign ∈ after.winners := by
+  induction later with
+  | here => exact member
+  | next _ _ taken ih =>
+    cases step_facts taken <;> try exact ih
+    case start peer hard c started =>
+      simp only [Cluster.start, Cluster.saveCampaign, Cluster.update]
+      split
+      · exact List.mem_cons_of_mem _ ih
+      · exact ih
+    case grant grant c _ active _ =>
+      simp only [Cluster.countGrant, Cluster.saveCampaign, Cluster.update]
+      split
+      · exact List.mem_cons_of_mem _ ih
+      · exact ih
+    case vote peer request _ =>
+      unfold Cluster.handleRequest
+      dsimp only
+      split <;> exact ih
+
 end QuorumKit.ClusterHistory

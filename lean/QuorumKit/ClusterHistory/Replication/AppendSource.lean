@@ -11,10 +11,15 @@ only have extended the leader's prefix.
 
 namespace QuorumKit.ClusterHistory
 
+/-- A queued request names the campaign and the log at the send step. -/
+structure LeaderSend (voters : List Peer) (before : Cluster) (append : Append) : Prop where
+  electedSender : ∃ campaign, (before.nodes append.sender).campaign = some campaign ∧
+    elected (.stable voters) campaign = true
+  made : ∃ prev count, (before.nodes append.sender).makeAppend append.sender append.recipient prev count = some append
+
 private theorem append_source_step {voters before after} (facts : StepFacts voters before after)
     {append : Append} (queued : Message.append append ∈ after.network) :
-    Message.append append ∈ before.network ∨
-      ∃ prev count, (before.nodes append.sender).makeAppend append.sender append.recipient prev count = some append := by
+    Message.append append ∈ before.network ∨ LeaderSend voters before append := by
   cases facts with
   | start _ _ _ _ =>
     rcases List.mem_append.mp queued with new | old
@@ -26,11 +31,12 @@ private theorem append_source_step {voters before after} (facts : StepFacts vote
     unfold Cluster.handleRequest at queued
     dsimp only at queued
     split at queued <;> simpa [Cluster.sendGrant, Cluster.update] using queued
-  | send sender recipient prev count packet _ _ _ made =>
+  | send sender recipient prev count packet campaign active won made =>
     simp only [List.mem_cons, Message.append.injEq] at queued
     rcases queued with rfl | old
     · obtain ⟨owner, receiver, _, _, _⟩ := Node.makeAppend_source made
-      exact Or.inr ⟨prev, count, by simpa [owner, receiver] using made⟩
+      exact Or.inr ⟨⟨campaign, by simpa [owner] using active, won⟩,
+        ⟨prev, count, by simpa [owner, receiver] using made⟩⟩
     · exact Or.inl old
   | receive _ _ =>
     left
@@ -41,12 +47,10 @@ private theorem append_source_step {voters before after} (facts : StepFacts vote
   | grant _ _ _ _ _ | propose _ _ _ _ | matchReply _ _ _ | commit _ _ _ _ | crash _ | restart _ | unchanged =>
     exact Or.inl queued
 
-/-- Find the sender state when the append entered the network. The path
-from that state uses actual model steps. -/
-theorem append_follows_send {voters cluster} (reached : Reached voters cluster)
+/-- Find the leader at the step that queued the request. -/
+theorem append_follows_leader_send {voters cluster} (reached : Reached voters cluster)
     (append : Append) (queued : Message.append append ∈ cluster.network) :
-    ∃ before, Reached voters before ∧ Continues voters before cluster ∧
-      ∃ prev count, (before.nodes append.sender).makeAppend append.sender append.recipient prev count = some append := by
+    ∃ before, Reached voters before ∧ Continues voters before cluster ∧ LeaderSend voters before append := by
   induction reached with
   | initial => simp at queued
   | next prior action taken ih =>
@@ -54,6 +58,15 @@ theorem append_follows_send {voters cluster} (reached : Reached voters cluster)
     · obtain ⟨before, reached, later, sent⟩ := ih old
       exact ⟨before, reached, .next later action taken, sent⟩
     · exact ⟨_, prior, .next .here action taken, new⟩
+
+/-- Find the sender state when the append entered the network. The path
+from that state uses actual model steps. -/
+theorem append_follows_send {voters cluster} (reached : Reached voters cluster)
+    (append : Append) (queued : Message.append append ∈ cluster.network) :
+    ∃ before, Reached voters before ∧ Continues voters before cluster ∧
+      ∃ prev count, (before.nodes append.sender).makeAppend append.sender append.recipient prev count = some append := by
+  obtain ⟨before, earlier, later, sent⟩ := append_follows_leader_send reached append queued
+  exact ⟨before, earlier, later, sent.made⟩
 
 /-- A live leader in the request's term still has the entire log it had
 at send time. When a higher term or a crash ends the campaign, the
