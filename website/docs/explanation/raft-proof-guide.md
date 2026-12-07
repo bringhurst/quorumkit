@@ -76,6 +76,14 @@ candidate had a newer last term or at least as many entries in the case
 of equal last terms. The result still holds after both messages leave
 the queue. The self vote compares the candidate's log with itself.
 
+`disk_terms` shows that the entries on disk are in term order. No entry
+has a term newer than the replica's durable term. A leader adds its own
+term, and an append splices an ordered slice after a matching term. This
+lets `ComparedGrant.log_floor` use any entry in the voter's log. The
+candidate's tip has a newer term than that entry, or the same term and
+an index at least as large. `ComparedGrant.tip_before_election` shows
+that the candidate's tip came from a term before this election.
+
 ### Follow an append
 
 `appendLog_preserves_term_order` shows that an accepted append keeps
