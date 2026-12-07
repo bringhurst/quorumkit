@@ -27,6 +27,10 @@
 #include <utility>
 
 #include "quorumkit/braft/election_timing.hpp"
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+#include <braft/configuration_manager.h>
+#include <braft/log_entry.h>
+#endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
@@ -990,6 +994,51 @@ class TestThrottle final : public braft::SnapshotThrottle {
   bool sender_;
 };
 
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+void ReadLegacyConfigurationRecords() {
+  braft::PeerId a;
+  braft::PeerId b;
+  assert(a.parse("127.0.0.1:5001:0") == 0 && b.parse("127.0.0.1:5002:0") == 0);
+
+  scoped_refptr<braft::LogEntry> original = new braft::LogEntry;
+  original->type = braft::ENTRY_TYPE_CONFIGURATION;
+  original->peers = new std::vector<braft::PeerId>{a, b};
+  original->old_peers = new std::vector<braft::PeerId>{a};
+  butil::IOBuf bytes;
+  assert(braft::serialize_configuration_meta(original.get(), bytes).ok());
+
+  scoped_refptr<braft::LogEntry> joint = new braft::LogEntry;
+  joint->type = braft::ENTRY_TYPE_CONFIGURATION;
+  joint->id = braft::LogId(3, 2);
+  assert(braft::parse_configuration_meta(bytes, joint.get()).ok());
+  assert(*joint->peers == *original->peers && *joint->old_peers == *original->old_peers);
+  assert(!braft::parse_configuration_meta({}, joint.get()).ok());
+  assert(*joint->peers == *original->peers && *joint->old_peers == *original->old_peers);
+
+  braft::ConfigurationManager history;
+  braft::ConfigurationEntry snapshot;
+  snapshot.id = braft::LogId(1, 1);
+  snapshot.conf.add_peer(a);
+  history.set_snapshot(snapshot);
+  braft::ConfigurationEntry entry(*joint);
+  assert(history.add(entry) == 0 && history.add(entry) == -1);
+  assert(!history.last_configuration().stable());
+
+  braft::ConfigurationEntry found;
+  history.get(2, &found);
+  assert(found.id == snapshot.id && found.stable());
+  history.get(3, &found);
+  assert(found.id == entry.id && found.conf.contains(b) && !found.stable());
+
+  history.truncate_suffix(2);
+  assert(history.last_configuration().id == snapshot.id);
+  assert(history.add(entry) == 0);
+  history.set_snapshot(entry);
+  history.truncate_prefix(4);
+  assert(history.last_configuration().id == entry.id);
+}
+#endif
+
 void CatchUpFromSnapshot() {
   DataDirectory leader_directory;
   DataDirectory learner_directory;
@@ -1099,6 +1148,9 @@ int main(int argc, char** argv) {
   CaptureAndReopen(false);
   CaptureAndReopen(true);
   LimitSnapshotThroughput();
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
+  ReadLegacyConfigurationRecords();
+#endif
   CatchUpFromSnapshot();
 #endif
 }

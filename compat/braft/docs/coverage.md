@@ -143,6 +143,13 @@ list the same name and application checksum. It fetches the file from the
 sender if it cannot reuse it. Use checksums that identify the full file
 contents. Keep published files read-only and copy them before writing.
 
+With `log_entry.h` and `configuration_manager.h`, this build also links
+`braft::LogEntry`, its configuration record codec, and
+`braft::ConfigurationManager`. The package checks both build headers.
+The configuration history is a helper for braft callers. Raft decisions
+use the replica's configuration from the log. `NodeOptions::log_storage`
+is not supported yet.
+
 Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
