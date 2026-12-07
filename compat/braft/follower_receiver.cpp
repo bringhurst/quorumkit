@@ -350,7 +350,17 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
   return ec;
 }
 
-std::error_code FollowerReceiver::BeginCampaign(Status& status) {
+std::error_code FollowerReceiver::BeginCampaign(Status& status) { return StartCampaign(std::nullopt, status); }
+
+std::error_code FollowerReceiver::BeginPreCampaign(Status& status) {
+  if (pre_vote_round_ == std::numeric_limits<uint64_t>::max()) {
+    return std::make_error_code(std::errc::value_too_large);
+  }
+
+  return StartCampaign(++pre_vote_round_, status);
+}
+
+std::error_code FollowerReceiver::StartCampaign(std::optional<uint64_t> round, Status& status) {
   if (failed_) {
     return Stopped();
   }
@@ -360,8 +370,10 @@ std::error_code FollowerReceiver::BeginCampaign(Status& status) {
   std::transform(voters_.peers.begin(), voters_.peers.end(), voters.begin(), number);
   std::transform(voters_.old_peers.begin(), voters_.old_peers.end(), old_voters.begin(), number);
 
-  const auto next =
-      replica_.BeginCampaign({.voters = voters, .old_voters = old_voters}, PeerNumber(options_.local_peer), kMaxTerm);
+  const ConfigurationView configuration{.voters = voters, .old_voters = old_voters};
+  const auto self = PeerNumber(options_.local_peer);
+  const auto next = round ? replica_.BeginPreCampaign(configuration, self, kMaxTerm, *round)
+                          : replica_.BeginCampaign(configuration, self, kMaxTerm);
   if (!next) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
@@ -390,12 +402,21 @@ std::error_code FollowerReceiver::GetStatus(Status& status) const {
 }
 
 std::error_code FollowerReceiver::MakeVoteRequest(std::string_view peer, VoteCall& call) const {
+  return MakeElectionRequest(peer, false, call);
+}
+
+std::error_code FollowerReceiver::MakePreVoteRequest(std::string_view peer, VoteCall& call) const {
+  return MakeElectionRequest(peer, true, call);
+}
+
+std::error_code FollowerReceiver::MakeElectionRequest(std::string_view peer, bool pre_vote, VoteCall& call) const {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
 
-  if (status.role != QUORUMKIT_CANDIDATE || peer == options_.local_peer || !HasVoter(voters_, peer)) {
+  const bool active = pre_vote ? status.pre_vote_term != 0 : status.role == QUORUMKIT_CANDIDATE;
+  if (!active || peer == options_.local_peer || !HasVoter(voters_, peer)) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
@@ -403,10 +424,11 @@ std::error_code FollowerReceiver::MakeVoteRequest(std::string_view peer, VoteCal
   request.set_group_id(options_.group_id);
   request.set_server_id(options_.local_peer);
   request.set_peer_id(peer.data(), peer.size());
-  request.set_term(static_cast<int64_t>(status.hard_state.term));
+  const auto term = pre_vote ? status.pre_vote_term : status.hard_state.term;
+  request.set_term(static_cast<int64_t>(term));
   request.set_last_log_index(static_cast<int64_t>(status.last_log.index));
   request.set_last_log_term(static_cast<int64_t>(status.last_log.term));
-  VoteCall next{.term = status.hard_state.term, .body = {}};
+  VoteCall next{.term = term, .body = {}, .round = pre_vote ? status.pre_vote_round : 0};
   if (!request.SerializeToString(&next.body)) {
     return std::make_error_code(std::errc::io_error);
   }
@@ -417,6 +439,17 @@ std::error_code FollowerReceiver::MakeVoteRequest(std::string_view peer, VoteCal
 
 std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64_t request_term,
                                                    std::string_view response, Status& status) {
+  return ReceiveElectionReply(peer, std::nullopt, request_term, response, status);
+}
+
+std::error_code FollowerReceiver::ReceivePreVoteReply(std::string_view peer, uint64_t round, uint64_t request_term,
+                                                      std::string_view response, Status& status) {
+  return ReceiveElectionReply(peer, round, request_term, response, status);
+}
+
+std::error_code FollowerReceiver::ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
+                                                       uint64_t request_term, std::string_view response,
+                                                       Status& status) {
   if (failed_) {
     return Stopped();
   }
@@ -433,10 +466,11 @@ std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64
   }
 
   const auto previous_role = replica_.GetStatus().role;
-  const auto next = replica_.ReceiveVoteReply({.peer = PeerNumber(peer),
-                                               .request_term = request_term,
-                                               .term = static_cast<uint64_t>(reply.term()),
-                                               .granted = reply.granted()});
+  const VoteReply vote{.peer = PeerNumber(peer),
+                       .request_term = request_term,
+                       .term = static_cast<uint64_t>(reply.term()),
+                       .granted = reply.granted()};
+  const auto next = round ? replica_.ReceivePreVoteReply(*round, vote) : replica_.ReceiveVoteReply(vote);
   failed_ = true;
   if (auto ec = Persist(next.hard_state)) {
     return ec;

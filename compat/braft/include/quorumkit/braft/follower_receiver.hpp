@@ -29,6 +29,7 @@ struct FollowerOptions {
 struct VoteCall {
   uint64_t term;
   std::string body;
+  uint64_t round = 0;  // Used for pre-votes.
 };
 
 struct AppendCall {
@@ -54,6 +55,13 @@ class FollowerReceiver final {
   // status always follows a durable self vote.
   [[nodiscard]] std::error_code BeginCampaign(Status& status);
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
+
+  // A pre-vote round starts an election once it has a quorum. The returned
+  // campaign status follows a durable self vote.
+  [[nodiscard]] std::error_code BeginPreCampaign(Status& status);
+  [[nodiscard]] std::error_code MakePreVoteRequest(std::string_view peer, VoteCall& call) const;
+  [[nodiscard]] std::error_code ReceivePreVoteReply(std::string_view peer, uint64_t round, uint64_t request_term,
+                                                    std::string_view response, Status& status);
   [[nodiscard]] std::error_code MakeVoteRequest(std::string_view peer, VoteCall& call) const;
   [[nodiscard]] std::error_code ReceiveVoteReply(std::string_view peer, uint64_t request_term,
                                                  std::string_view response, Status& status);
@@ -89,6 +97,10 @@ class FollowerReceiver final {
   FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
 
   [[nodiscard]] std::error_code Vote(std::string_view request, std::string& response, bool pre_vote);
+  [[nodiscard]] std::error_code StartCampaign(std::optional<uint64_t> round, Status& status);
+  [[nodiscard]] std::error_code MakeElectionRequest(std::string_view peer, bool pre_vote, VoteCall& call) const;
+  [[nodiscard]] std::error_code ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
+                                                     uint64_t request_term, std::string_view response, Status& status);
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);
@@ -106,6 +118,7 @@ class FollowerReceiver final {
   uint64_t committed_;
   std::map<std::string, Progress, std::less<>> progress_;
   uint64_t append_id_ = 0;
+  uint64_t pre_vote_round_ = 0;
   bool failed_ = false;
 };
 

@@ -45,7 +45,9 @@ vote and counts replies for that campaign. Its election proof assumes the
 counted grants match votes recorded in the term. [`Replica.lean`](lean/QuorumKit/Replica.lean)
 tracks the role. It requires a quorum to enter the leader role and steps down
 on an append in the current term or later. Lean checks that an active vote
-reply cannot lower the term.
+reply cannot lower the term. Pre-vote replies from an old round leave state
+unchanged. A pre-vote grant without a quorum leaves the hard state unchanged
+when the remote term is not higher.
 
 [`Commit.lean`](lean/QuorumKit/Commit.lean) advances the leader's commit index
 through a current-term entry matched by a quorum. Lean proves that the index
@@ -71,8 +73,10 @@ and log edit before replying. It stops and reopens the replica on a write
 error. The host carries forward the resulting commit index and applies
 committed entries in order.
 
-`quorumkit_begin_campaign()` takes the current configuration. The host syncs
-the new term and self vote before sending vote requests or acting as leader.
+`quorumkit_begin_pre_campaign()` starts a pre-vote round under the current
+configuration. A quorum starts an election. Use `quorumkit_begin_campaign()`
+when the host already checked the pre-votes. The host syncs the new term and
+self vote before sending vote requests or acting as leader.
 `quorumkit_receive_vote_reply()` takes the term of the request and the term of
 the reply. The host syncs any term change before sending more requests.
 `quorumkit_append_local()` assigns a log position in the leader's term.
@@ -127,8 +131,8 @@ stops replies until the receiver is reopened from disk. The host passes peer
 IDs as they appear on the wire and the position and voters from its snapshot.
 The receiver recovers the latest voter lists from the log. The host reads newly
 committed entries by index and applies them in order. It can also start a
-campaign, build braft vote requests, and pass replies back to Lean. The
-receiver writes the self vote before returning the campaign status.
+campaign, build braft pre-vote and vote requests, and pass replies back to
+Lean. The receiver writes the self vote before returning the campaign status.
 
 The leader path syncs local entries before making them available for
 replication. It sends one append per voter at a time and retries from an
@@ -162,6 +166,6 @@ manifest and a file in several chunks.
 Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
 
-The proofs cover the Lean rules. The host still needs to schedule elections,
-pre-votes, heartbeats, and replication retries. Runtime membership changes,
+The proofs cover the Lean rules. The host still needs to schedule election
+timeouts, heartbeats, and replication retries. Runtime membership changes,
 snapshot installation, and leadership transfer still need drivers.
