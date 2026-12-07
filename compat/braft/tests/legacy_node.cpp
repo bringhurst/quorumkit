@@ -170,7 +170,7 @@ class App final : public braft::StateMachine {
     return file.eof() ? 0 : EIO;
   }
 
-  int restores = 0;
+  std::atomic<int> restores = 0;
   std::atomic<bool> fail_snapshot = false;
 #endif
 
@@ -348,6 +348,44 @@ void CaptureAndReopen() {
   assert(node.read_committed_user_log(status.first_index, &log).ok());
   assert(log.log_data().to_string() == "suffix");
 }
+
+void CatchUpFromSnapshot() {
+  DataDirectory leader_directory;
+  DataDirectory learner_directory;
+  Server leader_server;
+  Server learner_server;
+  App leader_app;
+  App learner_app;
+  braft::Node leader("catchup", leader_server.peer());
+  braft::Node learner("catchup", learner_server.peer());
+
+  auto options = leader_directory.Options(leader_app);
+  options.initial_conf.add_peer(leader_server.peer());
+  options.snapshot_uri = leader_directory.SnapshotUri();
+  options.snapshot_interval_s = 0;
+  assert(leader.init(options) == 0);
+  (void)leader_app.WaitForLeader();
+  assert(Submit(leader, "checkpoint") == 0);
+
+  Done saved;
+  leader.snapshot(&saved);
+  assert(saved.Result() == 0);
+  assert(Submit(leader, "suffix") == 0);
+
+  options = learner_directory.Options(learner_app);
+  options.snapshot_uri = learner_directory.SnapshotUri();
+  options.snapshot_interval_s = 0;
+  assert(learner.init(options) == 0);
+
+  Done added;
+  leader.add_peer(learner_server.peer(), &added);
+  assert(added.Result() == 0);
+  learner_app.WaitForDataAndVoters({"checkpoint", "suffix"}, 2);
+  assert(learner_app.restores == 1);
+
+  assert(Submit(leader, "following") == 0);
+  learner_app.WaitForDataAndVoters({"checkpoint", "suffix", "following"}, 2);
+}
 #endif
 
 }  // namespace
@@ -357,5 +395,6 @@ int main() {
   StopOnApplyFailure();
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   CaptureAndReopen();
+  CatchUpFromSnapshot();
 #endif
 }
