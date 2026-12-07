@@ -108,7 +108,7 @@ private theorem traced_start {cluster voters peer hard campaign} (traced : Trace
   let updated := cluster.update peer { cluster.nodes peer with hard, campaign := none }
   have saved : Traced updated := traced_update traced (traced.disk peer)
   have campaigning := traced_save (voters := voters) (campaign := campaign)
-    (node := { cluster.nodes peer with hard }) (peer := peer) saved (by simp [updated, Cluster.update])
+    (node := { cluster.nodes peer with hard, matchIndex := fun _ => 0 }) (peer := peer) saved (by simp [updated, Cluster.update])
   refine ⟨campaigning.disk, ?_⟩
   intro append member
   rcases List.mem_append.mp member with new | old
@@ -122,7 +122,8 @@ private theorem traced_vote {cluster voter request} (traced : Traced cluster) :
   let hard := (QuorumKit.step node.hard request).1
   let granted := (QuorumKit.step node.hard request).2
   let campaign := if hard.term = node.hard.term then node.campaign else none
-  let updated := cluster.update voter { node with hard, campaign }
+  let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
+  let updated := cluster.update voter { node with hard, campaign, matchIndex }
   have saved : Traced updated := traced_update traced (traced.disk voter)
 
   change Traced (if granted then updated.sendGrant ⟨voter, request.term, request.candidate⟩ else updated)
@@ -234,6 +235,7 @@ private theorem traced_step {voters before after} (reached : Reached voters befo
   | receive _ queued => exact traced_receive reached traced queued
   | drop slot =>
     exact ⟨traced.disk, fun append member => traced.network append ((List.eraseIdx_sublist _ _).subset member)⟩
+  | matchReply append _ _ => exact traced_update traced (traced.disk append.sender)
   | crash peer | restart peer =>
     -- A restart does not invent a new copy or a new command history.
     exact traced_update traced (traced.disk peer)

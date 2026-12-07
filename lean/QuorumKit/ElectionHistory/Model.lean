@@ -17,9 +17,9 @@ reply, a duplicated packet, or a quick restart could change who wins.
 
 Here the caller chooses timeouts and network delivery. Any queued message
 can arrive late, be dropped, or be delivered again. The model starts with
-empty command logs. It sends positive vote and append replies. The
-leader does not count append replies yet. The grant, winner, and
-proposal lists record proof history. No protocol decision reads them.
+empty command logs. It sends positive vote and append replies. A live
+leader counts positive replies from its own term. The grant, winner,
+and proposal lists record proof history. No protocol decision reads them.
 -/
 
 namespace QuorumKit.ElectionHistory
@@ -70,6 +70,7 @@ structure Node where
   hard : State := { term := 0, votedFor := none, lastLogTerm := 0, lastLogIndex := 0 }
   entries : List Entry := []
   campaign : Option Campaign := none
+  matchIndex : Peer → Nat := fun _ => 0
   online : Bool := true
 
 structure Cluster where
@@ -88,6 +89,7 @@ inductive Action where
   | propose (peer : Peer) (command : Nat)
   | sendAppend (sender recipient : Peer) (prev count : Nat)
   | append (slot : Nat)
+  | appendReply (slot : Nat)
   | drop (slot : Nat)
   | crash (peer : Peer)
   | restart (peer : Peer)
@@ -145,7 +147,16 @@ def Node.receiveAppend (node : Node) (append : Append) : Node :=
     | none => node.entries
     | some edit => edit.log.apply node.entries append.request.entries
   let campaign := if append.term < node.hard.term then node.campaign else none
-  { node with hard, entries, campaign }
+  let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
+  { node with hard, entries, campaign, matchIndex }
+
+/-- A leader remembers the largest reply from each peer in its term.
+A replay can neither add another voter nor reduce the peer's match. -/
+def Node.recordMatch (node : Node) (peer : Peer) (index : Nat) : Node :=
+  { node with matchIndex := fun id => if id = peer then max (node.matchIndex id) index else node.matchIndex id }
+
+def Node.canCountAppendReply (node : Node) (voters : List Peer) (append : Append) : Bool :=
+  node.online && node.hard.term == append.term && (node.campaign.any (elected (.stable voters)))
 
 /-- A positive reply can enter the network in the step that writes the
 successful follower edit. A mismatch or stale term does not acknowledge
@@ -163,7 +174,7 @@ def Cluster.start (cluster : Cluster) (voters : List Peer) (peer : Peer) (hard :
   let node := cluster.nodes peer
   let updated := cluster.update peer { node with hard, campaign := none }
   let recorded := { updated with grants := ⟨peer, campaign.term, peer⟩ :: cluster.grants }
-  let campaigning := recorded.saveCampaign voters peer { node with hard } campaign
+  let campaigning := recorded.saveCampaign voters peer { node with hard, matchIndex := fun _ => 0 } campaign
 
   let request : VoteRequest := ⟨campaign.term, peer, hard.lastLogTerm, hard.lastLogIndex⟩
   let messages := (voters.filter (· != peer)).map (fun voter => Message.request voter request)
@@ -174,7 +185,8 @@ def Cluster.handleRequest (cluster : Cluster) (voter : Peer) (request : VoteRequ
   let node := cluster.nodes voter
   let (hard, granted) := QuorumKit.step node.hard request
   let campaign := if hard.term = node.hard.term then node.campaign else none
-  let updated := cluster.update voter { node with hard, campaign }
+  let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
+  let updated := cluster.update voter { node with hard, campaign, matchIndex }
 
   if granted then updated.sendGrant ⟨voter, request.term, request.candidate⟩ else updated
 
@@ -222,8 +234,16 @@ def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
     let .append append ← cluster.network[slot]? | none
     let node := cluster.nodes append.recipient
     if !node.online then none else some (cluster.handleAppend append)
+  | .appendReply slot => do
+    let .acknowledged append ← cluster.network[slot]? | none
+    let node := cluster.nodes append.sender
+    if node.canCountAppendReply voters append then
+      some (cluster.update append.sender (node.recordMatch append.recipient append.through))
+    else
+      some cluster
   | .drop slot => some { cluster with network := cluster.network.eraseIdx slot }
-  | .crash peer => some (cluster.update peer { cluster.nodes peer with campaign := none, online := false })
+  | .crash peer =>
+    some (cluster.update peer { cluster.nodes peer with campaign := none, matchIndex := fun _ => 0, online := false })
   | .restart peer =>
     if (cluster.nodes peer).online then none else
       some (cluster.update peer { cluster.nodes peer with online := true })

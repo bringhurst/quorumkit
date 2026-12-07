@@ -39,7 +39,7 @@ private theorem acknowledgment_step {voters before after} (facts : StepFacts vot
       · exact Or.inr ⟨rfl, sent, edit, planned⟩
       · exact Or.inl old
   | drop slot => exact Or.inl ((List.eraseIdx_sublist before.network slot).subset queued)
-  | grant _ _ _ _ _ | propose _ _ _ _ | crash _ | restart _ | unchanged => exact Or.inl queued
+  | grant _ _ _ _ _ | propose _ _ _ _ | matchReply _ _ _ | crash _ | restart _ | unchanged => exact Or.inl queued
 
 /-- A positive reply in flight came from a step that accepted the request
 and wrote the log. The write state lies on the same history as the reply.

@@ -86,7 +86,7 @@ private theorem authorized_start {voters cluster peer hard c} (known : Authorize
   obtain ⟨owner, _⟩ := startElection_self_vote _ _ _ _ _ _ started
   let updated := cluster.update peer { cluster.nodes peer with hard, campaign := none }
   have saved : Authorized voters updated := authorized_update known (by simp [Current])
-  have elected := authorized_save (node := { cluster.nodes peer with hard }) saved owner term
+  have elected := authorized_save (node := { cluster.nodes peer with hard, matchIndex := fun _ => 0 }) saved owner term
   exact ⟨elected.live, elected.writes⟩
 
 private theorem authorized_vote {voters cluster peer request} (known : Authorized voters cluster) :
@@ -94,7 +94,8 @@ private theorem authorized_vote {voters cluster peer request} (known : Authorize
   let node := cluster.nodes peer
   let hard := (QuorumKit.step node.hard request).1
   let campaign := if hard.term = node.hard.term then node.campaign else none
-  let updated := cluster.update peer { node with hard, campaign }
+  let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
+  let updated := cluster.update peer { node with hard, campaign, matchIndex }
   have saved : Authorized voters updated := authorized_update known
     (current_after_disk_change (known.live peer) (by
       intro c active
@@ -150,6 +151,7 @@ private theorem authorized_step {voters before after} (known : Authorized voters
         exact ⟨node.receiveAppend_campaign append c active,
           congrArg State.term (node.receiveAppend_campaign_keeps_log append c active).1⟩))
     exact ⟨updated.live, updated.writes⟩
+  | matchReply append _ _ => exact authorized_update known (known.live append.sender)
   | crash _ => exact authorized_update known (by simp [Current])
   | restart peer => exact authorized_update known (known.live peer)
 

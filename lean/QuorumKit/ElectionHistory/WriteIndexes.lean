@@ -40,7 +40,7 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     obtain ⟨raised, _, _, _⟩ := startElection_raises_term _ _ _ _ _ _ started
     by_cases atPeer : id = peer
     · subst id
-      have later : Progress (before.nodes peer) { before.nodes peer with hard, campaign := some c } :=
+      have later : Progress (before.nodes peer) { before.nodes peer with hard, campaign := some c, matchIndex := fun _ => 0 } :=
         ⟨UInt64.le_of_lt raised, fun same => (UInt64.ne_of_lt raised same.symm).elim⟩
       simpa [Cluster.start, Cluster.saveCampaign, Cluster.update] using later
     · simpa [Cluster.start, Cluster.saveCampaign, Cluster.update, atPeer] using progress_same (before.nodes id)
@@ -72,6 +72,12 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     have kept := (node.receiveAppend_campaign_keeps_log append c active).2
     change node.campaign.isSome = true ∧ node.entries <+: (node.receiveAppend append).entries
     simp [campaign, kept]
+  | matchReply append _ _ =>
+    apply progress_update
+    refine ⟨UInt64.le_refl _, ?_⟩
+    intro _ c active
+    change (before.nodes append.sender).campaign = some c at active
+    exact ⟨by simp [active], List.prefix_refl _⟩
   | crash _ =>
     apply progress_update
     exact ⟨UInt64.le_refl _, by simp⟩
