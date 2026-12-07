@@ -14,6 +14,7 @@
 
 #include "append_entries.pb.h"
 #include "cli.pb.h"
+#include "ip_address.hpp"
 #include "request_vote.pb.h"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
@@ -180,10 +181,8 @@ class Service final : public pb::Service {
     auto call = std::make_shared<IncomingCall>(brpc_controller, *response, done);
     guard.release();
     try {
-      RpcAddress address{.remote_ip = butil::ip2str(brpc_controller.remote_side().ip).c_str(),
-                         .group = {},
-                         .sender = {},
-                         .recipient = {}};
+      RpcAddress address{
+          .remote_ip = detail::IpAddress(brpc_controller.remote_side()), .group = {}, .sender = {}, .recipient = {}};
       if (const auto* auth = brpc_controller.auth_context()) {
         address.authenticated_user = auth->user();
       }
