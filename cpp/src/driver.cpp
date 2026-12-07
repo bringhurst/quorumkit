@@ -137,7 +137,8 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .snapshot = replica_->SnapshotPosition(),
           .changing_voters = replica_->ChangingVoters(),
           .leader_ready = status.role == QUORUMKIT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
-          .transferring = TransferInProgress()};
+          .transferring = TransferInProgress(),
+          .read_only = replica_->ReadOnly(status)};
   return {};
 }
 
@@ -757,6 +758,14 @@ std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, s
   }
 
   return {};
+}
+
+std::error_code Driver::SetReadOnly(bool read_only) {
+  if (stop_error_) {
+    return stop_error_;
+  }
+
+  return replica_->SetReadOnly(read_only);
 }
 
 std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,

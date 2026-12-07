@@ -196,6 +196,8 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
 
 std::error_code Driver::Tick(TimeMs now) { return driver_->Tick(now); }
 
+std::error_code Driver::SetReadOnly(bool read_only) { return driver_->SetReadOnly(read_only); }
+
 std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms) {
   return driver_->SetElectionTiming(now, timeout_ms, jitter_ms, heartbeat_ms);
 }
@@ -405,7 +407,8 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .snapshot = current.snapshot,
           .changing_voters = current.changing_voters,
           .leader_ready = current.leader_ready,
-          .transferring = current.transferring};
+          .transferring = current.transferring,
+          .read_only = current.read_only};
   return {};
 }
 

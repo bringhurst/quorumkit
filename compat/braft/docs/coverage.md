@@ -52,6 +52,14 @@ timing. `vote` changes a follower's election timing within the same budget
 and schedules one pre-vote. The campaign still needs votes from a quorum.
 Lease validation stays off. The target covers part of the braft C++ ABI.
 
+`enter_readonly_mode` and `leave_readonly_mode` change a local setting. A
+follower reports it in heartbeat replies. The leader stops sending new data
+to that follower after entries already accepted. Heartbeats, snapshots, and
+configuration entries continue in log order. The leader rejects new data
+with `EREADONLY` when it is read-only or a voter list lacks a writable
+majority. Both voter lists count during a joint change. The setting clears
+when a node reopens.
+
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the
 braft headers used to build the shim on the include search path, or set

@@ -101,6 +101,7 @@ struct ReplicaView {
   bool changing_voters;
   bool leader_ready;
   bool transferring;
+  bool read_only = false;
 };
 
 using SnapshotAdmission = std::variant<protocol::SnapshotResponse, uint64_t>;
@@ -149,6 +150,10 @@ class Driver final {
   [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
                                                         protocol::SnapshotResponse& reply);
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);
+
+  // Pause new data proposals on this replica. Followers report the setting
+  // in heartbeat replies. Configuration changes and snapshots remain active.
+  [[nodiscard]] std::error_code SetReadOnly(bool read_only);
 
   // Appended runs once the local log is durable, before any inline apply.
   // A term match fences proposals across elections.

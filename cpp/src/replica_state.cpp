@@ -278,6 +278,10 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
   }
 
   response = {.term = durable_.term, .success = edit->accepted, .last_index = storage_->LastIndex()};
+  if (response.success && entries.empty()) {
+    response.read_only = local_read_only_;
+  }
+
   failed_ = false;
   return {};
 }
@@ -353,6 +357,15 @@ std::error_code ReplicaState::StartCampaign(std::optional<uint64_t> round, Statu
 
   failed_ = false;
   status = *next;
+  return {};
+}
+
+std::error_code ReplicaState::SetReadOnly(bool read_only) {
+  if (failed_) {
+    return Stopped();
+  }
+
+  local_read_only_ = read_only;
   return {};
 }
 

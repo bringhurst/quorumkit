@@ -45,6 +45,7 @@ struct AppendResponse {
   uint64_t term;
   bool success;
   std::optional<uint64_t> last_index;
+  std::optional<bool> read_only{};  // Reported on a successful heartbeat.
 };
 
 struct TransferRequest {

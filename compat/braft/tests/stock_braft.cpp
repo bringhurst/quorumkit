@@ -35,6 +35,7 @@ extern char** environ;
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -160,12 +161,19 @@ class Applied {
     }
 
     two_voters_ = !view.changing_voters && view.voters.peers.size() == 2 && view.configuration_index <= view.applied;
+    read_only_ = view.read_only;
     ready_.notify_all();
   }
 
   void WaitForTwoVoters() {
     std::unique_lock lock(mutex_);
     Require(ready_.wait_for(lock, kWait, [&] { return two_voters_; }), "commit two-voter configuration");
+  }
+
+  void WaitForReadOnly(bool expected) {
+    std::unique_lock lock(mutex_);
+    Require(ready_.wait_for(lock, kWait, [&] { return read_only_ == expected; }),
+            "observe read-only through QuorumKit");
   }
 
   void WaitForData(const std::vector<std::string>& expected) {
@@ -180,6 +188,7 @@ class Applied {
   std::vector<std::string> data_;
   uint64_t term_ = 0;
   bool two_voters_ = false;
+  bool read_only_ = false;
 };
 
 class StockState final : public braft::StateMachine {
@@ -244,6 +253,22 @@ class StockNode {
     task.data = &payload;
     task.expected_term = static_cast<int64_t>(term);
     node_.apply(task);
+  }
+
+  void SetReadOnly(bool value) {
+    if (value) {
+      node_.enter_readonly_mode();
+    } else {
+      node_.leave_readonly_mode();
+    }
+  }
+
+  void WaitForReadOnly(bool expected) {
+    const auto deadline = std::chrono::steady_clock::now() + kWait;
+    while (node_.readonly() != expected) {
+      Require(std::chrono::steady_clock::now() < deadline, "observe read-only through stock braft");
+      std::this_thread::sleep_for(10ms);
+    }
   }
 
   void TransferTo(const braft::PeerId& peer) {
@@ -591,6 +616,44 @@ void LimitWaitingRpcBytes() {
   replica->Join();
 }
 
+void ReadOnlyWhenQueueFull() {
+  TempDirectory root;
+  std::error_code error;
+  auto runtime = compat::LiveRuntime::Start(
+      {.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return false; }}, error);
+  Check(error, "listen for replica control");
+  const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
+  auto replica = compat::LiveReplica::Open(runtime,
+                                           {.replica = {.data_directory = root.Path(),
+                                                        .group_id = kGroup,
+                                                        .local_peer = local,
+                                                        .snapshot_voters = {.peers = {local}, .old_peers = {}}},
+                                            .driver = {.election_timeout_ms = 30000},
+                                            .max_queued = 1},
+                                           {.apply = [](auto, const auto&) { return std::error_code{}; }}, error);
+  Check(error, "open replica for control");
+
+  auto started = std::make_shared<std::promise<void>>();
+  auto running = started->get_future();
+  std::promise<void> release;
+  Require(replica->Post([started, gate = release.get_future().share()](auto&, auto) {
+    started->set_value();
+    (void)gate.wait_for(kWait);
+  }),
+          "hold the replica worker");
+  Require(running.wait_for(kWait) == std::future_status::ready, "wait for the replica worker");
+  Require(replica->Post([](auto&, auto) {}), "fill the normal queue");
+  Require(!replica->Post([](auto&, auto) {}), "refuse another normal command");
+
+  const auto done = std::make_shared<std::promise<bool>>();
+  auto result = done->get_future();
+  const bool queued =
+      replica->SetReadOnly(true, [done](auto ec, bool effective) { done->set_value(!ec && effective); });
+  release.set_value();
+  Require(queued && result.wait_for(kWait) == std::future_status::ready && result.get(),
+          "switch to read-only with a full normal queue");
+}
+
 void VoterChangeCompletion() {
   TempDirectory root;
   std::error_code error;
@@ -753,6 +816,20 @@ void MixedPeers() {
   stock_state.applied.WaitForData({first});
   applied.WaitForTwoVoters();
 
+  stock.SetReadOnly(true);
+  applied.WaitForReadOnly(true);
+  RunCommand(
+      *replica,
+      [first_term](auto& driver, auto now) {
+        quorumkit::LogPosition position;
+        const auto error = driver.Submit(now, first_term, "read-only", position);
+        return error == std::errc::read_only_file_system ? std::error_code{}
+                                                         : std::make_error_code(std::errc::state_not_recoverable);
+      },
+      "reject a write when the stock voter is read-only");
+  stock.SetReadOnly(false);
+  applied.WaitForReadOnly(false);
+
   brpc::Channel channel;
   brpc::ChannelOptions options;
   options.timeout_ms = cli.timeout_ms;
@@ -784,6 +861,14 @@ void MixedPeers() {
   Require(transfer(braft_peer).ok(), "transfer to stock braft through the CLI");
   const auto stock_term = stock_state.applied.WaitForLeader();
   Require(stock_term > first_term, "check transferred term");
+
+  const auto set_read_only = [&](bool value) {
+    RunCommand(*replica, [value](auto& driver, auto) { return driver.SetReadOnly(value); }, "set replica read-only");
+  };
+  set_read_only(true);
+  stock.WaitForReadOnly(true);
+  set_read_only(false);
+  stock.WaitForReadOnly(false);
 
   const std::string second("stock\0write", 11);
   stock.Submit(stock_term, second);
@@ -1335,6 +1420,7 @@ int main(int argc, char** argv) {
       AttachListener();
       AuthenticateRaftAndSnapshot();
       LimitWaitingRpcBytes();
+      ReadOnlyWhenQueueFull();
       VoterChangeCompletion();
       MixedPeers();
       DiskHandoff();

@@ -61,8 +61,10 @@ std::error_code EncodeAppend(const protocol::AppendRequest& request, std::string
 }
 
 std::error_code EncodeAppendReply(const protocol::AppendResponse& response, std::string& body) {
-  AppendEntriesResponse packet{
-      .term = static_cast<int64_t>(response.term), .success = response.success, .last_log_index = {}, .readonly = {}};
+  AppendEntriesResponse packet{.term = static_cast<int64_t>(response.term),
+                               .success = response.success,
+                               .last_log_index = {},
+                               .readonly = response.read_only};
   if (response.last_index) {
     packet.last_log_index = static_cast<int64_t>(*response.last_index);
   }
@@ -81,7 +83,10 @@ std::error_code DecodeAppendReply(std::string_view body, protocol::AppendRespons
     return ec;
   }
 
-  response = {.term = static_cast<uint64_t>(packet.term), .success = packet.success, .last_index = {}};
+  response = {.term = static_cast<uint64_t>(packet.term),
+              .success = packet.success,
+              .last_index = {},
+              .read_only = packet.readonly};
   if (packet.last_log_index) {
     response.last_index = static_cast<uint64_t>(*packet.last_log_index);
   }
