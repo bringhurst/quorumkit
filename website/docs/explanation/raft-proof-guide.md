@@ -67,6 +67,15 @@ leader to stop serving requests. A successful contact check grants no read
 lease. The read-only quorum round and clock-based lease in thesis §6.4
 have separate correctness requirements.
 
+[Lease.lean][lease] gives one timing obligation. `lease_delays_election`
+shows that a competing election cannot win while a contact quorum still
+blocks voting. Both configurations must require a majority of one shared
+voter list. `lease_window_covers` compares the send time and the voter
+receipt time on a common scale. It assumes the voter's wait lasts at least
+as long as the leader's window on that scale. These lemmas do not enable
+leases. The runtime would also need to prove those timing assumptions and
+handle restarts and early release during leader transfer.
+
 ### Follow a snapshot install
 
 `hearLeader_monotone` and `hearLeader_keeps_vote` cover the term and vote
@@ -135,6 +144,7 @@ them as a source for a rule.
 [window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Window.lean
 [commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
+[lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean

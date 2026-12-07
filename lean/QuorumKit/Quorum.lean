@@ -77,6 +77,34 @@ theorem joint_quorum_intersects_new (oldVoters newVoters : List UInt64) (a b : U
     ∃ id ∈ newVoters, a id = true ∧ b id = true := by
   exact majorities_intersect newVoters a b (Bool.and_eq_true_iff.mp joint).2 new
 
+/-- A list whose majority is required by this configuration. -/
+def Configuration.HasSide (configuration : Configuration) (voters : List UInt64) : Prop :=
+  match configuration with
+  | .stable current => voters = current
+  | .joint oldVoters newVoters => voters = oldVoters ∨ voters = newVoters
+
+theorem hasMajority_on_side (configuration : Configuration) (voters : List UInt64) (votes : UInt64 → Bool)
+    (side : configuration.HasSide voters) (quorum : hasQuorum configuration votes = true) :
+    hasMajority voters votes = true := by
+  cases configuration with
+  | stable current =>
+    change voters = current at side
+    subst voters
+    exact quorum
+  | joint oldVoters newVoters =>
+    change voters = oldVoters ∨ voters = newVoters at side
+    rcases side with rfl | rfl
+    · exact (Bool.and_eq_true_iff.mp quorum).1
+    · exact (Bool.and_eq_true_iff.mp quorum).2
+
+/-- Quorums whose configurations require a majority of the same list intersect on that list. -/
+theorem quorums_intersect_on (first second : Configuration) (voters : List UInt64) (a b : UInt64 → Bool)
+    (firstSide : first.HasSide voters) (secondSide : second.HasSide voters)
+    (firstQuorum : hasQuorum first a = true) (secondQuorum : hasQuorum second b = true) :
+    ∃ id ∈ voters, a id = true ∧ b id = true :=
+  majorities_intersect voters a b (hasMajority_on_side first voters a firstSide firstQuorum)
+    (hasMajority_on_side second voters b secondSide secondQuorum)
+
 example : hasQuorum (.joint [1, 2, 3] [3, 4, 5]) ([1, 2].contains ·) = false := by decide
 example : hasQuorum (.joint [1, 2, 3] [3, 4, 5]) ([3, 4].contains ·) = false := by decide
 example : hasQuorum (.joint [1, 2, 3] [3, 4, 5]) ([1, 3, 4].contains ·) = true := by decide
