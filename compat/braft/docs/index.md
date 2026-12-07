@@ -1,0 +1,50 @@
+---
+slug: /
+---
+
+# braft adapter
+
+The adapter reads braft replica directories and exchanges Raft and snapshot
+RPCs over brpc. It is built separately from the library.
+
+## Build
+
+Install Elan, CMake 3.24 or newer, a C++20 compiler, and protobuf with `protoc`.
+From the repository root run:
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Set `QUORUMKIT_BUILD_BRPC=ON` to locate brpc through `pkg-config`. A parent
+CMake project can provide the `brpc::brpc` target.
+
+## Run a replica
+
+`Driver` schedules elections, replication, and ordered apply. The host passes
+time and delivers packets. `LiveReplica` runs the same driver on a worker.
+Replicas can share a listener and worker pool. The host implements apply,
+snapshot, and network authorization callbacks. A write or apply failure
+stops the replica.
+
+`ChangeVoters()` starts a change after the outstanding log has committed.
+The leader catches up new peers, commits a joint configuration with both
+quorums, and commits the final configuration. A removed leader steps down.
+`CancelVoterCatchup()` can cancel before the joint record. A new leader can
+finish a joint change recovered from disk.
+
+The driver publishes a snapshot before compacting the log. An incoming
+snapshot must advance the commit index. The driver keeps the log suffix only
+when it shares the snapshot term at that index. The live worker recovers Raft
+state, prepares the application, and loads the snapshot while holding the
+directory lock. It registers the RPC route after recovery. Snapshot downloads
+run on separate workers. The replica checks the term and position again
+before installing the result.
+
+## More information
+
+- [Coverage](./coverage.md) lists the supported formats and features.
+- [Test a handoff](./handoff.md) checks the deployed build against the adapter.
+- [Simulate a cluster](./simulation.md) runs the driver with virtual time.

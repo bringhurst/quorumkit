@@ -25,12 +25,12 @@ jobs:
           use-mathlib-cache: false
           use-github-cache: false
       - run: ./test.sh
-      - run: cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=OFF -DBUILD_TESTING=OFF
+      - run: cmake -S . -B build -DBUILD_TESTING=OFF
       - run: cmake --build build --parallel
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libprotobuf-dev protobuf-compiler
-          cmake -S . -B simulation-build
+          cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation

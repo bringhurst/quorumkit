@@ -18,5 +18,5 @@ The host must prevent two owners from opening the same files.
 
 This check covers one replica and a fixed configuration. Test mixed voters,
 interrupted snapshots, and membership changes before a rolling handoff.
-See the [compatibility reference](../reference/compatibility.md) for the
+See the [compatibility reference](./coverage.md) for the
 supported peer ID and storage formats.
