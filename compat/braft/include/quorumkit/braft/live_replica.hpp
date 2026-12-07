@@ -43,6 +43,10 @@ class LiveReplica final {
     int rpc_timeout_ms = 1000;
     int install_timeout_ms = 120000;
     std::size_t max_queued = 1024;
+
+    // Remove superseded snapshots on the snapshot worker. Keep this off if
+    // snapshot files can be in use outside a SnapshotFiles reader.
+    bool prune_snapshots = false;
   };
 
   struct Callbacks {
@@ -55,6 +59,9 @@ class LiveReplica final {
     // Prepare application state after storage recovery and before loading a
     // snapshot or receiving RPCs. The worker holds the directory lock.
     std::function<std::error_code()> prepare{};
+
+    // Report maintenance errors on the replica worker. The driver keeps running.
+    std::function<void(std::error_code)> prune_failed{};
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;

@@ -61,6 +61,11 @@ The helper checks that the latest published snapshot matches that index and
 that each listed file can be opened. It skips directories with open
 QuorumKit readers. Stop other snapshot readers before pruning.
 
+Set `LiveReplica::Options::prune_snapshots` to run this work on a snapshot
+worker after restore and after each new snapshot. The replica holds the
+storage lock until pruning finishes. Use `Callbacks::prune_failed` to
+report maintenance failures.
+
 ## More information
 
 - [Coverage](./coverage.md) lists the supported formats and features.

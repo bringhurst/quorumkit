@@ -16,6 +16,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -251,7 +252,8 @@ void MixedPeers() {
                                              .group_id = kGroup,
                                              .local_peer = local,
                                              .snapshot_voters = {.peers = {local}, .old_peers = {}}},
-                                 .driver = {.election_timeout_ms = 1000, .election_jitter_ms = 0, .heartbeat_ms = 60}},
+                                 .driver = {.election_timeout_ms = 1000, .election_jitter_ms = 0, .heartbeat_ms = 60},
+                                 .prune_snapshots = true},
                                 {.apply =
                                      [&](auto, const auto& entry) {
                                        if (entry.type == compat::EntryType::kData) {
@@ -269,18 +271,21 @@ void MixedPeers() {
   const auto first_term = applied.WaitForLeader();
   Submit(*replica, first_term, first);
   applied.WaitForData({first});
-  RunCommand(
-      *replica,
-      [&first](auto& driver, auto now) {
-        return driver.SaveSnapshot(now, [&first](const auto& directory, auto& files) {
-          std::ofstream file(directory / "state", std::ios::binary);
-          file.write(first.data(), first.size());
-          file.close();
-          files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
-          return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
-        });
-      },
-      "publish QuorumKit snapshot");
+  const auto save = [&first](auto& driver, auto now) {
+    return driver.SaveSnapshot(now, [&first](const auto& directory, auto& files) {
+      std::ofstream file(directory / "state", std::ios::binary);
+      file.write(first.data(), first.size());
+      file.close();
+      files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+      return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
+    });
+  };
+  RunCommand(*replica, save, "publish QuorumKit snapshot");
+
+  const auto snapshot_storage = root.Path() / "quorumkit" / "snapshot";
+  std::optional<compat::PublishedSnapshot> original;
+  Check(compat::LoadLatestSnapshot(snapshot_storage, original), "find the first snapshot");
+  Require(original.has_value(), "published first snapshot");
 
   StockNode stock(braft_peer, stock_path, {braft_peer, braft::PeerId(local)}, stock_state, 30000);
   RunCommand(
@@ -291,6 +296,7 @@ void MixedPeers() {
       "add a stock braft voter");
   stock_state.applied.WaitForData({first});
   applied.WaitForTwoVoters();
+  RunCommand(*replica, save, "publish snapshot with the new voters");
 
   RunCommand(
       *replica,
@@ -307,6 +313,11 @@ void MixedPeers() {
   applied.WaitForData({first, second});
   replica->RequestStop();
   replica->Join();
+
+  std::optional<compat::PublishedSnapshot> latest;
+  Check(compat::LoadLatestSnapshot(snapshot_storage, latest), "find the snapshot with the new voters");
+  Require(latest && latest->manifest.index > original->manifest.index, "keep the latest snapshot");
+  Require(!std::filesystem::exists(original->directory), "prune the superseded snapshot");
 }
 
 void DiskHandoff() {

@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "file.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
@@ -332,7 +333,9 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     downloading = false;
     if (!driver) {
       stage.reset();
-      FinishStop();
+      if (!pruning) {
+        FinishStop();
+      }
       return;
     }
 
@@ -383,6 +386,44 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
             [channel, complete](auto ec, auto reply) { complete(ec, std::move(reply)); });
   }
 
+  void QueuePrune(uint64_t index) {
+    if (!options.prune_snapshots || pruning || index <= prune_through) {
+      return;
+    }
+
+    pruning = true;
+    prune_through = index;
+    downloads.Post([weak = weak_from_this(), directory = options.replica.data_directory / "snapshot", index] {
+      const auto error = PruneSnapshots(directory, static_cast<int64_t>(index));
+      if (auto self = weak.lock()) {
+        self->worker.Post([weak, index, error] {
+          if (auto state = weak.lock()) {
+            state->FinishPrune(index, error);
+          }
+        });
+      }
+    });
+  }
+
+  void FinishPrune(uint64_t index, std::error_code error) {
+    pruning = false;
+    if (!driver) {
+      if (!downloading) {
+        FinishStop();
+      }
+      return;
+    }
+
+    ReplicaView view;
+    if (!driver->GetView(view)) {
+      if (error && view.snapshot.index == index && callbacks.prune_failed) {
+        callbacks.prune_failed(error);
+      }
+
+      QueuePrune(view.snapshot.index);
+    }
+  }
+
   void AfterEvent() {
     ReplicaView view;
     if (auto ec = driver->GetView(view)) {
@@ -403,6 +444,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     for (auto& request : driver->TakeRequests()) {
       Send(std::move(request));
     }
+
+    QueuePrune(view.snapshot.index);
 
     auto due = driver->NextDeadline();
     if (due && snapshot_due) {
@@ -463,7 +506,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         self->route.reset();
         self->download_reply = {};
         self->driver.reset();
-        if (!self->downloading) {
+        if (!self->downloading && !self->pruning) {
           self->FinishStop();
         }
       }
@@ -510,7 +553,9 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::optional<TimeMs> timer;
   std::optional<TimeMs> snapshot_due;
   uint64_t saved_through = 0;
+  uint64_t prune_through = 0;
   bool downloading = false;
+  bool pruning = false;
   bool failed = false;
 };
 
