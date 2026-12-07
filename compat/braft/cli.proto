@@ -18,3 +18,11 @@ message SnapshotRequest {
 }
 
 message SnapshotResponse {}
+
+message TransferLeaderRequest {
+  required string group_id = 1;
+  required string leader_id = 2;
+  optional string peer_id = 3;
+}
+
+message TransferLeaderResponse {}

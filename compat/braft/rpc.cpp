@@ -23,7 +23,7 @@ namespace {
 namespace wire = compat::wire;
 namespace pb = google::protobuf;
 
-constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kCaptureSnapshot) + 1;
+constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kTransferLeader) + 1;
 
 struct MethodSpec {
   const char* name;
@@ -63,6 +63,7 @@ class Schema {
         {"get_file", wire::GetFileRequest::descriptor(), wire::GetFileResponse::descriptor()},
         {"get_leader", wire::GetLeaderRequest::descriptor(), wire::GetLeaderResponse::descriptor()},
         {"snapshot", wire::SnapshotRequest::descriptor(), wire::SnapshotResponse::descriptor()},
+        {"transfer_leader", wire::TransferLeaderRequest::descriptor(), wire::TransferLeaderResponse::descriptor()},
     }};
     const std::array names{"RaftService", "FileService", "CliService"};
     const std::array starts{std::size_t{0}, static_cast<std::size_t>(RpcMethod::kGetFile),
@@ -185,11 +186,11 @@ class Service final : public pb::Service {
         address.reader_id = fields->GetInt64(*request, type->FindFieldByName("reader_id"));
       } else {
         address.group = fields->GetString(*request, type->FindFieldByName("group_id"));
-        const auto* peer = type->FindFieldByName("peer_id");
-        address.recipient = fields->GetString(*request, peer);
+        const auto* recipient = type->FindFieldByName(id == RpcMethod::kTransferLeader ? "leader_id" : "peer_id");
+        address.recipient = fields->GetString(*request, recipient);
         if (const auto* sender = type->FindFieldByName("server_id")) {
           address.sender = fields->GetString(*request, sender);
-        } else if (fields->HasField(*request, peer) && address.recipient.empty()) {
+        } else if (fields->HasField(*request, recipient) && address.recipient.empty()) {
           call->Complete(std::make_error_code(std::errc::invalid_argument), {});
           return;
         }

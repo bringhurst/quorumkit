@@ -14,6 +14,7 @@
 #include <thread>
 #include <utility>
 
+#include "cli.pb.h"
 #include "file.hpp"
 #include "peer_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
@@ -289,6 +290,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return;
     }
 
+    if (method == RpcMethod::kTransferLeader) {
+      reply(TransferLeadership(packet), {});
+      return;
+    }
+
     RpcPacket response;
     if (method != RpcMethod::kInstallSnapshot) {
       const auto ec = driver->Receive(Now(), method, packet, response);
@@ -493,6 +499,29 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
           }
         },
         *due);
+  }
+
+  std::error_code TransferLeadership(const RpcPacket& packet) {
+    compat::wire::TransferLeaderRequest request;
+    if (!request.ParseFromString(packet.body)) {
+      return Invalid();
+    }
+
+    std::optional<std::string> peer;
+    if (request.has_peer_id()) {
+      if (detail::PeerEndpoint(request.peer_id()).empty()) {
+        return Invalid();
+      }
+
+      peer = request.peer_id();
+    }
+
+    Status status;
+    if (auto ec = driver->GetStatus(status)) {
+      return ec;
+    }
+
+    return driver->TransferLeadership(Now(), status.hard_state.term, std::move(peer));
   }
 
   std::error_code SaveSnapshot(TimeMs now) {

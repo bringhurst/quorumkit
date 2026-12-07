@@ -360,14 +360,16 @@ void MixedPeers() {
 
   std::atomic<bool> allow_peer = true;
   std::atomic<bool> allow_snapshot = false;
+  std::atomic<bool> allow_transfer = false;
   std::error_code error;
   auto runtime = compat::LiveRuntime::Start(
       {.listen = "127.0.0.1:0",
        .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; },
        .authorize_cli =
-           [&allow_peer, &allow_snapshot](auto method, const auto& address) {
+           [&allow_peer, &allow_snapshot, &allow_transfer](auto method, const auto& address) {
              const bool allowed = method == compat::RpcMethod::kGetLeader ||
-                                  (method == compat::RpcMethod::kCaptureSnapshot && allow_snapshot.load());
+                                  (method == compat::RpcMethod::kCaptureSnapshot && allow_snapshot.load()) ||
+                                  (method == compat::RpcMethod::kTransferLeader && allow_transfer.load());
              return allowed && address.remote_ip == "127.0.0.1" && address.group == kGroup &&
                     (address.recipient.empty() || allow_peer.load());
            }},
@@ -461,12 +463,12 @@ void MixedPeers() {
   applied.WaitForTwoVoters();
   Require(save().ok() && captures == 3, "publish a snapshot with the new voters");
 
-  RunCommand(
-      *replica,
-      [first_term, &braft_peer](auto& driver, auto now) {
-        return driver.TransferLeadership(now, first_term, braft_peer.to_string());
-      },
-      "transfer to stock braft");
+  const braft::Configuration cli_peers(std::vector{braft::PeerId(local)});
+  const auto transfer = [&](const auto& peer) { return braft::cli::transfer_leader(kGroup, cli_peers, peer, cli); };
+  Require(transfer(braft_peer).error_code() == EACCES, "deny transfer requests by method");
+  allow_transfer = true;
+  Require(!transfer(braft::PeerId("127.0.0.1:9:9")).ok(), "reject transfer to a nonvoter");
+  Require(transfer(braft_peer).ok(), "transfer to stock braft through the CLI");
   const auto stock_term = stock_state.applied.WaitForLeader();
   Require(stock_term > first_term, "check transferred term");
 
