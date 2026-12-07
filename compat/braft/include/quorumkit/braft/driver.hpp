@@ -54,6 +54,7 @@ struct ReplicaView {
   bool leader_ready;
   bool transferring;
   bool read_only = false;
+  std::vector<PeerReplication> replication{};
 };
 
 // Call on one thread. The host owns the clock, network, and application.

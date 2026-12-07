@@ -383,6 +383,32 @@ class NodeImpl final {
       if (view.known_leader) {
         status.leader_id = DecodePeer(*view.known_leader).value_or(PeerId{});
       }
+
+      if (state_ == STATE_LEADER || state_ == STATE_TRANSFERRING) {
+        if (view.status.last_log.index > view.committed) {
+          status.pending_index = static_cast<int64_t>(view.committed + 1);
+          status.pending_queue_size = static_cast<int64_t>(view.status.last_log.index - view.committed);
+        }
+
+        constexpr auto max_index = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+        for (const auto& progress : view.replication) {
+          const auto peer = DecodePeer(progress.peer);
+          if (!peer) {
+            continue;
+          }
+
+          auto& followers = std::ranges::find(view.voters.peers, progress.peer) != view.voters.peers.end()
+                                ? status.stable_followers
+                                : status.unstable_followers;
+          auto& replication = followers[*peer];
+          replication.valid = true;
+          replication.installing_snapshot = progress.installing_snapshot;
+          replication.next_index =
+              static_cast<int64_t>(std::min(max_index, progress.next_index + progress.append_entries));
+          replication.flying_append_entries_size = static_cast<int64_t>(progress.append_entries);
+          replication.readonly_index = static_cast<int64_t>(std::min(max_index, progress.read_only_from.value_or(0)));
+        }
+      }
     }
 
     return status;
@@ -670,7 +696,11 @@ PeerId Node::leader_id() { return _impl->Status().leader_id; }
 
 bool Node::is_leader() { return _impl->Status().state == STATE_LEADER; }
 
-void Node::get_status(NodeStatus* status) { *status = _impl->Status(); }
+void Node::get_status(NodeStatus* status) {
+  if (status) {
+    *status = _impl->Status();
+  }
+}
 
 void Node::apply(const Task& task) { _impl->Submit(task); }
 

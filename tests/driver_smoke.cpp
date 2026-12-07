@@ -209,6 +209,15 @@ void ReadOnlyFollowers() {
   }
 
   assert(!driver->Submit(62, 1, "later", position));
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.replication.size() == 2);
+  const auto& paused = view.replication.front();
+  const auto& active = view.replication.back();
+  assert(paused.peer == "b" && paused.next_index == position.index && paused.read_only_from == position.index);
+  assert(paused.append_entries == 0 && !paused.installing_snapshot);
+  assert(active.peer == "c" && active.next_index == position.index && !active.read_only_from);
+  assert(active.append_entries == 1 && !active.installing_snapshot);
+
   const auto suffix = driver->TakeRequests();
   assert(suffix.size() == 2);
   for (const auto& sent : suffix) {
@@ -221,7 +230,6 @@ void ReadOnlyFollowers() {
   for (const auto& sent : driver->TakeRequests()) {
     ack(72, sent, true);
   }
-  ReplicaView view;
   assert(!driver->GetView(view) && view.read_only && view.leader_ready);
   assert(driver->Submit(73, 1, "blocked", position) == std::errc::read_only_file_system);
   assert(disk.log.size() == 3);
@@ -237,6 +245,15 @@ void ReadOnlyFollowers() {
   const auto& restored = std::get<protocol::AppendRequest>(resumed.front().request).entries;
   assert(resumed.front().token.peer == "b" && restored.size() == 2);
   assert(restored[0].data == "later" && restored[1].data == "resumed");
+  for (const auto& sent : resumed) {
+    ack(83, sent, false);
+  }
+
+  assert(!driver->ChangeVoters(84, 1, {"a", "b", "c", "d"}));
+  assert(!driver->GetView(view) && view.replication.size() == 3);
+  assert(view.replication.back().peer == "d" && view.voters.peers.size() == 3);
+  assert(!driver->CancelVoterCatchup(85, 1));
+  assert(!driver->GetView(view) && view.replication.size() == 2);
 }
 
 void ReadAppliedData() {

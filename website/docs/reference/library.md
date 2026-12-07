@@ -16,7 +16,7 @@ storage, monotonic clock, transport, and application.
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. |
 | `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. This does not establish a read lease. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
-| `GetView` | Read the term, role, leader, voter lists, and snapshot, commit, and apply positions. |
+| `GetView` | Read the term, role, leader, voter lists, snapshot, commit, and apply positions. A leader also reports its local replication progress for each peer. |
 | `SetElectionTiming` | Change local election and heartbeat timers without starting an election. |
 | `ScheduleCampaign` | Change a follower's timing and schedule one pre-vote. |
 | `SetReadOnly` | Pause new data proposals on this replica. |

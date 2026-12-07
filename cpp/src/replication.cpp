@@ -69,6 +69,22 @@ std::vector<std::string> ReplicaState::ReplicationPeers() const {
   return peers;
 }
 
+std::vector<PeerReplication> ReplicaState::ReplicationView() const {
+  std::vector<PeerReplication> peers;
+  peers.reserve(progress_.size());
+  for (const auto& [peer, progress] : progress_) {
+    const auto& pending = progress.pending;
+    const auto entries = pending && !pending->snapshot ? pending->last - (progress.next - 1) : 0;
+    peers.push_back({.peer = peer,
+                     .next_index = progress.next,
+                     .append_entries = entries,
+                     .installing_snapshot = pending && pending->snapshot,
+                     .read_only_from = progress.read_only_from});
+  }
+
+  return peers;
+}
+
 bool ReplicaState::ReadOnly(Status status) const {
   if (local_read_only_ || status.role != QUORUMKIT_LEADER) {
     return local_read_only_;

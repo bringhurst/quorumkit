@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <map>
@@ -184,6 +185,10 @@ class App final : public braft::StateMachine {
   }
 
   int on_snapshot_load(braft::SnapshotReader* reader) override {
+    if (on_restore) {
+      on_restore();
+    }
+
     braft::SnapshotMeta snapshot;
     assert(reader->load_meta(&snapshot) == 0 && snapshot.last_included_index() > 0 && snapshot.peers_size() == 1);
     braft::LocalFileMeta metadata;
@@ -203,6 +208,7 @@ class App final : public braft::StateMachine {
     return file.eof() ? 0 : EIO;
   }
 
+  std::function<void()> on_restore;
   std::atomic<int> restores = 0;
   std::atomic<bool> fail_snapshot = false;
 #endif
@@ -302,6 +308,16 @@ void ChangeAndTransfer() {
   Done add;
   leader.add_peer(second_server.peer(), &add);
   assert(add.Result() == 0);
+  braft::NodeStatus status;
+  leader.get_status(nullptr);
+  leader.get_status(&status);
+  assert(status.unstable_followers.empty() && status.stable_followers.size() == 1);
+  const auto& replication = status.stable_followers.at(second_server.peer());
+  assert(replication.valid && !replication.installing_snapshot);
+  assert(replication.next_index == status.last_index + 1);
+  learner.get_status(&status);
+  assert(status.stable_followers.empty() && status.unstable_followers.empty());
+
   auto voters = options.initial_conf;
   voters.add_peer(second_server.peer());
   std::vector<braft::PeerId> listed;
@@ -624,6 +640,14 @@ void CatchUpFromSnapshot() {
   leader.snapshot(&saved);
   assert(saved.Result() == 0);
   assert(Submit(leader, "suffix") == 0);
+
+  learner_app.on_restore = [&] {
+    braft::NodeStatus status;
+    leader.get_status(&status);
+    assert(status.stable_followers.empty() && status.unstable_followers.size() == 1);
+    const auto& replication = status.unstable_followers.at(learner_server.peer());
+    assert(replication.valid && replication.installing_snapshot && replication.flying_append_entries_size == 0);
+  };
 
   options = learner_directory.Options(learner_app);
   options.snapshot_uri = learner_directory.SnapshotUri();
