@@ -61,8 +61,9 @@ Set `raft_election_heartbeat_factor` and `raft_max_election_delay_ms` before
 opening nodes. The shim reads them on open and when setting election timing.
 The factor must be at least two. The delay can be zero to turn off jitter.
 Keep these settings consistent across voters. Set `raft_enable_leader_lease=false` on every peer in the group. The Node
-shim refuses to open with the flag on. The target covers part of the braft
-C++ ABI.
+shim refuses to open with the flag on. The vote codec reads and writes the
+optional disruption and lease fields. Those fields do not change election
+decisions. The target covers part of the braft C++ ABI.
 
 A zero `NodeOptions::catchup_timeout_ms` uses the current election timeout
 when a voter change starts. Catch-up must finish before this deadline or
