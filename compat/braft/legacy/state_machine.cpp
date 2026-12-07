@@ -13,6 +13,7 @@ class IteratorImpl final {
   const butil::IOBuf& data;
   Closure* done;
   bool consumed = false;
+  bool gave_closure = false;
   butil::Status status;
 };
 
@@ -40,7 +41,14 @@ int64_t Iterator::term() const { return static_cast<int64_t>(_impl->position.ter
 
 const butil::IOBuf& Iterator::data() const { return _impl->data; }
 
-Closure* Iterator::done() const { return valid() ? _impl->done : nullptr; }
+Closure* Iterator::done() const {
+  if (!valid() || !_impl->done) {
+    return nullptr;
+  }
+
+  _impl->gave_closure = true;
+  return _impl->done;
+}
 
 void Iterator::set_error_and_rollback(size_t ntail, const butil::Status* status) {
   if (ntail != 1) {
@@ -82,20 +90,20 @@ void StateMachine::on_start_following(const LeaderChangeContext&) {}
 
 namespace quorumkit::braft::legacy {
 
-butil::Status ApplyOne(::braft::StateMachine& machine, LogPosition position, const butil::IOBuf& data,
-                       ::braft::Closure* done) {
+ApplyResult ApplyOne(::braft::StateMachine& machine, LogPosition position, const butil::IOBuf& data,
+                     ::braft::Closure* done) {
   constexpr auto max = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
   if (position.index == 0 || position.index >= max || position.term == 0 || position.term > max) {
-    return {EINVAL, "Invalid position for braft apply"};
+    return {.status = {EINVAL, "Invalid position for braft apply"}};
   }
 
   ::braft::IteratorImpl state{.position = position, .data = data, .done = done, .status = {}};
   ::braft::FSMCaller::Apply(machine, state);
   if (!state.consumed && state.status.ok()) {
-    return {::braft::ESTATEMACHINE, "State machine returned before consuming the entry"};
+    state.status.set_error(::braft::ESTATEMACHINE, "State machine returned before consuming the entry");
   }
 
-  return state.status;
+  return {.status = state.status, .gave_closure_to_application = state.gave_closure};
 }
 
 }  // namespace quorumkit::braft::legacy
