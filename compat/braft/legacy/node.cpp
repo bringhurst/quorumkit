@@ -86,6 +86,24 @@ bool DecodeVoters(std::span<const std::string> names, std::vector<PeerId>& voter
   return true;
 }
 
+std::optional<std::filesystem::path> LocalPath(std::string_view uri) {
+  constexpr std::string_view scheme = "local://";
+  if (!uri.starts_with(scheme) || uri.size() == scheme.size() || uri.find('\0') != std::string_view::npos) {
+    return std::nullopt;
+  }
+
+  std::filesystem::path path(uri.substr(scheme.size()));
+  while (path != path.root_path() && !path.has_filename()) {
+    path = path.parent_path();
+  }
+
+  if (!path.has_filename() || path.filename() == "." || path.filename() == "..") {
+    return std::nullopt;
+  }
+
+  return path;
+}
+
 }  // namespace
 
 class NodeImpl final {
@@ -97,21 +115,16 @@ class NodeImpl final {
       return EINVAL;
     }
 
-    constexpr std::string_view scheme = "local://";
     if (!options.disable_cli || options.log_storage || options.snapshot_file_system_adaptor ||
-        options.snapshot_throttle || !options.log_uri.starts_with(scheme)) {
-      return ENOTSUP;
-    }
-
-    const std::filesystem::path log(options.log_uri.substr(scheme.size()));
-    const auto root = log.parent_path();
-    if (root.empty() || log.filename() != "log" ||
-        options.raft_meta_uri != std::string(scheme) + (root / "raft_meta").string()) {
+        options.snapshot_throttle) {
       return ENOTSUP;
     }
 
     const bool snapshots = !options.snapshot_uri.empty();
-    if (snapshots && options.snapshot_uri != std::string(scheme) + (root / "snapshot").string()) {
+    auto log = LocalPath(options.log_uri);
+    auto metadata = LocalPath(options.raft_meta_uri);
+    auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
+    if (!log || !metadata || !snapshot) {
       return ENOTSUP;
     }
 
@@ -168,18 +181,27 @@ class NodeImpl final {
     }
 #endif
 
+    compat::FollowerOptions storage{.data_directory = {},
+                                    .group_id = id.group_id,
+                                    .local_peer = id.peer_id.to_string(),
+                                    .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
+    const auto root = log->parent_path();
+    if (!root.empty() && log->filename() == "log" && *metadata == root / "raft_meta" &&
+        (!snapshots || *snapshot == root / "snapshot")) {
+      storage.data_directory = root;
+    } else {
+      storage.storage_directories = compat::StorageDirectories{
+          .log = std::move(*log), .raft_meta = std::move(*metadata), .snapshot = std::move(*snapshot)};
+    }
+
     snapshot_enabled_ = snapshots;
     std::error_code error;
-    replica_ = compat::LiveReplica::Open(
-        std::move(runtime),
-        {.replica = {.data_directory = root,
-                     .group_id = id.group_id,
-                     .local_peer = id.peer_id.to_string(),
-                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}},
-         .driver = std::move(timing),
-         .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
-         .prune_snapshots = snapshots},
-        std::move(callbacks), error);
+    replica_ = compat::LiveReplica::Open(std::move(runtime),
+                                         {.replica = std::move(storage),
+                                          .driver = std::move(timing),
+                                          .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
+                                          .prune_snapshots = snapshots},
+                                         std::move(callbacks), error);
     replica.store(replica_.get(), std::memory_order_release);
     return error.value();
   }

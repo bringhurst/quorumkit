@@ -32,6 +32,10 @@ SnapshotManifest ToManifest(const SnapshotMetadata& metadata) {
 namespace detail {
 
 std::error_code MakeSnapshotDirectory(const std::filesystem::path& directory) {
+  if (directory.empty()) {
+    return std::make_error_code(std::errc::operation_not_supported);
+  }
+
   const auto parent_path = directory.parent_path();
   const auto name = directory.filename();
   const File parent(open(parent_path.empty() ? "." : parent_path.c_str(), kReadDirectory));

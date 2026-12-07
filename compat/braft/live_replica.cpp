@@ -135,14 +135,8 @@ std::error_code LockDirectory(const std::filesystem::path& path, std::vector<det
   return {};
 }
 
-std::error_code PrepareStorage(const FollowerOptions& options, std::vector<detail::File>& locks) {
-  const auto paths = detail::StoragePaths(options);
-  if (options.storage_directories) {
-    if (auto ec = detail::CheckStoragePaths(paths)) {
-      return ec;
-    }
-  }
-
+std::error_code PrepareRoot(const FollowerOptions& options, const StorageDirectories& paths,
+                            std::vector<detail::File>& locks) {
   const auto& root = options.data_directory;
   std::error_code ec;
   std::filesystem::create_directories(root, ec);
@@ -173,18 +167,31 @@ std::error_code PrepareStorage(const FollowerOptions& options, std::vector<detai
     return detail::SysError();
   }
 
-  if (auto error = detail::SyncDirectory(parent.Get())) {
-    return error;
+  return detail::SyncDirectory(parent.Get());
+}
+
+std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
+                               std::vector<detail::File>& locks) {
+  if (options.storage_directories) {
+    if (auto ec = detail::CheckStoragePaths(paths)) {
+      return ec;
+    }
+  } else if (options.data_directory.empty()) {
+    return Invalid();
   }
 
-  // SegmentLog locks the log directory when it opens.
-  for (const auto* path : {&paths.raft_meta, &paths.snapshot}) {
-    if (auto error = LockDirectory(*path, locks)) {
-      return error;
+  if (!options.data_directory.empty()) {
+    if (auto ec = PrepareRoot(options, paths, locks)) {
+      return ec;
     }
   }
 
-  return {};
+  if (auto ec = LockDirectory(paths.raft_meta, locks)) {
+    return ec;
+  }
+
+  // SegmentLog locks the log directory when it opens.
+  return paths.snapshot.empty() ? std::error_code{} : LockDirectory(paths.snapshot, locks);
 }
 
 }  // namespace
@@ -290,19 +297,27 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return Invalid();
     }
 
+    const auto paths = detail::StoragePaths(options.replica);
+    if (paths.snapshot.empty() && (callbacks.load || callbacks.capture || options.prune_snapshots ||
+                                   options.snapshot_interval_ms != 0 || options.driver.start_snapshot_reader)) {
+      return Invalid();
+    }
+
     std::vector<detail::File> storage_locks;
-    if (auto ec = PrepareStorage(options.replica, storage_locks)) {
+    if (auto ec = PrepareStorage(options.replica, paths, storage_locks)) {
       return ec;
     }
 
-    if (auto ec = detail::RemoveAbandonedSnapshots(detail::StoragePaths(options.replica).snapshot)) {
-      return ec;
-    }
+    if (!paths.snapshot.empty()) {
+      if (auto ec = detail::RemoveAbandonedSnapshots(paths.snapshot)) {
+        return ec;
+      }
 
-    if (!options.driver.start_snapshot_reader) {
-      options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
-        return endpoint.Export(snapshot, address, reader);
-      };
+      if (!options.driver.start_snapshot_reader) {
+        options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
+          return endpoint.Export(snapshot, address, reader);
+        };
+      }
     }
 
     std::error_code ec;

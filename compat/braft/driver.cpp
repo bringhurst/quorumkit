@@ -116,6 +116,11 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
   }
 
   auto paths = detail::StoragePaths(replica);
+  if (paths.snapshot.empty() && (replica.snapshot.index != 0 || replica.snapshot.term != 0)) {
+    ec = Invalid();
+    return {};
+  }
+
   if (replica.storage_directories && (ec = detail::CheckStoragePaths(paths))) {
     return {};
   }
@@ -127,7 +132,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
 
   Startup boot;
   std::optional<PublishedSnapshot> latest;
-  if (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0) {
+  if (!paths.snapshot.empty() && (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0)) {
     boot.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) -> std::error_code {
       if (auto error = detail::LoadRestorableSnapshot(paths.snapshot, latest)) {
         return error;
@@ -165,7 +170,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
                                         .max_entries_per_append = options.max_entries_per_append,
                                         .max_bytes_per_append = options.max_bytes_per_append,
                                         .voter_catchup_timeout_ms = options.voter_catchup_timeout_ms,
-                                        .send_snapshots = static_cast<bool>(options.start_snapshot_reader)};
+                                        .send_snapshots = !paths.snapshot.empty() && options.start_snapshot_reader};
   auto driver = quorumkit::Driver::Open(
       {.group_id = std::move(replica.group_id),
        .local_peer = std::move(replica.local_peer),
