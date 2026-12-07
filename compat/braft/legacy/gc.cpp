@@ -8,6 +8,7 @@
 #include "../merged_hard_state.hpp"
 #include "../segment_storage.hpp"
 #include "../snapshot_directories.hpp"
+#include "log_storage.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
 
@@ -52,13 +53,14 @@ std::error_code PrepareRemoval(const std::filesystem::path& path, std::vector<st
 }
 
 std::error_code RemoveReplica(const compat::StorageDirectories& paths, const VersionedGroupId& key, bool merged,
-                              const compat::legacy::MetaStorageExtension* external) {
-  if (auto ec =
-          storage::CheckStoragePaths(paths, storage::MissingDirectory::kAllow, {.hard_state = external != nullptr})) {
+                              const std::optional<compat::legacy::LogStorageExtension>& external_log,
+                              const std::optional<compat::legacy::MetaStorageExtension>& external_meta) {
+  if (auto ec = storage::CheckStoragePaths(paths, storage::MissingDirectory::kAllow,
+                                           {.log = bool(external_log), .hard_state = bool(external_meta)})) {
     return ec;
   }
 
-  const bool flat = !external && (!merged || !paths.merged_raft_meta.empty());
+  const bool flat = !external_meta && (!merged || !paths.merged_raft_meta.empty());
   const auto local_meta = flat ? paths.raft_meta : std::filesystem::path{};
   std::vector<storage::File> locks;
   const auto root = flat && !merged ? compat::legacy::StandardStorageRoot(paths.log, local_meta, paths.snapshot)
@@ -113,6 +115,13 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
     }
   }
 
+  if (external_log) {
+    const auto status = external_log->type->gc_instance(external_log->parameter);
+    if (!status.ok()) {
+      return {status.error_code(), std::generic_category()};
+    }
+  }
+
   // Keep the vote until after the replica's log and snapshot are gone.
   for (const auto& removal : removals) {
     if (removal.path) {
@@ -127,8 +136,8 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
     }
   }
 
-  if (external) {
-    const auto status = external->type->gc_instance(external->parameter, key);
+  if (external_meta) {
+    const auto status = external_meta->type->gc_instance(external_meta->parameter, key);
     return {status.error_code(), std::generic_category()};
   }
 
@@ -139,9 +148,14 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
 
 int gc_raft_data(const GCOptions& options) {
   auto log = compat::legacy::LocalPath(options.log_uri);
+  const auto external_log = log ? std::nullopt : compat::legacy::FindLogStorageExtension(options.log_uri);
+  if (external_log) {
+    log.emplace();
+  }
+
   auto meta = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
-  const auto extension = meta ? std::nullopt : compat::legacy::FindMetaStorageExtension(options.raft_meta_uri);
-  if (extension) {
+  const auto external_meta = meta ? std::nullopt : compat::legacy::FindMetaStorageExtension(options.raft_meta_uri);
+  if (external_meta) {
     meta.emplace();
   }
 
@@ -156,7 +170,7 @@ int gc_raft_data(const GCOptions& options) {
                                          .raft_meta = std::move(meta->primary),
                                          .snapshot = std::move(*snapshot),
                                          .merged_raft_meta = std::move(meta->mixed_db)};
-  if (auto ec = RemoveReplica(paths, options.vgid, meta->uses_leveldb, extension ? &*extension : nullptr)) {
+  if (auto ec = RemoveReplica(paths, options.vgid, meta->uses_leveldb, external_log, external_meta)) {
     errno = ec.value();
     return -1;
   }
