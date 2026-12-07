@@ -25,8 +25,10 @@ uses to drive the protocol.
 `leaderCommit_has_certificate` shows that a commit advance names a local
 entry from the leader's term with a quorum of matches.
 `leaderCommit_covers_replicated` shows that no higher index in the input
-meets those checks. The host still has to report durable matches and pass
-the local entry terms in the range it checks.
+meets those checks. `leaderCommit_mono_matches` shows that increasing the
+match indexes cannot lower the result for the same configuration, term,
+and log. The host still has to report durable matches and pass the local
+entry terms in the range it checks.
 
 ### Follow a voter change
 
