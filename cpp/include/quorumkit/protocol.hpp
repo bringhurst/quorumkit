@@ -47,6 +47,16 @@ struct AppendResponse {
   std::optional<uint64_t> last_index;
 };
 
+struct TransferRequest {
+  Route route;
+  uint64_t term;
+};
+
+struct TransferResponse {
+  uint64_t term;
+  bool accepted;
+};
+
 }  // namespace quorumkit::protocol
 
 #endif

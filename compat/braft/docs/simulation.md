@@ -13,7 +13,8 @@ The simulator starts three voters on a virtual network. It commits an
 entry, isolates the leader, and lets the other voters elect a new leader.
 It restarts the old leader from disk and checks that the new leader repairs
 the conflicting suffix. It then replaces a voter with a learner and checks
-that a new write reaches the learner.
+that a new write reaches it. The new voter takes over as leader and commits
+another write.
 
 The seed controls election jitter and network delay. The simulator runs the
 scenario twice and checks that both runs produce the same event trace.

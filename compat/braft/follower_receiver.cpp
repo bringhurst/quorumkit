@@ -267,6 +267,38 @@ std::error_code FollowerReceiver::ReceiveAppend(const protocol::AppendHeader& he
   return {};
 }
 
+std::error_code FollowerReceiver::ReceiveTransfer(const protocol::TransferRequest& request,
+                                                  protocol::TransferResponse& response) {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (request.route.group != options_.group_id || request.route.to != options_.local_peer ||
+      request.route.from == options_.local_peer || !detail::ValidId(request.route.from) || request.term == 0 ||
+      request.term > kMaxTerm) {
+    return Invalid();
+  }
+
+  bool accepted = false;
+  if (request.term > durable_.term) {
+    if (auto ec = ObserveHigherTerm(request.term)) {
+      return ec;
+    }
+  } else if (request.term == durable_.term && status.role == QUORUMKIT_FOLLOWER && heard_leader_term_ == request.term &&
+             heard_leader_ == request.route.from && durable_.term < kMaxTerm &&
+             HasVoter(voters_, options_.local_peer)) {
+    if (auto ec = BeginCampaign(status)) {
+      return ec;
+    }
+
+    accepted = true;
+  }
+
+  response = {.term = durable_.term, .accepted = accepted};
+  return {};
+}
+
 std::error_code FollowerReceiver::BeginCampaign(Status& status) { return StartCampaign(std::nullopt, status); }
 
 std::error_code FollowerReceiver::BeginPreCampaign(Status& status) {

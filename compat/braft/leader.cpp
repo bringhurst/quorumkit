@@ -10,6 +10,7 @@ namespace quorumkit::braft {
 namespace {
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+constexpr auto kMaxTerm = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 
 std::error_code NotLeader() { return std::make_error_code(std::errc::operation_not_permitted); }
 
@@ -87,6 +88,53 @@ std::optional<std::string> FollowerReceiver::PreferredTransferTarget() const {
   }
 
   return target;
+}
+
+std::error_code FollowerReceiver::BuildTransfer(std::string_view peer, protocol::TransferRequest& request) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (status.role != QUORUMKIT_LEADER) {
+    return NotLeader();
+  }
+
+  if (ChangingVoters()) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  const auto remote = progress_.find(peer);
+  if (remote == progress_.end()) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  // Ongaro's thesis, §3.10. Ask the successor to campaign after it catches up.
+  if (!remote->second.confirmed || remote->second.matched < status.last_log.index) {
+    return std::make_error_code(std::errc::resource_unavailable_try_again);
+  }
+
+  request = {.route = {.group = options_.group_id, .from = options_.local_peer, .to = remote->first},
+             .term = durable_.term};
+  return {};
+}
+
+std::error_code FollowerReceiver::CompleteTransfer(const protocol::TransferResponse& response) {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (response.term > kMaxTerm) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  // An accepted transfer starts an election. Watch for a higher term to step down.
+  if (response.term > durable_.term) {
+    return ObserveHigherTerm(response.term);
+  }
+
+  return {};
 }
 
 std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
