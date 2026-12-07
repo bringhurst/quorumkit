@@ -1,0 +1,28 @@
+name: Native core
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - run: ./test.sh
+      - run: cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=OFF -DBUILD_TESTING=OFF
+      - run: cmake --build build --parallel

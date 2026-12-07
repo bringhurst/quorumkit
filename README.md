@@ -15,9 +15,11 @@ repository root:
 ./test.sh
 ```
 
-The script builds the Lean library and runs the native C and C++ tests.
-Run `lake build` to check the proofs and build the library alone. Build
-outputs are under `.lake/build/`.
+The script builds the Lean library, rechecks the compiled declarations with
+`leanchecker`, audits their axioms, and runs the C and C++ smoke tests.
+The audit allows `propext`, `Classical.choice`, and `Quot.sound`. Run
+`lake build` to check the proofs and build the library alone. Build outputs
+are under `.lake/build/`.
 
 ## What runs in Lean
 

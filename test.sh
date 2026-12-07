@@ -3,6 +3,8 @@ set -eu
 
 cd "$(dirname "$0")"
 lake build
+lake env leanchecker QuorumKit
+lake env lean tests/axiom_audit.lean
 
 out=.lake/build/smoke
 core=.lake/build/lib/libquorumkit_QuorumKit.a
