@@ -20,6 +20,7 @@
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include "snapshot.hpp"
+#include "snapshot_throttle.hpp"
 #endif
 
 namespace braft {
@@ -116,7 +117,7 @@ class NodeImpl final {
 
     auto local_peer = id.peer_id.to_string();
     if (FLAGS_raft_enable_leader_lease || options.log_storage || options.snapshot_file_system_adaptor ||
-        options.snapshot_throttle || WitnessRequested(options) || compat::detail::SplitPeerId(local_peer).role != "0") {
+        WitnessRequested(options) || compat::detail::SplitPeerId(local_peer).role != "0") {
       return ENOTSUP;
     }
 
@@ -201,15 +202,20 @@ class NodeImpl final {
                                                                .merged_raft_meta = std::move(metadata->mixed_db)};
     }
 
+    auto live = compat::LiveReplica::Options{.replica = std::move(storage),
+                                             .driver = std::move(timing),
+                                             .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
+                                             .prune_snapshots = snapshots,
+                                             .accept_cli = !options.disable_cli};
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    if (snapshots && options.snapshot_throttle) {
+      compat::legacy::SetSnapshotThrottle(*options.snapshot_throttle, live);
+    }
+#endif
+
     snapshot_enabled_ = snapshots;
     std::error_code error;
-    replica_ = compat::LiveReplica::Open(std::move(runtime),
-                                         {.replica = std::move(storage),
-                                          .driver = std::move(timing),
-                                          .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
-                                          .prune_snapshots = snapshots,
-                                          .accept_cli = !options.disable_cli},
-                                         std::move(callbacks), error);
+    replica_ = compat::LiveReplica::Open(std::move(runtime), std::move(live), std::move(callbacks), error);
     replica.store(replica_.get(), std::memory_order_release);
     return error.value();
   }

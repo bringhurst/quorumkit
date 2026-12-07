@@ -165,6 +165,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   set_target_properties(quorumkit_braft_cpp_node PROPERTIES EXPORT_NAME BraftNode)
 
   if(QUORUMKIT_BRAFT_PROTO_DIR)
+    list(APPEND header_names snapshot_throttle.h)
     set(legacy_proto_output "${CMAKE_CURRENT_BINARY_DIR}/legacy-proto")
     file(MAKE_DIRECTORY "${legacy_proto_output}")
     foreach(name enum local_file_meta raft)
@@ -178,7 +179,8 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       DEPENDS protobuf::protoc ${legacy_proto_inputs}
       VERBATIM
     )
-    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/snapshot.cpp ${legacy_proto_sources} ${legacy_proto_headers})
+    target_sources(quorumkit_braft_cpp_node PRIVATE
+      legacy/snapshot.cpp legacy/snapshot_throttle.cpp ${legacy_proto_sources} ${legacy_proto_headers})
     target_include_directories(quorumkit_braft_cpp_node PUBLIC
       $<BUILD_INTERFACE:${legacy_proto_output}>
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto>
