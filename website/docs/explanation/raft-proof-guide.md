@@ -178,6 +178,31 @@ uses the match history for each follower in the quorum. Followers learn
 the commit index through later appends. Restart forgets the known commit
 index and leaves the disk log in place.
 
+### Follow a committed prefix through an election
+
+`leader_completeness` proves that every higher-term leader in the fixed
+voter model won with the whole committed prefix. `live_leader_completeness`
+shows that the prefix is still on disk while the winning campaign stays
+active. The history records the log at each win. The protocol never reads
+that record.
+
+The proof works in increasing term order. `QuorumCommit.shared_vote`
+finds a voter in both majorities. Its durable write had to precede its
+vote because its term cannot go backwards. The old leader can still
+record the commit after the election if it counts a delayed reply.
+An append from the old writer agrees with the prefix. The induction
+covers appends from intervening leaders. The voter therefore has the
+prefix when it compares logs for the grant that the new campaign uses.
+
+`ComparedGrant.candidate_has_prefix` rules out a shorter candidate log
+in the same tip term. If the candidate has a newer tip, its tip came
+from a proposal in an intervening term. That proposal already had the
+prefix by induction. Once the campaign starts with the prefix, its disk
+log can only grow through the win. This is the fixed voter argument in
+§5.4.3 of the Raft paper. It includes lost, reordered, and replayed
+messages and crash and restart. The model has no joint membership,
+snapshots, leases, or application steps in this theorem.
+
 ### Follow a voter change
 
 The host tracks acknowledgments and gives Lean the durable match indexes.
@@ -275,17 +300,10 @@ contents or prove crash recovery and application restore.
 
 ## End-to-end proof work
 
-1. The fixed voter model proves log matching and connects leader commit
-   to the quorum's writes. Show that a later leader has each committed
-   entry. `ComparedGrant.candidate_has_prefix` proves the candidate has
-   the prefix if the voter still has the entry and the intervening
-   leaders wrote with that prefix. `QuorumCommit.shared_vote` follows
-   the matched entry at a shared voter from replication to its later
-   vote. A voter cannot go back to the term in which it wrote the entry.
-   This orders the disk write before the vote even when the old leader
-   counts the reply and records the commit after the election. Complete
-   the induction over intervening leaders and use it to prove agreement
-   on commands applied at each index, including across restarts.
+1. Use log matching and leader completeness to prove agreement on
+   commands applied at each index, including across restarts. Connect
+   each follower commit notification to the original leader commit.
+   Model an apply step that can use only that committed prefix.
 2. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is

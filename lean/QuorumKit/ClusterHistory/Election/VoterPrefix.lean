@@ -17,7 +17,7 @@ namespace QuorumKit.ClusterHistory
 /-- Each intervening leader sends from a log that has the prefix. A
 proof by term will establish this for all sends on the run. -/
 def EarlierSendsKeep (voters : List Peer) (last : Cluster) (write : Proposal) (term : UInt64) : Prop :=
-  ∀ atSend, Continues voters atSend last → ∀ append, LeaderSend voters atSend append →
+  ∀ atSend, Reached voters atSend → Continues voters atSend last → ∀ append, LeaderSend voters atSend append →
     write.entry.term < append.term → append.term < term →
     write.prior ++ [write.entry] <+: (atSend.nodes append.sender).entries
 
@@ -88,10 +88,21 @@ private theorem voter_keeps_prefix {voters written beforeVote last} (reached : R
             have sentTerm := (Node.makeAppend_source made).2.2.1
             exact notWon c (winner_stays_in_history (sinceSend.trans next) (electedAtSend won))
               (termOfCampaign.trans (sentTerm.symm.trans voteTerm))
-          have compatible := earlierSends sent (sinceSend.trans (next.trans later)) append source
+          have compatible := earlierSends sent atSend (sinceSend.trans (next.trans later)) append source
             (UInt64.lt_of_le_of_ne older (Ne.symm equal)) strictlyEarlier
           exact append_keeps_comparable_prefix atSend sinceSend made had (Or.inl compatible)
       · simpa [Cluster.handleAppend, Cluster.update, same] using had
+
+/-- The first step that writes the vote and its place on the path to
+this state. The winning campaign did not have authority before it. -/
+structure PrefixVote (voters : List Peer) (last : Cluster) (campaign : Campaign) (voter : Peer)
+    (write : Proposal) (started before voted : Cluster) : Prop where
+  reached : Reached voters before
+  taken : ∃ action, step voters before action = some voted
+  later : Continues voters voted last
+  pending : campaign ∉ before.winners
+  compared : ComparedGrant voters ⟨voter, campaign.term, campaign.candidate⟩ started voted
+  kept : write.prior ++ [write.entry] <+: (voted.nodes voter).entries
 
 /-- A voter from both majorities keeps the written prefix until the
 vote used by the later campaign. The old leader can count the voter's
@@ -103,9 +114,7 @@ theorem shared_voter_keeps_prefix {voters written last} (reached : Reached voter
     (copied : write.prior ++ [write.entry] <+: (written.nodes voter).entries)
     (atWrite : (written.nodes voter).hard.term = write.entry.term) (laterTerm : write.entry.term < campaign.term)
     (earlierSends : EarlierSendsKeep voters last write campaign.term) :
-    let grant : Grant := ⟨voter, campaign.term, campaign.candidate⟩
-    ∃ started voted, ComparedGrant voters grant started voted ∧ Continues voters voted last ∧
-      write.prior ++ [write.entry] <+: (voted.nodes voter).entries := by
+    ∃ started before voted, PrefixVote voters last campaign voter write started before voted := by
   let grant : Grant := ⟨voter, campaign.term, campaign.candidate⟩
   have final := path.reached reached
   have cast := (winning_campaign_has_grants final campaign won).2 voter counted
@@ -128,6 +137,7 @@ theorem shared_voter_keeps_prefix {voters written last} (reached : Reached voter
   rw [updated] at upper
   have preserved := voter_keeps_prefix reached beforeVote rest write recorded voter campaign.term copied atWrite
     upper noWinner earlierSends
-  exact ⟨started, voted, compared, afterVote, kept.symm ▸ preserved⟩
+  exact ⟨started, before, voted, thenReached, ⟨action, taken⟩, afterVote,
+    fun present => noWinner campaign present rfl, compared, kept.symm ▸ preserved⟩
 
 end QuorumKit.ClusterHistory

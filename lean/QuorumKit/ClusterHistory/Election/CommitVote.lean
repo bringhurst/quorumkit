@@ -29,9 +29,7 @@ theorem QuorumCommit.shared_vote {voters before last record} (cert : QuorumCommi
     (write : Proposal) (member : write ∈ before.proposals) (term : write.entry.term = record.term)
     (chosen : write.prior ++ [write.entry] = record.entries)
     (earlierSends : EarlierSendsKeep voters last write campaign.term) :
-    ∃ voter started voted, let grant : Grant := ⟨voter, campaign.term, campaign.candidate⟩
-      voter ∈ campaign.votes ∧ ComparedGrant voters grant started voted ∧ Continues voters voted last ∧
-        write.prior ++ [write.entry] <+: (voted.nodes voter).entries := by
+    ∃ voter started beforeVote voted, PrefixVote voters last campaign voter write started beforeVote voted := by
   have final := path.reached reached
   have elected := (winning_campaign_has_grants final campaign won).1
   obtain ⟨voter, _, matched, counted⟩ := majorities_intersect voters _ _ cert.quorum elected
@@ -50,9 +48,9 @@ theorem QuorumCommit.shared_vote {voters before last record} (cert : QuorumCommi
     member (congrArg Entry.term command) index
   subst original
 
-  obtain ⟨started, voted, compared, later, kept⟩ := shared_voter_keeps_prefix atDisk (sinceWrite.trans path) write
+  obtain ⟨started, beforeVote, voted, qualified⟩ := shared_voter_keeps_prefix atDisk (sinceWrite.trans path) write
     recorded voter campaign won vote prefixOnDisk (diskTerm.trans (cert.term.trans term.symm))
     (term ▸ laterTerm) earlierSends
-  exact ⟨voter, started, voted, vote, compared, later, kept⟩
+  exact ⟨voter, started, beforeVote, voted, qualified⟩
 
 end QuorumKit.ClusterHistory

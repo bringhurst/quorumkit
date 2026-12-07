@@ -48,6 +48,12 @@ structure Proposal where
   prior : List Entry
   entry : Entry
 
+/-- Record the log at the step where the candidate gets its quorum. The
+campaign then leads with this prefix until it loses authority. -/
+structure Victory where
+  campaign : Campaign
+  entries : List Entry
+
 /-- Record the prefix through a leader's commit advance. Followers can
 learn that index in a later append. -/
 structure CommitRecord where
@@ -87,9 +93,14 @@ structure Cluster where
   nodes : Peer → Node := fun _ => {}
   network : List Message := []
   grants : List Grant := []
-  winners : List Campaign := []
+  victories : List Victory := []
   proposals : List Proposal := []
   commits : List CommitRecord := []
+
+/-- Election safety uses only the campaigns from the recorded wins. -/
+def Cluster.winners (cluster : Cluster) : List Campaign := cluster.victories.map Victory.campaign
+
+@[simp] theorem Cluster.initial_winners : ({} : Cluster).winners = [] := rfl
 
 /-- A slot names a message in the current queue. Delivering it leaves the
 message available for replay. Dropping it removes only that copy. -/
@@ -115,7 +126,16 @@ def Cluster.sendGrant (cluster : Cluster) (grant : Grant) : Cluster :=
 def Cluster.saveCampaign (cluster : Cluster) (voters : List Peer) (peer : Peer)
     (node : Node) (campaign : Campaign) : Cluster :=
   { cluster.update peer { node with campaign := some campaign } with
-    winners := if elected (.stable voters) campaign then campaign :: cluster.winners else cluster.winners }
+    victories := if elected (.stable voters) campaign then
+                   ⟨campaign, node.entries⟩ :: cluster.victories
+                 else cluster.victories }
+
+@[simp] theorem Cluster.savedWinners (cluster : Cluster) (voters : List Peer) (peer : Peer)
+    (node : Node) (campaign : Campaign) :
+    (cluster.saveCampaign voters peer node campaign).winners =
+      if elected (.stable voters) campaign then campaign :: cluster.winners else cluster.winners := by
+  unfold Cluster.winners Cluster.saveCampaign
+  split <;> rfl
 
 def maxTerm : UInt64 := 18446744073709551615
 
