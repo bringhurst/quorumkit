@@ -112,6 +112,8 @@ helpers, including `braft::default_file_system()`. Its file sync uses the
 same durability calls as the adapter's local storage. You can pass the
 stock POSIX adaptor through `NodeOptions::snapshot_file_system_adaptor`.
 The shim uses its usual local storage path and rejects custom adaptors.
+The package also links the buffered sequential read and write base classes
+for callers that use those helpers directly.
 
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the
 `braft/*.proto` files used to build the selected headers. The shim can then

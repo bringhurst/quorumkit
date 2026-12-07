@@ -1,6 +1,7 @@
 #include <braft/file_system_adaptor.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <filesystem>
@@ -103,6 +104,94 @@ bool PosixFileAdaptor::sync() { return !quorumkit::braft::detail::SyncFile(_fd);
 bool PosixFileAdaptor::close() {
   const auto fd = std::exchange(_fd, -1);
   return fd < 0 || ::close(fd) == 0;
+}
+
+ssize_t BufferedSequentialReadFileAdaptor::read(butil::IOPortal* portal, off_t offset, size_t count) {
+  if (_error) {
+    errno = _error;
+    return -1;
+  }
+
+  if (!portal || !ValidRange(offset, count) || offset < _buffer_offset ||
+      static_cast<size_t>(offset - _buffer_offset) > _buffer_size) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  const auto consumed = static_cast<size_t>(offset - _buffer_offset);
+  _buffer.pop_front(std::min(consumed, _buffer.size()));
+  _buffer_offset = offset;
+  _buffer_size -= consumed;
+  if (!_reach_file_eof && count > _buffer_size) {
+    const auto needed = count - _buffer_size;
+    butil::IOPortal bytes;
+    size_t received = 0;
+    errno = 0;
+    if (do_read(&bytes, needed, &received) != 0) {
+      _error = errno ? errno : EIO;
+      errno = _error;
+      return -1;
+    }
+
+    const off_t next = offset + static_cast<off_t>(_buffer_size);
+    if (!ValidRange(next, received) || bytes.size() > received) {
+      errno = _error = EIO;
+      return -1;
+    }
+
+    // A read can report trailing holes without adding bytes to the portal.
+    // Fill those holes only when there are more data bytes to append.
+    if (!bytes.empty()) {
+      if (_buffer.resize(_buffer_size) != 0) {
+        errno = _error = ENOMEM;
+        return -1;
+      }
+
+      _buffer.append(bytes);
+    }
+
+    _buffer_size += received;
+    _reach_file_eof = received < needed;
+  }
+
+  const auto available = std::min(_buffer_size, count);
+  _buffer.append_to(portal, std::min(_buffer.size(), available));
+  return static_cast<ssize_t>(available);
+}
+
+ssize_t BufferedSequentialWriteFileAdaptor::write(const butil::IOBuf& data, off_t offset) {
+  if (_error) {
+    errno = _error;
+    return -1;
+  }
+
+  const off_t next = _buffer_offset + static_cast<off_t>(_buffer_size);
+  if (!ValidRange(offset, data.size()) || offset < next || (offset > next && !_buffer.empty())) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  if (offset > next) {
+    seek(offset);
+  }
+
+  _buffer.append(data);
+  _buffer_size = _buffer.size();
+  if (_buffer_size != 0) {
+    size_t written = 0;
+    errno = 0;
+    if (do_write(_buffer, &written) != 0 || written > _buffer_size) {
+      _error = errno ? errno : EIO;
+      errno = _error;
+      return -1;
+    }
+
+    _buffer_offset += static_cast<off_t>(written);
+    _buffer_size -= written;
+    _buffer.pop_front(written);
+  }
+
+  return static_cast<ssize_t>(data.size());
 }
 
 FileAdaptor* PosixFileSystemAdaptor::open(const std::string& path, int flags, const google::protobuf::Message*,
