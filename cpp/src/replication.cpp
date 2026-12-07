@@ -379,8 +379,7 @@ std::error_code ReplicaState::WriteLocal(uint64_t previous, LogEntryView entry) 
   return {};
 }
 
-std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
-                                          AppendBatch& batch) {
+std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -417,7 +416,8 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max
                  .previous = {.term = term, .index = previous},
                  .leader_commit = committed_},
       .entries = {}};
-  for (uint64_t index = progress.next; index <= status.last_log.index && request.entries.size() < max_entries;
+  std::size_t data_bytes = 0;
+  for (uint64_t index = progress.next; index <= status.last_log.index && request.entries.size() < limits.entries;
        ++index) {
     LogEntry entry;
     if (auto ec = storage_->Read(index, entry)) {
@@ -430,7 +430,7 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max
     }
 
     const auto bytes = PayloadBytes(entry);
-    if (bytes > max_bytes) {
+    if (bytes > limits.bytes) {
       if (request.entries.empty()) {
         return std::make_error_code(std::errc::message_size);
       }
@@ -438,8 +438,12 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, std::size_t max
       break;
     }
 
-    max_bytes -= bytes;
+    limits.bytes -= bytes;
+    data_bytes += entry.data.size();
     request.entries.push_back(std::move(entry));
+    if (limits.target_bytes != 0 && data_bytes >= limits.target_bytes) {
+      break;
+    }
   }
 
   progress.pending = {

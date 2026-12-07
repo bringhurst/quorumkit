@@ -353,7 +353,11 @@ std::error_code Driver::QueueAppends() {
 
   for (const auto& peer : peers) {
     detail::ReplicaState::AppendBatch batch;
-    const auto ec = replica_->BuildAppend(peer, options_.max_entries_per_append, options_.max_bytes_per_append, batch);
+    const auto ec = replica_->BuildAppend(peer,
+                                          {.entries = options_.max_entries_per_append,
+                                           .bytes = options_.max_bytes_per_append,
+                                           .target_bytes = options_.append_bytes_target},
+                                          batch);
     if (ec == std::errc::operation_in_progress) {
       continue;
     }

@@ -170,6 +170,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
                                         .seed = options.seed,
                                         .max_entries_per_append = options.max_entries_per_append,
                                         .max_bytes_per_append = options.max_bytes_per_append,
+                                        .append_bytes_target = options.append_bytes_target,
                                         .voter_catchup_timeout_ms = options.voter_catchup_timeout_ms,
                                         .send_snapshots = !paths.snapshot.empty() && options.start_snapshot_reader};
   auto driver = quorumkit::Driver::Open(

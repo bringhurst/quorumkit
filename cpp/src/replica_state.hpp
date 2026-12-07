@@ -72,8 +72,13 @@ class ReplicaState final {
   [[nodiscard]] std::error_code ReceiveAppend(const protocol::AppendHeader& header,
                                               std::span<const LogEntryView> entries, protocol::AppendResponse& response,
                                               bool& leader_contact);
-  [[nodiscard]] std::error_code BuildAppend(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
-                                            AppendBatch& batch);
+  struct AppendLimits {
+    std::size_t entries;
+    std::size_t bytes;
+    std::size_t target_bytes = 0;
+  };
+
+  [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch);
   [[nodiscard]] std::error_code CompleteAppend(std::string_view peer, uint64_t call_id,
                                                const protocol::AppendResponse* response, bool* contact);
   [[nodiscard]] bool HasPendingAppend(std::string_view peer, uint64_t call_id) const;
