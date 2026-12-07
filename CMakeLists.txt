@@ -19,18 +19,26 @@ endif()
 add_subdirectory(c)
 add_subdirectory(cpp)
 
+if(QUORUMKIT_BUILD_BRAFT_COMPAT)
+  set(QUORUMKIT_BUILD_SIMULATION_TESTS ${BUILD_TESTING})
+  add_subdirectory(compat/braft)
+endif()
+
 if(QUORUMKIT_INSTALL)
   set(package_directory "${CMAKE_INSTALL_LIBDIR}/cmake/QuorumKit")
+  if(TARGET quorumkit_braft_follower)
+    install(EXPORT QuorumKitBraftTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
+  endif()
+
+  if(TARGET quorumkit_braft_rpc)
+    install(EXPORT QuorumKitBraftRpcTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
+  endif()
+
   configure_package_config_file(cmake/QuorumKitConfig.cmake.in "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake"
                                 INSTALL_DESTINATION "${package_directory}")
   install(EXPORT QuorumKitTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
   install(FILES "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake" DESTINATION "${package_directory}")
   install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/QuorumKit")
-endif()
-
-if(QUORUMKIT_BUILD_BRAFT_COMPAT)
-  set(QUORUMKIT_BUILD_SIMULATION_TESTS ${BUILD_TESTING})
-  add_subdirectory(compat/braft)
 endif()
 
 if(BUILD_TESTING)

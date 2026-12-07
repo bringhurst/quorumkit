@@ -8,25 +8,24 @@ endif()
 
 add_library(quorumkit_braft_meta STATIC hard_state.cpp log_metadata.cpp proto_file.cpp snapshot_manifest.cpp storage_meta.proto)
 target_compile_features(quorumkit_braft_meta PUBLIC cxx_std_20)
-target_include_directories(quorumkit_braft_meta PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(quorumkit_braft_meta PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_meta APPEND_PATH)
 
 add_library(quorumkit_braft_log STATIC log_record.cpp segment_log.cpp)
 target_compile_features(quorumkit_braft_log PUBLIC cxx_std_20)
-target_include_directories(quorumkit_braft_log PUBLIC include)
 target_link_libraries(quorumkit_braft_log PRIVATE quorumkit_braft_meta)
 
 add_library(quorumkit_braft_append STATIC append_entries.cpp append_entries.proto)
 target_compile_features(quorumkit_braft_append PUBLIC cxx_std_20)
-target_include_directories(quorumkit_braft_append PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(quorumkit_braft_append PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(quorumkit_braft_append PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_append APPEND_PATH)
 
 add_library(quorumkit_braft_snapshot STATIC
   file_pieces.cpp snapshot_download.cpp snapshot_files.cpp snapshot_rpc.cpp snapshot_transfer.proto
 )
-target_include_directories(quorumkit_braft_snapshot PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(quorumkit_braft_snapshot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
 
@@ -34,12 +33,33 @@ add_library(quorumkit_braft_follower STATIC
   append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
   message.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
 )
-target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../../cpp/src)
+target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../../cpp/src)
 target_link_libraries(
   quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
   PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
+
+set(braft_targets quorumkit_braft_meta quorumkit_braft_log quorumkit_braft_append
+                  quorumkit_braft_snapshot quorumkit_braft_follower)
+foreach(target IN LISTS braft_targets)
+  target_include_directories(${target} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  )
+endforeach()
+
+add_library(QuorumKit::Braft ALIAS quorumkit_braft_follower)
+set_target_properties(quorumkit_braft_follower PROPERTIES EXPORT_NAME Braft)
+
+if(QUORUMKIT_INSTALL)
+  install(TARGETS ${braft_targets} EXPORT QuorumKitBraftTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    PATTERN "live_replica.hpp" EXCLUDE
+    PATTERN "rpc.hpp" EXCLUDE
+    PATTERN "rpc_endpoint.hpp" EXCLUDE
+  )
+endif()
 
 if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   add_executable(quorumkit_driver_simulation tests/driver_simulation.cpp)
@@ -69,11 +89,24 @@ endif()
 if(quorumkit_brpc)
   find_package(Threads REQUIRED)
   add_library(quorumkit_braft_rpc STATIC live_replica.cpp rpc.cpp rpc_endpoint.cpp)
-  target_include_directories(quorumkit_braft_rpc PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_link_libraries(
-    quorumkit_braft_rpc PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot ${quorumkit_brpc}
+  target_include_directories(quorumkit_braft_rpc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(quorumkit_braft_rpc
+    PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot
+      $<BUILD_INTERFACE:${quorumkit_brpc}>
+      $<INSTALL_INTERFACE:PkgConfig::QUORUMKIT_BRPC>
     PRIVATE quorumkit_braft_append Threads::Threads
   )
+
+  add_library(QuorumKit::BraftRpc ALIAS quorumkit_braft_rpc)
+  set_target_properties(quorumkit_braft_rpc PROPERTIES EXPORT_NAME BraftRpc)
+
+  if(QUORUMKIT_INSTALL)
+    install(TARGETS quorumkit_braft_rpc EXPORT QuorumKitBraftRpcTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(FILES include/quorumkit/braft/live_replica.hpp include/quorumkit/braft/rpc.hpp
+                  include/quorumkit/braft/rpc_endpoint.hpp
+      DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft
+    )
+  endif()
 endif()
 
 if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)

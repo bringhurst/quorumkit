@@ -1,4 +1,37 @@
 @PACKAGE_INIT@
 
 include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitTargets.cmake")
+
+if("Braft" IN_LIST QuorumKit_FIND_COMPONENTS OR "BraftRpc" IN_LIST QuorumKit_FIND_COMPONENTS)
+  if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftTargets.cmake")
+    if(NOT TARGET protobuf::libprotobuf)
+      find_package(Protobuf CONFIG QUIET)
+    endif()
+
+    if(NOT TARGET protobuf::libprotobuf)
+      find_package(Protobuf MODULE QUIET)
+    endif()
+
+    if(TARGET protobuf::libprotobuf)
+      include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftTargets.cmake")
+      set(QuorumKit_Braft_FOUND TRUE)
+    endif()
+  endif()
+endif()
+
+if("BraftRpc" IN_LIST QuorumKit_FIND_COMPONENTS)
+  if(QuorumKit_Braft_FOUND AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftRpcTargets.cmake")
+    find_package(Threads QUIET)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND AND NOT TARGET PkgConfig::QUORUMKIT_BRPC)
+      pkg_check_modules(QUORUMKIT_BRPC QUIET IMPORTED_TARGET brpc)
+    endif()
+
+    if(TARGET Threads::Threads AND TARGET PkgConfig::QUORUMKIT_BRPC)
+      include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftRpcTargets.cmake")
+      set(QuorumKit_BraftRpc_FOUND TRUE)
+    endif()
+  endif()
+endif()
+
 check_required_components(QuorumKit)
