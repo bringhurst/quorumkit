@@ -15,12 +15,31 @@ def requestVote (state : ReplicaState) (term candidate lastLogTerm lastLogIndex 
 def checkPreVote (state : ReplicaState) (term lastLogTerm lastLogIndex : UInt64) : Bool :=
   preVote state.hard { term, candidate := 0, lastLogTerm, lastLogIndex }
 
+private def configurationOf (voters oldVoters : Array UInt64) : Configuration :=
+  if oldVoters.isEmpty then .stable voters.toList else .joint oldVoters.toList voters.toList
+
 @[export quorumkit_lean_begin_campaign]
 def begin (state : ReplicaState) (self maxTerm : UInt64) (voters oldVoters : Array UInt64) : ReplicaState × Bool :=
-  let configuration := if oldVoters.isEmpty then .stable voters.toList else .joint oldVoters.toList voters.toList
-  match beginCampaign state configuration self maxTerm with
+  match beginCampaign state (configurationOf voters oldVoters) self maxTerm with
   | none => (state, false)
   | some next => (next, true)
+
+@[export quorumkit_lean_begin_pre_campaign]
+def beginPre (state : ReplicaState) (self maxTerm round : UInt64) (voters oldVoters : Array UInt64) :
+    ReplicaState × Bool :=
+  match beginPreCampaign state (configurationOf voters oldVoters) self maxTerm round with
+  | none => (state, false)
+  | some next => (next, true)
+
+@[export quorumkit_lean_pre_vote_reply]
+def preVoteReply (state : ReplicaState) (round peer requestTerm term : UInt64) (granted : Bool) : ReplicaState :=
+  receivePreVoteReply state round { peer, requestTerm, term, granted }
+
+@[export quorumkit_lean_pre_vote_term]
+def preVoteTerm (state : ReplicaState) : UInt64 := (state.preCampaign.map (·.campaign.term)).getD 0
+
+@[export quorumkit_lean_pre_vote_round]
+def preVoteRound (state : ReplicaState) : UInt64 := (state.preCampaign.map (·.round)).getD 0
 
 @[export quorumkit_lean_vote_reply]
 def voteReply (state : ReplicaState) (peer requestTerm term : UInt64) (granted : Bool) : ReplicaState :=

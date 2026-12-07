@@ -12,6 +12,12 @@ lean_obj_res quorumkit_lean_request_vote(lean_obj_arg state, uint64_t term, uint
 uint8_t quorumkit_lean_pre_vote(lean_obj_arg state, uint64_t term, uint64_t last_log_term, uint64_t last_log_index);
 lean_obj_res quorumkit_lean_begin_campaign(lean_obj_arg state, uint64_t self, uint64_t max_term, lean_obj_arg voters,
                                            lean_obj_arg old_voters);
+lean_obj_res quorumkit_lean_begin_pre_campaign(lean_obj_arg state, uint64_t self, uint64_t max_term, uint64_t round,
+                                               lean_obj_arg voters, lean_obj_arg old_voters);
+lean_obj_res quorumkit_lean_pre_vote_reply(lean_obj_arg state, uint64_t round, uint64_t peer, uint64_t request_term,
+                                           uint64_t term, uint8_t granted);
+uint64_t quorumkit_lean_pre_vote_term(lean_obj_arg state);
+uint64_t quorumkit_lean_pre_vote_round(lean_obj_arg state);
 lean_obj_res quorumkit_lean_vote_reply(lean_obj_arg state, uint64_t peer, uint64_t request_term, uint64_t term,
                                        uint8_t granted);
 lean_obj_res quorumkit_lean_result_state(lean_obj_arg result);
@@ -115,7 +121,9 @@ quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumk
 quorumkit_status quorumkit_get_status(const quorumkit_replica* replica) {
   return (quorumkit_status){.hard_state = hard_state(replica->state),
                             .last_log = last_log(replica->state),
-                            .role = (quorumkit_role)quorumkit_lean_state_role(copy_ref(replica->state))};
+                            .role = (quorumkit_role)quorumkit_lean_state_role(copy_ref(replica->state)),
+                            .pre_vote_term = quorumkit_lean_pre_vote_term(copy_ref(replica->state)),
+                            .pre_vote_round = quorumkit_lean_pre_vote_round(copy_ref(replica->state))};
 }
 
 static bool valid_array(const void* data, size_t count) {
@@ -148,6 +156,28 @@ static lean_obj_res make_array(const uint64_t* data, size_t count) {
   }
 
   return array;
+}
+
+bool quorumkit_begin_pre_campaign(quorumkit_replica* replica, quorumkit_configuration configuration, uint64_t self,
+                                  uint64_t max_term, uint64_t round) {
+  if (!valid_array(configuration.voters, configuration.count) ||
+      !valid_array(configuration.old_voters, configuration.old_count)) {
+    return false;
+  }
+
+  lean_object* result = quorumkit_lean_begin_pre_campaign(
+      replica->state, self, max_term, round, make_array(configuration.voters, configuration.count),
+      make_array(configuration.old_voters, configuration.old_count));
+  const bool started = quorumkit_lean_result_granted(copy_ref(result));
+  replica->state = quorumkit_lean_result_state(result);
+  return started;
+}
+
+quorumkit_status quorumkit_receive_pre_vote_reply(quorumkit_replica* replica, uint64_t round,
+                                                  quorumkit_vote_reply reply) {
+  replica->state =
+      quorumkit_lean_pre_vote_reply(replica->state, round, reply.peer, reply.request_term, reply.term, reply.granted);
+  return quorumkit_get_status(replica);
 }
 
 bool quorumkit_begin_campaign(quorumkit_replica* replica, quorumkit_configuration configuration, uint64_t self,

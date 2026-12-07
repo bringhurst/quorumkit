@@ -53,13 +53,23 @@ class Replica final {
 
   [[nodiscard]] Status GetStatus() const { return quorumkit_get_status(replica_.get()); }
 
+  [[nodiscard]] std::optional<Status> BeginPreCampaign(ConfigurationView configuration, uint64_t self,
+                                                       uint64_t max_term, uint64_t round) {
+    if (!quorumkit_begin_pre_campaign(replica_.get(), ToC(configuration), self, max_term, round)) {
+      return std::nullopt;
+    }
+
+    return GetStatus();
+  }
+
+  [[nodiscard]] Status ReceivePreVoteReply(uint64_t round, VoteReply reply) {
+    return quorumkit_receive_pre_vote_reply(replica_.get(), round, reply);
+  }
+
   // The host syncs the term and self vote before sending requests or serving
   // a proposal as the leader.
   [[nodiscard]] std::optional<Status> BeginCampaign(ConfigurationView configuration, uint64_t self, uint64_t max_term) {
-    if (!quorumkit_begin_campaign(replica_.get(),
-                                  {configuration.voters.data(), configuration.voters.size(),
-                                   configuration.old_voters.data(), configuration.old_voters.size()},
-                                  self, max_term)) {
+    if (!quorumkit_begin_campaign(replica_.get(), ToC(configuration), self, max_term)) {
       return std::nullopt;
     }
 
@@ -113,6 +123,11 @@ class Replica final {
 
  private:
   explicit Replica(quorumkit_replica* replica) : replica_{replica, quorumkit_replica_destroy} {}
+
+  static quorumkit_configuration ToC(ConfigurationView configuration) {
+    return {configuration.voters.data(), configuration.voters.size(), configuration.old_voters.data(),
+            configuration.old_voters.size()};
+  }
 
   std::unique_ptr<quorumkit_replica, decltype(&quorumkit_replica_destroy)> replica_;
 };

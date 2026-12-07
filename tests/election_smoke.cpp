@@ -84,4 +84,31 @@ int main() {
   assert(stepped_down.granted && leader.GetStatus().role == QUORUMKIT_FOLLOWER);
   assert(!leader.AppendLocal(10));
   assert(leader.LeaderCommit({}, terms, both_majorities) == 0);
+
+  auto pre_voter = quorumkit::Replica::Create({.term = 4, .voted_for = 8, .has_vote = true}, {});
+  assert(pre_voter);
+  auto pre = pre_voter->BeginPreCampaign(joint, 1, 10, 10);
+  assert(pre && pre->pre_vote_term == 5 && pre->pre_vote_round == 10);
+  assert(pre->role == QUORUMKIT_FOLLOWER && pre->hard_state.term == 4 && pre->hard_state.voted_for == 8);
+
+  pre = pre_voter->BeginPreCampaign(joint, 1, 10, 11);
+  assert(pre && pre->pre_vote_term == 5 && pre->pre_vote_round == 11);
+  const quorumkit::VoteReply pre_grant{.peer = 2, .request_term = 5, .term = 4, .granted = true};
+  assert(pre_voter->ReceivePreVoteReply(10, pre_grant).hard_state.term == 4);
+  const quorumkit::VoteReply new_pre_grant{.peer = 3, .request_term = 5, .term = 3, .granted = true};
+  assert(pre_voter->ReceivePreVoteReply(11, new_pre_grant).hard_state.term == 4);
+  const auto election = pre_voter->ReceivePreVoteReply(11, pre_grant);
+  assert(election.role == QUORUMKIT_CANDIDATE && election.pre_vote_term == 0);
+  assert(election.hard_state.term == 5 && election.hard_state.voted_for == 1);
+
+  pre = pre_voter->BeginPreCampaign(joint, 1, 10, 12);
+  assert(pre && pre->pre_vote_term == 6);
+  const auto heard_leader = pre_voter->AppendEntries({.base = {}, .terms = {}, .committed = 0},
+                                                     {.term = 5, .previous = {}, .terms = {}, .leader_commit = 0});
+  assert(heard_leader && heard_leader->accepted && pre_voter->GetStatus().pre_vote_term == 0);
+  const quorumkit::VoteReply ahead{.peer = 2, .request_term = 6, .term = 7, .granted = false};
+  assert(pre_voter->ReceivePreVoteReply(12, ahead).hard_state.term == 5);
+  assert(pre_voter->BeginPreCampaign(joint, 1, 10, 13));
+  const auto higher = pre_voter->ReceivePreVoteReply(13, ahead);
+  assert(higher.hard_state.term == 7 && !higher.hard_state.has_vote && higher.pre_vote_term == 0);
 }

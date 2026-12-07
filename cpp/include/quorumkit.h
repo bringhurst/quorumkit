@@ -72,6 +72,8 @@ typedef struct {
   quorumkit_hard_state hard_state;
   quorumkit_log_position last_log;
   quorumkit_role role;
+  uint64_t pre_vote_term;  // Zero when no pre-vote is in progress.
+  uint64_t pre_vote_round;
 } quorumkit_status;
 
 typedef struct {
@@ -100,6 +102,14 @@ bool quorumkit_initialize(void);
 quorumkit_replica* quorumkit_replica_create(quorumkit_hard_state hard_state, quorumkit_log_position last_log);
 void quorumkit_replica_destroy(quorumkit_replica* replica);
 quorumkit_status quorumkit_get_status(const quorumkit_replica* replica);
+
+// Start a pre-vote round without writing a vote. Use a new round number
+// for each try. A self quorum can start the election in this call.
+// Persist any changed term and vote before sending requests.
+bool quorumkit_begin_pre_campaign(quorumkit_replica* replica, quorumkit_configuration configuration, uint64_t self,
+                                  uint64_t max_term, uint64_t round);
+quorumkit_status quorumkit_receive_pre_vote_reply(quorumkit_replica* replica, uint64_t round,
+                                                  quorumkit_vote_reply reply);
 
 // Start after the host's pre-vote checks. Persist the new term and self vote
 // before sending requests or acting as leader. False leaves state unchanged.

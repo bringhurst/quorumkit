@@ -9,9 +9,15 @@ inductive Role where
   | candidate (configuration : Configuration) (campaign : Campaign)
   | leader (configuration : Configuration) (campaign : Campaign) (quorum : elected configuration campaign = true)
 
+structure PreCampaign where
+  configuration : Configuration
+  campaign : Campaign
+  round : UInt64
+
 structure ReplicaState where
   hard : State
   role : Role
+  preCampaign : Option PreCampaign := none
 
 private def validVoters (voters : List UInt64) : Bool :=
   decide (voters ≠ [] ∧ voters.Nodup)
@@ -67,14 +73,56 @@ def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :
 
 def receiveVote (state : ReplicaState) (request : VoteRequest) : ReplicaState × Bool :=
   let (hard, granted) := step state.hard request
-  let role := if state.hard.term < hard.term then Role.follower else state.role
-  ({ hard, role }, granted)
+  let updated := if state.hard.term < hard.term then { hard, role := .follower } else { state with hard }
+  (updated, granted)
 
 def receiveAppend (state : ReplicaState) (term : UInt64) (log : LogView UInt64)
     (request : AppendRequest UInt64) : ReplicaState × Option AppendEdit :=
   let (hard, edit) := stepAppend state.hard term log request
-  let role := if term < state.hard.term then state.role else Role.follower
-  ({ hard, role }, edit)
+  let updated := if term < state.hard.term then state else { hard, role := .follower }
+  (updated, edit)
+
+/-- Start a pre-vote round. A quorum of one can enter the election at once.
+A larger quorum needs remote grants before the term and vote change. -/
+def beginPreCampaign (state : ReplicaState) (configuration : Configuration) (self maxTerm round : UInt64) :
+    Option ReplicaState := do
+  let next ← beginCampaign state configuration self maxTerm
+  match next.role with
+  | .candidate _ campaign =>
+    some { state with role := .follower, preCampaign := some { configuration, campaign, round } }
+  | _ => some next
+
+/-- braft reports its current term in a pre-vote reply, not the proposed
+term. Count a grant for the proposed term unless the voter is ahead of us. -/
+def receivePreVoteReply (state : ReplicaState) (round : UInt64) (reply : VoteReply) : ReplicaState :=
+  match state.preCampaign with
+  | none => state
+  | some pending =>
+    if round = pending.round ∧ reply.requestTerm = pending.campaign.term ∧
+        isVoter pending.configuration reply.peer = true then
+      if state.hard.term < reply.term then
+        observeTerm state reply.term
+      else
+        let campaign := recordGrant pending.configuration pending.campaign { reply with term := pending.campaign.term }
+        if elected pending.configuration campaign then
+          (beginCampaign state pending.configuration campaign.candidate campaign.term).getD state
+        else
+          { state with preCampaign := some { pending with campaign } }
+    else
+      state
+
+theorem stalePreVoteRound_unchanged (state : ReplicaState) (pending : PreCampaign) (round : UInt64)
+    (reply : VoteReply) (active : state.preCampaign = some pending) (stale : round ≠ pending.round) :
+    receivePreVoteReply state round reply = state := by
+  simp [receivePreVoteReply, active, stale]
+
+theorem preVoteWithoutQuorum_preserves_hard (state : ReplicaState) (pending : PreCampaign) (round : UInt64)
+    (reply : VoteReply) (active : state.preCampaign = some pending) (current : reply.term ≤ state.hard.term)
+    (notWon : elected pending.configuration
+      (recordGrant pending.configuration pending.campaign { reply with term := pending.campaign.term }) = false) :
+    (receivePreVoteReply state round reply).hard = state.hard := by
+  simp only [receivePreVoteReply, active, UInt64.not_lt.mpr current, ite_false, notWon, Bool.false_eq_true]
+  split <;> rfl
 
 /-- Assign the next log position in the leader's term. The host must finish
 writing this entry before using the new position in a replication request. -/
