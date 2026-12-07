@@ -129,6 +129,12 @@ above an index that is still in the local applied log. A compacted index
 returns `result_out_of_range`. If the range has no data entries, the
 result is empty. This call does not establish a read lease.
 
+Use `FollowerOptions::open_log` to open a host-owned log with braft RPCs
+and the adapter's term and vote store. Set `storage_directories` and leave
+its `log` path empty. The log store owns and locks its own files. It must
+sync each required change before returning success. The host remains
+responsible for keeping its log outside the metadata and snapshot paths.
+
 The driver publishes a snapshot before compacting the log. An incoming
 snapshot must advance the commit index. The driver keeps the log suffix only
 when it shares the snapshot term at that index. The live worker recovers Raft

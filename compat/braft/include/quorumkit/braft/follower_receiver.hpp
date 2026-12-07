@@ -2,6 +2,7 @@
 #define QUORUMKIT_BRAFT_FOLLOWER_RECEIVER_HPP
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -46,6 +47,10 @@ struct FollowerOptions {
   // LevelDB row there and keep the flat file in raft_meta in sync with it.
   // Requires QUORUMKIT_BUILD_BRAFT_MERGED_META. Leave unset for flat storage.
   std::optional<std::string> merged_meta_key{};
+
+  // Replace the segment log. Set storage_directories and leave its log path
+  // empty. The returned store owns its files and must sync required writes.
+  std::function<std::unique_ptr<LogStorage>(std::error_code&)> open_log{};
 };
 
 struct VoteCall {

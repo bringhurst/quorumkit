@@ -121,7 +121,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     return {};
   }
 
-  if (replica.storage_directories && (ec = detail::CheckStoragePaths(paths))) {
+  if ((ec = detail::CheckReplicaStoragePaths(replica, paths))) {
     return {};
   }
 

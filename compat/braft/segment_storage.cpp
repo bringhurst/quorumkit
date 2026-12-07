@@ -52,39 +52,10 @@ std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string&
   return {};
 }
 
-class SegmentStorage final : public Storage {
+class SegmentStorage final : public LogStorage {
  public:
-  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes, std::filesystem::path metadata,
-                 std::unique_ptr<MergedHardState> merged)
-      : log_(std::move(log)),
-        max_bytes_(std::min(kMaxBytes, max_bytes)),
-        metadata_(std::move(metadata)),
-        merged_(std::move(merged)) {}
-
-  std::error_code LoadTermVote(TermVote& state) const override {
-    HardState decoded;
-    if (auto ec = merged_ ? merged_->Load(decoded) : LoadHardState(metadata_, decoded)) {
-      return ec;
-    }
-
-    state = {.term = static_cast<uint64_t>(decoded.term), .voted_for = std::move(decoded.voted_for)};
-    return {};
-  }
-
-  std::error_code SaveTermVote(const TermVote& state) override {
-    if (state.term > kMaxIndex) {
-      return std::make_error_code(std::errc::value_too_large);
-    }
-
-    const HardState encoded{.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for};
-    if (!metadata_.empty()) {
-      if (auto ec = SaveHardState(metadata_, encoded)) {
-        return ec;
-      }
-    }
-
-    return merged_ ? merged_->Save(encoded) : std::error_code{};
-  }
+  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes)
+      : log_(std::move(log)), max_bytes_(std::min(kMaxBytes, max_bytes)) {}
 
   uint64_t FirstIndex() const override { return static_cast<uint64_t>(log_->FirstIndex()); }
   uint64_t LastIndex() const override { return static_cast<uint64_t>(log_->LastIndex()); }
@@ -175,6 +146,54 @@ class SegmentStorage final : public Storage {
  private:
   std::unique_ptr<SegmentLog> log_;
   std::size_t max_bytes_;
+};
+
+class ReplicaStorage final : public Storage {
+ public:
+  ReplicaStorage(std::unique_ptr<LogStorage> log, std::filesystem::path metadata,
+                 std::unique_ptr<MergedHardState> merged)
+      : log_(std::move(log)), metadata_(std::move(metadata)), merged_(std::move(merged)) {}
+
+  std::error_code LoadTermVote(TermVote& state) const override {
+    HardState decoded;
+    if (auto ec = merged_ ? merged_->Load(decoded) : LoadHardState(metadata_, decoded)) {
+      return ec;
+    }
+
+    state = {.term = static_cast<uint64_t>(decoded.term), .voted_for = std::move(decoded.voted_for)};
+    return {};
+  }
+
+  std::error_code SaveTermVote(const TermVote& state) override {
+    if (state.term > kMaxIndex) {
+      return std::make_error_code(std::errc::value_too_large);
+    }
+
+    const HardState encoded{.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for};
+    if (!metadata_.empty()) {
+      if (auto ec = SaveHardState(metadata_, encoded)) {
+        return ec;
+      }
+    }
+
+    return merged_ ? merged_->Save(encoded) : std::error_code{};
+  }
+
+  uint64_t FirstIndex() const override { return log_->FirstIndex(); }
+  uint64_t LastIndex() const override { return log_->LastIndex(); }
+  std::optional<uint64_t> Term(uint64_t index) const override { return log_->Term(index); }
+  std::optional<EntryKind> Kind(uint64_t index) const override { return log_->Kind(index); }
+  std::error_code Read(uint64_t index, LogEntry& entry) const override { return log_->Read(index, entry); }
+  std::error_code Validate(LogEntryView entry) const override { return log_->Validate(entry); }
+
+  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const LogEntryView> entries) override {
+    return log_->ReplaceSuffix(keep_through, entries);
+  }
+
+  std::error_code CompactPrefix(uint64_t first_index) override { return log_->CompactPrefix(first_index); }
+
+ private:
+  std::unique_ptr<LogStorage> log_;
   std::filesystem::path metadata_;
   std::unique_ptr<MergedHardState> merged_;
 };
@@ -308,14 +327,17 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
   return {.log = root / "log", .raft_meta = root / "raft_meta", .snapshot = root / "snapshot"};
 }
 
-std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing) {
+namespace {
+
+std::error_code CheckPaths(const StorageDirectories& paths, MissingDirectory missing, bool external_log) {
   const bool allow_missing = missing == MissingDirectory::kAllow;
   const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta};
   std::array<std::filesystem::path, directories.size()> canonical;
   std::array<bool, directories.size()> present{};
   for (std::size_t i = 0; i < directories.size(); ++i) {
     const auto& path = *directories[i];
-    if ((&path == &paths.snapshot || &path == &paths.merged_raft_meta) && path.empty()) {
+    if (path.empty() &&
+        (&path == &paths.snapshot || &path == &paths.merged_raft_meta || (&path == &paths.log && external_log))) {
       continue;
     }
 
@@ -381,13 +403,28 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirect
   return {};
 }
 
+}  // namespace
+
+std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing) {
+  return CheckPaths(paths, missing, false);
+}
+
+std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths) {
+  if (options.open_log && (!options.storage_directories || !paths.log.empty())) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  return options.storage_directories ? CheckPaths(paths, MissingDirectory::kReject, bool(options.open_log))
+                                     : std::error_code{};
+}
+
 std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
                                std::vector<File>& locks) {
-  if (options.storage_directories) {
-    if (auto ec = CheckStoragePaths(paths)) {
-      return ec;
-    }
-  } else if (options.data_directory.empty()) {
+  if (auto ec = CheckReplicaStoragePaths(options, paths)) {
+    return ec;
+  }
+
+  if (!options.storage_directories && options.data_directory.empty()) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
@@ -431,13 +468,25 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
     }
   }
 
-  auto log = SegmentLog::Open(paths.log, options.log_options, ec);
-  if (!log || (mixed && (ec = ReconcileMetadata(flat, *merged)))) {
+  std::unique_ptr<LogStorage> log;
+  if (options.open_log) {
+    log = options.open_log(ec);
+  } else if (auto segments = SegmentLog::Open(paths.log, options.log_options, ec)) {
+    log = std::make_unique<SegmentStorage>(std::move(segments), options.log_options.max_entry_bytes);
+  }
+
+  if (ec || !log) {
+    if (!ec) {
+      ec = std::make_error_code(std::errc::io_error);
+    }
     return {};
   }
 
-  return std::make_unique<SegmentStorage>(std::move(log), options.log_options.max_entry_bytes, std::move(flat),
-                                          std::move(merged));
+  if (mixed && (ec = ReconcileMetadata(flat, *merged))) {
+    return {};
+  }
+
+  return std::make_unique<ReplicaStorage>(std::move(log), std::move(flat), std::move(merged));
 }
 
 std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {

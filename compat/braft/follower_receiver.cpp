@@ -50,7 +50,7 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return {};
   }
 
-  if (options.storage_directories && (ec = detail::CheckStoragePaths(paths))) {
+  if ((ec = detail::CheckReplicaStoragePaths(options, paths))) {
     return {};
   }
 
