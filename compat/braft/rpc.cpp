@@ -68,8 +68,8 @@ class Schema {
     for (std::size_t i = 0; i < methods.size(); ++i) {
       auto* method = (i == kFileMethod ? file : raft)->add_method();
       method->set_name(methods[i].name);
-      method->set_input_type("." + methods[i].request->full_name());
-      method->set_output_type("." + methods[i].response->full_name());
+      method->set_input_type("." + std::string(methods[i].request->full_name()));
+      method->set_output_type("." + std::string(methods[i].response->full_name()));
     }
 
     const auto* built = pool_.BuildFile(services);
