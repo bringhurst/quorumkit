@@ -1,6 +1,7 @@
 #ifndef QUORUMKIT_BRAFT_SNAPSHOT_DOWNLOAD_HPP
 #define QUORUMKIT_BRAFT_SNAPSHOT_DOWNLOAD_HPP
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -8,6 +9,7 @@
 
 #include "quorumkit/braft/message.hpp"
 #include "quorumkit/braft/snapshot_manifest.hpp"
+#include "quorumkit/braft/snapshot_rate_limit.hpp"
 
 namespace quorumkit::braft {
 
@@ -21,6 +23,7 @@ struct RemoteSnapshotReader {
 struct SnapshotDownloadOptions {
   std::size_t chunk_bytes = 128 * 1024;
   uint64_t max_snapshot_bytes = uint64_t{1} << 40;
+  std::shared_ptr<const SnapshotRateLimit> rate_limit{};
 };
 
 // Own a private directory until publication. Downloads can run on a worker.
@@ -29,6 +32,11 @@ struct SnapshotDownloadOptions {
 class StagedSnapshot final {
  public:
   using Fetch = std::function<std::error_code(const RpcPacket& request, RpcPacket& response)>;
+
+  // Called on EAGAIN from a local byte budget or a remote reader. Wait and
+  // return success to retry the same offset. Return an error to stop.
+  // The duration is measured from the first attempt at this offset.
+  using WaitForRetry = std::function<std::error_code(std::chrono::steady_clock::duration elapsed)>;
   using Capture = std::function<std::error_code(const std::filesystem::path&, std::vector<SnapshotFile>&)>;
 
   // Write the application state into the given directory. List every file
@@ -42,7 +50,7 @@ class StagedSnapshot final {
   [[nodiscard]] static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage,
                                                                 const SnapshotManifest& expected, int64_t reader_id,
                                                                 SnapshotDownloadOptions options, const Fetch& fetch,
-                                                                std::error_code& ec);
+                                                                std::error_code& ec, const WaitForRetry& retry = {});
   ~StagedSnapshot();
 
   StagedSnapshot(const StagedSnapshot&) = delete;

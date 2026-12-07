@@ -143,7 +143,10 @@ again before installing the result.
 Set `LiveReplica::Options::snapshot_read_limit` to share a byte budget
 across snapshot readers. A reader asks the budget before reading a file
 chunk. It returns `EAGAIN` when no bytes are available or the budget
-cannot cover an indivisible read. The budget does not count manifests.
+cannot cover an indivisible read. Set `SnapshotDownloadOptions::rate_limit`
+to reserve bytes before asking the source for a chunk. The download retries
+the same offset when the local budget runs out. Neither budget counts the
+manifest.
 
 A host can call `PruneSnapshots()` after it captures or restores a snapshot.
 Hold the replica directory lock and pass the index of the active snapshot.
