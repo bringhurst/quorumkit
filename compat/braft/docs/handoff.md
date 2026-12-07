@@ -25,6 +25,25 @@ The live adapter locks the replica directory and its storage directories.
 Stock braft does not take the replica directory lock. The host must prevent
 two owners from opening the same files.
 
+## Before rollout
+
+- Use a local filesystem that supports directory locks, atomic rename,
+  and durable file and directory sync. The adapter uses `F_FULLFSYNC`
+  for file sync on macOS and `fsync` on Linux. Rehearse restart on the
+  target storage and verify the application checkpoint and log suffix.
+- Check the largest log record that can still be replayed, including
+  records written by the old engine. The typed adapter's default entry
+  limit is 64 MiB. The append payload limit must be at least the entry
+  limit. Set the brpc message and replica queue limits high enough for
+  the payload and wire headers. Check that snapshot download limits
+  cover the largest checkpoint you will send.
+- Set the Raft and file authorization policy for every listener. Keep CLI
+  off unless there is a separate policy for administration. Source IP
+  checks alone do not verify a peer's identity.
+- Keep a stopped copy for rehearsal and recovery. Roll a live group back
+  by reopening the latest stores with the old binary. An older copy may
+  lack a vote or a log entry that this replica already acknowledged.
+
 ## Rolling handoff
 
 Set `raft_enable_leader_lease=false` on every peer before a mixed rollout.
