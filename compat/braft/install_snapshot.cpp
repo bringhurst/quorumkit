@@ -147,9 +147,8 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
     return Invalid();
   }
 
-  const auto boundary = log_->Term(pending.expected.index).value_or(0);
-  const auto keep =
-      replica_.InstallSnapshot(committed_, {.term = term, .index = index}, static_cast<uint64_t>(boundary));
+  const auto boundary = log_->Term(index).value_or(0);
+  const auto keep = replica_.InstallSnapshot(committed_, {.term = term, .index = index}, boundary);
   if (!keep) {
     return Invalid();
   }
@@ -165,7 +164,7 @@ std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSna
     }
   }
 
-  if (auto ec = log_->CompactPrefix(pending.expected.index + 1)) {
+  if (auto ec = log_->CompactPrefix(index + 1)) {
     return ec;
   }
 
@@ -238,7 +237,7 @@ std::error_code FollowerReceiver::SaveSnapshot(uint64_t applied, const StagedSna
   }
 
   failed_ = true;
-  if (auto error = log_->CompactPrefix(static_cast<int64_t>(applied) + 1)) {
+  if (auto error = log_->CompactPrefix(applied + 1)) {
     return error;
   }
 

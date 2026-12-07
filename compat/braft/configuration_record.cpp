@@ -25,13 +25,14 @@ std::error_code DecodeConfiguration(std::string_view bytes, VoterConfiguration& 
   return {};
 }
 
-std::error_code EncodeConfiguration(const VoterConfiguration& voters, std::size_t max_bytes, std::string& bytes) {
+std::error_code EncodeConfiguration(std::span<const std::string> voters, std::span<const std::string> old_voters,
+                                    std::size_t max_bytes, std::string& bytes) {
   compat::wire::ConfigurationMeta message;
-  for (const auto& peer : voters.peers) {
+  for (const auto& peer : voters) {
     message.add_peers(peer);
   }
 
-  for (const auto& peer : voters.old_peers) {
+  for (const auto& peer : old_voters) {
     message.add_old_peers(peer);
   }
 

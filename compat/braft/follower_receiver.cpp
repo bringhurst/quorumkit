@@ -4,9 +4,9 @@
 #include <limits>
 #include <utility>
 
-#include "configuration_record.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
+#include "segment_storage.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -48,7 +48,7 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options) {
 }  // namespace
 
 FollowerReceiver::FollowerReceiver(FollowerOptions options, HardState durable, Replica replica,
-                                   std::unique_ptr<SegmentLog> log)
+                                   std::unique_ptr<LogStorage> log)
     : options_(std::move(options)),
       durable_(std::move(durable)),
       replica_(std::move(replica)),
@@ -70,7 +70,7 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return nullptr;
   }
 
-  auto log = SegmentLog::Open(options.data_directory / "log", options.log_options, ec);
+  auto log = detail::OpenSegmentStorage(options.data_directory / "log", options.log_options, ec);
   if (!log) {
     return nullptr;
   }
@@ -81,14 +81,14 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return nullptr;
   }
 
-  const auto base = static_cast<int64_t>(snapshot.index);
+  const auto base = snapshot.index;
   const auto base_term = log->Term(base);
   if (log->FirstIndex() > base + 1 || snapshot.term > static_cast<uint64_t>(durable.term)) {
     ec = Invalid();
     return nullptr;
   }
 
-  if (base_term && static_cast<uint64_t>(*base_term) != snapshot.term) {
+  if (base_term && *base_term != snapshot.term) {
     // A crash after publication can leave the old conflicting suffix on disk.
     // Only discard it when the caller opened the durable snapshot.
     ec = CheckPublishedSnapshot(options);
@@ -111,8 +111,8 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
 
   auto last = snapshot;
   if (log->LastIndex() > base) {
-    last.index = static_cast<uint64_t>(log->LastIndex());
-    last.term = static_cast<uint64_t>(log->Term(log->LastIndex()).value_or(0));
+    last.index = log->LastIndex();
+    last.term = log->Term(last.index).value_or(0);
     if (last.term < snapshot.term || last.term == 0 || last.term > static_cast<uint64_t>(durable.term)) {
       ec = Invalid();
       return nullptr;
@@ -132,13 +132,13 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
   receiver->terms_.reserve(last.index - snapshot.index);
   uint64_t preceding = snapshot.term;
   for (uint64_t index = snapshot.index + 1; index <= last.index; ++index) {
-    const auto term = receiver->log_->Term(static_cast<int64_t>(index));
-    if (!term || static_cast<uint64_t>(*term) < preceding) {
+    const auto term = receiver->log_->Term(index);
+    if (!term || *term < preceding) {
       ec = std::make_error_code(std::errc::illegal_byte_sequence);
       return nullptr;
     }
 
-    preceding = static_cast<uint64_t>(*term);
+    preceding = *term;
     receiver->terms_.push_back(preceding);
   }
 
@@ -151,26 +151,23 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
 }
 
 std::error_code FollowerReceiver::RecoverVoters() {
-  return ReadVotersThrough(static_cast<uint64_t>(log_->LastIndex()), voters_, configuration_index_);
+  return ReadVotersThrough(log_->LastIndex(), voters_, configuration_index_);
 }
 
 std::error_code FollowerReceiver::ReadVotersThrough(uint64_t last, VoterConfiguration& voters,
                                                     uint64_t& configuration_index) const {
-  for (int64_t index = static_cast<int64_t>(last); index > static_cast<int64_t>(options_.snapshot.index); --index) {
-    if (log_->Type(index) != EntryType::kConfiguration) {
+  for (uint64_t index = last; index > options_.snapshot.index; --index) {
+    if (log_->Kind(index) != EntryKind::kConfiguration) {
       continue;
     }
 
-    StoredLogRecord row;
-    if (auto ec = log_->Read(index, row)) {
+    LogEntry entry;
+    if (auto ec = log_->Read(index, entry)) {
       return ec;
     }
 
-    if (auto ec = detail::DecodeConfiguration(row.payload, voters)) {
-      return ec;
-    }
-
-    configuration_index = static_cast<uint64_t>(index);
+    voters = std::move(entry.voters);
+    configuration_index = index;
     return {};
   }
 
@@ -258,33 +255,22 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     return Invalid();
   }
 
-  const auto count = message.entries.size();
-  const auto max_bytes = options_.log_options.max_entry_bytes;
-  std::vector<std::string> configurations;
-  std::vector<LogRecord> records;
+  std::vector<LogEntryView> records;
   std::vector<uint64_t> incoming;
-  records.reserve(count);
-  incoming.reserve(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    const auto& entry = message.entries[i];
-    auto data = entry.data;
-    if (entry.type == EntryType::kConfiguration) {
-      if (configurations.empty()) {
-        configurations.resize(count);
-      }
-
-      const VoterConfiguration voters{.peers = entry.peers, .old_peers = entry.old_peers};
-      if (auto ec = detail::EncodeConfiguration(voters, max_bytes, configurations[i])) {
-        return ec;
-      }
-
-      data = configurations[i];
-    } else if (data.size() > max_bytes) {
-      return std::make_error_code(std::errc::message_size);
+  records.reserve(message.entries.size());
+  incoming.reserve(message.entries.size());
+  for (const auto& entry : message.entries) {
+    const LogEntryView record{.term = static_cast<uint64_t>(entry.term),
+                              .kind = detail::ToEntryKind(entry.type),
+                              .data = entry.data,
+                              .voters = entry.peers,
+                              .old_voters = entry.old_peers};
+    if (auto ec = log_->Validate(record)) {
+      return ec;
     }
 
-    records.push_back({.term = entry.term, .type = entry.type, .payload = data});
-    incoming.push_back(static_cast<uint64_t>(entry.term));
+    records.push_back(record);
+    incoming.push_back(record.term);
   }
 
   const auto previous = static_cast<uint64_t>(message.prev_log_index);
@@ -313,16 +299,17 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     }
 
     if (edit->skip < incoming.size()) {
-      const auto appended = std::span<const LogRecord>{records}.subspan(edit->skip);
+      const auto appended = std::span<const LogEntryView>{records}.subspan(edit->skip);
       const auto keep = base_index + edit->keep;
-      if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(keep), appended)) {
+      if (auto ec = log_->ReplaceSuffix(keep, appended)) {
         return ec;
       }
 
       terms_.resize(cut + edit->keep);
       terms_.insert(terms_.end(), incoming.begin() + edit->skip, incoming.end());
-      const bool update_voters = keep < configuration_index_ || std::ranges::find(appended, EntryType::kConfiguration,
-                                                                                  &LogRecord::type) != appended.end();
+      const bool update_voters =
+          keep < configuration_index_ ||
+          std::ranges::find(appended, EntryKind::kConfiguration, &LogEntryView::kind) != appended.end();
       if (update_voters) {
         if (auto ec = RecoverVoters()) {
           return ec;
@@ -333,9 +320,11 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     committed_ = edit->committed;
   }
 
-  auto ec = EncodeAppendResponse(
-      {.term = durable_.term, .success = edit->accepted, .last_log_index = log_->LastIndex(), .readonly = {}},
-      response);
+  auto ec = EncodeAppendResponse({.term = durable_.term,
+                                  .success = edit->accepted,
+                                  .last_log_index = static_cast<int64_t>(log_->LastIndex()),
+                                  .readonly = {}},
+                                 response);
   failed_ = static_cast<bool>(ec);
   if (!ec && message.term == durable_.term) {
     heard_leader_term_ = message.term;
@@ -455,16 +444,16 @@ std::error_code FollowerReceiver::ReceiveElectionReply(std::string_view peer, st
 
 uint64_t FollowerReceiver::CommitIndex() const { return committed_; }
 
-std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
+std::error_code FollowerReceiver::ReadCommitted(uint64_t index, LogEntry& entry) const {
   if (failed_) {
     return Stopped();
   }
 
-  if (index <= static_cast<int64_t>(options_.snapshot.index) || index > static_cast<int64_t>(committed_)) {
+  if (index <= options_.snapshot.index || index > committed_) {
     return Invalid();
   }
 
-  return log_->Read(index, record);
+  return log_->Read(index, entry);
 }
 
 const VoterConfiguration& FollowerReceiver::LatestVoters() const { return voters_; }

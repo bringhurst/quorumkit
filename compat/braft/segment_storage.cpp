@@ -1,0 +1,205 @@
+#include "segment_storage.hpp"
+
+#include <algorithm>
+#include <exception>
+#include <limits>
+#include <utility>
+#include <vector>
+
+#include "configuration_record.hpp"
+#include "peer_lists.hpp"
+#include "quorumkit/braft/follower_receiver.hpp"
+
+namespace quorumkit::braft::detail {
+namespace {
+
+constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+constexpr auto kMaxBytes = static_cast<std::size_t>(std::numeric_limits<int32_t>::max());
+
+std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string& configuration, LogRecord& record) {
+  if (entry.term == 0 || entry.term > kMaxIndex) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (entry.data.size() > limit) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  auto data = entry.data;
+  if (entry.kind == EntryKind::kConfiguration) {
+    if (!data.empty() || entry.voters.empty() || !ValidPeers(entry.voters) || !ValidPeers(entry.old_voters)) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    if (auto ec = EncodeConfiguration(entry.voters, entry.old_voters, limit, configuration)) {
+      return ec;
+    }
+
+    data = configuration;
+  } else if (!entry.voters.empty() || !entry.old_voters.empty() ||
+             (entry.kind != EntryKind::kData && (entry.kind != EntryKind::kNoOp || !data.empty()))) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  record = {.term = static_cast<int64_t>(entry.term), .type = ToEntryType(entry.kind), .payload = data};
+  return {};
+}
+
+class SegmentStorage final : public LogStorage {
+ public:
+  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes)
+      : log_(std::move(log)), max_bytes_(std::min(kMaxBytes, max_bytes)) {}
+
+  uint64_t FirstIndex() const override { return static_cast<uint64_t>(log_->FirstIndex()); }
+  uint64_t LastIndex() const override { return static_cast<uint64_t>(log_->LastIndex()); }
+
+  std::optional<uint64_t> Term(uint64_t index) const override {
+    if (index > kMaxIndex) {
+      return std::nullopt;
+    }
+
+    const auto term = log_->Term(static_cast<int64_t>(index));
+    return term ? std::optional{static_cast<uint64_t>(*term)} : std::nullopt;
+  }
+
+  std::optional<EntryKind> Kind(uint64_t index) const override {
+    if (index > kMaxIndex) {
+      return std::nullopt;
+    }
+
+    const auto type = log_->Type(static_cast<int64_t>(index));
+    return type ? std::optional{ToEntryKind(*type)} : std::nullopt;
+  }
+
+  std::error_code Read(uint64_t index, LogEntry& entry) const override {
+    if (index > kMaxIndex) {
+      return std::make_error_code(std::errc::result_out_of_range);
+    }
+
+    StoredLogRecord record;
+    if (auto ec = log_->Read(static_cast<int64_t>(index), record)) {
+      return ec;
+    }
+
+    auto kind = ToEntryKind(record.type);
+    LogEntry decoded{.term = static_cast<uint64_t>(record.term), .kind = kind, .data = {}, .voters = {}};
+    if (kind == EntryKind::kConfiguration) {
+      if (auto ec = DecodeConfiguration(record.payload, decoded.voters)) {
+        return ec;
+      }
+    } else {
+      decoded.data = std::move(record.payload);
+    }
+
+    entry = std::move(decoded);
+    return {};
+  }
+
+  std::error_code Validate(LogEntryView entry) const override {
+    LogRecord record;
+    std::string configuration;
+    return EncodeRecord(entry, max_bytes_, configuration, record);
+  }
+
+  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const LogEntryView> entries) override {
+    if (keep_through > kMaxIndex) {
+      return std::make_error_code(std::errc::result_out_of_range);
+    }
+
+    std::vector<std::string> configurations;
+    std::vector<LogRecord> records;
+    records.reserve(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      const auto& entry = entries[i];
+      LogRecord record;
+      std::string unused;
+      if (entry.kind == EntryKind::kConfiguration && configurations.empty()) {
+        configurations.resize(entries.size());
+      }
+
+      auto& configuration = entry.kind == EntryKind::kConfiguration ? configurations[i] : unused;
+      if (auto ec = EncodeRecord(entry, max_bytes_, configuration, record)) {
+        return ec;
+      }
+
+      records.push_back(record);
+    }
+
+    return log_->ReplaceSuffix(static_cast<int64_t>(keep_through), records);
+  }
+
+  std::error_code CompactPrefix(uint64_t first_index) override {
+    if (first_index > kMaxIndex) {
+      return std::make_error_code(std::errc::result_out_of_range);
+    }
+
+    return log_->CompactPrefix(static_cast<int64_t>(first_index));
+  }
+
+ private:
+  std::unique_ptr<SegmentLog> log_;
+  std::size_t max_bytes_;
+};
+
+}  // namespace
+
+EntryKind ToEntryKind(EntryType type) {
+  switch (type) {
+    case EntryType::kNoOp:
+      return EntryKind::kNoOp;
+    case EntryType::kData:
+      return EntryKind::kData;
+    case EntryType::kConfiguration:
+      return EntryKind::kConfiguration;
+  }
+
+  std::terminate();
+}
+
+EntryType ToEntryType(EntryKind kind) {
+  switch (kind) {
+    case EntryKind::kNoOp:
+      return EntryType::kNoOp;
+    case EntryKind::kData:
+      return EntryType::kData;
+    case EntryKind::kConfiguration:
+      return EntryType::kConfiguration;
+  }
+
+  std::terminate();
+}
+
+std::unique_ptr<LogStorage> OpenSegmentStorage(const std::filesystem::path& directory, SegmentLog::Options options,
+                                               std::error_code& ec) {
+  auto log = SegmentLog::Open(directory, options, ec);
+  if (!log) {
+    return {};
+  }
+
+  return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes);
+}
+
+}  // namespace quorumkit::braft::detail
+
+namespace quorumkit::braft {
+
+std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
+  LogEntry entry;
+  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
+    return ec;
+  }
+
+  if (entry.kind == EntryKind::kConfiguration) {
+    if (auto ec = detail::EncodeConfiguration(entry.voters.peers, entry.voters.old_peers,
+                                              std::numeric_limits<int32_t>::max(), entry.data)) {
+      return ec;
+    }
+  }
+
+  record = {.term = static_cast<int64_t>(entry.term),
+            .type = detail::ToEntryType(entry.kind),
+            .payload = std::move(entry.data)};
+  return {};
+}
+
+}  // namespace quorumkit::braft

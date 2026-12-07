@@ -3,10 +3,10 @@
 #include <limits>
 #include <utility>
 
-#include "configuration_record.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
+#include "segment_storage.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -18,21 +18,17 @@ std::error_code NotLeader() { return std::make_error_code(std::errc::operation_n
 
 std::error_code CorruptLog() { return std::make_error_code(std::errc::state_not_recoverable); }
 
-std::error_code ToAppendEntry(const StoredLogRecord& row, AppendEntry& entry) {
-  entry = {.term = row.term, .type = row.type, .data = row.payload, .peers = {}, .old_peers = {}};
-  if (row.type != EntryType::kConfiguration) {
-    return {};
+std::size_t PayloadBytes(const LogEntry& entry) {
+  auto bytes = entry.data.size();
+  for (const auto& peer : entry.voters.peers) {
+    bytes += peer.size();
   }
 
-  VoterConfiguration voters;
-  if (auto ec = detail::DecodeConfiguration(row.payload, voters)) {
-    return ec;
+  for (const auto& peer : entry.voters.old_peers) {
+    bytes += peer.size();
   }
 
-  entry.data = {};
-  entry.peers = std::move(voters.peers);
-  entry.old_peers = std::move(voters.old_peers);
-  return {};
+  return bytes;
 }
 
 bool Contains(std::span<const std::string> peers, std::string_view peer) {
@@ -122,10 +118,11 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
-  // Check the larger of the two configuration records before catching up peers.
-  std::string payload;
-  if (auto ec = detail::EncodeConfiguration({.peers = peers, .old_peers = voters_.peers},
-                                            options_.log_options.max_entry_bytes, payload)) {
+  // Check the joint record before catching up peers.
+  if (auto ec = log_->Validate({.term = leader.hard_state.term,
+                                .kind = EntryKind::kConfiguration,
+                                .voters = peers,
+                                .old_voters = voters_.peers})) {
     return ec;
   }
 
@@ -219,8 +216,11 @@ std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
 std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint) {
   VoterConfiguration voters{.peers = joint ? catching_up_.value() : voters_.peers,
                             .old_peers = joint ? voters_.peers : std::vector<std::string>{}};
-  std::string payload;
-  if (auto ec = detail::EncodeConfiguration(voters, options_.log_options.max_entry_bytes, payload)) {
+  const LogEntryView entry{.term = leader.hard_state.term,
+                           .kind = EntryKind::kConfiguration,
+                           .voters = voters.peers,
+                           .old_voters = voters.old_peers};
+  if (auto ec = log_->Validate(entry)) {
     failed_ = true;
     return ec;
   }
@@ -238,7 +238,7 @@ std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint
     return CorruptLog();
   }
 
-  if (auto ec = WriteLocal(leader.last_log, *position, EntryType::kConfiguration, payload)) {
+  if (auto ec = WriteLocal(leader.last_log.index, entry)) {
     return ec;
   }
 
@@ -266,8 +266,9 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  if (payload.size() > options_.log_options.max_entry_bytes || payload.size() > std::numeric_limits<int>::max()) {
-    return std::make_error_code(std::errc::message_size);
+  const LogEntryView entry{.term = status.hard_state.term, .kind = detail::ToEntryKind(type), .data = payload};
+  if (auto ec = log_->Validate(entry)) {
+    return ec;
   }
 
   const auto next = replica_.AppendLocal(kMaxIndex);
@@ -275,7 +276,7 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
     return std::make_error_code(std::errc::value_too_large);
   }
 
-  if (auto ec = WriteLocal(status.last_log, *next, type, payload)) {
+  if (auto ec = WriteLocal(status.last_log.index, entry)) {
     return ec;
   }
 
@@ -288,15 +289,13 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
   return {};
 }
 
-std::error_code FollowerReceiver::WriteLocal(LogPosition previous, LogPosition next, EntryType type,
-                                             std::string_view payload) {
-  const LogRecord record{.term = static_cast<int64_t>(next.term), .type = type, .payload = payload};
+std::error_code FollowerReceiver::WriteLocal(uint64_t previous, LogEntryView entry) {
   failed_ = true;
-  if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(previous.index), std::span{&record, 1})) {
+  if (auto ec = log_->ReplaceSuffix(previous, std::span{&entry, 1})) {
     return ec;
   }
 
-  terms_.push_back(next.term);
+  terms_.push_back(entry.term);
   failed_ = false;
   return {};
 }
@@ -341,31 +340,31 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
                                .prev_log_index = static_cast<int64_t>(previous),
                                .committed_index = static_cast<int64_t>(committed_),
                                .entries = {}};
-  std::deque<StoredLogRecord> rows;
-  for (uint64_t index = progress.next; index <= status.last_log.index && rows.size() < max_entries; ++index) {
-    StoredLogRecord row;
-    if (auto ec = log_->Read(static_cast<int64_t>(index), row)) {
+  std::deque<std::string> payloads;
+  for (uint64_t index = progress.next; index <= status.last_log.index && request.entries.size() < max_entries;
+       ++index) {
+    LogEntry entry;
+    if (auto ec = log_->Read(index, entry)) {
       failed_ = true;
       return ec;
     }
 
-    if (row.payload.size() > max_bytes) {
-      if (rows.empty()) {
+    const auto bytes = PayloadBytes(entry);
+    if (bytes > max_bytes) {
+      if (request.entries.empty()) {
         return std::make_error_code(std::errc::message_size);
       }
 
       break;
     }
 
-    max_bytes -= row.payload.size();
-    rows.push_back(std::move(row));
-    AppendEntry entry;
-    if (auto ec = ToAppendEntry(rows.back(), entry)) {
-      failed_ = true;
-      return ec;
-    }
-
-    request.entries.push_back(std::move(entry));
+    max_bytes -= bytes;
+    payloads.push_back(std::move(entry.data));
+    request.entries.push_back({.term = static_cast<int64_t>(entry.term),
+                               .type = detail::ToEntryType(entry.kind),
+                               .data = payloads.back(),
+                               .peers = std::move(entry.voters.peers),
+                               .old_peers = std::move(entry.voters.old_peers)});
   }
 
   AppendCall next{.id = replication_id_ + 1, .body = {}, .attachment = {}};
