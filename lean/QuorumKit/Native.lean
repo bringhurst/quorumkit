@@ -1,5 +1,13 @@
 import QuorumKit.Snapshot
 
+/-!
+# Native entry points
+
+Marshal C values into Lean transitions. The host performs writes, sends
+messages, and applies committed entries. Its durability and ordering
+obligations still apply when it calls through C.
+-/
+
 namespace QuorumKit.Native
 
 @[export quorumkit_lean_create]

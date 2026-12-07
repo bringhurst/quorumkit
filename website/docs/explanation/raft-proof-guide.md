@@ -1,0 +1,113 @@
+# Raft papers and proof guide
+
+Start with Ongaro and Ousterhout's [Raft paper][raft] (USENIX ATC 2014).
+Figure 2 is the rule sheet for a single server. Read §5.4 for the argument
+that a new leader has the committed entries. Read §6 for configuration
+changes and §7 for snapshots. Ongaro's [thesis][thesis] (Stanford, 2014)
+gives the longer treatment. The [Raft TLA+ model][tla] is a companion
+specification. The Lean code implements local decisions that the runtime
+uses to drive the protocol.
+
+## Read the Lean core
+
+| Start here | What to look for | Paper |
+| --- | --- | --- |
+| [`Vote.lean`][vote], [`Election.lean`][election] | Compare the candidate's last log term, then its last index. Record one vote per term. An election quorum shares a voter with any other election quorum for the same configuration. | Raft Figure 2, §5.2, §5.4.1 |
+| [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
+| [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
+| [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
+| [`Quorum.lean`][quorum], [`Membership.lean`][membership] | Catch up added voters, enter joint consensus with two majorities, and commit the joint entry before writing the final configuration. | Raft §6, thesis §4.2.1 and §4.3 |
+| [`Replica.lean`][replica] | Track pre-vote rounds, act on term changes, change the active quorum, and step down after losing contact or after a committed configuration removes the leader. | Raft Figure 2 and §6, thesis §4.2.2, §6.2, §9.6 |
+| [`Snapshot.lean`][snapshot] | Check that a snapshot advances commit. Use the term at its last index to decide whether the local suffix can stay. | Raft §7, Figure 13, thesis Chapter 5 |
+
+### Follow a voter change
+
+The host tracks acknowledgments and gives Lean the durable match indexes.
+`votersCaughtUp_has_match` shows that each added voter has a match through
+the chosen index. `membershipCaughtUp_has_match` uses the leader's log tip
+as that index. An existing voter can lag. The host can cancel learner
+catch-up before a joint entry is written.
+
+The leader waits for its pending log entries to commit before changing
+quorums. `appendMembership_drains_log` states that rule.
+`planMembership_finishes_committed_joint` shows that the final entry uses
+the joint entry's new voters and that the joint entry has committed.
+`appendMembership_quorums_intersect` applies that plan's overlap proof to
+the replica. When entering joint consensus the shared voter comes from
+the old list. When leaving it the shared voter comes from the new list.
+The old and new stable lists can be disjoint.
+
+These are properties of local transitions. An end-to-end proof needs to
+show which configurations can hold authority at the same time across
+replicas. It also needs to show that later leaders carry committed entries
+through interrupted changes, restarts, and snapshot installs.
+
+### Follow a leadership change
+
+The thesis describes `TimeoutNow` in §3.10. The host chooses the successor,
+brings it up to date, and asks it to campaign. The election still uses the
+regular term and vote rules. Peer progress, timeouts, and delivery of that
+request are host concerns.
+
+The contact check comes from thesis §6.2. It is a way for a disconnected
+leader to stop serving requests. A successful contact check grants no read
+lease. The read-only quorum round and clock-based lease in thesis §6.4
+have separate correctness requirements.
+
+## Verification and alternative designs
+
+This survey covers work that changes a Raft rule, clarifies a proof
+obligation, or helps explain the choices in the Lean core. It groups
+variants by the rule they change. Papers that use Raft unchanged as a
+component, benchmark it, or tune a deployment are outside the survey.
+The entries below are comparison material unless the code guide names
+them as a source for a rule.
+
+| Topic | Work | Relevance to QuorumKit |
+| --- | --- | --- |
+| Independent implementation | Howard et al., [*Raft Refloated: Do We Have Consensus?*][refloated] (SIGOPS OSR, 2015) | Independent implementation and simulation. The paper tries election backoff and changes to election timing under contention. These are scheduling ideas for the host. |
+| Whole-system proofs | Wilcox et al., [*Verdi*][verdi] (PLDI 2015), and Woos et al., [*Planning for Change in a Formal Verification of the Raft Consensus Protocol*][planning] (CPP 2016) | The later Coq proof connects network executions to state machine safety and linearizability. Its Raft model omits dynamic reconfiguration and log compaction. The proof structure is useful when moving from local lemmas to cluster invariants. |
+| Single-server changes | Ongaro, [*Bug in single-server membership changes*][erratum] (2015) | Read with thesis §4.1. A one-peer difference alone is not a proof across terms and local logs. QuorumKit uses the two-step scheme in thesis §4.3. |
+| Logless reconfiguration | Schultz et al., [*Design and Analysis of a Logless Dynamic Reconfiguration Protocol*][mongo-design] (OPODIS 2021) and [*Formal Verification of a Distributed Dynamic Reconfiguration Protocol*][mongo-proof] (CPP 2022) | MongoRaftReconfig keeps configuration state apart from the operation log. Its TLA+ proof of Leader Completeness and State Machine Safety shows the invariants a reconfiguration proof must account for. |
+| Reconfiguration abstraction | Honoré et al., [*Adore: Atomic Distributed Objects with Certified Reconfiguration*][adore] (PLDI 2022) | Models histories and configuration changes with election and commit markers. Joint consensus is one of the schemes addressed in the framework. A proof about a particular implementation still needs a refinement argument. |
+| Lightweight voters | Paris and Long, [*Pirogue, a lighter dynamic version of the Raft distributed consensus algorithm*][pirogue] (IPCCC 2015) | Studies dynamic voting and a design with a witness. Every voter in the current core is a log replica. A learner is a log replica that has yet to gain a vote. |
+| Quorum design | Howard et al., [*Flexible Paxos: Quorum Intersection Revisited*][flexible] (OPODIS 2016) | Separates quorum intersection by protocol phase in Paxos. Raft's election and commit proofs need their own intersection arguments before any similar change. QuorumKit uses Raft majorities. |
+| Replication order | Cao et al., [*PolarFS*][polarfs] (VLDB 2018), and Gu et al., [*Raft with Out-of-Order Executions*][out-of-order] (2021) | ParallelRaft explores out-of-order replication and execution for storage. Gu et al. formalize variants and show why concurrent execution needs a rule for entries left behind after failover. The QuorumKit commit and apply path is an ordered prefix. |
+| Replication and compaction | Zhang et al., [*LSM-Raft: Optimizing Raft for LSM-tree Store*][lsm-raft] (2025) | Allows compacted tables to represent ranges of log entries and models the altered log rules in TLA+. The Lean core checks individual log positions and one snapshot boundary. |
+| Log repair | Guo et al., [*Accurate and efficient follower log repair for Raft-replicated database systems*][repair] (2021) | Studies speeding up follower repair. A leader can change how it searches for a matching prefix. The follower still needs the index and term check before writing. |
+| Write latency | Park and Ousterhout, [*Exploiting Commutativity For Reducing the Cost of Replication*][curp] (NSDI 2019) | CURP can sit on top of an existing replication protocol. It adds a fast path for commuting operations and uses witnesses for recovery. The core treats commands as opaque and does not use their commutativity. |
+| Read latency | Davis, Demirbaş, and Deng, [*LeaseGuard: Raft Leases Done Right*][leaseguard] (2026) and [*Towards Reconfigurable Linearizable Reads*][read-reconfig] (2024 preprint) | LeaseGuard formalizes lease-based reads across Raft elections. The latter work changes read strategies with token quorums. Both require a read protocol with its own assumptions. |
+| Fault model | Wang et al., [*ENGRAFT: Enclave-guarded Raft on Byzantine Faulty Nodes*][engraft] (CCS 2022) | Uses trusted execution to change the fault model. The core assumes crash faults. Authentication of a peer does not make its messages Byzantine-safe. |
+
+[raft]: https://raft.github.io/raft.pdf
+[thesis]: https://web.stanford.edu/~ouster/cgi-bin/papers/OngaroPhD.pdf
+[tla]: https://github.com/ongardie/raft.tla
+[refloated]: https://doi.org/10.1145/2723872.2723876
+[verdi]: https://homes.cs.washington.edu/~mernst/pubs/verify-distsystem-pldi2015.pdf
+[planning]: https://homes.cs.washington.edu/~mernst/pubs/raft-proof-cpp2016.pdf
+[erratum]: https://groups.google.com/g/raft-dev/c/t4xj6dJTP6E/m/d2D9LrWRza8J
+[mongo-design]: https://doi.org/10.4230/LIPIcs.OPODIS.2021.26
+[mongo-proof]: https://arxiv.org/abs/2109.11987
+[adore]: https://www.cs.yale.edu/flint/publications/adore.pdf
+[pirogue]: https://escholarship.org/uc/item/6r48947x
+[flexible]: https://doi.org/10.4230/LIPIcs.OPODIS.2016.25
+[polarfs]: https://www.vldb.org/pvldb/vol11/p1849-cao.pdf
+[out-of-order]: https://doi.org/10.21655/ijsi.1673-7288.00257
+[lsm-raft]: https://doi.org/10.1145/3769805
+[repair]: https://doi.org/10.1007/s11704-019-8349-0
+[curp]: https://www.usenix.org/conference/nsdi19/presentation/park
+[leaseguard]: https://arxiv.org/abs/2512.15659
+[read-reconfig]: https://arxiv.org/abs/2404.05470
+[engraft]: https://doi.org/10.1145/3548606.3560639
+[vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
+[election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
+[append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
+[log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
+[follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean
+[edit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Edit.lean
+[window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Window.lean
+[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
+[quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
+[membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
+[replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
+[snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean

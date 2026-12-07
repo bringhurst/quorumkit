@@ -1,5 +1,13 @@
 import QuorumKit.Append
 
+/-!
+# Log edits
+
+The runtime needs lengths for truncation and append. It can leave the
+payloads in storage. `planAppend_applies` connects those lengths to the
+AppendEntries merge in `Append.lean`.
+-/
+
 namespace QuorumKit
 
 structure LogEdit where
@@ -26,6 +34,8 @@ private def editSuffix {Entry : Type} (termOf : Entry → UInt64) :
     else
       none
 
+/-- Applying a suffix edit gives the same entries as `mergeSuffix`. Both
+walk past the same matching entries and stop at the same first conflict. -/
 private theorem editSuffix_applies {Entry : Type} (termOf : Entry → UInt64)
     (committed : Nat) (localEntries incoming : List Entry) :
     (editSuffix termOf committed localEntries incoming).map
@@ -39,6 +49,8 @@ private theorem editSuffix_applies {Entry : Type} (termOf : Entry → UInt64)
     | cons localEntry localEntries =>
       by_cases same : termOf localEntry = termOf entry
       · rw [editSuffix, mergeSuffix, ite_eq_left same, ite_eq_left same, ← ih]
+
+        -- A matching entry increases both counts by one.
         cases editSuffix termOf committed.pred localEntries incoming with
         | none => rfl
         | some edit => simp [LogEdit.shift, LogEdit.apply]
@@ -77,6 +89,8 @@ theorem planAppend_applies {Entry : Type} (termOf : Entry → UInt64) (log : Log
     · have fits : ¬ log.entries.length < request.prevIndex - log.baseIndex := tooFar
       simp only [planAppend, appendLog, matched, ite_true, mergeAfter, fits, ite_false]
       rw [← editSuffix_applies]
+
+      -- Put the shared prefix back in front of the suffix edit.
       cases editSuffix termOf committed (log.entries.drop prefixLength) request.entries with
       | none => rfl
       | some edit => simp [LogEdit.apply, List.take_add, List.append_assoc]

@@ -1,6 +1,15 @@
 import QuorumKit.Quorum
 import QuorumKit.Vote
 
+/-!
+# Election campaigns
+
+The candidate votes for itself first and counts grants from its voters.
+Raft (ATC 2014), §5.2 calls the resulting guarantee Election Safety.
+Here the two campaigns use the same configuration and their grants agree
+with a shared record of votes for the term.
+-/
+
 namespace QuorumKit
 
 def isVoter (configuration : Configuration) (peer : UInt64) : Bool :=
@@ -90,9 +99,12 @@ theorem elected_same_candidate (configuration : Configuration) (first second : C
     (firstWon : elected configuration first = true) (secondWon : elected configuration second = true) :
     first.candidate = second.candidate := by
   obtain ⟨voter, firstVote, secondVote⟩ := campaignQuorumsIntersect configuration first second firstWon secondWon
+
+  -- The common voter has one recorded choice in this term.
+  have firstGrant := firstRecorded voter firstVote
   have secondGrant := secondRecorded voter secondVote
   rw [← sameTerm] at secondGrant
-  exact Option.some.inj ((firstRecorded voter firstVote).symm.trans secondGrant)
+  exact Option.some.inj (firstGrant.symm.trans secondGrant)
 
 private def candidate : Campaign := { candidate := 1, term := 5, votes := [1] }
 private def voters : Configuration := .stable [1, 2, 3]

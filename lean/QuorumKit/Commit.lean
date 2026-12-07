@@ -1,8 +1,17 @@
 import QuorumKit.Quorum
 
+/-!
+# Leader commit
+
+A quorum can advance commit by matching an entry from the leader's term.
+That advance commits the preceding entries by prefix. See Raft (ATC 2014),
+§5.4.2 and Figure 8 for the reason to check the entry's term.
+-/
+
 namespace QuorumKit
 
-/-- A matched index counts only after that voter has written the log. -/
+/-- The host reports the highest index at which each voter durably matches
+the leader's log. A match at a later index includes the earlier prefix. -/
 def replicated (configuration : Configuration) (matchIndex : UInt64 → Nat) (index : Nat) : Bool :=
   hasQuorum configuration (fun voter => decide (index ≤ matchIndex voter))
 
@@ -29,6 +38,8 @@ theorem leaderCommit_monotone (configuration : Configuration) (matchIndex : UInt
     · exact Nat.le_trans (Nat.le_max_left ..) (ih _)
     · exact ih _
 
+/-- An advance names a local entry from this term and a quorum of matches.
+The final index comes from either the entry at hand or the rest of the list. -/
 theorem leaderCommit_has_certificate (configuration : Configuration) (matchIndex : UInt64 → Nat) (term : UInt64)
     (committed : Nat) (entries : List (Nat × UInt64))
     (advanced : committed < leaderCommit configuration matchIndex term committed entries) :
@@ -44,9 +55,11 @@ theorem leaderCommit_has_certificate (configuration : Configuration) (matchIndex
       by_cases larger : max committed index < next
       · rcases ih (max committed index) larger with ⟨mem, majority⟩
         exact ⟨List.mem_cons_of_mem _ mem, majority⟩
-      · have same : next = max committed index :=
+      · -- The remaining entries did not advance commit. Use the entry at hand.
+        have same : next = max committed index :=
           Nat.le_antisymm (Nat.le_of_not_gt larger) (leaderCommit_monotone configuration matchIndex term _ entries)
         change committed < next at advanced
+
         have grows : committed < index := by omega
         have result : next = index := same.trans (Nat.max_eq_right (Nat.le_of_lt grows))
         change (next, term) ∈ (index, entryTerm) :: entries ∧ replicated configuration matchIndex next = true

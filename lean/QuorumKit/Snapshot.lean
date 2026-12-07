@@ -1,5 +1,13 @@
 import QuorumKit.Replica
 
+/-!
+# Snapshot install
+
+Accept the leader's term before fetching a snapshot. At install time,
+check the commit index again and keep a suffix only at a matching boundary.
+See Raft (ATC 2014), §7 and Figure 13.
+-/
+
 namespace QuorumKit
 
 /-- Hear from the leader before fetching its snapshot. Drop volatile election

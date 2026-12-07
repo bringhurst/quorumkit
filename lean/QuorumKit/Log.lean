@@ -1,3 +1,10 @@
+/-!
+# Log merge
+
+Start after a prefix known to match. Keep matching entries and replace
+from the first conflict. See Raft (ATC 2014), Figure 2 and §5.3.
+-/
+
 namespace QuorumKit
 
 /-- Merge the suffix after a matching log entry. `committed` counts the entries
@@ -15,6 +22,8 @@ def mergeSuffix {Entry : Type} (termOf : Entry → UInt64) :
     else
       none
 
+/-- A successful merge leaves the committed prefix untouched. At each
+matching entry, carry the same obligation into the remaining suffix. -/
 theorem mergeSuffix_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
     (committed : Nat) (localEntries incoming merged : List Entry)
     (ok : mergeSuffix termOf committed localEntries incoming = some merged) :

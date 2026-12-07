@@ -1,5 +1,13 @@
+/-!
+# Voting and terms
+
+A server votes at most once in a term. A candidate's log must be at least as
+up to date as the voter's log. See Raft (ATC 2014), Figure 2 and §5.4.1.
+-/
+
 namespace QuorumKit
 
+/-- The durable term and vote, together with the last local log position. -/
 structure State where
   term : UInt64
   votedFor : Option UInt64
@@ -12,6 +20,7 @@ structure VoteRequest where
   lastLogTerm : UInt64
   lastLogIndex : UInt64
 
+/-- Compare the last term first. Compare the indexes only when the terms match. -/
 private def logIsCurrent (state : State) (request : VoteRequest) : Prop :=
   state.lastLogTerm < request.lastLogTerm ∨
     (state.lastLogTerm = request.lastLogTerm ∧ state.lastLogIndex ≤ request.lastLogIndex)
@@ -22,7 +31,8 @@ private instance (state : State) (request : VoteRequest) : Decidable (logIsCurre
 private def canGrant (state : State) (request : VoteRequest) (vote : Option UInt64) : Bool :=
   decide ((vote = none ∨ vote = some request.candidate) ∧ logIsCurrent state request)
 
-/-- Check a prospective election without raising the term or reserving a vote. -/
+/-- Check a prospective election without raising the term or reserving a
+vote. See Ongaro's thesis, §9.6. -/
 def preVote (state : State) (request : VoteRequest) : Bool :=
   decide (state.term ≤ request.term ∧ logIsCurrent state request)
 
@@ -57,6 +67,8 @@ theorem step_grant_records_vote (state : State) (request : VoteRequest)
   · simp [step, stale] at granted
     simp [step, stale, granted]
 
+/-- A rejected request cannot erase a vote. A granted request in the same
+term must be for the candidate that already holds the vote. -/
 theorem step_preserves_vote_in_term (state : State) (request : VoteRequest) (candidate : UInt64)
     (voted : state.votedFor = some candidate) (sameTerm : (step state request).1.term = state.term) :
     (step state request).1.votedFor = some candidate := by
