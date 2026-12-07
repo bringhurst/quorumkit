@@ -163,6 +163,17 @@ std::error_code detail::LoadRestorableSnapshot(const std::filesystem::path& stor
         return error;
       }
     }
+
+    // A failed publish may have renamed the snapshot without syncing
+    // its name. Make the name durable before recovery can compact the log.
+    const File root(open(storage.c_str(), kReadFlags | O_DIRECTORY));
+    if (root.Get() < 0) {
+      return SysError();
+    }
+
+    if (auto ec = SyncDirectory(root.Get())) {
+      return ec;
+    }
   }
 
   snapshot = std::move(latest);

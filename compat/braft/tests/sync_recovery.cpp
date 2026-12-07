@@ -9,6 +9,7 @@
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
+#include "quorumkit/braft/snapshot_download.hpp"
 
 namespace {
 
@@ -76,6 +77,54 @@ void SyncVoteBeforeReopen() {
   std::filesystem::remove_all(directory);
 }
 
+void SyncSnapshotBeforeRecovery() {
+  const auto directory = TempDirectory();
+  const auto metadata = directory / "raft_meta";
+  const auto log_path = directory / "log";
+  const auto snapshots = directory / "snapshot";
+  for (const auto& path : {metadata, log_path, snapshots}) {
+    std::filesystem::create_directory(path);
+  }
+  assert(!compat::SaveHardState(metadata, {.term = 1, .voted_for = {}}));
+
+  const std::string peer = "127.0.0.1:5000:0";
+  std::error_code ec;
+  auto checkpoint = compat::StagedSnapshot::CaptureLocal(
+      snapshots, {.index = 1, .term = 1, .peers = {peer}, .old_peers = {}, .files = {}},
+      [](const auto&, auto&) { return std::error_code{}; }, ec);
+  assert(checkpoint && !ec);
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", snapshots.c_str(), 1) == 0);
+  assert(checkpoint->Publish() == std::errc::io_error && checkpoint->Published());
+  checkpoint.reset();
+
+  const compat::FollowerOptions options{.data_directory = directory,
+                                        .group_id = "g",
+                                        .local_peer = peer,
+                                        .snapshot_voters = {.peers = {peer}, .old_peers = {}}};
+  unsigned restores = 0;
+  const compat::Driver::StartupCallbacks startup{.prepare = {}, .load = [&](const auto&, const auto& manifest) {
+                                                   assert(manifest.index == 1 && manifest.term == 1);
+                                                   ++restores;
+                                                   return std::error_code{};
+                                                 }};
+  const auto apply = [](uint64_t, const compat::StoredLogRecord&) { return std::error_code{}; };
+  assert(!compat::Driver::Open(options, {}, 0, apply, ec, &startup) && ec == std::errc::io_error && restores == 0);
+  {
+    auto log = compat::SegmentLog::Open(log_path, {}, ec);
+    assert(log && !ec && log->FirstIndex() == 1);
+  }
+
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+  auto driver = compat::Driver::Open(options, {}, 1, apply, ec, &startup);
+  assert(driver && !ec && driver->AppliedIndex() == 1 && restores == 1);
+  driver.reset();
+
+  auto log = compat::SegmentLog::Open(log_path, {}, ec);
+  assert(log && !ec && log->FirstIndex() == 2);
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
 #ifdef QUORUMKIT_BRAFT_MERGED_META
 void SyncSharedVoteBeforeReopen() {
   const auto directory = TempDirectory();
@@ -127,6 +176,7 @@ void SyncSharedVoteBeforeReopen() {
 int main() {
   SyncLogBeforeReopen();
   SyncVoteBeforeReopen();
+  SyncSnapshotBeforeRecovery();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   SyncSharedVoteBeforeReopen();
 #endif
