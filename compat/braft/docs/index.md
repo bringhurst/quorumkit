@@ -76,6 +76,11 @@ connecting to a listener that requires credentials must use the same
 credential scheme. The adapter does not define a credential scheme or
 provide encryption.
 
+`ParseReplicaId` from `QuorumKit::Braft` splits the claimed ID into an
+endpoint and index for use in the policy. It checks the port, index, and
+replica role without resolving the host. Use the connection address or
+verified credentials to check the claim.
+
 The braft CLI can discover the leader through `braft.CliService.get_leader`.
 Set `LiveRuntime::Options::authorize_cli` to enable the service. This policy
 is separate from the one for Raft and file traffic. Approve a query without a
