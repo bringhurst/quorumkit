@@ -1,6 +1,7 @@
 #ifndef QUORUMKIT_BRAFT_SNAPSHOT_MANIFEST_HPP
 #define QUORUMKIT_BRAFT_SNAPSHOT_MANIFEST_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -32,6 +33,8 @@ struct PublishedSnapshot {
   std::filesystem::path directory;
   SnapshotManifest manifest;
 };
+
+inline constexpr std::size_t kMaxSnapshotManifestBytes = 16 * 1024 * 1024;
 
 // The file service sends this protobuf without the disk length prefix.
 [[nodiscard]] std::error_code EncodeRemoteSnapshotManifest(const SnapshotManifest& manifest, std::string& payload);

@@ -88,6 +88,28 @@ inline std::error_code WriteAll(int fd, std::span<const char> data) {
   return {};
 }
 
+inline std::error_code WriteAt(int fd, off_t offset, std::span<const char> data) {
+  while (!data.empty()) {
+    const auto count = pwrite(fd, data.data(), data.size(), offset);
+    if (count < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+
+      return SysError();
+    }
+
+    if (count == 0) {
+      return std::make_error_code(std::errc::io_error);
+    }
+
+    offset += count;
+    data = data.subspan(static_cast<std::size_t>(count));
+  }
+
+  return {};
+}
+
 inline std::error_code SyncFile(int fd) {
 #ifdef __APPLE__
   int rc = fcntl(fd, F_FULLFSYNC);

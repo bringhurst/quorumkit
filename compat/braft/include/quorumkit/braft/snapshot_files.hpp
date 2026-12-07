@@ -4,8 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 
-#include "quorumkit/braft/rpc.hpp"
+#include "quorumkit/braft/message.hpp"
 
 namespace quorumkit::braft {
 

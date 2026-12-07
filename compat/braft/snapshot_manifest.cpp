@@ -17,7 +17,6 @@ namespace wire = compat::wire;
 constexpr char kFileName[] = "__raft_snapshot_meta";
 constexpr std::string_view kPrefix = "snapshot_";
 constexpr std::size_t kIndexWidth = 20;
-constexpr std::size_t kMaxMetadataBytes = 16 * 1024 * 1024;
 
 std::error_code Corruption() { return std::make_error_code(std::errc::illegal_byte_sequence); }
 
@@ -60,8 +59,8 @@ bool ValidManifest(const SnapshotManifest& manifest) {
 
 std::error_code DecodeManifest(std::string_view payload, bool remote, SnapshotManifest& manifest) {
   wire::LocalSnapshotMeta message;
-  if (payload.size() > kMaxMetadataBytes || !message.ParseFromArray(payload.data(), static_cast<int>(payload.size())) ||
-      !message.has_meta()) {
+  if (payload.size() > kMaxSnapshotManifestBytes ||
+      !message.ParseFromArray(payload.data(), static_cast<int>(payload.size())) || !message.has_meta()) {
     return Corruption();
   }
 
@@ -131,7 +130,7 @@ std::error_code EncodeManifest(const SnapshotManifest& manifest, bool remote, st
     }
   }
 
-  if (message.ByteSizeLong() > kMaxMetadataBytes) {
+  if (message.ByteSizeLong() > kMaxSnapshotManifestBytes) {
     return std::make_error_code(std::errc::message_size);
   }
 
@@ -156,7 +155,7 @@ std::error_code DecodeRemoteSnapshotManifest(std::string_view payload, SnapshotM
 
 std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, SnapshotManifest& manifest) {
   std::optional<std::string> payload;
-  if (auto ec = detail::ReadProtoFile(directory, kFileName, kMaxMetadataBytes, payload)) {
+  if (auto ec = detail::ReadProtoFile(directory, kFileName, kMaxSnapshotManifestBytes, payload)) {
     return ec;
   }
 

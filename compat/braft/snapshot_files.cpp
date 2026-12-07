@@ -108,7 +108,7 @@ SnapshotFiles::~SnapshotFiles() = default;
 
 std::unique_ptr<SnapshotFiles> SnapshotFiles::Open(const std::filesystem::path& directory, Options options,
                                                    std::error_code& ec) {
-  if (options.reader_id <= 0 || options.max_chunk_bytes == 0 ||
+  if (options.reader_id == 0 || options.max_chunk_bytes == 0 ||
       options.max_chunk_bytes > std::numeric_limits<int32_t>::max()) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return nullptr;

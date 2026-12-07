@@ -27,6 +27,11 @@ target_link_libraries(
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 
+add_library(quorumkit_braft_snapshot STATIC file_pieces.cpp snapshot_download.cpp snapshot_files.cpp snapshot_transfer.proto)
+target_include_directories(quorumkit_braft_snapshot PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
+protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
+
 if(TARGET brpc::brpc)
   set(quorumkit_brpc brpc::brpc)
 elseif(QUORUMKIT_BUILD_BRPC)
@@ -36,11 +41,10 @@ elseif(QUORUMKIT_BUILD_BRPC)
 endif()
 
 if(quorumkit_brpc)
-  add_library(quorumkit_braft_rpc STATIC file_pieces.cpp rpc.cpp snapshot_files.cpp snapshot_transfer.proto)
+  add_library(quorumkit_braft_rpc STATIC rpc.cpp)
   target_include_directories(quorumkit_braft_rpc PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(
-    quorumkit_braft_rpc PUBLIC protobuf::libprotobuf quorumkit_braft_follower ${quorumkit_brpc}
-    PRIVATE quorumkit_braft_meta quorumkit_braft_append
+    quorumkit_braft_rpc PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot ${quorumkit_brpc}
+    PRIVATE quorumkit_braft_append
   )
-  protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
 endif()

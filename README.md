@@ -176,7 +176,10 @@ Northguard tests use braft stubs over loopback to vote and append against a
 durable QuorumKit follower. They also check snapshot request fields and file
 attachments over the wire. The [snapshot file reader](compat/braft/include/quorumkit/braft/snapshot_files.hpp)
 serves a published snapshot by reader ID. The braft copier test fetches its
-manifest and a file in several chunks.
+manifest and a file in several chunks. The [snapshot downloader](compat/braft/include/quorumkit/braft/snapshot_download.hpp)
+fetches the manifest and files into a staging directory, checks the requested
+log position and voters, and syncs the files before publishing. Tests fetch
+from a stock braft reader and reopen the result with braft.
 
 Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
