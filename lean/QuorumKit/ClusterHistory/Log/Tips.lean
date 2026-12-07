@@ -1,0 +1,209 @@
+import QuorumKit.ClusterHistory.Model.LogTransitions
+import QuorumKit.ClusterHistory.Model.StepFacts
+
+/-!
+# The log tip used in elections
+
+A voter compares the last term and index, not the commands themselves.
+The model stores that tip next to the whole log. Every write must keep
+both views in sync. A heartbeat or a batch that already matches leaves
+the tip alone. A batch that replaces a suffix puts the tip at its last
+entry. Requests come from another replica's disk, so their last index
+fits even when a follower has a shorter log.
+-/
+
+namespace QuorumKit.ClusterHistory
+
+/-- The empty log has term and index zero. The index comparison here uses
+natural numbers so it also rules out wrapping the stored index. -/
+structure DiskTip (hard : State) (entries : List Entry) : Prop where
+  index : hard.lastLogIndex.toNat = entries.length
+  term : hard.lastLogTerm = (entries.map Entry.term).getLastD 0
+
+abbrev Node.HasDiskTip (node : Node) : Prop := DiskTip node.hard node.entries
+
+private theorem propose_tip {node next : Node} {voters command}
+    (tip : node.HasDiskTip) (written : node.propose voters command = some next) : next.HasDiskTip := by
+  unfold Node.propose at written
+  cases active : node.campaign <;> simp [active] at written
+  rename_i campaign
+  obtain ⟨won, written⟩ := written
+  let replica : ReplicaState := { hard := node.hard, role := .leader (.stable voters) campaign won }
+  change (appendLocal replica maxTerm).bind _ = some next at written
+  cases appended : appendLocal replica maxTerm <;> simp [appended] at written
+  rename_i updated
+  subst next
+  obtain ⟨index, term, _, _, _⟩ := appendLocal_extends replica updated maxTerm appended
+  exact ⟨by simpa [replica, tip.index] using index, by simpa [replica, List.getLastD_concat] using term⟩
+
+private theorem append_tip {node : Node} {append : Append} (tip : node.HasDiskTip)
+    (fits : append.through < 2 ^ 64) : (node.receiveAppend append).HasDiskTip := by
+  by_cases stale : append.term < node.hard.term
+  · simpa [Node.receiveAppend, Node.planReceive, stepAppend, stale] using tip
+  let terms := node.log.mapEntries Entry.term
+  let request := append.request.mapEntries Entry.term
+  cases planned : planAppend id terms request with
+  | none =>
+    dsimp only [terms, request] at planned
+    exact ⟨by simpa [Node.receiveAppend, Node.planReceive, stepAppend, stale, planned] using tip.index,
+      by simpa [Node.receiveAppend, Node.planReceive, stepAppend, stale, planned] using tip.term⟩
+  | some edit =>
+    obtain ⟨keeps, skips, all, changes⟩ := planAppend_log_counts id terms request edit planned
+    simp only [terms, request, Node.log, commandLog, LogView.mapEntries, AppendRequest.mapEntries,
+      List.length_map, Nat.sub_zero] at keeps skips all changes
+    dsimp only [terms, request] at planned
+    have edited : (node.receiveAppend append).entries = edit.log.apply node.entries append.request.entries := by
+      simp [Node.receiveAppend, Node.planReceive, stepAppend, stale, planned]
+    by_cases matched : edit.log.skip = append.request.entries.length
+    · have unchanged : edit.log.apply node.entries append.request.entries = node.entries := by
+        simp [LogEdit.apply, all matched, matched]
+      have added : (append.request.mapEntries Entry.term).entries.length - edit.log.skip = 0 := by
+        simp [AppendRequest.mapEntries, matched]
+      constructor
+      · simpa only [Node.receiveAppend, Node.planReceive, stepAppend, ite_eq_right stale, planned,
+          ite_eq_left added, unchanged] using tip.index
+      · simpa only [Node.receiveAppend, Node.planReceive, stepAppend, ite_eq_right stale, planned,
+          ite_eq_left added, unchanged] using tip.term
+    · have more : edit.log.skip < append.request.entries.length := by omega
+      have added : (append.request.mapEntries Entry.term).entries.length - edit.log.skip ≠ 0 := by
+        simpa [AppendRequest.mapEntries] using (show append.request.entries.length - edit.log.skip ≠ 0 by omega)
+      have length : (node.receiveAppend append).entries.length = append.through := by
+        rw [edited]
+        simp only [Append.through, LogEdit.apply, List.length_append, List.length_take, List.length_drop]
+        rw [Nat.min_eq_left keeps, changes more]
+        omega
+      have last : ((node.receiveAppend append).entries.map Entry.term).getLastD 0 = request.entries.getLastD 0 := by
+        rw [edited]
+        have nonempty : append.request.entries ≠ [] := by
+          intro empty
+          simp [empty] at more
+        have lastSome := List.getLast?_eq_some_getLast nonempty
+        simp [LogEdit.apply, List.getLast?_drop, request, AppendRequest.mapEntries,
+          Nat.not_le_of_gt more, lastSome]
+      constructor
+      · rw [length]
+        simp only [Node.receiveAppend, Node.planReceive, stepAppend, ite_eq_right stale, planned, ite_eq_right added]
+        simp only [LogView.mapEntries, Node.log, commandLog, Nat.zero_add, AppendRequest.mapEntries, List.length_map]
+        have endIndex : edit.log.keep + (append.request.entries.length - edit.log.skip) = append.through := by
+          rw [changes more, Append.through]
+          omega
+        rw [endIndex]
+        exact UInt64.toNat_ofNat_of_lt' fits
+      · rw [last]
+        simp only [Node.receiveAppend, Node.planReceive, stepAppend, ite_eq_right stale, planned, ite_eq_right added]
+        rfl
+
+private theorem append_through_le_length {node : Node} {sender recipient prev count append}
+    (sent : node.makeAppend sender recipient prev count = some append) : append.through ≤ node.entries.length := by
+  obtain ⟨_, _, _, boundary, batch⟩ := Node.makeAppend_source sent
+  have within : append.request.prevIndex ≤ node.entries.length := by
+    apply Nat.le_of_not_gt
+    intro outside
+    have positive : append.request.prevIndex ≠ 0 := by omega
+    simp [termAt, Node.log, commandLog, positive] at boundary
+    have past : node.entries.length ≤ append.request.prevIndex - 1 := by omega
+    simp [List.getElem?_eq_none past] at boundary
+  simp only [Append.through, batch, List.length_take, List.length_drop]
+  omega
+
+/-- Track disk tips and the index limit of packets in flight together.
+The receiver may use a packet after the sender has lost its old log. -/
+private structure Tips (cluster : Cluster) : Prop where
+  disk : ∀ peer, (cluster.nodes peer).HasDiskTip
+  queued : ∀ append, Message.append append ∈ cluster.network → append.through < 2 ^ 64
+
+private theorem tips_update {cluster peer node} (tips : Tips cluster) (tip : node.HasDiskTip) :
+    Tips (cluster.update peer node) := by
+  refine ⟨?_, tips.queued⟩
+  intro id
+  by_cases same : id = peer
+  · simpa [Cluster.update, same] using tip
+  · simpa [Cluster.update, same] using tips.disk id
+
+private theorem start_keeps_tip {state hard campaign peer voters}
+    (started : startElection state (.stable voters) peer maxTerm = some (hard, campaign)) :
+    hard.lastLogIndex = state.lastLogIndex ∧ hard.lastLogTerm = state.lastLogTerm := by
+  unfold startElection at started
+  split at started
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj started)
+    exact ⟨rfl, rfl⟩
+  · contradiction
+
+private theorem vote_keeps_tip (state : State) (request : VoteRequest) :
+    (QuorumKit.step state request).1.lastLogIndex = state.lastLogIndex ∧
+    (QuorumKit.step state request).1.lastLogTerm = state.lastLogTerm := by
+  unfold QuorumKit.step
+  split <;> exact ⟨rfl, rfl⟩
+
+private theorem tips_step {voters before after} (tips : Tips before) (taken : StepFacts voters before after) :
+    Tips after := by
+  cases taken with
+  | start peer hard campaign started =>
+    have ⟨index, term⟩ := start_keeps_tip started
+    have updated := tips_update (peer := peer) (node := { before.nodes peer with
+      hard, campaign := some campaign, matchIndex := fun _ => 0 }) tips
+      ⟨by simpa [index] using (tips.disk peer).index, by simpa [term] using (tips.disk peer).term⟩
+    refine ⟨?_, ?_⟩
+    · intro id
+      by_cases same : id = peer <;>
+        simpa [Cluster.start, Cluster.saveCampaign, Cluster.update, same] using updated.disk id
+    · intro append queued
+      rcases List.mem_append.mp queued with new | old
+      · obtain ⟨_, _, eq⟩ := List.mem_map.mp new
+        cases eq
+      · exact tips.queued append old
+  | vote peer request _ =>
+    have ⟨index, term⟩ := vote_keeps_tip (before.nodes peer).hard request
+    unfold Cluster.handleRequest
+    dsimp only
+    split
+    · exact ⟨(tips_update tips ⟨by simpa [index] using (tips.disk peer).index,
+          by simpa [term] using (tips.disk peer).term⟩).disk,
+        fun append queued => tips.queued append (by simpa [Cluster.sendGrant, Cluster.update] using queued)⟩
+    · exact tips_update tips ⟨by simpa [index] using (tips.disk peer).index,
+        by simpa [term] using (tips.disk peer).term⟩
+  | grant grant campaign _ _ _ =>
+    let c := recordGrant (.stable voters) campaign ⟨grant.voter, grant.term, grant.term, true⟩
+    have updated := tips_update (peer := grant.candidate)
+      (node := { before.nodes grant.candidate with campaign := some c }) tips (tips.disk grant.candidate)
+    exact ⟨updated.disk, updated.queued⟩
+  | propose peer _ _ written =>
+    have updated := tips_update (peer := peer) tips (propose_tip (tips.disk peer) written)
+    exact ⟨updated.disk, updated.queued⟩
+  | send sender _ _ _ _ _ _ _ made =>
+    refine ⟨tips.disk, ?_⟩
+    intro append queued
+    rcases List.mem_cons.mp queued with eq | old
+    · cases Message.append.inj eq
+      exact Nat.lt_of_le_of_lt (append_through_le_length made) ((tips.disk sender).index ▸ UInt64.toNat_lt _)
+    · exact tips.queued append old
+  | receive append queued =>
+    have updated := tips_update (peer := append.recipient) tips
+      (append_tip (tips.disk append.recipient) (tips.queued append queued))
+    refine ⟨updated.disk, ?_⟩
+    intro packet member
+    unfold Cluster.handleAppend at member
+    dsimp only at member
+    split at member <;> exact tips.queued packet (by simpa using member)
+  | matchReply append _ _ => exact tips_update tips (tips.disk append.sender)
+  | commit peer index _ _ =>
+    have updated := tips_update (peer := peer) (node := { before.nodes peer with committed := index }) tips
+      (tips.disk peer)
+    exact ⟨updated.disk, updated.queued⟩
+  | drop slot => exact ⟨tips.disk, fun append queued => tips.queued append
+      ((List.eraseIdx_sublist before.network slot).subset queued)⟩
+  | crash peer => exact tips_update tips (tips.disk peer)
+  | restart peer => exact tips_update tips (tips.disk peer)
+  | unchanged => exact tips
+
+/-- The tip used to vote describes the actual last entry on disk at every
+point in a run, including after a crash or a suffix replacement. -/
+theorem disk_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    (cluster.nodes peer).HasDiskTip := by
+  have tips : Tips cluster := by
+    induction reached with
+    | initial => exact ⟨fun _ => ⟨rfl, rfl⟩, by simp⟩
+    | next _ _ taken ih => exact tips_step ih (step_facts taken)
+  exact tips.disk peer
+
+end QuorumKit.ClusterHistory

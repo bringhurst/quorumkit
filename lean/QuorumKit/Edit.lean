@@ -56,6 +56,36 @@ private theorem editSuffix_applies {Entry : Type} (termOf : Entry → UInt64)
         | some edit => simp [LogEdit.shift, LogEdit.apply]
       · by_cases empty : committed = 0 <;> simp [editSuffix, mergeSuffix, same, empty, LogEdit.apply]
 
+/-- An edit keeps only existing entries. If all incoming entries match,
+there is no truncation. Otherwise the kept and skipped suffix entries
+are the pairs matched before the first conflict. -/
+private theorem editSuffix_counts {Entry : Type} (termOf : Entry → UInt64)
+    (committed : Nat) (localEntries incoming : List Entry) (edit : LogEdit)
+    (planned : editSuffix termOf committed localEntries incoming = some edit) :
+    edit.keep ≤ localEntries.length ∧ edit.skip ≤ incoming.length ∧
+      (edit.skip = incoming.length → edit.keep = localEntries.length) ∧
+      (edit.skip < incoming.length → edit.keep = edit.skip) := by
+  induction incoming generalizing committed localEntries edit with
+  | nil =>
+    simp [editSuffix] at planned
+    subst edit
+    simp
+  | cons entry incoming ih =>
+    cases localEntries with
+    | nil =>
+      by_cases empty : committed = 0 <;> simp [editSuffix, empty] at planned
+      subst edit
+      simp
+    | cons localEntry localEntries =>
+      by_cases same : termOf localEntry = termOf entry
+      · simp [editSuffix, same] at planned
+        obtain ⟨suffix, rest, rfl⟩ := planned
+        obtain ⟨keeps, skips, all, changed⟩ := ih committed.pred localEntries suffix rest
+        simpa [LogEdit.shift, keeps, skips] using And.intro all changed
+      · by_cases empty : committed = 0 <;> simp [editSuffix, same, empty] at planned
+        subst edit
+        simp
+
 structure AppendEdit where
   log : LogEdit
   committed : Nat
@@ -75,6 +105,29 @@ def planAppend {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
                       committed := max log.committed matchedCommit }
   else
     none
+
+/-- When the request adds entries, the new tip sits at the end of the
+request. If it adds nothing, the receiver keeps its entire old log. -/
+theorem planAppend_log_counts {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (request : AppendRequest Entry) (edit : AppendEdit) (planned : planAppend termOf log request = some edit) :
+    edit.log.keep ≤ log.entries.length ∧ edit.log.skip ≤ request.entries.length ∧
+      (edit.log.skip = request.entries.length → edit.log.keep = log.entries.length) ∧
+      (edit.log.skip < request.entries.length → edit.log.keep = request.prevIndex - log.baseIndex + edit.log.skip) := by
+  simp only [planAppend] at planned
+  split at planned
+  · split at planned
+    · contradiction
+    · rename_i fits
+      simp only [Option.map_eq_some_iff] at planned
+      obtain ⟨suffix, rest, rfl⟩ := planned
+      obtain ⟨keeps, skips, all, changed⟩ := editSuffix_counts termOf _ _ _ _ rest
+      rw [List.length_drop] at keeps all
+      dsimp only
+      refine ⟨by omega, skips, fun same => ?_, fun advances => ?_⟩
+      · have kept := all same
+        omega
+      · rw [changed advances]
+  · contradiction
 
 /-- A term-only view keeps the same entries in play at each position. The
 suffix planner consumes the same pair of entries at each matching term. -/
