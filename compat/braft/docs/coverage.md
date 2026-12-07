@@ -100,7 +100,10 @@ transfer, and voter changes. The clients use `CliOptions` for brpc timeouts
 and retries. They query the given voters for the leader before routing a
 voter change or transfer. For authenticated calls use
 `quorumkit::braft::CliClient` from `QuorumKit::BraftRpc` with a caller-owned
-brpc channel. The `reset_peer` client returns `ENOTSUP`.
+brpc channel. `braft::cli::reset_peer` and `CliClient::ResetVoters` contact
+the named stock replica directly. Use this operation to recover from lost
+quorum only after fencing the old quorum. A timeout does not tell the
+operator whether the reset happened. Check the target before retrying.
 
 With `braft/route_table.h`, the shim builds `braft::rtb`. It caches the last
 known leader for each configured group. `refresh_leader` queries the
@@ -256,6 +259,8 @@ The adapter rejects voter lists with witnesses in configuration records and
 snapshots. With witness-aware headers, the Node shim refuses a local witness
 ID and `NodeOptions::witness`.
 
-`Node::reset_peers` returns `ENOTSUP`. The CLI does not serve `reset_peer`.
+The shim returns `ENOTSUP` from `Node::reset_peers` and `EOPNOTSUPP` from
+authorized `reset_peer` calls. It does not change the voter list on either
+path.
 Use a [separate group](./handoff.md#recover-after-quorum-loss) when you
 cannot bring back a quorum.

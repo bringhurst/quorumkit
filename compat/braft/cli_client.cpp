@@ -43,6 +43,22 @@ std::error_code Call(brpc::Channel& channel, const std::string& group, const std
   return {};
 }
 
+bool SetNewPeers(std::span<const std::string> voters, auto& request) {
+  if (voters.empty()) {
+    return false;
+  }
+
+  for (const auto& voter : voters) {
+    if (!detail::ValidId(voter)) {
+      return false;
+    }
+
+    request.add_new_peers(voter);
+  }
+
+  return true;
+}
+
 std::error_code EditVoter(brpc::Channel& channel, const std::string& group, const std::string& leader,
                           std::string_view voter, RpcMethod method) {
   if (!detail::ValidId(voter)) {
@@ -109,22 +125,25 @@ std::error_code CliClient::RemoveVoter(std::string_view voter) const {
 }
 
 std::error_code CliClient::ChangeVoters(std::span<const std::string> voters) const {
-  if (voters.empty()) {
-    return Invalid();
-  }
-
   wire::ChangePeersRequest request;
   request.set_group_id(group_);
   request.set_leader_id(peer_);
-  for (const auto& voter : voters) {
-    if (!detail::ValidId(voter)) {
-      return Invalid();
-    }
-
-    request.add_new_peers(voter);
+  if (!SetNewPeers(voters, request)) {
+    return Invalid();
   }
 
   return Call(channel_, group_, peer_, RpcMethod::kChangePeers, request);
+}
+
+std::error_code CliClient::ResetVoters(std::span<const std::string> voters) const {
+  wire::ResetPeerRequest request;
+  request.set_group_id(group_);
+  request.set_peer_id(peer_);
+  if (!SetNewPeers(voters, request)) {
+    return Invalid();
+  }
+
+  return Call(channel_, group_, peer_, RpcMethod::kResetPeer, request);
 }
 
 }  // namespace quorumkit::braft

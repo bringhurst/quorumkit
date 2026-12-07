@@ -31,6 +31,10 @@ class CliClient final {
   [[nodiscard]] std::error_code RemoveVoter(std::string_view voter) const;
   [[nodiscard]] std::error_code ChangeVoters(std::span<const std::string> voters) const;
 
+  // Disaster recovery on a stock replica. Fence the old quorum first.
+  // The destination is the named peer. This does not discover a leader.
+  [[nodiscard]] std::error_code ResetVoters(std::span<const std::string> voters) const;
+
  private:
   brpc::Channel& channel_;
   std::string group_;

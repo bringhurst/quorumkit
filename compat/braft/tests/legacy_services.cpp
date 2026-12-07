@@ -133,7 +133,8 @@ void CheckCliServices() {
     cli.timeout_ms = 2000;
     cli.max_retry = 0;
     assert(braft::cli::change_peers("visible", voters, voters, cli).error_code() == EACCES);
-    assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == ENOTSUP);
+    assert(braft::cli::reset_peer("visible", peer, {}, cli).error_code() == EINVAL);
+    assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == EACCES);
 
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
     braft::PeerId cached;
@@ -150,6 +151,8 @@ void CheckCliServices() {
     assert(braft::rtb::remove_group("visible") == 0);
 #endif
     assert(braft::cli::change_peers("visible", voters, voters, cli).ok());
+    assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == EOPNOTSUPP);
+    assert(braft::cli::reset_peer("hidden", peer, voters, cli).error_code() == ENOENT);
     assert(braft::cli::transfer_leader("visible", voters, peer, cli).ok());
     assert(braft::cli::change_peers("hidden", voters, voters, cli).error_code() == ENOENT);
 
@@ -236,6 +239,8 @@ int StockCall(int argc, char** argv) {
                                       options);
   } else if (command == "transfer") {
     status = braft::cli::transfer_leader(group, voters, peer, options);
+  } else if (command == "reset") {
+    status = braft::cli::reset_peer(group, source, braft::Configuration(std::vector{peer}), options);
   } else {
     assert(command == "snapshot");
     status = braft::cli::snapshot(group, peer, options);

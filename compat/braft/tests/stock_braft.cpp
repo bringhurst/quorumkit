@@ -1718,6 +1718,20 @@ void StockCliClient(const char* fixture) {
   secondary_app.applied.WaitForData({"after CLI commands"});
 }
 
+void StockCliReset(const char* fixture) {
+  TempDirectory directory;
+  StockServer server;
+  StockServer offline;
+  StockState app;
+  const auto local = server.Peer();
+  StockNode node(local, directory.Path(), {local, offline.Peer()}, app, 250, true);
+
+  RunChild(fixture, {"reset", kGroup, local.to_string(), local.to_string()});
+  const auto term = app.applied.WaitForLeader();
+  node.Submit(term, "after forced reset");
+  app.applied.WaitForData({"after forced reset"});
+}
+
 void BootstrapHandoff(const char* fixture) {
   for (int index : {0, 42}) {
     TempDirectory root;
@@ -2152,6 +2166,7 @@ int main(int argc, char** argv) {
             "disable braft leader leases");
     if (argc == 3 && std::string_view(argv[1]) == "cli-client") {
       StockCliClient(argv[2]);
+      StockCliReset(argv[2]);
       return 0;
     }
 

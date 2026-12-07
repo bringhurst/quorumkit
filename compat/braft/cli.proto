@@ -44,3 +44,12 @@ message ChangePeersResponse {
   repeated string old_peers = 1;
   repeated string new_peers = 2;
 }
+
+message ResetPeerRequest {
+  required string group_id = 1;
+  required string peer_id = 2;
+  repeated string old_peers = 3;
+  repeated string new_peers = 4;
+}
+
+message ResetPeerResponse {}
