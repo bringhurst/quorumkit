@@ -13,9 +13,11 @@ deployment.
 | File RPC | Serve braft snapshot reads by reader ID. |
 | Membership | Catch up learners. Commit joint and final voter lists. Finish a committed joint change after restart. |
 
-Use the deployed `host:port:index` peer ID spelling. Mixed-engine tests run
-with the braft leader lease disabled. The host sets the network access policy.
-The peer IDs in an RPC are claims made by the sender.
+Use the deployed peer ID spelling throughout the group. The transport accepts
+`host:port:index` and `host:port:index:0`. Routing and storage keep the full
+peer ID. Do not mix the two spellings for the same replica. Mixed-engine
+tests run with the braft leader lease disabled. The host sets the network
+access policy. The peer IDs in an RPC are claims made by the sender.
 
-The adapter has no drop-in braft C++ ABI and no braft CLI service. Witnesses
-and role-suffixed peer IDs are outside the tested surface.
+The adapter has no drop-in braft C++ ABI and no braft CLI service. Do not use
+it in a group with witnesses.

@@ -7,6 +7,8 @@
 #include <string>
 #include <system_error>
 
+#include "../packets.hpp"
+#include "../peer_endpoint.hpp"
 #include "../snapshot_payload.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
@@ -15,6 +17,35 @@
 namespace {
 
 namespace compat = quorumkit::braft;
+
+void MatchSnapshotReaderToPeerEndpoint() {
+  constexpr auto kSender = "127.0.0.1:5000:7:0";
+  assert(compat::detail::PeerEndpoint(kSender) == "127.0.0.1:5000");
+  assert(compat::detail::PeerEndpoint("127.0.0.1:5000:7") == "127.0.0.1:5000");
+  assert(compat::detail::PeerEndpoint("[::1]:5000:7:0") == "[::1]:5000");
+  assert(compat::detail::PeerEndpoint("[::1]:5000").empty());
+  assert(compat::detail::PeerEndpoint("127.0.0.1:5000:7:1").empty());
+  assert(compat::detail::PeerEndpoint("127.0.0.1:5000:7:").empty());
+  assert(compat::detail::PeerEndpoint("127.0.0.1:5000:").empty());
+
+  compat::InstallSnapshotRequest request{.group_id = "g",
+                                         .server_id = kSender,
+                                         .peer_id = "127.0.0.1:5001:7:0",
+                                         .term = 2,
+                                         .snapshot = {.index = 3, .term = 2, .peers = {kSender}},
+                                         .uri = "remote://127.0.0.1:5000/12"};
+  compat::RpcPacket packet;
+  assert(!compat::EncodeInstallSnapshot(request, packet));
+  compat::detail::DownloadOffer offer;
+  assert(!compat::detail::DecodeSnapshot(packet, offer));
+  assert(offer.request.route.from == kSender && offer.reader.address == "127.0.0.1:5000");
+
+  for (auto uri : {"remote://127.0.0.1:5000:7/12", "remote://127.0.0.1:5001/12"}) {
+    request.uri = uri;
+    assert(!compat::EncodeInstallSnapshot(request, packet));
+    assert(compat::detail::DecodeSnapshot(packet, offer) == std::errc::invalid_argument);
+  }
+}
 
 void VerifyBeforeRebasing() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-recovery.XXXXXX").string();
@@ -158,6 +189,7 @@ void PruneOnlySupersededSnapshots() {
 }  // namespace
 
 int main() {
+  MatchSnapshotReaderToPeerEndpoint();
   VerifyBeforeRebasing();
   RemoveOnlyAbandonedSnapshots();
   PruneOnlySupersededSnapshots();

@@ -5,6 +5,7 @@
 
 #include "file.hpp"
 #include "packets.hpp"
+#include "peer_endpoint.hpp"
 #include "replica_state.hpp"
 
 namespace quorumkit::braft {
@@ -15,8 +16,7 @@ constexpr int kReadDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
 
 bool ReaderMatchesSender(std::string_view reader, std::string_view sender) {
-  const auto separator = sender.rfind(':');
-  return reader == sender || (separator != std::string_view::npos && reader == sender.substr(0, separator));
+  return reader == detail::PeerEndpoint(sender) || (reader == sender && reader == detail::EndpointPrefix(sender));
 }
 
 SnapshotManifest ToManifest(const SnapshotMetadata& metadata) {
