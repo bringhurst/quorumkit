@@ -1,10 +1,12 @@
 #include "quorumkit/braft/driver.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "driver_access.hpp"
 #include "packets.hpp"
 #include "segment_storage.hpp"
+#include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -113,7 +115,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
   std::optional<PublishedSnapshot> latest;
   if (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0) {
     boot.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) -> std::error_code {
-      if (auto error = LoadLatestSnapshot(replica.data_directory / "snapshot", latest)) {
+      if (auto error = detail::LoadRestorableSnapshot(replica.data_directory / "snapshot", latest)) {
         return error;
       }
 
@@ -124,8 +126,8 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
       snapshot = detail::ToMetadata(latest->manifest);
       if (!startup &&
           (snapshot->position.index != replica.snapshot.index || snapshot->position.term != replica.snapshot.term ||
-           snapshot->voters.peers != replica.snapshot_voters.peers ||
-           snapshot->voters.old_peers != replica.snapshot_voters.old_peers)) {
+           !std::ranges::is_permutation(snapshot->voters.peers, replica.snapshot_voters.peers) ||
+           !std::ranges::is_permutation(snapshot->voters.old_peers, replica.snapshot_voters.old_peers))) {
         return Invalid();
       }
 
