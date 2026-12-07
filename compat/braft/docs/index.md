@@ -99,6 +99,11 @@ quorums, and commits the final configuration. A removed leader steps down.
 `CancelVoterCatchup()` can cancel before the joint record. A new leader can
 finish a joint change recovered from disk.
 
+Use `Driver::ReadAppliedData()` to read the first user log entry at or
+above an index that is still in the local applied log. A compacted index
+returns `result_out_of_range`. If the range has no data entries, the
+result is empty. This call does not establish a read lease.
+
 The driver publishes a snapshot before compacting the log. An incoming
 snapshot must advance the commit index. The driver keeps the log suffix only
 when it shares the snapshot term at that index. The live worker recovers Raft

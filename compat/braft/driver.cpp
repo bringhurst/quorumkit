@@ -394,4 +394,8 @@ std::error_code Driver::GetStatus(Status& status) const { return DriverAccess::G
 
 uint64_t Driver::AppliedIndex() const { return driver_->AppliedIndex(); }
 
+std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
+  return driver_->ReadAppliedData(index, entry);
+}
+
 }  // namespace quorumkit::braft
