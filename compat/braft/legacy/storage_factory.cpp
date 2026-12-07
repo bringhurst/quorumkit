@@ -2,12 +2,16 @@
 
 #include <cerrno>
 
+#include "local_path.hpp"
+#include "meta_storage.hpp"
 #include "storage_uri.hpp"
 
 namespace braft {
 namespace {
 
-using quorumkit::braft::legacy::FindStorageExtension;
+namespace compat = quorumkit::braft::legacy;
+
+using compat::FindStorageExtension;
 
 template <typename Storage>
 Storage* CreateStorage(const std::string& uri, brpc::Extension<const Storage>* registry) {
@@ -32,11 +36,22 @@ LogStorage* LogStorage::create(const std::string& uri) { return CreateStorage(ur
 butil::Status LogStorage::destroy(const std::string& uri) { return DestroyStorage(uri, log_storage_extension()); }
 
 RaftMetaStorage* RaftMetaStorage::create(const std::string& uri) {
-  return CreateStorage(uri, meta_storage_extension());
+  if (auto path = compat::LocalPath(uri)) {
+    return compat::CreateFlatMetadata(*path);
+  }
+
+  const auto extension = compat::FindMetaStorageExtension(uri);
+  return extension ? extension->type->new_instance(extension->parameter) : nullptr;
 }
 
 butil::Status RaftMetaStorage::destroy(const std::string& uri, const VersionedGroupId& vgid) {
-  return DestroyStorage(uri, meta_storage_extension(), vgid);
+  if (auto path = compat::LocalPath(uri)) {
+    return compat::DestroyFlatMetadata(*path);
+  }
+
+  const auto extension = compat::FindMetaStorageExtension(uri);
+  return extension ? extension->type->gc_instance(extension->parameter, vgid)
+                   : butil::Status{EINVAL, "Invalid or unregistered storage URI"};
 }
 
 SnapshotStorage* SnapshotStorage::create(const std::string& uri) {
