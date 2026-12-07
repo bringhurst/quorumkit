@@ -346,14 +346,7 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
   return {.log = root / "log", .raft_meta = root / "raft_meta", .snapshot = root / "snapshot"};
 }
 
-namespace {
-
-struct ExternalStorage {
-  bool log = false;
-  bool hard_state = false;
-};
-
-std::error_code CheckPaths(const StorageDirectories& paths, MissingDirectory missing, ExternalStorage external = {}) {
+std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing, ExternalStorage external) {
   const bool allow_missing = missing == MissingDirectory::kAllow;
   const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta};
   std::array<std::filesystem::path, directories.size()> canonical;
@@ -427,12 +420,6 @@ std::error_code CheckPaths(const StorageDirectories& paths, MissingDirectory mis
   return {};
 }
 
-}  // namespace
-
-std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing) {
-  return CheckPaths(paths, missing);
-}
-
 std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths) {
   if (options.open_log && (!options.storage_directories || !paths.log.empty())) {
     return std::make_error_code(std::errc::invalid_argument);
@@ -444,8 +431,8 @@ std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const S
   }
 
   return options.storage_directories
-             ? CheckPaths(paths, MissingDirectory::kReject,
-                          {.log = bool(options.open_log), .hard_state = bool(options.open_hard_state)})
+             ? CheckStoragePaths(paths, MissingDirectory::kReject,
+                                 {.log = bool(options.open_log), .hard_state = bool(options.open_hard_state)})
              : std::error_code{};
 }
 
