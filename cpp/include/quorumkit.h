@@ -62,12 +62,48 @@ typedef struct {
   uint64_t committed;
 } quorumkit_append_result;
 
+typedef enum {
+  QUORUMKIT_FOLLOWER = 0,
+  QUORUMKIT_CANDIDATE = 1,
+  QUORUMKIT_LEADER = 2,
+} quorumkit_role;
+
+typedef struct {
+  quorumkit_hard_state hard_state;
+  quorumkit_log_position last_log;
+  quorumkit_role role;
+} quorumkit_status;
+
+typedef struct {
+  const uint64_t* voters;
+  size_t count;
+  const uint64_t* old_voters;
+  size_t old_count;  // Zero for a stable configuration.
+} quorumkit_configuration;
+
+typedef struct {
+  uint64_t peer;
+  uint64_t request_term;
+  uint64_t term;
+  bool granted;
+} quorumkit_vote_reply;
+
 // Initialize once at startup. Call this API from that same thread.
 bool quorumkit_initialize(void);
 
 // Pass the recovered term, vote and log position. Returns NULL on failure.
 quorumkit_replica* quorumkit_replica_create(quorumkit_hard_state hard_state, quorumkit_log_position last_log);
 void quorumkit_replica_destroy(quorumkit_replica* replica);
+quorumkit_status quorumkit_get_status(const quorumkit_replica* replica);
+
+// Start after the host's pre-vote checks. Persist the new term and self vote
+// before sending requests or acting as leader. False leaves state unchanged.
+bool quorumkit_begin_campaign(quorumkit_replica* replica, quorumkit_configuration configuration, uint64_t self,
+                              uint64_t max_term);
+
+// Pass the term of the sent request separately from the remote reply term.
+// Persist any term change before sending more requests.
+quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorumkit_vote_reply reply);
 
 // Check a prospective election without changing hard state.
 bool quorumkit_pre_vote(const quorumkit_replica* replica, uint64_t term, quorumkit_log_position last_log);

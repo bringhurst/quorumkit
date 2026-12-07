@@ -42,7 +42,10 @@ every new quorum. Lean checks both claims.
 
 [`Election.lean`](lean/QuorumKit/Election.lean) starts a campaign with a self
 vote and counts replies for that campaign. Its election proof assumes the
-counted grants match votes recorded in the term.
+counted grants match votes recorded in the term. [`Replica.lean`](lean/QuorumKit/Replica.lean)
+tracks the role. It requires a quorum to enter the leader role and steps down
+on an append in the current term or later. Lean checks that an active vote
+reply cannot lower the term.
 
 [`Commit.lean`](lean/QuorumKit/Commit.lean) advances the leader's commit index
 through a current-term entry matched by a quorum. Lean proves that the index
@@ -51,7 +54,7 @@ never falls and that each advance meets the term and quorum checks.
 [`Membership.lean`](lean/QuorumKit/Membership.lean) plans joint and stable
 configuration entries. Lean proves that the previous configuration entry must
 commit first and that adjacent configurations have intersecting quorums.
-Election, leader commit, and configuration planning run in Lean tests today.
+Leader commit and configuration planning run in Lean tests today.
 
 ## What the host does
 
@@ -68,9 +71,14 @@ and log edit before replying. It stops and reopens the replica on a write
 error. The host carries forward the resulting commit index and applies
 committed entries in order.
 
+`quorumkit_begin_campaign()` takes the current configuration. The host syncs
+the new term and self vote before sending vote requests or acting as leader.
+`quorumkit_receive_vote_reply()` takes the term of the request and the term of
+the reply. The host syncs any term change before sending more requests.
+
 The [C++ API](cpp/include/quorumkit/replica.hpp) owns the C handle. The
-[native tests](tests/) cover recovered votes, append retries, term changes
-on rejection, and log edits after a snapshot boundary.
+[native tests](tests/) cover recovered votes, joint elections, append retries,
+term changes on rejection, and log edits after a snapshot boundary.
 
 ## braft compatibility
 

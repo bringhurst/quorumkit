@@ -13,6 +13,8 @@ using HardState = quorumkit_hard_state;
 using LogPosition = quorumkit_log_position;
 using VoteRequest = quorumkit_vote_request;
 using VoteResult = quorumkit_vote_result;
+using VoteReply = quorumkit_vote_reply;
+using Status = quorumkit_status;
 using AppendResult = quorumkit_append_result;
 
 struct LogView {
@@ -26,6 +28,11 @@ struct AppendRequest {
   LogPosition previous;
   std::span<const uint64_t> terms;
   uint64_t leader_commit;
+};
+
+struct ConfigurationView {
+  std::span<const uint64_t> voters;
+  std::span<const uint64_t> old_voters{};
 };
 
 class Replica final {
@@ -42,6 +49,23 @@ class Replica final {
 
     return Replica{replica};
   }
+
+  [[nodiscard]] Status GetStatus() const { return quorumkit_get_status(replica_.get()); }
+
+  // The host syncs the term and self vote before sending requests or serving
+  // a proposal as the leader.
+  [[nodiscard]] std::optional<Status> BeginCampaign(ConfigurationView configuration, uint64_t self, uint64_t max_term) {
+    if (!quorumkit_begin_campaign(replica_.get(),
+                                  {configuration.voters.data(), configuration.voters.size(),
+                                   configuration.old_voters.data(), configuration.old_voters.size()},
+                                  self, max_term)) {
+      return std::nullopt;
+    }
+
+    return GetStatus();
+  }
+
+  [[nodiscard]] Status ReceiveVoteReply(VoteReply reply) { return quorumkit_receive_vote_reply(replica_.get(), reply); }
 
   [[nodiscard]] bool PreVote(uint64_t term, LogPosition last_log) const {
     return quorumkit_pre_vote(replica_.get(), term, last_log);
