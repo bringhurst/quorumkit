@@ -207,6 +207,24 @@ std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers) {
   return AdvanceCommit(leader);
 }
 
+std::vector<std::string_view> ReplicaState::LaggingLearners(uint64_t tip) const {
+  std::vector<std::string_view> peers;
+  if (catching_up_) {
+    for (const auto& peer : *catching_up_) {
+      if (peer == options_.local_peer || Contains(voters_.peers, peer)) {
+        continue;
+      }
+
+      const auto& progress = progress_.at(peer);
+      if (!progress.confirmed || progress.matched < tip) {
+        peers.push_back(peer);
+      }
+    }
+  }
+
+  return peers;
+}
+
 std::error_code ReplicaState::CancelVoterCatchup() {
   Status leader;
   if (auto ec = GetStatus(leader)) {

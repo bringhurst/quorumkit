@@ -38,8 +38,9 @@ struct DriverOptions {
   // Finish the batch once its data bytes reach this target. Zero turns it off.
   std::size_t append_bytes_target = 0;
 
-  // Zero uses the election timeout at the start of the change.
+  // Zero uses the current election timeout when setting a catch-up deadline.
   uint32_t voter_catchup_timeout_ms = 10000;
+  bool renew_voter_catchup = false;
   bool send_snapshots = true;
 };
 
@@ -212,6 +213,7 @@ class Driver final {
   [[nodiscard]] std::error_code ApplyCommitted();
   void ObserveFollowing(const Status& status);
   void ResetElection();
+  void ResetVoterCatchup();
   [[nodiscard]] std::error_code UpdateElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
                                                      uint32_t heartbeat_ms, bool campaign);
 
@@ -222,7 +224,7 @@ class Driver final {
   FollowingChanged following_changed_;
   std::optional<Following> following_;
   std::vector<OutboundRequest> outgoing_;
-  std::map<std::string, TimeMs> last_contact_;
+  std::map<std::string, TimeMs, std::less<>> last_contact_;
   TimeMs now_;
   TimeMs election_deadline_;
   std::optional<TimeMs> campaign_deadline_;

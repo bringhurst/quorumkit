@@ -158,7 +158,8 @@ class NodeImpl final {
                                         .heartbeat_ms = election->heartbeat_ms,
                                         .max_entries_per_append = static_cast<std::size_t>(append_entries),
                                         .append_bytes_target = static_cast<std::size_t>(append_bytes_target),
-                                        .voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms)};
+                                        .voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms),
+                                        .renew_voter_catchup = true};
 
     compat::LiveReplica::Callbacks callbacks{
         .apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },

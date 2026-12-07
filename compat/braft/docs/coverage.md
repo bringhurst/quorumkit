@@ -66,9 +66,10 @@ optional disruption and lease fields. Those fields do not change election
 decisions. The target covers part of the braft C++ ABI.
 
 A zero `NodeOptions::catchup_timeout_ms` uses the current election timeout
-when a voter change starts. Catch-up must finish before this deadline or
-before the configured timeout for a nonzero value. The new voters must
-reach the leader's durable log tip before the joint entry can be written.
+when setting a catch-up deadline. The shim renews the deadline if each
+lagging learner has answered a replication request sent within the current
+election timeout. The new voters must reach the leader's durable log tip
+before the joint entry can be written.
 
 `raft_max_segment_size` sets the log segment rotation threshold.
 `raft_max_entries_size` limits the number of entries per append request.
