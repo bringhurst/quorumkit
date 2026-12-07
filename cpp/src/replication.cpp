@@ -150,7 +150,8 @@ std::error_code ReplicaState::BuildTransfer(std::string_view peer, protocol::Tra
   }
 
   request = {.route = {.group = options_.group_id, .from = options_.local_peer, .to = remote->first},
-             .term = durable_.term};
+             .term = durable_.term,
+             .old_leader_stepped_down = false};
   return {};
 }
 

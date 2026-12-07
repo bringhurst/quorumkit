@@ -32,6 +32,7 @@ extern char** environ;
 #include <future>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -118,6 +119,40 @@ void VoteDisruptionWireFields() {
   reply.clear_rejected_by_lease();
   Check(codec::DecodeVoteReply(reply.SerializeAsString(), response), "decode vote reply without lease fields");
   Require(!response.previous_term && !response.disrupted && !response.rejected_by_lease, "check optional reply fields");
+}
+
+void TransferReleaseWireField() {
+  namespace codec = compat::detail;
+  namespace protocol = quorumkit::protocol;
+  constexpr auto leader = "127.0.0.1:8001:0";
+  constexpr auto peer = "127.0.0.1:8002:0";
+
+  braft::TimeoutNowRequest stock;
+  stock.set_group_id(kGroup);
+  stock.set_server_id(leader);
+  stock.set_peer_id(peer);
+  stock.set_term(4);
+  for (const auto field : {std::optional<bool>{}, std::optional{false}, std::optional{true}}) {
+    if (field) {
+      stock.set_old_leader_stepped_down(*field);
+    }
+
+    protocol::TransferRequest request;
+    Check(codec::DecodeTransfer({.body = stock.SerializeAsString(), .attachment = {}}, request),
+          "decode stock leadership transfer");
+    Require(request.old_leader_stepped_down == field, "decode the optional release field");
+
+    compat::RpcPacket encoded;
+    Check(codec::EncodeTransfer(request, encoded), "encode leadership transfer");
+    braft::TimeoutNowRequest decoded;
+    Require(decoded.ParseFromString(encoded.body) && decoded.has_old_leader_stepped_down() == field.has_value() &&
+                decoded.old_leader_stepped_down() == field.value_or(false),
+            "read the release field on stock braft");
+
+    request.term = std::numeric_limits<uint64_t>::max();
+    Require(codec::EncodeTransfer(request, encoded) == std::errc::invalid_argument,
+            "reject an unrepresentable transfer term");
+  }
 }
 
 void RunChild(const char* binary, std::vector<std::string> arguments) {
@@ -2175,6 +2210,7 @@ int main(int argc, char** argv) {
     } else {
       Require(argc == 1, "unknown interop scenario");
       VoteDisruptionWireFields();
+      TransferReleaseWireField();
       LimitServedSnapshotBytes();
       AttachListener();
       AuthenticateRaftAndSnapshot();

@@ -1,3 +1,4 @@
+#include <limits>
 #include <utility>
 
 #include "packets.hpp"
@@ -10,6 +11,7 @@ namespace {
 namespace wire = compat::wire;
 
 constexpr std::size_t kMaxMessageBytes = 4096;
+constexpr uint64_t kMaxWireTerm = std::numeric_limits<int64_t>::max();
 
 template <typename Message>
 bool Decode(const RpcPacket& packet, Message& message) {
@@ -41,11 +43,18 @@ std::error_code DecodeTransfer(const RpcPacket& packet, protocol::TransferReques
   }
 
   request = {.route = {.group = message.group_id(), .from = message.server_id(), .to = message.peer_id()},
-             .term = static_cast<uint64_t>(message.term())};
+             .term = static_cast<uint64_t>(message.term()),
+             .old_leader_stepped_down = message.has_old_leader_stepped_down()
+                                            ? std::optional{message.old_leader_stepped_down()}
+                                            : std::nullopt};
   return {};
 }
 
 std::error_code EncodeTransferReply(const protocol::TransferResponse& response, RpcPacket& packet) {
+  if (response.term > kMaxWireTerm) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
   wire::TimeoutNowResponse message;
   message.set_term(static_cast<int64_t>(response.term));
   message.set_success(response.accepted);
@@ -53,12 +62,19 @@ std::error_code EncodeTransferReply(const protocol::TransferResponse& response, 
 }
 
 std::error_code EncodeTransfer(const protocol::TransferRequest& request, RpcPacket& packet) {
+  if (request.term == 0 || request.term > kMaxWireTerm) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
   wire::TimeoutNowRequest message;
   message.set_group_id(request.route.group);
   message.set_server_id(request.route.from);
   message.set_peer_id(request.route.to);
   message.set_term(static_cast<int64_t>(request.term));
-  message.set_old_leader_stepped_down(false);
+  if (request.old_leader_stepped_down) {
+    message.set_old_leader_stepped_down(*request.old_leader_stepped_down);
+  }
+
   return Encode(message, packet);
 }
 

@@ -63,8 +63,9 @@ opening nodes. The shim reads them on open and when setting election timing.
 The factor must be at least two. The delay can be zero to turn off jitter.
 Keep these settings consistent across voters. Set `raft_enable_leader_lease=false` on every peer in the group. The Node
 shim refuses to open with the flag on. The vote codec reads and writes the
-optional disruption and lease fields. Those fields do not change election
-decisions. The target covers part of the braft C++ ABI.
+optional disruption and lease fields. The transfer codec preserves
+`old_leader_stepped_down`. These fields do not change election decisions.
+The target covers part of the braft C++ ABI.
 
 A zero `NodeOptions::catchup_timeout_ms` uses the current election timeout
 when setting a catch-up deadline. The shim renews the deadline if each
