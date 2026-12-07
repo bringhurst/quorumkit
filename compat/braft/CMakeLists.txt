@@ -122,6 +122,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   endif()
 
   find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h REQUIRED)
+  find_package(gflags CONFIG REQUIRED)
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
   target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::Core protobuf::libprotobuf
@@ -139,7 +140,9 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
   add_library(quorumkit_braft_cpp_node STATIC legacy/bootstrap.cpp legacy/cli.cpp legacy/node.cpp)
   target_include_directories(quorumkit_braft_cpp_node PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_link_libraries(quorumkit_braft_cpp_node PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine)
+  target_link_libraries(quorumkit_braft_cpp_node
+    PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine
+    PRIVATE ${GFLAGS_TARGET})
   add_library(QuorumKit::BraftNode ALIAS quorumkit_braft_cpp_node)
   set_target_properties(quorumkit_braft_cpp_node PROPERTIES EXPORT_NAME BraftNode)
 
@@ -182,6 +185,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     endforeach()
     set(QUORUMKIT_BRAFT_HEADER_NAMES "${header_names}" PARENT_SCOPE)
     set(QUORUMKIT_BRAFT_HEADER_HASHES "${header_hashes}" PARENT_SCOPE)
+    set(QUORUMKIT_BRAFT_GFLAGS_TARGET "${GFLAGS_TARGET}" PARENT_SCOPE)
   endif()
 
   if(BUILD_TESTING)
@@ -200,7 +204,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
     add_executable(quorumkit_braft_cpp_node_test tests/legacy_node.cpp)
     target_compile_options(quorumkit_braft_cpp_node_test PRIVATE -UNDEBUG)
-    target_link_libraries(quorumkit_braft_cpp_node_test PRIVATE QuorumKit::BraftNode)
+    target_link_libraries(quorumkit_braft_cpp_node_test PRIVATE QuorumKit::BraftNode ${GFLAGS_TARGET})
     if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
       target_compile_definitions(quorumkit_braft_cpp_node_test PRIVATE QUORUMKIT_BRAFT_MERGED_META)
     endif()
@@ -217,7 +221,6 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
   find_library(QUORUMKIT_STOCK_BRAFT_LIBRARY NAMES braft REQUIRED)
   find_library(QUORUMKIT_STOCK_LEVELDB_LIBRARY NAMES leveldb REQUIRED)
-  find_package(gflags CONFIG REQUIRED)
   add_executable(quorumkit_stock_braft tests/stock_braft.cpp)
   target_include_directories(quorumkit_stock_braft SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
   target_link_libraries(quorumkit_stock_braft PRIVATE

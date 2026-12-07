@@ -1,4 +1,5 @@
 #include <braft/raft.h>
+#include <gflags/gflags.h>
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
 #include "local_path.hpp"
+#include "quorumkit/braft/election_timing.hpp"
 #include "services.hpp"
 #include "state_machine.hpp"
 
@@ -20,6 +22,10 @@
 #endif
 
 namespace braft {
+
+DEFINE_int32(raft_election_heartbeat_factor, 10, "Raft election to heartbeat interval factor");
+DEFINE_int32(raft_max_election_delay_ms, 1000, "Maximum Raft election jitter in milliseconds");
+
 namespace {
 
 namespace compat = quorumkit::braft;
@@ -53,7 +59,10 @@ void Finish(Closure* done, const butil::Status& status = {}) {
   }
 }
 
-uint32_t HeartbeatInterval(uint32_t election_ms) { return std::max<uint32_t>(1, election_ms / 10); }
+std::optional<compat::ElectionTiming> Timing(int timeout_ms) {
+  return compat::ResolveElectionTiming(timeout_ms, FLAGS_raft_election_heartbeat_factor,
+                                       FLAGS_raft_max_election_delay_ms);
+}
 
 std::vector<std::string> Names(const Configuration& voters) {
   std::vector<std::string> names;
@@ -128,8 +137,8 @@ class NodeImpl final {
   NodeImpl(const GroupId& group, const PeerId& peer) : id(group, peer) {}
 
   int Init(const NodeOptions& options) {
-    if (machine_ || !options.fsm || options.election_timeout_ms < 2 || options.catchup_timeout_ms < 0 ||
-        options.max_clock_drift_ms < 0) {
+    const auto election = Timing(options.election_timeout_ms);
+    if (machine_ || !options.fsm || !election || options.catchup_timeout_ms < 0 || options.max_clock_drift_ms < 0) {
       return EINVAL;
     }
 
@@ -173,11 +182,10 @@ class NodeImpl final {
       owned_machine_.reset(machine_);
     }
 
-    const auto election_ms = static_cast<uint32_t>(options.election_timeout_ms);
-    timing_budget_ms_ = static_cast<int64_t>(election_ms) + options.max_clock_drift_ms;
-    auto timing = compat::DriverOptions{.election_timeout_ms = election_ms,
-                                        .election_jitter_ms = election_ms,
-                                        .heartbeat_ms = HeartbeatInterval(election_ms)};
+    timing_budget_ms_ = static_cast<int64_t>(election->timeout_ms) + options.max_clock_drift_ms;
+    auto timing = compat::DriverOptions{.election_timeout_ms = election->timeout_ms,
+                                        .election_jitter_ms = election->jitter_ms,
+                                        .heartbeat_ms = election->heartbeat_ms};
     if (options.catchup_timeout_ms > 0) {
       timing.voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms);
     }
@@ -439,25 +447,25 @@ class NodeImpl final {
   }
 
   butil::Status ResetElectionTimeout(int timeout_ms, std::optional<int> drift_ms, bool campaign = false) {
-    if (timeout_ms < 2 || (drift_ms && *drift_ms < 0)) {
+    const auto election = Timing(timeout_ms);
+    if (!election || (drift_ms && *drift_ms < 0)) {
       return {EINVAL, "Invalid election timing"};
     }
 
-    return Run([this, timeout_ms, drift_ms, campaign](auto& driver, auto now) -> butil::Status {
-      if (!drift_ms && timeout_ms > timing_budget_ms_) {
+    return Run([this, election = *election, drift_ms, campaign](auto& driver, auto now) -> butil::Status {
+      if (!drift_ms && election.timeout_ms > timing_budget_ms_) {
         return {EINVAL, "Election timeout exceeds the timing budget"};
       }
 
-      const auto ms = static_cast<uint32_t>(timeout_ms);
-      const auto heartbeat = HeartbeatInterval(ms);
-      const auto error =
-          campaign ? driver.ScheduleCampaign(now, ms, ms, heartbeat) : driver.SetElectionTiming(now, ms, ms, heartbeat);
+      const auto [timeout, jitter, heartbeat] = election;
+      const auto error = campaign ? driver.ScheduleCampaign(now, timeout, jitter, heartbeat)
+                                  : driver.SetElectionTiming(now, timeout, jitter, heartbeat);
       if (error) {
         return ToStatus(error);
       }
 
       if (drift_ms) {
-        timing_budget_ms_ = static_cast<int64_t>(timeout_ms) + *drift_ms;
+        timing_budget_ms_ = static_cast<int64_t>(timeout) + *drift_ms;
       }
 
       return {};

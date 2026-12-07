@@ -50,7 +50,10 @@ without starting an election. The one-argument form keeps the sum of the
 election timeout and clock drift. The two-argument form ignores invalid
 timing. `vote` changes a follower's election timing within the same budget
 and schedules one pre-vote. The campaign still needs votes from a quorum.
-Lease validation stays off. The target covers part of the braft C++ ABI.
+Set `raft_election_heartbeat_factor` and `raft_max_election_delay_ms` before
+opening nodes. The shim reads them on open and when setting election timing.
+The factor must be at least two. The delay can be zero to turn off jitter.
+Keep these settings consistent across voters. Lease validation stays off. The target covers part of the braft C++ ABI.
 
 `enter_readonly_mode` and `leave_readonly_mode` change a local setting. A
 follower reports it in heartbeat replies. The leader stops sending new data
