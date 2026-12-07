@@ -110,6 +110,10 @@ bool quorumkit_begin_campaign(quorumkit_replica* replica, quorumkit_configuratio
 // Persist any term change before sending more requests.
 quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorumkit_vote_reply reply);
 
+// Observe a term from an authenticated peer. Only a higher term changes
+// state. Persist the resulting hard state before handling another event.
+quorumkit_status quorumkit_observe_term(quorumkit_replica* replica, uint64_t term);
+
 // Reserve one leader entry. Write it at the returned position before using
 // the position in an RPC or commit. False leaves state and output unchanged.
 bool quorumkit_append_local(quorumkit_replica* replica, uint64_t max_index, quorumkit_log_position* position);

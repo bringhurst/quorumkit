@@ -68,6 +68,8 @@ class Replica final {
 
   [[nodiscard]] Status ReceiveVoteReply(VoteReply reply) { return quorumkit_receive_vote_reply(replica_.get(), reply); }
 
+  [[nodiscard]] Status ObserveTerm(uint64_t term) { return quorumkit_observe_term(replica_.get(), term); }
+
   [[nodiscard]] std::optional<LogPosition> AppendLocal(uint64_t max_index) {
     LogPosition next;
     if (!quorumkit_append_local(replica_.get(), max_index, &next)) {

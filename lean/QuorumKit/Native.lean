@@ -26,6 +26,9 @@ def begin (state : ReplicaState) (self maxTerm : UInt64) (voters oldVoters : Arr
 def voteReply (state : ReplicaState) (peer requestTerm term : UInt64) (granted : Bool) : ReplicaState :=
   receiveVoteReply state { peer, requestTerm, term, granted }
 
+@[export quorumkit_lean_observe_term]
+def observe (state : ReplicaState) (term : UInt64) : ReplicaState := observeTerm state term
+
 @[export quorumkit_lean_append_local]
 def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=
   match appendLocal state maxIndex with

@@ -22,6 +22,7 @@ uint64_t quorumkit_lean_state_voted_for(lean_obj_arg state);
 uint64_t quorumkit_lean_state_last_term(lean_obj_arg state);
 uint64_t quorumkit_lean_state_last_index(lean_obj_arg state);
 uint8_t quorumkit_lean_state_role(lean_obj_arg state);
+lean_obj_res quorumkit_lean_observe_term(lean_obj_arg state, uint64_t term);
 lean_obj_res quorumkit_lean_append_local(lean_obj_arg state, uint64_t max_index);
 uint64_t quorumkit_lean_leader_commit(lean_obj_arg state, uint64_t committed, lean_obj_arg terms, lean_obj_arg peers,
                                       lean_obj_arg indexes);
@@ -166,6 +167,11 @@ bool quorumkit_begin_campaign(quorumkit_replica* replica, quorumkit_configuratio
 
 quorumkit_status quorumkit_receive_vote_reply(quorumkit_replica* replica, quorumkit_vote_reply reply) {
   replica->state = quorumkit_lean_vote_reply(replica->state, reply.peer, reply.request_term, reply.term, reply.granted);
+  return quorumkit_get_status(replica);
+}
+
+quorumkit_status quorumkit_observe_term(quorumkit_replica* replica, uint64_t term) {
+  replica->state = quorumkit_lean_observe_term(replica->state, term);
   return quorumkit_get_status(replica);
 }
 

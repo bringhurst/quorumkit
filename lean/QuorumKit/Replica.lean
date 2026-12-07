@@ -39,6 +39,18 @@ def beginCampaign (state : ReplicaState) (configuration : Configuration) (self m
     else
       none
 
+def observeTerm (state : ReplicaState) (term : UInt64) : ReplicaState :=
+  if state.hard.term < term then
+    { hard := { state.hard with term, votedFor := none }, role := .follower }
+  else
+    state
+
+theorem observeTerm_monotone (state : ReplicaState) (term : UInt64) :
+    state.hard.term ≤ (observeTerm state term).hard.term := by
+  by_cases later : state.hard.term < term
+  · simpa [observeTerm, later] using UInt64.le_of_lt later
+  · simp [observeTerm, later]
+
 /-- Count only replies for the active campaign from its voters. A higher term
 in such a reply ends the campaign and clears the vote. -/
 def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :=
@@ -46,7 +58,7 @@ def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :
   | .candidate configuration campaign =>
     if reply.requestTerm = campaign.term ∧ isVoter configuration reply.peer = true then
       if state.hard.term < reply.term then
-        { hard := { state.hard with term := reply.term, votedFor := none }, role := .follower }
+        observeTerm state reply.term
       else
         { state with role := campaignRole configuration (recordGrant configuration campaign reply) }
     else
@@ -136,7 +148,7 @@ theorem receiveVoteReply_term_monotone (state : ReplicaState) (reply : VoteReply
   | candidate configuration campaign =>
     by_cases active : reply.requestTerm = campaign.term ∧ isVoter configuration reply.peer = true
     · by_cases later : state.hard.term < reply.term
-      · simpa [receiveVoteReply, role, active, later] using UInt64.le_of_lt later
+      · simpa [receiveVoteReply, role, active, later] using observeTerm_monotone state reply.term
       · simp [receiveVoteReply, role, active, later]
     · simp [receiveVoteReply, role, active]
 
