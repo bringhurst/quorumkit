@@ -35,6 +35,18 @@ theorem Node.propose_writes_command {node next : Node} {voters : List Peer} {com
         exact ⟨rfl, term, vote, rfl⟩
     · simp [Node.propose, active, won] at written
 
+/-- A replica cannot order a command without a winning campaign. The
+history proof connects that campaign to a specific peer and term. -/
+theorem Node.propose_uses_quorum {node next : Node} {voters : List Peer} {command : Nat}
+    (written : node.propose voters command = some next) :
+    ∃ campaign, node.campaign = some campaign ∧ elected (.stable voters) campaign = true := by
+  cases active : node.campaign with
+  | none => simp [Node.propose, active] at written
+  | some campaign =>
+    by_cases won : elected (.stable voters) campaign = true
+    · exact ⟨campaign, rfl, won⟩
+    · simp [Node.propose, active, won] at written
+
 /-- An append can advance the term without granting a vote. In the same
 term, the old vote stays on disk. These are the two facts the election
 history needs when an append arrives between two vote requests. -/
@@ -50,6 +62,15 @@ theorem Node.receiveAppend_campaign (node : Node) (append : Append) (c : Campaig
     (active : (node.receiveAppend append).campaign = some c) : node.campaign = some c := by
   by_cases stale : append.term < node.hard.term
   · simpa [Node.receiveAppend, stale] using active
+  · simp [Node.receiveAppend, stale] at active
+
+/-- An append that leaves a campaign in place comes from an older term.
+The follower ignores its log edit and keeps the disk state. -/
+theorem Node.receiveAppend_campaign_keeps_log (node : Node) (append : Append) (c : Campaign)
+    (active : (node.receiveAppend append).campaign = some c) :
+    (node.receiveAppend append).hard = node.hard ∧ (node.receiveAppend append).entries = node.entries := by
+  by_cases stale : append.term < node.hard.term
+  · simp [Node.receiveAppend, Node.planReceive, stepAppend, stale]
   · simp [Node.receiveAppend, stale] at active
 
 /-- If the follower accepts a request, the commands on disk agree with

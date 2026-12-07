@@ -13,8 +13,9 @@ uses to drive the protocol.
 | Start here | What to look for | Paper |
 | --- | --- | --- |
 | [`Vote.lean`][vote], [`Election.lean`][election] | Compare the candidate's last log term, then its last index. Record one vote per term. An election quorum shares a voter with any other election quorum for the same configuration. | Raft Figure 2, §5.2, §5.4.1 |
-| [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
+| [`ElectionHistory/Model.lean`][election-model], [`ElectionHistory/ElectionSafety.lean`][election-history] | Follow votes from disk to winning campaigns across timeouts, replication, crashes, and restarts. | Raft Figure 2, §5.2 |
 | [`ElectionHistory/LogTransitions.lean`][election-log], [`ElectionHistory/Provenance.lean`][provenance] | Follow a command from the first leader write through replication at the same index. | Raft Figure 2, §5.3 |
+| [`ElectionHistory/Leadership.lean`][write-leadership], [`ElectionHistory/WriteIndexes.lean`][write-indexes] | Tie every write to a winning campaign. Show that a term and index name one original write. | Raft §5.3 |
 | [`Append.lean`][append], [`Log.lean`][log], [`Follower.lean`][follower] | Check the entry before the append. Preserve the committed prefix and count only the part of the log covered by the request toward follower commit. A rejected append can still carry a higher term. | Raft Figure 2, §5.3 |
 | [`Edit.lean`][edit], [`Window.lean`][window] | The host can apply a pair of counts to storage and can omit a known prefix from the log view. The proofs relate both decisions to the reference merge. | QuorumKit representation of Raft Figure 2 |
 | [`Commit.lean`][commit] | An index advances commit when it names an entry from the leader's term and a quorum has matched it. Earlier entries commit with that entry. | Raft §5.4.2, Figure 8 |
@@ -70,9 +71,16 @@ command to a leader proposal with the same term and log index. The proof
 uses the copy in the network message, which can outlive both the sender's
 term and the entry in its log. A rejected append leaves its receiver's
 entries in place. A successful append keeps old entries or copies new
-ones at the indexes the leader gave them. Future log matching work must
-show that a term and index have one original write and that a replica
-with that entry also shares its prefix.
+ones at the indexes the leader gave them.
+
+`proposal_has_elected_writer` ties every proposal to a winning campaign.
+`proposals_same_term_index` shows that each term and index name one
+original write. The proof uses election safety to identify the writer.
+A leader writes after its log tip. It must leave the campaign to receive
+a log edit and start in a higher term to lead again. Two replicas with
+the same term at the same index therefore have the same command there.
+`same_term_index_same_entry` states this result. Full log matching also
+needs agreement on the prefix through that entry.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
@@ -262,9 +270,11 @@ them as a source for a rule.
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
 [election-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Model.lean
-[election-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory.lean
+[election-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/ElectionSafety.lean
 [election-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/LogTransitions.lean
 [provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Provenance.lean
+[write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/Leadership.lean
+[write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ElectionHistory/WriteIndexes.lean
 [append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
 [follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean
