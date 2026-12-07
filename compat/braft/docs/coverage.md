@@ -1,12 +1,12 @@
 # braft compatibility
 
 The adapter targets stock braft replicas with local segment logs, term and
-vote files, and local snapshots. Test the exact braft build used in your
-deployment.
+vote files, and local snapshots. The adapter also supports braft's shared
+LevelDB term and vote store. Test the exact braft build used in your deployment.
 
 | Surface | Coverage |
 | --- | --- |
-| Term and vote | Read and write the length-prefixed `raft_meta` file. |
+| Term and vote | Read and write the length-prefixed `raft_meta` file or a row in a shared LevelDB store. |
 | Log | Read, repair, and write braft segments and `log_meta`. Check MurmurHash3 and CRC32C. |
 | Snapshots | Read and write manifests. Capture, fetch, install, and reopen published snapshots. |
 | Raft RPC | Serve pre-vote, vote, append, install snapshot, and leadership transfer over brpc. |
@@ -72,6 +72,19 @@ Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
 layout, create and sync the storage directories before opening the node.
 Keep each directory outside the others.
+
+Build with `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` to use
+`local-merged://` for `raft_meta_uri`. This build needs LevelDB and its
+dependencies. The Node shim uses braft's `group_id` followed by `_` and the
+decimal peer index as the row key. In the live adapter, set
+`FollowerOptions::merged_meta_key` to that key and use the database directory
+as `StorageDirectories::raft_meta`. Create and sync the storage directories
+before opening the node. Several replicas in one process can share the
+database. Each row has one owner.
+
+Stop all users of the database before changing engines. Stock braft keeps
+its shared database open until process exit. Use the same database and
+row when rolling back. `local-mixed://` is not supported.
 
 The adapter rejects voter lists with witnesses in configuration records and
 snapshots. The CLI does not serve `reset_peer`, which bypasses the normal

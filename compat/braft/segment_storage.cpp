@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "configuration_record.hpp"
+#include "merged_hard_state.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
@@ -48,12 +49,16 @@ std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string&
 
 class SegmentStorage final : public Storage {
  public:
-  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes, std::filesystem::path metadata)
-      : log_(std::move(log)), max_bytes_(std::min(kMaxBytes, max_bytes)), metadata_(std::move(metadata)) {}
+  SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes, std::filesystem::path metadata,
+                 std::unique_ptr<MergedHardState> merged)
+      : log_(std::move(log)),
+        max_bytes_(std::min(kMaxBytes, max_bytes)),
+        metadata_(std::move(metadata)),
+        merged_(std::move(merged)) {}
 
   std::error_code LoadTermVote(TermVote& state) const override {
     HardState decoded;
-    if (auto ec = LoadHardState(metadata_, decoded)) {
+    if (auto ec = merged_ ? merged_->Load(decoded) : LoadHardState(metadata_, decoded)) {
       return ec;
     }
 
@@ -66,7 +71,8 @@ class SegmentStorage final : public Storage {
       return std::make_error_code(std::errc::value_too_large);
     }
 
-    return SaveHardState(metadata_, {.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for});
+    const HardState encoded{.term = static_cast<int64_t>(state.term), .voted_for = state.voted_for};
+    return merged_ ? merged_->Save(encoded) : SaveHardState(metadata_, encoded);
   }
 
   uint64_t FirstIndex() const override { return static_cast<uint64_t>(log_->FirstIndex()); }
@@ -159,6 +165,7 @@ class SegmentStorage final : public Storage {
   std::unique_ptr<SegmentLog> log_;
   std::size_t max_bytes_;
   std::filesystem::path metadata_;
+  std::unique_ptr<MergedHardState> merged_;
 };
 
 }  // namespace
@@ -255,14 +262,34 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
   return {};
 }
 
-std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, SegmentLog::Options options,
+std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
                                      std::error_code& ec) {
-  auto log = SegmentLog::Open(paths.log, options, ec);
+  std::unique_ptr<MergedHardState> merged;
+  if (options.merged_meta_key) {
+    merged = OpenMergedHardState(paths.raft_meta, *options.merged_meta_key, ec);
+    if (!merged) {
+      return {};
+    }
+  } else {
+    for (const auto* name : {"CURRENT", "LOCK"}) {
+      const auto status = std::filesystem::symlink_status(paths.raft_meta / name, ec);
+      if (status.type() != std::filesystem::file_type::not_found) {
+        if (!ec) {
+          ec = std::make_error_code(std::errc::invalid_argument);
+        }
+
+        return {};
+      }
+    }
+  }
+
+  auto log = SegmentLog::Open(paths.log, options.log_options, ec);
   if (!log) {
     return {};
   }
 
-  return std::make_unique<SegmentStorage>(std::move(log), options.max_entry_bytes, paths.raft_meta);
+  return std::make_unique<SegmentStorage>(std::move(log), options.log_options.max_entry_bytes, paths.raft_meta,
+                                          std::move(merged));
 }
 
 std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {

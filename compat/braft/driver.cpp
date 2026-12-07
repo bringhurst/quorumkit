@@ -125,7 +125,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     return {};
   }
 
-  auto storage = detail::OpenStorage(paths, replica.log_options, ec);
+  auto storage = detail::OpenStorage(paths, replica, ec);
   if (!storage) {
     return {};
   }

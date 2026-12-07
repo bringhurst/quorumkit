@@ -5,6 +5,7 @@ option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" OFF)
 option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
 option(QUORUMKIT_BUILD_BRAFT_CPP_SHIM "Build the braft C++ shim" OFF)
+option(QUORUMKIT_BUILD_BRAFT_MERGED_META "Enable LevelDB term and vote storage in the braft adapter" OFF)
 set(QUORUMKIT_BRAFT_PROTO_DIR "" CACHE PATH "Source directory containing the braft/*.proto files used by the C++ headers")
 option(QUORUMKIT_INSTALL "Install the standalone library and headers" ${PROJECT_IS_TOP_LEVEL})
 include(CTest)
@@ -20,6 +21,10 @@ endif()
 
 if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM AND NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
   message(FATAL_ERROR "The braft C++ shim requires QUORUMKIT_BUILD_BRAFT_COMPAT")
+endif()
+
+if(QUORUMKIT_BUILD_BRAFT_MERGED_META AND NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
+  message(FATAL_ERROR "Merged metadata requires QUORUMKIT_BUILD_BRAFT_COMPAT")
 endif()
 
 add_subdirectory(c)

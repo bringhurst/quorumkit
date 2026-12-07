@@ -394,6 +394,46 @@ void OpenSeparateLocalStores() {
   assert(log.log_data().to_string() == "durable");
 }
 
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+void OpenMergedMetadata() {
+  DataDirectory store;
+  Server server;
+  const auto metadata = store.Path() / "metadata";
+  std::filesystem::create_directory(metadata);
+  const auto open = [&](App& app, braft::Node& node, std::string_view log) {
+    const auto records = store.Path() / log;
+    std::filesystem::create_directory(records);
+    auto options = store.Options(app);
+    options.log_uri = "local://" + records.string();
+    options.raft_meta_uri = "local-merged://" + metadata.string();
+    options.initial_conf.add_peer(server.peer());
+    return node.init(options);
+  };
+
+  App other;
+  braft::Node other_node("other", server.peer());
+  int64_t term;
+  {
+    App app;
+    braft::Node node("merged", server.peer());
+    assert(open(app, node, "first") == 0);
+    assert(open(other, other_node, "second") == 0);
+    term = app.WaitForLeader();
+    (void)other.WaitForLeader();
+    assert(Submit(node, "first") == 0);
+    assert(Submit(other_node, "other") == 0);
+  }
+
+  App recovered;
+  braft::Node reopened("merged", server.peer());
+  assert(open(recovered, reopened, "first") == 0);
+  assert(recovered.WaitForLeader() > term);
+  braft::UserLog log;
+  assert(reopened.read_committed_user_log(1, &log).ok());
+  assert(log.log_data().to_string() == "first");
+}
+#endif
+
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 void CaptureAndReopen(bool separate) {
   DataDirectory directory;
@@ -491,6 +531,9 @@ int main() {
   ChangeAndTransfer();
   StopOnApplyFailure();
   OpenSeparateLocalStores();
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+  OpenMergedMetadata();
+#endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   CaptureAndReopen(false);
   CaptureAndReopen(true);

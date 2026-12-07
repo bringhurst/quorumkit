@@ -12,6 +12,16 @@
 #include <butil/logging.h>
 #include <gflags/gflags.h>
 
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+#include <spawn.h>
+#include <sys/wait.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#else
+extern char** environ;
+#endif
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -185,13 +195,14 @@ class StockNode {
                   app, timeout_ms) {}
 
   StockNode(const braft::PeerId& peer, const compat::StorageDirectories& paths,
-            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms)
+            const std::vector<braft::PeerId>& voters, StockState& app, int timeout_ms,
+            std::string_view metadata_scheme = "local://")
       : node_(kGroup, peer) {
     braft::NodeOptions options;
     options.initial_conf = braft::Configuration(voters);
     options.fsm = &app;
     options.log_uri = "local://" + paths.log.string();
-    options.raft_meta_uri = "local://" + paths.raft_meta.string();
+    options.raft_meta_uri = std::string(metadata_scheme) + paths.raft_meta.string();
     options.snapshot_uri = "local://" + paths.snapshot.string();
     options.snapshot_interval_s = 0;
     options.election_timeout_ms = timeout_ms;
@@ -834,6 +845,152 @@ void DiskHandoff() {
   recovered.applied.WaitForData({"stock write", "quorumkit write"});
 }
 
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+compat::StorageDirectories MergedPaths(const std::filesystem::path& root) {
+  return {.log = root / "entries", .raft_meta = root / "leveldb", .snapshot = root / "images"};
+}
+
+// Stock braft keeps the shared database open until process exit.
+void RunStockMerged(char* binary, const std::filesystem::path& path, const braft::PeerId& peer, uint64_t prior_term) {
+  auto root = path.string();
+  auto address = std::string(butil::endpoint2str(peer.addr).c_str());
+  auto previous_term = std::to_string(prior_term);
+  char mode[] = "stock-merged";
+  char* args[] = {binary, mode, root.data(), address.data(), previous_term.data(), nullptr};
+#ifdef __APPLE__
+  char** environment = *_NSGetEnviron();
+#else
+  char** environment = environ;
+#endif
+  pid_t child = 0;
+  Require(posix_spawn(&child, binary, nullptr, nullptr, args, environment) == 0, "start stock braft process");
+
+  int status = 0;
+  pid_t waited;
+  do {
+    waited = waitpid(child, &status, 0);
+  } while (waited < 0 && errno == EINTR);
+  Require(waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "finish stock braft process");
+}
+
+void WriteStockMerged(const std::filesystem::path& root, const char* address, uint64_t prior_term) {
+  butil::EndPoint endpoint;
+  Require(butil::str2endpoint(address, &endpoint) == 0, "parse stock braft address");
+  StockServer server(endpoint);
+  const auto peer = server.Peer();
+
+  StockState app;
+  const bool rollback = prior_term != 0;
+  StockNode stock(peer, MergedPaths(root), rollback ? std::vector<braft::PeerId>{} : std::vector{peer}, app, 120,
+                  "local-merged://");
+  const auto term = app.applied.WaitForLeader();
+  Require(term > prior_term, "check stock braft term after reopen");
+  const std::string data = rollback ? "rollback write" : "stock write";
+  stock.Submit(term, data);
+  if (rollback) {
+    app.applied.WaitForData({"stock write", "quorumkit write", data});
+  } else {
+    app.applied.WaitForData({data});
+  }
+}
+
+void MergedMetaHandoff(char* binary) {
+  TempDirectory root;
+  const auto paths = MergedPaths(root.Path());
+  butil::EndPoint address;
+  Require(butil::str2endpoint("127.0.0.1:0", &address) == 0, "parse loopback address");
+  {
+    const butil::fd_guard socket(butil::tcp_listen(address));
+    Require(socket >= 0 && butil::get_local_side(socket, &address) == 0, "reserve braft port");
+  }
+
+  const braft::PeerId peer(address, 7);
+  RunStockMerged(binary, root.Path(), peer, 0);
+
+  compat::FollowerOptions options{.data_directory = {},
+                                  .group_id = kGroup,
+                                  .local_peer = peer.to_string(),
+                                  .snapshot_voters = {},
+                                  .storage_directories = paths,
+                                  .merged_meta_key = "interop_7"};
+  std::error_code error;
+  auto flat = options;
+  flat.merged_meta_key.reset();
+  Require(!compat::FollowerReceiver::Open(flat, error) && error == std::errc::invalid_argument,
+          "reject opening a merged metadata directory as a flat file store");
+
+  auto damaged = options;
+  const auto damaged_path = root.Path() / "damaged-leveldb";
+  std::filesystem::copy(paths.raft_meta, damaged_path, std::filesystem::copy_options::recursive);
+  std::filesystem::remove(damaged_path / "CURRENT");
+  damaged.storage_directories->raft_meta = damaged_path;
+  Require(!compat::FollowerReceiver::Open(damaged, error) && error, "reject an incomplete database");
+  Require(!std::filesystem::exists(damaged_path / "CURRENT"), "do not create a replacement database");
+
+  auto wrong_key = options;
+  wrong_key.merged_meta_key = "missing_7";
+  Require(!compat::FollowerReceiver::Open(wrong_key, error) && error == std::errc::illegal_byte_sequence,
+          "reject a nonempty log without its metadata row");
+
+  auto other = options;
+  other.group_id = "other";
+  other.snapshot_voters.peers = {other.local_peer};
+  other.storage_directories->log = root.Path() / "other-log";
+  other.storage_directories->snapshot.clear();
+  std::filesystem::create_directory(other.storage_directories->log);
+  auto duplicate = other;
+  duplicate.storage_directories->log = root.Path() / "duplicate-log";
+  std::filesystem::create_directory(duplicate.storage_directories->log);
+  other.merged_meta_key = "other_7";
+
+  uint64_t term;
+  {
+    auto follower = compat::FollowerReceiver::Open(options, error);
+    Check(error, "recover stock braft vote");
+    Require(follower != nullptr, "open stock braft follower");
+    quorumkit::Status status;
+    Check(follower->GetStatus(status), "read stock braft vote");
+    Require(status.hard_state.term > 1 && status.hard_state.has_vote, "recover term and vote from the merged store");
+    term = status.hard_state.term;
+
+    Require(!compat::FollowerReceiver::Open(duplicate, error) && error == std::errc::device_or_resource_busy,
+            "reject a second owner for the same row");
+  }
+
+  auto isolated = compat::FollowerReceiver::Open(other, error);
+  Check(error, "open another row in the merged store");
+  Require(isolated != nullptr, "open another replica");
+  quorumkit::Status status;
+  Check(isolated->BeginCampaign(status), "persist another replica's vote");
+  Require(status.hard_state.term == 1 && status.hard_state.has_vote, "keep the rows separate");
+
+  std::vector<std::string> applied;
+  auto driver = compat::Driver::Open(
+      options, {.election_timeout_ms = 100, .election_jitter_ms = 0, .heartbeat_ms = 10}, 0,
+      [&](auto, const auto& entry) {
+        if (entry.type == compat::EntryType::kData) {
+          applied.push_back(entry.payload);
+        }
+
+        return std::error_code{};
+      },
+      error);
+  Check(error, "open QuorumKit on stock braft files");
+  Require(driver != nullptr, "open while another replica uses the database");
+  Check(driver->Tick(100), "elect QuorumKit using the merged store");
+  compat::ReplicaView view;
+  Check(driver->GetView(view), "read the new term");
+  Require(view.leader_ready && view.status.hard_state.term > term, "advance from the persisted stock term");
+  quorumkit::LogPosition position;
+  Check(driver->Submit(100, view.status.hard_state.term, "quorumkit write", position), "write using QuorumKit");
+  Require(applied == std::vector<std::string>{"stock write", "quorumkit write"}, "apply both writes");
+  driver.reset();
+  isolated.reset();
+
+  RunStockMerged(binary, root.Path(), peer, view.status.hard_state.term);
+}
+#endif
+
 void RollingHandoff() {
   TempDirectory root;
   const auto leader_path = root.Path() / "leader";
@@ -970,6 +1127,18 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+    if (argc == 5 && std::string_view(argv[1]) == "stock-merged") {
+      WriteStockMerged(argv[2], argv[3], std::stoull(argv[4]));
+      return 0;
+    }
+
+    if (argc == 2 && std::string_view(argv[1]) == "merged-meta-handoff") {
+      MergedMetaHandoff(argv[0]);
+      return 0;
+    }
+#endif
+
     if (argc == 2 && std::string_view(argv[1]) == "rolling-handoff") {
       RollingHandoff();
     } else {

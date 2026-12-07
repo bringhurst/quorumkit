@@ -1,0 +1,168 @@
+#include "merged_hard_state.hpp"
+
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+#include <fcntl.h>
+#include <leveldb/db.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+
+#include <map>
+#include <mutex>
+#include <set>
+#include <utility>
+
+#include "file.hpp"
+#include "hard_state_codec.hpp"
+#endif
+
+namespace quorumkit::braft::detail {
+
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+namespace {
+
+std::error_code DatabaseError(const leveldb::Status& status) {
+  return status.IsCorruption() ? Corruption() : std::make_error_code(std::errc::io_error);
+}
+
+struct Store {
+  Store(File lock, std::unique_ptr<leveldb::DB> opened) : directory(std::move(lock)), db(std::move(opened)) {}
+
+  File directory;
+  std::unique_ptr<leveldb::DB> db;
+  std::mutex mutex;
+  std::set<std::string> keys;
+};
+
+std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, std::error_code& ec) {
+  File directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+  struct stat info{};
+  if (directory.Get() < 0 || fstat(directory.Get(), &info) != 0) {
+    ec = SysError();
+    return {};
+  }
+
+  using DirectoryId = std::pair<dev_t, ino_t>;
+  static std::mutex mutex;
+  static std::map<DirectoryId, std::weak_ptr<Store>> stores;
+  std::scoped_lock lock(mutex);
+  std::erase_if(stores, [](const auto& entry) { return entry.second.expired(); });
+  const DirectoryId id{info.st_dev, info.st_ino};
+  if (auto it = stores.find(id); it != stores.end()) {
+    if (auto store = it->second.lock()) {
+      return store;
+    }
+  }
+
+  if (flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
+    ec = SysError();
+    return {};
+  }
+
+  if (fstatat(directory.Get(), "raft_meta", &info, AT_SYMLINK_NOFOLLOW) == 0) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  if (errno != ENOENT) {
+    ec = SysError();
+    return {};
+  }
+
+  // Only an empty directory may start a database. Do not replace a store
+  // that lost its CURRENT file.
+  leveldb::Options options;
+  options.create_if_missing = std::filesystem::is_empty(path, ec);
+  if (ec) {
+    return {};
+  }
+
+  options.paranoid_checks = true;
+  leveldb::DB* opened = nullptr;
+  if (const auto status = leveldb::DB::Open(options, path.string(), &opened); !status.ok()) {
+    ec = DatabaseError(status);
+    return {};
+  }
+
+  std::unique_ptr<leveldb::DB> db(opened);
+  ec = SyncDirectory(directory.Get());
+  if (ec) {
+    return {};
+  }
+
+  auto store = std::make_shared<Store>(std::move(directory), std::move(db));
+  stores[id] = store;
+  return store;
+}
+
+class Row final : public MergedHardState {
+ public:
+  Row(std::shared_ptr<Store> store, std::string key) : store_(std::move(store)), key_(std::move(key)) {}
+
+  ~Row() override {
+    std::scoped_lock lock(store_->mutex);
+    store_->keys.erase(key_);
+  }
+
+  std::error_code Load(HardState& state) const override {
+    leveldb::ReadOptions options;
+    options.verify_checksums = true;
+    std::string payload;
+    const auto status = store_->db->Get(options, key_, &payload);
+    if (status.IsNotFound()) {
+      // Recovery rejects a nonempty log or snapshot without its metadata row.
+      state = {.term = 0, .voted_for = std::nullopt};
+      return {};
+    }
+
+    return status.ok() ? DecodeHardState(payload, state) : DatabaseError(status);
+  }
+
+  std::error_code Save(const HardState& state) override {
+    std::string payload;
+    if (auto ec = EncodeHardState(state, payload)) {
+      return ec;
+    }
+
+    leveldb::WriteOptions options;
+    options.sync = true;
+    const auto status = store_->db->Put(options, key_, payload);
+    return status.ok() ? SyncDirectory(store_->directory.Get()) : DatabaseError(status);
+  }
+
+ private:
+  std::shared_ptr<Store> store_;
+  std::string key_;
+};
+
+}  // namespace
+
+std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path& directory, const std::string& key,
+                                                     std::error_code& ec) {
+  ec.clear();
+  if (key.empty() || key.find('\0') != std::string::npos) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  auto store = OpenStore(directory, ec);
+  if (!store) {
+    return {};
+  }
+
+  std::scoped_lock lock(store->mutex);
+  if (!store->keys.insert(key).second) {
+    ec = std::make_error_code(std::errc::device_or_resource_busy);
+    return {};
+  }
+
+  return std::make_unique<Row>(store, key);
+}
+#else
+std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path&, const std::string&,
+                                                     std::error_code& ec) {
+  ec = std::make_error_code(std::errc::not_supported);
+  return {};
+}
+#endif
+
+}  // namespace quorumkit::braft::detail

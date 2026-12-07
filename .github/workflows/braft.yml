@@ -23,7 +23,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgflags-dev libleveldb-dev libprotobuf-dev libprotoc-dev protobuf-compiler libssl-dev zlib1g-dev
+          sudo apt-get install -y ninja-build libgflags-dev libleveldb-dev libsnappy-dev libprotobuf-dev libprotoc-dev protobuf-compiler libssl-dev zlib1g-dev
       - name: Build stock brpc and braft
         env:
           STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
@@ -62,6 +62,7 @@ jobs:
           export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
           cmake -S . -B interop-build -G Ninja -DCMAKE_PREFIX_PATH="$STOCK_PREFIX" \
             -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON \
+            -DQUORUMKIT_BUILD_BRAFT_MERGED_META=ON \
             -DQUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON -DQUORUMKIT_BRAFT_PROTO_DIR="$RUNNER_TEMP/stock-raft/src/braft/src"
           cmake --build interop-build --parallel 4 --target \
             quorumkit_stock_braft quorumkit_braft_state_machine_test quorumkit_braft_cpp_services_test \

@@ -186,11 +186,13 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
     }
   }
 
-  if (auto ec = LockDirectory(paths.raft_meta, locks)) {
-    return ec;
+  if (!options.merged_meta_key) {
+    if (auto ec = LockDirectory(paths.raft_meta, locks)) {
+      return ec;
+    }
   }
 
-  // SegmentLog locks the log directory when it opens.
+  // The log and merged metadata acquire their locks when opened.
   return paths.snapshot.empty() ? std::error_code{} : LockDirectory(paths.snapshot, locks);
 }
 

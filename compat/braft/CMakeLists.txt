@@ -31,7 +31,7 @@ protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
 
 add_library(quorumkit_braft_follower STATIC
   append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
-  message.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
+  merged_hard_state.cpp message.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
 )
 target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../../cpp/src)
 target_link_libraries(
@@ -39,6 +39,12 @@ target_link_libraries(
   PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
+
+if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
+  find_package(leveldb CONFIG REQUIRED)
+  target_compile_definitions(quorumkit_braft_follower PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+  target_link_libraries(quorumkit_braft_follower PRIVATE leveldb::leveldb)
+endif()
 
 set(braft_targets quorumkit_braft_meta quorumkit_braft_log quorumkit_braft_append
                   quorumkit_braft_snapshot quorumkit_braft_follower)
@@ -194,6 +200,10 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_executable(quorumkit_braft_cpp_node_test tests/legacy_node.cpp)
     target_compile_options(quorumkit_braft_cpp_node_test PRIVATE -UNDEBUG)
     target_link_libraries(quorumkit_braft_cpp_node_test PRIVATE QuorumKit::BraftNode)
+    if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
+      target_compile_definitions(quorumkit_braft_cpp_node_test PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+    endif()
+
     add_test(NAME quorumkit-braft-cpp-node COMMAND quorumkit_braft_cpp_node_test)
     set_tests_properties(quorumkit-braft-cpp-node PROPERTIES LABELS interop TIMEOUT 60)
   endif()
@@ -213,6 +223,12 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     "${QUORUMKIT_STOCK_BRAFT_LIBRARY}" quorumkit_braft_rpc
     "${QUORUMKIT_STOCK_LEVELDB_LIBRARY}" ${GFLAGS_TARGET} Threads::Threads
   )
+  if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
+    target_compile_definitions(quorumkit_stock_braft PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+    add_test(NAME quorumkit-merged-meta-handoff COMMAND quorumkit_stock_braft merged-meta-handoff)
+    set_tests_properties(quorumkit-merged-meta-handoff PROPERTIES LABELS interop TIMEOUT 60)
+  endif()
+
   add_test(NAME quorumkit-stock-braft COMMAND quorumkit_stock_braft)
   add_test(NAME quorumkit-rolling-handoff COMMAND quorumkit_stock_braft rolling-handoff)
   set_tests_properties(quorumkit-stock-braft quorumkit-rolling-handoff PROPERTIES LABELS interop TIMEOUT 60)

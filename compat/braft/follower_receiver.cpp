@@ -54,7 +54,7 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return {};
   }
 
-  auto storage = detail::OpenStorage(paths, options.log_options, ec);
+  auto storage = detail::OpenStorage(paths, options, ec);
   if (!storage) {
     return {};
   }
