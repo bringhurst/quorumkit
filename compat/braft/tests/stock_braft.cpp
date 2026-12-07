@@ -40,6 +40,7 @@ extern char** environ;
 #include <utility>
 #include <vector>
 
+#include "../packets.hpp"
 #include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/live_replica.hpp"
@@ -65,6 +66,54 @@ void Check(std::error_code error, const char* action) {
   if (error) {
     throw std::system_error(error, action);
   }
+}
+
+void VoteDisruptionWireFields() {
+  namespace codec = compat::detail;
+  namespace protocol = quorumkit::protocol;
+  constexpr auto candidate = "127.0.0.1:8001:0";
+  constexpr auto peer = "127.0.0.1:8002:0";
+  constexpr auto leader = "127.0.0.1:8003:0";
+
+  const protocol::VoteRequest request{.route = {.group = kGroup, .from = candidate, .to = peer},
+                                      .term = 4,
+                                      .last_log = {.term = 3, .index = 7},
+                                      .disrupted_leader = protocol::LeaderDisruption{.peer = leader, .term = 3}};
+  std::string body;
+  Check(codec::EncodeVote(request, body), "encode disruption vote");
+  braft::RequestVoteRequest stock;
+  Require(stock.ParseFromString(body) && stock.has_disrupted_leader(), "read disruption on stock braft");
+  const auto& disruption = stock.disrupted_leader();
+  Require(disruption.peer_id() == leader && disruption.term() == 3, "check disrupted leader and term");
+
+  protocol::VoteRequest decoded;
+  Check(codec::DecodeVote(stock.SerializeAsString(), decoded), "decode stock disruption vote");
+  Require(decoded.disrupted_leader && decoded.disrupted_leader->peer == leader && decoded.disrupted_leader->term == 3,
+          "check disruption in the typed request");
+  stock.clear_disrupted_leader();
+  Check(codec::DecodeVote(stock.SerializeAsString(), decoded), "decode vote without disruption");
+  Require(!decoded.disrupted_leader, "check optional vote field");
+
+  braft::RequestVoteResponse reply;
+  reply.set_term(4);
+  reply.set_granted(false);
+  reply.set_previous_term(3);
+  reply.set_disrupted(false);
+  reply.set_rejected_by_lease(true);
+  protocol::VoteResponse response;
+  Check(codec::DecodeVoteReply(reply.SerializeAsString(), response), "decode stock lease refusal");
+  Require(response.previous_term == 3 && response.disrupted == false && response.rejected_by_lease == true,
+          "check lease reply fields");
+  Check(codec::EncodeVoteReply(response, body), "encode lease refusal");
+  Require(reply.ParseFromString(body) && reply.has_previous_term() && reply.previous_term() == 3 &&
+              reply.has_disrupted() && !reply.disrupted() && reply.rejected_by_lease(),
+          "read lease refusal on stock braft");
+
+  reply.clear_previous_term();
+  reply.clear_disrupted();
+  reply.clear_rejected_by_lease();
+  Check(codec::DecodeVoteReply(reply.SerializeAsString(), response), "decode vote reply without lease fields");
+  Require(!response.previous_term && !response.disrupted && !response.rejected_by_lease, "check optional reply fields");
 }
 
 void RunChild(const char* binary, std::vector<std::string> arguments) {
@@ -1693,6 +1742,7 @@ int main(int argc, char** argv) {
       RollingHandoff();
     } else {
       Require(argc == 1, "unknown interop scenario");
+      VoteDisruptionWireFields();
       AttachListener();
       AuthenticateRaftAndSnapshot();
       ReserveRouteBeforePrepare();

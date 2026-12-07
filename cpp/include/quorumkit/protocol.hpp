@@ -17,16 +17,24 @@ struct Route {
   std::string to;
 };
 
+struct LeaderDisruption {
+  std::string peer;
+  uint64_t term;
+};
+
 struct VoteRequest {
   Route route;
   uint64_t term;
   LogPosition last_log;
+  std::optional<LeaderDisruption> disrupted_leader{};
 };
 
 struct VoteResponse {
   uint64_t term;
   bool granted;
   std::optional<uint64_t> previous_term;
+  std::optional<bool> disrupted{};
+  std::optional<bool> rejected_by_lease{};
 };
 
 struct AppendHeader {
