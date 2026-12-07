@@ -67,6 +67,15 @@ the server starts. Close the replicas and runtime before destroying the
 server. Close the server before clearing its registered services. This
 clears the names that the runtime registered for Raft, file, and CLI calls.
 
+Set `brpc::ServerOptions::auth` on a server you own to verify credentials
+before dispatch. Set `LiveRuntime::Options::client_authenticator` to send
+credentials on outgoing Raft calls and snapshot reads. The policy sees the
+name the verifier set in `RpcAddress::authenticated_user`. Check that this
+name can act for the claimed peer or read the requested file. Every peer
+connecting to a listener that requires credentials must use the same
+credential scheme. The adapter does not define a credential scheme or
+provide encryption.
+
 The braft CLI can discover the leader through `braft.CliService.get_leader`.
 Set `LiveRuntime::Options::authorize_cli` to enable the service. This policy
 is separate from the one for Raft and file traffic. Approve a query without a

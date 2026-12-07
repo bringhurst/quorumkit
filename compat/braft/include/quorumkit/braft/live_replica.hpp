@@ -4,6 +4,10 @@
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/rpc_endpoint.hpp"
 
+namespace brpc {
+class Authenticator;
+}
+
 namespace quorumkit::braft {
 
 // Share RPC, replica workers, and snapshot workers inside one process.
@@ -20,6 +24,9 @@ class LiveRuntime final {
     // Use a caller-owned server. Leave listen and rpc_threads unset. Start
     // the server after Start returns and before opening the replicas.
     brpc::Server* server = nullptr;
+
+    // Generate credentials for outgoing Raft calls and snapshot reads.
+    std::shared_ptr<const brpc::Authenticator> client_authenticator{};
   };
 
   [[nodiscard]] static std::shared_ptr<LiveRuntime> Start(Options options, std::error_code& ec);
