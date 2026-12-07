@@ -121,6 +121,7 @@ class Cluster {
 
     Submit(learner, "after transfer");
     Until([&] { return Applied("after transfer", *second); });
+    RecoverJointChange(learner, initial);
     return trace_;
   }
 
@@ -130,6 +131,58 @@ class Cluster {
     std::unique_ptr<raft::Driver> driver;
     std::vector<std::string> applied;
   };
+
+  void RecoverJointChange(std::size_t leader, const std::vector<std::string>& voters) {
+    const auto before = View(leader);
+    Check(nodes_[leader].driver->ChangeVoters(now_, before.status.hard_state.term, voters), "restore original voters");
+    Send(leader);
+    Until([&] {
+      const auto view = View(leader);
+      return view.configuration_index == before.status.last_log.index + 2 &&
+             view.committed + 1 == view.configuration_index;
+    });
+
+    // The leader committed the joint record and wrote the final record. Drop
+    // its outstanding sends before the final record can reach a new quorum.
+    const auto joint = View(leader).committed;
+    Trace(leader, "crash after joint commit " + std::to_string(joint));
+    isolated_ = leader;
+    Stop(leader);
+
+    std::optional<std::size_t> restart;
+    for (std::size_t i = 0; i < voters.size(); ++i) {
+      if (View(i).configuration_index == joint) {
+        restart = i;
+        break;
+      }
+    }
+
+    Check(restart.has_value(), "joint voter missing after the leader stopped");
+    Stop(*restart);
+    Open(*restart, {});
+    const auto recovered = View(*restart);
+    Check(recovered.configuration_index == joint && recovered.voters.peers == voters &&
+              recovered.voters.old_peers == before.voters.peers,
+          "restart lost the joint configuration");
+
+    std::optional<std::size_t> successor;
+    Until([&] {
+      successor = Leader();
+      if (!successor) {
+        return false;
+      }
+
+      const auto view = View(*successor);
+      return view.voters.peers == voters && !view.changing_voters && view.committed > joint;
+    });
+    Check(View(*successor).status.hard_state.term > before.status.hard_state.term, "finish the change in a new term");
+
+    Submit(*successor, "after joint recovery");
+    Until([&] {
+      return Applied("after joint recovery", 0) && Applied("after joint recovery", 1) &&
+             Applied("after joint recovery", 2);
+    });
+  }
 
   void Open(std::size_t i, std::vector<std::string> voters) {
     auto path = root_ / peers_[i];
