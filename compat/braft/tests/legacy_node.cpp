@@ -1053,6 +1053,7 @@ struct LegacyLogDisk {
   int64_t first = 1;
   std::vector<scoped_refptr<braft::LogEntry>> entries;
   std::atomic<bool> fail_append = false;
+  unsigned opens = 0;
   unsigned closes = 0;
 };
 
@@ -1115,34 +1116,72 @@ class TestLogStorage final : public braft::LogStorage {
     return 0;
   }
 
-  braft::LogStorage* new_instance(const std::string&) const override { return nullptr; }
+  braft::LogStorage* new_instance(const std::string& parameter) const override {
+    if (parameter != "test-disk") {
+      return nullptr;
+    }
+
+    ++disk_.opens;
+    return new TestLogStorage(disk_);
+  }
 
  private:
   LegacyLogDisk& disk_;
 };
 
-void OpenLegacyLogStorage() {
+void OpenLegacyLogStorage(bool registered) {
   DataDirectory directory;
   std::filesystem::create_directory(directory.Path() / "raft_meta");
   std::filesystem::create_directory(directory.Path() / "snapshot");
   Server server;
-  LegacyLogDisk disk;
+  LegacyLogDisk direct;
+  static LegacyLogDisk external;
+  static const TestLogStorage extension(external);
+  auto& disk = registered ? external : direct;
+  if (registered) {
+    braft::log_storage_extension()->RegisterOrDie("test-store", &extension);
+  }
 
   const auto options = [&](App& app) {
     auto result = directory.Options(app);
     result.initial_conf.add_peer(server.peer());
-    result.log_uri.clear();
+    result.log_uri = registered ? "test-store://test- disk" : "ignored://store";
     result.snapshot_uri = directory.SnapshotUri();
     result.snapshot_interval_s = 0;
-    result.log_storage = new TestLogStorage(disk);
+    result.log_storage = registered ? nullptr : new TestLogStorage(disk);
     return result;
   };
+
+  if (registered) {
+    App app;
+    auto invalid = options(app);
+    invalid.log_uri = "missing-store://test-disk";
+    {
+      braft::Node node("custom-log", server.peer());
+      assert(node.init(invalid) == ENOTSUP);
+    }
+
+    invalid.log_uri = "test-store://unknown-disk";
+    braft::Node node("custom-log", server.peer());
+    assert(node.init(invalid) == EINVAL);
+  }
 
   int64_t term;
   {
     App app;
     braft::Node node("custom-log", server.peer());
     assert(node.init(options(app)) == 0);
+    if (registered) {
+      App other;
+      braft::Node same_route("custom-log", server.peer());
+      assert(same_route.init(options(other)) == EADDRINUSE);
+
+      braft::Node same_store("other-log", server.peer());
+      const auto rc = same_store.init(options(other));
+      assert(rc == EAGAIN || rc == EWOULDBLOCK);
+      assert(disk.opens == 1);
+    }
+
     term = app.WaitForLeader();
     assert(Submit(node, "original") == 0);
     disk.fail_append = true;
@@ -1174,6 +1213,7 @@ void OpenLegacyLogStorage() {
   App recovered;
   braft::Node node("custom-log", server.peer());
   assert(node.init(options(recovered)) == 0 && recovered.restores == 1);
+  assert(disk.opens == (registered ? 3U : 0U));
   (void)recovered.WaitForLeader();
   recovered.WaitForDataAndVoters({"original", "reopened", "after snapshot"}, 1);
 }
@@ -1334,7 +1374,8 @@ int main(int argc, char** argv) {
   LimitSnapshotThroughput();
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
   ReadLegacyConfigurationRecords();
-  OpenLegacyLogStorage();
+  OpenLegacyLogStorage(false);
+  OpenLegacyLogStorage(true);
 #endif
   CatchUpFromSnapshot();
 #endif
