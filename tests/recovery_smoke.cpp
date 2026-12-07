@@ -6,8 +6,11 @@
 #include <vector>
 
 #include "quorumkit/recovery.hpp"
+#include "quorumkit/snapshot.hpp"
 
 namespace {
+
+enum class Step { kPublish, kTruncate, kCompact, kLoad };
 
 class RecoveryFixture final : public quorumkit::Storage {
  public:
@@ -35,20 +38,44 @@ class RecoveryFixture final : public quorumkit::Storage {
   std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const quorumkit::LogEntryView> entries) override {
     assert(keep_through == first - 1);
     assert(entries.empty());
+    if (auto ec = Record(Step::kTruncate)) {
+      return ec;
+    }
+
     terms.clear();
     return {};
   }
 
   std::error_code CompactPrefix(uint64_t first_index) override {
-    assert(LastIndex() < first_index);
-    terms.clear();
+    assert(first <= first_index);
+    if (auto ec = Record(Step::kCompact)) {
+      return ec;
+    }
+
+    if (LastIndex() < first_index) {
+      terms.clear();
+    } else {
+      terms.erase(terms.begin(), terms.begin() + (first_index - first));
+    }
+
     first = first_index;
     return {};
+  }
+
+  std::error_code Record(Step step) {
+    steps.push_back(step);
+    return step == fail_at ? std::make_error_code(std::errc::io_error) : std::error_code{};
+  }
+
+  quorumkit::SnapshotActions Actions() {
+    return {.publish = [this] { return Record(Step::kPublish); }, .load = [this] { return Record(Step::kLoad); }};
   }
 
   uint64_t first = 1;
   uint64_t missing = 0;
   std::vector<uint64_t> terms{1, 2, 3};
+  std::vector<Step> steps;
+  std::optional<Step> fail_at;
 
  private:
   static std::error_code Unsupported() { return std::make_error_code(std::errc::operation_not_supported); }
@@ -136,6 +163,35 @@ void RejectUnavailableTerm() {
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }
 
+void KeepMatchingSuffixOnInstall() {
+  RecoveryFixture storage;
+  const quorumkit::LogPosition snapshot{.term = 2, .index = 2};
+  assert(!quorumkit::CommitSnapshotInstall(storage, snapshot, true, storage.Actions()));
+  const std::vector<Step> expected{Step::kPublish, Step::kCompact, Step::kLoad};
+  assert(storage.steps == expected);
+  assert(storage.FirstIndex() == 3 && storage.LastIndex() == 3);
+  assert(storage.Term(3) == 3);
+}
+
+void StopSnapshotInstallAtFirstError() {
+  const quorumkit::LogPosition snapshot{.term = 3, .index = 2};
+  const std::vector<Step> order{Step::kPublish, Step::kTruncate, Step::kCompact, Step::kLoad};
+  std::vector<Step> expected;
+  for (auto step : order) {
+    RecoveryFixture storage;
+    storage.fail_at = step;
+    expected.push_back(step);
+
+    assert(quorumkit::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()) == std::errc::io_error);
+    assert(storage.steps == expected);
+  }
+
+  RecoveryFixture storage;
+  assert(!quorumkit::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()));
+  assert(storage.steps == order);
+  assert(storage.FirstIndex() == 3 && storage.LastIndex() == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -144,4 +200,6 @@ int main() {
   RequirePublishedSnapshotBeforeAdvancingLogBase();
   RejectMissingTermAtSnapshotBoundary();
   RejectUnavailableTerm();
+  KeepMatchingSuffixOnInstall();
+  StopSnapshotInstallAtFirstError();
 }
