@@ -191,6 +191,47 @@ void CatchupUsesElectionTimeout() {
   expect_catchup(false);
 }
 
+void RenewCatchupWhileLearnersRespond(bool all_respond) {
+  Disk disk;
+  auto options = kTiming;
+  options.voter_catchup_timeout_ms = 30;
+  options.renew_voter_catchup = true;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+  assert(!driver->ChangeVoters(41, 1, {"a", "b", "c"}));
+
+  auto requests = driver->TakeRequests();
+  assert(requests.size() == 2);
+  const Reply reject = protocol::AppendResponse{.term = 1, .success = false, .last_index = 0};
+  for (const auto& request : requests) {
+    assert(request.token.kind == RequestKind::kAppend);
+    if (all_respond || request.token.peer == "b") {
+      assert(!driver->Complete(55, request.token, &reject));
+    }
+  }
+
+  assert(!driver->Tick(71));
+  const auto replication_count = [&] {
+    ReplicaView view;
+    assert(!driver->GetView(view) && view.leader_ready);
+    assert((view.voters.peers == std::vector<std::string>{"a"}));
+    assert(disk.log.size() == 1);
+    return view.replication.size();
+  };
+  assert(replication_count() == (all_respond ? 2u : 0u));
+
+  if (all_respond) {
+    assert(!driver->Tick(100) && replication_count() == 2);
+    assert(!driver->Tick(101) && replication_count() == 0);
+  }
+
+  LogPosition written;
+  assert(!driver->Submit(102, 1, "after timeout", written) && written.index == 2);
+}
+
 void ReadOnlyFollowers() {
   Disk disk;
   std::error_code ec;
@@ -535,6 +576,8 @@ int main() {
   quorumkit::ObserveFollowingBeforeApply();
   quorumkit::ChangeElectionTiming();
   quorumkit::CatchupUsesElectionTimeout();
+  quorumkit::RenewCatchupWhileLearnersRespond(true);
+  quorumkit::RenewCatchupWhileLearnersRespond(false);
   quorumkit::ScheduleCampaignDuringHeartbeats();
   quorumkit::ReadAppliedData();
   quorumkit::ReadOnlyFollowers();

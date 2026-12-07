@@ -209,6 +209,12 @@ void Driver::ResetElection() {
   election_deadline_ = After(now_, options_.election_timeout_ms + jitter);
 }
 
+void Driver::ResetVoterCatchup() {
+  const auto timeout =
+      options_.voter_catchup_timeout_ms == 0 ? options_.election_timeout_ms : options_.voter_catchup_timeout_ms;
+  catchup_deadline_ = After(now_, timeout);
+}
+
 std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
   if (now < now_) {
     return std::make_error_code(std::errc::invalid_argument);
@@ -225,6 +231,19 @@ std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
   }
 
   if (catchup_deadline_ && now >= *catchup_deadline_) {
+    if (options_.renew_voter_catchup) {
+      const auto lagging = replica_->LaggingLearners(before.last_log.index);
+      const auto responsive = [&](std::string_view peer) {
+        const auto contact = last_contact_.find(peer);
+        return contact != last_contact_.end() && now - contact->second <= options_.election_timeout_ms;
+      };
+
+      if (!lagging.empty() && std::ranges::all_of(lagging, responsive)) {
+        ResetVoterCatchup();
+        return {};
+      }
+    }
+
     catchup_deadline_.reset();
     return replica_->CancelVoterCatchup();
   }
@@ -814,9 +833,7 @@ std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::ve
   }
 
   if (replica_->CatchingUpVoters()) {
-    const auto timeout =
-        options_.voter_catchup_timeout_ms == 0 ? options_.election_timeout_ms : options_.voter_catchup_timeout_ms;
-    catchup_deadline_ = After(now_, timeout);
+    ResetVoterCatchup();
   }
 
   return QueueAppends();

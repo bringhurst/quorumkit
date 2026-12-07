@@ -59,6 +59,7 @@ class ReplicaState final {
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
   [[nodiscard]] bool ChangingVoters() const;
   [[nodiscard]] bool CatchingUpVoters() const;
+  [[nodiscard]] std::vector<std::string_view> LaggingLearners(uint64_t tip) const;
   [[nodiscard]] std::optional<std::string> KnownLeader() const;
   [[nodiscard]] std::optional<std::string> PreferredTransferTarget() const;
 
