@@ -1,4 +1,5 @@
 #include <braft/raft.h>
+#include <braft/route_table.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 #include <gflags/gflags.h>
@@ -293,6 +294,31 @@ void ParseConfiguration() {
   } else {
     assert(voters.parse_from("127.0.0.1:5001:4:1") == -1);
   }
+}
+
+void UpdateRoutes() {
+  namespace rtb = braft::rtb;
+  braft::PeerId leader;
+  assert(rtb::select_leader("cache", &leader) == -1);
+  assert(rtb::refresh_leader("cache", 100).error_code() == ENOENT);
+  assert(rtb::update_configuration("cache", "") == -1);
+  const braft::PeerId first("127.0.0.1:5000:0");
+  const braft::PeerId second("127.0.0.1:5001:5");
+  assert(rtb::update_configuration("cache", first.to_string()) == 0);
+  assert(rtb::select_leader("cache", &leader) == 1);
+  assert(rtb::update_leader("cache", first.to_string()) == 0);
+  assert(rtb::select_leader("cache", &leader) == 0 && leader == first);
+
+  assert(rtb::update_configuration("cache", braft::Configuration(std::vector{first, second})) == 0);
+  assert(rtb::select_leader("cache", &leader) == 0 && leader == first);
+  assert(rtb::update_configuration("cache", braft::Configuration(std::vector{second})) == 0);
+  assert(rtb::select_leader("cache", &leader) == 1);
+  assert(rtb::update_leader("cache", second) == 0);
+  assert(rtb::select_leader("cache", &leader) == 0 && leader == second);
+  assert(rtb::update_leader("cache", std::string{}) == 0);
+  assert(rtb::select_leader("cache", &leader) == 1);
+  assert(rtb::remove_group("cache") == 0);
+  assert(rtb::select_leader("cache", &leader) == -1);
 }
 
 void ExpireCatchupForOfflinePeer() {
@@ -805,6 +831,7 @@ int main(int argc, char** argv) {
 
   assert(argc == 1);
   ParseConfiguration<braft::PeerId>();
+  UpdateRoutes();
   ExpireCatchupForOfflinePeer();
   ChangeAndTransfer();
   StopOnApplyFailure();

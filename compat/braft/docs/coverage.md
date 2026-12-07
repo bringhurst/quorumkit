@@ -91,11 +91,17 @@ voter change or transfer. For authenticated calls use
 `quorumkit::braft::CliClient` from `QuorumKit::BraftRpc` with a caller-owned
 brpc channel. The `reset_peer` client returns `ENOTSUP`.
 
+`braft::rtb` caches the last known leader for each configured group.
+`refresh_leader` queries the configured voters through the CLI service.
+Changing or removing the configuration prevents a pending lookup from
+updating the cache. A cached leader is a routing hint.
+
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the
 braft headers used to build the shim on the include search path, or set
 `QUORUMKIT_STOCK_BRAFT_INCLUDE` to their include directory. The package
-checks `raft.h`, `cli.h`, `configuration.h`, and `storage.h` against the build headers.
+checks `raft.h`, `cli.h`, `configuration.h`, `route_table.h`, and `storage.h`
+against the build headers.
 The rest of the braft headers, brpc, and protobuf must also match the build.
 
 Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the

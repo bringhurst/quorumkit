@@ -1,4 +1,5 @@
 #include <braft/cli.h>
+#include <braft/route_table.h>
 #include <brpc/channel.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
@@ -112,7 +113,17 @@ void CheckCliServices() {
     cli.max_retry = 0;
     assert(braft::cli::change_peers("visible", voters, voters, cli).error_code() == EACCES);
     assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == ENOTSUP);
+
+    braft::PeerId cached;
+    assert(braft::rtb::update_configuration("visible", peer.to_string()) == 0);
+    assert(braft::rtb::select_leader("visible", &cached) == 1);
+    assert(braft::rtb::refresh_leader("visible", 2000).error_code() == EACCES);
+    assert(braft::rtb::select_leader("visible", &cached) == 1);
+
     permit_cli->store(true);
+    assert(braft::rtb::refresh_leader("visible", 2000).ok());
+    assert(braft::rtb::select_leader("visible", &cached) == 0 && cached == peer);
+    assert(braft::rtb::remove_group("visible") == 0);
     assert(braft::cli::change_peers("visible", voters, voters, cli).ok());
     assert(braft::cli::transfer_leader("visible", voters, peer, cli).ok());
     assert(braft::cli::change_peers("hidden", voters, voters, cli).error_code() == ENOENT);
@@ -152,6 +163,29 @@ void RejectInvalidLeaderId() {
   options.timeout_ms = 2000;
   options.max_retry = 0;
   assert(braft::cli::transfer_leader("peers", voters, seed, options).error_code() == EPROTO);
+}
+
+void RejectStaleRouteRefresh() {
+  std::error_code ec;
+  auto endpoint = compat::RpcEndpoint::Listen(
+      "127.0.0.1:0", 2, [](auto, const auto&) { return false; }, ec, [](auto, const auto&) { return true; });
+  assert(endpoint && !ec);
+
+  const braft::PeerId seed(endpoint->Address() + ":7");
+  const braft::PeerId replacement(endpoint->Address() + ":8");
+  auto route = endpoint->Register(
+      "peers", seed.to_string(), [](auto, auto, auto) { assert(false); }, ec,
+      [&] {
+        const braft::Configuration voters(std::vector{replacement});
+        assert(braft::rtb::update_configuration("peers", voters) == 0);
+        return seed.to_string();
+      });
+  assert(route && !ec);
+  assert(braft::rtb::update_configuration("peers", seed.to_string()) == 0);
+  assert(braft::rtb::refresh_leader("peers", 2000).error_code() == EAGAIN);
+  braft::PeerId cached;
+  assert(braft::rtb::select_leader("peers", &cached) == 1);
+  assert(braft::rtb::remove_group("peers") == 0);
 }
 
 int StockCall(int argc, char** argv) {
@@ -229,4 +263,5 @@ int main(int argc, char** argv) {
 
   CheckCliServices();
   RejectInvalidLeaderId();
+  RejectStaleRouteRefresh();
 }
