@@ -4,6 +4,7 @@
 #include <atomic>
 #include <charconv>
 #include <future>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -12,6 +13,10 @@
 #include "../peer_endpoint.hpp"
 #include "services.hpp"
 #include "state_machine.hpp"
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+#include "snapshot.hpp"
+#endif
 
 namespace braft {
 namespace {
@@ -94,7 +99,7 @@ class NodeImpl final {
 
     constexpr std::string_view scheme = "local://";
     if (!options.disable_cli || options.log_storage || options.snapshot_file_system_adaptor ||
-        options.snapshot_throttle || !options.snapshot_uri.empty() || !options.log_uri.starts_with(scheme)) {
+        options.snapshot_throttle || !options.log_uri.starts_with(scheme)) {
       return ENOTSUP;
     }
 
@@ -103,6 +108,22 @@ class NodeImpl final {
     if (root.empty() || log.filename() != "log" ||
         options.raft_meta_uri != std::string(scheme) + (root / "raft_meta").string()) {
       return ENOTSUP;
+    }
+
+    const bool snapshots = !options.snapshot_uri.empty();
+    if (snapshots && options.snapshot_uri != std::string(scheme) + (root / "snapshot").string()) {
+      return ENOTSUP;
+    }
+
+#ifndef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    if (snapshots) {
+      return ENOTSUP;
+    }
+#endif
+
+    const auto snapshot_ms = static_cast<uint64_t>(std::max(0, options.snapshot_interval_s)) * 1000;
+    if (snapshots && snapshot_ms > std::numeric_limits<uint32_t>::max()) {
+      return EINVAL;
     }
 
     const auto& address = id.peer_id.addr;
@@ -126,6 +147,28 @@ class NodeImpl final {
       timing.voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms);
     }
 
+    compat::LiveReplica::Callbacks callbacks{
+        .apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },
+        .load = {},
+        .capture = {},
+        .view = [this](const auto& view) { Publish(view); },
+        .failed = [this](auto error) { Fail(error); }};
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    if (snapshots) {
+      callbacks.load = [this](const auto& directory, const auto& manifest) {
+        CallbackScope callback;
+        EndLeadership({EPERM, "Node is restoring a snapshot"});
+        return compat::legacy::LoadSnapshot(*machine_, directory, manifest);
+      };
+      callbacks.capture = [this](const auto& directory, auto& files) {
+        CallbackScope callback;
+        return compat::legacy::SaveSnapshot(*machine_, directory, files);
+      };
+    }
+#endif
+
+    snapshot_enabled_ = snapshots;
     std::error_code error;
     replica_ = compat::LiveReplica::Open(
         std::move(runtime),
@@ -133,13 +176,10 @@ class NodeImpl final {
                      .group_id = id.group_id,
                      .local_peer = id.peer_id.to_string(),
                      .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}},
-         .driver = std::move(timing)},
-        {.apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },
-         .load = {},
-         .capture = {},
-         .view = [this](const auto& view) { Publish(view); },
-         .failed = [this](auto error) { Fail(error); }},
-        error);
+         .driver = std::move(timing),
+         .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
+         .prune_snapshots = snapshots},
+        std::move(callbacks), error);
     replica.store(replica_.get(), std::memory_order_release);
     return error.value();
   }
@@ -200,6 +240,23 @@ class NodeImpl final {
     }
 
     if (!change(*open, static_cast<uint64_t>(status.term), [done](auto error) { Finish(done, ToStatus(error)); })) {
+      Finish(done, {EBUSY, "Node is stopping or its queue is full"});
+    }
+  }
+
+  void Snapshot(Closure* done) {
+    auto* open = replica.load(std::memory_order_acquire);
+    if (!open) {
+      Finish(done, {ENODESHUTDOWN, "Node is not open"});
+      return;
+    }
+
+    if (!snapshot_enabled_) {
+      Finish(done, {ENOTSUP, "Snapshots are off"});
+      return;
+    }
+
+    if (!open->SaveSnapshot([done](auto error) { Finish(done, ToStatus(error)); })) {
       Finish(done, {EBUSY, "Node is stopping or its queue is full"});
     }
   }
@@ -426,6 +483,7 @@ class NodeImpl final {
   StateMachine* machine_ = nullptr;
   std::unique_ptr<StateMachine> owned_machine_;
   std::unique_ptr<compat::LiveReplica> replica_;
+  bool snapshot_enabled_ = false;
   std::atomic<compat::LiveReplica*> replica{nullptr};
   std::promise<void> stopped_;
   std::shared_future<void> stopped_future_ = stopped_.get_future();
@@ -464,6 +522,8 @@ void Node::get_status(NodeStatus* status) { *status = _impl->Status(); }
 void Node::apply(const Task& task) { _impl->Submit(task); }
 
 butil::Status Node::list_peers(std::vector<PeerId>* peers) { return _impl->ListPeers(*peers); }
+
+void Node::snapshot(Closure* done) { _impl->Snapshot(done); }
 
 void Node::change_peers(const Configuration& voters, Closure* done) {
   _impl->ChangeVoters(

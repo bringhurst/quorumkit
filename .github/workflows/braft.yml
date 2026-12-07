@@ -61,7 +61,8 @@ jobs:
           export PKG_CONFIG_PATH="$STOCK_PREFIX/lib/pkgconfig"
           export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
           cmake -S . -B interop-build -G Ninja -DCMAKE_PREFIX_PATH="$STOCK_PREFIX" \
-            -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON
+            -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON \
+            -DQUORUMKIT_BRAFT_PROTO_DIR="$RUNNER_TEMP/stock-raft/src/braft/src"
           cmake --build interop-build --parallel 4 --target \
             quorumkit_stock_braft quorumkit_braft_state_machine_test quorumkit_braft_cpp_services_test \
             quorumkit_braft_cpp_node_test
