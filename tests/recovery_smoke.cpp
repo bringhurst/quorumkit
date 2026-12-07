@@ -15,7 +15,7 @@ class RecoveryFixture final : public quorumkit::Storage {
   uint64_t LastIndex() const override { return first - 1 + terms.size(); }
 
   std::optional<uint64_t> Term(uint64_t index) const override {
-    if (index < first || index > LastIndex()) {
+    if (index < first || index > LastIndex() || index == missing) {
       return std::nullopt;
     }
 
@@ -40,12 +40,14 @@ class RecoveryFixture final : public quorumkit::Storage {
   }
 
   std::error_code CompactPrefix(uint64_t first_index) override {
-    assert(terms.empty());
+    assert(LastIndex() < first_index);
+    terms.clear();
     first = first_index;
     return {};
   }
 
   uint64_t first = 1;
+  uint64_t missing = 0;
   std::vector<uint64_t> terms{1, 2, 3};
 
  private:
@@ -89,6 +91,42 @@ void RequirePublishedSnapshotBeforeDiscardingSuffix() {
   assert(storage.FirstIndex() == 3 && storage.LastIndex() == 2);
 }
 
+void RequirePublishedSnapshotBeforeAdvancingLogBase() {
+  RecoveryFixture storage;
+  const quorumkit::LogPosition snapshot{.term = 3, .index = 4};
+  std::error_code ec;
+  assert(!quorumkit::RecoverReplica(storage, snapshot, {}, ec));
+  assert(ec == std::errc::invalid_argument);
+  assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
+
+  const auto unavailable = [](quorumkit::LogPosition) {
+    return std::make_error_code(std::errc::no_such_file_or_directory);
+  };
+  assert(!quorumkit::RecoverReplica(storage, snapshot, unavailable, ec));
+  assert(ec == std::errc::no_such_file_or_directory);
+  assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
+
+  const auto verify = [&](quorumkit::LogPosition position) -> std::error_code {
+    assert(position.index == snapshot.index && position.term == snapshot.term);
+    assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
+    return {};
+  };
+  const auto recovered = quorumkit::RecoverReplica(storage, snapshot, verify, ec);
+  assert(recovered && !ec);
+  const auto status = recovered->replica.GetStatus();
+  assert(status.last_log.term == 3 && status.last_log.index == 4);
+  assert(storage.FirstIndex() == 5 && storage.LastIndex() == 4);
+}
+
+void RejectMissingTermAtSnapshotBoundary() {
+  RecoveryFixture storage;
+  storage.missing = 2;
+  std::error_code ec;
+  assert(!quorumkit::RecoverReplica(storage, {.term = 2, .index = 2}, {}, ec));
+  assert(ec == std::errc::illegal_byte_sequence);
+  assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
+}
+
 void RejectUnavailableTerm() {
   RecoveryFixture storage;
   storage.terms = {1, 4, 3};
@@ -103,5 +141,7 @@ void RejectUnavailableTerm() {
 int main() {
   KeepMatchingSuffix();
   RequirePublishedSnapshotBeforeDiscardingSuffix();
+  RequirePublishedSnapshotBeforeAdvancingLogBase();
+  RejectMissingTermAtSnapshotBoundary();
   RejectUnavailableTerm();
 }

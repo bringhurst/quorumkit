@@ -26,13 +26,23 @@ std::optional<RecoveredReplica> RecoverReplica(Storage& storage, LogPosition sna
   }
 
   const auto base_term = storage.Term(base);
-  if (base_term && *base_term != snapshot.term) {
-    // Publication can finish before the old suffix is removed.
+  const auto last_on_disk = storage.LastIndex();
+  if (first <= base && base <= last_on_disk && !base_term) {
+    ec = std::make_error_code(std::errc::illegal_byte_sequence);
+    return std::nullopt;
+  }
+
+  const bool conflicting = base_term && *base_term != snapshot.term;
+  if (conflicting || last_on_disk < base) {
+    // Publication can finish before the log catches up to the snapshot.
+    // Check the snapshot before discarding entries in recovery.
     ec = verify_snapshot ? verify_snapshot(snapshot) : std::make_error_code(std::errc::invalid_argument);
     if (ec) {
       return std::nullopt;
     }
+  }
 
+  if (conflicting) {
     ec = storage.ReplaceSuffix(first - 1, {});
     if (ec) {
       return std::nullopt;
