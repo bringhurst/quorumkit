@@ -886,6 +886,15 @@ bool LiveReplica::RemoveVoter(uint64_t expected_term, std::string peer, Completi
   return impl_->QueueVoterEdit(expected_term, std::move(peer), false, std::move(done));
 }
 
+bool LiveReplica::SaveSnapshot(Completion done) {
+  return impl_->Enqueue([done = std::move(done)](Impl& state) {
+    const auto ec = state.SaveSnapshot(Now());
+    if (done) {
+      done(ec);
+    }
+  });
+}
+
 void LiveReplica::RequestStop(std::function<void()> done) { impl_->RequestStop(std::move(done)); }
 
 void LiveReplica::Join() {

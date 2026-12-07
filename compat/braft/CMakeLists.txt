@@ -128,6 +128,25 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   target_link_libraries(quorumkit_braft_cpp_node PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine)
   add_library(QuorumKit::BraftNode ALIAS quorumkit_braft_cpp_node)
 
+  if(QUORUMKIT_BRAFT_PROTO_DIR)
+    set(legacy_proto_output "${CMAKE_CURRENT_BINARY_DIR}/legacy-proto")
+    file(MAKE_DIRECTORY "${legacy_proto_output}")
+    foreach(name enum local_file_meta raft)
+      list(APPEND legacy_proto_inputs "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/${name}.proto")
+      list(APPEND legacy_proto_sources "${legacy_proto_output}/braft/${name}.pb.cc")
+      list(APPEND legacy_proto_headers "${legacy_proto_output}/braft/${name}.pb.h")
+    endforeach()
+    add_custom_command(OUTPUT ${legacy_proto_sources} ${legacy_proto_headers}
+      COMMAND protobuf::protoc "--proto_path=${QUORUMKIT_BRAFT_PROTO_DIR}"
+        "--cpp_out=${legacy_proto_output}" ${legacy_proto_inputs}
+      DEPENDS protobuf::protoc ${legacy_proto_inputs}
+      VERBATIM
+    )
+    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/snapshot.cpp ${legacy_proto_sources} ${legacy_proto_headers})
+    target_include_directories(quorumkit_braft_cpp_node PUBLIC "${legacy_proto_output}")
+    target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_CPP_SNAPSHOTS=1)
+  endif()
+
   if(BUILD_TESTING)
     add_executable(quorumkit_braft_state_machine_test tests/legacy_state_machine.cpp)
     target_compile_options(quorumkit_braft_state_machine_test PRIVATE -UNDEBUG)

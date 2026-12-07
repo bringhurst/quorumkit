@@ -98,6 +98,10 @@ class LiveReplica final {
   [[nodiscard]] bool AddVoter(uint64_t expected_term, std::string peer, Completion done);
   [[nodiscard]] bool RemoveVoter(uint64_t expected_term, std::string peer, Completion done);
 
+  // Capture at the current applied index on the worker. Done runs after
+  // publication. A false result means done will not run.
+  [[nodiscard]] bool SaveSnapshot(Completion done);
+
   // Done runs after the storage lock is released. It runs on the replica
   // worker unless shutdown has already finished. It must not wait on a worker.
   void RequestStop(std::function<void()> done = {});

@@ -2,12 +2,21 @@
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <mutex>
+#include <thread>
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+#include <braft/local_file_meta.pb.h>
+#include <braft/raft.pb.h>
+#include <braft/storage.h>
+#endif
 
 namespace {
 
@@ -33,6 +42,8 @@ class DataDirectory {
     options.election_timeout_ms = 300;
     return options;
   }
+
+  std::string SnapshotUri() const { return "local://" + (path_ / "snapshot").string(); }
 
  private:
   std::filesystem::path path_;
@@ -112,6 +123,57 @@ class App final : public braft::StateMachine {
 
   void on_shutdown() override { ++closed; }
 
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  void on_snapshot_save(braft::SnapshotWriter* writer, braft::Closure* done) override {
+    if (fail_snapshot.exchange(false)) {
+      done->status().set_error(EIO, "Capture failed");
+      done->Run();
+      return;
+    }
+
+    const auto path = std::filesystem::path(writer->get_path()) / "state";
+    std::ofstream file(path);
+    {
+      std::scoped_lock lock(mutex_);
+      for (const auto& text : data_) {
+        file << text << '\n';
+      }
+    }
+
+    file.close();
+    assert(file);
+    braft::LocalFileMeta metadata;
+    metadata.set_user_meta("schema=1");
+    metadata.set_checksum("test-checksum");
+    assert(writer->add_file("state", &metadata) == 0);
+    assert(writer->add_file("state", &metadata) != 0);
+    snapshot_completion_ = std::jthread([done] { done->Run(); });
+  }
+
+  int on_snapshot_load(braft::SnapshotReader* reader) override {
+    braft::SnapshotMeta snapshot;
+    assert(reader->load_meta(&snapshot) == 0 && snapshot.last_included_index() > 0 && snapshot.peers_size() == 1);
+    braft::LocalFileMeta metadata;
+    assert(reader->get_file_meta("state", &metadata) == 0 && metadata.user_meta() == "schema=1" &&
+           metadata.checksum() == "test-checksum");
+
+    std::ifstream file(std::filesystem::path(reader->get_path()) / "state");
+    assert(file);
+    std::scoped_lock lock(mutex_);
+    data_.clear();
+    for (std::string line; std::getline(file, line);) {
+      data_.push_back(line);
+    }
+
+    voters_ = static_cast<std::size_t>(snapshot.peers_size());
+    ++restores;
+    return file.eof() ? 0 : EIO;
+  }
+
+  int restores = 0;
+  std::atomic<bool> fail_snapshot = false;
+#endif
+
   void on_error(const braft::Error& error) override {
     assert(error.type() == braft::ERROR_TYPE_STATE_MACHINE);
     failed_.set_value(error.status().error_code());
@@ -143,6 +205,9 @@ class App final : public braft::StateMachine {
   std::size_t voters_ = 0;
   int64_t term_ = 0;
   std::promise<int> failed_;
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  std::jthread snapshot_completion_;
+#endif
 };
 
 int Submit(braft::Node& node, const char* bytes, int64_t term = -1) {
@@ -240,9 +305,57 @@ void StopOnApplyFailure() {
   assert(status.state == braft::STATE_ERROR);
 }
 
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+void CaptureAndReopen() {
+  DataDirectory directory;
+  Server server;
+  {
+    App app;
+    braft::Node node("snapshots", server.peer());
+    auto options = directory.Options(app);
+    options.initial_conf.add_peer(server.peer());
+    options.snapshot_uri = directory.SnapshotUri();
+    options.snapshot_interval_s = 0;
+    assert(node.init(options) == 0);
+    (void)app.WaitForLeader();
+    assert(Submit(node, "checkpoint") == 0);
+
+    app.fail_snapshot = true;
+    Done failed;
+    node.snapshot(&failed);
+    assert(failed.Result() == EIO);
+
+    Done saved;
+    node.snapshot(&saved);
+    assert(saved.Result() == 0);
+    assert(Submit(node, "suffix") == 0);
+  }
+
+  App recovered;
+  braft::Node node("snapshots", server.peer());
+  auto options = directory.Options(recovered);
+  options.snapshot_uri = directory.SnapshotUri();
+  options.snapshot_interval_s = 0;
+  assert(node.init(options) == 0 && recovered.restores == 1);
+  (void)recovered.WaitForLeader();
+  assert(Submit(node, "reopened") == 0);
+  recovered.WaitForDataAndVoters({"checkpoint", "suffix", "reopened"}, 1);
+
+  braft::UserLog log;
+  assert(node.read_committed_user_log(1, &log).error_code() == braft::ELOGDELETED);
+  braft::NodeStatus status;
+  node.get_status(&status);
+  assert(node.read_committed_user_log(status.first_index, &log).ok());
+  assert(log.log_data().to_string() == "suffix");
+}
+#endif
+
 }  // namespace
 
 int main() {
   ChangeAndTransfer();
   StopOnApplyFailure();
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  CaptureAndReopen();
+#endif
 }

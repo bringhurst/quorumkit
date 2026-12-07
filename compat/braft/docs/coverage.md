@@ -36,9 +36,20 @@ opening and closing a node, applying tasks, reporting node status, reading
 local applied data, adding and removing voters, replacing the voter list,
 and transferring leadership. The node
 uses local `log` and `raft_meta` directories under one replica directory.
-Set `disable_cli` and leave `snapshot_uri` empty. Lease validation stays off.
-Close the nodes before destroying their server. Run blocking node methods
-outside the replica callbacks. The target covers part of the braft C++ ABI.
+Set `disable_cli`. Lease validation stays off. Close the nodes before
+destroying their server. Run blocking node methods outside the replica
+callbacks. The target covers part of the braft C++ ABI.
+
+Set `QUORUMKIT_BRAFT_PROTO_DIR` to the source directory containing the
+`braft/*.proto` files used to build the selected headers. The shim can then
+capture and restore through the braft snapshot callbacks. Point
+`snapshot_uri` at the replica's local `snapshot` directory and use the same
+protobuf compiler and library as the application. The runtime writes the
+snapshot position and voter lists. The application adds local payload files
+and their metadata through the writer. Finish using the writer before
+running the save closure. The replica worker waits for that closure before
+it can apply more entries or stop. A save callback must not wait for other
+work on the same replica.
 
 The adapter rejects voter lists with witnesses in configuration records and
 snapshots. The CLI does not serve `reset_peer`, which bypasses the normal
