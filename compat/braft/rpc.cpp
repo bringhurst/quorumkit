@@ -12,7 +12,6 @@
 #include <utility>
 
 #include "append_entries.pb.h"
-#include "quorumkit/braft/follower_receiver.hpp"
 #include "request_vote.pb.h"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
@@ -258,26 +257,6 @@ void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcRepl
 
   auto* pending = call.release();
   channel.CallMethod(descriptor, &pending->controller, pending->request.get(), pending->response.get(), pending);
-}
-
-std::error_code HandleFollowerRpc(FollowerReceiver& follower, RpcMethod method, const RpcPacket& request,
-                                  RpcPacket& response) {
-  if (method == RpcMethod::kAppendEntries) {
-    return follower.AppendEntries(request.body, request.attachment, response.body);
-  }
-
-  if (!request.attachment.empty()) {
-    return std::make_error_code(std::errc::invalid_argument);
-  }
-
-  switch (method) {
-    case RpcMethod::kPreVote:
-      return follower.PreVote(request.body, response.body);
-    case RpcMethod::kRequestVote:
-      return follower.RequestVote(request.body, response.body);
-    default:
-      return std::make_error_code(std::errc::operation_not_supported);
-  }
 }
 
 }  // namespace quorumkit::braft

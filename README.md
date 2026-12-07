@@ -123,7 +123,8 @@ The host owns snapshot files and directory publication.
 Configure Northguard with `-DQUORUMKIT_SOURCE_DIR=/path/to/quorumkit` and
 build `test_quorumkit_hard_state`, `test_quorumkit_log_record`,
 `test_quorumkit_append_entries`, `test_quorumkit_follower`,
-`test_quorumkit_snapshot`, and `test_quorumkit_rpc`. Run `ctest -L quorumkit`
+`test_quorumkit_snapshot`, `test_quorumkit_rpc`, and `test_quorumkit_driver`.
+Run `ctest -L quorumkit`
 in that build directory.
 The storage tests reopen term, vote, log, and snapshot metadata with braft.
 They also read and write records using both segment checksums.
@@ -180,6 +181,13 @@ manifest and a file in several chunks.
 Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 `pkg-config`. The adapter also builds when the parent provides `brpc::brpc`.
 
-The proofs cover the Lean rules. The host still needs to schedule election
-timeouts, heartbeats, and replication retries. Snapshot installation,
-leadership transfer, and broker integration still need drivers.
+[`Driver`](compat/braft/include/quorumkit/braft/driver.hpp) schedules elections,
+heartbeats, and replication retries on one thread. Feed it monotonic time and
+RPC events. Send the drained requests and pass back each token on completion
+or timeout. `NextDeadline()` tells the host when to call `Tick()`. The driver
+checks the expected term on proposals and applies commits in order. It stops
+on apply errors. The Northguard driver tests use a virtual clock and a network
+queue to test failover, log repair, membership changes, and replay.
+
+The proofs cover the Lean rules. Snapshot installation, leadership transfer,
+and broker integration still need drivers.

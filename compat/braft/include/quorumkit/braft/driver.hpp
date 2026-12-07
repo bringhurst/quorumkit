@@ -1,0 +1,91 @@
+#ifndef QUORUMKIT_BRAFT_DRIVER_HPP
+#define QUORUMKIT_BRAFT_DRIVER_HPP
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <system_error>
+#include <vector>
+
+#include "quorumkit/braft/follower_receiver.hpp"
+#include "quorumkit/braft/message.hpp"
+
+namespace quorumkit::braft {
+
+using TimeMs = uint64_t;
+
+struct DriverOptions {
+  uint32_t election_timeout_ms = 1000;
+  uint32_t election_jitter_ms = 1000;
+  uint32_t heartbeat_ms = 100;
+  uint64_t seed = 0;
+  std::size_t max_entries_per_append = 128;
+  std::size_t max_bytes_per_append = 64 * 1024 * 1024;
+};
+
+struct RequestToken {
+  std::string peer;
+  RpcMethod method;
+  uint64_t term = 0;
+  uint64_t round = 0;
+  uint64_t append_id = 0;
+};
+
+struct OutboundRequest {
+  RequestToken token;
+  RpcPacket packet;
+};
+
+// Call on one thread. The host owns the clock, network, and application.
+// Drain requests after each call and pass the token back with each result.
+// Apply runs on the same thread and must not call back into the driver.
+class Driver final {
+ public:
+  using Apply = std::function<std::error_code(uint64_t index, const StoredLogRecord& record)>;
+
+  [[nodiscard]] static std::unique_ptr<Driver> Open(FollowerOptions replica, DriverOptions options, TimeMs now,
+                                                    Apply apply, std::error_code& ec);
+
+  [[nodiscard]] std::error_code Tick(TimeMs now);
+  [[nodiscard]] std::error_code Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response);
+  [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply);
+  [[nodiscard]] std::vector<OutboundRequest> TakeRequests();
+  [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
+
+  // The position identifies a durable local entry. The host observes its
+  // commit through Apply. A matching term fences proposals across elections.
+  [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
+                                       LogPosition& position);
+  [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
+  [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
+  [[nodiscard]] std::error_code GetStatus(Status& status) const;
+  [[nodiscard]] uint64_t AppliedIndex() const;
+
+ private:
+  Driver(std::unique_ptr<FollowerReceiver> replica, std::string self, DriverOptions options, TimeMs now,
+         uint64_t applied, Apply apply);
+
+  [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
+  [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
+  [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
+  [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
+  [[nodiscard]] std::error_code QueueAppends();
+  [[nodiscard]] std::error_code ApplyCommitted();
+  void ResetElection();
+
+  std::unique_ptr<FollowerReceiver> replica_;
+  std::string self_;
+  DriverOptions options_;
+  Apply apply_;
+  std::vector<OutboundRequest> outgoing_;
+  TimeMs now_;
+  TimeMs election_deadline_;
+  TimeMs heartbeat_deadline_ = 0;
+  uint64_t applied_;
+  uint64_t random_state_;
+  bool stopped_ = false;
+};
+
+}  // namespace quorumkit::braft
+
+#endif

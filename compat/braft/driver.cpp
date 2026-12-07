@@ -1,0 +1,356 @@
+#include "quorumkit/braft/driver.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <set>
+#include <utility>
+
+namespace quorumkit::braft {
+namespace {
+
+std::error_code Stopped() { return std::make_error_code(std::errc::state_not_recoverable); }
+
+TimeMs After(TimeMs now, TimeMs delay) { return now + std::min(delay, std::numeric_limits<TimeMs>::max() - now); }
+
+uint64_t PeerSeed(std::string_view peer, uint64_t seed) {
+  uint64_t hash = 14695981039346656037ULL ^ seed;
+  for (unsigned char byte : peer) {
+    hash = (hash ^ byte) * 1099511628211ULL;
+  }
+
+  return hash;
+}
+
+std::set<std::string> Voters(const VoterConfiguration& configuration) {
+  std::set<std::string> peers(configuration.peers.begin(), configuration.peers.end());
+  peers.insert(configuration.old_peers.begin(), configuration.old_peers.end());
+  return peers;
+}
+
+}  // namespace
+
+Driver::Driver(std::unique_ptr<FollowerReceiver> replica, std::string self, DriverOptions options, TimeMs now,
+               uint64_t applied, Apply apply)
+    : replica_(std::move(replica)),
+      self_(std::move(self)),
+      options_(options),
+      apply_(std::move(apply)),
+      now_(now),
+      election_deadline_(now),
+      applied_(applied),
+      random_state_(PeerSeed(self_, options.seed)) {
+  ResetElection();
+}
+
+std::unique_ptr<Driver> Driver::Open(FollowerOptions options, DriverOptions driver, TimeMs now, Apply apply,
+                                     std::error_code& ec) {
+  if (!apply || driver.heartbeat_ms == 0 || driver.election_timeout_ms <= driver.heartbeat_ms ||
+      driver.max_entries_per_append == 0 || driver.max_bytes_per_append < options.log_options.max_entry_bytes) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  auto self = options.local_peer;
+  const auto applied = options.snapshot.index;
+  auto replica = FollowerReceiver::Open(std::move(options), ec);
+  if (!replica) {
+    return {};
+  }
+
+  return std::unique_ptr<Driver>(
+      new Driver(std::move(replica), std::move(self), driver, now, applied, std::move(apply)));
+}
+
+std::error_code Driver::GetStatus(Status& status) const {
+  if (stopped_) {
+    return Stopped();
+  }
+
+  return replica_->GetStatus(status);
+}
+
+std::optional<TimeMs> Driver::NextDeadline() const {
+  Status status;
+  if (GetStatus(status)) {
+    return std::nullopt;
+  }
+
+  return status.role == QUORUMKIT_LEADER ? heartbeat_deadline_ : election_deadline_;
+}
+
+uint64_t Driver::AppliedIndex() const { return applied_; }
+
+std::vector<OutboundRequest> Driver::TakeRequests() { return std::exchange(outgoing_, {}); }
+
+void Driver::ResetElection() {
+  random_state_ += 0x9e3779b97f4a7c15ULL;
+  auto sample = random_state_;
+  sample = (sample ^ (sample >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  sample = (sample ^ (sample >> 27)) * 0x94d049bb133111ebULL;
+  sample ^= sample >> 31;
+  const auto jitter = sample % (static_cast<uint64_t>(options_.election_jitter_ms) + 1);
+  election_deadline_ = After(now_, options_.election_timeout_ms + jitter);
+}
+
+std::error_code Driver::BeginEvent(TimeMs now, Status& before) {
+  if (now < now_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  now_ = now;
+  return GetStatus(before);
+}
+
+std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
+  Status after;
+  if (auto ec = GetStatus(after)) {
+    stopped_ = true;
+    outgoing_.clear();
+    return result ? result : ec;
+  }
+
+  if (result) {
+    return result;
+  }
+
+  if (reset_election || after.hard_state.term != before.hard_state.term ||
+      (before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER)) {
+    ResetElection();
+  }
+
+  const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
+  if (became_leader) {
+    LogPosition noop;
+    if (auto ec = replica_->AppendLocal(EntryType::kNoOp, {}, noop)) {
+      stopped_ = true;
+      outgoing_.clear();
+      return ec;
+    }
+  }
+
+  if (auto ec = ApplyCommitted()) {
+    return ec;
+  }
+
+  if (became_leader) {
+    return QueueAppends();
+  }
+
+  if (after.role == QUORUMKIT_CANDIDATE &&
+      (before.role != after.role || before.hard_state.term != after.hard_state.term)) {
+    return QueueVotes(false);
+  }
+
+  if (after.pre_vote_term != 0 && before.pre_vote_round != after.pre_vote_round) {
+    return QueueVotes(true);
+  }
+
+  return {};
+}
+
+std::error_code Driver::QueueVotes(bool pre_vote) {
+  for (const auto& peer : Voters(replica_->LatestVoters())) {
+    if (peer == self_) {
+      continue;
+    }
+
+    VoteCall call;
+    const auto ec = pre_vote ? replica_->MakePreVoteRequest(peer, call) : replica_->MakeVoteRequest(peer, call);
+    if (ec) {
+      return ec;
+    }
+
+    outgoing_.push_back({.token = {.peer = peer,
+                                   .method = pre_vote ? RpcMethod::kPreVote : RpcMethod::kRequestVote,
+                                   .term = call.term,
+                                   .round = call.round},
+                         .packet = {.body = std::move(call.body), .attachment = {}}});
+  }
+
+  return {};
+}
+
+std::error_code Driver::QueueAppends() {
+  heartbeat_deadline_ = After(now_, options_.heartbeat_ms);
+  for (const auto& peer : replica_->ReplicationPeers()) {
+    AppendCall call;
+    const auto ec =
+        replica_->MakeAppendRequest(peer, options_.max_entries_per_append, options_.max_bytes_per_append, call);
+    if (ec == std::errc::operation_in_progress || ec == std::errc::result_out_of_range) {
+      continue;
+    }
+
+    if (ec) {
+      Status status;
+      if (replica_->GetStatus(status)) {
+        stopped_ = true;
+        outgoing_.clear();
+      }
+      return ec;
+    }
+
+    outgoing_.push_back({.token = {.peer = peer, .method = RpcMethod::kAppendEntries, .append_id = call.id},
+                         .packet = {.body = std::move(call.body), .attachment = std::move(call.attachment)}});
+  }
+
+  return {};
+}
+
+std::error_code Driver::ApplyCommitted() {
+  while (applied_ < replica_->CommitIndex()) {
+    const auto index = applied_ + 1;
+    StoredLogRecord record;
+    auto ec = replica_->ReadCommitted(static_cast<int64_t>(index), record);
+    if (!ec) {
+      ec = apply_(index, record);
+    }
+
+    if (ec) {
+      stopped_ = true;
+      outgoing_.clear();
+      return ec;
+    }
+
+    applied_ = index;
+  }
+
+  return {};
+}
+
+std::error_code Driver::Tick(TimeMs now) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (before.role == QUORUMKIT_LEADER) {
+    return now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
+  }
+
+  if (now < election_deadline_) {
+    return {};
+  }
+
+  ResetElection();
+  if (!Voters(replica_->LatestVoters()).contains(self_)) {
+    return {};
+  }
+
+  Status after;
+  return EndEvent(before, replica_->BeginPreCampaign(after));
+}
+
+std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  RpcPacket reply;
+  bool reset_election = false;
+  const auto result = HandleFollowerRpc(*replica_, method, request, reply, &reset_election);
+  if (auto ec = EndEvent(before, result, reset_election)) {
+    return ec;
+  }
+
+  response = std::move(reply);
+  return {};
+}
+
+std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (reply && !reply->attachment.empty()) {
+    if (token.method == RpcMethod::kAppendEntries) {
+      if (auto ec = replica_->FinishAppend(token.peer, token.append_id, std::nullopt)) {
+        return EndEvent(before, ec);
+      }
+    }
+
+    return std::make_error_code(std::errc::bad_message);
+  }
+
+  std::error_code result;
+  Status after;
+  switch (token.method) {
+    case RpcMethod::kPreVote:
+      if (reply) {
+        result = replica_->ReceivePreVoteReply(token.peer, token.round, token.term, reply->body, after);
+      }
+      break;
+    case RpcMethod::kRequestVote:
+      if (reply) {
+        result = replica_->ReceiveVoteReply(token.peer, token.term, reply->body, after);
+      }
+      break;
+    case RpcMethod::kAppendEntries:
+      result = replica_->FinishAppend(token.peer, token.append_id,
+                                      reply ? std::optional<std::string_view>{reply->body} : std::nullopt);
+      break;
+    default:
+      return std::make_error_code(std::errc::operation_not_supported);
+  }
+
+  return EndEvent(before, result);
+}
+
+std::error_code Driver::CheckLeader(uint64_t expected_term, Status before) const {
+  if (before.role != QUORUMKIT_LEADER || before.hard_state.term != expected_term) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  return {};
+}
+
+std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  const auto ec = replica_->AppendLocal(EntryType::kData, payload, position);
+  if (auto result = EndEvent(before, ec)) {
+    return result;
+  }
+
+  return QueueAppends();
+}
+
+std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers)))) {
+    return ec;
+  }
+
+  return QueueAppends();
+}
+
+std::error_code Driver::CancelVoterCatchup(TimeMs now, uint64_t expected_term) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  return EndEvent(before, replica_->CancelVoterCatchup());
+}
+
+}  // namespace quorumkit::braft

@@ -47,9 +47,9 @@ class FollowerReceiver final {
 
   // A reply is available only after all changed state is durable.
   [[nodiscard]] std::error_code PreVote(std::string_view request, std::string& response);
-  [[nodiscard]] std::error_code RequestVote(std::string_view request, std::string& response);
+  [[nodiscard]] std::error_code RequestVote(std::string_view request, std::string& response, bool* granted = nullptr);
   [[nodiscard]] std::error_code AppendEntries(std::string_view request, std::string_view attachment,
-                                              std::string& response);
+                                              std::string& response, bool* leader_contact = nullptr);
 
   // Call after the election timeout and pre-vote. A successful campaign
   // status always follows a durable self vote.
@@ -105,7 +105,7 @@ class FollowerReceiver final {
 
   FollowerReceiver(FollowerOptions options, HardState durable, Replica replica, std::unique_ptr<SegmentLog> log);
 
-  [[nodiscard]] std::error_code Vote(std::string_view request, std::string& response, bool pre_vote);
+  [[nodiscard]] std::error_code Vote(std::string_view request, std::string& response, bool pre_vote, bool* granted);
   [[nodiscard]] std::error_code StartCampaign(std::optional<uint64_t> round, Status& status);
   [[nodiscard]] std::error_code MakeElectionRequest(std::string_view peer, bool pre_vote, VoteCall& call) const;
   [[nodiscard]] std::error_code ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,

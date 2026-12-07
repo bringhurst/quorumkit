@@ -8,20 +8,13 @@
 #include <string>
 #include <system_error>
 
+#include "quorumkit/braft/message.hpp"
+
 namespace brpc {
 class Channel;
 }
 
 namespace quorumkit::braft {
-
-class FollowerReceiver;
-
-enum class RpcMethod { kPreVote, kRequestVote, kAppendEntries, kInstallSnapshot, kTimeoutNow, kGetFile };
-
-struct RpcPacket {
-  std::string body;
-  std::string attachment;
-};
 
 using RpcReply = std::function<void(std::error_code, RpcPacket)>;
 using RpcDispatch = std::function<void(RpcMethod, RpcPacket, RpcReply)>;
@@ -36,11 +29,6 @@ using RpcDispatch = std::function<void(RpcMethod, RpcPacket, RpcReply)>;
 // when the request is invalid. The caller keeps the channel and its reply
 // context alive until completion.
 void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket request, RpcReply reply);
-
-// Run on the follower's thread. Snapshot install and transfer need their own
-// handlers. Transport errors do not become Raft replies.
-[[nodiscard]] std::error_code HandleFollowerRpc(FollowerReceiver& follower, RpcMethod method, const RpcPacket& request,
-                                                RpcPacket& response);
 
 }  // namespace quorumkit::braft
 

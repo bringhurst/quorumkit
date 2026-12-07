@@ -19,7 +19,7 @@ target_include_directories(quorumkit_braft_append PUBLIC include PRIVATE "${CMAK
 target_link_libraries(quorumkit_braft_append PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_append APPEND_PATH)
 
-add_library(quorumkit_braft_follower STATIC follower_receiver.cpp leader.cpp request_vote.proto)
+add_library(quorumkit_braft_follower STATIC driver.cpp follower_receiver.cpp leader.cpp message.cpp request_vote.proto)
 target_include_directories(quorumkit_braft_follower PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(
   quorumkit_braft_follower PUBLIC quorumkit_braft_meta quorumkit_braft_log quorumkit_native

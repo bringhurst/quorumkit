@@ -200,14 +200,15 @@ std::error_code FollowerReceiver::Persist(quorumkit::HardState state) {
 }
 
 std::error_code FollowerReceiver::PreVote(std::string_view request, std::string& response) {
-  return Vote(request, response, true);
+  return Vote(request, response, true, nullptr);
 }
 
-std::error_code FollowerReceiver::RequestVote(std::string_view request, std::string& response) {
-  return Vote(request, response, false);
+std::error_code FollowerReceiver::RequestVote(std::string_view request, std::string& response, bool* granted) {
+  return Vote(request, response, false, granted);
 }
 
-std::error_code FollowerReceiver::Vote(std::string_view request, std::string& response, bool pre_vote) {
+std::error_code FollowerReceiver::Vote(std::string_view request, std::string& response, bool pre_vote,
+                                       bool* vote_granted) {
   if (failed_) {
     return Stopped();
   }
@@ -251,11 +252,15 @@ std::error_code FollowerReceiver::Vote(std::string_view request, std::string& re
     return std::make_error_code(std::errc::io_error);
   }
 
+  if (vote_granted) {
+    *vote_granted = granted;
+  }
+
   return {};
 }
 
 std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::string_view attachment,
-                                                std::string& response) {
+                                                std::string& response, bool* leader_contact) {
   if (failed_) {
     return Stopped();
   }
@@ -347,6 +352,10 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
       {.term = durable_.term, .success = edit->accepted, .last_log_index = log_->LastIndex(), .readonly = {}},
       response);
   failed_ = static_cast<bool>(ec);
+  if (!ec && leader_contact) {
+    *leader_contact = message.term == durable_.term;
+  }
+
   return ec;
 }
 
