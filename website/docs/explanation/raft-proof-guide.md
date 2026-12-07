@@ -20,6 +20,14 @@ uses to drive the protocol.
 | [`Replica.lean`][replica] | Track pre-vote rounds, act on term changes, change the active quorum, and step down after losing contact or after a committed configuration removes the leader. | Raft Figure 2 and §6, thesis §4.2.2, §6.2, §9.6 |
 | [`Snapshot.lean`][snapshot] | Check that a snapshot advances commit. Use the term at its last index to decide whether the local suffix can stay. | Raft §7, Figure 13, thesis Chapter 5 |
 
+### Follow commit
+
+`leaderCommit_has_certificate` shows that a commit advance names a local
+entry from the leader's term with a quorum of matches.
+`leaderCommit_covers_replicated` shows that no higher index in the input
+meets those checks. The host still has to report durable matches and pass
+the local entry terms in the range it checks.
+
 ### Follow a voter change
 
 The host tracks acknowledgments and gives Lean the durable match indexes.
