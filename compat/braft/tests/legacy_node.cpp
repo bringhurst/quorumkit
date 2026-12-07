@@ -729,8 +729,10 @@ struct MetaDisk {
   int64_t term = 1;
   braft::PeerId vote;
   bool fail_save = false;
+  bool fail_remove = false;
   unsigned opens = 0;
   unsigned closes = 0;
+  unsigned removals = 0;
 };
 
 class TestMetaStorage final : public braft::RaftMetaStorage {
@@ -768,6 +770,18 @@ class TestMetaStorage final : public braft::RaftMetaStorage {
     return new TestMetaStorage(disk_);
   }
 
+  butil::Status gc_instance(const std::string& parameter, const braft::VersionedGroupId& key) const override {
+    assert(parameter == "test-metadata" && key == "custom-meta_7" && disk_.opens == disk_.closes);
+    ++disk_.removals;
+    if (disk_.fail_remove) {
+      return {EIO, "Could not remove term and vote"};
+    }
+
+    disk_.term = 1;
+    disk_.vote = {};
+    return {};
+  }
+
  private:
   MetaDisk& disk_;
 };
@@ -793,6 +807,13 @@ void OpenRegisteredMetadata() {
   }
 
   std::filesystem::create_directory(directory.Path() / "log");
+#ifdef QUORUMKIT_BRAFT_GC
+  std::filesystem::create_directory(directory.Path() / "snapshot");
+  const braft::GCOptions gc{.vgid = "custom-meta_7",
+                            .log_uri = "local://" + (directory.Path() / "log").string(),
+                            .raft_meta_uri = "test-meta://test- metadata",
+                            .snapshot_uri = directory.SnapshotUri()};
+#endif
   {
     App app;
     braft::Node node("custom-meta", server.peer());
@@ -808,6 +829,11 @@ void OpenRegisteredMetadata() {
     assert(node.init(options(app)) == 0);
     term = app.WaitForLeader();
     assert(Submit(node, "original") == 0);
+
+#ifdef QUORUMKIT_BRAFT_GC
+    assert(braft::gc_raft_data(gc) == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));
+    assert(disk.removals == 0);
+#endif
 
     App other;
     braft::Node same_route("custom-meta", server.peer());
@@ -840,6 +866,17 @@ void OpenRegisteredMetadata() {
   }
   assert(disk.opens == 3 && disk.closes == 3);
   assert(!std::filesystem::exists(directory.Path() / "raft_meta"));
+#ifdef QUORUMKIT_BRAFT_GC
+  disk.fail_remove = true;
+  assert(braft::gc_raft_data(gc) == -1 && errno == EIO);
+  assert(!std::filesystem::exists(directory.Path() / "log"));
+  assert(!std::filesystem::exists(directory.Path() / "snapshot"));
+  assert(disk.removals == 1 && disk.term > term && disk.vote == server.peer());
+
+  disk.fail_remove = false;
+  assert(braft::gc_raft_data(gc) == 0);
+  assert(disk.removals == 2 && disk.term == 1 && disk.vote.is_empty());
+#endif
 }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META

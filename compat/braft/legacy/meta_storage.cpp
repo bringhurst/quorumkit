@@ -50,7 +50,11 @@ class LegacyMeta final : public HardStateStorage {
 
 }  // namespace
 
-std::unique_ptr<HardStateStorage> OpenLegacyMeta(const StorageExtension<::braft::RaftMetaStorage>& extension,
+std::optional<MetaStorageExtension> FindMetaStorageExtension(std::string_view uri) {
+  return FindStorageExtension(uri, ::braft::meta_storage_extension(), {"local", "local-merged", "local-mixed"});
+}
+
+std::unique_ptr<HardStateStorage> OpenLegacyMeta(const MetaStorageExtension& extension,
                                                  const ::braft::VersionedGroupId& key, std::error_code& ec) {
   std::unique_ptr<::braft::RaftMetaStorage> store(extension.type->new_instance(extension.parameter));
   if (!store) {

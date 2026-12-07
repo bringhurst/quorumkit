@@ -197,9 +197,16 @@ and name it in `raft_meta_uri`. The Node shim opens the log before calling
 for reads and writes. The store must sync the term and vote together before
 returning success. A failed write stops the replica. Keep the registered
 prototype alive for the life of the process. The custom store owns its
-files and their locks. Create and sync the other storage directories before
-opening the node. Manage the custom store through its own implementation
-for bootstrap and removal.
+files and their locks. Keep them outside the local log and snapshot
+directories. Create and sync those directories before opening the node.
+Prepare the custom store through its own implementation for bootstrap.
+
+For a registered `raft_meta_uri`, `braft::gc_raft_data` passes the URI
+parameter and `GCOptions::vgid` to the store's `gc_instance` after removing
+and syncing the local log and snapshot directories. Stop the replica
+before removal. The store owns locking, checking the key, and syncing the
+removal. If the metadata operation fails, retry removal on the stopped
+replica. The local directories may already be gone.
 
 The shim builds `braft::gc_raft_data` when `raft.h` declares it. The call
 removes a stopped replica's local stores. Close the node and all snapshot

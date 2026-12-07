@@ -11,9 +11,12 @@
 
 namespace quorumkit::braft::legacy {
 
-[[nodiscard]] std::unique_ptr<HardStateStorage> OpenLegacyMeta(
-    const StorageExtension<::braft::RaftMetaStorage>& extension, const ::braft::VersionedGroupId& key,
-    std::error_code& ec);
+using MetaStorageExtension = StorageExtension<::braft::RaftMetaStorage>;
+
+[[nodiscard]] std::optional<MetaStorageExtension> FindMetaStorageExtension(std::string_view uri);
+[[nodiscard]] std::unique_ptr<HardStateStorage> OpenLegacyMeta(const MetaStorageExtension& extension,
+                                                               const ::braft::VersionedGroupId& key,
+                                                               std::error_code& ec);
 
 }  // namespace quorumkit::braft::legacy
 

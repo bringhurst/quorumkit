@@ -12,8 +12,14 @@ namespace quorumkit::braft::detail {
 [[nodiscard]] StorageDirectories StoragePaths(const FollowerOptions& options);
 enum class MissingDirectory { kReject, kAllow };
 
+struct ExternalStorage {
+  bool log = false;
+  bool hard_state = false;
+};
+
 [[nodiscard]] std::error_code CheckStoragePaths(const StorageDirectories& paths,
-                                                MissingDirectory missing = MissingDirectory::kReject);
+                                                MissingDirectory missing = MissingDirectory::kReject,
+                                                ExternalStorage external = {});
 [[nodiscard]] std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths);
 [[nodiscard]] std::error_code LockDirectory(const std::filesystem::path& path, std::vector<File>& locks);
 [[nodiscard]] std::error_code CheckFlatMetadata(const std::filesystem::path& directory);

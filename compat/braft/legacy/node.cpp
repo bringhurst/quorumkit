@@ -178,10 +178,7 @@ class NodeImpl final {
 #endif
 
     auto metadata = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
-    auto meta_extension = metadata
-                              ? std::nullopt
-                              : compat::legacy::FindStorageExtension(options.raft_meta_uri, meta_storage_extension(),
-                                                                     {"local", "local-merged", "local-mixed"});
+    auto meta_extension = metadata ? std::nullopt : compat::legacy::FindMetaStorageExtension(options.raft_meta_uri);
     if (meta_extension) {
       metadata.emplace();
     }
