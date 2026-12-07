@@ -428,18 +428,21 @@ class NodeImpl final {
     return result.get();
   }
 
-  butil::Status ResetElectionTimeout(int timeout_ms, std::optional<int> drift_ms) {
+  butil::Status ResetElectionTimeout(int timeout_ms, std::optional<int> drift_ms, bool campaign = false) {
     if (timeout_ms < 2 || (drift_ms && *drift_ms < 0)) {
       return {EINVAL, "Invalid election timing"};
     }
 
-    return Run([this, timeout_ms, drift_ms](auto& driver, auto now) -> butil::Status {
+    return Run([this, timeout_ms, drift_ms, campaign](auto& driver, auto now) -> butil::Status {
       if (!drift_ms && timeout_ms > timing_budget_ms_) {
         return {EINVAL, "Election timeout exceeds the timing budget"};
       }
 
       const auto ms = static_cast<uint32_t>(timeout_ms);
-      if (const auto error = driver.SetElectionTiming(now, ms, ms, HeartbeatInterval(ms))) {
+      const auto heartbeat = HeartbeatInterval(ms);
+      const auto error =
+          campaign ? driver.ScheduleCampaign(now, ms, ms, heartbeat) : driver.SetElectionTiming(now, ms, ms, heartbeat);
+      if (error) {
         return ToStatus(error);
       }
 
@@ -674,6 +677,8 @@ void Node::remove_peer(const PeerId& voter, Closure* done) {
       [&](auto& replica, auto term, auto callback) { return replica.RemoveVoter(term, voter.to_string(), callback); },
       done);
 }
+
+butil::Status Node::vote(int timeout_ms) { return _impl->ResetElectionTimeout(timeout_ms, std::nullopt, true); }
 
 butil::Status Node::reset_election_timeout_ms(int timeout_ms) {
   return _impl->ResetElectionTimeout(timeout_ms, std::nullopt);

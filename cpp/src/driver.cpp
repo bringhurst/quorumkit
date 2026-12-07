@@ -148,7 +148,7 @@ std::optional<TimeMs> Driver::NextDeadline() const {
   }
 
   if (status.role != QUORUMKIT_LEADER) {
-    return election_deadline_;
+    return std::min(election_deadline_, campaign_deadline_.value_or(election_deadline_));
   }
 
   auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
@@ -272,6 +272,10 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 
   if (!replica_->CatchingUpVoters()) {
     catchup_deadline_.reset();
+  }
+
+  if (after.role != QUORUMKIT_FOLLOWER) {
+    campaign_deadline_.reset();
   }
 
   ObserveFollowing(after);
@@ -468,10 +472,11 @@ std::error_code Driver::Tick(TimeMs now) {
     return before.role == QUORUMKIT_LEADER && now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
   }
 
-  if (now < election_deadline_) {
+  if (now < std::min(election_deadline_, campaign_deadline_.value_or(election_deadline_))) {
     return {};
   }
 
+  campaign_deadline_.reset();
   ResetElection();
   if (!Voters(replica_->LatestVoters()).contains(self_)) {
     return {};
@@ -482,6 +487,15 @@ std::error_code Driver::Tick(TimeMs now) {
 }
 
 std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms) {
+  return UpdateElectionTiming(now, timeout_ms, jitter_ms, heartbeat_ms, false);
+}
+
+std::error_code Driver::ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms) {
+  return UpdateElectionTiming(now, timeout_ms, jitter_ms, heartbeat_ms, true);
+}
+
+std::error_code Driver::UpdateElectionTiming(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms, uint32_t heartbeat_ms,
+                                             bool campaign) {
   if (!ValidTiming(timeout_ms, heartbeat_ms)) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -489,6 +503,10 @@ std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint3
   Status status;
   if (auto ec = BeginEvent(now, status)) {
     return ec;
+  }
+
+  if (campaign && status.role != QUORUMKIT_FOLLOWER) {
+    return std::make_error_code(std::errc::operation_not_permitted);
   }
 
   options_.election_timeout_ms = timeout_ms;
@@ -500,6 +518,9 @@ std::error_code Driver::SetElectionTiming(TimeMs now, uint32_t timeout_ms, uint3
     quorum_deadline_ = std::min(quorum_deadline_, deadline);
   } else {
     ResetElection();
+    if (campaign || campaign_deadline_) {
+      campaign_deadline_ = election_deadline_;
+    }
   }
 
   return {};

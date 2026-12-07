@@ -111,6 +111,33 @@ void ObserveFollowingBeforeApply() {
   assert((events == std::vector<std::string>{"b:1", "first", "c:2", "second", "stopped"}));
 }
 
+void ScheduleCampaignDuringHeartbeats() {
+  Disk disk;
+  disk.term_vote.term = 4;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  assert(!driver->ScheduleCampaign(2, 15, 0, 3));
+  assert(driver->NextDeadline() == 17);
+  const protocol::AppendHeader heartbeat{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 4, .previous = {}, .leader_commit = 0};
+  protocol::AppendResponse reply;
+  assert(!driver->ReceiveAppend(12, heartbeat, {}, reply) && reply.success);
+  assert(driver->NextDeadline() == 17);
+  assert(!driver->Tick(16) && driver->TakeRequests().empty());
+  assert(!driver->Tick(17));
+  const auto requests = driver->TakeRequests();
+  assert(requests.size() == 1 && requests.front().token.kind == RequestKind::kPreVote);
+  assert(disk.term_vote.term == 4 && !disk.term_vote.voted_for);
+
+  assert(!driver->ReceiveAppend(18, heartbeat, {}, reply) && reply.success);
+  assert(driver->NextDeadline() == 33);
+  assert(!driver->Tick(32) && driver->TakeRequests().empty());
+}
+
 void ChangeElectionTiming() {
   Disk disk;
   std::error_code ec;
@@ -268,6 +295,7 @@ int main() {
   quorumkit::RestoreBeforeTraffic();
   quorumkit::ObserveFollowingBeforeApply();
   quorumkit::ChangeElectionTiming();
+  quorumkit::ScheduleCampaignDuringHeartbeats();
   quorumkit::ReadAppliedData();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();

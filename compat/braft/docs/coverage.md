@@ -48,7 +48,9 @@ Run blocking node methods outside the replica callbacks.
 `reset_election_timeout_ms` changes the local election and heartbeat timers
 without starting an election. The one-argument form keeps the sum of the
 election timeout and clock drift. The two-argument form ignores invalid
-timing. Lease validation stays off. The target covers part of the braft C++ ABI.
+timing. `vote` changes a follower's election timing within the same budget
+and schedules one pre-vote. The campaign still needs votes from a quorum.
+Lease validation stays off. The target covers part of the braft C++ ABI.
 
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the

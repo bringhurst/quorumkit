@@ -348,6 +348,23 @@ void StopOnApplyFailure() {
   assert(status.state == braft::STATE_ERROR);
 }
 
+void RequestElection() {
+  DataDirectory directory;
+  Server server;
+  App app;
+  braft::Node node("election", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  options.election_timeout_ms = 30000;
+  assert(node.init(options) == 0);
+  assert(node.vote(options.election_timeout_ms + options.max_clock_drift_ms + 1).error_code() == EINVAL);
+
+  assert(node.vote(100).ok());
+  (void)app.WaitForLeader();
+  assert(node.vote(100).error_code() == EPERM);
+  assert(Submit(node, "elected") == 0);
+}
+
 void OpenSeparateLocalStores() {
   DataDirectory log_store;
   DataDirectory meta_store;
@@ -534,6 +551,7 @@ int main() {
   ChangeAndTransfer();
   StopOnApplyFailure();
   OpenSeparateLocalStores();
+  RequestElection();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
 #endif
