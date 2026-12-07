@@ -56,6 +56,14 @@ theorem Node.receiveAppend_preserves_vote (node : Node) (append : Append) :
         (node.receiveAppend append).hard.votedFor = node.hard.votedFor) := by
   exact ⟨stepAppend_term_monotone .., fun same => stepAppend_preserves_vote_in_term _ _ _ _ same⟩
 
+/-- A successful append brings the follower to the term it acknowledges. -/
+theorem Node.receiveAppend_accepted_term {node : Node} {append : Append} {edit : AppendEdit}
+    (accepted : (node.planReceive append).2 = some edit) : (node.receiveAppend append).hard.term = append.term := by
+  have current := stepAppend_accepts_current_term _ _ _ _ _ accepted
+  have planned := (stepAppend_edit_of_current_term _ _ _ _ current).symm.trans accepted
+  simp only [Node.receiveAppend, Node.planReceive, stepAppend, UInt64.not_lt.mpr current, ite_false, planned]
+  split <;> rfl
+
 /-- Receiving an append either keeps the old campaign for a stale message
 or clears it because a leader has contacted this replica. -/
 theorem Node.receiveAppend_campaign (node : Node) (append : Append) (c : Campaign)

@@ -144,10 +144,12 @@ private theorem authorized_step {voters before after} (known : Authorized voters
   | send _ _ _ _ _ _ _ _ _ | drop _ | unchanged => exact ⟨known.live, known.writes⟩
   | receive append _ =>
     let node := before.nodes append.recipient
-    exact authorized_update known (current_after_disk_change (known.live append.recipient) (by
-      intro c active
-      exact ⟨node.receiveAppend_campaign append c active,
-        congrArg State.term (node.receiveAppend_campaign_keeps_log append c active).1⟩))
+    have updated := authorized_update (peer := append.recipient) (node := node.receiveAppend append) known
+      (current_after_disk_change (known.live append.recipient) (by
+        intro c active
+        exact ⟨node.receiveAppend_campaign append c active,
+          congrArg State.term (node.receiveAppend_campaign_keeps_log append c active).1⟩))
+    exact ⟨updated.live, updated.writes⟩
   | crash _ => exact authorized_update known (by simp [Current])
   | restart peer => exact authorized_update known (known.live peer)
 
