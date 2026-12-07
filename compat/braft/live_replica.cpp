@@ -177,6 +177,12 @@ std::string LiveRuntime::Address() const { return impl_->endpoint->Address(); }
 struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   using Event = std::function<void(Impl&)>;
 
+  struct VoterChange {
+    uint64_t term;
+    std::vector<std::string> target;
+    Completion done;
+  };
+
   Impl(LiveRuntime::Impl& runtime, Worker& worker, Worker& downloads, Options options, Callbacks callbacks)
       : endpoint(*runtime.endpoint),
         worker(worker),
@@ -462,6 +468,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         if (callbacks.failed) {
           callbacks.failed(ec);
         }
+
+        FinishVoterChange(ec);
       }
       return;
     }
@@ -474,6 +482,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     if (callbacks.view) {
       callbacks.view(view);
     }
+
+    ObserveVoterChange(view);
 
     for (auto& request : driver->TakeRequests()) {
       Send(std::move(request));
@@ -522,6 +532,43 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     return driver->TransferLeadership(Now(), status.hard_state.term, std::move(peer));
+  }
+
+  void ChangeVoters(uint64_t term, std::vector<std::string> peers, Completion done) {
+    const auto ec = voter_change ? std::make_error_code(std::errc::operation_in_progress)
+                                 : driver->ChangeVoters(Now(), term, peers);
+    if (ec) {
+      if (done) {
+        done(ec);
+      }
+      return;
+    }
+
+    voter_change = VoterChange{term, std::move(peers), std::move(done)};
+  }
+
+  void ObserveVoterChange(const ReplicaView& view) {
+    if (!voter_change) {
+      return;
+    }
+
+    const auto& target = voter_change->target;
+    const auto& voters = view.voters.peers;
+    if (!view.changing_voters && view.applied >= view.configuration_index &&
+        std::is_permutation(voters.begin(), voters.end(), target.begin(), target.end())) {
+      FinishVoterChange({});
+    } else if (view.status.role != QUORUMKIT_LEADER || view.status.hard_state.term != voter_change->term) {
+      FinishVoterChange(std::make_error_code(std::errc::operation_not_permitted));
+    } else if (!view.changing_voters) {
+      FinishVoterChange(std::make_error_code(std::errc::timed_out));
+    }
+  }
+
+  void FinishVoterChange(std::error_code ec) {
+    auto change = std::exchange(voter_change, std::nullopt);
+    if (change && change->done) {
+      change->done(ec);
+    }
   }
 
   std::error_code SaveSnapshot(TimeMs now) {
@@ -584,6 +631,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         self->route.reset();
         self->download_reply = {};
         self->driver.reset();
+        self->FinishVoterChange(Canceled());
         if (!self->downloading && !self->pruning) {
           self->FinishStop();
         }
@@ -627,6 +675,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   detail::File directory_lock{-1};
   std::unique_ptr<Driver> driver;
+  std::optional<VoterChange> voter_change;
   RpcEndpoint::Lease route;
   std::map<std::pair<std::string, int>, std::shared_ptr<brpc::Channel>> channels;
   RpcReply download_reply;
@@ -671,6 +720,12 @@ std::unique_ptr<LiveReplica> LiveReplica::Open(std::shared_ptr<LiveRuntime> runt
 
 bool LiveReplica::Post(Command command) {
   return command && impl_->Enqueue([command = std::move(command)](Impl& state) { command(*state.driver, Now()); });
+}
+
+bool LiveReplica::ChangeVoters(uint64_t expected_term, std::vector<std::string> peers, Completion done) {
+  return impl_->Enqueue([expected_term, peers = std::move(peers), done = std::move(done)](Impl& state) mutable {
+    state.ChangeVoters(expected_term, std::move(peers), std::move(done));
+  });
 }
 
 void LiveReplica::RequestStop(std::function<void()> done) { impl_->RequestStop(std::move(done)); }
