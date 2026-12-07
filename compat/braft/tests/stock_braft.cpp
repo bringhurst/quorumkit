@@ -10,12 +10,17 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "quorumkit/braft/live_replica.hpp"
 
@@ -60,9 +65,9 @@ class TempDirectory {
 
 class StockServer {
  public:
-  StockServer() {
-    Require(butil::str2endpoint("127.0.0.1:0", &address_) == 0, "parse braft listen address");
-    {
+  explicit StockServer(butil::EndPoint address = {}) : address_(address) {
+    if (address_.port == 0) {
+      Require(butil::str2endpoint("127.0.0.1:0", &address_) == 0, "parse braft listen address");
       const butil::fd_guard socket(butil::tcp_listen(address_));
       Require(socket >= 0 && butil::get_local_side(socket, &address_) == 0, "reserve braft listen port");
     }
@@ -99,9 +104,9 @@ class Applied {
     ready_.notify_all();
   }
 
-  uint64_t WaitForLeader() {
+  uint64_t WaitForLeader(uint64_t previous_term = 0) {
     std::unique_lock lock(mutex_);
-    Require(ready_.wait_for(lock, kWait, [&] { return term_ > 0; }), "wait for leader");
+    Require(ready_.wait_for(lock, kWait, [&] { return term_ > previous_term; }), "wait for leader in a new term");
     return term_;
   }
 
@@ -193,6 +198,10 @@ class StockNode {
     node_.apply(task);
   }
 
+  void TransferTo(const braft::PeerId& peer) {
+    Require(node_.transfer_leadership_to(peer) == 0, "transfer from stock braft");
+  }
+
  private:
   braft::Node node_;
 };
@@ -206,6 +215,16 @@ void RunCommand(compat::LiveReplica& replica, std::function<std::error_code(comp
           action);
   Require(result.wait_for(kWait) == std::future_status::ready, action);
   Check(result.get(), action);
+}
+
+void Submit(compat::LiveReplica& replica, uint64_t term, std::string_view data) {
+  RunCommand(
+      replica,
+      [term, data = std::string(data)](auto& driver, auto now) {
+        quorumkit::LogPosition position;
+        return driver.Submit(now, term, data, position);
+      },
+      "submit to QuorumKit");
 }
 
 void MixedPeers() {
@@ -248,13 +267,7 @@ void MixedPeers() {
                                 error);
   Check(error, "open mixed QuorumKit replica");
   const auto first_term = applied.WaitForLeader();
-  RunCommand(
-      *replica,
-      [first_term, &first](auto& driver, auto now) {
-        quorumkit::LogPosition position;
-        return driver.Submit(now, first_term, first, position);
-      },
-      "submit to QuorumKit");
+  Submit(*replica, first_term, first);
   applied.WaitForData({first});
   RunCommand(
       *replica,
@@ -343,15 +356,127 @@ void DiskHandoff() {
   recovered.applied.WaitForData({"stock write", "quorumkit write"});
 }
 
+void RollingHandoff() {
+  TempDirectory root;
+  const auto leader_path = root.Path() / "leader";
+  const auto follower_path = root.Path() / "follower";
+  const auto handoff_path = root.Path() / "handoff";
+  std::filesystem::create_directory(leader_path);
+  std::filesystem::create_directory(follower_path);
+  std::filesystem::create_directory(handoff_path);
+
+  StockServer leader_server;
+  StockServer follower_server;
+  auto handoff_server = std::make_unique<StockServer>();
+  const auto leader_peer = leader_server.Peer();
+  const auto follower_peer = follower_server.Peer();
+  const auto handoff_peer = handoff_server->Peer();
+  const std::vector voters{leader_peer, follower_peer, handoff_peer};
+  StockState leader_state;
+  StockState follower_state;
+  StockNode leader(leader_peer, leader_path, voters, leader_state, 1000);
+  StockNode follower(follower_peer, follower_path, voters, follower_state, 4000);
+
+  std::vector<std::string> expected{"before migration"};
+  uint64_t initial_term;
+  {
+    StockState handoff_state;
+    StockNode handoff(handoff_peer, handoff_path, voters, handoff_state, 4000);
+    initial_term = leader_state.applied.WaitForLeader();
+    leader.Submit(initial_term, expected.back());
+    handoff_state.applied.WaitForData(expected);
+  }
+  handoff_server.reset();
+
+  expected.push_back("while the replica is offline");
+  leader.Submit(initial_term, expected.back());
+  leader_state.applied.WaitForData(expected);
+  follower_state.applied.WaitForData(expected);
+
+  uint64_t migrated_term;
+  uint64_t resumed_term;
+  {
+    std::error_code error;
+    auto runtime = compat::LiveRuntime::Start(
+        {.listen = butil::endpoint2str(handoff_peer.addr).c_str(),
+         .authorize = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; }},
+        error);
+    Check(error, "rebind the migrating peer's address");
+
+    Applied applied;
+    auto replica = compat::LiveReplica::Open(
+        runtime,
+        {.replica = {.data_directory = handoff_path,
+                     .group_id = kGroup,
+                     .local_peer = handoff_peer.to_string(),
+                     .snapshot_voters = {}},
+         .driver = {.election_timeout_ms = 4000, .election_jitter_ms = 0, .heartbeat_ms = 60}},
+        {.apply =
+             [&](auto, const auto& entry) {
+               if (entry.type == compat::EntryType::kData) {
+                 applied.Append(entry.payload);
+               }
+
+               return std::error_code{};
+             },
+         .load = {},
+         .capture = {},
+         .view = [&](const auto& view) { applied.Observe(view); },
+         .failed = {}},
+        error);
+    Check(error, "reopen the stock voter with QuorumKit");
+    applied.WaitForData(expected);
+
+    leader.TransferTo(handoff_peer);
+    migrated_term = applied.WaitForLeader(initial_term);
+    expected.push_back("from the migrated leader");
+    Submit(*replica, migrated_term, expected.back());
+    applied.WaitForData(expected);
+    leader_state.applied.WaitForData(expected);
+    follower_state.applied.WaitForData(expected);
+
+    RunCommand(
+        *replica,
+        [migrated_term, target = leader_peer.to_string()](auto& driver, auto now) {
+          return driver.TransferLeadership(now, migrated_term, target);
+        },
+        "transfer back to the stock leader");
+    resumed_term = leader_state.applied.WaitForLeader(migrated_term);
+    replica->RequestStop();
+    replica->Join();
+  }
+
+  expected.push_back("while rolling back");
+  leader.Submit(resumed_term, expected.back());
+  leader_state.applied.WaitForData(expected);
+  follower_state.applied.WaitForData(expected);
+
+  StockServer rollback_server(handoff_peer.addr);
+  StockState recovered;
+  StockNode rolled_back(handoff_peer, handoff_path, {}, recovered, 4000);
+  recovered.applied.WaitForData(expected);
+
+  expected.push_back("after rollback");
+  leader.Submit(resumed_term, expected.back());
+  leader_state.applied.WaitForData(expected);
+  follower_state.applied.WaitForData(expected);
+  recovered.applied.WaitForData(expected);
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
-    MixedPeers();
-    DiskHandoff();
+    if (argc == 2 && std::string_view(argv[1]) == "rolling-handoff") {
+      RollingHandoff();
+    } else {
+      Require(argc == 1, "unknown interop scenario");
+      MixedPeers();
+      DiskHandoff();
+    }
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
