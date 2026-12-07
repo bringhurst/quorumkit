@@ -53,6 +53,17 @@ theorem startElection_raises_term (state next : State) (configuration : Configur
       omega
   · simp [startElection, ready] at started
 
+/-- The campaign takes its identity from the replica that started it.
+The only vote it can count before replies arrive is its own vote. -/
+theorem startElection_self_vote (state next : State) (configuration : Configuration) (peer limit : UInt64)
+    (campaign : Campaign) (started : startElection state configuration peer limit = some (next, campaign)) :
+    campaign.candidate = peer ∧ campaign.votes = [peer] := by
+  unfold startElection at started
+  split at started
+  · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj started)
+    exact ⟨rfl, rfl⟩
+  · contradiction
+
 structure VoteReply where
   peer : UInt64
   requestTerm : UInt64
@@ -67,6 +78,14 @@ def recordGrant (configuration : Configuration) (campaign : Campaign) (reply : V
     { campaign with votes := reply.peer :: campaign.votes }
   else
     campaign
+
+/-- A reply can change the vote list. It cannot change who is running or
+start a campaign in another term. -/
+theorem recordGrant_keeps_candidate_term (configuration : Configuration) (campaign : Campaign) (reply : VoteReply) :
+    (recordGrant configuration campaign reply).candidate = campaign.candidate ∧
+      (recordGrant configuration campaign reply).term = campaign.term := by
+  unfold recordGrant
+  split <;> exact ⟨rfl, rfl⟩
 
 def elected (configuration : Configuration) (campaign : Campaign) : Bool :=
   hasQuorum configuration (campaign.votes.contains ·)
