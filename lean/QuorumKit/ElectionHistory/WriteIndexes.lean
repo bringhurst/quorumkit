@@ -164,18 +164,4 @@ theorem proposals_same_term_index {voters cluster} (reached : Reached voters clu
     (sameTerm : a.entry.term = b.entry.term) (sameIndex : a.prior.length = b.prior.length) : a = b :=
   (reached_indexed reached).unique a first b second sameTerm sameIndex
 
-/-- If two replicas have the same term at one index, they have the same
-command there. The full log matching property also needs prefix agreement
-through that index. -/
-theorem same_term_index_same_entry {voters cluster} (reached : Reached voters cluster)
-    (a b : Peer) (offset : Nat) (x y : Entry)
-    (first : (cluster.nodes a).entries[offset]? = some x)
-    (second : (cluster.nodes b).entries[offset]? = some y) (sameTerm : x.term = y.term) : x = y := by
-  obtain ⟨p, memberP, indexP, entryP⟩ := replica_entry_was_proposed reached a offset x first
-  obtain ⟨q, memberQ, indexQ, entryQ⟩ := replica_entry_was_proposed reached b offset y second
-  have same := proposals_same_term_index reached p q memberP memberQ
-    (congrArg Entry.term entryP |>.trans (sameTerm.trans (congrArg Entry.term entryQ).symm))
-    (indexP.trans indexQ.symm)
-  exact entryP.symm.trans ((congrArg Proposal.entry same).trans entryQ)
-
 end QuorumKit.ElectionHistory

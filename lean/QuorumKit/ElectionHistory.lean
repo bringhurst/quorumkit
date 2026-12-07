@@ -1,4 +1,4 @@
-import QuorumKit.ElectionHistory.WriteIndexes
+import QuorumKit.ElectionHistory.Provenance
 
 /-!
 # Cluster history proofs
