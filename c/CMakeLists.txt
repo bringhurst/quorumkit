@@ -18,16 +18,24 @@ execute_process(
   COMMAND_ERROR_IS_FATAL ANY
 )
 
+# Give every CMake build its own Lake outputs. The source checkout can
+# also run Lake directly while one or more native builds are running.
+set(lean_workspace "${CMAKE_CURRENT_BINARY_DIR}/lean-workspace")
+foreach(file lean-toolchain lakefile.toml lake-manifest.json)
+  configure_file("${quorumkit_root}/${file}" "${lean_workspace}/${file}" COPYONLY)
+  list(APPEND lean_config "${lean_workspace}/${file}")
+endforeach()
+file(CREATE_LINK "${quorumkit_root}/lean" "${lean_workspace}/lean" SYMBOLIC)
+
 file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/*.lean")
-set(lean_archive "${quorumkit_root}/.lake/build/lib/libquorumkit_QuorumKit.a")
+set(lean_archive "${lean_workspace}/.lake/build/lib/libquorumkit_QuorumKit.a")
 set(lean_runtime "${lean_libdir}/${CMAKE_SHARED_LIBRARY_PREFIX}leanshared${CMAKE_SHARED_LIBRARY_SUFFIX}")
 
 add_custom_command(
   OUTPUT "${lean_archive}"
   COMMAND "${QUORUMKIT_LAKE}" build
-  DEPENDS "${quorumkit_root}/lean-toolchain" "${quorumkit_root}/lakefile.toml"
-          "${quorumkit_root}/lake-manifest.json" ${lean_sources}
-  WORKING_DIRECTORY "${quorumkit_root}"
+  DEPENDS ${lean_config} ${lean_sources}
+  WORKING_DIRECTORY "${lean_workspace}"
   VERBATIM
 )
 
