@@ -23,7 +23,7 @@ namespace {
 namespace wire = compat::wire;
 namespace pb = google::protobuf;
 
-constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kGetLeader) + 1;
+constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kCaptureSnapshot) + 1;
 
 struct MethodSpec {
   const char* name;
@@ -62,6 +62,7 @@ class Schema {
         {"timeout_now", wire::TimeoutNowRequest::descriptor(), wire::TimeoutNowResponse::descriptor()},
         {"get_file", wire::GetFileRequest::descriptor(), wire::GetFileResponse::descriptor()},
         {"get_leader", wire::GetLeaderRequest::descriptor(), wire::GetLeaderResponse::descriptor()},
+        {"snapshot", wire::SnapshotRequest::descriptor(), wire::SnapshotResponse::descriptor()},
     }};
     const std::array names{"RaftService", "FileService", "CliService"};
     const std::array starts{std::size_t{0}, static_cast<std::size_t>(RpcMethod::kGetFile),
@@ -186,8 +187,8 @@ class Service final : public pb::Service {
         address.group = fields->GetString(*request, type->FindFieldByName("group_id"));
         const auto* peer = type->FindFieldByName("peer_id");
         address.recipient = fields->GetString(*request, peer);
-        if (id != RpcMethod::kGetLeader) {
-          address.sender = fields->GetString(*request, type->FindFieldByName("server_id"));
+        if (const auto* sender = type->FindFieldByName("server_id")) {
+          address.sender = fields->GetString(*request, sender);
         } else if (fields->HasField(*request, peer) && address.recipient.empty()) {
           call->Complete(std::make_error_code(std::errc::invalid_argument), {});
           return;

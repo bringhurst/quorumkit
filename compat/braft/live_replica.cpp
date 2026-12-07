@@ -284,6 +284,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   void Receive(RpcMethod method, const RpcPacket& packet, RpcReply reply) {
+    if (method == RpcMethod::kCaptureSnapshot) {
+      reply(SaveSnapshot(Now()), {});
+      return;
+    }
+
     RpcPacket response;
     if (method != RpcMethod::kInstallSnapshot) {
       const auto ec = driver->Receive(Now(), method, packet, response);
@@ -490,14 +495,35 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         *due);
   }
 
+  std::error_code SaveSnapshot(TimeMs now) {
+    if (!callbacks.capture) {
+      return Invalid();
+    }
+
+    ReplicaView view;
+    if (auto ec = driver->GetView(view)) {
+      return ec;
+    }
+
+    if (view.applied == view.snapshot.index) {
+      return {};
+    }
+
+    if (auto ec = driver->SaveSnapshot(now, callbacks.capture)) {
+      return ec;
+    }
+
+    saved_through = view.applied;
+    return {};
+  }
+
   void Tick() {
     const auto now = Now();
     (void)driver->Tick(now);
     if (snapshot_due && now >= *snapshot_due) {
       snapshot_due = now + options.snapshot_interval_ms;
-      const auto applied = driver->AppliedIndex();
-      if (applied > saved_through && !driver->SaveSnapshot(now, callbacks.capture)) {
-        saved_through = applied;
+      if (driver->AppliedIndex() > saved_through) {
+        (void)SaveSnapshot(now);
       }
     }
 

@@ -17,8 +17,8 @@ class RpcEndpoint final {
   using Lease = std::shared_ptr<const void>;
   using LookupLeader = std::function<std::optional<std::string>()>;
 
-  // A CLI policy enables leader discovery on this listener. A group query
-  // without a peer ID needs approval for the group and for each peer queried.
+  // The CLI policy runs for each method. A call without a peer ID needs
+  // approval for the group and for each peer it uses.
   [[nodiscard]] static std::unique_ptr<RpcEndpoint> Listen(std::string address, int threads, Authorize authorize,
                                                            std::error_code& ec, Authorize authorize_cli = {});
   ~RpcEndpoint();

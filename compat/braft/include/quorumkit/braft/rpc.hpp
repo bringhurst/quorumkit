@@ -36,7 +36,7 @@ using AddressedRpcDispatch = std::function<void(RpcMethod, const RpcAddress&, Rp
 [[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeFileRpcService(RpcDispatch dispatch);
 
 // Raft calls carry a group, sender, and recipient. File calls carry a reader
-// ID. CLI leader queries carry a group and an optional recipient. The remote
+// ID. CLI calls carry a group and an optional recipient. The remote
 // IP comes from the connection.
 [[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeAddressedRaftRpcService(AddressedRpcDispatch dispatch);
 [[nodiscard]] std::unique_ptr<google::protobuf::Service> MakeAddressedFileRpcService(AddressedRpcDispatch dispatch);

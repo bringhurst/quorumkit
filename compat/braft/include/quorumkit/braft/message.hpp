@@ -8,7 +8,16 @@ namespace quorumkit::braft {
 
 class FollowerReceiver;
 
-enum class RpcMethod { kPreVote, kRequestVote, kAppendEntries, kInstallSnapshot, kTimeoutNow, kGetFile, kGetLeader };
+enum class RpcMethod {
+  kPreVote,
+  kRequestVote,
+  kAppendEntries,
+  kInstallSnapshot,
+  kTimeoutNow,
+  kGetFile,
+  kGetLeader,
+  kCaptureSnapshot,
+};
 
 struct RpcPacket {
   std::string body;

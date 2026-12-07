@@ -30,6 +30,7 @@ std::optional<RequestKind> Kind(RpcMethod method) {
       return RequestKind::kTransfer;
     case RpcMethod::kGetFile:
     case RpcMethod::kGetLeader:
+    case RpcMethod::kCaptureSnapshot:
       return std::nullopt;
   }
 
