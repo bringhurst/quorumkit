@@ -50,6 +50,12 @@ example : (run newLeader).map (entriesAt 2) = some [⟨2, 202⟩] := by decide
 
 example : (run newLeader).map (entriesAt 1) = some [⟨1, 101⟩] := by decide
 
+/-- The same last index does not make an older tip current. A request
+in a fresh election raises the voter's term without getting its vote. -/
+example : (run (newLeader ++ [.restart 1, .timeout 1, .timeout 1, .request 0])).map (fun cluster =>
+    let hard := (cluster.nodes 2).hard
+    (hard.term, hard.votedFor)) = some (3, none) := by decide
+
 /-- The old command is still on disk after restart. Only the new leader's
 append repairs it. The receiver takes the command from the new message. -/
 example : (run (newLeader ++ [.restart 1, .sendAppend 3 1 0 1, .append 0])).map (entriesAt 1) =
