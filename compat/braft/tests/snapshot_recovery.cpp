@@ -102,6 +102,42 @@ void MatchSnapshotReaderToPeerEndpoint() {
   }
 }
 
+void DelayVoteRepliesOnOpen() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-vote-wait.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  for (const auto* name : {"log", "raft_meta", "snapshot"}) {
+    std::filesystem::create_directory(root / name);
+  }
+
+  constexpr auto local = "127.0.0.1:5000:7";
+  constexpr auto remote = "127.0.0.1:5001:7";
+  std::error_code ec;
+  auto driver = compat::Driver::Open(
+      {.data_directory = pattern,
+       .group_id = "g",
+       .local_peer = local,
+       .snapshot_voters = {.peers = {local, remote}, .old_peers = {}}},
+      {.voter_holdoff_ms = 50}, 100, [](auto, const auto&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  compat::RpcPacket request;
+  assert(!compat::detail::EncodeVote({.route = {.group = "g", .from = remote, .to = local}, .term = 2, .last_log = {}},
+                                     request.body));
+  compat::RpcPacket response;
+  quorumkit::protocol::VoteResponse vote;
+  assert(!driver->Receive(149, compat::RpcMethod::kRequestVote, request, response));
+  assert(!compat::detail::DecodeVoteReply(response.body, vote));
+  assert(!vote.granted && vote.rejected_by_lease == true && vote.term == 1);
+
+  assert(!driver->Receive(150, compat::RpcMethod::kRequestVote, request, response));
+  assert(!compat::detail::DecodeVoteReply(response.body, vote));
+  assert(vote.granted && !vote.rejected_by_lease && vote.term == 2);
+
+  driver.reset();
+  std::filesystem::remove_all(pattern);
+}
+
 void RejectInvalidStorageDirectories() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-paths.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -464,6 +500,7 @@ void PruneOnlySupersededSnapshots() {
 int main() {
   OpenExternalLog();
   MatchSnapshotReaderToPeerEndpoint();
+  DelayVoteRepliesOnOpen();
   RejectInvalidStorageDirectories();
   VerifyBeforeRebasing();
   RecoverPublishedSnapshot(true);

@@ -631,6 +631,92 @@ void CaptureUpdatesSnapshotPosition() {
   assert(disk.first == position.index + 1 && disk.log.empty());
 }
 
+void WaitBeforeCampaigning() {
+  auto timing = kTiming;
+  timing.voter_holdoff_ms = 80;
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), timing, std::make_unique<MemoryStorage>(disk), {}, 100,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && driver->NextDeadline() == 180);
+  assert(!driver->ScheduleCampaign(101, 20, 0, 5) && driver->NextDeadline() == 180);
+  assert(!driver->Tick(179) && driver->TakeRequests().empty() && disk.term_vote.term == 0);
+  assert(!driver->Tick(180));
+  const auto sent = driver->TakeRequests();
+  assert(sent.size() == 1 && sent.front().token.kind == RequestKind::kPreVote);
+}
+
+void HoldVotesAfterLeaderContact() {
+  const protocol::Route route{.group = "g", .from = "b", .to = "a"};
+  auto timing = kTiming;
+  timing.voter_holdoff_ms = 80;
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), timing, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  protocol::AppendResponse append_reply;
+  assert(!driver->ReceiveAppend(65, {.route = route, .term = 2, .previous = {}, .leader_commit = 0}, {}, append_reply));
+  assert(append_reply.success && driver->NextDeadline() == 145);
+  assert(!driver->ReceiveAppend(70, {.route = route, .term = 1, .previous = {}, .leader_commit = 0}, {}, append_reply));
+  assert(!append_reply.success && driver->NextDeadline() == 145);
+
+  protocol::VoteResponse vote;
+  assert(!driver->ReceiveVote(90, {.route = route, .term = 1, .last_log = {}}, true, vote));
+  assert(!vote.granted && vote.rejected_by_lease == false);
+  for (auto pre_vote : {true, false}) {
+    assert(!driver->ReceiveVote(91, {.route = route, .term = 3, .last_log = {}}, pre_vote, vote));
+    assert(!vote.granted && vote.rejected_by_lease == true && vote.term == 2);
+  }
+  assert(disk.term_vote.term == 2 && !disk.term_vote.voted_for);
+
+  protocol::TransferResponse transfer;
+  assert(!driver->ReceiveTransfer(144, {.route = route, .term = 2}, transfer) && !transfer.accepted);
+  assert(!driver->ReceiveTransfer(145, {.route = route, .term = 2}, transfer) && transfer.accepted);
+  assert(disk.term_vote.term == 3 && disk.term_vote.voted_for == "a");
+}
+
+void HoldVotesAfterSnapshotAndReopen() {
+  const protocol::Route route{.group = "g", .from = "b", .to = "a"};
+  auto timing = kTiming;
+  timing.voter_holdoff_ms = 80;
+  Disk disk;
+  disk.term_vote = {.term = 1, .voted_for = "b"};
+  std::error_code ec;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(
+        Config(), timing, std::make_unique<MemoryStorage>(disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  };
+  auto driver = open(0);
+  assert(driver && !ec);
+  const protocol::VoteRequest vote{.route = route, .term = 2, .last_log = {}};
+  protocol::VoteResponse response;
+  assert(!driver->ReceiveVote(79, vote, false, response) && !response.granted);
+  assert(disk.term_vote.term == 1 && disk.term_vote.voted_for == "b");
+
+  SnapshotAdmission admission;
+  const protocol::SnapshotRequest snapshot{
+      .route = route, .term = 1, .snapshot = {.position = {.term = 1, .index = 1}, .voters = Config().initial_voters}};
+  assert(!driver->BeginSnapshotInstall(85, snapshot, [] { return std::error_code{}; }, admission));
+  assert(driver->NextDeadline() == 165);
+  protocol::SnapshotResponse installed;
+  assert(!driver->CompleteSnapshotInstall(90, std::get<uint64_t>(admission), nullptr, installed));
+  assert(!installed.success);
+  assert(!driver->ReceiveVote(164, vote, false, response) && !response.granted);
+
+  driver.reset();
+  driver = open(10);
+  assert(driver && !ec && driver->NextDeadline() == 90);
+  assert(!driver->ReceiveVote(89, vote, false, response) && !response.granted && response.rejected_by_lease == true);
+  assert(disk.term_vote.term == 1 && disk.term_vote.voted_for == "b");
+  assert(!driver->ReceiveVote(90, vote, false, response) && response.granted && !response.rejected_by_lease);
+  assert(disk.term_vote.term == 2 && disk.term_vote.voted_for == "b");
+}
+
 void StopOnRequiredWriteFailure() {
   Disk disk;
   auto applied = 0;
@@ -833,6 +919,9 @@ int main() {
   quorumkit::WaitForLearnerMatch(1);
   quorumkit::ReadOnlyFollowers();
   quorumkit::CaptureUpdatesSnapshotPosition();
+  quorumkit::WaitBeforeCampaigning();
+  quorumkit::HoldVotesAfterLeaderContact();
+  quorumkit::HoldVotesAfterSnapshotAndReopen();
   quorumkit::StopOnRequiredWriteFailure();
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
