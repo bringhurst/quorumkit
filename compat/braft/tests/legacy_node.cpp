@@ -399,6 +399,28 @@ void CheckElectionFlags() {
   assert(Submit(node, "timed write") == 0);
 }
 
+void RejectLeaderLease() {
+  GFLAGS_NAMESPACE::FlagSaver flags;
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "true").empty());
+
+  DataDirectory directory;
+  Server server;
+  App app;
+  braft::Node node("lease", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  assert(node.init(options) == ENOTSUP);
+  assert(std::filesystem::is_empty(directory.Path()));
+  assert(app.closed == 0);
+
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty());
+  assert(node.init(options) == 0);
+  (void)app.WaitForLeader();
+  braft::LeaderLeaseStatus lease;
+  node.get_leader_lease_status(&lease);
+  assert(lease.state == braft::LEASE_DISABLED && !node.is_leader_lease_valid());
+}
+
 void RequestElection() {
   DataDirectory directory;
   Server server;
@@ -690,6 +712,7 @@ int main(int argc, char** argv) {
   StopOnApplyFailure();
   OpenSeparateLocalStores();
   CheckElectionFlags();
+  RejectLeaderLease();
   RequestElection();
   BootstrapReplica(0);
 #ifdef QUORUMKIT_BRAFT_MERGED_META

@@ -27,6 +27,10 @@ two owners from opening the same files.
 
 ## Rolling handoff
 
+Set `raft_enable_leader_lease=false` on every peer before a mixed rollout.
+Move lease-based application reads to a path that uses the Raft log before
+starting the handoff.
+
 Keep a quorum online. Stop and join a follower before opening its directory
 with QuorumKit. Keep its group, address, and peer ID. Wait for it to catch up
 before switching another voter. To roll back a QuorumKit leader, transfer
