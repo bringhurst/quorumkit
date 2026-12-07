@@ -198,7 +198,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   bool Enqueue(Event event, bool completion = false, std::size_t rpc_bytes = 0) {
     std::scoped_lock lock(ingress);
-    if (closing || (!completion && queued >= options.max_queued) ||
+    if (!accepting || closing || (!completion && queued >= options.max_queued) ||
         rpc_bytes > options.max_queued_rpc_bytes - queued_rpc_bytes) {
       return false;
     }
@@ -220,6 +220,40 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     return true;
   }
 
+  RpcEndpoint::Lease ReserveRoute(std::error_code& ec) {
+    RpcEndpoint::LookupLeader lookup;
+    if (cli_enabled) {
+      lookup = [weak = weak_from_this()]() -> std::optional<std::string> {
+        if (auto self = weak.lock()) {
+          std::scoped_lock lock(self->ingress);
+          if (self->accepting && !self->closing) {
+            return self->known_leader;
+          }
+        }
+
+        return std::nullopt;
+      };
+    }
+
+    return endpoint.Register(
+        options.replica.group_id, options.replica.local_peer,
+        [weak = weak_from_this()](auto method, auto packet, auto reply) {
+          const auto self = weak.lock();
+          if (!self) {
+            reply(Canceled(), {});
+            return;
+          }
+
+          const auto bytes = packet.body.size() + packet.attachment.size();
+          if (!self->Enqueue([method, packet = std::move(packet),
+                              reply](Impl& state) mutable { state.Receive(method, packet, std::move(reply)); },
+                             false, bytes)) {
+            reply(Busy(), {});
+          }
+        },
+        ec, std::move(lookup), cli_enabled);
+  }
+
   std::error_code Open() {
     const std::string address(detail::PeerEndpoint(options.replica.local_peer));
     if (address.empty()) {
@@ -230,6 +264,12 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     if (paths.snapshot.empty() && (callbacks.load || callbacks.capture || options.prune_snapshots ||
                                    options.snapshot_interval_ms != 0 || options.driver.start_snapshot_reader)) {
       return Invalid();
+    }
+
+    std::error_code ec;
+    auto registration = ReserveRoute(ec);
+    if (!registration) {
+      return ec;
     }
 
     std::vector<detail::File> storage_locks;
@@ -249,7 +289,6 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       }
     }
 
-    std::error_code ec;
     const Driver::StartupCallbacks startup{
         .prepare = callbacks.prepare, .load = callbacks.load, .following_changed = callbacks.following_changed};
     auto opened = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec, &startup);
@@ -257,46 +296,17 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return ec;
     }
 
-    RpcEndpoint::LookupLeader lookup;
-    if (cli_enabled) {
-      lookup = [weak = weak_from_this()]() -> std::optional<std::string> {
-        if (auto self = weak.lock()) {
-          std::scoped_lock lock(self->ingress);
-          if (!self->closing) {
-            return self->known_leader;
-          }
-        }
-
-        return std::nullopt;
-      };
-    }
-
-    route = endpoint.Register(
-        options.replica.group_id, options.replica.local_peer,
-        [weak = weak_from_this()](auto method, auto packet, auto reply) {
-          const auto self = weak.lock();
-          if (!self) {
-            reply(Canceled(), {});
-            return;
-          }
-
-          const auto bytes = packet.body.size() + packet.attachment.size();
-          if (!self->Enqueue([method, packet = std::move(packet),
-                              reply](Impl& state) mutable { state.Receive(method, packet, std::move(reply)); },
-                             false, bytes)) {
-            reply(Busy(), {});
-          }
-        },
-        ec, std::move(lookup), cli_enabled);
-    if (!route) {
-      return ec;
-    }
-
     directory_locks = std::move(storage_locks);
     driver = std::move(opened);
+    route = std::move(registration);
     saved_through = driver->AppliedIndex();
     if (options.snapshot_interval_ms != 0 && callbacks.capture) {
       snapshot_due = Now() + options.snapshot_interval_ms;
+    }
+
+    {
+      std::scoped_lock lock(ingress);
+      accepting = true;
     }
 
     AfterEvent();
@@ -761,6 +771,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::optional<std::string> known_leader;
   std::size_t queued = 0;
   std::size_t queued_rpc_bytes = 0;
+  bool accepting = false;
   bool closing = false;
   bool stop_complete = false;
   std::vector<std::function<void()>> stop_callbacks;

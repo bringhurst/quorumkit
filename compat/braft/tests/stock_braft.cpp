@@ -670,6 +670,72 @@ void AuthenticateRaftAndSnapshot() {
   first_server.Join();
 }
 
+void ReserveRouteBeforePrepare() {
+  TempDirectory root;
+  std::error_code error;
+  auto runtime =
+      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return true; }}, error);
+  Check(error, "start a listener for the opening replica");
+  const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
+  const auto sender = braft::PeerId("127.0.0.1:7:7").to_string();
+  const compat::LiveReplica::Options options{.replica = {.data_directory = root.Path() / "first",
+                                                         .group_id = kGroup,
+                                                         .local_peer = local,
+                                                         .snapshot_voters = {.peers = {sender}, .old_peers = {}}}};
+  const auto apply = [](auto, const auto&) { return std::error_code{}; };
+
+  auto preparing = std::make_shared<std::promise<void>>();
+  auto entered = preparing->get_future();
+  std::promise<void> release;
+  auto failed = std::async(std::launch::async, [&, gate = release.get_future().share()] {
+    std::error_code ec;
+    auto replica = compat::LiveReplica::Open(runtime, options,
+                                             {.apply = apply,
+                                              .prepare =
+                                                  [preparing, gate] {
+                                                    preparing->set_value();
+                                                    (void)gate.wait_for(kWait);
+                                                    return std::make_error_code(std::errc::io_error);
+                                                  }},
+                                             ec);
+    Require(!replica, "fail open when application prepare fails");
+    return ec;
+  });
+  Require(entered.wait_for(kWait) == std::future_status::ready, "wait for application preparation");
+
+  brpc::Channel channel;
+  brpc::ChannelOptions client;
+  client.protocol = "baidu_std";
+  client.max_retry = 0;
+  client.timeout_ms = 2000;
+  Require(channel.Init(runtime->Address().c_str(), &client) == 0, "connect to the opening replica");
+  braft::AppendEntriesRequest append;
+  append.set_group_id(kGroup);
+  append.set_server_id(sender);
+  append.set_peer_id(local);
+  append.set_term(5);
+  append.set_prev_log_term(0);
+  append.set_prev_log_index(0);
+  append.set_committed_index(0);
+  auto done = std::make_shared<std::promise<std::error_code>>();
+  auto reply = done->get_future();
+  compat::SendRpc(channel, compat::RpcMethod::kAppendEntries, {.body = append.SerializeAsString(), .attachment = {}},
+                  [done](auto ec, auto) { done->set_value(ec); });
+  const auto ready = reply.wait_for(kWait);
+  release.set_value();
+  Require(ready == std::future_status::ready && reply.get() == std::errc::no_buffer_space,
+          "reject Raft requests before application preparation finishes");
+  Require(failed.get() == std::errc::io_error, "return the prepare error");
+
+  auto first = compat::LiveReplica::Open(runtime, options, {.apply = apply}, error);
+  Check(error, "reopen the same route and stores after failed preparation");
+  auto other = options;
+  other.replica.data_directory = root.Path() / "second";
+  auto duplicate = compat::LiveReplica::Open(runtime, other, {.apply = apply}, error);
+  Require(!duplicate && error == std::errc::address_in_use, "reject the duplicate route");
+  Require(!std::filesystem::exists(other.replica.data_directory), "leave the rejected replica stores untouched");
+}
+
 void LimitWaitingRpcBytes() {
   TempDirectory root;
   std::error_code error;
@@ -1608,6 +1674,7 @@ int main(int argc, char** argv) {
       Require(argc == 1, "unknown interop scenario");
       AttachListener();
       AuthenticateRaftAndSnapshot();
+      ReserveRouteBeforePrepare();
       LimitWaitingRpcBytes();
       ReadOnlyWhenQueueFull();
       VoterChangeCompletion();
