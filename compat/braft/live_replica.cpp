@@ -17,6 +17,7 @@
 
 #include "cli.pb.h"
 #include "file.hpp"
+#include "ip_address.hpp"
 #include "peer_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "segment_storage.hpp"
@@ -121,7 +122,8 @@ struct Connection {
 };
 
 std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_ms,
-                                       std::shared_ptr<const brpc::Authenticator> authenticator) {
+                                       std::shared_ptr<const brpc::Authenticator> authenticator,
+                                       const char* load_balancer = nullptr) {
   auto connection = std::make_shared<Connection>(std::move(authenticator));
   brpc::ChannelOptions options;
   options.protocol = "baidu_std";
@@ -129,11 +131,57 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
   options.timeout_ms = timeout_ms;
   options.connect_timeout_ms = std::min(1000, timeout_ms);
   options.auth = connection->authenticator.get();
-  if (connection->channel.Init(address.c_str(), &options) != 0) {
+  if (connection->channel.Init(address.c_str(), load_balancer, &options) != 0) {
     return {};
   }
 
   return {connection, &connection->channel};
+}
+
+bool IsIpEndpoint(const std::string& address) {
+  butil::EndPoint endpoint;
+  if (address.empty() || detail::EndpointPrefix(address) != address ||
+      butil::str2endpoint(address.c_str(), &endpoint) != 0) {
+    return false;
+  }
+
+  const auto port = std::string_view(address).substr(address.rfind(':') + 1);
+  if (port.find_first_not_of('0') == std::string_view::npos) {
+    return false;
+  }
+
+  // A mapped IPv6 literal would dial IPv4 and bypass a family restriction.
+  return address.front() != '[' || detail::IpAddress(endpoint).find(':') != std::string::npos;
+}
+
+bool AllowsOutbound(const std::string& address, LiveRuntime::OutboundFamily family) {
+  using Family = LiveRuntime::OutboundFamily;
+  return family == Family::kAny || (IsIpEndpoint(address) && (address.front() == '[') == (family == Family::kIPv6));
+}
+
+std::string AddressPool(std::vector<std::string> addresses, LiveRuntime::OutboundFamily family) {
+  if (addresses.empty() || !std::ranges::all_of(addresses, IsIpEndpoint)) {
+    return {};
+  }
+
+  std::erase_if(addresses, [family](const auto& address) { return !AllowsOutbound(address, family); });
+  if (addresses.empty()) {
+    return {};
+  }
+
+  std::ranges::sort(addresses);
+  addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
+  if (addresses.size() == 1) {
+    return std::move(addresses.front());
+  }
+
+  std::string pool = "list://" + addresses.front();
+  for (std::size_t i = 1; i < addresses.size(); ++i) {
+    pool += ',';
+    pool += addresses[i];
+  }
+
+  return pool;
 }
 
 std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
@@ -181,6 +229,8 @@ std::error_code WaitForSnapshotRetry(std::chrono::steady_clock::duration elapsed
 struct LiveRuntime::Impl {
   std::unique_ptr<RpcEndpoint> endpoint;
   std::shared_ptr<const brpc::Authenticator> authenticator;
+  ResolvePeer resolve_peer;
+  OutboundFamily outbound_family = OutboundFamily::kAny;
   bool cli_enabled = false;
   std::vector<std::unique_ptr<Worker>> replicas;
   std::vector<std::unique_ptr<Worker>> downloads;
@@ -199,6 +249,8 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
 
   auto impl = std::make_unique<Impl>();
   impl->authenticator = std::move(options.client_authenticator);
+  impl->resolve_peer = std::move(options.resolve_peer);
+  impl->outbound_family = options.outbound_family;
   impl->cli_enabled = static_cast<bool>(options.authorize_cli);
   try {
     for (std::size_t i = 0; i < options.replica_workers; ++i) {
@@ -246,6 +298,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         worker(worker),
         downloads(downloads),
         authenticator(runtime.authenticator),
+        resolve_peer(runtime.resolve_peer),
+        outbound_family(runtime.outbound_family),
         cli_enabled(runtime.cli_enabled && options.accept_cli),
         options(std::move(options)),
         callbacks(std::move(callbacks)),
@@ -310,12 +364,18 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   std::error_code Open() {
-    const std::string address(detail::PeerEndpoint(options.replica.local_peer));
-    if (address.empty()) {
+    const auto legacy_address = detail::PeerEndpoint(options.replica.local_peer);
+    const auto& advertised = options.driver.snapshot_address;
+    const std::string address = advertised.empty() ? std::string(legacy_address) : advertised;
+    if ((!resolve_peer && legacy_address.empty()) || (!advertised.empty() && !IsIpEndpoint(advertised))) {
       return Invalid();
     }
 
     const auto paths = detail::StoragePaths(options.replica);
+    if (!paths.snapshot.empty() && !options.driver.start_snapshot_reader && address.empty()) {
+      return Invalid();
+    }
+
     if (paths.snapshot.empty() && (callbacks.load || callbacks.capture || options.prune_snapshots ||
                                    options.snapshot_interval_ms != 0 || options.driver.start_snapshot_reader)) {
       return Invalid();
@@ -340,6 +400,13 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       if (!options.driver.start_snapshot_reader) {
         options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
           return endpoint.Export(snapshot, address, reader, options.snapshot_read_limit);
+        };
+      }
+
+      if (resolve_peer && !options.driver.authorize_snapshot_source) {
+        options.driver.authorize_snapshot_source = [this](auto group, auto sender, auto source) {
+          const auto addresses = resolve_peer(group, sender);
+          return std::ranges::find(addresses, source) != addresses.end();
         };
       }
     }
@@ -421,8 +488,10 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     downloading = true;
     downloads.Post([weak = weak_from_this(), task = std::move(*task), timeout = options.rpc_timeout_ms,
                     retry_window_ms = options.install_timeout_ms, limits = options.download,
-                    stop = download_stop.get_token(), authenticator = authenticator, slot = std::move(slot)]() mutable {
-      const auto channel = stop.stop_requested() ? nullptr : Connect(task.reader.address, timeout, authenticator);
+                    stop = download_stop.get_token(), authenticator = authenticator, family = outbound_family,
+                    slot = std::move(slot)]() mutable {
+      const bool connect = !stop.stop_requested() && AllowsOutbound(task.reader.address, family);
+      const auto channel = connect ? Connect(task.reader.address, timeout, authenticator) : nullptr;
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
@@ -471,13 +540,16 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   void Send(OutboundRequest request) {
-    const std::string address(detail::PeerEndpoint(request.token.peer));
+    const auto address = resolve_peer
+                             ? AddressPool(resolve_peer(options.replica.group_id, request.token.peer), outbound_family)
+                             : std::string(detail::PeerEndpoint(request.token.peer));
     const auto method = request.token.method;
     const auto timeout = method == RpcMethod::kInstallSnapshot ? options.install_timeout_ms : options.rpc_timeout_ms;
     const auto key = std::make_pair(address, timeout);
     auto existing = channels.find(key);
-    if (existing == channels.end() && !address.empty()) {
-      if (auto channel = Connect(address, timeout, authenticator)) {
+    if (existing == channels.end() && !address.empty() && (resolve_peer || AllowsOutbound(address, outbound_family))) {
+      const char* balancer = address.starts_with("list://") ? "rr" : nullptr;
+      if (auto channel = Connect(address, timeout, authenticator, balancer)) {
         if (channels.size() >= 256) {
           channels.clear();
         }
@@ -838,6 +910,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   Worker& worker;
   Worker& downloads;
   const std::shared_ptr<const brpc::Authenticator> authenticator;
+  const LiveRuntime::ResolvePeer resolve_peer;
+  const LiveRuntime::OutboundFamily outbound_family;
   const bool cli_enabled;
   Options options;
   Callbacks callbacks;

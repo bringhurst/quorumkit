@@ -11,6 +11,7 @@
 
 namespace quorumkit::protocol {
 
+// The group and peer IDs name replicas. The transport chooses addresses.
 struct Route {
   std::string group;
   std::string from;

@@ -13,6 +13,9 @@ namespace quorumkit::braft {
 // Share RPC, replica workers, and snapshot workers inside one process.
 class LiveRuntime final {
  public:
+  using ResolvePeer = std::function<std::vector<std::string>(std::string_view group, std::string_view peer_id)>;
+  enum class OutboundFamily { kAny, kIPv4, kIPv6 };
+
   struct Options {
     std::string listen;
     RpcEndpoint::Authorize authorize;
@@ -27,6 +30,15 @@ class LiveRuntime final {
 
     // Generate credentials for outgoing Raft calls and snapshot reads.
     std::shared_ptr<const brpc::Authenticator> client_authenticator{};
+
+    // Return the current IPv4 or IPv6 endpoints for the full peer ID. Runs
+    // on replica workers. An empty result means the peer has no route.
+    // Without a resolver, dial the endpoint encoded in the braft peer ID.
+    ResolvePeer resolve_peer{};
+
+    // Filter addresses for new Raft and file RPCs. The listener and its
+    // replies are unchanged. With a family selected, use IP literals.
+    OutboundFamily outbound_family = OutboundFamily::kAny;
   };
 
   [[nodiscard]] static std::shared_ptr<LiveRuntime> Start(Options options, std::error_code& ec);

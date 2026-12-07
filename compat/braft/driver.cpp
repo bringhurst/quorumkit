@@ -42,7 +42,8 @@ std::optional<RequestKind> Kind(RpcMethod method) {
 }
 
 std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::filesystem::path& storage,
-                              const StartSnapshotReader& start, OutboundRequest& request) {
+                              const StartSnapshotReader& start, std::string_view snapshot_address,
+                              OutboundRequest& request) {
   request.token.peer = out.token.peer;
   request.token.term = out.token.term;
   request.token.round = out.token.round;
@@ -59,7 +60,8 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
                                   request.packet.attachment);
     case RequestKind::kSnapshot: {
       SnapshotCall call{.id = out.token.id, .packet = {}, .reader = {}};
-      if (auto ec = detail::EncodeSnapshot(storage, start, std::get<protocol::SnapshotRequest>(out.request), call)) {
+      if (auto ec = detail::EncodeSnapshot(storage, start, std::get<protocol::SnapshotRequest>(out.request), call,
+                                           snapshot_address)) {
         return ec;
       }
 
@@ -101,8 +103,12 @@ std::error_code DecodeReply(RequestKind kind, const RpcPacket& packet, Reply& re
 }  // namespace
 
 Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory,
-               StartSnapshotReader start)
-    : driver_(std::move(driver)), snapshot_directory_(std::move(snapshot_directory)), start_(std::move(start)) {}
+               DriverOptions options)
+    : driver_(std::move(driver)),
+      snapshot_directory_(std::move(snapshot_directory)),
+      start_(std::move(options.start_snapshot_reader)),
+      snapshot_address_(std::move(options.snapshot_address)),
+      authorize_snapshot_source_(std::move(options.authorize_snapshot_source)) {}
 
 Driver::~Driver() = default;
 
@@ -193,8 +199,7 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     return {};
   }
 
-  return std::unique_ptr<Driver>(
-      new Driver(std::move(driver), std::move(paths.snapshot), std::move(options.start_snapshot_reader)));
+  return std::unique_ptr<Driver>(new Driver(std::move(driver), std::move(paths.snapshot), std::move(options)));
 }
 
 std::error_code Driver::Tick(TimeMs now) { return driver_->Tick(now); }
@@ -313,7 +318,7 @@ std::vector<OutboundRequest> Driver::TakeRequests() {
   requests.reserve(outgoing.size());
   for (const auto& out : outgoing) {
     OutboundRequest request;
-    if (EncodeRequest(out, snapshot_directory_, start_, request)) {
+    if (EncodeRequest(out, snapshot_directory_, start_, snapshot_address_, request)) {
       // An unavailable snapshot reader or a failed encode is a failed send.
       DriverAccess::Drop(*driver_, out.token);
       continue;
@@ -328,7 +333,7 @@ std::vector<OutboundRequest> Driver::TakeRequests() {
 std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& request,
                                              std::optional<SnapshotDownloadTask>& download, RpcPacket& response) {
   detail::DownloadOffer offer;
-  if (auto ec = detail::DecodeSnapshot(request, offer)) {
+  if (auto ec = detail::DecodeSnapshot(request, offer, authorize_snapshot_source_)) {
     return ec;
   }
 
