@@ -176,9 +176,11 @@ example : (run replayBeforeWrite).map (fun c => ((c.nodes 2).committed, entriesA
 
 /-- The voter writes in term one and later wins in term two. The first
 leader can count the delayed reply and record its commit after the win. -/
-private def delayedCommit : List Action :=
+private def winWithMatchInFlight : List Action :=
   [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .append 0,
-    .crash 2, .restart 2, .timeout 2, .request 1, .reply 0, .appendReply 3, .advanceCommit 1]
+    .crash 2, .restart 2, .timeout 2, .request 1, .reply 0]
+
+private def delayedCommit : List Action := winWithMatchInFlight ++ [.appendReply 3, .advanceCommit 1]
 
 example : (run delayedCommit).map (fun c => (winners c, entriesAt 2 c, c.commits.map CommitRecord.entries)) =
     some ([(2, 2), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
@@ -189,5 +191,12 @@ example : (run (delayedCommit ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0
     .timeout 3, .request 0, .reply 0, .crash 3])).map (fun c =>
       c.victories.map fun win => (win.campaign.term, win.entries)) =
     some [(3, [⟨1, 101⟩, ⟨2, 202⟩]), (2, [⟨1, 101⟩]), (1, [])] := by decide
+
+/-- Term two commits before the old acknowledgment reaches the term one
+leader. The two commits cover the same command at the first index. -/
+example : (run (winWithMatchInFlight ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0,
+    .appendReply 0, .advanceCommit 2, .appendReply 5, .advanceCommit 1])).map
+    (fun c => c.commits.map fun record => (record.term, record.entries)) =
+    some [(1, [⟨1, 101⟩]), (2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
 
 end QuorumKit.ClusterHistory
