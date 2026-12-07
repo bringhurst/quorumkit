@@ -1,11 +1,13 @@
 #include "quorumkit/braft/live_replica.hpp"
 
 #include <brpc/channel.h>
+#include <time.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <future>
 #include <map>
 #include <mutex>
@@ -24,9 +26,21 @@ namespace quorumkit::braft {
 namespace {
 
 TimeMs Now() {
-  using Clock = std::chrono::steady_clock;
-  static const auto epoch = Clock::now();
-  return static_cast<TimeMs>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - epoch).count());
+  // Include time spent in system suspend without using the wall clock.
+#if defined(__APPLE__)
+  constexpr auto kClock = CLOCK_MONOTONIC_RAW;
+#elif defined(CLOCK_BOOTTIME)
+  constexpr auto kClock = CLOCK_BOOTTIME;
+#else
+  constexpr auto kClock = CLOCK_MONOTONIC;
+#endif
+
+  timespec time;
+  if (clock_gettime(kClock, &time) != 0) {
+    std::terminate();
+  }
+
+  return static_cast<TimeMs>(time.tv_sec) * 1000 + static_cast<TimeMs>(time.tv_nsec) / 1'000'000;
 }
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }

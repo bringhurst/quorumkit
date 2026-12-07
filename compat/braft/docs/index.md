@@ -55,6 +55,9 @@ Replicas can share a listener and worker pool. The host implements apply,
 snapshot, and network authorization callbacks. A write or apply failure
 stops the replica.
 
+On Linux and macOS the worker's Raft clock counts time spent in system
+suspend. Election and quorum deadlines can expire during that time.
+
 The live worker limits queued requests by count and by the sum of waiting
 RPC body and attachment bytes. Set `LiveReplica::Options::max_queued_rpc_bytes`
 large enough for a replication batch and its wire headers. The queue returns
