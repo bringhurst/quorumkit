@@ -75,7 +75,7 @@ std::optional<TimeMs> Driver::NextDeadline() const {
     return std::nullopt;
   }
 
-  return status.role == QUORUMKIT_LEADER ? heartbeat_deadline_ : election_deadline_;
+  return status.role == QUORUMKIT_LEADER ? std::min(heartbeat_deadline_, quorum_deadline_) : election_deadline_;
 }
 
 uint64_t Driver::AppliedIndex() const { return applied_; }
@@ -120,6 +120,8 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 
   const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
   if (became_leader) {
+    last_contact_.clear();
+    quorum_deadline_ = After(now_, options_.election_timeout_ms);
     LogPosition noop;
     if (auto ec = replica_->AppendLocal(EntryType::kNoOp, {}, noop)) {
       stopped_ = true;
@@ -172,7 +174,11 @@ std::error_code Driver::QueueVotes(bool pre_vote) {
 
 std::error_code Driver::QueueAppends() {
   heartbeat_deadline_ = After(now_, options_.heartbeat_ms);
-  for (const auto& peer : replica_->ReplicationPeers()) {
+  const auto peers = replica_->ReplicationPeers();
+  std::erase_if(last_contact_,
+                [&](const auto& contact) { return !std::binary_search(peers.begin(), peers.end(), contact.first); });
+
+  for (const auto& peer : peers) {
     AppendCall call;
     const auto ec =
         replica_->MakeAppendRequest(peer, options_.max_entries_per_append, options_.max_bytes_per_append, call);
@@ -189,11 +195,24 @@ std::error_code Driver::QueueAppends() {
       return ec;
     }
 
-    outgoing_.push_back({.token = {.peer = peer, .method = RpcMethod::kAppendEntries, .append_id = call.id},
-                         .packet = {.body = std::move(call.body), .attachment = std::move(call.attachment)}});
+    outgoing_.push_back(
+        {.token = {.peer = peer, .method = RpcMethod::kAppendEntries, .append_id = call.id, .queued_at = now_},
+         .packet = {.body = std::move(call.body), .attachment = std::move(call.attachment)}});
   }
 
   return {};
+}
+
+std::error_code Driver::CheckQuorum() {
+  std::vector<std::string_view> contacts;
+  for (const auto& [peer, sent] : last_contact_) {
+    if (now_ - sent < options_.election_timeout_ms) {
+      contacts.push_back(peer);
+    }
+  }
+
+  quorum_deadline_ = After(now_, options_.heartbeat_ms);
+  return replica_->CheckLeaderQuorum(contacts);
 }
 
 std::error_code Driver::ApplyCommitted() {
@@ -224,7 +243,17 @@ std::error_code Driver::Tick(TimeMs now) {
   }
 
   if (before.role == QUORUMKIT_LEADER) {
-    return now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
+    if (now >= quorum_deadline_) {
+      if (auto ec = EndEvent(before, CheckQuorum())) {
+        return ec;
+      }
+
+      if (auto ec = GetStatus(before)) {
+        return ec;
+      }
+    }
+
+    return before.role == QUORUMKIT_LEADER && now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
   }
 
   if (now < election_deadline_) {
@@ -286,10 +315,19 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
         result = replica_->ReceiveVoteReply(token.peer, token.term, reply->body, after);
       }
       break;
-    case RpcMethod::kAppendEntries:
+    case RpcMethod::kAppendEntries: {
+      if (token.queued_at > now) {
+        return std::make_error_code(std::errc::invalid_argument);
+      }
+
+      bool contact;
       result = replica_->FinishAppend(token.peer, token.append_id,
-                                      reply ? std::optional<std::string_view>{reply->body} : std::nullopt);
+                                      reply ? std::optional<std::string_view>{reply->body} : std::nullopt, &contact);
+      if (!result && contact) {
+        last_contact_[token.peer] = token.queued_at;
+      }
       break;
+    }
     default:
       return std::make_error_code(std::errc::operation_not_supported);
   }

@@ -185,8 +185,10 @@ Use `-DQUORUMKIT_BUILD_BRPC=ON` to find a standalone brpc installation through
 heartbeats, and replication retries on one thread. Feed it monotonic time and
 RPC events. Send the drained requests and pass back each token on completion
 or timeout. `NextDeadline()` tells the host when to call `Tick()`. The driver
-checks the expected term on proposals and applies commits in order. It stops
-on apply errors. The Northguard driver tests use a virtual clock and a network
+checks the expected term on proposals and applies commits in order. A leader
+steps down when current replies no longer reach a quorum. This check does not
+grant a read lease. The driver stops on apply errors. The Northguard driver
+tests use a virtual clock and a network
 queue to test failover, log repair, membership changes, and replay.
 
 The proofs cover the Lean rules. Snapshot installation, leadership transfer,

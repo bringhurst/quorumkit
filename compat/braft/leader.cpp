@@ -384,7 +384,11 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
 }
 
 std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t call_id,
-                                               std::optional<std::string_view> response) {
+                                               std::optional<std::string_view> response, bool* contact) {
+  if (contact) {
+    *contact = false;
+  }
+
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -430,6 +434,10 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return {};
   }
 
+  if (contact) {
+    *contact = true;
+  }
+
   if (reply.success) {
     progress.confirmed = true;
     progress.matched = std::max(progress.matched, sent_last);
@@ -443,6 +451,37 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
   }
 
   progress.next = std::max(next, progress.matched + 1);
+  return {};
+}
+
+std::error_code FollowerReceiver::CheckLeaderQuorum(std::span<const std::string_view> contacts) {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (status.role != QUORUMKIT_LEADER) {
+    return NotLeader();
+  }
+
+  std::vector<uint64_t> peers{PeerNumber(options_.local_peer)};
+  for (auto peer : contacts) {
+    if (progress_.contains(peer)) {
+      peers.push_back(PeerNumber(peer));
+    }
+  }
+
+  const auto after = replica_.CheckLeaderQuorum(peers);
+  if (!after) {
+    failed_ = true;
+    return CorruptLog();
+  }
+
+  if (after->role != QUORUMKIT_LEADER) {
+    progress_.clear();
+    catching_up_.reset();
+  }
+
   return {};
 }
 

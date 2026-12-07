@@ -2,6 +2,7 @@
 #define QUORUMKIT_BRAFT_FOLLOWER_RECEIVER_HPP
 
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,7 +84,8 @@ class FollowerReceiver final {
   [[nodiscard]] std::error_code MakeAppendRequest(std::string_view peer, std::size_t max_entries, std::size_t max_bytes,
                                                   AppendCall& call);
   [[nodiscard]] std::error_code FinishAppend(std::string_view peer, uint64_t call_id,
-                                             std::optional<std::string_view> response);
+                                             std::optional<std::string_view> response, bool* contact = nullptr);
+  [[nodiscard]] std::error_code CheckLeaderQuorum(std::span<const std::string_view> contacts);
 
   // The host reads and applies these entries in index order after the snapshot.
   [[nodiscard]] uint64_t CommitIndex() const;

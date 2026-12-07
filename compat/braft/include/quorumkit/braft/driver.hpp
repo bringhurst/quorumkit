@@ -2,6 +2,7 @@
 #define QUORUMKIT_BRAFT_DRIVER_HPP
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <system_error>
@@ -29,6 +30,7 @@ struct RequestToken {
   uint64_t term = 0;
   uint64_t round = 0;
   uint64_t append_id = 0;
+  TimeMs queued_at = 0;
 };
 
 struct OutboundRequest {
@@ -70,6 +72,7 @@ class Driver final {
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
   [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
   [[nodiscard]] std::error_code QueueAppends();
+  [[nodiscard]] std::error_code CheckQuorum();
   [[nodiscard]] std::error_code ApplyCommitted();
   void ResetElection();
 
@@ -78,9 +81,11 @@ class Driver final {
   DriverOptions options_;
   Apply apply_;
   std::vector<OutboundRequest> outgoing_;
+  std::map<std::string, TimeMs> last_contact_;
   TimeMs now_;
   TimeMs election_deadline_;
   TimeMs heartbeat_deadline_ = 0;
+  TimeMs quorum_deadline_ = 0;
   uint64_t applied_;
   uint64_t random_state_;
   bool stopped_ = false;
