@@ -12,6 +12,11 @@ struct LogPosition {
   uint64_t index;
 };
 
+struct AppliedData {
+  LogPosition position;
+  std::string data;
+};
+
 struct VoterConfiguration {
   std::vector<std::string> peers;
   std::vector<std::string> old_peers;

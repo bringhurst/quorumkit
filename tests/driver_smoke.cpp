@@ -70,6 +70,44 @@ void RestoreBeforeTraffic() {
   assert(ec == std::errc::invalid_argument && order == std::vector{1});
 }
 
+void ReadAppliedData() {
+  Disk disk;
+  disk.term_vote.term = 4;
+  disk.log = {{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 2, .kind = EntryKind::kConfiguration, .data = {}, .voters = Config().initial_voters},
+              {.term = 3, .kind = EntryKind::kData, .data = "applied", .voters = {}},
+              {.term = 3, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 4, .kind = EntryKind::kData, .data = "uncommitted", .voters = {}}};
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  std::optional<AppliedData> result;
+  assert(driver->ReadAppliedData(0, result) == std::errc::invalid_argument);
+  assert(!driver->ReadAppliedData(3, result) && !result);
+
+  protocol::AppendResponse reply;
+  const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                      .term = 4,
+                                      .previous = {.term = 4, .index = 5},
+                                      .leader_commit = 4};
+  assert(!driver->ReceiveAppend(1, append, {}, reply) && reply.success);
+  assert(!driver->ReadAppliedData(1, result) && result);
+  assert(result->position.index == 3 && result->position.term == 3 && result->data == "applied");
+  assert(!driver->ReadAppliedData(4, result) && !result);
+  assert(!driver->ReadAppliedData(5, result) && !result);
+
+  assert(!driver->SaveSnapshot(2, [](const SnapshotMetadata& metadata) {
+    assert(metadata.position.index == 4);
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+  assert(driver->ReadAppliedData(3, result) == std::errc::result_out_of_range);
+  assert(driver->ReadAppliedData(4, result) == std::errc::result_out_of_range);
+  assert(!driver->ReadAppliedData(5, result) && !result);
+}
+
 void CaptureUpdatesSnapshotPosition() {
   Disk disk;
   std::error_code ec;
@@ -156,6 +194,9 @@ void AppendedBeforeApplyFailure() {
   });
   assert(result == std::errc::io_error && appended);
   assert(driver->AppliedIndex() == 1 && driver->GetView(view) == result && driver->TakeRequests().empty());
+
+  std::optional<AppliedData> applied;
+  assert(driver->ReadAppliedData(2, applied) == result);
 }
 
 }  // namespace
@@ -163,6 +204,7 @@ void AppendedBeforeApplyFailure() {
 
 int main() {
   quorumkit::RestoreBeforeTraffic();
+  quorumkit::ReadAppliedData();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::StopOnRequiredWriteFailure();
   quorumkit::AppendedBeforeApplyFailure();

@@ -141,6 +141,12 @@ class Driver final {
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
 
+  // Find the first data entry from index through the local applied index.
+  // Return result_out_of_range if index was compacted. An empty result means
+  // there is no data entry in the range. Indexes start at one.
+  // This reads local history and does not establish a linearizable read.
+  [[nodiscard]] std::error_code ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const;
+
  private:
   friend struct detail::DriverAccess;
 

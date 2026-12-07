@@ -158,6 +158,41 @@ std::optional<TimeMs> Driver::NextDeadline() const {
 
 uint64_t Driver::AppliedIndex() const { return applied_; }
 
+std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
+  if (stop_error_) {
+    return stop_error_;
+  }
+
+  if (index == 0) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (index <= replica_->SnapshotPosition().index) {
+    return std::make_error_code(std::errc::result_out_of_range);
+  }
+
+  while (index <= applied_) {
+    LogEntry current;
+    if (auto ec = replica_->ReadCommitted(index, current)) {
+      return ec;
+    }
+
+    if (current.kind == EntryKind::kData) {
+      entry = AppliedData{.position = {.term = current.term, .index = index}, .data = std::move(current.data)};
+      return {};
+    }
+
+    if (index == applied_) {
+      break;
+    }
+
+    ++index;
+  }
+
+  entry.reset();
+  return {};
+}
+
 std::vector<OutboundRequest> Driver::TakeRequests() { return std::exchange(outgoing_, {}); }
 
 void Driver::ResetElection() {

@@ -114,6 +114,7 @@ class Driver final {
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
+  [[nodiscard]] std::error_code ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const;
 
  private:
   Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path data_directory, StartSnapshotReader start);

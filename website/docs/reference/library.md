@@ -14,6 +14,7 @@ storage, monotonic clock, transport, and application.
 | `TakeRequests`, `Complete` | Send outgoing messages and return their tokens with a reply or transport failure. |
 | `Submit` | Write a proposal in the caller's expected term. |
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. |
+| `ReadAppliedData` | Find the first data entry at or after an index in the local applied log. This does not establish a read lease. |
 | `TransferLeadership` | Ask a caught-up voter to campaign. |
 | `GetView` | Read the term, role, leader, voter lists, and snapshot, commit, and apply positions. |
 
