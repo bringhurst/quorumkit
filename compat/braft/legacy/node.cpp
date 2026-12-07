@@ -193,10 +193,8 @@ class NodeImpl final {
     timing_budget_ms_ = static_cast<int64_t>(election->timeout_ms) + options.max_clock_drift_ms;
     auto timing = compat::DriverOptions{.election_timeout_ms = election->timeout_ms,
                                         .election_jitter_ms = election->jitter_ms,
-                                        .heartbeat_ms = election->heartbeat_ms};
-    if (options.catchup_timeout_ms > 0) {
-      timing.voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms);
-    }
+                                        .heartbeat_ms = election->heartbeat_ms,
+                                        .voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms)};
 
     compat::LiveReplica::Callbacks callbacks{
         .apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },

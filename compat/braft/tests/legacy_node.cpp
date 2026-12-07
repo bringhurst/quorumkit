@@ -295,6 +295,27 @@ void ParseConfiguration() {
   }
 }
 
+void ExpireCatchupForOfflinePeer() {
+  DataDirectory directory;
+  Server local;
+  Server offline;
+  App app;
+  braft::Node node("catchup", local.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(local.peer());
+  assert(node.init(options) == 0);
+  app.WaitForLeader();
+
+  Done add;
+  node.add_peer(offline.peer(), &add);
+  assert(add.Result() == ETIMEDOUT);
+  std::vector<braft::PeerId> voters;
+  assert(node.list_peers(&voters).ok() && options.initial_conf.equals(voters));
+  assert(Submit(node, "after timeout") == 0);
+  node.shutdown(nullptr);
+  node.join();
+}
+
 void ChangeAndTransfer() {
   DataDirectory first_dir;
   DataDirectory second_dir;
@@ -759,6 +780,7 @@ int main(int argc, char** argv) {
 
   assert(argc == 1);
   ParseConfiguration<braft::PeerId>();
+  ExpireCatchupForOfflinePeer();
   ChangeAndTransfer();
   StopOnApplyFailure();
   OpenSeparateLocalStores();

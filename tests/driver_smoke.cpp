@@ -159,6 +159,38 @@ void ChangeElectionTiming() {
   assert(!driver->Tick(22) && disk.term_vote.term == 1 && disk.log.size() == 1);
 }
 
+void CatchupUsesElectionTimeout() {
+  Disk disk;
+  auto options = kTiming;
+  options.voter_catchup_timeout_ms = 0;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto expect_catchup = [&](bool active) {
+    ReplicaView view;
+    assert(!driver->GetView(view) && view.leader_ready);
+    assert((view.voters.peers == std::vector<std::string>{"a"}));
+    assert(view.replication.size() == (active ? 1 : 0));
+    assert(disk.log.size() == 1);
+  };
+
+  assert(!driver->ChangeVoters(41, 1, {"a", "b"}));
+  assert(!driver->SetElectionTiming(42, 60, 0, 10));
+  assert(!driver->Tick(80));
+  expect_catchup(true);
+  assert(!driver->Tick(81));
+  expect_catchup(false);
+
+  assert(!driver->ChangeVoters(82, 1, {"a", "b"}));
+  assert(!driver->Tick(141));
+  expect_catchup(true);
+  assert(!driver->Tick(142));
+  expect_catchup(false);
+}
+
 void ReadOnlyFollowers() {
   Disk disk;
   std::error_code ec;
@@ -420,6 +452,7 @@ int main() {
   quorumkit::RestoreBeforeTraffic();
   quorumkit::ObserveFollowingBeforeApply();
   quorumkit::ChangeElectionTiming();
+  quorumkit::CatchupUsesElectionTimeout();
   quorumkit::ScheduleCampaignDuringHeartbeats();
   quorumkit::ReadAppliedData();
   quorumkit::ReadOnlyFollowers();

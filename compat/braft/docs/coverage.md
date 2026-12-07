@@ -64,6 +64,11 @@ Keep these settings consistent across voters. Set `raft_enable_leader_lease=fals
 shim refuses to open with the flag on. The target covers part of the braft
 C++ ABI.
 
+A zero `NodeOptions::catchup_timeout_ms` uses the current election timeout
+when a voter change starts. Catch-up must finish before this deadline or
+before the configured timeout for a nonzero value. The new voters must
+reach the leader's durable log tip before the joint entry can be written.
+
 `enter_readonly_mode` and `leave_readonly_mode` change a local setting. A
 follower reports it in heartbeat replies. The leader stops sending new data
 to that follower after entries already accepted. Heartbeats, snapshots, and
