@@ -819,6 +819,57 @@ std::error_code Driver::CheckReadBarrier(LogPosition position) const {
                                     : std::make_error_code(std::errc::resource_unavailable_try_again);
 }
 
+std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  if (replica_->ChangingVoters()) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  if (leader_barrier_ == 0 || applied_ < leader_barrier_) {
+    return std::make_error_code(std::errc::resource_unavailable_try_again);
+  }
+
+  const auto sent_through = replica_->ReplicationSequence();
+  if (auto ec = QueueAppends()) {
+    return ec;
+  }
+
+  read.term_ = expected_term;
+  read.configuration_ = replica_->ConfigurationIndex();
+  read.commit_ = replica_->CommitIndex();
+  read.sent_through_ = sent_through;
+  return {};
+}
+
+std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(read.term_, status)) {
+    return ec;
+  }
+
+  if (read.configuration_ != replica_->ConfigurationIndex() || replica_->ChangingVoters()) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  if (applied_ < read.commit_ || !replica_->HasReadQuorum(read.sent_through_)) {
+    return std::make_error_code(std::errc::resource_unavailable_try_again);
+  }
+
+  return {};
+}
+
 std::error_code Driver::AppendProposal(TimeMs now, uint64_t expected_term, EntryKind kind, std::string_view payload,
                                        LogPosition& position, const Appended& appended) {
   Status before;

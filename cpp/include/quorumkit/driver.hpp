@@ -123,6 +123,19 @@ struct ReplicaView {
 
 using SnapshotAdmission = std::variant<protocol::SnapshotResponse, uint64_t>;
 
+class ReadQuorum {
+ public:
+  ReadQuorum() = default;
+
+ private:
+  friend class Driver;
+
+  uint64_t term_ = 0;
+  uint64_t configuration_ = 0;
+  uint64_t commit_ = 0;
+  uint64_t sent_through_ = 0;
+};
+
 // The host owns the clock, authenticated transport, and application. Call
 // on one thread with nondecreasing times. Drain the outbox after each event.
 // Callbacks run on this thread and must not reenter the driver or throw.
@@ -182,6 +195,13 @@ class Driver final {
   // barrier returns resource_unavailable_try_again. On success, read the
   // application state before processing another driver event.
   [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
+
+  // Start a round after the read arrives. Replication replies from requests
+  // already queued do not count. Keep the token with this read and driver.
+  [[nodiscard]] std::error_code BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read);
+  // Wait on resource_unavailable_try_again. On success, read the local
+  // application state before processing another driver event.
+  [[nodiscard]] std::error_code CheckReadQuorum(const ReadQuorum& read) const;
 
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   // Cancel only before a joint configuration is written.
