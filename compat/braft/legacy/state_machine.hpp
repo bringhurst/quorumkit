@@ -7,11 +7,16 @@
 
 namespace quorumkit::braft::legacy {
 
+struct ApplyResult {
+  butil::Status status;
+  bool gave_closure_to_application = false;
+};
+
 // Call on the replica worker. The application follows the braft closure
 // ownership rules. Pass no closure when applying a remote or replayed entry.
 // A failed apply stops the replica. This helper does not undo application work.
-[[nodiscard]] butil::Status ApplyOne(::braft::StateMachine& machine, LogPosition position, const butil::IOBuf& data,
-                                     ::braft::Closure* done = nullptr);
+[[nodiscard]] ApplyResult ApplyOne(::braft::StateMachine& machine, LogPosition position, const butil::IOBuf& data,
+                                   ::braft::Closure* done = nullptr);
 
 }  // namespace quorumkit::braft::legacy
 

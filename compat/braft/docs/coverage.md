@@ -28,7 +28,16 @@ apply stops the replica.
 The shim implements `braft::add_service()` to register Raft and file RPCs on
 a caller-owned server. Use a fixed port on a private network. The shim
 checks that the address claimed by the Raft sender matches the source IP.
-The CLI service is off. The shim does not yet provide `braft::Node`.
+The CLI service is off.
+
+`QuorumKit::BraftNode` is a build-tree target for an application using the
+selected `braft::Node` headers. Link it without libbraft. It covers
+opening and closing a node, applying tasks, reporting node status, reading
+local applied data, replacing voters, and transferring leadership. The node
+uses local `log` and `raft_meta` directories under one replica directory.
+Set `disable_cli` and leave `snapshot_uri` empty. Lease validation stays off.
+Close the nodes before destroying their server. Run blocking node methods
+outside the replica callbacks. The target covers part of the braft C++ ABI.
 
 The adapter rejects voter lists with witnesses in configuration records and
 snapshots. The CLI does not serve `reset_peer`, which bypasses the normal

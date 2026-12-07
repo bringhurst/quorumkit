@@ -1,0 +1,518 @@
+#include <braft/raft.h>
+
+#include <algorithm>
+#include <atomic>
+#include <charconv>
+#include <future>
+#include <map>
+#include <mutex>
+#include <utility>
+
+#include "../configuration_record.hpp"
+#include "../peer_endpoint.hpp"
+#include "services.hpp"
+#include "state_machine.hpp"
+
+namespace braft {
+namespace {
+
+namespace compat = quorumkit::braft;
+using quorumkit::LogPosition;
+
+thread_local bool in_callback = false;
+
+class CallbackScope {
+ public:
+  CallbackScope() : previous_(std::exchange(in_callback, true)) {}
+  ~CallbackScope() { in_callback = previous_; }
+
+ private:
+  bool previous_;
+};
+
+butil::Status ToStatus(std::error_code error) {
+  if (error == std::errc::operation_canceled) {
+    return {ENODESHUTDOWN, "Node is shut down"};
+  }
+
+  return error ? butil::Status(error.value(), "%s", error.message().c_str()) : butil::Status{};
+}
+
+void Finish(Closure* done, const butil::Status& status = {}) {
+  if (done) {
+    CallbackScope callback;
+    done->status() = status;
+    done->Run();
+  }
+}
+
+std::vector<std::string> Names(const Configuration& voters) {
+  std::vector<std::string> names;
+  names.reserve(voters.size());
+  for (const auto& peer : voters) {
+    names.push_back(peer.to_string());
+  }
+
+  return names;
+}
+
+std::optional<PeerId> DecodePeer(std::string_view peer) {
+  const std::string address(compat::detail::PeerEndpoint(peer));
+  butil::EndPoint endpoint;
+  if (address.empty() || butil::str2endpoint(address.c_str(), &endpoint) != 0) {
+    return std::nullopt;
+  }
+
+  int index = 0;
+  std::from_chars(peer.data() + address.size() + 1, peer.data() + peer.size(), index);
+  return PeerId(endpoint, index);
+}
+
+bool DecodeVoters(std::span<const std::string> names, std::vector<PeerId>& voters) {
+  for (const auto& name : names) {
+    const auto peer = DecodePeer(name);
+    if (!peer) {
+      return false;
+    }
+
+    voters.push_back(*peer);
+  }
+
+  return true;
+}
+
+}  // namespace
+
+class NodeImpl final {
+ public:
+  NodeImpl(const GroupId& group, const PeerId& peer) : id(group, peer) {}
+
+  int Init(const NodeOptions& options) {
+    if (machine_ || !options.fsm || options.election_timeout_ms < 2 || options.catchup_timeout_ms < 0) {
+      return EINVAL;
+    }
+
+    constexpr std::string_view scheme = "local://";
+    if (!options.disable_cli || options.log_storage || options.snapshot_file_system_adaptor ||
+        options.snapshot_throttle || !options.snapshot_uri.empty() || !options.log_uri.starts_with(scheme)) {
+      return ENOTSUP;
+    }
+
+    const std::filesystem::path log(options.log_uri.substr(scheme.size()));
+    const auto root = log.parent_path();
+    if (root.empty() || log.filename() != "log" ||
+        options.raft_meta_uri != std::string(scheme) + (root / "raft_meta").string()) {
+      return ENOTSUP;
+    }
+
+    const auto& address = id.peer_id.addr;
+    auto runtime = compat::legacy::FindRuntime(address);
+    butil::EndPoint listening;
+    if (!runtime || address.ip == butil::IP_ANY || butil::str2endpoint(runtime->Address().c_str(), &listening) != 0 ||
+        listening.port != address.port || (listening.ip != butil::IP_ANY && listening.ip != address.ip)) {
+      return EADDRNOTAVAIL;
+    }
+
+    machine_ = options.fsm;
+    if (options.node_owns_fsm) {
+      owned_machine_.reset(machine_);
+    }
+
+    const auto election_ms = static_cast<uint32_t>(options.election_timeout_ms);
+    auto timing = compat::DriverOptions{.election_timeout_ms = election_ms,
+                                        .election_jitter_ms = election_ms,
+                                        .heartbeat_ms = std::max<uint32_t>(1, election_ms / 10)};
+    if (options.catchup_timeout_ms > 0) {
+      timing.voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms);
+    }
+
+    std::error_code error;
+    replica_ = compat::LiveReplica::Open(
+        std::move(runtime),
+        {.replica = {.data_directory = root,
+                     .group_id = id.group_id,
+                     .local_peer = id.peer_id.to_string(),
+                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}},
+         .driver = std::move(timing)},
+        {.apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },
+         .load = {},
+         .capture = {},
+         .view = [this](const auto& view) { Publish(view); },
+         .failed = [this](auto error) { Fail(error); }},
+        error);
+    replica.store(replica_.get(), std::memory_order_release);
+    return error.value();
+  }
+
+  void Submit(const Task& task) {
+    if (!task.data || task.expected_term < -1) {
+      Finish(task.done, {EINVAL, "Invalid apply task"});
+      return;
+    }
+
+    auto* open = replica.load(std::memory_order_acquire);
+    if (!open) {
+      Finish(task.done, {ENODESHUTDOWN, "Node is not open"});
+      return;
+    }
+
+    auto payload = task.data->to_string();
+    task.data->clear();
+    const bool queued = open->Post([this, payload = std::move(payload), expected = task.expected_term,
+                                    done = task.done](compat::Driver& driver, compat::TimeMs now) {
+      compat::ReplicaView view;
+      if (auto error = driver.GetView(view)) {
+        Finish(done, ToStatus(error));
+        return;
+      }
+
+      const auto term = view.status.hard_state.term;
+      const auto required = expected == -1 ? term : static_cast<uint64_t>(expected);
+      bool appended = false;
+      LogPosition position;
+      const auto error = driver.Submit(now, required, payload, position, [&](auto durable) {
+        appended = true;
+        if (done) {
+          pending_.emplace(durable.index, Proposal{durable.term, done});
+        }
+      });
+      if (!appended) {
+        Finish(done, ToStatus(error));
+      }
+    });
+    if (!queued) {
+      Finish(task.done, {EBUSY, "Node is stopping or its queue is full"});
+    }
+  }
+
+  void ChangeVoters(const Configuration& voters, Closure* done) {
+    auto* open = replica.load(std::memory_order_acquire);
+    if (!open) {
+      Finish(done, {ENODESHUTDOWN, "Node is not open"});
+      return;
+    }
+
+    const auto status = Status();
+    if (status.state != STATE_LEADER) {
+      Finish(done, {EPERM, "Node is not the leader"});
+      return;
+    }
+
+    if (!open->ChangeVoters(static_cast<uint64_t>(status.term), Names(voters),
+                            [done](auto error) { Finish(done, ToStatus(error)); })) {
+      Finish(done, {EBUSY, "Node is stopping or its queue is full"});
+    }
+  }
+
+  void Shutdown(Closure* done) {
+    auto* open = replica.load(std::memory_order_acquire);
+    if (!open) {
+      Finish(done);
+      return;
+    }
+
+    {
+      std::scoped_lock lock(view_mutex_);
+      if (state_ != STATE_SHUTDOWN) {
+        state_ = STATE_SHUTTING;
+      }
+    }
+
+    open->RequestStop([this, done] {
+      CallbackScope callback;
+      bool notify;
+      {
+        std::scoped_lock lock(view_mutex_);
+        notify = state_ != STATE_SHUTDOWN;
+        state_ = STATE_SHUTDOWN;
+        view_.reset();
+      }
+
+      if (notify) {
+        EndLeadership({ENODESHUTDOWN, "Node is shut down"});
+        machine_->on_shutdown();
+        stopped_.set_value();
+      }
+
+      Finish(done);
+    });
+  }
+
+  void Join() {
+    if (auto* open = replica.load(std::memory_order_acquire)) {
+      stopped_future_.wait();
+      open->Join();
+    }
+  }
+
+  NodeStatus Status() const {
+    std::scoped_lock lock(view_mutex_);
+    NodeStatus status;
+    status.state = state_;
+    status.peer_id = id.peer_id;
+    if (view_) {
+      const auto& view = *view_;
+      status.term = static_cast<int64_t>(view.status.hard_state.term);
+      status.committed_index = static_cast<int64_t>(view.committed);
+      status.known_applied_index = static_cast<int64_t>(view.applied);
+      status.first_index = static_cast<int64_t>(view.snapshot.index + 1);
+      status.last_index = static_cast<int64_t>(view.status.last_log.index);
+      status.disk_index = status.last_index;
+      if (view.known_leader) {
+        status.leader_id = DecodePeer(*view.known_leader).value_or(PeerId{});
+      }
+    }
+
+    return status;
+  }
+
+  butil::Status ListPeers(std::vector<PeerId>& voters) const {
+    std::scoped_lock lock(view_mutex_);
+    if (state_ != STATE_LEADER || !view_) {
+      return {EPERM, "Node is not the leader"};
+    }
+
+    std::vector<PeerId> decoded;
+    if (!DecodeVoters(view_->voters.peers, decoded)) {
+      return {EINVAL, "Cannot decode voter list"};
+    }
+
+    voters = std::move(decoded);
+    return {};
+  }
+
+  butil::Status Run(std::function<butil::Status(compat::Driver&, compat::TimeMs)> command) {
+    if (in_callback) {
+      return {EDEADLK, "Cannot wait in a replica callback"};
+    }
+
+    auto* open = replica.load(std::memory_order_acquire);
+    if (!open) {
+      return {ENODESHUTDOWN, "Node is not open"};
+    }
+
+    std::promise<butil::Status> done;
+    auto result = done.get_future();
+    if (!open->Post(
+            [&done, command = std::move(command)](auto& driver, auto now) { done.set_value(command(driver, now)); })) {
+      return {EBUSY, "Node is stopping or its queue is full"};
+    }
+
+    return result.get();
+  }
+
+  const NodeId id;
+
+ private:
+  struct Proposal {
+    uint64_t term;
+    Closure* done;
+  };
+
+  std::error_code ApplyEntry(uint64_t index, const compat::StoredLogRecord& entry) {
+    CallbackScope callback;
+    if (entry.type == compat::EntryType::kConfiguration) {
+      quorumkit::VoterConfiguration voters;
+      if (auto error = compat::detail::DecodeConfiguration(entry.payload, voters)) {
+        return error;
+      }
+
+      if (voters.old_peers.empty()) {
+        std::vector<PeerId> decoded;
+        if (!DecodeVoters(voters.peers, decoded)) {
+          return std::make_error_code(std::errc::illegal_byte_sequence);
+        }
+
+        machine_->on_configuration_committed(Configuration(decoded), static_cast<int64_t>(index));
+      }
+
+      return {};
+    }
+
+    if (entry.type != compat::EntryType::kData) {
+      return {};
+    }
+
+    butil::IOBuf data;
+    if (data.append(entry.payload) != 0) {
+      return std::make_error_code(std::errc::not_enough_memory);
+    }
+
+    const auto term = static_cast<uint64_t>(entry.term);
+    Closure* done = nullptr;
+    if (auto local = pending_.extract(index); local) {
+      const auto& proposal = local.mapped();
+      if (proposal.term != term) {
+        Finish(proposal.done, {EPERM, "Proposal was replaced"});
+      } else {
+        done = proposal.done;
+      }
+    }
+
+    const auto applied = compat::legacy::ApplyOne(*machine_, {.term = term, .index = index}, data, done);
+    if (!applied.gave_closure_to_application) {
+      Finish(done, applied.status);
+    }
+
+    if (!applied.status.ok()) {
+      apply_error_ = applied.status;
+      return std::make_error_code(std::errc::io_error);
+    }
+
+    return {};
+  }
+
+  void Publish(const compat::ReplicaView& view) {
+    CallbackScope callback;
+    {
+      std::scoped_lock lock(view_mutex_);
+      if (state_ == STATE_SHUTTING) {
+        return;
+      }
+
+      view_ = view;
+      switch (view.status.role) {
+        case QUORUMKIT_LEADER:
+          state_ = view.transferring ? STATE_TRANSFERRING : STATE_LEADER;
+          break;
+        case QUORUMKIT_CANDIDATE:
+          state_ = STATE_CANDIDATE;
+          break;
+        default:
+          state_ = STATE_FOLLOWER;
+          break;
+      }
+    }
+
+    const auto term = view.leader_ready ? view.status.hard_state.term : 0;
+    if (term != leader_term_) {
+      EndLeadership({EPERM, "Node lost leadership"});
+      leader_term_ = term;
+      if (leader_term_) {
+        machine_->on_leader_start(static_cast<int64_t>(leader_term_));
+      }
+    }
+  }
+
+  void Fail(std::error_code error) {
+    CallbackScope callback;
+    {
+      std::scoped_lock lock(view_mutex_);
+      if (state_ != STATE_SHUTTING) {
+        state_ = STATE_ERROR;
+      }
+      view_.reset();
+    }
+
+    const auto status = apply_error_.ok() ? ToStatus(error) : apply_error_;
+    EndLeadership(status);
+    Error failure;
+    failure.set_type(apply_error_.ok() ? ERROR_TYPE_LOG : ERROR_TYPE_STATE_MACHINE);
+    failure.status() = status;
+    machine_->on_error(failure);
+  }
+
+  void EndLeadership(const butil::Status& status) {
+    if (std::exchange(leader_term_, 0) != 0) {
+      machine_->on_leader_stop(status);
+    }
+
+    auto pending = std::exchange(pending_, {});
+    for (const auto& [index, proposal] : pending) {
+      Finish(proposal.done, status);
+    }
+  }
+
+  StateMachine* machine_ = nullptr;
+  std::unique_ptr<StateMachine> owned_machine_;
+  std::unique_ptr<compat::LiveReplica> replica_;
+  std::atomic<compat::LiveReplica*> replica{nullptr};
+  std::promise<void> stopped_;
+  std::shared_future<void> stopped_future_ = stopped_.get_future();
+
+  mutable std::mutex view_mutex_;
+  std::optional<compat::ReplicaView> view_;
+  State state_ = STATE_UNINITIALIZED;
+
+  uint64_t leader_term_ = 0;
+  std::map<uint64_t, Proposal> pending_;
+  butil::Status apply_error_;
+};
+
+Node::Node(const GroupId& group, const PeerId& peer) : _impl(new NodeImpl(group, peer)) {}
+
+Node::~Node() {
+  shutdown(nullptr);
+  join();
+  delete _impl;
+}
+
+int Node::init(const NodeOptions& options) { return _impl->Init(options); }
+
+void Node::shutdown(Closure* done) { _impl->Shutdown(done); }
+
+void Node::join() { _impl->Join(); }
+
+NodeId Node::node_id() { return _impl->id; }
+
+PeerId Node::leader_id() { return _impl->Status().leader_id; }
+
+bool Node::is_leader() { return _impl->Status().state == STATE_LEADER; }
+
+void Node::get_status(NodeStatus* status) { *status = _impl->Status(); }
+
+void Node::apply(const Task& task) { _impl->Submit(task); }
+
+butil::Status Node::list_peers(std::vector<PeerId>* peers) { return _impl->ListPeers(*peers); }
+
+void Node::change_peers(const Configuration& voters, Closure* done) { _impl->ChangeVoters(voters, done); }
+
+bool Node::is_leader_lease_valid() { return false; }
+
+void Node::get_leader_lease_status(LeaderLeaseStatus* status) { *status = LeaderLeaseStatus{}; }
+
+int Node::transfer_leadership_to(const PeerId& peer) {
+  auto target = peer.is_empty() ? std::optional<std::string>{} : std::optional{peer.to_string()};
+  const auto status = _impl->Run([target = std::move(target)](auto& driver, auto now) {
+    quorumkit::Status replica;
+    if (auto error = driver.GetStatus(replica)) {
+      return ToStatus(error);
+    }
+
+    return ToStatus(driver.TransferLeadership(now, replica.hard_state.term, target));
+  });
+  return status.ok() ? 0 : -1;
+}
+
+butil::Status Node::read_committed_user_log(int64_t index, UserLog* log) {
+  if (index <= 0 || !log) {
+    return {EINVAL, "Invalid log read"};
+  }
+
+  return _impl->Run([index, log](auto& driver, auto) -> butil::Status {
+    std::optional<quorumkit::AppliedData> data;
+    const auto error = driver.ReadAppliedData(static_cast<uint64_t>(index), data);
+    if (error == std::errc::result_out_of_range) {
+      return {ELOGDELETED, "Log index was compacted"};
+    }
+
+    if (error) {
+      return ToStatus(error);
+    }
+
+    if (!data) {
+      return {ENOMOREUSERLOG, "No applied data at or after this index"};
+    }
+
+    butil::IOBuf payload;
+    if (payload.append(data->data) != 0) {
+      return {ENOMEM, "Cannot copy log entry"};
+    }
+
+    log->set_log_index(static_cast<int64_t>(data->position.index));
+    log->set_log_data(payload);
+    return {};
+  });
+}
+
+}  // namespace braft

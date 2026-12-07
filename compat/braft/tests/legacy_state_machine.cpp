@@ -63,16 +63,18 @@ int main() {
   App app;
   Completion done;
   app.completion = &done;
-  assert(quorumkit::braft::legacy::ApplyOne(app, position, input, &done).ok());
+  const auto local = quorumkit::braft::legacy::ApplyOne(app, position, input, &done);
+  assert(local.status.ok() && local.gave_closure_to_application);
   assert(app.applies == 1 && app.bytes == data && done.calls == 1);
 
   app.completion = nullptr;
-  assert(quorumkit::braft::legacy::ApplyOne(app, position, input).ok());
+  const auto remote = quorumkit::braft::legacy::ApplyOne(app, position, input);
+  assert(remote.status.ok() && !remote.gave_closure_to_application);
   assert(app.applies == 2 && done.calls == 1);
 
   for (const auto action : {App::Action::kFailBeforeNext, App::Action::kFailAfterNext, App::Action::kReturnEarly}) {
     app.action = action;
-    const auto error = quorumkit::braft::legacy::ApplyOne(app, position, input);
+    const auto error = quorumkit::braft::legacy::ApplyOne(app, position, input).status;
     assert(error.error_code() == braft::ESTATEMACHINE);
     if (action != App::Action::kReturnEarly) {
       assert(error.error_str() == "Write failed");
@@ -80,7 +82,7 @@ int main() {
   }
 
   assert(app.applies == 5);
-  assert(quorumkit::braft::legacy::ApplyOne(app, {}, input).error_code() == EINVAL);
+  assert(quorumkit::braft::legacy::ApplyOne(app, {}, input).status.error_code() == EINVAL);
   assert(app.applies == 5);
 
   Completion snapshot;
