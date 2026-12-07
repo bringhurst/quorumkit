@@ -181,24 +181,29 @@ std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
     }
 
     if (!voters_.old_peers.empty()) {
-      if (auto ec = AppendConfiguration(leader, false)) {
+      if (auto ec = AppendConfiguration(leader, {})) {
         return ec;
       }
     } else if (catching_up_) {
-      const auto ready = [this, last = leader.last_log.index](const std::string& peer) {
-        if (Contains(voters_.peers, peer)) {
-          return true;
+      std::vector<uint64_t> proposed;
+      std::vector<Match> matches;
+      proposed.reserve(catching_up_->size());
+      matches.reserve(catching_up_->size());
+      for (const auto& peer : *catching_up_) {
+        const auto id = PeerNumber(peer);
+        proposed.push_back(id);
+
+        const auto progress = progress_.find(peer);
+        if (progress != progress_.end() && progress->second.confirmed) {
+          matches.push_back({.peer = id, .index = progress->second.matched});
         }
+      }
 
-        const auto& progress = progress_.at(peer);
-        return progress.confirmed && progress.matched >= last;
-      };
-
-      if (!std::all_of(catching_up_->begin(), catching_up_->end(), ready)) {
+      if (!replica_.MembershipCaughtUp(proposed, matches)) {
         return {};
       }
 
-      if (auto ec = AppendConfiguration(leader, true)) {
+      if (auto ec = AppendConfiguration(leader, proposed)) {
         return ec;
       }
 
@@ -210,7 +215,8 @@ std::error_code FollowerReceiver::AdvanceCommit(Status leader) {
   }
 }
 
-std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint) {
+std::error_code FollowerReceiver::AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters) {
+  const bool joint = !new_voters.empty();
   VoterConfiguration voters{.peers = joint ? catching_up_.value() : voters_.peers,
                             .old_peers = joint ? voters_.peers : std::vector<std::string>{}};
   const LogEntryView entry{.term = leader.hard_state.term,
@@ -220,13 +226,6 @@ std::error_code FollowerReceiver::AppendConfiguration(Status& leader, bool joint
   if (auto ec = storage_->Validate(entry)) {
     failed_ = true;
     return ec;
-  }
-
-  std::vector<uint64_t> new_voters;
-  if (joint) {
-    for (const auto& peer : voters.peers) {
-      new_voters.push_back(PeerNumber(peer));
-    }
   }
 
   const auto position = replica_.AppendMembership(committed_, kMaxIndex, new_voters);

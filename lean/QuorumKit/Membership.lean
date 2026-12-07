@@ -10,6 +10,24 @@ inductive MembershipChange where
   | start (newVoters : List UInt64)
   | finish
 
+/-- New voters need a durable match at the end of the current log. An
+existing voter can lag. A missing match does not count at index zero. -/
+def votersCaughtUp (oldVoters newVoters : List UInt64) (barrier : Nat)
+    (matchIndex : UInt64 → Option Nat) : Bool :=
+  newVoters.all fun voter => oldVoters.contains voter ||
+    (matchIndex voter).any (fun index => decide (barrier ≤ index))
+
+theorem votersCaughtUp_has_match (oldVoters newVoters : List UInt64) (barrier : Nat)
+    (matchIndex : UInt64 → Option Nat) (ready : votersCaughtUp oldVoters newVoters barrier matchIndex = true)
+    (voter : UInt64) (new : voter ∈ newVoters) (added : voter ∉ oldVoters) :
+    ∃ index, matchIndex voter = some index ∧ barrier ≤ index := by
+  have reaches := List.all_eq_true.mp ready voter new
+  cases matched : matchIndex voter with
+  | none => simp [added, matched] at reaches
+  | some index =>
+    simp [added, matched] at reaches
+    exact ⟨index, rfl, reaches⟩
+
 /-- Plan a configuration entry from the latest configuration in the local log.
 The leader waits for it to commit before appending another configuration entry. -/
 def planMembership (current : Membership) (committed nextIndex : Nat) (change : MembershipChange) :
@@ -33,6 +51,18 @@ theorem planMembership_waits_for_commit (current next : Membership) (committed n
   by_cases ready : current.index ≤ committed ∧ committed < nextIndex
   · exact ready
   · simp [planMembership, ready] at planned
+
+theorem planMembership_finishes_committed_joint (current next : Membership) (committed nextIndex : Nat)
+    (planned : planMembership current committed nextIndex .finish = some next) :
+    ∃ oldVoters newVoters, current.configuration = .joint oldVoters newVoters ∧
+      next.configuration = .stable newVoters ∧ current.index ≤ committed := by
+  have ready := planMembership_waits_for_commit current next committed nextIndex .finish planned
+  cases configuration : current.configuration with
+  | stable _ => simp [planMembership, ready, configuration] at planned
+  | joint oldVoters newVoters =>
+    simp [planMembership, ready, configuration] at planned
+    subst next
+    exact ⟨oldVoters, newVoters, rfl, rfl, ready.1⟩
 
 theorem planMembership_quorums_intersect (current next : Membership) (committed nextIndex : Nat)
     (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next)

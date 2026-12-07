@@ -166,6 +166,22 @@ def activeMembership (state : ReplicaState) : Option Membership :=
   | .leader configuration .. => some (state.leaderMembership.getD { index := 0, configuration })
   | _ => none
 
+def membershipCaughtUp (state : ReplicaState) (newVoters : List UInt64)
+    (matchIndex : UInt64 → Option Nat) : Bool :=
+  match (activeMembership state).map Membership.configuration with
+  | some (.stable voters) => votersCaughtUp voters newVoters state.hard.lastLogIndex.toNat matchIndex
+  | _ => false
+
+theorem membershipCaughtUp_has_match (state : ReplicaState) (current : Membership)
+    (oldVoters newVoters : List UInt64) (matchIndex : UInt64 → Option Nat)
+    (active : activeMembership state = some current) (stable : current.configuration = .stable oldVoters)
+    (ready : membershipCaughtUp state newVoters matchIndex = true)
+    (voter : UInt64) (new : voter ∈ newVoters) (added : voter ∉ oldVoters) :
+    ∃ index, matchIndex voter = some index ∧ state.hard.lastLogIndex.toNat ≤ index := by
+  have caughtUp : votersCaughtUp oldVoters newVoters state.hard.lastLogIndex.toNat matchIndex = true := by
+    simpa [membershipCaughtUp, active, stable] using ready
+  exact votersCaughtUp_has_match _ _ _ _ caughtUp voter new added
+
 /-- Change the quorum for a configuration entry and the entries that follow
 it. Drain the old quorum's pending entries first. The configuration record
 must be durable before using the new position or quorum. -/
