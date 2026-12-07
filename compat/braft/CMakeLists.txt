@@ -140,8 +140,23 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   set_target_properties(quorumkit_braft_cpp_services PROPERTIES EXPORT_NAME BraftServices)
 
   add_library(quorumkit_braft_cpp_node STATIC
-    legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/gc.cpp legacy/log_flags.cpp legacy/node.cpp
-    legacy/route_table.cpp)
+    legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/log_flags.cpp legacy/node.cpp)
+
+  set(raft_header "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/raft.h")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${raft_header}")
+  file(STRINGS "${raft_header}" gc_declaration REGEX "^[ \t]*int[ \t]+gc_raft_data\\(" LIMIT_COUNT 1)
+  if(gc_declaration)
+    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/gc.cpp)
+    target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_GC=1)
+  endif()
+
+  set(header_names raft.h cli.h configuration.h storage.h)
+  if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/route_table.h")
+    list(APPEND header_names route_table.h)
+    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/route_table.cpp)
+    target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_ROUTE_TABLE=1)
+  endif()
+
   target_include_directories(quorumkit_braft_cpp_node PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_cpp_node
     PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine
@@ -179,7 +194,6 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       install(FILES ${legacy_proto_headers} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto/braft)
     endif()
 
-    set(header_names raft.h cli.h configuration.h route_table.h storage.h)
     foreach(header IN LISTS header_names)
       set(path "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/${header}")
       set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
