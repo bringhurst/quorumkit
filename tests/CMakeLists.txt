@@ -22,6 +22,11 @@ foreach(name recovery driver)
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
-foreach(target vote_c vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp recovery_cpp driver_cpp)
+add_executable(revision_simulation revision_simulation.cpp)
+target_include_directories(revision_simulation PRIVATE ../examples/recipes)
+target_link_libraries(revision_simulation PRIVATE QuorumKit::QuorumKit)
+add_test(NAME revision_simulation COMMAND revision_simulation)
+
+foreach(target vote_c vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp recovery_cpp driver_cpp revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()
