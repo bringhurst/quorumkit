@@ -5,9 +5,16 @@
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
+
+#ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
+#include <braft/protobuf_file.h>
+#include <google/protobuf/wrappers.pb.h>
+#endif
 
 namespace {
 
@@ -80,6 +87,60 @@ void FinishPartialWrite() {
   assert(file.write({}, 8) == -1 && errno == ENOSPC && !file.close());
 }
 
+#ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
+class TrackingFileSystem final : public braft::PosixFileSystemAdaptor {
+ public:
+  bool rename(const std::string& from, const std::string& to) override {
+    if (fail_publish) {
+      return false;
+    }
+
+    return PosixFileSystemAdaptor::rename(from, to);
+  }
+
+  bool fail_publish = false;
+};
+
+void RoundTripProtobufFile(const std::string& directory) {
+  const auto path = directory + "/record";
+  braft::ProtoBufFile local(path.c_str());
+  google::protobuf::StringValue value;
+  assert(local.load(&value) == -1);
+  value.set_value("x");
+  assert(local.save(&value, true) == 0);
+  {
+    std::ifstream stored(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(stored), {}};
+    assert(bytes == std::string("\0\0\0\3\n\1x", 7));
+  }
+
+  auto* fs = new TrackingFileSystem;
+  braft::ProtoBufFile custom(path, fs);
+  value.Clear();
+  assert(custom.load(&value) == 0 && value.value() == "x");
+  fs->fail_publish = true;
+  value.set_value("y");
+  assert(custom.save(&value, false) == -1);
+  assert(local.load(&value) == 0 && value.value() == "x");
+
+  fs->fail_publish = false;
+  value.Clear();
+  assert(custom.save(&value, false) == 0);
+  value.set_value("x");
+  assert(local.load(&value) == 0 && value.value().empty());
+
+  for (const auto bytes :
+       {std::string_view("\0\0\0\3\n", 5), std::string_view("\0\0\0\1\x80", 5), std::string_view("\x80\0\0\0", 4)}) {
+    std::ofstream damaged(path, std::ios::binary);
+    damaged.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    damaged.close();
+    assert(local.load(&value) == -1);
+  }
+
+  assert(fs->delete_file(path, false));
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -122,6 +183,10 @@ int main() {
   assert(reader && reader->is_valid() && reader->next());
   assert(std::string_view(reader->name()) == "state" && !reader->next());
   reader.reset();
+
+#ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
+  RoundTripProtobufFile(directory);
+#endif
 
   assert(fs->delete_file(pattern, true) && !fs->path_exists(pattern));
 }
