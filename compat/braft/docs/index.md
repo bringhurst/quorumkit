@@ -135,8 +135,10 @@ files it can open before using it to advance the log base. The application
 checks the payload when it loads it. While holding the directory lock,
 startup removes abandoned `stage.XXXXXX` directories from earlier runs.
 The worker registers the RPC route after recovery. Snapshot downloads run
-on separate workers. The replica checks the term and position again before
-installing the result.
+on separate workers. When a source returns `EAGAIN`, the download retries
+the same file offset after 100 milliseconds. `install_timeout_ms` limits
+the retry window for each chunk. The replica checks the term and position
+again before installing the result.
 
 A host can call `PruneSnapshots()` after it captures or restores a snapshot.
 Hold the replica directory lock and pass the index of the active snapshot.
