@@ -170,8 +170,7 @@ class NodeImpl final {
     const bool snapshots = !options.snapshot_uri.empty();
     auto log = custom_log ? std::optional{std::filesystem::path{}} : LocalPath(options.log_uri);
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
-    auto log_extension =
-        log ? std::nullopt : compat::legacy::FindStorageExtension(options.log_uri, log_storage_extension(), {"local"});
+    auto log_extension = log ? std::nullopt : compat::legacy::FindLogStorageExtension(options.log_uri);
     if (log_extension) {
       log.emplace();
     }

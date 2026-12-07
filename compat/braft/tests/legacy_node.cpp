@@ -1210,6 +1210,8 @@ struct LegacyLogDisk {
   std::atomic<bool> fail_append = false;
   unsigned opens = 0;
   unsigned closes = 0;
+  unsigned removals = 0;
+  bool fail_remove = false;
 };
 
 class TestLogStorage final : public braft::LogStorage {
@@ -1280,6 +1282,22 @@ class TestLogStorage final : public braft::LogStorage {
     return new TestLogStorage(disk_);
   }
 
+  butil::Status gc_instance(const std::string& parameter) const override {
+    if (parameter != "test-disk") {
+      return {ENOENT, "Unknown log store"};
+    }
+
+    assert(disk_.opens == disk_.closes);
+    ++disk_.removals;
+    if (disk_.fail_remove) {
+      return {EIO, "Could not remove log"};
+    }
+
+    disk_.first = 1;
+    disk_.entries.clear();
+    return {};
+  }
+
  private:
   LegacyLogDisk& disk_;
 };
@@ -1307,6 +1325,12 @@ void OpenLegacyLogStorage(bool registered) {
     return result;
   };
 
+#ifdef QUORUMKIT_BRAFT_GC
+  const braft::GCOptions gc{.vgid = "custom-log_7",
+                            .log_uri = "test-store://test- disk",
+                            .raft_meta_uri = "local://" + (directory.Path() / "raft_meta").string(),
+                            .snapshot_uri = directory.SnapshotUri()};
+#endif
   if (registered) {
     App app;
     auto invalid = options(app);
@@ -1335,6 +1359,10 @@ void OpenLegacyLogStorage(bool registered) {
       const auto rc = same_store.init(options(other));
       assert(rc == EAGAIN || rc == EWOULDBLOCK);
       assert(disk.opens == 1);
+#ifdef QUORUMKIT_BRAFT_GC
+      assert(braft::gc_raft_data(gc) == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));
+      assert(disk.removals == 0);
+#endif
     }
 
     term = app.WaitForLeader();
@@ -1365,12 +1393,31 @@ void OpenLegacyLogStorage(bool registered) {
   }
   assert(disk.closes == 2);
 
-  App recovered;
-  braft::Node node("custom-log", server.peer());
-  assert(node.init(options(recovered)) == 0 && recovered.restores == 1);
-  assert(disk.opens == (registered ? 3U : 0U));
-  (void)recovered.WaitForLeader();
-  recovered.WaitForDataAndVoters({"original", "reopened", "after snapshot"}, 1);
+  {
+    App recovered;
+    braft::Node node("custom-log", server.peer());
+    assert(node.init(options(recovered)) == 0 && recovered.restores == 1);
+    assert(disk.opens == (registered ? 3U : 0U));
+    (void)recovered.WaitForLeader();
+    recovered.WaitForDataAndVoters({"original", "reopened", "after snapshot"}, 1);
+  }
+
+#ifdef QUORUMKIT_BRAFT_GC
+  if (registered) {
+    const auto meta = directory.Path() / "raft_meta";
+    const auto snapshot = directory.Path() / "snapshot";
+    disk.fail_remove = true;
+    assert(braft::gc_raft_data(gc) == -1 && errno == EIO);
+    assert(disk.removals == 1 && !disk.entries.empty());
+    assert(std::filesystem::exists(meta / "raft_meta") && !std::filesystem::is_empty(snapshot));
+
+    disk.fail_remove = false;
+    assert(braft::gc_raft_data(gc) == 0);
+    assert(disk.removals == 2 && disk.entries.empty() && disk.first == 1);
+    assert(!std::filesystem::exists(meta) && !std::filesystem::exists(snapshot));
+    assert(disk.opens == 3 && disk.closes == 3);
+  }
+#endif
 }
 
 void ReadLegacyConfigurationRecords() {

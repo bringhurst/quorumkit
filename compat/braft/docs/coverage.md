@@ -186,8 +186,13 @@ Create and sync the term and vote and snapshot directories before open.
 The log store manages its own files and their locks. It must sync its
 writes before indicating success. Keep its files outside the metadata and
 snapshot directories. A failed truncate or short append stops the replica.
-The custom log URI is supported by `Node::init`. For bootstrap and removal,
-manage custom log files through the storage implementation.
+Prepare the custom log through its own implementation for bootstrap.
+
+For a registered `log_uri`, `braft::gc_raft_data` calls the store's
+`gc_instance` with the URI parameter. The shim first locks the local
+stores. It removes snapshots and term and vote state after the log store
+reports success. The log store owns locking and syncing its removal. It
+must allow a retry if a later removal step fails.
 
 Use `local://` URIs for the local log, term and vote file, and snapshots.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
