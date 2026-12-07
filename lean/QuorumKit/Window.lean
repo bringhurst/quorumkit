@@ -1,0 +1,54 @@
+import QuorumKit.Edit
+
+namespace QuorumKit
+
+/-- Present a suffix of the local log with a known term at its first index.
+The caller can omit entries before both the previous index and commit index. -/
+def logWindow {Entry : Type} (log : LogView Entry) (cut : Nat) (term : UInt64) : LogView Entry :=
+  { baseIndex := log.baseIndex + cut, baseTerm := term, entries := log.entries.drop cut, committed := log.committed }
+
+theorem termAt_window {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (cut : Nat) (term : UInt64) (index : Nat) (within : log.baseIndex + cut ≤ index)
+    (boundary : termAt termOf log (log.baseIndex + cut) = some term) :
+    termAt termOf (logWindow log cut term) index = termAt termOf log index := by
+  have base : log.baseIndex ≤ index := by omega
+  by_cases start : index = log.baseIndex + cut
+  · simpa [termAt, logWindow, start] using boundary.symm
+  · have pastBase : index ≠ log.baseIndex := by omega
+    simp only [termAt, logWindow, Nat.not_lt_of_ge within, Nat.not_lt_of_ge base, start, pastBase, ite_false,
+      List.getElem?_drop]
+    have offset : cut + (index - (log.baseIndex + cut) - 1) = index - log.baseIndex - 1 := by omega
+    rw [offset]
+
+/-- The window and full log yield the same edit after counting the omitted
+prefix. The commit decision uses the same absolute index in both plans. -/
+theorem planAppend_window {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (cut : Nat) (term : UInt64) (request : AppendRequest Entry)
+    (within : log.baseIndex + cut ≤ request.prevIndex)
+    (length : cut ≤ log.entries.length)
+    (boundary : termAt termOf log (log.baseIndex + cut) = some term) :
+    (planAppend termOf (logWindow log cut term) request).map (fun edit =>
+      { edit with log := { edit.log with keep := cut + edit.log.keep } }) = planAppend termOf log request := by
+  have found := termAt_window termOf log cut term request.prevIndex within boundary
+  unfold planAppend
+  rw [found]
+  split
+  · simp only [logWindow, List.length_drop, List.drop_drop]
+    let short := request.prevIndex - (log.baseIndex + cut)
+    let full := request.prevIndex - log.baseIndex
+    have offset : cut + short = full := by dsimp [short, full]; omega
+    have tooFar : log.entries.length - cut < short ↔ log.entries.length < full := by omega
+    have committed : log.committed - (log.baseIndex + cut) - short = log.committed - log.baseIndex - full := by
+      dsimp [short, full]
+      omega
+    dsimp [short, full] at tooFar
+    simp only [tooFar]
+    split
+    · rfl
+    · have restored (kept : Nat) : cut + (short + kept) = full + kept := by
+        rw [← Nat.add_assoc, offset]
+      dsimp [short, full] at offset committed restored
+      simp only [offset, committed, Option.map_map, Function.comp_def, restored]
+  · rfl
+
+end QuorumKit

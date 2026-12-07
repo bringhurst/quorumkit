@@ -279,12 +279,17 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     incoming.push_back(static_cast<uint64_t>(entry.term));
   }
 
-  const auto edit = replica_.AppendEntries({.base = options_.snapshot, .terms = terms_, .committed = committed_},
-                                           {.term = static_cast<uint64_t>(message.term),
-                                            .previous = {.term = static_cast<uint64_t>(message.prev_log_term),
-                                                         .index = static_cast<uint64_t>(message.prev_log_index)},
-                                            .terms = incoming,
-                                            .leader_commit = static_cast<uint64_t>(message.committed_index)});
+  const auto previous = static_cast<uint64_t>(message.prev_log_index);
+  const auto base_index = std::max(options_.snapshot.index, std::min(committed_, previous));
+  const auto cut = static_cast<std::size_t>(base_index - options_.snapshot.index);
+  const auto base_term = cut == 0 ? options_.snapshot.term : terms_.at(cut - 1);
+  const auto window = std::span<const uint64_t>{terms_}.subspan(cut);
+  const auto edit = replica_.AppendEntries(
+      {.base = {.term = base_term, .index = base_index}, .terms = window, .committed = committed_},
+      {.term = static_cast<uint64_t>(message.term),
+       .previous = {.term = static_cast<uint64_t>(message.prev_log_term), .index = previous},
+       .terms = incoming,
+       .leader_commit = static_cast<uint64_t>(message.committed_index)});
   if (!edit) {
     return Invalid();
   }
@@ -295,13 +300,14 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
   }
 
   if (edit->accepted) {
-    if (edit->keep > terms_.size() || edit->skip > incoming.size() || edit->committed < committed_) {
+    if (edit->keep > window.size() || edit->skip > incoming.size() || edit->committed < committed_) {
       return Stopped();
     }
 
     if (edit->skip < incoming.size()) {
       const auto appended = std::span<const AppendEntry>{message.entries}.subspan(edit->skip);
-      bool update_voters = options_.snapshot.index + edit->keep < configuration_index_;
+      const auto keep = base_index + edit->keep;
+      bool update_voters = keep < configuration_index_;
       std::vector<std::string> configuration_payloads(appended.size());
       std::vector<LogRecord> records;
       records.reserve(appended.size());
@@ -320,12 +326,11 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
         records.push_back({.term = entry.term, .type = entry.type, .payload = data});
       }
 
-      const auto keep = static_cast<int64_t>(options_.snapshot.index + edit->keep);
-      if (auto ec = log_->ReplaceSuffix(keep, records)) {
+      if (auto ec = log_->ReplaceSuffix(static_cast<int64_t>(keep), records)) {
         return ec;
       }
 
-      terms_.resize(edit->keep);
+      terms_.resize(cut + edit->keep);
       terms_.insert(terms_.end(), incoming.begin() + edit->skip, incoming.end());
       if (update_voters) {
         if (auto ec = RecoverVoters()) {

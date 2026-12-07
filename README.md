@@ -30,6 +30,9 @@ merges entries from a leader in the current term. It keeps entries through the
 commit index and never lowers that index. The Lean build checks both properties.
 [`Edit.lean`](lean/QuorumKit/Edit.lean) proves that applying the returned log
 edit gives the same result as merging the two logs. Payloads stay in the host.
+[`Window.lean`](lean/QuorumKit/Window.lean) proves that starting from a known
+prefix term yields the same edit and commit index. The follower can skip the
+committed prefix when checking a heartbeat.
 [`Follower.lean`](lean/QuorumKit/Follower.lean) handles the term on append.
 Lean checks that the term never falls and a vote stays recorded in its term.
 
