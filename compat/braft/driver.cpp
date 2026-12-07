@@ -5,6 +5,7 @@
 
 #include "driver_access.hpp"
 #include "packets.hpp"
+#include "peer_lists.hpp"
 #include "segment_storage.hpp"
 #include "snapshot_payload.hpp"
 
@@ -101,7 +102,9 @@ Driver::~Driver() = default;
 
 std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions options, TimeMs now, Apply apply,
                                      std::error_code& ec, const StartupCallbacks* startup) {
-  if (!apply || options.max_bytes_per_append < replica.log_options.max_entry_bytes) {
+  if (!apply || options.max_bytes_per_append < replica.log_options.max_entry_bytes ||
+      !detail::ValidReplica(replica.local_peer) || !detail::ValidPeers(replica.snapshot_voters.peers) ||
+      !detail::ValidPeers(replica.snapshot_voters.old_peers)) {
     ec = Invalid();
     return {};
   }
@@ -340,6 +343,10 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
 }
 
 std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
+  if (!detail::ValidPeers(peers)) {
+    return Invalid();
+  }
+
   return driver_->ChangeVoters(now, expected_term, std::move(peers));
 }
 

@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "peer_lists.hpp"
 #include "replica_state.hpp"
 #include "segment_storage.hpp"
 #include "snapshot_payload.hpp"
@@ -36,6 +37,12 @@ FollowerReceiver::FollowerReceiver(std::filesystem::path data_directory,
 FollowerReceiver::~FollowerReceiver() = default;
 
 std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options, std::error_code& ec) {
+  if (!detail::ValidReplica(options.local_peer) || !detail::ValidPeers(options.snapshot_voters.peers) ||
+      !detail::ValidPeers(options.snapshot_voters.old_peers)) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
   auto storage = detail::OpenStorage(options.data_directory, options.log_options, ec);
   if (!storage) {
     return {};
@@ -70,6 +77,10 @@ std::error_code FollowerReceiver::GetStatus(Status& status) const { return state
 std::error_code FollowerReceiver::BeginPreCampaign(Status& status) { return state_->BeginPreCampaign(status); }
 
 std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
+  if (!detail::ValidPeers(peers)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
   return state_->ChangeVoters(std::move(peers));
 }
 

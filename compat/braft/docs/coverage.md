@@ -19,5 +19,5 @@ peer ID. Do not mix the two spellings for the same replica. Mixed-engine
 tests run with the braft leader lease disabled. The host sets the network
 access policy. The peer IDs in an RPC are claims made by the sender.
 
-The adapter has no drop-in braft C++ ABI and no braft CLI service. Do not use
-it in a group with witnesses.
+The adapter has no drop-in braft C++ ABI and no braft CLI service. It rejects
+voter lists with witnesses in configuration records and snapshots.
