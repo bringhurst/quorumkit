@@ -1,4 +1,4 @@
-import QuorumKit.Election
+import QuorumKit.Replica
 
 /-!
 # Fixed voter election model
@@ -17,9 +17,8 @@ reply, a duplicated packet, or a quick restart could change who wins.
 
 Here the caller chooses timeouts and network delivery. Any queued message
 can arrive late, be dropped, or be delivered again. The model starts with
-empty command logs and sends only positive replies. When log replication
-is added, voters will need their disk log to decide whether a candidate
-has a recent enough log. The grant and winner lists record proof history.
+empty command logs. It sends positive vote replies and does not send
+append replies yet. The grant and winner lists record proof history.
 No election decision reads them.
 -/
 
@@ -32,12 +31,28 @@ structure Grant where
   term : UInt64
   candidate : Peer
 
+/-- An entry pairs the term stamped by its leader with the command it
+ordered. A command number stands for an opaque identity, such as a byte
+string. Proofs must compare entries, not just the terms on them. -/
+structure Entry where
+  term : UInt64
+  command : Nat
+  deriving DecidableEq
+
+structure Append where
+  sender : Peer
+  recipient : Peer
+  term : UInt64
+  request : AppendRequest Entry
+
 inductive Message where
   | request (voter : Peer) (request : VoteRequest)
   | grant (grant : Grant)
+  | append (append : Append)
 
 structure Node where
   hard : State := { term := 0, votedFor := none, lastLogTerm := 0, lastLogIndex := 0 }
+  entries : List Entry := []
   campaign : Option Campaign := none
   online : Bool := true
 
@@ -53,6 +68,9 @@ inductive Action where
   | timeout (peer : Peer)
   | request (slot : Nat)
   | reply (slot : Nat)
+  | propose (peer : Peer) (command : Nat)
+  | sendAppend (sender recipient : Peer) (prev count : Nat)
+  | append (slot : Nat)
   | drop (slot : Nat)
   | crash (peer : Peer)
   | restart (peer : Peer)
@@ -69,6 +87,46 @@ def Cluster.saveCampaign (cluster : Cluster) (voters : List Peer) (peer : Peer)
     winners := if elected (.stable voters) campaign then campaign :: cluster.winners else cluster.winners }
 
 def maxTerm : UInt64 := 18446744073709551615
+
+/-- Index zero is the empty prefix. Real entries start at one. This fixed
+voter model has no snapshots and has not introduced commit yet. -/
+def Node.log (node : Node) : LogView Entry :=
+  { baseIndex := 0, baseTerm := 0, entries := node.entries, committed := 0 }
+
+/-- Only a campaign with a quorum can order a new command. Each leader
+assigns its own term to the command and writes it at the next index. -/
+def Node.propose (node : Node) (voters : List Peer) (command : Nat) : Option Node := do
+  let campaign ← node.campaign
+  let configuration := Configuration.stable voters
+  if won : elected configuration campaign = true then do
+    let replica : ReplicaState := { hard := node.hard, role := .leader configuration campaign won }
+    let next ← appendLocal replica maxTerm
+    some { node with hard := next.hard, entries := node.entries ++ [⟨node.hard.term, command⟩] }
+  else
+    none
+
+/-- Ask the receiver if its log matches through `prev` before sending the
+entries after that index. The message holds a copy as it was at send time.
+A heartbeat is an append request with no entries. -/
+def Node.makeAppend (node : Node) (sender recipient : Peer) (prev count : Nat) : Option Append := do
+  let prevTerm ← termAt Entry.term node.log prev
+  let entries := (node.entries.drop prev).take count
+  some { sender, recipient, term := node.hard.term, request := { prevIndex := prev, prevTerm, entries, leaderCommit := 0 } }
+
+def Node.planReceive (node : Node) (append : Append) : State × Option AppendEdit :=
+  stepAppend node.hard append.term (node.log.mapEntries Entry.term) (append.request.mapEntries Entry.term)
+
+/-- Lean decides the edit from the term view. Apply the same counts to
+whole entries so the follower writes the exact commands from the message.
+An append can raise the term and make the receiver a follower even on a
+log mismatch. The term, vote, and log edit share one durable model step. -/
+def Node.receiveAppend (node : Node) (append : Append) : Node :=
+  let (hard, edit) := node.planReceive append
+  let entries := match edit with
+    | none => node.entries
+    | some edit => edit.log.apply node.entries append.request.entries
+  let campaign := if append.term < node.hard.term then node.campaign else none
+  { node with hard, entries, campaign }
 
 /-- The self vote is durable before the campaign can win or send requests. -/
 def Cluster.start (cluster : Cluster) (voters : List Peer) (peer : Peer) (hard : State)
@@ -109,6 +167,24 @@ def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
       if elected (.stable voters) campaign then some cluster else
         let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
         some (cluster.saveCampaign voters peer node (recordGrant (.stable voters) campaign reply))
+  | .propose peer command => do
+    let node := cluster.nodes peer
+    if !node.online then none else do
+      let updated ← node.propose voters command
+      some (cluster.update peer updated)
+  | .sendAppend sender recipient prev count => do
+    let node := cluster.nodes sender
+    if !node.online || sender == recipient || !voters.contains recipient then none else do
+      let campaign ← node.campaign
+      if elected (.stable voters) campaign then do
+        let append ← node.makeAppend sender recipient prev count
+        some { cluster with network := .append append :: cluster.network }
+      else
+        none
+  | .append slot => do
+    let .append append ← cluster.network[slot]? | none
+    let node := cluster.nodes append.recipient
+    if !node.online then none else some (cluster.update append.recipient (node.receiveAppend append))
   | .drop slot => some { cluster with network := cluster.network.eraseIdx slot }
   | .crash peer => some (cluster.update peer { cluster.nodes peer with campaign := none, online := false })
   | .restart peer =>

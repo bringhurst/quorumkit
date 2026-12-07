@@ -24,6 +24,15 @@ structure AppendRequest (Entry : Type) where
   entries : List Entry
   leaderCommit : Nat
 
+/-- Change the entry representation without changing its position. -/
+def LogView.mapEntries {Entry Mapped : Type} (f : Entry → Mapped) (log : LogView Entry) : LogView Mapped :=
+  { baseIndex := log.baseIndex, baseTerm := log.baseTerm, entries := log.entries.map f, committed := log.committed }
+
+def AppendRequest.mapEntries {Entry Mapped : Type} (f : Entry → Mapped)
+    (request : AppendRequest Entry) : AppendRequest Mapped :=
+  { prevIndex := request.prevIndex, prevTerm := request.prevTerm,
+    entries := request.entries.map f, leaderCommit := request.leaderCommit }
+
 /-- Look up the log term at an absolute index, including the snapshot boundary. -/
 def termAt {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
     (index : Nat) : Option UInt64 :=

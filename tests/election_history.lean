@@ -30,4 +30,29 @@ example : (run staleReply).map winners = some [(1, 1)] := by decide
 
 example : (run (staleReply ++ [.request 1, .reply 0])).map winners = some [(1, 2), (1, 1)] := by decide
 
+/-- Replica one orders a command and sends it to replica two. The packet
+stays in flight when replica one crashes. A lone entry is not committed. -/
+private def oldLeader : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .crash 1]
+
+/-- Three wins in term two with a vote from two. It orders a different
+command at index one. Two gets the new append before the old one. -/
+private def newLeader : List Action :=
+  oldLeader ++ [.timeout 3, .timeout 3, .request 1, .reply 0, .propose 3 202,
+    .sendAppend 3 2 0 1, .append 0, .append 6, .crash 2, .restart 2]
+
+private def entriesAt (peer : Peer) (cluster : Cluster) : List Entry :=
+  (cluster.nodes peer).entries
+
+example : (run newLeader).map winners = some [(3, 2), (1, 1)] := by decide
+
+example : (run newLeader).map (entriesAt 2) = some [⟨2, 202⟩] := by decide
+
+example : (run newLeader).map (entriesAt 1) = some [⟨1, 101⟩] := by decide
+
+/-- The old command is still on disk after restart. Only the new leader's
+append repairs it. The receiver takes the command from the new message. -/
+example : (run (newLeader ++ [.restart 1, .sendAppend 3 1 0 1, .append 0])).map (entriesAt 1) =
+    some [⟨2, 202⟩] := by decide
+
 end QuorumKit.ElectionHistory

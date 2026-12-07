@@ -46,18 +46,21 @@ theorem stepAppend_accepts_current_term (state : State) (term : UInt64) (log : L
   · simp [stepAppend, stale] at accepted
   · exact UInt64.not_lt.mp stale
 
+/-- After the sender passes the term check, the follower uses the planner's
+edit without changing either of its counts. -/
+theorem stepAppend_edit_of_current_term (state : State) (term : UInt64) (log : LogView UInt64)
+    (request : AppendRequest UInt64) (current : state.term ≤ term) :
+    (stepAppend state term log request).2 = planAppend id log request := by
+  cases result : planAppend id log request <;> simp [stepAppend, UInt64.not_lt.mpr current, result]
+
 theorem stepAppend_preserves_term_order (state : State) (term : UInt64) (log : LogView UInt64)
     (request : AppendRequest UInt64) (edit : AppendEdit)
     (localOrder : (log.baseTerm :: log.entries).Pairwise (· ≤ ·))
     (incomingOrder : (request.prevTerm :: request.entries).Pairwise (· ≤ ·))
     (accepted : (stepAppend state term log request).2 = some edit) :
     (log.baseTerm :: edit.log.apply log.entries request.entries).Pairwise (· ≤ ·) := by
-  have planned : planAppend id log request = some edit := by
-    by_cases stale : term < state.term
-    · simp [stepAppend, stale] at accepted
-    · cases result : planAppend id log request with
-      | none => simp [stepAppend, stale, result] at accepted
-      | some plan => simpa [stepAppend, stale, result] using accepted
+  have current := stepAppend_accepts_current_term state term log request edit accepted
+  have planned := (stepAppend_edit_of_current_term state term log request current).symm.trans accepted
   simpa using planAppend_preserves_term_order id log request edit (by simpa using localOrder)
     (by simpa using incomingOrder) planned
 

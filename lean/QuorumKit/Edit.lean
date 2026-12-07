@@ -76,6 +76,36 @@ def planAppend {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
   else
     none
 
+/-- A term-only view keeps the same entries in play at each position. The
+suffix planner consumes the same pair of entries at each matching term. -/
+private theorem editSuffix_map_terms {Entry : Type} (termOf : Entry → UInt64)
+    (committed : Nat) (localEntries incoming : List Entry) :
+    editSuffix id committed (localEntries.map termOf) (incoming.map termOf) =
+      editSuffix termOf committed localEntries incoming := by
+  induction incoming generalizing committed localEntries with
+  | nil => simp [editSuffix]
+  | cons entry incoming ih =>
+    cases localEntries with
+    | nil => simp [editSuffix]
+    | cons localEntry localEntries =>
+      simp [editSuffix, ih]
+
+/-- The native edit planner reads only terms. The keep and skip counts are
+the same when asked to plan over command entries. Entries keep their order
+and position in the term view. No command data is needed to find the cut. -/
+theorem planAppend_map_terms {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
+    (request : AppendRequest Entry) :
+    planAppend id (log.mapEntries termOf) (request.mapEntries termOf) = planAppend termOf log request := by
+  have sameBoundary : termAt id (log.mapEntries termOf) request.prevIndex =
+      termAt termOf log request.prevIndex := by
+    simp [termAt, LogView.mapEntries, List.getElem?_map]
+
+  -- The boundary, log length, and number of protected entries agree.
+  -- The suffix planner therefore starts in the same place in both views.
+  unfold planAppend
+  rw [show (request.mapEntries termOf).prevIndex = request.prevIndex from rfl, sameBoundary]
+  simp [LogView.mapEntries, AppendRequest.mapEntries, ← List.map_drop, editSuffix_map_terms]
+
 theorem planAppend_applies {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
     (request : AppendRequest Entry) :
     (planAppend termOf log request).map (fun edit =>
