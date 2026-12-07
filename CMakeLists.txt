@@ -4,7 +4,13 @@ project(QuorumKit LANGUAGES C CXX)
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" OFF)
 option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
+option(QUORUMKIT_INSTALL "Install the standalone library and headers" ${PROJECT_IS_TOP_LEVEL})
 include(CTest)
+
+if(QUORUMKIT_INSTALL)
+  include(GNUInstallDirs)
+  include(CMakePackageConfigHelpers)
+endif()
 
 if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS AND (NOT QUORUMKIT_BUILD_BRAFT_COMPAT OR NOT BUILD_TESTING))
   message(FATAL_ERROR "Stock braft tests require QUORUMKIT_BUILD_BRAFT_COMPAT and BUILD_TESTING")
@@ -12,6 +18,15 @@ endif()
 
 add_subdirectory(c)
 add_subdirectory(cpp)
+
+if(QUORUMKIT_INSTALL)
+  set(package_directory "${CMAKE_INSTALL_LIBDIR}/cmake/QuorumKit")
+  configure_package_config_file(cmake/QuorumKitConfig.cmake.in "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake"
+                                INSTALL_DESTINATION "${package_directory}")
+  install(EXPORT QuorumKitTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
+  install(FILES "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake" DESTINATION "${package_directory}")
+  install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/QuorumKit")
+endif()
 
 if(QUORUMKIT_BUILD_BRAFT_COMPAT)
   set(QUORUMKIT_BUILD_SIMULATION_TESTS ${BUILD_TESTING})

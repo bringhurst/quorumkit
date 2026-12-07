@@ -12,4 +12,21 @@ ctest --test-dir build --output-on-failure
 Use `./test.sh` to run the proof audit and native smoke tests directly.
 The audit allows `propext`, `Classical.choice`, and `Quot.sound`.
 
+## Install the library
+
+On Linux or macOS, install the built library to a prefix:
+
+```sh
+cmake --install build --prefix "$HOME/.local/quorumkit"
+```
+
+Point your application's `CMAKE_PREFIX_PATH` at that prefix and use
+`find_package(QuorumKit CONFIG REQUIRED)`. Link `QuorumKit::QuorumKit`
+for the driver, `QuorumKit::Core` for the C++ transition wrapper, or
+`QuorumKit::C` for the C ABI.
+
+The prefix includes the Lean runtime and its licenses. The installed
+library does not need Elan or Lake at runtime. Keep the runtime beside
+the native library if you move the prefix.
+
 See [Compatibility adapters](/compat/braft/) for adapter build and test commands.
