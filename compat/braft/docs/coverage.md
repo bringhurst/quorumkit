@@ -194,13 +194,17 @@ reports success. The log store owns locking and syncing its removal. It
 must allow a retry if a later removal step fails.
 
 The static `create` and `destroy` calls on `braft::LogStorage`,
-`braft::RaftMetaStorage`, and `braft::SnapshotStorage` use their respective
-extension registries. `create` returns the store from `new_instance`.
-The caller owns it and calls `init`. `destroy` calls `gc_instance` and
-returns its status. Close the store before calling `destroy`. The store
-owns locking and durability. The shim does not register the stock
-built-in storage types in these registries. Registering a snapshot store
-for direct use does not change the Node snapshot path.
+`braft::RaftMetaStorage`, and `braft::SnapshotStorage` support registered
+stores. `create` returns the store from `new_instance`. The caller owns
+it and calls `init`. `destroy` calls `gc_instance` and returns its status.
+The registered store owns locking and durability. Registering a snapshot
+store for direct use does not change the Node snapshot path.
+
+`braft::RaftMetaStorage::create` and `destroy` also accept `local://`.
+Create and sync the parent directory before opening the store. `init`
+locks the metadata directory and starts at term one if there is no vote
+file. All group keys address the same pair. A failed write requires closing
+and reopening the store. Close the store before calling `destroy`.
 
 Use `local://` URIs for the local log, term and vote file, and snapshots.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with

@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "quorumkit/braft/election_timing.hpp"
+#include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 #include <braft/configuration_manager.h>
@@ -792,6 +793,65 @@ class TestMetaStorage final : public braft::RaftMetaStorage {
  private:
   MetaDisk& disk_;
 };
+
+void CreateLocalMetadata() {
+  DataDirectory data;
+  const auto path = data.Path() / "metadata";
+  const auto uri = "local://" + path.string();
+  const braft::PeerId peer("127.0.0.1:8200:7");
+  std::unique_ptr<braft::RaftMetaStorage> store(braft::RaftMetaStorage::create(uri));
+  assert(store && !std::filesystem::exists(path));
+
+  int64_t term = 0;
+  braft::PeerId voted_for;
+  assert(store->get_term_and_votedfor(&term, &voted_for, "group_0").error_code() == EINVAL);
+  assert(store->init().ok());
+  assert(store->init().ok());
+  assert(store->get_term_and_votedfor(&term, &voted_for, "group_0").ok());
+  assert(term == 1 && voted_for.is_empty());
+  assert(store->set_term_and_votedfor(8, peer, "group_0").ok());
+  assert(store->get_term_and_votedfor(&term, &voted_for, "group_7").ok());
+  assert(term == 8 && voted_for == peer);
+
+  quorumkit::braft::HardState disk;
+  assert(!quorumkit::braft::LoadHardState(path, disk));
+  assert(disk.term == 8 && disk.voted_for == peer.to_string());
+
+  std::unique_ptr<braft::RaftMetaStorage> reopened(store->new_instance(path.string()));
+  assert(reopened && !reopened->init().ok());
+  assert(!braft::RaftMetaStorage::destroy(uri, "group_0").ok());
+  store.reset();
+
+  assert(reopened->init().ok());
+  assert(reopened->get_term_and_votedfor(&term, &voted_for, "group_0").ok());
+  assert(term == 8 && voted_for == peer);
+
+  const auto blocked = path / "raft_meta.quorumkit.tmp";
+  assert(std::filesystem::create_directory(blocked));
+  assert(!reopened->set_term_and_votedfor(9, {}, "group_0").ok());
+  assert(!reopened->get_term_and_votedfor(&term, &voted_for, "group_0").ok());
+  assert(!reopened->init().ok());
+  reopened.reset();
+  assert(std::filesystem::remove(blocked));
+
+  reopened.reset(braft::RaftMetaStorage::create(uri));
+  assert(reopened && reopened->init().ok());
+  assert(reopened->get_term_and_votedfor(&term, &voted_for, "group_0").ok());
+  assert(term == 8 && voted_for == peer);
+  assert(reopened->set_term_and_votedfor(9, {}, "group_0").ok());
+  assert(!quorumkit::braft::LoadHardState(path, disk));
+  assert(disk.term == 9 && !disk.voted_for);
+  reopened.reset();
+
+  std::ofstream(path / "CURRENT") << "MANIFEST-000001\n";
+  assert(!braft::RaftMetaStorage::destroy(uri, "group_0").ok());
+  assert(std::filesystem::exists(path / "CURRENT"));
+  assert(std::filesystem::remove(path / "CURRENT"));
+  assert(braft::RaftMetaStorage::destroy(uri, "group_0").ok());
+  assert(!std::filesystem::exists(path));
+  assert(braft::RaftMetaStorage::destroy(uri, "group_0").ok());
+  assert(!braft::RaftMetaStorage::create("local://"));
+}
 
 void CreateRegisteredMetadata() {
   static MetaDisk disk;
@@ -1796,6 +1856,7 @@ int main(int argc, char** argv) {
   }
 
   assert(argc == 1);
+  CreateLocalMetadata();
   ParseConfiguration<braft::PeerId>();
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
   UpdateRoutes();
