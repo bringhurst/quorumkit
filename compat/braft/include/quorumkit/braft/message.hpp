@@ -21,6 +21,7 @@ enum class RpcMethod {
   kAddPeer,
   kRemovePeer,
   kChangePeers,
+  kResetPeer,
 };
 
 struct RpcPacket {

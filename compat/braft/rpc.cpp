@@ -25,7 +25,7 @@ namespace {
 namespace wire = compat::wire;
 namespace pb = google::protobuf;
 
-constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kChangePeers) + 1;
+constexpr std::size_t kMethodCount = static_cast<std::size_t>(RpcMethod::kResetPeer) + 1;
 
 struct MethodSpec {
   const char* name;
@@ -69,6 +69,7 @@ class Schema {
         {"add_peer", wire::PeerChangeRequest::descriptor(), wire::ChangePeersResponse::descriptor()},
         {"remove_peer", wire::PeerChangeRequest::descriptor(), wire::ChangePeersResponse::descriptor()},
         {"change_peers", wire::ChangePeersRequest::descriptor(), wire::ChangePeersResponse::descriptor()},
+        {"reset_peer", wire::ResetPeerRequest::descriptor(), wire::ResetPeerResponse::descriptor()},
     }};
     const std::array names{"RaftService", "FileService", "CliService"};
     const std::array starts{std::size_t{0}, static_cast<std::size_t>(RpcMethod::kGetFile),

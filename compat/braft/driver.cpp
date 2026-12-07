@@ -35,6 +35,7 @@ std::optional<RequestKind> Kind(RpcMethod method) {
     case RpcMethod::kAddPeer:
     case RpcMethod::kRemovePeer:
     case RpcMethod::kChangePeers:
+    case RpcMethod::kResetPeer:
       return std::nullopt;
   }
 

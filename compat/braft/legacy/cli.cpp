@@ -83,6 +83,16 @@ using compat::legacy::WithReplica;
 
 using VoterEdit = std::error_code (compat::CliClient::*)(std::string_view) const;
 
+std::vector<std::string> PeerNames(const Configuration& configuration) {
+  std::vector<std::string> names;
+  names.reserve(configuration.size());
+  for (const auto& peer : configuration) {
+    names.push_back(peer.to_string());
+  }
+
+  return names;
+}
+
 butil::Status EditPeer(const GroupId& group, const Configuration& voters, const PeerId& peer, const CliOptions& options,
                        VoterEdit edit) {
   if (peer.is_empty()) {
@@ -121,12 +131,7 @@ butil::Status change_peers(const GroupId& group, const Configuration& voters, co
     return status;
   }
 
-  std::vector<std::string> names;
-  names.reserve(replacement.size());
-  for (const auto& peer : replacement) {
-    names.push_back(peer.to_string());
-  }
-
+  const auto names = PeerNames(replacement);
   return WithReplica(group, leader.peer, leader.id, options,
                      [&](const auto& client) { return client.ChangeVoters(names); });
 }
@@ -151,8 +156,15 @@ butil::Status transfer_leader(const GroupId& group, const Configuration& voters,
   });
 }
 
-butil::Status reset_peer(const GroupId&, const PeerId&, const Configuration&, const CliOptions&) {
-  return {ENOTSUP, "Forced voter reset is not supported"};
+butil::Status reset_peer(const GroupId& group, const PeerId& peer, const Configuration& replacement,
+                         const CliOptions& options) {
+  if (group.empty() || replacement.empty()) {
+    return {EINVAL, "Empty group or replacement voter list"};
+  }
+
+  const auto names = PeerNames(replacement);
+  return WithReplica(group, peer, peer.to_string(), options,
+                     [&](const auto& client) { return client.ResetVoters(names); });
 }
 
 butil::Status snapshot(const GroupId& group, const PeerId& peer, const CliOptions& options) {
