@@ -31,28 +31,35 @@ inline std::string_view EndpointPrefix(std::string_view address) {
                                                        : std::string_view{};
 }
 
-// Peer identity keeps its wire spelling. Only the transport drops the index
-// and the optional replica role. Witnesses have different voting semantics.
-inline std::string_view PeerEndpoint(std::string_view peer) {
-  const auto address = EndpointPrefix(peer);
-  if (address.empty() || address.size() == peer.size()) {
+struct PeerIdParts {
+  std::string_view endpoint;
+  std::string_view role = "0";
+};
+
+inline PeerIdParts SplitPeerId(std::string_view peer) {
+  const auto endpoint = EndpointPrefix(peer);
+  if (endpoint.empty() || endpoint.size() == peer.size()) {
     return {};
   }
 
-  auto index = peer.substr(address.size() + 1);
-  const auto role = index.find(':');
-  if (role != std::string_view::npos) {
-    if (index.substr(role + 1) != "0") {
-      return {};
-    }
-
-    index = index.substr(0, role);
-  }
-
+  const auto suffix = peer.substr(endpoint.size() + 1);
+  const auto colon = suffix.find(':');
+  const auto index = suffix.substr(0, colon);
   int number = 0;
   const auto end = index.data() + index.size();
   const auto result = std::from_chars(index.data(), end, number);
-  return result.ec == std::errc{} && result.ptr == end ? address : std::string_view{};
+  if (result.ec != std::errc{} || result.ptr != end) {
+    return {};
+  }
+
+  return {.endpoint = endpoint, .role = colon == std::string_view::npos ? "0" : suffix.substr(colon + 1)};
+}
+
+// Peer identity keeps its wire spelling. Only the transport drops the index
+// and the optional replica role. Witnesses have different voting semantics.
+inline std::string_view PeerEndpoint(std::string_view peer) {
+  const auto parts = SplitPeerId(peer);
+  return parts.role == "0" ? parts.endpoint : std::string_view{};
 }
 
 }  // namespace quorumkit::braft::detail

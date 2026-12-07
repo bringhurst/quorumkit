@@ -66,6 +66,13 @@ class Cluster {
     Until([&] { return Applied("before", 0) && Applied("before", 1) && Applied("before", 2); });
 
     const auto epoch = View(*first);
+    auto with_witness = initial;
+    with_witness.push_back("127.0.0.1:5000:1:1");
+    Check(nodes_[*first].driver->ChangeVoters(now_, epoch.status.hard_state.term, with_witness) ==
+              std::errc::invalid_argument,
+          "witness admitted into the voter set");
+    Check(!View(*first).changing_voters, "witness started a voter change");
+
     auto unavailable = initial;
     unavailable.push_back(peers_[3]);
     Check(nodes_[*first].driver->ChangeVoters(now_, epoch.status.hard_state.term, unavailable), "start catch-up");

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -58,7 +59,7 @@ void VerifyBeforeRebasing() {
   std::filesystem::create_directory(hard_path);
   std::filesystem::create_directories(snapshot_path / "app");
 
-  constexpr auto kPeer = "127.0.0.1:5000:0";
+  constexpr auto kPeer = "127.0.0.1:5000:0:0";
   assert(!compat::SaveHardState(hard_path, {.term = 2, .voted_for = {}}));
   std::error_code ec;
   {
@@ -104,6 +105,21 @@ void VerifyBeforeRebasing() {
 
   std::filesystem::remove(payload);
   std::ofstream(payload) << "snapshot state";
+
+  // Simulate a snapshot written by braft with a witness in its configuration.
+  const auto metadata = snapshot_path / "__raft_snapshot_meta";
+  std::fstream file(metadata, std::ios::in | std::ios::out | std::ios::binary);
+  const std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+  const auto peer = bytes.find(kPeer);
+  assert(peer != std::string::npos);
+  file.seekp(static_cast<std::streamoff>(peer + std::string_view{kPeer}.size() - 1));
+  file.put('1');
+  file.close();
+  assert(file);
+  assert(!open() && ec == std::errc::illegal_byte_sequence && loaded == 0);
+  check_original_log();
+
+  assert(!compat::SaveSnapshotManifest(snapshot_path, manifest));
   auto driver = open();
   assert(driver && !ec && loaded == 1 && driver->AppliedIndex() == 3);
   driver.reset();
