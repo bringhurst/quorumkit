@@ -5,6 +5,7 @@
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
 #include <braft/route_table.h>
 #endif
+#include <braft/storage.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
 #include <gflags/gflags.h>
@@ -36,10 +37,6 @@
 #include <braft/raft.pb.h>
 #include <braft/snapshot_throttle.h>
 #endif
-#if defined(QUORUMKIT_BRAFT_LOG_ENTRIES) || defined(QUORUMKIT_BRAFT_CPP_SNAPSHOTS)
-#include <braft/storage.h>
-#endif
-
 #if defined(QUORUMKIT_BRAFT_CPP_SNAPSHOTS) && defined(QUORUMKIT_BRAFT_GC)
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_manifest.hpp"
@@ -724,6 +721,123 @@ void OpenSeparateLocalStores() {
   assert(log.log_data().to_string() == "durable");
 }
 
+struct MetaDisk {
+  int64_t term = 1;
+  braft::PeerId vote;
+  bool fail_save = false;
+  unsigned opens = 0;
+  unsigned closes = 0;
+};
+
+class TestMetaStorage final : public braft::RaftMetaStorage {
+ public:
+  explicit TestMetaStorage(MetaDisk& disk) : disk_(disk) {}
+  ~TestMetaStorage() override { ++disk_.closes; }
+
+  butil::Status init() override { return {}; }
+
+  butil::Status set_term_and_votedfor(int64_t term, const braft::PeerId& peer,
+                                      const braft::VersionedGroupId& key) override {
+    assert(key == "custom-meta_7");
+    if (disk_.fail_save) {
+      return {EIO, "Could not sync term and vote"};
+    }
+
+    disk_.term = term;
+    disk_.vote = peer;
+    return {};
+  }
+
+  butil::Status get_term_and_votedfor(int64_t* term, braft::PeerId* peer, const braft::VersionedGroupId& key) override {
+    assert(key == "custom-meta_7");
+    *term = disk_.term;
+    *peer = disk_.vote;
+    return {};
+  }
+
+  braft::RaftMetaStorage* new_instance(const std::string& parameter) const override {
+    if (parameter != "test-metadata") {
+      return nullptr;
+    }
+
+    ++disk_.opens;
+    return new TestMetaStorage(disk_);
+  }
+
+ private:
+  MetaDisk& disk_;
+};
+
+void OpenRegisteredMetadata() {
+  DataDirectory directory;
+  Server server;
+  static MetaDisk disk;
+  static const TestMetaStorage extension(disk);
+  braft::meta_storage_extension()->RegisterOrDie("test-meta", &extension);
+
+  const auto options = [&](App& app) {
+    auto result = directory.Options(app);
+    result.initial_conf.add_peer(server.peer());
+    result.raft_meta_uri = "test-meta://test- metadata";
+    return result;
+  };
+
+  {
+    App app;
+    braft::Node node("custom-meta", server.peer());
+    assert(node.init(options(app)) == ENOENT && disk.opens == 0);
+  }
+
+  std::filesystem::create_directory(directory.Path() / "log");
+  {
+    App app;
+    braft::Node node("custom-meta", server.peer());
+    auto invalid = options(app);
+    invalid.raft_meta_uri = "test-meta://unknown";
+    assert(node.init(invalid) == ENOENT && disk.opens == 0);
+  }
+
+  int64_t term;
+  {
+    App app;
+    braft::Node node("custom-meta", server.peer());
+    assert(node.init(options(app)) == 0);
+    term = app.WaitForLeader();
+    assert(Submit(node, "original") == 0);
+
+    App other;
+    braft::Node same_route("custom-meta", server.peer());
+    assert(same_route.init(options(other)) == EADDRINUSE);
+
+    braft::Node same_store("other-meta", server.peer());
+    const auto rc = same_store.init(options(other));
+    assert(rc == EAGAIN || rc == EWOULDBLOCK);
+    assert(disk.opens == 1);
+  }
+  assert(disk.closes == 1 && disk.term == term && disk.vote == server.peer());
+
+  disk.fail_save = true;
+  {
+    App app;
+    braft::Node node("custom-meta", server.peer());
+    assert(node.init(options(app)) == 0);
+    app.WaitForFailure(braft::ERROR_TYPE_LOG, EIO);
+    assert(!node.is_leader());
+  }
+  assert(disk.closes == 2 && disk.term == term && disk.vote == server.peer());
+
+  disk.fail_save = false;
+  {
+    App app;
+    braft::Node node("custom-meta", server.peer());
+    assert(node.init(options(app)) == 0 && app.WaitForLeader() > term);
+    braft::UserLog log;
+    assert(node.read_committed_user_log(1, &log).ok() && log.log_data().to_string() == "original");
+  }
+  assert(disk.opens == 3 && disk.closes == 3);
+  assert(!std::filesystem::exists(directory.Path() / "raft_meta"));
+}
+
 #ifdef QUORUMKIT_BRAFT_MERGED_META
 void OpenMergedMetadata() {
   DataDirectory store;
@@ -1359,6 +1473,7 @@ int main(int argc, char** argv) {
   RejectLeaderLease();
   RequestElection();
   BootstrapReplica(0);
+  OpenRegisteredMetadata();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
 #ifdef QUORUMKIT_BRAFT_GC

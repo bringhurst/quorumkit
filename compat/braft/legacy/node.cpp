@@ -12,6 +12,7 @@
 #include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
 #include "log_flags.hpp"
+#include "meta_storage.hpp"
 #include "metadata_paths.hpp"
 #include "peer_id.hpp"
 #include "quorumkit/braft/election_timing.hpp"
@@ -169,13 +170,22 @@ class NodeImpl final {
     const bool snapshots = !options.snapshot_uri.empty();
     auto log = custom_log ? std::optional{std::filesystem::path{}} : LocalPath(options.log_uri);
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
-    auto log_extension = log ? std::nullopt : compat::legacy::FindLogStorageExtension(options.log_uri);
+    auto log_extension =
+        log ? std::nullopt : compat::legacy::FindStorageExtension(options.log_uri, log_storage_extension(), {"local"});
     if (log_extension) {
       log.emplace();
     }
 #endif
 
     auto metadata = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
+    auto meta_extension = metadata
+                              ? std::nullopt
+                              : compat::legacy::FindStorageExtension(options.raft_meta_uri, meta_storage_extension(),
+                                                                     {"local", "local-merged", "local-mixed"});
+    if (meta_extension) {
+      metadata.emplace();
+    }
+
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
     if (!log || !metadata || !snapshot) {
       return ENOTSUP;
@@ -242,8 +252,13 @@ class NodeImpl final {
                                     .local_peer = std::move(local_peer),
                                     .snapshot_voters = {.peers = Names(options.initial_conf), .old_peers = {}}};
     storage.log_options.segment_bytes = static_cast<std::size_t>(segment_bytes);
-    if (metadata->uses_leveldb) {
-      storage.merged_meta_key = id.group_id + "_" + std::to_string(id.peer_id.idx);
+    const auto key = id.group_id + "_" + std::to_string(id.peer_id.idx);
+    if (meta_extension) {
+      storage.open_hard_state = [ext = std::move(*meta_extension), key](auto& ec) {
+        return compat::legacy::OpenLegacyMeta(ext, key, ec);
+      };
+    } else if (metadata->uses_leveldb) {
+      storage.merged_meta_key = key;
     } else if (!log->empty()) {
       storage.data_directory = compat::legacy::StandardStorageRoot(*log, metadata->primary, *snapshot);
     }

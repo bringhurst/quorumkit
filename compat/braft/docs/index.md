@@ -183,6 +183,11 @@ its `log` path empty. The log store owns and locks its own files. It must
 sync each required change before returning success. The host remains
 responsible for keeping its log outside the metadata and snapshot paths.
 
+Use `FollowerOptions::open_hard_state` for a host-owned term and vote store.
+Set `storage_directories` with both metadata paths empty and leave
+`merged_meta_key` unset. The store owns its files and locks. It must sync
+the term and vote together before returning success.
+
 The driver publishes a snapshot before compacting the log. An incoming
 snapshot must advance the commit index. The driver keeps the log suffix only
 when it shares the snapshot term at that index. The live worker recovers Raft
@@ -191,7 +196,8 @@ directory lock. Recovery checks that the published snapshot lists regular
 files it can open before using it to advance the log base. The application
 checks the payload when it loads it. While holding the directory lock,
 startup removes abandoned `stage.XXXXXX` directories from earlier runs.
-The worker registers the RPC route after recovery. Snapshot downloads run
+The worker reserves the RPC route before recovery and accepts RPCs after
+recovery. Snapshot downloads run
 on separate workers. When a source returns `EAGAIN`, the download retries
 the same file offset after 100 milliseconds. `install_timeout_ms` limits
 the retry window for each chunk. The replica checks the term and position

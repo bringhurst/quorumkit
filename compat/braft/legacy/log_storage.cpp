@@ -4,7 +4,6 @@
 #include <braft/log_entry.h>
 
 #include <algorithm>
-#include <cctype>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -247,28 +246,6 @@ class LegacyLog final : public LogStorage {
 };
 
 }  // namespace
-
-std::optional<LogStorageExtension> FindLogStorageExtension(std::string_view uri) {
-  const auto separator = uri.find("://");
-  if (separator == std::string_view::npos || uri.find('\0') != std::string_view::npos) {
-    return std::nullopt;
-  }
-
-  butil::StringPiece protocol(uri.data(), separator);
-  protocol.trim_spaces();
-  if (protocol.empty() || protocol == "local") {
-    return std::nullopt;
-  }
-
-  const auto* type = ::braft::log_storage_extension()->Find(protocol.as_string().c_str());
-  if (!type) {
-    return std::nullopt;
-  }
-
-  std::string parameter(uri.substr(separator + 3));
-  std::erase_if(parameter, [](unsigned char ch) { return std::isspace(ch) != 0; });
-  return LogStorageExtension{.type = type, .parameter = std::move(parameter)};
-}
 
 std::unique_ptr<LogStorage> OpenLegacyLog(std::unique_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes,
                                           std::error_code& ec) {

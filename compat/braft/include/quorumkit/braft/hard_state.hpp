@@ -14,6 +14,17 @@ struct HardState {
   std::optional<std::string> voted_for;
 };
 
+// The replica owns this store and uses it on its driver thread.
+class HardStateStorage {
+ public:
+  virtual ~HardStateStorage() = default;
+
+  [[nodiscard]] virtual std::error_code Load(HardState& state) const = 0;
+
+  // Write and sync the term and vote together before returning success.
+  [[nodiscard]] virtual std::error_code Save(const HardState& state) = 0;
+};
+
 // The directory is the replica's data/raft_meta. The caller owns it alone.
 // A missing metadata file in that directory means a fresh replica.
 [[nodiscard]] std::error_code LoadHardState(const std::filesystem::path& directory, HardState& state);

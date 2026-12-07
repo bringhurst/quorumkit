@@ -183,11 +183,21 @@ snapshot directories. A failed truncate or short append stops the replica.
 The custom log URI is supported by `Node::init`. For bootstrap and removal,
 manage custom log files through the storage implementation.
 
-Use `local://` URIs for `log_uri`, `raft_meta_uri`, and `snapshot_uri`.
+Use `local://` URIs for the local log, term and vote file, and snapshots.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
 layout, create and sync the storage directories before opening the node.
 Keep each directory outside the others.
+
+Register a custom term and vote store through `braft::meta_storage_extension()`
+and name it in `raft_meta_uri`. The Node shim opens the log before calling
+`new_instance`. It then calls `init` and uses the key `group_id + "_" + peer index`
+for reads and writes. The store must sync the term and vote together before
+returning success. A failed write stops the replica. Keep the registered
+prototype alive for the life of the process. The custom store owns its
+files and their locks. Create and sync the other storage directories before
+opening the node. Manage the custom store through its own implementation
+for bootstrap and removal.
 
 The shim builds `braft::gc_raft_data` when `raft.h` declares it. The call
 removes a stopped replica's local stores. Close the node and all snapshot
