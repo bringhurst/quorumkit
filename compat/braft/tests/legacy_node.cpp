@@ -786,6 +786,79 @@ class TestMetaStorage final : public braft::RaftMetaStorage {
   MetaDisk& disk_;
 };
 
+void CreateRegisteredMetadata() {
+  static MetaDisk disk;
+  static const TestMetaStorage extension(disk);
+  braft::meta_storage_extension()->RegisterOrDie("factory-meta", &extension);
+
+  const std::string uri = " factory-meta ://test- metadata";
+  std::unique_ptr<braft::RaftMetaStorage> store(braft::RaftMetaStorage::create(uri));
+  assert(store && disk.opens == 1 && disk.closes == 0);
+  assert(store->init().ok());
+  assert(store->set_term_and_votedfor(6, {}, "custom-meta_7").ok());
+  store.reset();
+  assert(disk.closes == 1);
+
+  disk.fail_remove = true;
+  assert(braft::RaftMetaStorage::destroy(uri, "custom-meta_7").error_code() == EIO);
+  assert(disk.term == 6 && disk.removals == 1);
+  disk.fail_remove = false;
+  assert(braft::RaftMetaStorage::destroy(uri, "custom-meta_7").ok());
+  assert(disk.term == 1 && disk.removals == 2);
+
+  assert(!braft::RaftMetaStorage::create("factory-meta://rejected"));
+  assert(!braft::RaftMetaStorage::create("no-such-meta://disk"));
+  assert(braft::RaftMetaStorage::destroy("no-such-meta://disk", "custom-meta_7").error_code() == EINVAL);
+}
+
+class TestSnapshotStorage final : public braft::SnapshotStorage {
+ public:
+  int init() override {
+    if (initialized_) {
+      return EALREADY;
+    }
+
+    initialized_ = true;
+    return 0;
+  }
+
+  braft::SnapshotWriter* create() override { return nullptr; }
+  int close(braft::SnapshotWriter*) override { return ENOTSUP; }
+  braft::SnapshotReader* open() override { return nullptr; }
+  int close(braft::SnapshotReader*) override { return ENOTSUP; }
+  braft::SnapshotReader* copy_from(const std::string&) override { return nullptr; }
+  braft::SnapshotCopier* start_to_copy_from(const std::string&) override { return nullptr; }
+  int close(braft::SnapshotCopier*) override { return ENOTSUP; }
+
+  braft::SnapshotStorage* new_instance(const std::string& parameter) const override {
+    return parameter == "test-snapshot" ? new TestSnapshotStorage : nullptr;
+  }
+
+  butil::Status gc_instance(const std::string& parameter) const override {
+    assert(parameter == "test-snapshot");
+    return {EIO, "Could not remove snapshot"};
+  }
+
+ private:
+  bool initialized_ = false;
+};
+
+void CreateRegisteredSnapshots() {
+  static const TestSnapshotStorage extension;
+  braft::snapshot_storage_extension()->RegisterOrDie("factory-snapshot", &extension);
+
+  const std::string uri = " factory-snapshot ://test- snapshot";
+  std::unique_ptr<braft::SnapshotStorage> store(braft::SnapshotStorage::create(uri));
+  assert(store && store->init() == 0);
+  store.reset();
+
+  const auto status = braft::SnapshotStorage::destroy(uri);
+  assert(status.error_code() == EIO && status.error_str() == "Could not remove snapshot");
+  assert(!braft::SnapshotStorage::create("factory-snapshot://rejected"));
+  assert(!braft::SnapshotStorage::create("factory-snapshot"));
+  assert(braft::SnapshotStorage::destroy("factory-snapshot").error_code() == EINVAL);
+}
+
 void OpenRegisteredMetadata() {
   DataDirectory directory;
   Server server;
@@ -1302,6 +1375,29 @@ class TestLogStorage final : public braft::LogStorage {
   LegacyLogDisk& disk_;
 };
 
+void CreateRegisteredLog() {
+  static LegacyLogDisk disk;
+  static const TestLogStorage extension(disk);
+  braft::log_storage_extension()->RegisterOrDie("factory-log", &extension);
+
+  const std::string uri = " factory-log ://test- disk";
+  std::unique_ptr<braft::LogStorage> store(braft::LogStorage::create(uri));
+  assert(store && disk.opens == 1 && disk.closes == 0);
+  braft::ConfigurationManager history;
+  assert(store->init(&history) == 0);
+  assert(store->reset(7) == 0);
+  store.reset();
+  assert(disk.closes == 1);
+
+  assert(braft::LogStorage::destroy("factory-log://other-disk").error_code() == ENOENT);
+  assert(braft::LogStorage::destroy(uri).ok());
+  assert(disk.first == 1 && disk.removals == 1);
+
+  const std::string malformed = uri + '\0' + "junk";
+  assert(!braft::LogStorage::create(malformed));
+  assert(braft::LogStorage::destroy(malformed).error_code() == EINVAL);
+}
+
 void OpenLegacyLogStorage(bool registered) {
   DataDirectory directory;
   std::filesystem::create_directory(directory.Path() / "raft_meta");
@@ -1608,6 +1704,8 @@ int main(int argc, char** argv) {
   RejectLeaderLease();
   RequestElection();
   BootstrapReplica(0);
+  CreateRegisteredMetadata();
+  CreateRegisteredSnapshots();
   OpenRegisteredMetadata();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
@@ -1624,6 +1722,7 @@ int main(int argc, char** argv) {
   LimitSnapshotThroughput();
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
   ReadLegacyConfigurationRecords();
+  CreateRegisteredLog();
   OpenLegacyLogStorage(false);
   OpenLegacyLogStorage(true);
   BootstrapRegisteredLog(0);
