@@ -140,7 +140,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   set_target_properties(quorumkit_braft_cpp_services PROPERTIES EXPORT_NAME BraftServices)
 
   add_library(quorumkit_braft_cpp_node STATIC
-    legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/log_flags.cpp legacy/node.cpp
+    legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/gc.cpp legacy/log_flags.cpp legacy/node.cpp
     legacy/route_table.cpp)
   target_include_directories(quorumkit_braft_cpp_node PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_cpp_node

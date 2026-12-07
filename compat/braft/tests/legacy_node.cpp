@@ -21,11 +21,13 @@
 #include <utility>
 
 #include "quorumkit/braft/election_timing.hpp"
-
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/storage.h>
+
+#include "quorumkit/braft/snapshot_files.hpp"
+#include "quorumkit/braft/snapshot_manifest.hpp"
 #endif
 
 namespace {
@@ -430,6 +432,49 @@ void ChangeAndTransfer() {
   assert(first.closed == 1 && second.closed == 1);
 }
 
+void RemoveLocalData() {
+  DataDirectory directory;
+  Server server;
+  App app;
+  braft::Node node("remove", server.peer());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  assert(node.init(options) == 0);
+  app.WaitForLeader();
+  assert(Submit(node, "last write") == 0);
+
+  const braft::GCOptions gc{.vgid = "remove_7",
+                            .log_uri = options.log_uri,
+                            .raft_meta_uri = options.raft_meta_uri,
+                            .snapshot_uri = options.snapshot_uri};
+  assert(braft::gc_raft_data(gc) == -1 && errno == EWOULDBLOCK);
+  assert(Submit(node, "still open") == 0);
+  node.shutdown(nullptr);
+  node.join();
+
+  auto invalid = gc;
+  invalid.raft_meta_uri = options.log_uri + "/nested";
+  assert(braft::gc_raft_data(invalid) == -1 && errno == EINVAL);
+  assert(std::filesystem::exists(directory.Path() / "log"));
+
+  const auto linked = directory.Path() / "linked";
+  std::filesystem::create_directory_symlink(directory.Path() / "raft_meta", linked);
+  invalid.raft_meta_uri = "local://" + linked.string();
+  assert(braft::gc_raft_data(invalid) == -1);
+  assert(std::filesystem::is_symlink(linked));
+
+  const auto leveldb_marker = directory.Path() / "raft_meta" / "CURRENT";
+  std::ofstream(leveldb_marker).close();
+  assert(braft::gc_raft_data(gc) == -1 && errno == EINVAL);
+  assert(std::filesystem::is_regular_file(leveldb_marker));
+  std::filesystem::remove(leveldb_marker);
+
+  assert(braft::gc_raft_data(gc) == 0);
+  assert(!std::filesystem::exists(directory.Path() / "log"));
+  assert(!std::filesystem::exists(directory.Path() / "raft_meta"));
+  assert(braft::gc_raft_data(gc) == 0);
+}
+
 void StopOnApplyFailure() {
   DataDirectory directory;
   Server server;
@@ -760,6 +805,27 @@ void CaptureAndReopen(bool separate) {
   node.get_status(&status);
   assert(node.read_committed_user_log(status.first_index, &log).ok());
   assert(log.log_data().to_string() == "suffix");
+  node.shutdown(nullptr);
+  node.join();
+
+  const auto snapshot_dir = (separate ? snapshots : directory).Path() / "snapshot";
+  std::optional<quorumkit::braft::PublishedSnapshot> latest;
+  assert(!quorumkit::braft::LoadLatestSnapshot(snapshot_dir, latest) && latest);
+  std::error_code error;
+  auto reader = quorumkit::braft::SnapshotFiles::Open(latest->directory, {.reader_id = 1}, error);
+  assert(reader && !error);
+
+  const auto options = make_options(recovered);
+  const braft::GCOptions gc{.vgid = "snapshots_7",
+                            .log_uri = options.log_uri,
+                            .raft_meta_uri = options.raft_meta_uri,
+                            .snapshot_uri = options.snapshot_uri};
+  assert(braft::gc_raft_data(gc) == -1 && errno == EWOULDBLOCK);
+  assert(std::filesystem::exists(latest->directory));
+  assert(std::filesystem::exists(directory.Path() / "log"));
+  reader.reset();
+  assert(braft::gc_raft_data(gc) == 0);
+  assert(!std::filesystem::exists(snapshot_dir));
 }
 
 void CatchUpFromSnapshot() {
@@ -834,6 +900,7 @@ int main(int argc, char** argv) {
   UpdateRoutes();
   ExpireCatchupForOfflinePeer();
   ChangeAndTransfer();
+  RemoveLocalData();
   StopOnApplyFailure();
   OpenSeparateLocalStores();
   CheckElectionFlags();

@@ -179,6 +179,8 @@ class SegmentStorage final : public Storage {
   std::unique_ptr<MergedHardState> merged_;
 };
 
+}  // namespace
+
 std::error_code LockDirectory(const std::filesystem::path& path, std::vector<File>& locks) {
   File directory(open(path.c_str(), kDirectory));
   if (directory.Get() < 0 || flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
@@ -188,6 +190,20 @@ std::error_code LockDirectory(const std::filesystem::path& path, std::vector<Fil
   locks.push_back(std::move(directory));
   return {};
 }
+
+std::error_code CheckFlatMetadata(const std::filesystem::path& directory) {
+  for (const auto* name : {"CURRENT", "LOCK"}) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(directory / name, ec);
+    if (status.type() != std::filesystem::file_type::not_found) {
+      return ec ? ec : std::make_error_code(std::errc::invalid_argument);
+    }
+  }
+
+  return {};
+}
+
+namespace {
 
 std::error_code PrepareRoot(const FollowerOptions& options, const StorageDirectories& paths, std::vector<File>& locks) {
   const auto& root = options.data_directory;
@@ -221,18 +237,6 @@ std::error_code PrepareRoot(const FollowerOptions& options, const StorageDirecto
   }
 
   return SyncDirectory(parent.Get());
-}
-
-std::error_code CheckFlatMetadata(const std::filesystem::path& directory) {
-  for (const auto* name : {"CURRENT", "LOCK"}) {
-    std::error_code ec;
-    const auto status = std::filesystem::symlink_status(directory / name, ec);
-    if (status.type() != std::filesystem::file_type::not_found) {
-      return ec ? ec : std::make_error_code(std::errc::invalid_argument);
-    }
-  }
-
-  return {};
 }
 
 std::error_code ReconcileMetadata(const std::filesystem::path& directory, MergedHardState& merged) {
@@ -304,9 +308,11 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
   return {.log = root / "log", .raft_meta = root / "raft_meta", .snapshot = root / "snapshot"};
 }
 
-std::error_code CheckStoragePaths(const StorageDirectories& paths) {
+std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing) {
+  const bool allow_missing = missing == MissingDirectory::kAllow;
   const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta};
   std::array<std::filesystem::path, directories.size()> canonical;
+  std::array<bool, directories.size()> present{};
   for (std::size_t i = 0; i < directories.size(); ++i) {
     const auto& path = *directories[i];
     if ((&path == &paths.snapshot || &path == &paths.merged_raft_meta) && path.empty()) {
@@ -319,15 +325,27 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
 
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(path, ec);
-    if (ec) {
+    const bool absent = allow_missing && status.type() == std::filesystem::file_type::not_found;
+    if (ec && !absent) {
       return ec;
     }
 
-    if (!std::filesystem::is_directory(status)) {
+    if (!absent && !std::filesystem::is_directory(status)) {
       return std::make_error_code(std::errc::not_a_directory);
     }
 
-    canonical[i] = std::filesystem::canonical(path, ec);
+    present[i] = !absent;
+    if (absent) {
+      const auto absolute = std::filesystem::absolute(path, ec);
+      if (ec) {
+        return ec;
+      }
+
+      canonical[i] = std::filesystem::weakly_canonical(absolute, ec);
+    } else {
+      canonical[i] = std::filesystem::canonical(path, ec);
+    }
+
     if (ec) {
       return ec;
     }
@@ -335,7 +353,8 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
 
   // Snapshot cleanup can remove a whole subtree. Compare directory identity
   // so alternate spellings on a case-insensitive filesystem cannot hide it.
-  for (const auto& path : canonical) {
+  for (std::size_t i = 0; i < canonical.size(); ++i) {
+    const auto& path = canonical[i];
     for (const auto& other : canonical) {
       if (&path == &other || path.empty() || other.empty()) {
         continue;
@@ -343,7 +362,8 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths) {
 
       for (auto ancestor = other;; ancestor = ancestor.parent_path()) {
         std::error_code ec;
-        if (std::filesystem::equivalent(path, ancestor, ec)) {
+        const bool compare_identity = present[i] && (!allow_missing || std::filesystem::exists(ancestor, ec));
+        if (path == ancestor || (compare_identity && std::filesystem::equivalent(path, ancestor, ec))) {
           return std::make_error_code(std::errc::invalid_argument);
         }
 
