@@ -15,6 +15,7 @@ import QuorumKit.ClusterHistory.ObservationOrder
 import QuorumKit.ClusterHistory.ReadContacts
 import QuorumKit.ClusterHistory.Runtime.ReadQuorum
 import QuorumKit.ClusterHistory.Runtime.MembershipStorage
+import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.MembershipCampaign
 import QuorumKit.ClusterHistory.CommitPoint
 import QuorumKit.ClusterHistory.ReadIndex

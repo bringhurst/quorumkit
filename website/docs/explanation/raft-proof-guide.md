@@ -384,6 +384,13 @@ old commit index. A snapshot can replace the earlier part of that
 prefix when its voters come from the log at the snapshot index. The
 history still uses fixed voters for elections.
 
+[MembershipWrite.lean][membership-write] follows one leader write from
+`appendMembership` to the decoded slot on disk. The slot carries the
+planned voters at the assigned index. An uncertain write stops the
+leader. Reopen uses the planned voters if the record survived and scans
+the old log if it did not. The model assumes the host encodes the planned
+voters and the store reopens with complete decoded slots.
+
 [MembershipCampaign.lean][membership-campaign] compares two replicas
 that share a log prefix and recover different lengths of a suffix with
 one planned configuration entry. One may reopen before the entry and
@@ -758,6 +765,7 @@ them as a source for a rule.
 [membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipLog.lean
 [membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipStorage.lean
 [membership-campaign]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipCampaign.lean
+[membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean

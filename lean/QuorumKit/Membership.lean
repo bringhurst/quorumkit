@@ -65,6 +65,23 @@ theorem planMembership_waits_for_commit (current next : Membership) (committed n
   · exact ready
   · simp [planMembership, ready] at planned
 
+theorem planMembership_index {current next : Membership} {committed nextIndex : Nat}
+    {change : MembershipChange} (planned : planMembership current committed nextIndex change = some next) :
+    next.index = nextIndex := by
+  unfold planMembership at planned
+  split at planned
+  · split at planned
+    next newVoters _ =>
+      split at planned
+      · cases planned
+        rfl
+      · contradiction
+    next =>
+      cases planned
+      rfl
+    next => contradiction
+  · contradiction
+
 /-- Finishing a change uses the joint entry's new voters. A caller cannot
 choose a different voter list at this step. -/
 theorem planMembership_finishes_committed_joint (current next : Membership) (committed nextIndex : Nat)
