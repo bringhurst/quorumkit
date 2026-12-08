@@ -655,4 +655,21 @@ example :
       MembershipLog.through decode initialMembership log 4) =
       (⟨2, joint⟩, ⟨2, joint⟩, ⟨4, .stable [4, 5, 6]⟩) := rfl
 
+/-- The first disk has data after the joint entry. The second disk also
+has the final entry. The joint campaign needs a vote from the same new
+side as the final campaign. The two stable lists are disjoint. -/
+example :
+    let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+    let final := Configuration.stable [4, 5, 6]
+    let shared : List (Option Configuration) := [none, some joint]
+    let suffix : List (Option Configuration) := [none, some final, none]
+    (MembershipLog.recover initialMembership (shared ++ suffix.take 1)).configuration = joint ∧
+      (MembershipLog.recover initialMembership (shared ++ suffix.take 3)).configuration = final ∧
+      ∃ voter : UInt64, [1, 2, 4, 5].contains voter = true ∧ [5, 6].contains voter = true := by
+  dsimp only
+  refine ⟨rfl, rfl, ?_⟩
+  exact MembershipLog.one_entry_cut_quorums_intersect initialMembership
+    [none, some (.joint [1, 2, 3] [4, 5, 6])] 1 1 2 1 3 .finish ⟨4, .stable [4, 5, 6]⟩
+    rfl [1, 2, 4, 5].contains [5, 6].contains rfl rfl
+
 end QuorumKit.ClusterHistory
