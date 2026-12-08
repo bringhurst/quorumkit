@@ -132,8 +132,12 @@ shows that a new request in the changing-voter model carries the log
 tip from before the self vote. The vote changes the term and leaves
 the log intact. `Changing.Reached.request_trace` finds the synced start
 for any request still in the queue, even after the candidate has
-stopped or changed terms. `receive_first_campaign_grant` traces the
-first remote vote through this queue and the synced grant.
+stopped or changed terms. `Changing.Reached.new_grant_compares_campaign_tip`
+relates a new grant to two points in the run: the candidate's disk tip
+when it started and the voter's disk tip when it answered. A delayed
+request carries the first tip even if the candidate's log has changed.
+`receive_first_campaign_grant` traces the first remote vote through this
+queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not
 make durable grants.
 

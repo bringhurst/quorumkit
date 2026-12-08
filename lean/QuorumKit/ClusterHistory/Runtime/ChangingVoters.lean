@@ -1051,4 +1051,29 @@ theorem Reached.request_trace {rules : Rules} {run : Run} (reached : Reached rul
       obtain ⟨rfl, identity, _⟩ := Run.started_request_source taken queued old
       exact ⟨before, after, prior, .here, identity ▸ taken, old, queued⟩
 
+/-- A new remote grant compares the voter's disk tip at delivery with
+the candidate's disk tip at its synced campaign start. The two disks
+need not have those tips at the same time. -/
+theorem Reached.new_grant_compares_campaign_tip {rules : Rules} {voting after : Run}
+    (reached : Reached rules voting) {slot write grant}
+    (delivered : step rules voting (.request slot write) = some after)
+    (sent : after.cluster.network = .grant grant :: voting.cluster.network) :
+    ∃ starting launched request, Reached rules starting ∧ Continues rules launched voting ∧
+      step rules starting (.start grant.candidate .written) = some launched ∧
+      write = .written ∧ voting.cluster.network[slot]? = some (.request grant.voter request) ∧
+      request.candidate = grant.candidate ∧ request.term = grant.term ∧
+      (launched.cluster.nodes grant.candidate).hard.term = grant.term ∧
+      (launched.cluster.nodes grant.candidate).hard.votedFor = some grant.candidate ∧
+      request.lastLogTerm = (starting.cluster.nodes grant.candidate).hard.lastLogTerm ∧
+      request.lastLogIndex = (starting.cluster.nodes grant.candidate).hard.lastLogIndex ∧
+      logIsCurrent (voting.cluster.nodes grant.voter).hard request := by
+  obtain ⟨_, taken, rfl⟩ := Run.request_result delivered
+  obtain ⟨synced, ⟨request, selected, term, owner, current⟩, _, _, _⟩ := delivered_grant_was_synced taken sent
+  obtain ⟨starting, launched, prior, continued, started, new, queued⟩ :=
+    reached.request_trace (List.mem_of_getElem? selected)
+  obtain ⟨_, _, _, _, selfTerm, selfVote, lastTerm, lastIndex, _⟩ := Run.started_request_source started queued new
+  simp only [owner] at started selfTerm selfVote lastTerm lastIndex
+  exact ⟨starting, launched, request, prior, continued, started, synced, selected, owner, term,
+    selfTerm.symm.trans term, selfVote, lastTerm, lastIndex, current⟩
+
 end QuorumKit.ClusterHistory.Changing
