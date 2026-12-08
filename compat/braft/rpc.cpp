@@ -10,12 +10,15 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <future>
+#include <optional>
 #include <utility>
 
 #include "append_entries.pb.h"
 #include "cli.pb.h"
 #include "ip_address.hpp"
 #include "request_vote.pb.h"
+#include "snapshot_client.hpp"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
 
@@ -294,11 +297,14 @@ std::unique_ptr<pb::Service> MakeAddressedCliRpcService(AddressedRpcDispatch dis
   return MakeService(RpcMethod::kGetLeader, std::move(dispatch));
 }
 
-void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcReply reply) {
+namespace {
+
+std::optional<brpc::CallId> DispatchRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& packet,
+                                        RpcReply reply) {
   const auto* descriptor = RpcSchema().Method(method);
   if (descriptor == nullptr) {
     reply(std::make_error_code(std::errc::invalid_argument), {});
-    return;
+    return std::nullopt;
   }
 
   auto call = std::make_unique<OutgoingCall>(*descriptor, std::move(reply));
@@ -310,17 +316,47 @@ void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcRepl
   if (!call->request->ParseFromString(packet.body)) {
     call->controller.SetFailed(EINVAL, "Invalid QuorumKit RPC request");
     call.release()->Run();
-    return;
+    return std::nullopt;
   }
 
   if (!packet.attachment.empty() && call->controller.request_attachment().append(packet.attachment) != 0) {
     call->controller.SetFailed(ENOMEM, "Could not attach the QuorumKit request");
     call.release()->Run();
-    return;
+    return std::nullopt;
   }
 
   auto* pending = call.release();
+  const auto id = pending->controller.call_id();
   channel.CallMethod(descriptor, &pending->controller, pending->request.get(), pending->response.get(), pending);
+  return id;
+}
+
+}  // namespace
+
+void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcReply reply) {
+  (void)DispatchRpc(channel, method, packet, std::move(reply));
+}
+
+std::error_code detail::FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
+                                           std::stop_token stop) {
+  const auto canceled = std::make_error_code(std::errc::operation_canceled);
+  if (stop.stop_requested()) {
+    return canceled;
+  }
+
+  auto done = std::make_shared<std::promise<std::error_code>>();
+  auto completed = done->get_future();
+  const auto id = DispatchRpc(channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
+    response = std::move(packet);
+    done->set_value(error);
+  });
+  const std::stop_callback cancel(stop, [id] {
+    if (id) {
+      brpc::StartCancel(*id);
+    }
+  });
+  const auto ec = completed.get();
+  return stop.stop_requested() ? canceled : ec;
 }
 
 }  // namespace quorumkit::braft

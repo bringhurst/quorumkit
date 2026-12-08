@@ -114,7 +114,7 @@ class ChunkReader final {
   const StagedSnapshot::WaitForRetry& retry_;
 };
 
-std::error_code FetchManifest(const ChunkReader& reader, const SnapshotManifest& expected, SnapshotManifest& manifest) {
+std::error_code FetchManifest(const ChunkReader& reader, SnapshotManifest& manifest) {
   Chunk chunk;
   if (auto ec = reader.Read(kSnapshotMeta, 0, chunk)) {
     return ec;
@@ -147,15 +147,7 @@ std::error_code FetchManifest(const ChunkReader& reader, const SnapshotManifest&
     return BadReply();
   }
 
-  if (auto ec = DecodeRemoteSnapshotManifest(payload, manifest)) {
-    return ec;
-  }
-
-  if (!SameSnapshotMetadata(manifest, expected)) {
-    return BadReply();
-  }
-
-  return {};
+  return DecodeRemoteSnapshotManifest(payload, manifest);
 }
 
 class LocalSnapshotFiles final {
@@ -441,16 +433,33 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
                                                          const SnapshotManifest& expected, int64_t reader_id,
                                                          SnapshotDownloadOptions options, const Fetch& fetch,
                                                          std::error_code& ec, const WaitForRetry& retry) {
+  return Download(storage, &expected, reader_id, std::move(options), fetch, ec, retry);
+}
+
+std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::path& storage, int64_t reader_id,
+                                                         SnapshotDownloadOptions options, const Fetch& fetch,
+                                                         std::error_code& ec, const WaitForRetry& retry) {
+  return Download(storage, nullptr, reader_id, std::move(options), fetch, ec, retry);
+}
+
+std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::path& storage,
+                                                         const SnapshotManifest* expected, int64_t reader_id,
+                                                         SnapshotDownloadOptions options, const Fetch& fetch,
+                                                         std::error_code& ec, const WaitForRetry& retry) {
   if (!fetch || reader_id == 0 || options.chunk_bytes == 0 || options.chunk_bytes > kMaxSnapshotManifestBytes ||
-      expected.index <= 0 || expected.term <= 0) {
+      (expected && (expected->index <= 0 || expected->term <= 0))) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
 
   const ChunkReader reader(reader_id, options, fetch, retry);
   SnapshotManifest manifest;
-  ec = FetchManifest(reader, expected, manifest);
-  if (ec) {
+  if ((ec = FetchManifest(reader, manifest))) {
+    return {};
+  }
+
+  if (expected && !SameSnapshotMetadata(manifest, *expected)) {
+    ec = BadReply();
     return {};
   }
 

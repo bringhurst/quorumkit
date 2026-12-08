@@ -39,8 +39,8 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot_throttle.h>
-#endif
-#if defined(QUORUMKIT_BRAFT_CPP_SNAPSHOTS) && defined(QUORUMKIT_BRAFT_GC)
+
+#include "quorumkit/braft/rpc.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_manifest.hpp"
 #endif
@@ -992,8 +992,72 @@ void CreateLocalSnapshots() {
   auto* latest = busy->open();
   assert(latest);
   read(*latest, 5, "second");
+  std::error_code ec;
+  auto files = quorumkit::braft::SnapshotFiles::Open(latest->get_path(), {.reader_id = -15}, ec);
+  assert(files && !ec);
   assert(busy->close(latest) == 0);
   busy.reset();
+
+  std::atomic<bool> retry_next{true};
+  std::atomic<bool> pause_next{false};
+  std::promise<void> paused;
+  std::promise<void> resume;
+  auto resumed = resume.get_future();
+  auto service = quorumkit::braft::MakeFileRpcService([&](auto method, auto packet, auto reply) {
+    assert(method == quorumkit::braft::RpcMethod::kGetFile);
+    if (retry_next.exchange(false)) {
+      reply(std::make_error_code(std::errc::resource_unavailable_try_again), {});
+      return;
+    }
+
+    if (pause_next.exchange(false)) {
+      paused.set_value();
+      assert(resumed.wait_for(kWait) == std::future_status::ready);
+    }
+
+    quorumkit::braft::RpcPacket response;
+    auto ec = files->GetFile(packet, response);
+    reply(ec, std::move(response));
+  });
+  brpc::Server server;
+  assert(server.AddService(service.get(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0);
+  brpc::ServerOptions options;
+  options.has_builtin_services = false;
+  assert(server.Start("127.0.0.1:0", &options) == 0);
+  const auto remote = "remote://" + std::string(butil::endpoint2str(server.listen_address()).c_str()) + "/-15";
+
+  const auto copy_uri = "local://" + (data.Path() / "copy").string();
+  std::unique_ptr<braft::SnapshotStorage> copy(braft::SnapshotStorage::create(copy_uri));
+  assert(copy && copy->init() == 0);
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    auto* copied = copy->copy_from(remote);
+    assert(copied);
+    read(*copied, 5, "second");
+    assert(copy->close(copied) == 0);
+  }
+
+  assert(!copy->start_to_copy_from("file:///tmp/snapshot") && errno == EINVAL);
+  write(*copy, 6, "newer");
+  assert(!copy->copy_from(remote) && errno == ESTALE);
+  auto* current = copy->open();
+  assert(current);
+  read(*current, 6, "newer");
+  assert(copy->close(current) == 0);
+
+  pause_next = true;
+  auto* canceled = copy->start_to_copy_from(remote);
+  assert(canceled && paused.get_future().wait_for(kWait) == std::future_status::ready);
+  canceled->cancel();
+  auto finished = std::async(std::launch::async, [canceled] { canceled->join(); });
+  const auto joined = finished.wait_for(5s);
+  resume.set_value();
+  finished.get();
+  assert(joined == std::future_status::ready && canceled->error_code() == ECANCELED && !canceled->get_reader());
+  assert(copy->close(canceled) == 0);
+
+  server.Stop(0);
+  server.Join();
+  files.reset();
 
   assert(braft::SnapshotStorage::destroy(uri).ok() && !std::filesystem::exists(path));
   assert(braft::SnapshotStorage::destroy(uri).ok());
@@ -2138,6 +2202,16 @@ int main(int argc, char** argv) {
     const auto options = OptionsForBootstrap(argv[2], braft::PeerId(argv[3]), seed, std::stoll(argv[4]));
     return braft::bootstrap(options) == 0 ? 0 : 1;
   }
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  if (argc == 4 && std::string_view(argv[1]) == "copy-snapshot-fixture") {
+    std::unique_ptr<braft::SnapshotStorage> storage(braft::SnapshotStorage::create(argv[2]));
+    assert(storage && storage->init() == 0);
+    auto* reader = storage->copy_from(argv[3]);
+    assert(reader && storage->close(reader) == 0);
+    return 0;
+  }
+#endif
 
   assert(argc == 1);
   CreateLocalMetadata();

@@ -1,6 +1,7 @@
 #include <braft/cli.h>
 #include <braft/cli.pb.h>
 #include <braft/file_service.pb.h>
+#include <braft/local_file_meta.pb.h>
 #include <braft/raft.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot.h>
@@ -1767,6 +1768,58 @@ void StockCliReset(const char* fixture) {
   app.applied.WaitForData({"after forced reset"});
 }
 
+void CopyStockSnapshot(const char* fixture) {
+  TempDirectory root;
+  StockServer server;
+  braft::LocalSnapshotStorage source((root.Path() / "source").string());
+  source.set_server_addr(server.Peer().addr);
+  Require(source.init() == 0, "open stock snapshot source");
+  auto* writer = source.create();
+  Require(writer != nullptr, "create stock snapshot writer");
+  const auto directory = std::filesystem::path(writer->get_path());
+  std::filesystem::create_directory(directory / "nested");
+  const std::string payload(256 * 1024 + 37, 'x');
+  std::ofstream(directory / "nested/state", std::ios::binary) << payload;
+
+  braft::SnapshotMeta meta;
+  meta.set_last_included_index(12);
+  meta.set_last_included_term(4);
+  meta.add_peers(server.Peer().to_string());
+  meta.add_old_peers("127.0.0.1:8501:7");
+  braft::LocalFileMeta file;
+  file.set_source(braft::FILE_SOURCE_LOCAL);
+  file.set_user_meta("stock payload");
+  file.set_checksum("payload checksum");
+  Require(writer->save_meta(meta) == 0 && writer->add_file("nested/state", &file) == 0,
+          "write stock snapshot metadata");
+  Require(source.close(writer) == 0, "publish stock snapshot");
+  auto* offered = source.open();
+  Require(offered != nullptr, "open stock snapshot reader");
+  const auto uri = offered->generate_uri_for_copy();
+  Require(!uri.empty(), "serve stock snapshot reader");
+
+  const auto path = root.Path() / "copy";
+  RunChild(fixture, {"copy-snapshot-fixture", "local://" + path.string(), uri});
+  Require(source.close(offered) == 0, "close stock source reader");
+
+  braft::LocalSnapshotStorage copy(path.string());
+  Require(copy.init() == 0, "reopen copied snapshot with stock braft");
+  auto* reader = copy.open();
+  Require(reader != nullptr, "open copied snapshot reader");
+  braft::SnapshotMeta copied;
+  Require(reader->load_meta(&copied) == 0 && copied.SerializeAsString() == meta.SerializeAsString(),
+          "preserve stock snapshot position and voters");
+  braft::LocalFileMeta copied_file;
+  Require(reader->get_file_meta("nested/state", &copied_file) == 0 &&
+              copied_file.source() == braft::FILE_SOURCE_LOCAL && copied_file.user_meta() == file.user_meta() &&
+              copied_file.checksum() == file.checksum(),
+          "preserve stock file metadata");
+  std::ifstream input(std::filesystem::path(reader->get_path()) / "nested/state", std::ios::binary);
+  const std::string bytes{std::istreambuf_iterator<char>(input), {}};
+  Require(bytes == payload, "preserve stock snapshot bytes");
+  Require(copy.close(reader) == 0, "close copied snapshot reader");
+}
+
 void BootstrapHandoff(const char* fixture) {
   for (int index : {0, 42}) {
     TempDirectory root;
@@ -2223,6 +2276,11 @@ int main(int argc, char** argv) {
       DownloadSnapshot(SnapshotDownload::kRetry);
       DownloadSnapshot(SnapshotDownload::kExpire);
       DownloadSnapshot(SnapshotDownload::kLocalLimit);
+      return 0;
+    }
+
+    if (argc == 3 && std::string_view(argv[1]) == "copy-stock-snapshot") {
+      CopyStockSnapshot(argv[2]);
       return 0;
     }
 
