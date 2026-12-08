@@ -1140,6 +1140,15 @@ example {run : Run} (played : play secondHandoff = some run) {append : Append}
     (play_reaches secondHandoff .initial played).queued_append_has_leader queued
   exact ⟨voters, campaign, leader, term, quorum, votes⟩
 
+example {run : Run} (played : play secondHandoff = some run) {append : Append}
+    (queued : Message.append append ∈ run.cluster.network)
+    (term : (run.cluster.nodes append.sender).hard.term = append.term)
+    (active : (run.cluster.nodes append.sender).campaign.isSome = true) :
+    append.through ≤ (run.cluster.nodes append.sender).entries.length := by
+  obtain ⟨_, _, _, grew, fits, _⟩ :=
+    (play_reaches secondHandoff .initial played).queued_append_in_live_log queued term active
+  exact Nat.le_trans fits grew.length_le
+
 example {run : Run} (played : play secondHandoff = some run) {win : Win} (recorded : win ∈ run.wins) :
     ∃ before started, Reached rules before ∧ Continues rules started run ∧
       step rules before (.start win.campaign.candidate .written) = some started ∧

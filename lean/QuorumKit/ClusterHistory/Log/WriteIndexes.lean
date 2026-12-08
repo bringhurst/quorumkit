@@ -15,24 +15,24 @@ namespace QuorumKit.ClusterHistory
 
 /-- A step that leaves a campaign in the same term keeps the old log
 as a prefix. The campaign also had to exist before the step. -/
-private structure Progress (old next : Node) : Prop where
+structure Progress (old next : Node) : Prop where
   term : old.hard.term ≤ next.hard.term
   campaign : next.hard.term = old.hard.term → ∀ c, next.campaign = some c →
     old.campaign.isSome = true ∧ old.entries <+: next.entries
 
-private theorem progress_same (node : Node) : Progress node node := by
+theorem progress_same (node : Node) : Progress node node := by
   refine ⟨UInt64.le_refl _, ?_⟩
   intro _ _ active
   exact ⟨by simp [active], List.prefix_refl _⟩
 
-private theorem progress_update {cluster : Cluster} {peer node} (changed : Progress (cluster.nodes peer) node) (id : Peer) :
+theorem progress_update {cluster : Cluster} {peer node} (changed : Progress (cluster.nodes peer) node) (id : Peer) :
     Progress (cluster.nodes id) ((cluster.update peer node).nodes id) := by
   by_cases atPeer : id = peer
   · subst id
     simpa [Cluster.update] using changed
   · simpa [Cluster.update, atPeer] using progress_same (cluster.nodes id)
 
-private theorem progress_step {voters before after} (facts : StepFacts voters before after) (id : Peer) :
+theorem progress_step {voters before after} (facts : StepFacts voters before after) (id : Peer) :
     Progress (before.nodes id) (after.nodes id) := by
   cases facts with
   | start peer hard c started =>
@@ -89,11 +89,11 @@ private theorem progress_step {voters before after} (facts : StepFacts voters be
     exact ⟨by simp [active], List.prefix_refl _⟩
   | send _ _ _ _ _ _ _ _ _ | drop _ | unchanged => exact progress_same _
 
-private theorem progress_failed_append {node stopped : Node} {append : Append} {disk : AppendDisk}
+theorem progress_failed_append {node stopped : Node} {append : Append} {disk : AppendDisk}
     (failed : node.afterFailedAppend append disk = some stopped) : Progress node stopped :=
   ⟨(failed_append_preserves_vote failed).1, by simp [failed_append_ends_campaign failed]⟩
 
-private theorem Progress.trans {a b c : Node} (first : Progress a b) (second : Progress b c) : Progress a c := by
+theorem Progress.trans {a b c : Node} (first : Progress a b) (second : Progress b c) : Progress a c := by
   refine ⟨UInt64.le_trans first.term second.term, ?_⟩
   intro same campaign active
   -- Equal endpoint terms force each intermediate term to be the same.
