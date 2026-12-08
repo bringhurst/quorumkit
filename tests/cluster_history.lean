@@ -1041,6 +1041,10 @@ private def secondHandoff : List Event :=
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 
+example {run : Run} (played : play secondHandoff = some run) {win : Win} (recorded : win ∈ run.wins) :
+    elected win.configuration win.campaign = true ∧ GrantHistory.Supported run.cluster.grants win.campaign :=
+  (play_reaches secondHandoff .initial played).winning_quorum recorded
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing

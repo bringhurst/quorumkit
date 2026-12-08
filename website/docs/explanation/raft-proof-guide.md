@@ -98,7 +98,12 @@ from. Comparing two winning ballots still requires a shared voter.
 candidate's disk before the new term. `Run.reply_win_source` traces a
 win on a remote vote to the starting voters and the candidate's log
 when it counted that grant. Both rules record the quorum check and tie
-the counted votes to the ledger.
+the counted votes to the ledger. `Changing.Reached.winning_quorum`
+keeps that link for past winners as replicas change terms, stop or
+reopen. `Changing.Reached.same_candidate_on_side` compares past winners
+in the same term if both configurations require a majority of the
+same voter list. Showing when reachable configurations share such a
+list is a separate step.
 
 [ReplicaBallot.lean][replica-ballot] connects the grant history to
 `receiveVoteReply`. If the host pairs a positive reply with the voter's

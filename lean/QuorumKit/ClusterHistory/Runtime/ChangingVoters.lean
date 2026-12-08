@@ -278,11 +278,9 @@ private def Run.request (run : Run) (rules : Rules) (slot : Nat) (write : VoteWr
     let cluster ← deliverVote run.cluster slot write
     some { run with cluster }
 
-/-- A receiver checks its current voters before delivering the request.
-The disk rules for an accepted request are the same for every voter set. -/
-theorem Run.request_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat} {write : VoteWrite}
-    (ledger : GrantHistory.Ledger run.cluster) (taken : run.request rules slot write = some after) :
-    GrantHistory.Ledger after.cluster := by
+private theorem Run.request_result {run after : Run} {rules : Rules} {slot : Nat} {write : VoteWrite}
+    (taken : run.request rules slot write = some after) :
+    ∃ cluster, deliverVote run.cluster slot write = some cluster ∧ after = { run with cluster } := by
   cases packet : run.cluster.network[slot]? with
   | none => simp [Run.request, packet] at taken
   | some message =>
@@ -296,8 +294,15 @@ theorem Run.request_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat} 
       | none => simp [delivered] at taken
       | some cluster =>
         simp [delivered] at taken
-        subst after
-        exact ledger.deliverVote delivered
+        exact ⟨cluster, rfl, taken.symm⟩
+
+/-- A receiver checks its current voters before delivering the request.
+The disk rules for an accepted request are the same for every voter set. -/
+theorem Run.request_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat} {write : VoteWrite}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.request rules slot write = some after) :
+    GrantHistory.Ledger after.cluster := by
+  obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+  exact ledger.deliverVote delivered
 
 private def Run.reply (run : Run) (rules : Rules) (slot : Nat) : Option Run := do
   let .grant grant ← run.cluster.network[slot]? | none
@@ -734,6 +739,106 @@ private theorem step_keeps_ledger {rules : Rules} {before after : Run} {event : 
     · cases Option.some.inj reopened
       exact ledger.update_without_vote rfl rfl (fun _ ballot => ballot)
 
+private theorem Run.start_keeps_grants {run after : Run} {rules : Rules} {peer : Peer} {write : VoteWrite}
+    (taken : run.start rules peer write = some after) : run.cluster.grants ⊆ after.cluster.grants := by
+  cases online : (run.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at taken
+  | true =>
+    cases saved : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at taken
+    | some result =>
+      cases live : result.live <;> cases write <;>
+        simp [Run.start, online, saved, live] at taken <;> subst after <;>
+        first | exact fun _ member => List.mem_cons_of_mem _ member | exact fun _ member => member
+
+private theorem Run.request_history {run after : Run} {rules : Rules} {slot : Nat} {write : VoteWrite}
+    (taken : run.request rules slot write = some after) :
+    run.cluster.grants ⊆ after.cluster.grants ∧ after.wins = run.wins := by
+  obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+  exact ⟨deliverVote_keeps_grants delivered, rfl⟩
+
+-- Only votes can add grant records. Only a self vote or a counted
+-- reply can add a winner. These fields are independent of log edits.
+private theorem step_other_history {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after)
+    (notStart : ∀ peer write, event ≠ .start peer write)
+    (notRequest : ∀ slot write, event ≠ .request slot write)
+    (notReply : ∀ slot, event ≠ .reply slot) :
+    after.cluster.grants = before.cluster.grants ∧ after.wins = before.wins := by
+  have unchanged {cluster : Cluster} (same : { before with cluster := cluster } = after)
+      (grants : cluster.grants = before.cluster.grants) :
+      after.cluster.grants = before.cluster.grants ∧ after.wins = before.wins := by
+    subst after
+    exact ⟨grants, rfl⟩
+  cases event <;> simp only [step] at taken
+  case start => exact (notStart _ _ rfl).elim
+  case request => exact (notRequest _ _ rfl).elim
+  case reply => exact (notReply _ rfl).elim
+  case propose peer command =>
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [Run.propose, admitted, assigned] at taken
+    subst after
+    exact ⟨rfl, rfl⟩
+  case configure peer command change =>
+    cases plan : before.planConfiguration rules peer command change <;> simp [Run.configure, plan] at taken
+    subst after
+    exact ⟨rfl, rfl⟩
+  case failConfigure peer command change survives =>
+    cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
+      simp [Run.configure, plan] at taken <;> subst after <;> exact ⟨rfl, rfl⟩
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [Run.send, role, packet] at taken
+    exact unchanged taken.2 rfl
+  case append slot =>
+    obtain ⟨cluster, sent, same⟩ := Option.map_eq_some_iff.mp taken
+    apply unchanged same
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, packet] at sent
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online <;>
+          simp [ClusterHistory.step, packet, online] at sent
+        subst cluster
+        rfl
+      | _ => simp [ClusterHistory.step, packet] at sent
+  case failAppend =>
+    obtain ⟨cluster, failed, same⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result failed
+    exact unchanged same rfl
+  case count slot =>
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [Run.count, packet] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [Run.count, packet, role] at taken
+        exact unchanged taken.2 rfl
+      | _ => simp [Run.count, packet] at taken
+  case commit peer =>
+    cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
+    obtain ⟨_, rfl⟩ := taken
+    constructor
+    · split <;> split <;> rfl
+    · rfl
+  case drop =>
+    cases Option.some.inj taken
+    exact ⟨rfl, rfl⟩
+  case crash =>
+    cases Option.some.inj taken
+    exact ⟨rfl, rfl⟩
+  case restart =>
+    obtain ⟨cluster, reopened, same⟩ := Option.map_eq_some_iff.mp taken
+    simp only [ClusterHistory.step] at reopened
+    split at reopened
+    · contradiction
+    · cases Option.some.inj reopened
+      exact unchanged same rfl
+
 inductive Reached (rules : Rules) : Run → Prop where
   | initial : Reached rules {}
   | next {before after : Run} (prior : Reached rules before) (event : Event)
@@ -746,5 +851,52 @@ theorem Reached.grant_ledger {rules : Rules} {run : Run} (reached : Reached rule
   induction reached with
   | initial => exact GrantHistory.Ledger.initial
   | next _ _ taken ledger => exact step_keeps_ledger ledger taken
+
+/-- Every recorded winner keeps a quorum of grants, even after a later
+ballot replaces it or a write failure stops its candidate. -/
+theorem Reached.winning_quorum {rules : Rules} {run : Run} (reached : Reached rules run)
+    {win : Win} (recorded : win ∈ run.wins) :
+    elected win.configuration win.campaign = true ∧ GrantHistory.Supported run.cluster.grants win.campaign := by
+  induction reached with
+  | initial => simp at recorded
+  | next prior event taken ih =>
+    rename_i before after
+    have keep (grants : before.cluster.grants ⊆ after.cluster.grants) (old : win ∈ before.wins) := by
+      obtain ⟨quorum, supported⟩ := ih old
+      exact (⟨quorum, fun voter vote => grants (supported voter vote)⟩ :
+        elected win.configuration win.campaign = true ∧ GrantHistory.Supported after.cluster.grants win.campaign)
+    by_cases start : ∃ peer write, event = .start peer write
+    · obtain ⟨peer, write, rfl⟩ := start
+      by_cases old : win ∈ before.wins
+      · exact keep (Run.start_keeps_grants taken) old
+      · obtain ⟨_, _, _, _, quorum, supported⟩ := Run.started_win_source prior.grant_ledger taken recorded old
+        exact ⟨quorum, supported⟩
+    by_cases reply : ∃ slot, event = .reply slot
+    · obtain ⟨slot, rfl⟩ := reply
+      by_cases old : win ∈ before.wins
+      · obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+        exact keep (fun _ member => member) old
+      · obtain ⟨_, _, _, _, _, quorum, supported⟩ := Run.reply_win_source prior.grant_ledger taken recorded old
+        exact ⟨quorum, supported⟩
+    by_cases request : ∃ slot write, event = .request slot write
+    · obtain ⟨slot, write, rfl⟩ := request
+      obtain ⟨grants, wins⟩ := Run.request_history taken
+      exact keep grants (wins ▸ recorded)
+    obtain ⟨grants, wins⟩ := step_other_history taken (fun p w h => start ⟨p, w, h⟩)
+      (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)
+    exact keep (grants ▸ List.Subset.refl _) (wins ▸ recorded)
+
+/-- Two past winners whose configurations share a required majority
+side name the same candidate in the same term. -/
+theorem Reached.same_candidate_on_side {rules : Rules} {run : Run} (reached : Reached rules run)
+    {first second : Win} (firstWon : first ∈ run.wins) (secondWon : second ∈ run.wins)
+    {voters : List Peer} (firstSide : first.configuration.HasSide voters)
+    (secondSide : second.configuration.HasSide voters) (term : first.campaign.term = second.campaign.term) :
+    first.campaign.candidate = second.campaign.candidate := by
+  obtain ⟨firstQuorum, firstGrants⟩ := reached.winning_quorum firstWon
+  obtain ⟨secondQuorum, secondGrants⟩ := reached.winning_quorum secondWon
+  obtain ⟨voter, _, a, b⟩ := quorums_intersect_on first.configuration second.configuration voters
+    (first.campaign.votes.contains ·) (second.campaign.votes.contains ·) firstSide secondSide firstQuorum secondQuorum
+  exact GrantHistory.same_candidate reached.grant_ledger.consistent firstGrants secondGrants term voter a b
 
 end QuorumKit.ClusterHistory.Changing
