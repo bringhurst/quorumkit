@@ -379,8 +379,14 @@ an older append after granting a higher-term vote. The leader's own term
 also excludes a prior higher-term vote by that replica. The read driver
 tracks which requests were queued after the read arrived, checks the
 leader term and configuration, and waits for local apply through the
-starting commit index. These lemmas do not prove that every driver
-execution satisfies the assumptions.
+starting commit index.
+
+`ReadContacts.lean` follows the send, successful append, and counted
+reply in a fixed voter history. `fresh_contacts_exclude_prior_winner`
+uses the recorded grants and durable terms to rule out a higher-term
+winner at invocation, through crashes and interrupted appends. The host
+must pair replies with their requests. The read index and application
+result still need to be related to the client history.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still
