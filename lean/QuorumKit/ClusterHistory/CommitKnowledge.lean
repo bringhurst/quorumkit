@@ -169,4 +169,131 @@ theorem node_commit_has_prefix {voters cluster} (reached : Reached voters cluste
     CommittedPrefix cluster.commits (cluster.nodes peer).committed (cluster.nodes peer).entries :=
   reached.with_storage.node_commit_has_prefix peer
 
+private theorem live_commit_step {voters before after} {action : Action} (taken : step voters before action = some after)
+    (peer : Peer) (steady : (before.nodes peer).hard.term = (after.nodes peer).hard.term)
+    (active : ∃ campaign, (after.nodes peer).campaign = some campaign) :
+    (∃ campaign, (before.nodes peer).campaign = some campaign) ∧ (before.nodes peer).committed ≤ (after.nodes peer).committed := by
+  obtain ⟨campaign, live⟩ := active
+  cases step_facts taken with
+  | start candidate hard round started =>
+    by_cases same : peer = candidate
+    · subst candidate
+      have term : (before.nodes peer).hard.term = hard.term := by
+        simpa [Cluster.start, Cluster.saveCampaign, Cluster.update] using steady
+      have raised := (startElection_raises_term _ _ _ _ _ _ started).1
+      exact (UInt64.ne_of_lt raised term).elim
+    · exact ⟨⟨campaign, by simpa [Cluster.start, Cluster.saveCampaign, Cluster.update, same] using live⟩,
+        by simp [Cluster.start, Cluster.saveCampaign, Cluster.update, same]⟩
+  | vote voter request queued =>
+    unfold Cluster.handleRequest at live ⊢
+    dsimp only at live ⊢
+    by_cases same : peer = voter
+    · subst voter
+      split at live <;> simp [Cluster.sendGrant, Cluster.update] at live
+      all_goals split <;> simp [Cluster.sendGrant, Cluster.update, live.2]
+    · split at live <;> simp [Cluster.sendGrant, Cluster.update, same] at live
+      all_goals split <;> simp [Cluster.sendGrant, Cluster.update, same, live]
+  | grant grant round queued was pending =>
+    by_cases same : peer = grant.candidate
+    · subst peer
+      exact ⟨⟨round, was⟩, by simp [Cluster.countGrant, Cluster.saveCampaign, Cluster.update]⟩
+    · exact ⟨⟨campaign, by simpa [Cluster.countGrant, Cluster.saveCampaign, Cluster.update, same] using live⟩,
+        by simp [Cluster.countGrant, Cluster.saveCampaign, Cluster.update, same]⟩
+  | propose writer command next written =>
+    by_cases same : peer = writer
+    · subst writer
+      refine ⟨⟨campaign, ?_⟩, ?_⟩
+      · simpa [Cluster.recordProposal, Cluster.update, (Node.propose_writes_command written).2.2.2] using live
+      · simp [Cluster.recordProposal, Cluster.update, Node.propose_keeps_committed written]
+    · exact ⟨⟨campaign, by simpa [Cluster.recordProposal, Cluster.update, same] using live⟩,
+        by simp [Cluster.recordProposal, Cluster.update, same]⟩
+  | receive append queued =>
+    by_cases same : peer = append.recipient
+    · subst peer
+      have kept := Node.receiveAppend_campaign _ _ campaign (by simpa [Cluster.handleAppend, Cluster.update] using live)
+      refine ⟨⟨campaign, kept⟩, ?_⟩
+      simp only [Cluster.handleAppend, Cluster.update, ite_true]
+      cases planned : ((before.nodes append.recipient).planReceive append).2 with
+      | none => simp [Node.receiveAppend, planned]
+      | some edit => rw [(Node.receiveAppend_committed planned).1]; exact Nat.le_max_left _ _
+    · exact ⟨⟨campaign, by simpa [Cluster.handleAppend, Cluster.update, same] using live⟩,
+        by simp [Cluster.handleAppend, Cluster.update, same]⟩
+  | matchReply append queued countable =>
+    by_cases same : peer = append.sender <;>
+      exact ⟨⟨campaign, by simpa [Cluster.update, Node.recordMatch, same] using live⟩,
+        by simp [Cluster.update, Node.recordMatch, same]⟩
+  | commit leader index planned advanced =>
+    refine ⟨⟨campaign, ?_⟩, ?_⟩
+    · by_cases same : peer = leader <;> simpa [Cluster.recordCommit, Cluster.update, same] using live
+    · by_cases same : peer = leader
+      · simpa [Cluster.recordCommit, Cluster.update, same] using Nat.le_of_lt advanced
+      · simp [Cluster.recordCommit, Cluster.update, same]
+  | crash stopped =>
+    by_cases same : peer = stopped
+    · simp [Cluster.update, Node.afterCrash, same] at live
+    · exact ⟨⟨campaign, by simpa [Cluster.update, same] using live⟩, by simp [Cluster.update, same]⟩
+  | restart started =>
+    by_cases same : peer = started <;>
+      exact ⟨⟨campaign, by simpa [Cluster.update, same] using live⟩, by simp [Cluster.update, same]⟩
+  | send | drop | unchanged => exact ⟨⟨campaign, live⟩, Nat.le_refl _⟩
+
+/-- If a campaign is still present in the same term, no crash or failed
+append reset the local commit index during the interval. -/
+theorem StorageContinues.commit_le_in_live_term {voters before after} (path : StorageContinues voters before after)
+    (peer : Peer) (steady : (before.nodes peer).hard.term = (after.nodes peer).hard.term)
+    (active : ∃ campaign, (after.nodes peer).campaign = some campaign) :
+    (before.nodes peer).committed ≤ (after.nodes peer).committed := by
+  induction path with
+  | here => exact Nat.le_refl _
+  | @next middle after prior action taken ih =>
+    have last : (middle.nodes peer).hard.term = (after.nodes peer).hard.term :=
+      UInt64.le_antisymm (StorageContinues.term_monotone (.next .here action taken) peer) (steady ▸ prior.term_monotone peer)
+    have ⟨was, grew⟩ := live_commit_step taken peer last active
+    exact Nat.le_trans (ih (steady.trans last.symm) was) grew
+  | @appendFailure middle after prior slot disk taken ih =>
+    have last : (middle.nodes peer).hard.term = (after.nodes peer).hard.term :=
+      UInt64.le_antisymm (StorageContinues.term_monotone (voters := voters) (.appendFailure .here slot disk taken) peer)
+        (steady ▸ prior.term_monotone peer)
+    obtain ⟨append, stopped, _, _, failed, rfl⟩ := failAppend_result taken
+    by_cases same : peer = append.recipient
+    · simp [Cluster.update, same, failed_append_ends_campaign failed] at active
+    · simpa [Cluster.update, same] using ih (steady.trans last.symm) (by simpa [Cluster.update, same] using active)
+
+private theorem StorageReached.commit_was_recorded {voters cluster} (reached : StorageReached voters cluster)
+    (record : CommitRecord) (member : record ∈ cluster.commits) :
+    ∃ stored, StorageContinues voters stored cluster ∧ (stored.nodes record.leader).hard.term = record.term ∧
+      (stored.nodes record.leader).committed = record.index := by
+  induction reached with
+  | initial => simp at member
+  | @next before after prior action taken ih =>
+    have later (old : record ∈ before.commits) :
+        ∃ stored, StorageContinues voters stored after ∧ (stored.nodes record.leader).hard.term = record.term ∧
+          (stored.nodes record.leader).committed = record.index := by
+      obtain ⟨stored, path, term, index⟩ := ih old
+      exact ⟨stored, StorageContinues.next path action taken, term, index⟩
+    cases step_facts taken <;> try exact later member
+    case vote peer request queued =>
+      apply later
+      unfold Cluster.handleRequest at member
+      dsimp only at member
+      split at member <;> exact member
+    case commit peer index planned advanced =>
+      rcases List.mem_cons.mp member with rfl | old
+      · exact ⟨_, .here, by simp [Cluster.recordCommit, Cluster.update], by simp [Cluster.recordCommit, Cluster.update]⟩
+      · exact later old
+  | appendFailure prior slot disk taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    obtain ⟨stored, path, term, index⟩ := ih member
+    exact ⟨stored, .appendFailure path slot disk taken, term, index⟩
+
+/-- A leader with an active campaign still knows the commits it recorded
+in that term. Reopen clears the campaign along with the commit index. -/
+theorem StorageReached.recorded_index_le_live_commit {voters cluster} (reached : StorageReached voters cluster)
+    (record : CommitRecord) (member : record ∈ cluster.commits)
+    (term : (cluster.nodes record.leader).hard.term = record.term)
+    (active : ∃ campaign, (cluster.nodes record.leader).campaign = some campaign) :
+    record.index ≤ (cluster.nodes record.leader).committed := by
+  obtain ⟨stored, path, oldTerm, oldCommit⟩ := reached.commit_was_recorded record member
+  exact oldCommit ▸ path.commit_le_in_live_term record.leader (oldTerm.trans term.symm) active
+
 end QuorumKit.ClusterHistory

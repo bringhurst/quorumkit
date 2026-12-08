@@ -385,8 +385,17 @@ starting commit index.
 reply in a fixed voter history. `fresh_contacts_exclude_prior_winner`
 uses the recorded grants and durable terms to rule out a higher-term
 winner at invocation, through crashes and interrupted appends. The host
-must pair replies with their requests. The read index and application
-result still need to be related to the client history.
+must pair replies with their requests.
+
+[ReadIndex.lean][read-index] shows why the commit index at invocation is
+sufficient once the leader has committed in its own term. Its current
+term commit covers every lower-term commit. The live campaign still
+knows its own term's commits. `FreshReadRound.read_point` places a local
+read of the applied state at invocation or at the first commit that
+covers its observed index. This also covers a follower that applies
+more than the read asked for. The proof uses fixed voters and a pure
+state machine. Follower reads still need a client history proof and a
+link to the native driver's read round and apply steps.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still
@@ -648,6 +657,7 @@ them as a source for a rule.
 [commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Read.lean
+[read-index]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ReadIndex.lean
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean

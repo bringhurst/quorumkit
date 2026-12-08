@@ -104,4 +104,33 @@ theorem Application.Reached.observation_commit_point {voters invocation response
   exact ⟨before, after, point, congrArg (fun entries : List Entry => entries.foldl run initial)
     (List.prefix_iff_eq_take.mp fromCommit)⟩
 
+/-- A read can use the prefix at invocation if no newer index is needed.
+Otherwise use the first step that commits the observed index. -/
+def ReadPoint (voters : List Peer) (invocation point response : Cluster) (index : Nat) : Prop :=
+  (point = invocation ∧ index = (committedEntries invocation.commits).length) ∨
+    ∃ before, CommitPoint voters invocation before point response index
+
+/-- A replica can read locally once its applied prefix reaches a floor
+that covers all commits at invocation. It can include later commands.
+This does not establish that a leader chose a sufficient read floor. -/
+theorem Application.Reached.read_point_after_floor {voters invocation response}
+    (atInvocation : StorageReached voters invocation) (atResponse : Application.Reached voters response)
+    (path : StorageContinues voters invocation response.cluster) (peer : Peer) (floor : Nat)
+    (covers : (committedEntries invocation.commits).length ≤ floor) (applied : floor ≤ response.applied peer)
+    (initial : α) (run : α → Entry → α) :
+    ∃ point, ReadPoint voters invocation point response.cluster (response.applied peer) ∧
+      response.machineState peer initial run =
+        ((committedEntries point.commits).take (response.applied peer)).foldl run initial := by
+  have taken := atResponse.applied_prefix peer
+  have result {point : Cluster} (kept : committedEntries point.commits <+: committedEntries response.cluster.commits)
+      (ready : response.applied peer ≤ (committedEntries point.commits).length) :
+      response.machineState peer initial run =
+        ((committedEntries point.commits).take (response.applied peer)).foldl run initial :=
+    congrArg (fun entries : List Entry => entries.foldl run initial)
+      (List.prefix_iff_eq_take.mp (List.prefix_of_prefix_length_le taken kept ready))
+  rcases Nat.eq_or_lt_of_le (Nat.le_trans covers applied) with atStart | afterStart
+  · exact ⟨invocation, Or.inl ⟨rfl, atStart.symm⟩, result (path.committed_entries_grow atInvocation) (Nat.le_of_eq atStart.symm)⟩
+  · obtain ⟨before, after, point⟩ := path.first_commit_through afterStart taken.length_le
+    exact ⟨after, Or.inr ⟨before, point⟩, result (point.entries_prefix atInvocation) point.covered⟩
+
 end QuorumKit.ClusterHistory

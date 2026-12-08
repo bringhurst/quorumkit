@@ -28,6 +28,26 @@ private theorem commits_different_terms {voters cluster a b} (reached : StorageR
   have new : b.entries <+: (before.nodes b.leader).entries := cert.chosen.symm ▸ List.take_prefix _ _
   exact shared_log_prefixes old new
 
+/-- The lower-term commit comes first in the log even when the higher-term
+leader records its commit first. A lower-term disk cannot contain the
+entry that ends the higher-term commit. -/
+theorem StorageReached.commit_prefix_before_term {voters cluster a b} (reached : StorageReached voters cluster)
+    (first : a ∈ cluster.commits) (second : b ∈ cluster.commits) (terms : a.term < b.term) : a.entries <+: b.entries := by
+  rcases commits_different_terms reached first second terms with prior | reverse
+  · exact prior
+  · obtain ⟨storedA, reachedA, _, certA⟩ := reached.committed_prefix_has_quorum a first
+    obtain ⟨storedB, reachedB, _, certB⟩ := reached.committed_prefix_has_quorum b second
+    obtain ⟨entry, present, term⟩ := certB.currentEntry
+    have within := (List.getElem?_eq_some_iff.mp present).choose
+    have inB : entry ∈ b.entries := by
+      rw [certB.chosen]
+      apply List.mem_of_getElem? (i := b.index - 1)
+      rw [List.getElem?_take_of_lt (by have := certB.positive; omega), present]
+    have inA := reverse.subset inB
+    rw [certA.chosen] at inA
+    have disk := (reachedA.disk_terms a.leader).past entry ((List.take_prefix _ _).subset inA)
+    exact (UInt64.not_lt.mpr (term ▸ certA.term ▸ disk) terms).elim
+
 /-- Every pair of recorded commits chooses comparable prefixes. Any
 index covered by both therefore names the same command. -/
 theorem StorageReached.commit_prefixes_comparable {voters cluster} (reached : StorageReached voters cluster)
@@ -84,7 +104,7 @@ def committedEntries : List CommitRecord → List Entry
   | record :: earlier =>
     if (committedEntries earlier).length ≤ record.entries.length then record.entries else committedEntries earlier
 
-private theorem committedEntries_source (commits : List CommitRecord) :
+theorem committedEntries_source (commits : List CommitRecord) :
     committedEntries commits = [] ∨ ∃ record ∈ commits, committedEntries commits = record.entries := by
   induction commits with
   | nil => exact Or.inl rfl
