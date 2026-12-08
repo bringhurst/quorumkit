@@ -10,7 +10,7 @@ also orders a later write that commits without a reply.
 
 namespace QuorumKit.ClusterHistory.Client
 
-private theorem Continues.keeps_reply {voters} {machine : Machine α} {first last reply}
+theorem Continues.keeps_reply {voters} {machine : Machine α} {first last reply}
     (later : Continues voters machine first last) (recorded : reply ∈ first.replies) : reply ∈ last.replies := by
   induction later with
   | here => exact recorded
@@ -23,7 +23,7 @@ private theorem Continues.keeps_reply {voters} {machine : Machine α} {first las
       rw [added]
       exact List.mem_cons_of_mem _ ih
 
-private theorem Reached.scheduled_past_commit {voters} {machine : Machine α} {first last event id}
+theorem Reached.scheduled_past_commit {voters} {machine : Machine α} {first last event id}
     (reached : Reached voters machine first) (later : Continues voters machine first last)
     (unused : first.nextId ≤ id) (member : event ∈ last.schedule) (assigned : event.Assigned last id) :
     (committedEntries first.app.cluster.commits).length < event.index := by
