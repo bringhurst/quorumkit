@@ -6,10 +6,17 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+#include <braft/file_reader.h>
+#endif
 
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
 #include <braft/protobuf_file.h>
@@ -91,6 +98,101 @@ void FinishPartialWrite() {
   file.fail = false;
   assert(file.write({}, 8) == -1 && errno == ENOSPC && !file.close());
 }
+
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+class ReaderFileSystem final : public braft::PosixFileSystemAdaptor {
+ public:
+  bool open_snapshot(const std::string& path) override {
+    assert(path == "image" && !opened);
+    opened = true;
+    return true;
+  }
+
+  void close_snapshot(const std::string& path) override {
+    assert(path == "image" && opened && opens == closes);
+    opened = false;
+  }
+
+  braft::FileAdaptor* open(const std::string& path, int flags, const google::protobuf::Message*,
+                           butil::File::Error* error) override {
+    assert(opened && (flags & O_ACCMODE) == O_RDONLY && opens == closes);
+    if (path != "image/first" && path != "image/nested/second") {
+      *error = butil::File::FILE_ERROR_NOT_FOUND;
+      return nullptr;
+    }
+
+    ++opens;
+    return new File(*this, path == "image/first" ? "abcdef" : "next");
+  }
+
+  std::function<void()> during_read;
+  bool opened = false;
+  bool fail_size = true;
+  unsigned opens = 0;
+  unsigned closes = 0;
+
+ private:
+  class File final : public braft::FileAdaptor {
+   public:
+    File(ReaderFileSystem& fs, std::string_view data) : fs_(fs), data_(data) {}
+
+    ssize_t write(const butil::IOBuf&, off_t) override { return -1; }
+    ssize_t read(butil::IOPortal* out, off_t offset, size_t count) override {
+      if (fs_.during_read) {
+        fs_.during_read();
+      }
+
+      if (static_cast<size_t>(offset) >= data_.size()) {
+        return 0;
+      }
+
+      const auto bytes = data_.substr(static_cast<size_t>(offset), count);
+      return out->append(bytes.data(), bytes.size()) == 0 ? static_cast<ssize_t>(bytes.size()) : -1;
+    }
+
+    ssize_t size() override { return std::exchange(fs_.fail_size, false) ? -1 : static_cast<ssize_t>(data_.size()); }
+    bool sync() override { return false; }
+    bool close() override {
+      ++fs_.closes;
+      return true;
+    }
+
+   private:
+    ReaderFileSystem& fs_;
+    std::string_view data_;
+  };
+};
+
+void ReadSnapshotDirectory() {
+  scoped_refptr<ReaderFileSystem> fs = new ReaderFileSystem;
+  {
+    braft::LocalDirReader reader(fs.get(), "image");
+    assert(reader.open() && reader.path() == "image");
+
+    butil::IOBuf data;
+    size_t count = 0;
+    bool eof = false;
+    const auto read = [&](const std::string& name, off_t offset, size_t length) {
+      return reader.read_file(&data, name, offset, length, true, &count, &eof);
+    };
+    assert(read("/first", 0, 4) == EINVAL && read("../first", 0, 4) == EINVAL);
+    assert(read("first", std::numeric_limits<off_t>::max(), 2) == EINVAL);
+    assert(read("first", 1, 4) == EINVAL && fs->opens == 0);
+
+    fs->during_read = [&] { assert(read("first", 0, 3) == EAGAIN); };
+    assert(read("first", 0, 3) == EIO && data.empty() && count == 0 && !eof);
+    fs->during_read = {};
+    assert(read("first", 0, 3) == 0 && data.to_string() == "abc" && count == 3 && !eof);
+    assert(read("nested/second", 0, 4) == EINVAL);
+    assert(read("first", 3, 3) == 0 && data.to_string() == "def" && count == 3 && eof);
+    assert(read("missing", 0, 4) == ENOENT);
+    assert(read("nested/second", 0, 9) == 0 && data.to_string() == "next" && count == 4 && eof);
+    assert(fs->opens == 2 && fs->closes == 1);
+  }
+
+  assert(!fs->opened && fs->closes == 2);
+}
+#endif
 
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
 class TrackingFileSystem final : public braft::PosixFileSystemAdaptor {
@@ -208,6 +310,9 @@ void RoundTripSnapshotMetaTable(const std::string& directory) {
 int main() {
   ReadSparseWindow();
   FinishPartialWrite();
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+  ReadSnapshotDirectory();
+#endif
 
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-braft-fs.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
