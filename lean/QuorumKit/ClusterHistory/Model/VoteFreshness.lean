@@ -66,25 +66,78 @@ private theorem request_follows_start {voters cluster} (reached : Reached voters
       exact ⟨before, launched, reached, timeout, .next later action taken, source, sent⟩
     · exact ⟨_, _, prior, .next .here action taken, .here, new⟩
 
+private theorem storage_request_follows_start {voters cluster} (reached : StorageReached voters cluster)
+    {peer request} (queued : Message.request peer request ∈ cluster.network) :
+    ∃ before launched, StorageReached voters before ∧ StorageContinues voters before launched ∧
+      StorageContinues voters launched cluster ∧ CampaignStart voters request.candidate request.term before launched ∧
+      RequestFrom voters before request := by
+  induction reached with
+  | initial => simp at queued
+  | next prior action taken ih =>
+    rcases request_source_step (step_facts taken) queued with old | new
+    · obtain ⟨before, launched, reached, timeout, later, source, sent⟩ := ih old
+      exact ⟨before, launched, reached, timeout, .next later action taken, source, sent⟩
+    · exact ⟨_, _, prior, .next .here action taken, .here, new⟩
+  | appendFailure _ slot disk taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    obtain ⟨before, launched, reached, timeout, later, source, sent⟩ := ih queued
+    exact ⟨before, launched, reached, timeout, .appendFailure later slot disk taken, source, sent⟩
+
 /-- A grant compares the voter log with the candidate log at the start
 of this campaign. The vote writes the term and leaves the log in place. -/
-structure ComparedGrant (voters : List Peer) (grant : Grant) (started voted : Cluster) : Prop where
+structure ComparedGrantIn (reached : Cluster → Prop) (continues : Cluster → Cluster → Prop)
+    (voters : List Peer) (grant : Grant) (started voted : Cluster) : Prop where
   campaign : ∃ hard campaign, startElection (started.nodes grant.candidate).hard (.stable voters)
     grant.candidate maxTerm = some (hard, campaign) ∧ campaign.term = grant.term
-  candidateReached : Reached voters started
-  sinceStart : Continues voters started voted
-  launched : ∃ live, Continues voters live voted ∧ (live.nodes grant.candidate).hard.term = grant.term ∧
+  candidateReached : reached started
+  sinceStart : continues started voted
+  launched : ∃ live, continues live voted ∧ (live.nodes grant.candidate).hard.term = grant.term ∧
     (live.nodes grant.candidate).entries = (started.nodes grant.candidate).entries
   voterTerm : (voted.nodes grant.voter).hard.term = grant.term
   fresh : (voted.nodes grant.voter).hard.lastLogTerm < (started.nodes grant.candidate).hard.lastLogTerm ∨
     ((voted.nodes grant.voter).hard.lastLogTerm = (started.nodes grant.candidate).hard.lastLogTerm ∧
       (voted.nodes grant.voter).entries.length ≤ (started.nodes grant.candidate).entries.length)
 
-private theorem grant_source_step {voters before after} {action : Action} (reached : Reached voters before)
-    (taken : step voters before action = some after) {grant} (member : grant ∈ after.grants) :
-    grant ∈ before.grants ∨ ∃ started, ComparedGrant voters grant started after ∧
+abbrev ComparedGrant (voters : List Peer) := ComparedGrantIn (Reached voters) (Continues voters) voters
+
+abbrev StorageComparedGrant (voters : List Peer) :=
+  ComparedGrantIn (StorageReached voters) (StorageContinues voters) voters
+
+theorem ComparedGrant.with_storage {voters grant started voted} (compared : ComparedGrant voters grant started voted) :
+    StorageComparedGrant voters grant started voted := by
+  obtain ⟨live, later, term, log⟩ := compared.launched
+  exact ⟨compared.campaign, compared.candidateReached.with_storage, compared.sinceStart.with_storage,
+    ⟨live, later.with_storage, term, log⟩, compared.voterTerm, compared.fresh⟩
+
+private theorem vote_compares_logs {voter candidate : Node} {request : VoteRequest}
+    (granted : (QuorumKit.step voter.hard request).2 = true)
+    (tipTerm : request.lastLogTerm = candidate.hard.lastLogTerm)
+    (tipIndex : request.lastLogIndex = candidate.hard.lastLogIndex)
+    (sourceTip : candidate.HasDiskTip) (voterTip : voter.HasDiskTip) :
+    (QuorumKit.step voter.hard request).1.lastLogTerm < candidate.hard.lastLogTerm ∨
+      ((QuorumKit.step voter.hard request).1.lastLogTerm = candidate.hard.lastLogTerm ∧
+        voter.entries.length ≤ candidate.entries.length) := by
+  obtain ⟨_, fresh⟩ := step_grant_needs_current_term_and_log _ _ granted
+  have unchanged : (QuorumKit.step voter.hard request).1.lastLogTerm = voter.hard.lastLogTerm := by
+    unfold QuorumKit.step
+    split <;> rfl
+  rw [unchanged]
+  unfold logIsCurrent at fresh
+  rw [tipTerm, tipIndex] at fresh
+  rcases fresh with later | ⟨same, index⟩
+  · exact Or.inl later
+  · exact Or.inr ⟨same, by simpa only [← sourceTip.index, ← voterTip.index] using UInt64.le_iff_toNat_le.mp index⟩
+
+private theorem grant_source {reached : Cluster → Prop} {path : Cluster → Cluster → Prop} {voters before after}
+    (reachedBefore : reached before) (tip : ∀ {point}, reached point → ∀ peer, (point.nodes peer).HasDiskTip)
+    (requests : ∀ {peer request}, Message.request peer request ∈ before.network →
+      ∃ started launched, reached started ∧ path started launched ∧ path launched before ∧
+        CampaignStart voters request.candidate request.term started launched ∧ RequestFrom voters started request)
+    (here : ∀ point, path point point) (join : ∀ {a b c}, path a b → path b c → path a c)
+    (follow : ∀ {point}, path point before → path point after)
+    (facts : StepFacts voters before after) {grant} (member : grant ∈ after.grants) :
+    grant ∈ before.grants ∨ ∃ started, ComparedGrantIn reached path voters grant started after ∧
       (after.nodes grant.voter).entries = (before.nodes grant.voter).entries := by
-  have facts := step_facts taken
   cases facts with
   | start peer hard campaign started =>
     rcases List.mem_cons.mp member with rfl | old
@@ -94,8 +147,8 @@ private theorem grant_source_step {voters before after} {action : Action} (reach
         simp [Cluster.start, Cluster.saveCampaign, Cluster.update, term]
       have entries : ((before.start voters peer hard campaign).nodes peer).entries = (before.nodes peer).entries := by
         simp [Cluster.start, Cluster.saveCampaign, Cluster.update]
-      exact Or.inr ⟨before, ⟨⟨hard, campaign, started, rfl⟩, reached, .next .here action taken,
-        ⟨_, .here, saved, entries⟩, saved,
+      exact Or.inr ⟨before, ⟨⟨hard, campaign, started, rfl⟩, reachedBefore, follow (here before),
+        ⟨_, here _, saved, entries⟩, saved,
         Or.inr (by simp [Cluster.start, Cluster.saveCampaign, Cluster.update, tipTerm])⟩, entries⟩
     · exact Or.inl old
   | vote peer request queued =>
@@ -103,37 +156,37 @@ private theorem grant_source_step {voters before after} {action : Action} (reach
     · simp only [Cluster.handleRequest, granted, ite_true, Cluster.sendGrant, Cluster.update, List.mem_cons] at member
       rcases member with rfl | old
       · obtain ⟨start, live, earlier, timeout, toVoter, source, hard, c, started, electionTerm, tipTerm, tipIndex⟩ :=
-          request_follows_start reached queued
+          requests queued
         obtain ⟨raisedHard, startedCampaign, launched, raisedTerm, rfl⟩ := source
         have savedTerm := (startElection_raises_term _ _ _ _ _ _ launched).2.2.1
-        obtain ⟨_, fresh⟩ := step_grant_needs_current_term_and_log _ _ granted
         have ⟨recordedTerm, _⟩ := step_grant_records_vote _ _ granted
-        have sourceTip := disk_tip earlier request.candidate
-        have voterTip := disk_tip reached peer
+        have fresh := vote_compares_logs granted tipTerm tipIndex (tip earlier request.candidate) (tip reachedBefore peer)
         refine Or.inr ⟨start, ⟨⟨hard, c, started, electionTerm.symm⟩, earlier,
-          timeout.trans (.next toVoter action taken), ⟨_, .next toVoter action taken, ?_, ?_⟩,
+          join timeout (follow toVoter), ⟨_, follow toVoter, ?_, ?_⟩,
           by simp [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update, recordedTerm], ?_⟩,
           by simp [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update]⟩
         · simpa [Cluster.start, Cluster.saveCampaign, Cluster.update] using savedTerm.symm.trans raisedTerm
         · simp [Cluster.start, Cluster.saveCampaign, Cluster.update]
 
-        -- The vote step only writes the term and vote. Compare the same
-        -- terms and convert the fixed-width indexes to disk lengths.
-        have unchanged : (QuorumKit.step (before.nodes peer).hard request).1.lastLogTerm =
-            (before.nodes peer).hard.lastLogTerm := by
-          unfold QuorumKit.step
-          split <;> rfl
-        simp only [Cluster.handleRequest, granted, ite_true, Cluster.sendGrant, Cluster.update, unchanged]
-        unfold logIsCurrent at fresh
-        rw [tipTerm, tipIndex] at fresh
-        rcases fresh with later | ⟨same, index⟩
-        · exact Or.inl later
-        · exact Or.inr ⟨same, by simpa only [← sourceTip.index, ← voterTip.index] using
-            UInt64.le_iff_toNat_le.mp index⟩
+        · simpa [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update] using fresh
       · exact Or.inl old
     · exact Or.inl (by simpa [Cluster.handleRequest, granted, Cluster.update] using member)
   | grant _ _ _ _ _ | propose _ _ _ _ | send _ _ _ _ _ _ _ _ _ | receive _ _ | matchReply _ _ _
   | commit _ _ _ _ | drop _ | crash _ | restart _ | unchanged => exact Or.inl member
+
+private theorem grant_source_step {voters before after} {action : Action} (reached : Reached voters before)
+    (taken : step voters before action = some after) {grant} (member : grant ∈ after.grants) :
+    grant ∈ before.grants ∨ ∃ started, ComparedGrant voters grant started after ∧
+      (after.nodes grant.voter).entries = (before.nodes grant.voter).entries :=
+  grant_source reached (@disk_tip voters) (fun queued => request_follows_start reached queued)
+    (fun _ => .here) Continues.trans (fun earlier => .next earlier action taken) (step_facts taken) member
+
+private theorem storage_grant_source_step {voters before after} {action : Action} (reached : StorageReached voters before)
+    (taken : step voters before action = some after) {grant} (member : grant ∈ after.grants) :
+    grant ∈ before.grants ∨ ∃ started, StorageComparedGrant voters grant started after ∧
+      (after.nodes grant.voter).entries = (before.nodes grant.voter).entries :=
+  grant_source reached (@StorageReached.disk_tip voters) (fun queued => storage_request_follows_start reached queued)
+    (fun _ => .here) StorageContinues.trans (fun earlier => .next earlier action taken) (step_facts taken) member
 
 /-- Find the actual comparison behind a historical grant, even if the
 request and reply have since left the network. -/
@@ -167,16 +220,39 @@ theorem grant_follows_comparison_after {voters first last} (reached : Reached vo
       · exact (old already).elim
       · exact ⟨_, _, started, action, prior, taken, .here, old, compared, entries⟩
 
+/-- A disk recovery can change the tip used in a future vote. It does
+not change which logs an earlier grant compared. -/
+theorem StorageContinues.grant_follows_comparison_after {voters first last} (path : StorageContinues voters first last)
+    (reached : StorageReached voters first) {grant : Grant} (missing : grant ∉ first.grants)
+    (member : grant ∈ last.grants) :
+    ∃ before voted started action, StorageContinues voters first before ∧ step voters before action = some voted ∧
+      StorageContinues voters voted last ∧ grant ∉ before.grants ∧ StorageComparedGrant voters grant started voted ∧
+      (voted.nodes grant.voter).entries = (before.nodes grant.voter).entries := by
+  induction path with
+  | here => exact (missing member).elim
+  | @next previous _ prior action taken ih =>
+    by_cases old : grant ∈ previous.grants
+    · obtain ⟨before, voted, started, event, firstToVote, tookVote, afterVote, absent, compared, entries⟩ := ih old
+      exact ⟨before, voted, started, event, firstToVote, tookVote, .next afterVote action taken, absent, compared, entries⟩
+    · rcases storage_grant_source_step (prior.reached reached) taken member with already | ⟨started, compared, entries⟩
+      · exact (old already).elim
+      · exact ⟨_, _, started, action, prior, taken, .here, old, compared, entries⟩
+  | appendFailure _ slot disk taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    obtain ⟨before, voted, started, event, firstToVote, tookVote, afterVote, absent, compared, entries⟩ := ih member
+    exact ⟨before, voted, started, event, firstToVote, tookVote, .appendFailure afterVote slot disk taken,
+      absent, compared, entries⟩
+
 /-- If the voter has an entry, the candidate's last term is newer than
 that entry's term, or its last term equals that term and its log reaches
 the entry's index. This compares the actual logs used for the vote. -/
-theorem ComparedGrant.log_floor {voters grant started voted} (compared : ComparedGrant voters grant started voted)
-    {offset : Nat} {entry : Entry} (present : (voted.nodes grant.voter).entries[offset]? = some entry) :
+private theorem ComparedGrantIn.log_floor {reached path voters grant started voted}
+    (compared : ComparedGrantIn reached path voters grant started voted)
+    {offset : Nat} {entry : Entry} (present : (voted.nodes grant.voter).entries[offset]? = some entry)
+    (maxTerm : entry.term ≤ (voted.nodes grant.voter).hard.lastLogTerm) :
     entry.term < (started.nodes grant.candidate).hard.lastLogTerm ∨
       (entry.term = (started.nodes grant.candidate).hard.lastLogTerm ∧
         offset < (started.nodes grant.candidate).entries.length) := by
-  have reached := compared.sinceStart.reached compared.candidateReached
-  have maxTerm := entry_term_le_tip reached grant.voter (List.mem_of_getElem? present)
   rcases compared.fresh with newer | ⟨same, longer⟩
   · exact Or.inl (UInt64.lt_of_le_of_lt maxTerm newer)
   · rw [same] at maxTerm
@@ -185,15 +261,42 @@ theorem ComparedGrant.log_floor {voters grant started voted} (compared : Compare
       exact Or.inr ⟨equal, Nat.lt_of_lt_of_le within longer⟩
     · exact Or.inl (UInt64.lt_of_le_of_ne maxTerm equal)
 
+theorem ComparedGrant.log_floor {voters grant started voted} (compared : ComparedGrant voters grant started voted)
+    {offset : Nat} {entry : Entry} (present : (voted.nodes grant.voter).entries[offset]? = some entry) :
+    entry.term < (started.nodes grant.candidate).hard.lastLogTerm ∨
+      (entry.term = (started.nodes grant.candidate).hard.lastLogTerm ∧
+        offset < (started.nodes grant.candidate).entries.length) := by
+  have reached := compared.sinceStart.reached compared.candidateReached
+  exact ComparedGrantIn.log_floor compared present (entry_term_le_tip reached grant.voter (List.mem_of_getElem? present))
+
+theorem StorageComparedGrant.log_floor {voters grant started voted}
+    (compared : StorageComparedGrant voters grant started voted)
+    {offset : Nat} {entry : Entry} (present : (voted.nodes grant.voter).entries[offset]? = some entry) :
+    entry.term < (started.nodes grant.candidate).hard.lastLogTerm ∨
+      (entry.term = (started.nodes grant.candidate).hard.lastLogTerm ∧
+        offset < (started.nodes grant.candidate).entries.length) := by
+  have reached := compared.sinceStart.reached compared.candidateReached
+  exact ComparedGrantIn.log_floor compared present (reached.entry_term_le_tip grant.voter (List.mem_of_getElem? present))
+
 /-- A candidate cannot begin its election with an entry from the term
 of the campaign it is about to start. -/
-theorem ComparedGrant.tip_before_election {voters grant started voted}
-    (compared : ComparedGrant voters grant started voted) :
+private theorem ComparedGrantIn.tip_before_election {reached path voters grant started voted}
+    (compared : ComparedGrantIn reached path voters grant started voted)
+    (older : (started.nodes grant.candidate).hard.lastLogTerm ≤ (started.nodes grant.candidate).hard.term) :
     (started.nodes grant.candidate).hard.lastLogTerm < grant.term := by
   obtain ⟨hard, campaign, startedElection, same⟩ := compared.campaign
   obtain ⟨raised, _, term, _⟩ := startElection_raises_term _ _ _ _ _ _ startedElection
-  have older := tip_term_le_term compared.candidateReached grant.candidate
   exact UInt64.lt_of_le_of_lt older ((same.symm.trans term).symm ▸ raised)
+
+theorem ComparedGrant.tip_before_election {voters grant started voted}
+    (compared : ComparedGrant voters grant started voted) :
+    (started.nodes grant.candidate).hard.lastLogTerm < grant.term :=
+  ComparedGrantIn.tip_before_election compared (tip_term_le_term compared.candidateReached grant.candidate)
+
+theorem StorageComparedGrant.tip_before_election {voters grant started voted}
+    (compared : StorageComparedGrant voters grant started voted) :
+    (started.nodes grant.candidate).hard.lastLogTerm < grant.term :=
+  ComparedGrantIn.tip_before_election compared (compared.candidateReached.tip_term_le_term grant.candidate)
 
 /-- A campaign that is still active in the vote's term has kept its
 log from the time it asked for the vote. -/
@@ -204,6 +307,15 @@ theorem ComparedGrant.live_campaign_extends_start {voters grant started voted af
     (started.nodes grant.candidate).entries <+: (after.nodes grant.candidate).entries := by
   obtain ⟨live, sinceLaunch, saved, sameLog⟩ := compared.launched
   have growth := (campaign_grows_prefix (sinceLaunch.trans later) grant.candidate (sameTerm.trans saved.symm) active).2
+  exact sameLog ▸ growth
+
+theorem StorageComparedGrant.live_campaign_extends_start {voters grant started voted after}
+    (compared : StorageComparedGrant voters grant started voted) (later : StorageContinues voters voted after)
+    (sameTerm : (after.nodes grant.candidate).hard.term = grant.term)
+    (active : (after.nodes grant.candidate).campaign.isSome = true) :
+    (started.nodes grant.candidate).entries <+: (after.nodes grant.candidate).entries := by
+  obtain ⟨live, sinceLaunch, saved, sameLog⟩ := compared.launched
+  have growth := ((sinceLaunch.trans later).campaign_grows_prefix grant.candidate (sameTerm.trans saved.symm) active).2
   exact sameLog ▸ growth
 
 end QuorumKit.ClusterHistory
