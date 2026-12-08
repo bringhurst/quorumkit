@@ -427,8 +427,13 @@ to the normal append on success, or to a stopped replica with the failed
 write's disk outcome. Reopen keeps the ticket sequence. A late completion
 cannot finish another request.
 
-This is a model for follower append only. The public storage API is still
-synchronous. An async driver would hand immutable write work to the host
+The native follower uses `quorumkit_prepare_append` to compute a new Lean
+state without changing its live handle. It saves term and vote before
+writing the log suffix. It installs the new handle after the required
+writes finish. An error stops the follower and leaves the reply unset.
+
+The public storage API is synchronous. An async driver would hand
+immutable write work to the host
 and process completions on the same serialized driver. While that work is
 pending, it must defer other protocol changes, apply, and read results.
 The host must drain old I/O before reopening the store. Ignoring a stale

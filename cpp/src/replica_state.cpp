@@ -133,18 +133,26 @@ std::error_code ReplicaState::ReadVotersThrough(uint64_t last, VoterConfiguratio
 
 uint64_t ReplicaState::PeerNumber(std::string_view peer) { return RememberPeer(peer_ids_, peer); }
 
-std::error_code ReplicaState::Persist(quorumkit::HardState state) {
+std::optional<TermVote> ReplicaState::NextTermVote(quorumkit::HardState state) const {
   TermVote next{.term = state.term, .voted_for = std::nullopt};
   if (state.has_vote) {
     next.voted_for = peer_ids_.at(state.voted_for);
   }
 
-  if (next.term != durable_.term || next.voted_for != durable_.voted_for) {
-    if (auto ec = storage_->SaveTermVote(next)) {
+  if (next.term == durable_.term && next.voted_for == durable_.voted_for) {
+    return std::nullopt;
+  }
+
+  return next;
+}
+
+std::error_code ReplicaState::Persist(quorumkit::HardState state) {
+  if (auto next = NextTermVote(state)) {
+    if (auto ec = storage_->SaveTermVote(*next)) {
       return ec;
     }
 
-    durable_ = std::move(next);
+    durable_ = std::move(*next);
   }
 
   return {};
@@ -247,43 +255,57 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
   const auto cut = static_cast<std::size_t>(base_index - options_.snapshot.index);
   const auto base_term = cut == 0 ? options_.snapshot.term : terms_.at(cut - 1);
   const auto window = std::span<const uint64_t>{terms_}.subspan(cut);
-  const auto edit = replica_.AppendEntries(
+  AppendResult edit;
+  auto next = replica_.PrepareAppend(
       {.base = {.term = base_term, .index = base_index}, .terms = window, .committed = committed_},
-      {.term = header.term, .previous = header.previous, .terms = incoming, .leader_commit = header.leader_commit});
-  if (!edit) {
+      {.term = header.term, .previous = header.previous, .terms = incoming, .leader_commit = header.leader_commit},
+      edit);
+  if (!next) {
     return Invalid();
   }
 
   failed_ = true;
-  if (auto ec = Persist(edit->hard_state)) {
-    return ec;
+  if (edit.accepted && (edit.keep > window.size() || edit.skip > incoming.size() || edit.committed < committed_)) {
+    return Stopped();
   }
 
-  if (edit->accepted) {
-    if (edit->keep > window.size() || edit->skip > incoming.size() || edit->committed < committed_) {
-      return Stopped();
-    }
+  auto vote = NextTermVote(edit.hard_state);
+  const auto appended = edit.accepted ? entries.subspan(edit.skip) : std::span<const LogEntryView>{};
+  const auto keep = base_index + edit.keep;
 
-    if (edit->skip < incoming.size()) {
-      const auto appended = entries.subspan(edit->skip);
-      const auto keep = base_index + edit->keep;
-      if (auto ec = storage_->ReplaceSuffix(keep, appended)) {
+  // Put the new term on disk before writing entries from that term. A
+  // failure leaves the live state unusable until the store is reopened.
+  if (vote) {
+    if (auto ec = storage_->SaveTermVote(*vote)) {
+      return ec;
+    }
+  }
+
+  if (!appended.empty()) {
+    if (auto ec = storage_->ReplaceSuffix(keep, appended)) {
+      return ec;
+    }
+  }
+
+  if (!appended.empty()) {
+    terms_.resize(cut + edit.keep);
+    terms_.insert(terms_.end(), incoming.begin() + edit.skip, incoming.end());
+    const bool update_voters = keep < configuration_index_ || std::ranges::find(appended, EntryKind::kConfiguration,
+                                                                                &LogEntryView::kind) != appended.end();
+    if (update_voters) {
+      if (auto ec = RecoverVoters()) {
         return ec;
       }
-
-      terms_.resize(cut + edit->keep);
-      terms_.insert(terms_.end(), incoming.begin() + edit->skip, incoming.end());
-      const bool update_voters =
-          keep < configuration_index_ ||
-          std::ranges::find(appended, EntryKind::kConfiguration, &LogEntryView::kind) != appended.end();
-      if (update_voters) {
-        if (auto ec = RecoverVoters()) {
-          return ec;
-        }
-      }
     }
+  }
 
-    committed_ = edit->committed;
+  replica_ = std::move(*next);
+  if (vote) {
+    durable_ = std::move(*vote);
+  }
+
+  if (edit.accepted) {
+    committed_ = edit.committed;
   }
 
   leader_contact = header.term == durable_.term;
@@ -293,7 +315,7 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
     heard_leader_ = header.route.from;
   }
 
-  response = {.term = durable_.term, .success = edit->accepted, .last_index = storage_->LastIndex()};
+  response = {.term = durable_.term, .success = edit.accepted, .last_index = storage_->LastIndex()};
   if (response.success && entries.empty()) {
     response.read_only = local_read_only_;
   }

@@ -146,6 +146,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
                                                   uint64_t& configuration_index) const;
+  [[nodiscard]] std::optional<TermVote> NextTermVote(quorumkit::HardState state) const;
   [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
   [[nodiscard]] std::error_code ObserveHigherTerm(uint64_t term);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);

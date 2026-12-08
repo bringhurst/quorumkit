@@ -192,6 +192,13 @@ quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumk
 bool quorumkit_append_entries(quorumkit_replica* replica, quorumkit_log_view log, quorumkit_append_request request,
                               quorumkit_append_result* result);
 
+// Return the next state and write plan without changing replica. The caller
+// owns the returned handle. Do not use it for protocol steps until the term,
+// vote and log changes are durable. NULL means invalid input or allocation
+// failure and leaves result unchanged.
+quorumkit_replica* quorumkit_prepare_append(const quorumkit_replica* replica, quorumkit_log_view log,
+                                            quorumkit_append_request request, quorumkit_append_result* result);
+
 #ifdef __cplusplus
 }
 #endif

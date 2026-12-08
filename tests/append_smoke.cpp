@@ -13,36 +13,60 @@ int main() {
 
   quorumkit::LogView log{.base = {.term = 2, .index = 4}, .terms = local, .committed = 5};
   quorumkit::AppendRequest request{.term = 3, .previous = {.term = 2, .index = 4}, .terms = {}, .leader_commit = 9};
-  auto result = replica->AppendEntries(log, request);
+  const auto same_status = [](quorumkit::Status a, quorumkit::Status b) {
+    return a.hard_state.term == b.hard_state.term && a.hard_state.has_vote == b.hard_state.has_vote &&
+           a.hard_state.voted_for == b.hard_state.voted_for && a.last_log.term == b.last_log.term &&
+           a.last_log.index == b.last_log.index && a.role == b.role && a.pre_vote_term == b.pre_vote_term &&
+           a.pre_vote_round == b.pre_vote_round;
+  };
+
+  const auto append = [&] {
+    const auto before = replica->GetStatus();
+    quorumkit::AppendResult plan{};
+    const auto prepared = replica->PrepareAppend(log, request, plan);
+    assert(same_status(before, replica->GetStatus()));
+
+    const auto result = replica->AppendEntries(log, request);
+    assert(bool(prepared) == bool(result));
+    if (prepared && result) {
+      assert(same_status(prepared->GetStatus(), replica->GetStatus()));
+      assert(plan.accepted == result->accepted && plan.keep == result->keep && plan.skip == result->skip &&
+             plan.committed == result->committed);
+    }
+
+    return result;
+  };
+
+  auto result = append();
   assert(result && !result->accepted && result->hard_state.term == 4 && result->hard_state.has_vote);
 
   request.term = 5;
   request.previous.term = 1;
-  result = replica->AppendEntries(log, request);
+  result = append();
   assert(result && !result->accepted && result->hard_state.term == 5 && !result->hard_state.has_vote);
 
   request.previous.term = 2;
-  result = replica->AppendEntries(log, request);
+  result = append();
   assert(result && result->accepted && result->keep == 3 && result->skip == 0 && result->committed == 5);
 
   request.terms = incoming;
   log.committed = 6;
-  result = replica->AppendEntries(log, request);
+  result = append();
   assert(result && !result->accepted && result->last_log.index == 7 && result->last_log.term == 4);
 
   log.committed = 5;
-  result = replica->AppendEntries(log, request);
+  result = append();
   assert(result && result->accepted && result->keep == 1 && result->skip == 1 && result->committed == 6);
   assert(result->last_log.index == 6 && result->last_log.term == 5);
-  assert(!replica->AppendEntries(log, request));
+  assert(!append());
 
   log.terms = incoming;
   log.committed = 6;
-  result = replica->AppendEntries(log, request);
+  result = append();
   assert(result && result->accepted && result->keep == 2 && result->skip == 2 && result->committed == 6);
 
   request.previous.index = std::numeric_limits<uint64_t>::max();
-  assert(!replica->AppendEntries(log, request));
+  assert(!append());
 
   const auto vote = replica->RequestVote({.term = 6, .candidate = 12, .last_log = last});
   assert(!vote.granted && vote.hard_state.term == 6 && !vote.hard_state.has_vote);
