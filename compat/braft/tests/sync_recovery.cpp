@@ -247,10 +247,11 @@ void SyncSnapshotBeforeRecovery() {
 
   const std::string peer = "127.0.0.1:5000:0";
   std::error_code ec;
-  auto checkpoint = compat::StagedSnapshot::CaptureLocal(
-      snapshots, {.index = 1, .term = 1, .peers = {peer}, .old_peers = {}, .files = {}},
-      [](const auto&, auto&) { return std::error_code{}; }, ec);
+  auto checkpoint = compat::StagedSnapshot::BeginLocal(snapshots, ec);
   assert(checkpoint && !ec);
+  assert(checkpoint->Publish() == std::errc::operation_not_permitted && !checkpoint->Published());
+  assert(!checkpoint->SealLocal({.index = 1, .term = 1, .peers = {peer}, .old_peers = {}, .files = {}}));
+
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", snapshots.c_str(), 1) == 0);
   assert(checkpoint->Publish() == std::errc::io_error && checkpoint->Published());
   checkpoint.reset();

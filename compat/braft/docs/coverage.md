@@ -206,6 +206,13 @@ caller's manager. Append and truncate calls sync before returning success.
 After an I/O error, close the log and reopen it before retrying. Close the
 log before calling `destroy`. Use `reset` only when the log can be discarded.
 
+With braft snapshot protos enabled, `braft::SnapshotStorage::create` and
+`destroy` accept `local://` for local reads and writes. A writer owns a
+private directory until close. List every payload file and close it before
+closing the writer. Readers keep their snapshot directories from being
+pruned. The factory uses POSIX storage. It does not serve or copy remote
+snapshots or redirect file operations through a custom filesystem.
+
 `braft::RaftMetaStorage::create` and `destroy` also accept `local://`.
 Create and sync the parent directory before opening the store. `init`
 locks the metadata directory and starts at term one if there is no vote

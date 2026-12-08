@@ -919,6 +919,87 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
   bool initialized_ = false;
 };
 
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+void CreateLocalSnapshots() {
+  DataDirectory data;
+  const auto path = data.Path() / "snapshot";
+  const auto uri = "local://" + path.string();
+  const auto create = [&] { return std::unique_ptr<braft::SnapshotStorage>(braft::SnapshotStorage::create(uri)); };
+  auto store = create();
+  assert(store && !std::filesystem::exists(path));
+  assert(store->init() == 0);
+  assert(!store->open() && errno == ENODATA);
+
+  const auto write = [](braft::SnapshotStorage& storage, int64_t index, std::string_view payload) {
+    auto* writer = storage.create();
+    assert(writer);
+    const auto directory = std::filesystem::path(writer->get_path());
+    std::filesystem::create_directory(directory / "nested");
+    std::ofstream(directory / "nested/state") << payload;
+
+    braft::LocalFileMeta file;
+    file.set_checksum("checksum");
+    file.set_user_meta("application meta");
+    assert(writer->add_file("nested/state", &file) == 0);
+    assert(writer->add_file("nested/state", &file) != 0);
+
+    braft::SnapshotMeta meta;
+    meta.set_last_included_index(index);
+    meta.set_last_included_term(2);
+    meta.add_peers("127.0.0.1:8500:7");
+    meta.add_old_peers("127.0.0.1:8501:7");
+    assert(writer->save_meta(meta) == 0);
+    assert(storage.close(writer) == 0);
+  };
+
+  const auto read = [](braft::SnapshotReader& reader, int64_t index, std::string_view expected) {
+    braft::SnapshotMeta meta;
+    assert(reader.load_meta(&meta) == 0 && meta.last_included_index() == index && meta.last_included_term() == 2);
+    assert(meta.peers_size() == 1 && meta.peers(0) == "127.0.0.1:8500:7");
+    assert(meta.old_peers_size() == 1 && meta.old_peers(0) == "127.0.0.1:8501:7");
+    std::vector<std::string> files;
+    reader.list_files(&files);
+    assert(files == std::vector<std::string>{"nested/state"});
+
+    braft::LocalFileMeta payload;
+    assert(reader.get_file_meta(files.front(), &payload) == 0);
+    assert(payload.checksum() == "checksum" && payload.user_meta() == "application meta");
+    std::string bytes;
+    std::ifstream(std::filesystem::path(reader.get_path()) / files.front()) >> bytes;
+    assert(bytes == expected);
+  };
+
+  write(*store, 4, "first");
+  auto* old = store->open();
+  assert(old);
+  const auto old_path = old->get_path();
+  write(*store, 5, "second");
+  read(*old, 4, "first");
+
+  auto* incomplete = store->create();
+  assert(incomplete);
+  const auto incomplete_path = incomplete->get_path();
+  assert(store->close(incomplete) != 0);
+  assert(!std::filesystem::exists(incomplete_path));
+
+  auto busy = create();
+  assert(busy && busy->init() != 0);
+  assert(!braft::SnapshotStorage::destroy(uri).ok());
+  assert(store->close(old) == 0 && !std::filesystem::exists(old_path));
+  store.reset();
+
+  assert(busy->init() == 0);
+  auto* latest = busy->open();
+  assert(latest);
+  read(*latest, 5, "second");
+  assert(busy->close(latest) == 0);
+  busy.reset();
+
+  assert(braft::SnapshotStorage::destroy(uri).ok() && !std::filesystem::exists(path));
+  assert(braft::SnapshotStorage::destroy(uri).ok());
+}
+#endif
+
 void CreateRegisteredSnapshots() {
   static SnapshotDisk disk;
   static const TestSnapshotStorage extension(disk);
@@ -2089,6 +2170,12 @@ int main(int argc, char** argv) {
   BootstrapRegisteredMetadata(0);
   CreateRegisteredMetadata();
   CreateRegisteredSnapshots();
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  CreateLocalSnapshots();
+#else
+  assert(!braft::SnapshotStorage::create("local://unused") && errno == EOPNOTSUPP);
+  assert(braft::SnapshotStorage::destroy("local://unused").error_code() == EOPNOTSUPP);
+#endif
 #ifdef QUORUMKIT_BRAFT_GC
   RemoveRegisteredSnapshots();
 #endif

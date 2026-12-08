@@ -3,13 +3,37 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/storage.h>
+#include <fcntl.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <future>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <span>
+#include <utility>
+
+#include "../segment_storage.hpp"
+#include "../snapshot_directories.hpp"
+#include "../snapshot_payload.hpp"
+#include "local_path.hpp"
+#include "log_flags.hpp"
+#include "quorumkit/braft/snapshot_download.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
+
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+#include <braft/file_system_adaptor.h>
+#endif
 
 namespace quorumkit::braft::legacy {
 namespace {
+
+namespace fs = std::filesystem;
+
+constexpr int kDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
+
+class LocalSnapshots;
 
 void ListFiles(std::span<const SnapshotFile> files, std::vector<std::string>* names) {
   names->clear();
@@ -53,19 +77,30 @@ int GetFileMeta(std::span<const SnapshotFile> files, const std::string& name, go
 
 class Writer final : public ::braft::SnapshotWriter {
  public:
-  Writer(const std::filesystem::path& directory, std::vector<SnapshotFile>& files)
-      : directory_(directory.string()), files_(files) {}
+  explicit Writer(const fs::path& directory) : directory_(directory.string()) {}
+  Writer(LocalSnapshots* owner, std::unique_ptr<StagedSnapshot> stage)
+      : directory_(stage->Directory().string()), owner_(owner), stage_(std::move(stage)) {}
 
   std::string get_path() override { return directory_; }
-  void list_files(std::vector<std::string>* names) override { ListFiles(files_, names); }
+  void list_files(std::vector<std::string>* names) override { ListFiles(manifest_.files, names); }
   int get_file_meta(const std::string& name, google::protobuf::Message* result) override {
-    return GetFileMeta(files_, name, result);
+    return GetFileMeta(manifest_.files, name, result);
   }
 
-  int save_meta(const ::braft::SnapshotMeta&) override { return -1; }
+  int save_meta(const ::braft::SnapshotMeta& meta) override {
+    if (!stage_ || !meta.IsInitialized()) {
+      return -1;
+    }
+
+    manifest_.index = meta.last_included_index();
+    manifest_.term = meta.last_included_term();
+    manifest_.peers.assign(meta.peers().begin(), meta.peers().end());
+    manifest_.old_peers.assign(meta.old_peers().begin(), meta.old_peers().end());
+    return 0;
+  }
 
   int add_file(const std::string& name, const google::protobuf::Message* metadata) override {
-    if (GetFileMeta(files_, name, nullptr) == 0) {
+    if (GetFileMeta(manifest_.files, name, nullptr) == 0) {
       return -1;
     }
 
@@ -89,23 +124,35 @@ class Writer final : public ::braft::SnapshotWriter {
       }
     }
 
-    files_.push_back(std::move(file));
+    manifest_.files.push_back(std::move(file));
     return 0;
   }
 
   int remove_file(const std::string& name) override {
-    return std::erase_if(files_, [&](const auto& file) { return file.name == name; }) == 1 ? 0 : -1;
+    return std::erase_if(manifest_.files, [&](const auto& file) { return file.name == name; }) == 1 ? 0 : -1;
   }
+
+  std::vector<SnapshotFile> TakeFiles() { return std::move(manifest_.files); }
+  LocalSnapshots* Owner() const { return owner_; }
+  StagedSnapshot& Stage() { return *stage_; }
+  [[nodiscard]] std::error_code Seal() { return stage_->SealLocal(std::move(manifest_)); }
 
  private:
   std::string directory_;
-  std::vector<SnapshotFile>& files_;
+  SnapshotManifest manifest_{};
+  LocalSnapshots* owner_ = nullptr;
+  std::unique_ptr<StagedSnapshot> stage_;
 };
 
 class Reader final : public ::braft::SnapshotReader {
  public:
-  Reader(const std::filesystem::path& directory, const SnapshotManifest& manifest)
+  Reader(const fs::path& directory, const SnapshotManifest& manifest)
       : directory_(directory.string()), manifest_(manifest) {}
+  Reader(LocalSnapshots* owner, PublishedSnapshot snapshot, detail::File lock)
+      : directory_(snapshot.directory.string()),
+        manifest_(std::move(snapshot.manifest)),
+        owner_(owner),
+        lock_(std::move(lock)) {}
 
   std::string get_path() override { return directory_; }
   void list_files(std::vector<std::string>* names) override { ListFiles(manifest_.files, names); }
@@ -129,10 +176,207 @@ class Reader final : public ::braft::SnapshotReader {
   }
 
   std::string generate_uri_for_copy() override { return {}; }
+  LocalSnapshots* Owner() const { return owner_; }
 
  private:
   std::string directory_;
-  const SnapshotManifest& manifest_;
+  SnapshotManifest manifest_;
+  LocalSnapshots* owner_ = nullptr;
+  detail::File lock_{-1};
+};
+
+std::error_code CheckSnapshotPath(const fs::path& path, detail::MissingDirectory missing) {
+  return detail::CheckStoragePaths({.snapshot = path}, missing, {.log = true, .hard_state = true});
+}
+
+detail::File OpenParent(const fs::path& path) {
+  return detail::File(
+      open(path.has_parent_path() ? path.parent_path().c_str() : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+}
+
+class LocalSnapshots final : public ::braft::SnapshotStorage {
+ public:
+  explicit LocalSnapshots(fs::path path) : path_(std::move(path)) {}
+
+  int init() override {
+    std::scoped_lock lock(mutex_);
+    if (!locks_.empty()) {
+      return failed_ ? EIO : 0;
+    }
+
+    auto ec = CheckSnapshotPath(path_, detail::MissingDirectory::kAllow);
+    if (ec) {
+      return ec.value();
+    }
+
+    if (::braft::FLAGS_raft_create_parent_directories) {
+      fs::create_directories(path_, ec);
+    } else {
+      fs::create_directory(path_, ec);
+    }
+
+    std::vector<detail::File> locks;
+    if (ec || (ec = detail::LockDirectory(path_, locks)) || (ec = detail::CheckFlatMetadata(path_))) {
+      return ec.value();
+    }
+
+    auto parent = OpenParent(path_);
+    if (parent.Get() < 0) {
+      return errno;
+    }
+
+    if ((ec = detail::SyncDirectory(locks.back().Get())) || (ec = detail::SyncDirectory(parent.Get())) ||
+        (ec = detail::RemoveAbandonedSnapshots(path_)) || (ec = PruneOld())) {
+      return ec.value();
+    }
+
+    locks_ = std::move(locks);
+    return 0;
+  }
+
+  ::braft::SnapshotWriter* create() override {
+    std::scoped_lock lock(mutex_);
+    if (const int error = Ready()) {
+      errno = error;
+      return nullptr;
+    }
+
+    std::error_code ec;
+    auto stage = StagedSnapshot::BeginLocal(path_, ec);
+    if (!stage) {
+      errno = ec.value();
+      return nullptr;
+    }
+
+    return new Writer(this, std::move(stage));
+  }
+
+  int close(::braft::SnapshotWriter* writer) override {
+    std::scoped_lock lock(mutex_);
+    auto* local = dynamic_cast<Writer*>(writer);
+    if (!local || local->Owner() != this) {
+      return EINVAL;
+    }
+
+    std::unique_ptr<Writer> closed(local);
+    if (const int error = Ready()) {
+      return error;
+    }
+
+    if (!closed->ok()) {
+      return closed->error_code();
+    }
+
+    if (auto ec = closed->Seal()) {
+      return ec.value();
+    }
+
+    auto& stage = closed->Stage();
+    if (auto ec = stage.Publish()) {
+      // The next owner must sync the published name before it can be used.
+      failed_ = stage.Published();
+      return ec.value();
+    }
+
+    const auto ec = PruneSnapshots(path_, stage.Manifest().index);
+    failed_ = bool(ec);
+    return ec.value();
+  }
+
+  ::braft::SnapshotReader* open() override {
+    std::scoped_lock lock(mutex_);
+    if (const int error = Ready()) {
+      errno = error;
+      return nullptr;
+    }
+
+    std::optional<PublishedSnapshot> snapshot;
+    if (auto ec = detail::LoadRestorableSnapshot(path_, snapshot)) {
+      errno = ec.value();
+      return nullptr;
+    }
+
+    if (!snapshot) {
+      errno = ENODATA;
+      return nullptr;
+    }
+
+    detail::File directory(::open(snapshot->directory.c_str(), kDirectory));
+    if (directory.Get() < 0 || directory.Lock(LOCK_SH | LOCK_NB) != 0) {
+      return nullptr;
+    }
+
+    return new Reader(this, std::move(*snapshot), std::move(directory));
+  }
+
+  int close(::braft::SnapshotReader* reader) override {
+    std::scoped_lock lock(mutex_);
+    auto* local = dynamic_cast<Reader*>(reader);
+    if (!local || local->Owner() != this) {
+      return EINVAL;
+    }
+
+    delete local;
+    return failed_ ? 0 : PruneOld().value();
+  }
+
+  ::braft::SnapshotReader* copy_from(const std::string&) override {
+    errno = EOPNOTSUPP;
+    return nullptr;
+  }
+
+  ::braft::SnapshotCopier* start_to_copy_from(const std::string&) override {
+    errno = EOPNOTSUPP;
+    return nullptr;
+  }
+
+  int close(::braft::SnapshotCopier*) override { return EINVAL; }
+  int set_filter_before_copy_remote() override { return EOPNOTSUPP; }
+  int set_snapshot_throttle(::braft::SnapshotThrottle* throttle) override { return throttle ? EOPNOTSUPP : 0; }
+
+  int set_file_system_adaptor(::braft::FileSystemAdaptor* fs) override {
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    if (fs == ::braft::default_file_system()) {
+      return 0;
+    }
+#else
+    (void)fs;
+#endif
+    return EOPNOTSUPP;
+  }
+
+  ::braft::SnapshotStorage* new_instance(const std::string& path) const override {
+    const auto local = LocalPath(path, "");
+    return local ? CreateLocalSnapshotStorage(*local) : nullptr;
+  }
+
+  butil::Status gc_instance(const std::string& path) const override {
+    const auto local = LocalPath(path, "");
+    return local ? DestroyLocalSnapshotStorage(*local) : butil::Status{EINVAL, "Invalid snapshot path"};
+  }
+
+ private:
+  int Ready() const {
+    if (failed_) {
+      return EIO;
+    }
+
+    return locks_.empty() ? EINVAL : 0;
+  }
+
+  std::error_code PruneOld() {
+    std::optional<PublishedSnapshot> latest;
+    if (auto ec = detail::LoadRestorableSnapshot(path_, latest)) {
+      return ec;
+    }
+
+    return latest ? PruneSnapshots(path_, latest->manifest.index) : std::error_code{};
+  }
+
+  fs::path path_;
+  std::mutex mutex_;
+  std::vector<detail::File> locks_;
+  bool failed_ = false;
 };
 
 class Completion final : public ::braft::Closure {
@@ -159,14 +403,63 @@ std::error_code SnapshotError(int code) {
 
 }  // namespace
 
+::braft::SnapshotStorage* CreateLocalSnapshotStorage(const fs::path& path) { return new LocalSnapshots(path); }
+
+butil::Status DestroyLocalSnapshotStorage(const fs::path& path) {
+  if (auto ec = CheckSnapshotPath(path, detail::MissingDirectory::kAllow)) {
+    return {ec.value(), "Invalid snapshot path"};
+  }
+
+  std::error_code ec;
+  const bool exists = fs::exists(path, ec);
+  if (ec) {
+    return {ec.value(), "Cannot find snapshot directory"};
+  }
+
+  std::vector<detail::File> locks;
+  if (exists) {
+    detail::SnapshotDirectories snapshots;
+    if ((ec = detail::LockDirectory(path, locks)) || (ec = detail::CheckFlatMetadata(path)) ||
+        (ec = detail::ListSnapshots(path, snapshots))) {
+      return {ec.value(), "Cannot open snapshot store for removal"};
+    }
+
+    for (const auto& [_, snapshot] : snapshots) {
+      if ((ec = detail::LockDirectory(snapshot, locks))) {
+        return {ec.value(), "Cannot lock snapshot for removal"};
+      }
+    }
+  }
+
+  auto parent = OpenParent(path);
+  if (parent.Get() < 0) {
+    return !exists && errno == ENOENT ? butil::Status{} : butil::Status{errno, "Cannot open snapshot parent"};
+  }
+
+  if (exists) {
+    fs::remove_all(path, ec);
+    if (ec) {
+      return {ec.value(), "Cannot remove snapshot directory"};
+    }
+  }
+
+  ec = detail::SyncDirectory(parent.Get());
+  return ec ? butil::Status{ec.value(), "Cannot sync snapshot removal"} : butil::Status{};
+}
+
 std::error_code SaveSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,
                              std::vector<SnapshotFile>& files) {
-  Writer writer(directory, files);
+  Writer writer(directory);
   Completion done;
   auto result = done.GetFuture();
   machine.on_snapshot_save(&writer, &done);
   const auto code = result.get();
-  return SnapshotError(code ? code : writer.error_code());
+  if (auto error = SnapshotError(code ? code : writer.error_code())) {
+    return error;
+  }
+
+  files = writer.TakeFiles();
+  return {};
 }
 
 std::error_code LoadSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,

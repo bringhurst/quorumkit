@@ -6,6 +6,7 @@
 #include "log_storage.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
+#include "snapshot.hpp"
 #include "storage_uri.hpp"
 
 namespace braft {
@@ -91,10 +92,27 @@ butil::Status RaftMetaStorage::destroy(const std::string& uri, const VersionedGr
 }
 
 SnapshotStorage* SnapshotStorage::create(const std::string& uri) {
+  if (const auto path = compat::LocalPath(uri)) {
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    return compat::CreateLocalSnapshotStorage(*path);
+#else
+    errno = EOPNOTSUPP;
+    return nullptr;
+#endif
+  }
+
   return CreateStorage(uri, snapshot_storage_extension());
 }
 
 butil::Status SnapshotStorage::destroy(const std::string& uri) {
+  if (const auto path = compat::LocalPath(uri)) {
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    return compat::DestroyLocalSnapshotStorage(*path);
+#else
+    return {EOPNOTSUPP, "Local snapshot factory requires braft snapshot protos"};
+#endif
+  }
+
   return DestroyStorage(uri, snapshot_storage_extension());
 }
 
