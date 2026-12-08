@@ -7,6 +7,9 @@
 
 namespace quorumkit::braft::legacy {
 
+[[nodiscard]] std::shared_ptr<const SnapshotRateLimit> MakeSnapshotRateLimit(
+    const scoped_refptr<::braft::SnapshotThrottle>& throttle);
+
 void SetSnapshotThrottle(const scoped_refptr<::braft::SnapshotThrottle>& throttle, LiveReplica::Options& options);
 
 }  // namespace quorumkit::braft::legacy

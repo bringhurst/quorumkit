@@ -106,6 +106,21 @@ class SnapshotSlot final {
 
 }  // namespace
 
+std::shared_ptr<const SnapshotRateLimit> MakeSnapshotRateLimit(
+    const scoped_refptr<::braft::SnapshotThrottle>& throttle) {
+  if (!throttle || !::braft::FLAGS_raft_enable_throttle_when_install_snapshot) {
+    return {};
+  }
+
+  return std::make_shared<const SnapshotRateLimit>(SnapshotRateLimit{
+      .reserve = [throttle](std::size_t bytes) { return throttle->throttled_by_throughput(bytes); },
+      .return_unused =
+          [throttle](std::size_t reserved, std::size_t used, std::chrono::microseconds elapsed) {
+            throttle->return_unused_throughput(reserved, used, elapsed.count());
+          },
+      .retry_delay = [throttle] { return std::chrono::milliseconds(throttle->get_retry_interval_ms()); }});
+}
+
 void SetSnapshotThrottle(const scoped_refptr<::braft::SnapshotThrottle>& throttle, LiveReplica::Options& options) {
   if (!throttle) {
     return;
@@ -115,14 +130,7 @@ void SetSnapshotThrottle(const scoped_refptr<::braft::SnapshotThrottle>& throttl
     auto slot = std::make_shared<SnapshotSlot>(throttle, direction == LiveReplica::SnapshotDirection::kSend);
     return slot->Admitted() ? std::move(slot) : nullptr;
   };
-  if (::braft::FLAGS_raft_enable_throttle_when_install_snapshot) {
-    auto rate = std::make_shared<const SnapshotRateLimit>(SnapshotRateLimit{
-        .reserve = [throttle](std::size_t bytes) { return throttle->throttled_by_throughput(bytes); },
-        .return_unused =
-            [throttle](std::size_t reserved, std::size_t used, std::chrono::microseconds elapsed) {
-              throttle->return_unused_throughput(reserved, used, elapsed.count());
-            },
-        .retry_delay = [throttle] { return std::chrono::milliseconds(throttle->get_retry_interval_ms()); }});
+  if (auto rate = MakeSnapshotRateLimit(throttle)) {
     options.snapshot_read_limit = rate;
     options.download.rate_limit = std::move(rate);
   }

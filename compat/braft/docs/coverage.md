@@ -221,8 +221,14 @@ asynchronous copy, call `join` before checking status. Close the copier
 and any reader it returns before closing the store. `cancel` stops the
 transfer if publication has not started.
 
-The factory uses POSIX storage. Serving through `generate_uri_for_copy`,
-custom filesystems, and standalone throttles are still unsupported.
+Set a byte budget for standalone copies with `set_snapshot_throttle`.
+Each copy uses the policy in place when it starts. The copy waits for
+credit at the throttle's retry interval. The throttle flag for snapshot
+installs also controls the byte budget here. Standalone callers manage
+the number of concurrent copies.
+
+The factory uses POSIX storage. Serving through `generate_uri_for_copy`
+and custom filesystems are still unsupported.
 
 `braft::RaftMetaStorage::create` and `destroy` also accept `local://`.
 Create and sync the parent directory before opening the store. `init`
