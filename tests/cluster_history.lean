@@ -246,11 +246,14 @@ example : (do
       .sendAppend 1 2 0 1, .append 0, .propose 1 102, .sendAppend 1 2 1 1]
     let stopped ← failAppend before 0 (.suffix 0)
     let matched ← step voters stopped (.appendReply 1)
-    let reopened ← step voters matched (.restart 2)
+    let committed ← step voters matched (.advanceCommit 1)
+    let reopened ← step voters committed (.restart 2)
     let delivered ← step voters reopened (.append 0)
     let advanced ← step voters delivered (.appendReply 0)
-    some (acknowledgments stopped, (matched.nodes 1).matchIndex 2, (advanced.nodes 1).matchIndex 2)) =
-    some ([(1, 1)], 1, 2) := by decide
+    let done ← step voters advanced (.advanceCommit 1)
+    some (acknowledgments stopped, (matched.nodes 1).matchIndex 2, (advanced.nodes 1).matchIndex 2,
+      done.commits.map CommitRecord.entries)) =
+    some ([(1, 1)], 1, 2, [[⟨1, 101⟩, ⟨1, 102⟩], [⟨1, 101⟩]]) := by decide
 
 private def beforeQuorum : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101, .advanceCommit 1]
 

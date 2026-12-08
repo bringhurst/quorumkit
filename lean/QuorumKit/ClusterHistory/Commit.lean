@@ -44,7 +44,8 @@ theorem Node.planCommit_fits {node : Node} {voters peer index}
 
 /-- The prefix chosen in one leader step and the voter writes behind
 that choice. Each voter can have written in a different earlier step. -/
-structure QuorumCommit (voters : List Peer) (before : Cluster) (record : CommitRecord) : Prop where
+structure QuorumCommitFrom (history : Cluster → Cluster → Prop) (voters : List Peer)
+    (before : Cluster) (record : CommitRecord) : Prop where
   election : ∃ campaign, (before.nodes record.leader).campaign = some campaign ∧
     elected (.stable voters) campaign = true
   term : (before.nodes record.leader).hard.term = record.term
@@ -53,12 +54,20 @@ structure QuorumCommit (voters : List Peer) (before : Cluster) (record : CommitR
   currentEntry : ∃ entry, (before.nodes record.leader).entries[record.index - 1]? = some entry ∧ entry.term = record.term
   quorum : replicated (.stable voters) ((before.nodes record.leader).commitMatches record.leader) record.index = true
   writes : ∀ voter, record.index ≤ (before.nodes record.leader).commitMatches record.leader voter →
-    DurableMatch voters before record.leader voter record.index
+    DurableMatchFrom history before record.leader voter record.index
 
-private theorem advance_has_quorum {voters before peer index} (reached : Reached voters before)
+abbrev QuorumCommit (voters : List Peer) :=
+  QuorumCommitFrom (fun disk cluster => Reached voters disk ∧ Continues voters disk cluster) voters
+
+abbrev StorageQuorumCommit (voters : List Peer) :=
+  QuorumCommitFrom (fun disk cluster => StorageReached voters disk ∧ StorageContinues voters disk cluster) voters
+
+private theorem advance_has_quorum {history : Cluster → Cluster → Prop} {voters before peer index}
+    (localWrite : history before before) (sound : SoundMatches history before)
     (planned : (before.nodes peer).planCommit voters peer = some index)
     (advanced : (before.nodes peer).committed < index) :
-    QuorumCommit voters before ⟨peer, (before.nodes peer).hard.term, index, (before.nodes peer).entries.take index⟩ := by
+    QuorumCommitFrom history voters before
+      ⟨peer, (before.nodes peer).hard.term, index, (before.nodes peer).entries.take index⟩ := by
   obtain ⟨⟨campaign, active, won⟩, current, quorum⟩ := Node.planCommit_has_quorum planned advanced
   have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
   refine ⟨⟨campaign, active, won⟩, rfl, positive, rfl, current, quorum, ?_⟩
@@ -67,13 +76,14 @@ private theorem advance_has_quorum {voters before peer index} (reached : Reached
   by_cases localReplica : voter = peer
   · subst voter
     -- The leader's own write needs no network reply.
-    exact ⟨by simpa [Node.commitMatches] using matched, before, reached, .here, rfl, List.take_prefix _ _⟩
+    exact ⟨by simpa [Node.commitMatches] using matched, before, localWrite, rfl, List.take_prefix _ _⟩
   · simp [Node.commitMatches, localReplica] at matched
-    exact (counted_match_is_durable reached peer voter (Nat.lt_of_lt_of_le positive matched)).through matched
+    exact (sound peer voter (Nat.lt_of_lt_of_le positive matched)).through matched
 
-private theorem commit_step {voters before after} (reached : Reached voters before) (taken : StepFacts voters before after)
+private theorem commit_step {history : Cluster → Cluster → Prop} {voters before after}
+    (localWrite : history before before) (sound : SoundMatches history before) (taken : StepFacts voters before after)
     (record : CommitRecord) (member : record ∈ after.commits) :
-    record ∈ before.commits ∨ QuorumCommit voters before record := by
+    record ∈ before.commits ∨ QuorumCommitFrom history voters before record := by
   cases taken <;> try exact Or.inl member
   case vote peer request _ =>
     left
@@ -82,7 +92,7 @@ private theorem commit_step {voters before after} (reached : Reached voters befo
     split at member <;> exact member
   case commit peer index planned advanced =>
     rcases List.mem_cons.mp member with rfl | prior
-    · exact Or.inr (advance_has_quorum reached planned advanced)
+    · exact Or.inr (advance_has_quorum localWrite sound planned advanced)
     · exact Or.inl prior
 
 /-- A record of a leader commit stays in the history after the leader
@@ -104,9 +114,29 @@ theorem committed_prefix_has_quorum {voters cluster} (reached : Reached voters c
   induction reached with
   | initial => simp at member
   | next prior action taken ih =>
-    rcases commit_step prior (step_facts taken) record member with older | new
+    rcases commit_step (⟨prior, .here⟩ : Reached voters _ ∧ Continues voters _ _)
+        (counted_match_is_durable prior) (step_facts taken) record member with older | new
     · obtain ⟨before, reached, later, certified⟩ := ih older
       exact ⟨before, reached, .next later action taken, certified⟩
     · exact ⟨_, prior, .next .here action taken, new⟩
+
+/-- A commit after interrupted writes still names a quorum of successful
+writes of the chosen prefix. A failed append cannot contribute a match. -/
+theorem StorageReached.committed_prefix_has_quorum {voters cluster} (reached : StorageReached voters cluster)
+    (record : CommitRecord) (member : record ∈ cluster.commits) :
+    ∃ before, StorageReached voters before ∧ StorageContinues voters before cluster ∧
+      StorageQuorumCommit voters before record := by
+  induction reached with
+  | initial => simp at member
+  | next prior action taken ih =>
+    rcases commit_step (⟨prior, .here⟩ : StorageReached voters _ ∧ StorageContinues voters _ _)
+        prior.counted_match_is_durable (step_facts taken) record member with older | new
+    · obtain ⟨before, known, later, certified⟩ := ih older
+      exact ⟨before, known, .next later action taken, certified⟩
+    · exact ⟨_, prior, .next .here action taken, new⟩
+  | appendFailure _ slot disk taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    obtain ⟨before, known, later, certified⟩ := ih member
+    exact ⟨before, known, .appendFailure later slot disk taken, certified⟩
 
 end QuorumKit.ClusterHistory
