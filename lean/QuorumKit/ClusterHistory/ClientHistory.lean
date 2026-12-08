@@ -204,24 +204,36 @@ private theorem request_origin {voters} {machine : Machine α} {first state}
         rw [ite_eq_right same] at unchanged
         exact (ih request (unchanged ▸ assigned)).follow path
 
+/-- Trace a proposal to its invocation from a state where the request
+slot was still unused. -/
+theorem Reached.proposal_invoked_from {voters} {machine : Machine α} {first last id write}
+    (reached : Reached voters machine first) (later : Continues voters machine first last)
+    (unallocated : first.nextId ≤ id) (assigned : last.proposalFor id = some write) :
+    ∃ invocation request, last.requests id = some request ∧ Continues voters machine first invocation ∧
+      InvokedAt voters machine invocation last id request.operation ∧ write.entry.command = request.operation.command ∧
+      write ∉ invocation.app.cluster.proposals ∧ write ∈ last.app.cluster.proposals := by
+  cases lookup : last.requests id with
+  | none => simp [State.proposalFor, lookup] at assigned
+  | some request =>
+    obtain ⟨operation, phase⟩ := request
+    have origin := request_origin reached later unallocated _ lookup
+    cases phase with
+    | invoked => simp [State.proposalFor, lookup, Phase.proposal] at assigned
+    | submitted proposal | answered proposal =>
+      simp [State.proposalFor, lookup, Phase.proposal] at assigned
+      subst write
+      obtain ⟨invocation, earlier, began, command, fresh, member⟩ := origin
+      exact ⟨invocation, _, rfl, earlier, began, command, fresh, member⟩
+
 /-- A proposal in a request slot comes from that request's invocation.
 The slot still names it after the request answers. -/
 theorem Reached.proposal_invoked {voters} {machine : Machine α} {last id write}
     (reached : Reached voters machine last) (assigned : last.proposalFor id = some write) :
     ∃ invocation operation, InvokedAt voters machine invocation last id operation ∧
       write.entry.command = operation.command ∧ write ∉ invocation.app.cluster.proposals := by
-  cases lookup : last.requests id with
-  | none => simp [State.proposalFor, lookup] at assigned
-  | some request =>
-    obtain ⟨operation, phase⟩ := request
-    have origin := request_origin .initial reached.from_initial (Nat.zero_le id) _ lookup
-    cases phase with
-    | invoked => simp [State.proposalFor, lookup, Phase.proposal] at assigned
-    | submitted proposal | answered proposal =>
-      simp [State.proposalFor, lookup, Phase.proposal] at assigned
-      subst write
-      obtain ⟨invocation, _, began, command, fresh, _⟩ := origin
-      exact ⟨invocation, operation, began, command, fresh⟩
+  obtain ⟨invocation, request, _, _, began, command, fresh, _⟩ :=
+    (Reached.initial : Reached voters machine {}).proposal_invoked_from reached.from_initial (Nat.zero_le id) assigned
+  exact ⟨invocation, request.operation, began, command, fresh⟩
 
 /-- A response checks the proposal written for a preceding invocation.
 When the request slot was unused at `first`, the invocation occurs on

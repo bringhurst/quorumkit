@@ -92,23 +92,37 @@ theorem Reached.read_is_scheduled {voters} {machine : Machine α} {state reply o
   rw [sameIndex]
   exact ⟨List.mem_filterMap.mpr ⟨reply, recorded, observed⟩, by simpa using completed.1⟩
 
-/-- Place every committed write, including writes without a reply. -/
+private theorem write_mem_writeAt {entry : Entry} {index position value : Nat} :
+    (Scheduled.write position value : Scheduled α) ∈ writeAt entry index ↔
+      position = index ∧ entry.command = value + 1 := by
+  unfold writeAt
+  cases entry.command <;> simp [eq_comm]
+
+private theorem write_not_in_readsAt {reads : List (ReadObservation α)} {index position value : Nat} :
+    Scheduled.write position value ∉ readsAt reads index := by
+  simp [readsAt]
+
+/-- A scheduled write occurs at its committed index. This includes writes
+without a reply. -/
 theorem write_mem_scheduleFrom {reads : List (ReadObservation α)} {entries : List Entry}
-    {offset slot command : Nat} {entry : Entry}
-    (committed : entries[slot]? = some entry) (encoded : entry.command = command + 1) :
-    Scheduled.write (offset + slot + 1) command ∈ scheduleFrom reads offset entries := by
-  induction entries generalizing offset slot with
-  | nil => simp at committed
+    {offset index value : Nat} :
+    Scheduled.write index value ∈ scheduleFrom reads offset entries ↔
+      ∃ slot entry, entries[slot]? = some entry ∧ entry.command = value + 1 ∧ index = offset + slot + 1 := by
+  induction entries generalizing offset with
+  | nil => simp [scheduleFrom]
   | cons head rest ih =>
-    cases slot with
-    | zero =>
-      have same := Option.some.inj committed
-      subst head
-      simp [scheduleFrom, writeAt, encoded]
-    | succ slot =>
-      have later := ih (offset := offset + 1) (slot := slot) (by simpa using committed)
-      rw [show offset + (slot + 1) + 1 = (offset + 1) + slot + 1 by omega]
-      exact List.mem_append_right _ later
+    simp only [scheduleFrom, List.mem_append, write_mem_writeAt, write_not_in_readsAt, or_false, ih]
+    constructor
+    · rintro (⟨position, command⟩ | ⟨slot, entry, committed, command, position⟩)
+      · exact ⟨0, head, rfl, command, by omega⟩
+      · exact ⟨slot + 1, entry, committed, command, by omega⟩
+    · rintro ⟨slot, entry, committed, command, position⟩
+      cases slot with
+      | zero =>
+        have same := Option.some.inj committed
+        subst head
+        exact Or.inl ⟨by omega, command⟩
+      | succ slot => exact Or.inr ⟨slot, entry, committed, command, by omega⟩
 
 private theorem batch_index {reads entry index} {event : Scheduled α}
     (member : event ∈ writeAt entry index ++ readsAt reads index) : event.index = index := by
@@ -147,6 +161,26 @@ theorem schedule_ordered (reads : List (ReadObservation α)) (offset : Nat) (ent
     · intro left inLeft right inRight
       rw [batch_index inLeft]
       exact Nat.le_of_lt (schedule_index_range inRight).1
+
+theorem schedule_nodup {reads : List (ReadObservation α)} (distinct : reads.Nodup)
+    (offset : Nat) (entries : List Entry) : (scheduleFrom reads offset entries).Nodup := by
+  induction entries generalizing offset with
+  | nil => exact List.nodup_nil
+  | cons entry rest ih =>
+    rw [scheduleFrom, List.nodup_append]
+    refine ⟨?_, ih (offset + 1), ?_⟩
+    · have observations : (readsAt reads (offset + 1)).Nodup := by
+        unfold readsAt
+        exact (distinct.filter _).map _ (fun _ _ different same => different (Scheduled.read.inj same))
+      unfold writeAt
+      cases entry.command with
+      | zero => exact observations
+      | succ value => exact List.nodup_cons.mpr ⟨write_not_in_readsAt, observations⟩
+    · intro left first right later same
+      subst right
+      have position := batch_index first
+      have past := (schedule_index_range later).1
+      omega
 
 theorem Machine.execute_append {machine : Machine α} (first next : List Operation) (state : α) :
     machine.executeAll state (first ++ next) =
