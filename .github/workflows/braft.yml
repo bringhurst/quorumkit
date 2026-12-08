@@ -82,3 +82,12 @@ jobs:
             -DCMAKE_PREFIX_PATH="$prefix;$STOCK_PREFIX"
           cmake --build consumer-build --parallel 4
           ctest --test-dir consumer-build --output-on-failure
+      - name: Build the Node shim without source protos
+        env:
+          STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
+        run: |
+          export PKG_CONFIG_PATH="$STOCK_PREFIX/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
+          cmake -S . -B interop-build -DQUORUMKIT_BRAFT_PROTO_DIR=
+          cmake --build interop-build --parallel 4 --target quorumkit_braft_cpp_node_test
+          ctest --test-dir interop-build --output-on-failure --no-tests=error -R '^quorumkit-braft-cpp-node$'
