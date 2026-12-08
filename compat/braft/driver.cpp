@@ -43,8 +43,8 @@ std::optional<RequestKind> Kind(RpcMethod method) {
 }
 
 std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::filesystem::path& storage,
-                              const StartSnapshotReader& start, std::string_view snapshot_address,
-                              OutboundRequest& request) {
+                              const StartSnapshotReader& start, SnapshotBackend* backend,
+                              std::string_view snapshot_address, OutboundRequest& request) {
   request.token.peer = out.token.peer;
   request.token.term = out.token.term;
   request.token.round = out.token.round;
@@ -62,8 +62,17 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
                                   request.packet.attachment);
     case RequestKind::kSnapshot: {
       SnapshotCall call{.id = out.token.id, .packet = {}, .reader = {}};
-      if (auto ec = detail::EncodeSnapshot(storage, start, std::get<protocol::SnapshotRequest>(out.request), call,
-                                           snapshot_address)) {
+      const auto& snapshot = std::get<protocol::SnapshotRequest>(out.request);
+      if (backend) {
+        SnapshotExport offer;
+        if (auto ec = backend->Export(snapshot.snapshot, offer)) {
+          return ec;
+        }
+
+        if (auto ec = detail::EncodeSnapshotOffer(snapshot, std::move(offer), call, snapshot_address)) {
+          return ec;
+        }
+      } else if (auto ec = detail::EncodeSnapshot(storage, start, snapshot, call, snapshot_address)) {
         return ec;
       }
 
@@ -110,7 +119,8 @@ Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path 
       snapshot_directory_(std::move(snapshot_directory)),
       start_(std::move(options.start_snapshot_reader)),
       snapshot_address_(std::move(options.snapshot_address)),
-      authorize_snapshot_source_(std::move(options.authorize_snapshot_source)) {}
+      authorize_snapshot_source_(std::move(options.authorize_snapshot_source)),
+      snapshot_backend_(std::move(options.snapshot_backend)) {}
 
 Driver::~Driver() = default;
 
@@ -124,7 +134,9 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
   }
 
   auto paths = detail::StoragePaths(replica);
-  if (paths.snapshot.empty() && (replica.snapshot.index != 0 || replica.snapshot.term != 0)) {
+  auto* backend = options.snapshot_backend.get();
+  if ((paths.snapshot.empty() && (replica.snapshot.index != 0 || replica.snapshot.term != 0 || backend)) ||
+      (backend && (!startup || startup->load || options.start_snapshot_reader))) {
     ec = Invalid();
     return {};
   }
@@ -140,7 +152,10 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
 
   Startup boot;
   std::optional<PublishedSnapshot> latest;
-  if (!paths.snapshot.empty() && (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0)) {
+  if (backend) {
+    boot.find_snapshot = [backend](auto& snapshot) { return backend->Find(snapshot); };
+    boot.load_snapshot = [backend](const auto& snapshot) { return backend->Load(snapshot); };
+  } else if (!paths.snapshot.empty() && (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0)) {
     boot.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) -> std::error_code {
       if (auto error = detail::LoadRestorableSnapshot(paths.snapshot, latest)) {
         return error;
@@ -172,21 +187,22 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     boot.load_snapshot = [](const SnapshotMetadata&) { return std::error_code{}; };
   }
 
-  const quorumkit::DriverOptions timing{.election_timeout_ms = options.election_timeout_ms,
-                                        .election_jitter_ms = options.election_jitter_ms,
-                                        .heartbeat_ms = options.heartbeat_ms,
-                                        .seed = options.seed,
-                                        .max_entries_per_append = options.max_entries_per_append,
-                                        .max_bytes_per_append = options.max_bytes_per_append,
-                                        .append_bytes_target = options.append_bytes_target,
-                                        .voter_catchup_timeout_ms = options.voter_catchup_timeout_ms,
-                                        .renew_voter_catchup = options.renew_voter_catchup,
-                                        .voter_catchup_margin = options.voter_catchup_margin,
-                                        .send_snapshots = !paths.snapshot.empty() && options.start_snapshot_reader,
-                                        .voter_holdoff_ms = options.voter_holdoff_ms,
-                                        .leader_lease_ms = options.leader_lease_ms,
-                                        .max_append_flights = options.max_append_flights,
-                                        .max_pending_append_entries = options.max_pending_append_entries};
+  const quorumkit::DriverOptions timing{
+      .election_timeout_ms = options.election_timeout_ms,
+      .election_jitter_ms = options.election_jitter_ms,
+      .heartbeat_ms = options.heartbeat_ms,
+      .seed = options.seed,
+      .max_entries_per_append = options.max_entries_per_append,
+      .max_bytes_per_append = options.max_bytes_per_append,
+      .append_bytes_target = options.append_bytes_target,
+      .voter_catchup_timeout_ms = options.voter_catchup_timeout_ms,
+      .renew_voter_catchup = options.renew_voter_catchup,
+      .voter_catchup_margin = options.voter_catchup_margin,
+      .send_snapshots = !paths.snapshot.empty() && (backend || options.start_snapshot_reader),
+      .voter_holdoff_ms = options.voter_holdoff_ms,
+      .leader_lease_ms = options.leader_lease_ms,
+      .max_append_flights = options.max_append_flights,
+      .max_pending_append_entries = options.max_pending_append_entries};
   auto driver = quorumkit::Driver::Open(
       {.group_id = std::move(replica.group_id),
        .local_peer = std::move(replica.local_peer),
@@ -330,7 +346,7 @@ std::vector<OutboundRequest> Driver::TakeRequests() {
   requests.reserve(outgoing.size());
   for (const auto& out : outgoing) {
     OutboundRequest request;
-    if (EncodeRequest(out, snapshot_directory_, start_, snapshot_address_, request)) {
+    if (EncodeRequest(out, snapshot_directory_, start_, snapshot_backend_.get(), snapshot_address_, request)) {
       // An unavailable snapshot reader or a failed encode is a failed send.
       DriverAccess::Drop(*driver_, out.token);
       continue;
@@ -369,7 +385,16 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& reques
 
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
                                                 const FollowerReceiver::LoadSnapshot& load, RpcPacket& response) {
-  const auto install = stage ? std::optional{detail::StageInstall(snapshot_directory_, *stage, load)} : std::nullopt;
+  std::optional<StagedInstall> install;
+  if (stage && snapshot_backend_) {
+    install =
+        detail::StageInstall(snapshot_directory_, *stage,
+                             {.publish = [&] { return snapshot_backend_->Publish(*stage); },
+                              .load = [&] { return snapshot_backend_->Load(detail::ToMetadata(stage->Manifest())); }});
+  } else if (stage) {
+    install = detail::StageInstall(snapshot_directory_, *stage, load);
+  }
+
   protocol::SnapshotResponse reply;
   if (auto ec = driver_->CompleteSnapshotInstall(now, id, install ? &*install : nullptr, reply)) {
     return ec;
@@ -379,6 +404,10 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedS
 }
 
 std::error_code Driver::SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& capture) {
+  if (snapshot_backend_) {
+    return driver_->SaveSnapshot(now, [&](const auto& metadata) { return snapshot_backend_->Capture(metadata); });
+  }
+
   return driver_->SaveSnapshot(now, detail::CaptureIn(snapshot_directory_, capture));
 }
 

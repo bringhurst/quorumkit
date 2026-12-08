@@ -107,6 +107,11 @@ std::error_code EncodeSnapshot(const std::filesystem::path& storage, const Start
     return ec;
   }
 
+  return EncodeSnapshotOffer(request, std::move(offered), call, advertised_address);
+}
+
+std::error_code EncodeSnapshotOffer(const protocol::SnapshotRequest& request, SnapshotExport offered,
+                                    SnapshotCall& call, std::string_view advertised_address) {
   RemoteSnapshotReader reader;
   if (!offered.reader || ParseSnapshotUri(offered.uri, reader)) {
     return Invalid();
@@ -122,7 +127,7 @@ std::error_code EncodeSnapshot(const std::filesystem::path& storage, const Start
                                        .server_id = request.route.from,
                                        .peer_id = request.route.to,
                                        .term = static_cast<int64_t>(request.term),
-                                       .snapshot = std::move(manifest),
+                                       .snapshot = ToManifest(request.snapshot),
                                        .uri = std::move(offered.uri)},
                                       call.packet)) {
     return ec;
@@ -148,17 +153,26 @@ std::error_code DecodeSnapshotReply(const RpcPacket& packet, protocol::SnapshotR
 
 StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapshot& stage,
                            const FollowerReceiver::LoadSnapshot& load) {
+  SnapshotActions actions{.publish = [&stage] { return stage.Publish(); }, .load = {}};
+  if (load) {
+    actions.load = [&stage, &load] { return load(stage.Directory(), stage.Manifest()); };
+  }
+
+  return StageInstall(directory, stage, std::move(actions));
+}
+
+StagedInstall StageInstall(const std::filesystem::path& directory, const StagedSnapshot& stage,
+                           SnapshotActions actions) {
   return {.verify =
-              [&directory, &stage, &load](const SnapshotMetadata& expected) {
-                if (!load || stage.Published() || stage.Directory().parent_path() != directory ||
+              [&directory, &stage](const SnapshotMetadata& expected) {
+                if (stage.Published() || stage.Directory().parent_path() != directory ||
                     !SameSnapshotMetadata(stage.Manifest(), ToManifest(expected))) {
                   return Invalid();
                 }
 
                 return std::error_code{};
               },
-          .actions = {.publish = [&stage] { return stage.Publish(); },
-                      .load = [&stage, &load] { return load(stage.Directory(), stage.Manifest()); }}};
+          .actions = std::move(actions)};
 }
 
 CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const StagedSnapshot::Capture& capture) {

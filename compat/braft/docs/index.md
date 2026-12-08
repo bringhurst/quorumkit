@@ -212,6 +212,17 @@ the same file offset after 100 milliseconds. `install_timeout_ms` limits
 the retry window for each chunk. The replica checks the term and position
 again before installing the result.
 
+An application with its own image store can set
+`DriverOptions::snapshot_backend`. Give each replica a separate backend and
+a separate download directory. The adapter stages files there and checks
+the metadata against the Raft offer. It asks the backend to publish the
+image on the replica worker, compacts the log, then asks it to load the
+image. On reopen, the backend reports the durable image before log
+recovery. The backend also
+captures local images and opens readers for outgoing offers. Leave the
+local capture, load, reader, and prune callbacks unset in this mode. The
+backend owns publication, file locking, reader lifetimes, and cleanup.
+
 Set `LiveReplica::Options::snapshot_read_limit` to share a byte budget
 across snapshot readers. A reader asks the budget before reading a file
 chunk. It returns `EAGAIN` when no bytes are available or the budget

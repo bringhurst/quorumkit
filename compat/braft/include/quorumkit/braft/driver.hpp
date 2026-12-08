@@ -9,6 +9,7 @@
 
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/braft/message.hpp"
+#include "quorumkit/braft/snapshot_backend.hpp"
 #include "quorumkit/driver.hpp"
 
 namespace quorumkit::braft {
@@ -45,6 +46,11 @@ struct DriverOptions {
   std::size_t max_append_flights = 1;
   // Total entries in outstanding appends per follower. Zero leaves it unset.
   std::size_t max_pending_append_entries = 0;
+
+  // Own publication and application snapshot I/O. Use startup callbacks
+  // and provide a separate snapshot directory for staging downloads.
+  // Leave start_snapshot_reader unset when using a backend.
+  std::shared_ptr<SnapshotBackend> snapshot_backend{};
 };
 
 struct RequestToken {
@@ -160,6 +166,7 @@ class Driver final {
   StartSnapshotReader start_;
   std::string snapshot_address_;
   AuthorizeSnapshotSource authorize_snapshot_source_;
+  std::shared_ptr<SnapshotBackend> snapshot_backend_;
 };
 
 }  // namespace quorumkit::braft

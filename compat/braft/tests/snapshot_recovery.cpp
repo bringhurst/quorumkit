@@ -76,6 +76,134 @@ void OpenExternalLog() {
   std::filesystem::remove_all(metadata);
 }
 
+class ExternalSnapshots final : public compat::SnapshotBackend {
+ public:
+  explicit ExternalSnapshots(const quorumkit::test::Disk& log) : log_(log) {}
+
+  std::error_code Find(std::optional<quorumkit::SnapshotMetadata>& latest) override {
+    latest = saved;
+    return {};
+  }
+
+  std::error_code Load(const quorumkit::SnapshotMetadata& expected) override {
+    assert(saved && saved->position.index == expected.position.index && saved->position.term == expected.position.term);
+    assert(saved->voters.peers == expected.voters.peers && log_.first == expected.position.index + 1);
+    ++loads;
+    return {};
+  }
+
+  quorumkit::SnapshotPublication Capture(const quorumkit::SnapshotMetadata& expected) override {
+    saved = expected;
+    return {.error = {}, .published = true};
+  }
+
+  std::error_code Publish(const compat::StagedSnapshot& stage) override {
+    assert(log_.first == 1 && !stage.Published());
+    std::ifstream file(stage.Directory() / "state", std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(file), {}};
+    assert(bytes == "downloaded");
+    saved = compat::detail::ToMetadata(stage.Manifest());
+    return {};
+  }
+
+  std::error_code Export(const quorumkit::SnapshotMetadata& expected, compat::SnapshotExport& offer) override {
+    assert(saved && saved->position.index == expected.position.index && saved->position.term == expected.position.term);
+    assert(saved->voters.peers == expected.voters.peers);
+    offer = {.uri = "remote://127.0.0.1:5001/19", .reader = std::make_shared<int>(19)};
+    return {};
+  }
+
+  std::optional<quorumkit::SnapshotMetadata> saved;
+  unsigned loads = 0;
+
+ private:
+  const quorumkit::test::Disk& log_;
+};
+
+void UseExternalSnapshots() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-external-snapshots.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  const auto scratch = root / "downloads";
+  std::filesystem::create_directory(root / "terms");
+  constexpr auto kLocal = "127.0.0.1:5001:0";
+  constexpr auto kRemote = "127.0.0.1:5000:0";
+  quorumkit::test::Disk disk;
+  auto backend = std::make_shared<ExternalSnapshots>(disk);
+  const compat::DriverOptions timing{
+      .election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10, .snapshot_backend = backend};
+  const compat::FollowerOptions options{
+      .data_directory = {},
+      .group_id = "g",
+      .local_peer = kLocal,
+      .snapshot_voters = {.peers = {kLocal}, .old_peers = {}},
+      .storage_directories = compat::StorageDirectories{.log = {}, .raft_meta = root / "terms", .snapshot = scratch},
+      .open_log = [&](auto&) { return std::make_unique<quorumkit::test::MemoryStorage>(disk); }};
+  const compat::Driver::StartupCallbacks startup{};
+  std::error_code ec;
+  const auto open = [&](compat::TimeMs now) {
+    return compat::Driver::Open(
+        options, timing, now, [](auto, const auto&) { return std::error_code{}; }, ec, &startup);
+  };
+  std::filesystem::create_directory(scratch);
+  auto driver = open(0);
+  assert(driver && !ec && !backend->saved);
+
+  const compat::InstallSnapshotRequest request{.group_id = "g",
+                                               .server_id = kRemote,
+                                               .peer_id = kLocal,
+                                               .term = 2,
+                                               .snapshot = {.index = 3, .term = 2, .peers = {kLocal}},
+                                               .uri = "remote://127.0.0.1:5000/12"};
+  compat::RpcPacket packet;
+  assert(!compat::EncodeInstallSnapshot(request, packet));
+  const auto capture_file = [](const auto& path, auto& files) {
+    std::ofstream(path / "state", std::ios::binary) << "downloaded";
+    files.push_back({.name = "state"});
+    return std::error_code{};
+  };
+  auto wrong = request.snapshot;
+  wrong.index = 2;
+  auto stage = compat::StagedSnapshot::CaptureLocal(scratch, wrong, capture_file, ec);
+  std::optional<compat::SnapshotDownloadTask> task;
+  compat::RpcPacket response;
+  assert(stage && !ec && !driver->BeginSnapshotInstall(1, packet, task, response) && task);
+  assert(driver->CompleteSnapshotInstall(2, task->id, stage.get(), {}, response) == std::errc::invalid_argument);
+  assert(!backend->saved && backend->loads == 0);
+
+  stage = compat::StagedSnapshot::CaptureLocal(scratch, request.snapshot, capture_file, ec);
+  assert(stage && !ec && !driver->BeginSnapshotInstall(3, packet, task, response) && task);
+  assert(!driver->CompleteSnapshotInstall(4, task->id, stage.get(), {}, response));
+  compat::InstallSnapshotResponse reply;
+  assert(!compat::DecodeInstallResponse(response, reply) && reply.success && reply.term == 2);
+  assert(driver->AppliedIndex() == 3 && backend->loads == 1 && !stage->Published());
+  stage.reset();
+  assert(std::filesystem::is_empty(scratch));
+
+  driver.reset();
+  driver = open(5);
+  assert(driver && !ec && driver->AppliedIndex() == 3 && backend->loads == 2);
+  assert(!driver->Tick(45));
+  assert(!driver->SaveSnapshot(46, {}) && backend->saved->position.index == 4);
+  assert(disk.first == 5 && std::filesystem::is_empty(scratch));
+
+  assert(!driver->ChangeVoters(47, 3, {kLocal, kRemote}));
+  auto pending = driver->TakeRequests();
+  assert(pending.size() == 1 && pending.front().token.method == compat::RpcMethod::kAppendEntries);
+  assert(!compat::detail::EncodeAppendReply({.term = 3, .success = false, .last_index = 0}, response.body));
+  assert(!driver->Complete(48, pending.front().token, response));
+  assert(!driver->Tick(57));
+  pending = driver->TakeRequests();
+  assert(pending.size() == 1 && pending.front().token.method == compat::RpcMethod::kInstallSnapshot);
+  assert(pending.front().token.snapshot_reader);
+  compat::InstallSnapshotRequest outgoing;
+  assert(!compat::DecodeInstallSnapshot(pending.front().packet, outgoing));
+  assert(outgoing.uri == "remote://127.0.0.1:5001/19" && outgoing.snapshot.index == 4);
+
+  driver.reset();
+  std::filesystem::remove_all(root);
+}
+
 void MatchSnapshotReaderToPeerEndpoint() {
   constexpr auto kSender = "127.0.0.1:5000:7:0";
   assert(compat::detail::PeerEndpoint(kSender) == "127.0.0.1:5000");
@@ -554,6 +682,7 @@ void PruneOnlySupersededSnapshots() {
 
 int main() {
   OpenExternalLog();
+  UseExternalSnapshots();
   MatchSnapshotReaderToPeerEndpoint();
   DelayVoteRepliesOnOpen();
   CheckLeaseWithWireReplies();

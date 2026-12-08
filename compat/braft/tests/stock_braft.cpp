@@ -1410,6 +1410,69 @@ void ReadOnlyWhenQueueFull() {
           "switch to read-only with a full normal queue");
 }
 
+void CloseSnapshotBackendOnStop() {
+  class CaptureOnly final : public compat::SnapshotBackend {
+   public:
+    explicit CaptureOnly(uint64_t& index) : index_(index) {}
+
+    std::error_code Find(std::optional<quorumkit::SnapshotMetadata>& latest) override {
+      latest.reset();
+      return {};
+    }
+
+    quorumkit::SnapshotPublication Capture(const quorumkit::SnapshotMetadata& expected) override {
+      index_ = expected.position.index;
+      return {.error = {}, .published = true};
+    }
+
+    std::error_code Load(const quorumkit::SnapshotMetadata&) override { return Unexpected(); }
+    std::error_code Publish(const compat::StagedSnapshot&) override { return Unexpected(); }
+    std::error_code Export(const quorumkit::SnapshotMetadata&, compat::SnapshotExport&) override {
+      return Unexpected();
+    }
+
+   private:
+    static std::error_code Unexpected() { return std::make_error_code(std::errc::operation_not_supported); }
+
+    uint64_t& index_;
+  };
+
+  TempDirectory root;
+  std::error_code error;
+  auto runtime =
+      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return true; }}, error);
+  Check(error, "listen for the replica with its own image store");
+  const auto local = braft::PeerId(runtime->Address() + ":7").to_string();
+
+  uint64_t index = 0;
+  auto backend = std::make_shared<CaptureOnly>(index);
+  std::weak_ptr owned = backend;
+  Applied applied;
+  auto replica = compat::LiveReplica::Open(runtime,
+                                           {.replica = {.data_directory = root.Path(),
+                                                        .group_id = kGroup,
+                                                        .local_peer = local,
+                                                        .snapshot_voters = {.peers = {local}, .old_peers = {}}},
+                                            .driver = {.election_timeout_ms = 250,
+                                                       .election_jitter_ms = 0,
+                                                       .heartbeat_ms = 50,
+                                                       .snapshot_backend = std::move(backend)}},
+                                           {.apply = [](auto, const auto&) { return std::error_code{}; },
+                                            .view = [&](const auto& view) { applied.Observe(view); }},
+                                           error);
+  Check(error, "open a replica with its own image store");
+  Submit(*replica, applied.WaitForLeader(), "before custom capture");
+  auto done = std::make_shared<std::promise<std::error_code>>();
+  auto saved = done->get_future();
+  Require(replica->SaveSnapshot([done](auto ec) { done->set_value(ec); }), "queue a custom capture");
+  Require(saved.wait_for(kWait) == std::future_status::ready, "finish the custom capture");
+  Check(saved.get(), "capture through the image store");
+  Require(index == 2, "capture the applied index");
+
+  replica->Join();
+  Require(owned.expired(), "release the image store on stop");
+}
+
 void VoterChangeCompletion() {
   TempDirectory root;
   std::error_code error;
@@ -2400,6 +2463,7 @@ int main(int argc, char** argv) {
       ReserveRouteBeforePrepare();
       LimitWaitingRpcBytes();
       ReadOnlyWhenQueueFull();
+      CloseSnapshotBackendOnStop();
       VoterChangeCompletion();
       MixedPeers();
       DiskHandoff();
