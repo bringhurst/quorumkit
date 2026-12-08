@@ -779,9 +779,12 @@ example :
       leaderMembership := some ⟨1, joint⟩ }
   let finalWritten : ReplicaState :=
     { finalLeader with hard := ⟨1, some 1, 1, 2⟩, leaderMembership := some ⟨2, stable⟩ }
-  have pending : MembershipLog.LeaderLog initialMembership [some joint, some stable] 1 :=
-    .configuration (leader := finalLeader) (next := finalWritten) (limit := maxTerm) (change := .finish)
-      before rfl rfl rfl rfl rfl
+  let disk : MembershipLog.MembershipWriteResult := ⟨[some joint, some stable], none⟩
+  have appended : appendMembership finalLeader 1 maxTerm .finish = some finalWritten := rfl
+  have written : MembershipLog.writeMembership finalLeader [some joint] 1 maxTerm .finish (.failed true) =
+      some disk := rfl
+  have pending : MembershipLog.LeaderLog initialMembership disk.slots 1 :=
+    MembershipLog.writeMembership_keeps_boundary before rfl rfl rfl appended written
   have reopened : MembershipLog.LeaderLog ⟨1, joint⟩ [some stable] 0 :=
     pending.reopen (applied := 1) (keep := 2) (by decide) (by decide)
   have lost : MembershipLog.LeaderLog ⟨1, joint⟩ [] 0 :=

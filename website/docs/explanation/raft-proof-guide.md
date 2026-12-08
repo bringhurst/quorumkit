@@ -420,6 +420,9 @@ planned voters at the assigned index. An uncertain write stops the
 leader. Reopen uses the planned voters if the record survived and scans
 the old log if it did not. The model assumes the host encodes the planned
 voters and the store reopens with complete decoded slots.
+`writeMembership_keeps_boundary` connects the surviving slots to the
+source log. A surviving entry is the one pending change. A lost entry
+leaves the old slots in place. Neither outcome advances the boundary.
 
 [MembershipCampaign.lean][membership-campaign] compares two replicas
 that share a log prefix and recover different lengths of a suffix with
