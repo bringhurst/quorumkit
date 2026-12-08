@@ -416,6 +416,13 @@ takes the commit boundaries from the host. It does not establish that
 arbitrary leaders have that common configuration or trace the match
 and vote back to their RPCs.
 
+[MembershipOverlap.lean][membership-overlap] uses an entry that both
+logs keep at or beyond their commit boundaries. `matching_logs_quorums_intersect`
+uses the fixed-voter log matching theorem to show that the two logs name
+one transition side through that entry. Both recovered quorums need a
+majority of that side. This comparison also covers a replica that has a
+configuration entry on disk and has yet to learn that it committed.
+
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
 replicas. It also needs to show that later leaders carry committed entries
@@ -780,6 +787,7 @@ them as a source for a rule.
 [membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipStorage.lean
 [membership-campaign]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipCampaign.lean
 [membership-drain]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipDrain.lean
+[membership-overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipOverlap.lean
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
