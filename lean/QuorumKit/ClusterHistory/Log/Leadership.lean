@@ -208,7 +208,7 @@ theorem proposals_same_term_same_writer {voters cluster} (reached : Reached vote
   reached.with_storage.proposals_same_term_same_writer a b first second sameTerm
 
 /-- Losing a campaign never removes its win from the history. -/
-theorem winner_stays_in_history {voters before after} (later : Continues voters before after)
+theorem StorageContinues.winner_stays_in_history {voters before after} (later : StorageContinues voters before after)
     {campaign : Campaign} (member : campaign ∈ before.winners) : campaign ∈ after.winners := by
   induction later with
   | here => exact member
@@ -229,5 +229,12 @@ theorem winner_stays_in_history {voters before after} (later : Continues voters 
       unfold Cluster.handleRequest
       dsimp only
       split <;> exact ih
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    exact ih
+
+theorem winner_stays_in_history {voters before after} (later : Continues voters before after)
+    {campaign : Campaign} (member : campaign ∈ before.winners) : campaign ∈ after.winners :=
+  later.with_storage.winner_stays_in_history member
 
 end QuorumKit.ClusterHistory

@@ -266,7 +266,7 @@ theorem proposal_prefix_at_live_campaign {voters cluster} (reached : Reached vot
 
 /-- Old proposals remain in the proof history after their commands leave
 an individual disk. This history is not read by the protocol. -/
-theorem proposal_stays_in_history {voters before after} (later : Continues voters before after)
+theorem StorageContinues.proposal_stays_in_history {voters before after} (later : StorageContinues voters before after)
     {write : Proposal} (member : write ∈ before.proposals) : write ∈ after.proposals := by
   induction later with
   | here => exact member
@@ -278,6 +278,30 @@ theorem proposal_stays_in_history {voters before after} (later : Continues voter
       dsimp only
       split <;> exact ih
     case propose peer command next written => exact List.mem_cons_of_mem _ ih
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    exact ih
+
+theorem proposal_stays_in_history {voters before after} (later : Continues voters before after)
+    {write : Proposal} (member : write ∈ before.proposals) : write ∈ after.proposals :=
+  later.with_storage.proposal_stays_in_history member
+
+private def ProposalSource (voters : List Peer) (atWrite : Cluster) (write : Proposal) : Prop :=
+  (atWrite.nodes write.leader).hard.term = write.entry.term ∧
+  (∃ c, (atWrite.nodes write.leader).campaign = some c ∧ elected (.stable voters) c = true) ∧
+  (atWrite.nodes write.leader).entries = write.prior
+
+private theorem proposal_source_step {voters before after} (taken : StepFacts voters before after) {write : Proposal}
+    (member : write ∈ after.proposals) : write ∈ before.proposals ∨ ProposalSource voters before write := by
+  cases taken <;> try exact Or.inl member
+  case vote peer request _ =>
+    unfold Cluster.handleRequest at member
+    dsimp only at member
+    split at member <;> exact Or.inl member
+  case propose peer command next written =>
+    rcases List.mem_cons.mp member with rfl | old
+    · exact Or.inr ⟨rfl, Node.propose_uses_quorum written, rfl⟩
+    · exact Or.inl old
 
 /-- A proposal that first appears along this path names the log and the
 active campaign in the step just before its write. -/
@@ -289,23 +313,28 @@ theorem proposal_follows_write {voters before after} (later : Continues voters b
       (atWrite.nodes write.leader).entries = write.prior := by
   induction later with
   | here => exact (new member).elim
-  | @next previous current path action taken ih =>
-    have carry (older : write ∈ previous.proposals) :
-        ∃ atWrite, Continues voters before atWrite ∧ Continues voters atWrite current ∧
-          (atWrite.nodes write.leader).hard.term = write.entry.term ∧
-          (∃ c, (atWrite.nodes write.leader).campaign = some c ∧ elected (.stable voters) c = true) ∧
-          (atWrite.nodes write.leader).entries = write.prior := by
-      obtain ⟨atWrite, earlier, later, term, live, entries⟩ := ih older
-      exact ⟨atWrite, earlier, Continues.next later action taken, term, live, entries⟩
-    cases step_facts taken <;> try exact carry member
-    case vote peer request _ =>
-      apply carry
-      unfold Cluster.handleRequest at member
-      dsimp only at member
-      split at member <;> exact member
-    case propose peer command next written =>
-      rcases List.mem_cons.mp member with rfl | old
-      · exact ⟨_, path, .next .here action taken, rfl, Node.propose_uses_quorum written, rfl⟩
-      · exact carry old
+  | next path action taken ih =>
+    rcases proposal_source_step (step_facts taken) member with older | source
+    · obtain ⟨atWrite, earlier, later, origin⟩ := ih older
+      exact ⟨atWrite, earlier, .next later action taken, origin⟩
+    · exact ⟨_, path, .next .here action taken, source⟩
+
+theorem StorageContinues.proposal_follows_write {voters before after} (later : StorageContinues voters before after)
+    {write : Proposal} (new : write ∉ before.proposals) (member : write ∈ after.proposals) :
+    ∃ atWrite, StorageContinues voters before atWrite ∧ StorageContinues voters atWrite after ∧
+      (atWrite.nodes write.leader).hard.term = write.entry.term ∧
+      (∃ c, (atWrite.nodes write.leader).campaign = some c ∧ elected (.stable voters) c = true) ∧
+      (atWrite.nodes write.leader).entries = write.prior := by
+  induction later with
+  | here => exact (new member).elim
+  | next path action taken ih =>
+    rcases proposal_source_step (step_facts taken) member with older | source
+    · obtain ⟨atWrite, earlier, later, origin⟩ := ih older
+      exact ⟨atWrite, earlier, .next later action taken, origin⟩
+    · exact ⟨_, path, .next .here action taken, source⟩
+  | appendFailure _ slot disk taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    obtain ⟨atWrite, earlier, later, origin⟩ := ih member
+    exact ⟨atWrite, earlier, .appendFailure later slot disk taken, origin⟩
 
 end QuorumKit.ClusterHistory
