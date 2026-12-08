@@ -134,6 +134,20 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
   rw [← planAppend_applies, Node.planReceive_edit accepted]
   simp [Node.receiveAppend, accepted, Node.log, commandLog]
 
+/-- After an accepted append, the follower's disk covers the batch's
+terms at the indices named by the sender. A heartbeat still needs the
+matched boundary to be on disk. -/
+theorem Node.receiveAppend_covers_terms {node : Node} {append : Append} {edit : AppendEdit}
+    (accepted : (node.planReceive append).2 = some edit) :
+    append.through ≤ (node.receiveAppend append).entries.length ∧
+      append.request.entries.map Entry.term <+:
+        ((node.receiveAppend append).entries.drop append.request.prevIndex).map Entry.term := by
+  obtain ⟨boundary, terms⟩ := appendLog_covers_terms Entry.term (Node.receiveAppend_merges_entries accepted)
+  simp only [Node.log, commandLog, Nat.sub_zero] at boundary terms
+  have length := terms.length_le
+  simp only [List.length_map, List.length_drop] at length
+  exact ⟨by unfold Append.through; omega, terms⟩
+
 /-- A follower keeps its known committed prefix. It can learn a new
 commit only through the index the batch matched. -/
 theorem Node.receiveAppend_committed {node : Node} {append : Append} {edit : AppendEdit}

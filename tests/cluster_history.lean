@@ -1101,10 +1101,11 @@ example {run after : Run} (played : play queuedFinalReply = some run)
     ∃ append written, run.cluster.network[0]? = some (.acknowledged append) ∧
       Reached rules written ∧ Continues rules written run ∧
       (written.cluster.nodes append.recipient).hard.term = (run.cluster.nodes append.sender).hard.term ∧
+      append.through ≤ (written.cluster.nodes append.recipient).entries.length ∧
       append.through ≤ (after.cluster.nodes append.sender).matchIndex append.recipient := by
-  obtain ⟨append, written, selected, reached, later, term, score⟩ :=
+  obtain ⟨append, written, selected, reached, later, term, fits, score⟩ :=
     (play_reaches _ .initial played).counted_append_follows_write counted
-  exact ⟨append, written, selected, reached, later, term, score ▸ Nat.le_max_right _ _⟩
+  exact ⟨append, written, selected, reached, later, term, fits, score ▸ Nat.le_max_right _ _⟩
 
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
