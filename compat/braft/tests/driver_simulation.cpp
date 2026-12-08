@@ -21,6 +21,7 @@
 
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 
 namespace {
 
@@ -48,6 +49,8 @@ class Cluster {
   }
 
   ~Cluster() {
+    held_snapshot_ = {};
+    events_.clear();
     for (auto& node : nodes_) {
       node.driver.reset();
     }
@@ -143,6 +146,62 @@ class Cluster {
     RecoverJointChange(learner, initial);
   }
 
+  void RunSnapshotCatchUp() {
+    const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Open(i, initial);
+    }
+
+    const auto leader = WaitForWriter();
+    Submit(leader, "before snapshot");
+    Until([&] {
+      return Applied("before snapshot", 0) && Applied("before snapshot", 1) && Applied("before snapshot", 2);
+    });
+    CaptureSnapshot(leader);
+
+    constexpr std::size_t learner = 3;
+    Open(learner, {});
+    auto target = initial;
+    target[leader] = peers_[learner];
+    std::ranges::sort(target);
+    hold_next_snapshot_ = true;
+    Check(nodes_[leader].driver->ChangeVoters(now_, View(leader).status.hard_state.term, target),
+          "start snapshot catch-up");
+    Send(leader);
+    Until([&] { return static_cast<bool>(held_snapshot_); });
+    Check(View(learner).snapshot.index == 0 && nodes_[learner].restores == 0,
+          "the learner installed the held snapshot");
+    const auto old_term = View(leader).status.hard_state.term;
+    const auto old_index = View(leader).snapshot.index;
+    Stop(leader);
+
+    const auto successor = WaitForWriter();
+    Check(successor != leader && View(successor).status.hard_state.term > old_term, "no successor for snapshot retry");
+    Submit(successor, "during snapshot catch-up");
+    Until([&] { return Applied("during snapshot catch-up", successor); });
+    CaptureSnapshot(successor);
+    const auto newer = View(successor).snapshot.index;
+    Check(newer > old_index, "the retry did not use a newer snapshot");
+    Check(nodes_[successor].driver->ChangeVoters(now_, View(successor).status.hard_state.term, target),
+          "retry snapshot catch-up");
+    Send(successor);
+    Until([&] {
+      const auto view = View(successor);
+      return view.voters.peers == target && !view.changing_voters;
+    });
+    Check(!held_snapshot_ && View(learner).snapshot.index == newer && nodes_[learner].restores == 1 &&
+              Applied("before snapshot", learner) && Applied("during snapshot catch-up", learner),
+          "the learner did not restore the newer snapshot exactly once");
+
+    Stop(learner);
+    Open(learner, {});
+    Check(View(learner).snapshot.index == newer && nodes_[learner].restores == 2 &&
+              Applied("before snapshot", learner) && Applied("during snapshot catch-up", learner),
+          "reopen did not restore the installed snapshot");
+    Submit(successor, "after snapshot");
+    Until([&] { return Applied("after snapshot", learner); });
+  }
+
   void RunFaults() {
     const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
     for (std::size_t i = 0; i < nodes_.size(); ++i) {
@@ -173,6 +232,9 @@ class Cluster {
   }
 
  private:
+  static constexpr auto kSnapshotAddress = "127.0.0.1:5000";
+  static constexpr auto kSnapshotPayload = "commands";
+
   struct SegmentCut {
     std::size_t follower;
     quorumkit::LogPosition old_tip;
@@ -183,6 +245,7 @@ class Cluster {
     uint64_t generation = 0;
     uint64_t applied_index = 0;
     uint64_t configuration_index = 0;
+    unsigned restores = 0;
     std::unique_ptr<raft::Driver> driver;
     std::vector<std::string> applied;
   };
@@ -376,11 +439,59 @@ class Cluster {
     });
   }
 
+  void CaptureSnapshot(std::size_t i) {
+    Check(nodes_[i].driver->SaveSnapshot(now_,
+                                         [&](const auto& directory, std::vector<raft::SnapshotFile>& files) {
+                                           std::ofstream out(directory / kSnapshotPayload);
+                                           for (const auto& command : nodes_[i].applied) {
+                                             out << command << '\n';
+                                           }
+
+                                           out.close();
+                                           Check(static_cast<bool>(out), "write snapshot payload");
+                                           files.push_back({.name = kSnapshotPayload, .user_meta = {}, .source = {}, .checksum = {}});
+                                           return std::error_code{};
+                                         }),
+          "capture snapshot");
+    Trace(i, "capture snapshot at " + std::to_string(View(i).snapshot.index));
+  }
+
+  std::error_code RestoreSnapshot(std::size_t i, const std::filesystem::path& path,
+                                  const raft::SnapshotManifest& manifest) {
+    std::ifstream input(path / kSnapshotPayload);
+    Check(static_cast<bool>(input), "open snapshot payload");
+    std::vector<std::string> commands;
+    for (std::string line; std::getline(input, line);) {
+      commands.push_back(std::move(line));
+    }
+
+    Check(input.eof() && !input.bad(), "read snapshot payload");
+    const auto index = static_cast<uint64_t>(manifest.index);
+    std::vector<std::string> expected;
+    for (auto it = committed_.begin(); it != committed_.end() && it->first <= index; ++it) {
+      if (it->second.type == raft::EntryType::kData) {
+        expected.push_back(it->second.payload);
+      }
+    }
+
+    Check(commands == expected, "snapshot did not restore the committed commands");
+    auto& node = nodes_[i];
+    ++node.restores;
+    node.applied = std::move(commands);
+    node.applied_index = index;
+    Trace(i, "restore snapshot at " + std::to_string(manifest.index));
+    return {};
+  }
+
   void Open(std::size_t i, std::vector<std::string> voters) {
     auto path = root_ / peers_[i];
     std::filesystem::create_directories(path / "raft_meta");
     std::filesystem::create_directories(path / "log");
+    std::filesystem::create_directories(path / "snapshot");
 
+    const raft::Driver::StartupCallbacks startup{
+        .prepare = {},
+        .load = [this, i](const auto& path, const auto& manifest) { return RestoreSnapshot(i, path, manifest); }};
     auto& node = nodes_[i];
     ++node.generation;
     node.applied_index = 0;
@@ -396,7 +507,22 @@ class Cluster {
          .election_jitter_ms = 100,
          .heartbeat_ms = 20,
          .seed = seed_,
-         .voter_catchup_timeout_ms = 300},
+         .start_snapshot_reader =
+             [this](const raft::PublishedSnapshot& snapshot, raft::SnapshotExport& out) {
+               std::error_code ec;
+               const auto id = ++reader_id_;
+               auto reader = raft::SnapshotFiles::Open(snapshot.directory, {.reader_id = id}, ec);
+               if (ec) {
+                 return ec;
+               }
+
+               out = {.uri = "remote://" + std::string(kSnapshotAddress) + "/" + std::to_string(id),
+                      .reader = std::shared_ptr<const raft::SnapshotFiles>(std::move(reader))};
+               return std::error_code{};
+             },
+         .voter_catchup_timeout_ms = 300,
+         .snapshot_address = kSnapshotAddress,
+         .authorize_snapshot_source = [](auto, auto, auto address) { return address == kSnapshotAddress; }},
         now_,
         [this, i](uint64_t index, const raft::StoredLogRecord& entry) {
           auto& node = nodes_[i];
@@ -414,7 +540,7 @@ class Cluster {
           Trace(i, "apply " + std::to_string(index));
           return std::error_code{};
         },
-        ec);
+        ec, &startup);
     Check(ec, "open replica");
     Trace(i, "open generation " + std::to_string(node.generation));
     ObserveReplicas();
@@ -583,6 +709,61 @@ class Cluster {
     return true;
   }
 
+  using SendReply = std::function<void(raft::RpcPacket)>;
+
+  void ReceiveSnapshot(std::size_t i, const raft::OutboundRequest& request, const SendReply& send_reply) {
+    raft::RpcPacket reply;
+    std::optional<raft::SnapshotDownloadTask> task;
+    auto& node = nodes_[i];
+    Check(node.driver->BeginSnapshotInstall(now_, request.packet, task, reply), "begin snapshot install");
+    Send(i);
+    if (!task) {
+      send_reply(std::move(reply));
+      return;
+    }
+
+    const auto reader = std::static_pointer_cast<const raft::SnapshotFiles>(request.token.snapshot_reader);
+    Check(static_cast<bool>(reader), "missing snapshot file reader");
+    const auto fetch = [&](const auto& call, auto& result) { return reader->GetFile(call, result); };
+    std::error_code ec;
+    std::shared_ptr<raft::StagedSnapshot> stage =
+        raft::StagedSnapshot::Download(task->storage, task->expected, task->reader.reader_id, {}, fetch, ec);
+    Check(ec, "stage snapshot files");
+    Check(static_cast<bool>(stage), "missing staged snapshot");
+    Trace(i, "stage snapshot at " + std::to_string(task->expected.index));
+    const bool hold = std::exchange(hold_next_snapshot_, false);
+    auto finish = [this, i, generation = node.generation, id = task->id, stage = std::move(stage), send_reply, hold] {
+      auto& node = nodes_[i];
+      if (!node.driver || node.generation != generation) {
+        return;
+      }
+
+      const auto load = [this, i](const auto& path, const auto& manifest) {
+        return RestoreSnapshot(i, path, manifest);
+      };
+      raft::RpcPacket reply;
+      Check(node.driver->CompleteSnapshotInstall(now_, id, stage.get(), load, reply), "complete snapshot install");
+      raft::InstallSnapshotResponse result;
+      Check(raft::DecodeInstallResponse(reply, result), "decode snapshot reply");
+      Check(result.success == !hold && stage->Published() == !hold, "snapshot completion ignored its term or ID");
+      Check(static_cast<uint64_t>(result.term) == View(i).status.hard_state.term, "snapshot reply used the old term");
+      Trace(i, result.success ? "accept completed snapshot" : "reject old snapshot completion");
+      Send(i);
+      send_reply(std::move(reply));
+    };
+    if (hold) {
+      held_snapshot_ = std::move(finish);
+      return;
+    }
+
+    if (held_snapshot_) {
+      auto old = std::exchange(held_snapshot_, {});
+      old();
+    }
+
+    events_.emplace(now_ + Delay(), std::move(finish));
+  }
+
   void Send(std::size_t i) {
     ObserveReplicas();
     for (auto& request : nodes_[i].driver->TakeRequests()) {
@@ -620,22 +801,29 @@ class Cluster {
           return;
         }
 
-        raft::RpcPacket reply;
-        Check(target.driver->Receive(now_, request.token.method, request.packet, reply), "deliver RPC");
-        Send(j);
-        const bool slow =
-            slow_replies_ && slow_replies_->first == j && View(j).status.last_log.index >= slow_replies_->second;
-        SchedulePacket(
-            j, "reply " + id, slow ? 500 : 0,
-            [this, i, j, id, complete, lost, reply = std::move(reply)] {
-              if (!Connected(j, i)) {
-                Trace(i, "drop reply " + id + " partition");
-                lost();
-              } else {
-                complete(std::optional{reply});
-              }
-            },
-            lost);
+        const auto send_reply = [this, i, j, id, complete, lost](raft::RpcPacket reply) {
+          const bool slow =
+              slow_replies_ && slow_replies_->first == j && View(j).status.last_log.index >= slow_replies_->second;
+          SchedulePacket(
+              j, "reply " + id, slow ? 500 : 0,
+              [this, i, j, id, complete, lost, reply = std::move(reply)] {
+                if (!Connected(j, i)) {
+                  Trace(i, "drop reply " + id + " partition");
+                  lost();
+                } else {
+                  complete(std::optional{reply});
+                }
+              },
+              lost);
+        };
+        if (request.token.method == raft::RpcMethod::kInstallSnapshot) {
+          ReceiveSnapshot(j, request, send_reply);
+        } else {
+          raft::RpcPacket reply;
+          Check(target.driver->Receive(now_, request.token.method, request.packet, reply), "deliver RPC");
+          Send(j);
+          send_reply(std::move(reply));
+        }
       };
       SchedulePacket(i, "request " + id, 0, deliver, lost);
     }
@@ -690,6 +878,9 @@ class Cluster {
   std::optional<SegmentCut> cut_;
   raft::TimeMs now_ = 0;
   uint64_t rpc_id_ = 0;
+  int64_t reader_id_ = 0;
+  bool hold_next_snapshot_ = false;
+  std::function<void()> held_snapshot_;
   std::filesystem::path root_;
 };
 
@@ -700,6 +891,7 @@ int main(int argc, char** argv) {
   bool print_trace = false;
   bool faults = false;
   bool interrupt_cut = false;
+  bool snapshot_catchup = false;
   bool have_seed = false;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg(argv[i]);
@@ -708,32 +900,41 @@ int main(int argc, char** argv) {
       continue;
     }
 
-    if (arg == "--faults" && !faults && !interrupt_cut) {
-      faults = true;
-      continue;
-    }
+    if (!faults && !interrupt_cut && !snapshot_catchup) {
+      if (arg == "--faults") {
+        faults = true;
+        continue;
+      }
 
-    if (arg == "--cut" && !interrupt_cut && !faults) {
-      interrupt_cut = true;
-      continue;
+      if (arg == "--cut") {
+        interrupt_cut = true;
+        continue;
+      }
+
+      if (arg == "--snapshot") {
+        snapshot_catchup = true;
+        continue;
+      }
     }
 
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut] [--trace]\n";
+      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot] [--trace]\n";
       return 2;
     }
 
     have_seed = true;
   }
 
-  const auto mode = faults ? " --faults" : interrupt_cut ? " --cut" : "";
+  const auto mode = faults ? " --faults" : interrupt_cut ? " --cut" : snapshot_catchup ? " --snapshot" : "";
   std::vector<std::string> trace;
   int run = 1;
   const auto simulate = [&] {
     Cluster cluster(seed, trace, interrupt_cut);
     if (faults) {
       cluster.RunFaults();
+    } else if (snapshot_catchup) {
+      cluster.RunSnapshotCatchUp();
     } else {
       cluster.Run();
     }
