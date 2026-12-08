@@ -1,6 +1,7 @@
 #include <braft/file_system_adaptor.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <cstdlib>
@@ -16,6 +17,16 @@
 
 #ifdef QUORUMKIT_BRAFT_FILE_READER
 #include <braft/file_reader.h>
+#endif
+
+#ifdef QUORUMKIT_BRAFT_FILE_SERVICE
+#include <braft/file_service.h>
+#include <brpc/channel.h>
+#include <brpc/controller.h>
+#include <brpc/server.h>
+#include <gflags/gflags.h>
+
+#include "quorumkit/braft/file_pieces.hpp"
 #endif
 
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
@@ -194,6 +205,93 @@ void ReadSnapshotDirectory() {
 }
 #endif
 
+#ifdef QUORUMKIT_BRAFT_FILE_SERVICE
+class ExportedFile final : public braft::FileReader {
+ public:
+  ExportedFile(int64_t& id, std::atomic<unsigned>& closed) : id_(id), closed_(closed) {}
+  ~ExportedFile() override { ++closed_; }
+
+  int read_file(butil::IOBuf* data, const std::string& name, off_t offset, size_t count, bool read_partly, size_t* size,
+                bool* eof) const override {
+    assert(closed_ == 0 && name == "state" && offset == 5 && count == 5 && read_partly);
+    if (remove_on_read) {
+      assert(braft::file_service_remove(id_) == 0 && closed_ == 0);
+      assert(data->append("data", 4) == 0);
+    } else {
+      assert(data->append("\0\0\0\0", 4) == 0);
+    }
+
+    *size = 4;
+    *eof = true;
+    return 0;
+  }
+
+  const std::string& path() const override { return path_; }
+
+  std::atomic<bool> remove_on_read = false;
+
+ private:
+  const std::string path_ = "image";
+  int64_t& id_;
+  std::atomic<unsigned>& closed_;
+};
+
+void ServeRegisteredFile() {
+  int64_t id = 0;
+  std::atomic<unsigned> closed = 0;
+  auto* file = new ExportedFile(id, closed);
+  assert(braft::file_service_add(file, &id) == 0);
+
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_file_check_hole", "true").empty());
+  brpc::Server server;
+  assert(server.AddService(braft::file_service(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0);
+  brpc::ServerOptions options;
+  options.has_builtin_services = false;
+  assert(server.Start("127.0.0.1:0", &options) == 0);
+  brpc::Channel channel;
+  brpc::ChannelOptions channel_options;
+  channel_options.protocol = brpc::PROTOCOL_BAIDU_STD;
+  channel_options.max_retry = 0;
+  assert(channel.Init(server.listen_address(), &channel_options) == 0);
+  braft::FileService_Stub service(&channel);
+
+  braft::GetFileRequest request;
+  request.set_reader_id(id);
+  request.set_filename("state");
+  request.set_offset(5);
+  request.set_count(0);
+  request.set_read_partly(true);
+
+  braft::GetFileResponse reply;
+  brpc::Controller call;
+  service.get_file(&call, &request, &reply, nullptr);
+  assert(call.ErrorCode() == brpc::EREQUEST && !reply.has_eof());
+
+  call.Reset();
+  request.set_count(5);
+  service.get_file(&call, &request, &reply, nullptr);
+  assert(!call.Failed() && reply.eof() && reply.read_size() == 4 && call.response_attachment().empty());
+
+  call.Reset();
+  reply.Clear();
+  file->remove_on_read = true;
+  service.get_file(&call, &request, &reply, nullptr);
+  assert(!call.Failed() && closed == 1 && reply.eof() && reply.read_size() == 4);
+  const auto attachment = call.response_attachment().to_string();
+  std::vector<quorumkit::braft::FilePiece> pieces;
+  assert(!quorumkit::braft::DecodeFilePieces(attachment, 5, 4, pieces));
+  assert(pieces.size() == 1 && pieces.front().offset == 5 && pieces.front().data == "data");
+
+  call.Reset();
+  reply.Clear();
+  service.get_file(&call, &request, &reply, nullptr);
+  assert(call.ErrorCode() == ENOENT && !reply.has_eof() && braft::file_service_remove(id) == -1);
+  server.Stop(0);
+  server.Join();
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_file_check_hole", "false").empty());
+}
+#endif
+
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
 class TrackingFileSystem final : public braft::PosixFileSystemAdaptor {
  public:
@@ -312,6 +410,9 @@ int main() {
   FinishPartialWrite();
 #ifdef QUORUMKIT_BRAFT_FILE_READER
   ReadSnapshotDirectory();
+#endif
+#ifdef QUORUMKIT_BRAFT_FILE_SERVICE
+  ServeRegisteredFile();
 #endif
 
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-braft-fs.XXXXXX").string();
