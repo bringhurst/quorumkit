@@ -7,7 +7,7 @@
 #include <mutex>
 #include <stop_token>
 
-#include "blocking_rpc.hpp"
+#include "rpc_call.hpp"
 
 namespace quorumkit::braft::detail {
 

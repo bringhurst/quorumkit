@@ -15,10 +15,10 @@
 #include <utility>
 
 #include "append_entries.pb.h"
-#include "blocking_rpc.hpp"
 #include "cli.pb.h"
 #include "ip_address.hpp"
 #include "request_vote.pb.h"
+#include "rpc_call.hpp"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
 
@@ -297,10 +297,8 @@ std::unique_ptr<pb::Service> MakeAddressedCliRpcService(AddressedRpcDispatch dis
   return MakeService(RpcMethod::kGetLeader, std::move(dispatch));
 }
 
-namespace {
-
-std::optional<brpc::CallId> DispatchRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& packet,
-                                        RpcReply reply) {
+std::optional<brpc::CallId> detail::StartRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& packet,
+                                             RpcReply reply) {
   const auto* descriptor = RpcSchema().Method(method);
   if (descriptor == nullptr) {
     reply(std::make_error_code(std::errc::invalid_argument), {});
@@ -331,10 +329,8 @@ std::optional<brpc::CallId> DispatchRpc(brpc::Channel& channel, RpcMethod method
   return id;
 }
 
-}  // namespace
-
 void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcReply reply) {
-  (void)DispatchRpc(channel, method, packet, std::move(reply));
+  (void)detail::StartRpc(channel, method, packet, std::move(reply));
 }
 
 std::error_code detail::CallRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& request, RpcPacket& response,
@@ -346,7 +342,7 @@ std::error_code detail::CallRpc(brpc::Channel& channel, RpcMethod method, const 
 
   auto done = std::make_shared<std::promise<std::error_code>>();
   auto completed = done->get_future();
-  const auto id = DispatchRpc(channel, method, request, [&response, done](auto error, auto packet) {
+  const auto id = StartRpc(channel, method, request, [&response, done](auto error, auto packet) {
     response = std::move(packet);
     done->set_value(error);
   });
