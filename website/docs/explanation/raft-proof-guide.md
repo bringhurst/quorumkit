@@ -350,8 +350,11 @@ adds no acknowledgment to the queue and forgets its commit index.
 were committed. `failed_suffix_disk_tip` checks the tip used for the
 next vote. `failed_suffix_was_proposed` traces each surviving command
 to its original index by comparing the partial disk to the full edit.
-These results cover one failed append from a fixed voter history.
-The partial edit need not be an ordinary cluster step.
+`failed_same_term_append_keeps_proposal` also protects a prefix from
+replays in the term that wrote it. The cut leaves the common entries in
+place even if the follower has not learned a commit. These results cover
+one failed append from a fixed voter history. The partial edit need not
+be an ordinary cluster step.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the

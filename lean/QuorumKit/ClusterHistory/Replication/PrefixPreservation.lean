@@ -13,14 +13,16 @@ in either case, even after the receiver has restarted.
 
 namespace QuorumKit.ClusterHistory
 
-/-- A request from the term of an original write preserves its prefix
-at a receiver that already has it. Election safety identifies the sender
-with the writer. The same campaign can only grow its log. -/
-theorem same_term_append_keeps_proposal {voters before append} (reached : Reached voters before)
+/-- Election safety identifies the sender of a same-term append with
+the writer. In that campaign the log can only grow. The log at send
+time either contains the proposal or is a prefix of it. -/
+theorem same_term_send_comparable_proposal {voters before append} (reached : Reached voters before)
     (queued : Message.append append ∈ before.network) (write : Proposal) (member : write ∈ before.proposals)
-    (sameTerm : append.term = write.entry.term)
-    (localHas : write.prior ++ [write.entry] <+: (before.nodes append.recipient).entries) :
-    write.prior ++ [write.entry] <+: ((before.handleAppend append).nodes append.recipient).entries := by
+    (sameTerm : append.term = write.entry.term) :
+    ∃ sent, Reached voters sent ∧ Continues voters sent before ∧
+      (∃ prev count, (sent.nodes append.sender).makeAppend append.sender append.recipient prev count = some append) ∧
+      (write.prior ++ [write.entry] <+: (sent.nodes append.sender).entries ∨
+        (sent.nodes append.sender).entries <+: write.prior ++ [write.entry]) := by
   obtain ⟨sent, earlier, later, source⟩ := append_follows_leader_send reached append queued
   obtain ⟨campaign, active, won⟩ := source.electedSender
   obtain ⟨prev, count, made⟩ := source.made
@@ -32,7 +34,7 @@ theorem same_term_append_keeps_proposal {voters before append} (reached : Reache
     electedAtWrite (campaignTerm.trans (term.trans writeTerm.symm))
   have owner := sender.symm.trans (sameWriter.trans author)
 
-  apply append_keeps_comparable_prefix earlier later made localHas
+  refine ⟨sent, earlier, later, ⟨prev, count, made⟩, ?_⟩
   by_cases present : write ∈ sent.proposals
   · -- The sender had already written the entry when it queued the batch.
     left
@@ -48,5 +50,15 @@ theorem same_term_append_keeps_proposal {voters before append} (reached : Reache
     have grows := (campaign_grows_prefix path write.leader (atTerm.trans term.symm) (by simp [live])).2
     rw [base] at grows
     exact grows.trans (List.prefix_append _ _)
+
+/-- A same-term replay preserves a proposal already on the receiver's disk. -/
+theorem same_term_append_keeps_proposal {voters before append} (reached : Reached voters before)
+    (queued : Message.append append ∈ before.network) (write : Proposal) (member : write ∈ before.proposals)
+    (sameTerm : append.term = write.entry.term)
+    (localHas : write.prior ++ [write.entry] <+: (before.nodes append.recipient).entries) :
+    write.prior ++ [write.entry] <+: ((before.handleAppend append).nodes append.recipient).entries := by
+  obtain ⟨_, earlier, later, ⟨_, _, made⟩, compatible⟩ :=
+    same_term_send_comparable_proposal reached queued write member sameTerm
+  exact append_keeps_comparable_prefix earlier later made localHas compatible
 
 end QuorumKit.ClusterHistory

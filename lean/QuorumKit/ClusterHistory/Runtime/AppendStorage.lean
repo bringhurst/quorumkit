@@ -1,5 +1,5 @@
-import QuorumKit.ClusterHistory.Log.Provenance
 import QuorumKit.ClusterHistory.Log.Tips
+import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 
 /-!
 # Append delivery through storage
@@ -102,6 +102,53 @@ theorem failed_append_keeps_commit {node stopped : Node} {append : Append} {disk
     simpa [Node.interruptedEdit, Node.log, commandLog] using
       planAppend_partial_write_keeps_committed Entry.term node.log append.request edit (node.planReceive_edit planned)
         written
+
+private theorem drop_prefix {α : Type} {xs ys : List α} (shared : xs <+: ys) (count : Nat) :
+    xs.drop count <+: ys.drop count := by
+  obtain ⟨tail, rfl⟩ := shared
+  rw [List.drop_append]
+  exact List.prefix_append _ _
+
+/-- A batch from a sender with a compatible log cannot cut a common
+prefix. It either ends before the prefix ends or matches every entry
+in the overlap. This also protects a prefix whose commit index the
+recipient has not learned. -/
+theorem failed_append_keeps_shared_prefix {node sender stopped : Node} {append : Append} {disk : AppendDisk}
+    {senderId recipient : Peer} {prev count : Nat} {common : List Entry}
+    (made : sender.makeAppend senderId recipient prev count = some append)
+    (localHas : common <+: node.entries) (senderHas : common <+: sender.entries ∨ sender.entries <+: common)
+    (failed : node.afterFailedAppend append disk = some stopped) : common <+: stopped.entries := by
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ localHas
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ localHas
+  | suffix written =>
+    obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
+    obtain ⟨_, _, _, _, batch⟩ := Node.makeAppend_source made
+    have shared : common.drop append.request.prevIndex <+: append.request.entries ∨
+        append.request.entries <+: common.drop append.request.prevIndex := by
+      rw [batch]
+      rcases senderHas with longer | shorter
+      · exact List.prefix_or_prefix_of_prefix (drop_prefix longer _) (List.take_prefix _ _)
+      · exact Or.inr ((List.take_prefix _ _).trans (drop_prefix shorter _))
+    have kept := planAppend_keeps_comparable_on_disk Entry.term node.log append.request localHas
+      (by simpa [Node.log, commandLog] using shared) (node.planReceive_edit planned)
+    exact List.prefix_append_of_prefix kept
+
+/-- A failed same-term replay preserves an earlier proposal even when
+it reaches the cut and writes none of the replacement batch. -/
+theorem failed_same_term_append_keeps_proposal {voters before append stopped disk} (reached : Reached voters before)
+    (queued : Message.append append ∈ before.network) (write : Proposal) (member : write ∈ before.proposals)
+    (sameTerm : append.term = write.entry.term)
+    (localHas : write.prior ++ [write.entry] <+: (before.nodes append.recipient).entries)
+    (failed : (before.nodes append.recipient).afterFailedAppend append disk = some stopped) :
+    write.prior ++ [write.entry] <+: stopped.entries := by
+  obtain ⟨_, _, _, ⟨_, _, made⟩, compatible⟩ :=
+    same_term_send_comparable_proposal reached queued write member sameTerm
+  exact failed_append_keeps_shared_prefix made localHas compatible failed
 
 /-- The first write raises the term or leaves it alone. It never clears
 or replaces a vote within its term, even if later writes fail. -/
