@@ -153,6 +153,38 @@ theorem GrantHistory.Ledger.deliverVote {cluster after slot write} (sound : Gran
           exact taken.2 ▸ surviving_vote_ledger sound voter request
     | grant _ | append _ | acknowledged _ => simp [ClusterHistory.deliverVote, queued] at taken
 
+/-- A vote delivery can add a disk grant. It never removes an earlier one. -/
+theorem deliverVote_keeps_grants {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) : cluster.grants ⊆ after.grants := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        cases write with
+        | written =>
+          simp [deliverVote, queued, online] at taken
+          subst after
+          simp only [Cluster.handleRequest]
+          split
+          · exact fun _ member => List.mem_cons_of_mem _ member
+          · exact fun _ member => member
+        | lost =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          exact fun _ member => member
+        | survived =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          simp only [stopAfterVote]
+          split
+          · exact fun _ member => List.mem_cons_of_mem _ member
+          · exact fun _ member => member
+    | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
+
 /-- A storage failure cannot publish a reply, even if the vote survives. -/
 theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠ .written)
     (taken : deliverVote cluster slot write = some after) : after.network = cluster.network := by
