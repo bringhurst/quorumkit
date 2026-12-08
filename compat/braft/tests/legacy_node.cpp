@@ -936,7 +936,7 @@ class SnapshotFileSystem final : public braft::PosixFileSystemAdaptor {
     }
 
     auto* opened = PosixFileSystemAdaptor::open(path, flags, meta, error);
-    return opened ? new TestFile(*this, opened) : nullptr;
+    return opened ? new TestFile(*this, opened, *file) : nullptr;
   }
 
   bool open_snapshot(const std::string&) override {
@@ -957,10 +957,13 @@ class SnapshotFileSystem final : public braft::PosixFileSystemAdaptor {
  private:
   class TestFile final : public braft::FileAdaptor {
    public:
-    TestFile(SnapshotFileSystem& fs, braft::FileAdaptor* file) : fs_(fs), file_(file) {}
+    TestFile(SnapshotFileSystem& fs, braft::FileAdaptor* file, const braft::LocalFileMeta& meta)
+        : fs_(fs), file_(file), meta_(meta) {}
 
     ssize_t write(const butil::IOBuf& data, off_t offset) override { return file_->write(data, offset); }
+
     ssize_t read(butil::IOPortal* output, off_t offset, size_t size) override {
+      assert(meta_.user_meta() == "schema=1" && meta_.checksum() == "test-checksum");
       ++fs_.reads;
       return file_->read(output, offset, size);
     }
@@ -973,6 +976,7 @@ class SnapshotFileSystem final : public braft::PosixFileSystemAdaptor {
     }
 
     bool close() override {
+      assert(meta_.user_meta() == "schema=1" && meta_.checksum() == "test-checksum");
       ++fs_.closes;
       return file_->close();
     }
@@ -980,6 +984,7 @@ class SnapshotFileSystem final : public braft::PosixFileSystemAdaptor {
    private:
     SnapshotFileSystem& fs_;
     std::unique_ptr<braft::FileAdaptor> file_;
+    const braft::LocalFileMeta& meta_;
   };
 
   bool fail_sync_;
