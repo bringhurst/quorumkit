@@ -21,7 +21,7 @@ main proofs sit together in `ClusterHistory/`.
 | [`DurableMatches.lean`][durable-matches] | Tie each match a leader counts to a follower's write of that prefix. | Raft Figure 2, §5.3 |
 | [`Commit.lean`][cluster-commit] | Show that each leader commit has a majority of disk writes of the chosen prefix. | Raft §5.4.2 |
 | [`LeaderCompleteness.lean`][leader-completeness] | Show that a later leader has the committed prefix when it wins. | Raft §5.4.3 |
-| [`StateMachineSafety.lean`][state-machine-safety] | Show that apply and replay use the same command at each index. | Raft Figure 3 |
+| [`StateMachineSafety.lean`][state-machine-safety] | Apply and replay consume the same committed sequence and compute the same state at each index. | Raft Figure 3 |
 
 `Model/` gives the facts from a [cluster step][step-facts]. It follows
 [votes][vote-history] from disk to campaigns and relates the term-only
@@ -228,12 +228,19 @@ commit again before replaying. A step records the index and full command it appl
 The record is part of the proof history and does not affect decisions.
 
 `applied_command_was_committed` follows each apply event to the original
-leader commit. `applied_commands_agree` compares two such events at
-one index. They apply the same command, including when a replica applies
-the entry again after restart. This proves agreement on apply inputs in
-the fixed voter model with interrupted appends and no snapshots. Client
-responses, the effects of a command, and the storage used by a real
-application need separate proofs.
+leader commit. `applied_commands_agree` compares two such events at one
+index. They apply the same command, including on replay after restart.
+
+`committedEntries` picks the longest recorded commit. Every other commit
+is a prefix, so a late record for an earlier index cannot shorten that
+sequence. `applied_prefix` shows that each replica applies an initial part
+of the sequence in order. `machineState_at_applied` gives the result of
+running a deterministic transition from the common initial state through
+that prefix. At the same applied index the values agree.
+
+This is the fixed voter model with interrupted appends and no snapshots.
+Client response timing, external side effects, and application storage
+need separate proofs.
 
 ### Follow a voter change
 
