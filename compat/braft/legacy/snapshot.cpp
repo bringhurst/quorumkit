@@ -3,6 +3,9 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/storage.h>
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+#include <braft/snapshot.h>
+#endif
 #include <brpc/channel.h>
 #include <fcntl.h>
 
@@ -10,6 +13,7 @@
 #include <cerrno>
 #include <chrono>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -27,6 +31,7 @@
 #include "log_flags.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "services.hpp"
 #include "snapshot_throttle.hpp"
 
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
@@ -155,11 +160,14 @@ class Reader final : public ::braft::SnapshotReader {
  public:
   Reader(const fs::path& directory, const SnapshotManifest& manifest)
       : directory_(directory.string()), manifest_(manifest) {}
-  Reader(LocalSnapshots* owner, PublishedSnapshot snapshot, detail::File lock)
+  Reader(LocalSnapshots* owner, PublishedSnapshot snapshot, detail::File lock, butil::EndPoint address,
+         std::shared_ptr<const SnapshotRateLimit> rate)
       : directory_(snapshot.directory.string()),
         manifest_(std::move(snapshot.manifest)),
         owner_(owner),
-        lock_(std::move(lock)) {}
+        lock_(std::move(lock)),
+        address_(address),
+        rate_(std::move(rate)) {}
 
   std::string get_path() override { return directory_; }
   void list_files(std::vector<std::string>* names) override { ListFiles(manifest_.files, names); }
@@ -182,7 +190,25 @@ class Reader final : public ::braft::SnapshotReader {
     return 0;
   }
 
-  std::string generate_uri_for_copy() override { return {}; }
+  std::string generate_uri_for_copy() override {
+    std::scoped_lock lock(export_mutex_);
+    if (exported_.reader) {
+      return exported_.uri;
+    }
+
+    auto runtime = address_.port > 0 ? FindRuntime(address_) : nullptr;
+    if (!runtime) {
+      return {};
+    }
+
+    const PublishedSnapshot snapshot{.directory = directory_, .manifest = manifest_};
+    const auto address = butil::endpoint2str(address_);
+    if (runtime->ExportSnapshot(snapshot, address.c_str(), exported_, rate_)) {
+      return {};
+    }
+
+    return exported_.uri;
+  }
   LocalSnapshots* Owner() const { return owner_; }
   const SnapshotManifest& Manifest() const { return manifest_; }
 
@@ -191,6 +217,10 @@ class Reader final : public ::braft::SnapshotReader {
   SnapshotManifest manifest_;
   LocalSnapshots* owner_ = nullptr;
   detail::File lock_{-1};
+  butil::EndPoint address_;
+  std::shared_ptr<const SnapshotRateLimit> rate_;
+  std::mutex export_mutex_;
+  SnapshotExport exported_;
 };
 
 std::error_code CheckSnapshotPath(const fs::path& path, detail::MissingDirectory missing) {
@@ -282,14 +312,16 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
     return Publish(closed->Stage()).value();
   }
 
-  ::braft::SnapshotReader* open() override {
+  ::braft::SnapshotReader* open() override { return OpenAt({}); }
+
+  ::braft::SnapshotReader* OpenAt(butil::EndPoint address) {
     std::scoped_lock lock(mutex_);
     if (const int error = Ready()) {
       errno = error;
       return nullptr;
     }
 
-    return OpenLatest();
+    return OpenLatest(address);
   }
 
   int close(::braft::SnapshotReader* reader) override {
@@ -304,8 +336,10 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
   }
 
   ::braft::SnapshotReader* copy_from(const std::string& uri) override;
-  ::braft::SnapshotCopier* start_to_copy_from(const std::string& uri) override;
+  ::braft::SnapshotCopier* start_to_copy_from(const std::string& uri) override { return StartCopy(uri, {}); }
   int close(::braft::SnapshotCopier* copier) override;
+
+  ::braft::SnapshotCopier* StartCopy(const std::string& uri, butil::EndPoint address);
 
   int set_filter_before_copy_remote() override {
     std::scoped_lock lock(mutex_);
@@ -343,7 +377,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
  private:
   class Copier;
 
-  Reader* OpenLatest() {
+  Reader* OpenLatest(butil::EndPoint address) {
     std::optional<PublishedSnapshot> snapshot;
     if (auto ec = detail::LoadRestorableSnapshot(path_, snapshot)) {
       errno = ec.value();
@@ -360,7 +394,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return nullptr;
     }
 
-    return new Reader(this, std::move(*snapshot), std::move(directory));
+    return new Reader(this, std::move(*snapshot), std::move(directory), address, MakeSnapshotRateLimit(throttle_));
   }
 
   std::error_code Publish(StagedSnapshot& stage) {
@@ -391,7 +425,8 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
     return ec;
   }
 
-  std::error_code FinishCopy(StagedSnapshot& stage, std::stop_token stop, ::braft::SnapshotReader*& reader) {
+  std::error_code FinishCopy(StagedSnapshot& stage, std::stop_token stop, butil::EndPoint address,
+                             ::braft::SnapshotReader*& reader) {
     std::scoped_lock lock(mutex_);
     if (stop.stop_requested()) {
       return std::make_error_code(std::errc::operation_canceled);
@@ -406,7 +441,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return ec;
     }
 
-    auto* latest = OpenLatest();
+    auto* latest = OpenLatest(address);
     if (!latest) {
       return detail::SysError();
     }
@@ -449,7 +484,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
 
 class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
  public:
-  explicit Copier(LocalSnapshots& storage) : storage_(storage) {}
+  Copier(LocalSnapshots& storage, butil::EndPoint address) : storage_(storage), address_(address) {}
   ~Copier() override {
     cancel();
     join();
@@ -518,7 +553,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
     std::error_code ec;
     auto stage = StagedSnapshot::Download(storage_.path_, id, download, fetch, ec, retry);
     if (stage) {
-      ec = storage_.FinishCopy(*stage, stop, reader_);
+      ec = storage_.FinishCopy(*stage, stop, address_, reader_);
     }
 
     if (ec) {
@@ -527,6 +562,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
   }
 
   LocalSnapshots& storage_;
+  butil::EndPoint address_;
   brpc::Channel channel_;
   std::stop_source stop_;
   std::thread worker_;
@@ -535,15 +571,14 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
   bool claimed_ = false;
 };
 
-::braft::SnapshotReader* LocalSnapshots::copy_from(const std::string& uri) {
-  auto* copier = start_to_copy_from(uri);
+::braft::SnapshotReader* WaitForCopy(::braft::SnapshotStorage& store, ::braft::SnapshotCopier* copier) {
   if (!copier) {
     return nullptr;
   }
 
   auto* reader = copier->get_reader();
   const auto error = copier->error_code();
-  close(copier);
+  store.close(copier);
   if (!reader) {
     errno = error;
   }
@@ -551,7 +586,11 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
   return reader;
 }
 
-::braft::SnapshotCopier* LocalSnapshots::start_to_copy_from(const std::string& uri) {
+::braft::SnapshotReader* LocalSnapshots::copy_from(const std::string& uri) {
+  return WaitForCopy(*this, start_to_copy_from(uri));
+}
+
+::braft::SnapshotCopier* LocalSnapshots::StartCopy(const std::string& uri, butil::EndPoint address) {
   SnapshotDownloadOptions options;
   {
     std::scoped_lock lock(mutex_);
@@ -570,7 +609,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
     return nullptr;
   }
 
-  auto copier = std::make_unique<Copier>(*this);
+  auto copier = std::make_unique<Copier>(*this, address);
   if (auto ec = copier->Start(source, std::move(options))) {
     errno = ec.value();
     return nullptr;
@@ -611,9 +650,58 @@ std::error_code SnapshotError(int code) {
   return {code, std::generic_category()};
 }
 
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+// The installed braft headers define the layout of LocalSnapshotStorage.
+// Keep the directory owner outside that object.
+struct SnapshotStores {
+  std::mutex mutex;
+  std::map<const ::braft::LocalSnapshotStorage*, std::unique_ptr<LocalSnapshots>> stores;
+};
+
+SnapshotStores& Stores() {
+  // A caller can destroy a static store after main has returned.
+  static auto* const stores = new SnapshotStores;
+  return *stores;
+}
+
+LocalSnapshots* Backing(const ::braft::LocalSnapshotStorage* key, const std::string& path) {
+  auto& registry = Stores();
+  std::scoped_lock lock(registry.mutex);
+  if (const auto found = registry.stores.find(key); found != registry.stores.end()) {
+    return found->second.get();
+  }
+
+  auto local = LocalPath(path, "");
+  if (!local) {
+    errno = EINVAL;
+    return nullptr;
+  }
+
+  auto store = std::make_unique<LocalSnapshots>(std::move(*local));
+  auto* result = store.get();
+  registry.stores.emplace(key, std::move(store));
+  return result;
+}
+
+void ReleaseBacking(const ::braft::LocalSnapshotStorage* key) {
+  auto& registry = Stores();
+  decltype(registry.stores)::node_type closing;
+  {
+    std::scoped_lock lock(registry.mutex);
+    closing = registry.stores.extract(key);
+  }
+}
+#endif
+
 }  // namespace
 
-::braft::SnapshotStorage* CreateLocalSnapshotStorage(const fs::path& path) { return new LocalSnapshots(path); }
+::braft::SnapshotStorage* CreateLocalSnapshotStorage(const fs::path& path) {
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  return new ::braft::LocalSnapshotStorage(path.string());
+#else
+  return new LocalSnapshots(path);
+#endif
+}
 
 butil::Status DestroyLocalSnapshotStorage(const fs::path& path) {
   if (auto ec = CheckSnapshotPath(path, detail::MissingDirectory::kAllow)) {
@@ -679,3 +767,97 @@ std::error_code LoadSnapshot(::braft::StateMachine& machine, const std::filesyst
 }
 
 }  // namespace quorumkit::braft::legacy
+
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+namespace braft {
+namespace {
+
+namespace legacy = quorumkit::braft::legacy;
+
+}  // namespace
+
+const char* LocalSnapshotStorage::_s_temp_path = "temp";
+
+LocalSnapshotStorage::LocalSnapshotStorage(const std::string& path)
+    : _path(path), _filter_before_copy_remote(false), _last_snapshot_index(0) {}
+
+LocalSnapshotStorage::~LocalSnapshotStorage() { legacy::ReleaseBacking(this); }
+
+int LocalSnapshotStorage::init() {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->init() : EINVAL;
+}
+
+SnapshotWriter* LocalSnapshotStorage::create() {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->create() : nullptr;
+}
+
+int LocalSnapshotStorage::close(SnapshotWriter* writer) {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->close(writer) : EINVAL;
+}
+
+SnapshotReader* LocalSnapshotStorage::open() {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->OpenAt(_addr) : nullptr;
+}
+
+int LocalSnapshotStorage::close(SnapshotReader* reader) {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->close(reader) : EINVAL;
+}
+
+SnapshotReader* LocalSnapshotStorage::copy_from(const std::string& uri) {
+  return legacy::WaitForCopy(*this, start_to_copy_from(uri));
+}
+
+SnapshotCopier* LocalSnapshotStorage::start_to_copy_from(const std::string& uri) {
+  const bool copy_payload = []<class Store>(const Store& self) {
+    if constexpr (requires { self._copy_file; }) {
+      return self._copy_file;
+    }
+
+    return true;
+  }(*this);
+  if (!copy_payload) {
+    errno = EOPNOTSUPP;
+    return nullptr;
+  }
+
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->StartCopy(uri, _addr) : nullptr;
+}
+
+int LocalSnapshotStorage::close(SnapshotCopier* copier) {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->close(copier) : EINVAL;
+}
+
+int LocalSnapshotStorage::set_filter_before_copy_remote() {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->set_filter_before_copy_remote() : EINVAL;
+}
+
+int LocalSnapshotStorage::set_file_system_adaptor(FileSystemAdaptor* fs) {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->set_file_system_adaptor(fs) : EINVAL;
+}
+
+int LocalSnapshotStorage::set_snapshot_throttle(SnapshotThrottle* throttle) {
+  auto* store = legacy::Backing(this, _path);
+  return store ? store->set_snapshot_throttle(throttle) : EINVAL;
+}
+
+SnapshotStorage* LocalSnapshotStorage::new_instance(const std::string& path) const {
+  const auto local = legacy::LocalPath(path, "");
+  return local ? legacy::CreateLocalSnapshotStorage(*local) : nullptr;
+}
+
+butil::Status LocalSnapshotStorage::gc_instance(const std::string& path) const {
+  const auto local = legacy::LocalPath(path, "");
+  return local ? legacy::DestroyLocalSnapshotStorage(*local) : butil::Status{EINVAL, "Invalid snapshot path"};
+}
+
+}  // namespace braft
+#endif

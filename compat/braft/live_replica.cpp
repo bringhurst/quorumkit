@@ -257,6 +257,12 @@ std::string LiveRuntime::Address() const { return impl_->endpoint->Address(); }
 
 bool LiveRuntime::CliEnabled() const { return impl_->cli_enabled; }
 
+std::error_code LiveRuntime::ExportSnapshot(const PublishedSnapshot& snapshot, std::string_view address,
+                                            SnapshotExport& offer,
+                                            std::shared_ptr<const SnapshotRateLimit> rate_limit) {
+  return impl_->endpoint->Export(snapshot, address, offer, std::move(rate_limit));
+}
+
 struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   using Event = std::function<void(Impl&)>;
 
