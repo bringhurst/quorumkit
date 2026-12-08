@@ -305,7 +305,9 @@ private theorem execute_at_index {machine : Machine α} (reads : List (ReadObser
         Machine.executeAll, Machine.execute, Machine.apply] at batch ⊢
       simp [batch]
 
-private theorem execute_schedule_from {machine : Machine α} (reads : List (ReadObservation α))
+/-- Replay observations that agree with their prefixes. The offset and
+initial state describe the prefix before this slice. -/
+theorem execute_schedule_from {machine : Machine α} (reads : List (ReadObservation α))
     (entries : List Entry) (offset : Nat) (state : α)
     (agrees : ∀ read ∈ reads, offset < read.index → read.index ≤ offset + entries.length →
       read.value = (entries.take (read.index - offset)).foldl machine.apply state) :
