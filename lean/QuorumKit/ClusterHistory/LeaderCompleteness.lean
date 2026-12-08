@@ -81,10 +81,10 @@ private theorem QuorumCommit.later_wins_keep_prefix {voters before last record}
     -- That grant was needed to win. On the path after it the election
     -- records this exact log. Its campaign has grown since it started.
     obtain ⟨action, taken⟩ := vote.taken
-    obtain ⟨atWin, toWin, _, wonWith⟩ := victory_follows_step vote.reached taken vote.later
+    obtain ⟨atWin, toWin, _, wonWith⟩ := vote.reached.with_storage.victory_follows_step taken vote.later.with_storage
       (fun old => vote.pending (Victory.winner old)) recorded
     exact wonWith.entries ▸ startHas.trans
-      (vote.compared.live_campaign_extends_start toWin wonWith.term (by simp [wonWith.live]))
+      (vote.compared.with_storage.live_campaign_extends_start toWin wonWith.term (by simp [wonWith.live]))
 
 /-- Every later leader was elected with the full committed prefix.
 This holds even if the old leader recorded its commit after that

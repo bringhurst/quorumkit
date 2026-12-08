@@ -390,8 +390,12 @@ for a vote in the same history. A request uses the candidate's log when
 it started the election. A vote uses the voter's log when the request
 arrives, including any earlier recovery. `StorageComparedGrant.candidate_has_prefix`
 uses that comparison and the prefix from earlier winning terms.
-Leader completeness and apply agreement still use the history without
-interrupted suffix writes.
+`StorageReached.winning_campaign_unique` shows that the winning vote set
+is also fixed. `StorageReached.victory_prefix_of_live_campaign` traces a
+live leader's log back to the instant it won. An interrupted append cannot
+start a campaign or replace the recorded vote set. Leader completeness
+and apply agreement still use the history without interrupted suffix
+writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the

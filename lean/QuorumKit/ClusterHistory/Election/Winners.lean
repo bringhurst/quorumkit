@@ -5,8 +5,9 @@ import QuorumKit.ClusterHistory.Log.WriteIndexes
 
 Election safety identifies the candidate for a term. For this model the
 full winning vote set is fixed as well. Winning stops vote counting, and
-a crash or step-down ends the campaign. A candidate cannot replace that
-campaign at the same term.
+a crash or step-down ends the campaign. An interrupted append also ends
+the recipient's campaign. A candidate cannot replace a winning campaign
+at the same term.
 -/
 
 namespace QuorumKit.ClusterHistory
@@ -18,12 +19,12 @@ private def KeepsWinner (node : Node) (winner : Campaign) : Prop :=
 
 /-- A newly recorded win names the live campaign at the end of the step. -/
 private theorem new_winner {voters before after} (facts : StepFacts voters before after)
-    (reached : Reached voters after) {winner : Campaign} (member : winner ∈ after.winners) :
+    (reached : StorageReached voters after) {winner : Campaign} (member : winner ∈ after.winners) :
     winner ∈ before.winners ∨ ((after.nodes winner.candidate).campaign = some winner ∧
       (after.nodes winner.candidate).hard.term = winner.term) := by
   have identify (peer : Peer) (active : (after.nodes peer).campaign = some winner) :
       (after.nodes winner.candidate).campaign = some winner ∧ (after.nodes winner.candidate).hard.term = winner.term := by
-    obtain ⟨owner, term, _⟩ := active_campaign_identity reached peer winner active
+    obtain ⟨owner, term, _⟩ := reached.active_campaign_identity peer winner active
     simpa only [owner] using And.intro active term.symm
   cases facts <;> try exact Or.inl member
   case start peer hard campaign started =>
@@ -107,33 +108,54 @@ private theorem keep_old_winner {voters before after action winner}
     by_cases samePeer : winner.candidate = peer <;> simpa [Cluster.update, samePeer] using active
   case send | drop | unchanged => exact beforeWin c active
 
-private theorem reached_keeps_winner {voters after} (reached : Reached voters after)
+private theorem failed_append_keeps_winner {before after slot disk winner}
+    (taken : failAppend before slot disk = some after)
+    (known : KeepsWinner (before.nodes winner.candidate) winner) :
+    KeepsWinner (after.nodes winner.candidate) winner := by
+  obtain ⟨append, stopped, _, _, failed, rfl⟩ := failAppend_result taken
+  by_cases localCandidate : winner.candidate = append.recipient
+  · have term := UInt64.le_trans known.1 (localCandidate ▸ (failed_append_preserves_vote failed).1)
+    simpa [KeepsWinner, Cluster.update, localCandidate, failed_append_ends_campaign failed] using term
+  · simpa [Cluster.update, localCandidate] using known
+
+private theorem reached_keeps_winner {voters after} (reached : StorageReached voters after)
     (winner : Campaign) (member : winner ∈ after.winners) : KeepsWinner (after.nodes winner.candidate) winner := by
   induction reached with
   | initial => simp at member
   | next prior action taken ih =>
     rcases new_winner (step_facts taken) (.next prior action taken) member with old | ⟨active, term⟩
-    · exact keep_old_winner taken (winning_campaign_has_grants prior winner old).1 (ih old)
+    · exact keep_old_winner taken (prior.winning_campaign_has_grants winner old).1 (ih old)
     · exact ⟨UInt64.le_of_eq term.symm, fun _ _ current => Option.some.inj (current.symm.trans active)⟩
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, _, updated⟩ := failAppend_result taken
+    rw [updated] at member
+    exact failed_append_keeps_winner taken (ih member)
 
 /-- Every term in a run has at most one winning set of votes. The
 candidate does not count another reply after it becomes leader. -/
-theorem winning_campaign_unique {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.winning_campaign_unique {voters cluster} (reached : StorageReached voters cluster)
     (a b : Campaign) (first : a ∈ cluster.winners) (second : b ∈ cluster.winners) (term : a.term = b.term) : a = b := by
   induction reached with
   | initial => simp at first
   | next prior action taken ih =>
-    have now := Reached.next prior action taken
+    have now := StorageReached.next prior action taken
     have facts := step_facts taken
-    have candidate := election_safety now a b first second term
+    have candidate := now.election_safety a b first second term
     rcases new_winner facts now first with oldA | ⟨liveA, termA⟩ <;>
       rcases new_winner facts now second with oldB | ⟨liveB, termB⟩
     · exact ih oldA oldB
-    · have known := keep_old_winner taken (winning_campaign_has_grants prior a oldA).1 (reached_keeps_winner prior a oldA)
+    · have known := keep_old_winner taken (prior.winning_campaign_has_grants a oldA).1 (reached_keeps_winner prior a oldA)
       exact (known.2 (by simpa only [candidate, term] using termB) b (by simpa only [candidate] using liveB)).symm
-    · have known := keep_old_winner taken (winning_campaign_has_grants prior b oldB).1 (reached_keeps_winner prior b oldB)
+    · have known := keep_old_winner taken (prior.winning_campaign_has_grants b oldB).1 (reached_keeps_winner prior b oldB)
       exact known.2 (by simpa only [← candidate, ← term] using termA) a (by simpa only [← candidate] using liveA)
     · exact Option.some.inj (liveA.symm.trans (candidate.symm ▸ liveB))
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    exact ih first second
+
+theorem winning_campaign_unique {voters cluster} (reached : Reached voters cluster)
+    (a b : Campaign) (first : a ∈ cluster.winners) (second : b ∈ cluster.winners) (term : a.term = b.term) : a = b :=
+  reached.with_storage.winning_campaign_unique a b first second term
 
 /-- The log recorded at the instant the candidate won. -/
 structure WonWith (cluster : Cluster) (victory : Victory) : Prop where
@@ -144,12 +166,13 @@ structure WonWith (cluster : Cluster) (victory : Victory) : Prop where
 theorem Victory.winner {cluster : Cluster} {victory : Victory} (member : victory ∈ cluster.victories) :
     victory.campaign ∈ cluster.winners := List.mem_map_of_mem member
 
-private theorem added_victory {voters before after action} (reached : Reached voters before)
+private theorem added_victory {voters before after action} (reached : StorageReached voters before)
     (taken : step voters before action = some after) {victory : Victory} (member : victory ∈ after.victories) :
     victory ∈ before.victories ∨ WonWith after victory := by
   have identify (peer : Peer) (active : (after.nodes peer).campaign = some victory.campaign)
       (entries : (after.nodes peer).entries = victory.entries) : WonWith after victory := by
-    obtain ⟨owner, term, _⟩ := active_campaign_identity (.next reached action taken) peer victory.campaign active
+    have next := StorageReached.next reached action taken
+    obtain ⟨owner, term, _⟩ := next.active_campaign_identity peer victory.campaign active
     exact ⟨by simpa only [owner] using active, by simpa only [owner] using term.symm,
       by simpa only [owner] using entries⟩
   cases step_facts taken <;> try exact Or.inl member
@@ -177,11 +200,11 @@ private theorem added_victory {voters before after action} (reached : Reached vo
 
 /-- Find the win along this part of the run. If the win is new, this
 point is at or after the first step in the path. -/
-theorem victory_follows_step {voters before after last action} (reached : Reached voters before)
-    (taken : step voters before action = some after) (path : Continues voters after last)
+theorem StorageReached.victory_follows_step {voters before after last action} (reached : StorageReached voters before)
+    (taken : step voters before action = some after) (path : StorageContinues voters after last)
     {win : Victory} (new : win ∉ before.victories) (member : win ∈ last.victories) :
-    ∃ electedAt, Continues voters after electedAt ∧ Continues voters electedAt last ∧ WonWith electedAt win := by
-  have reachedAfter := Reached.next reached action taken
+    ∃ electedAt, StorageContinues voters after electedAt ∧ StorageContinues voters electedAt last ∧ WonWith electedAt win := by
+  have reachedAfter := StorageReached.next reached action taken
   induction path with
   | here =>
     rcases added_victory reached taken member with old | won
@@ -192,13 +215,18 @@ theorem victory_follows_step {voters before after last action} (reached : Reache
     · obtain ⟨atWin, first, later, sound⟩ := ih older
       exact ⟨atWin, first, .next later event stepped, sound⟩
     · exact ⟨_, .next earlier event stepped, .here, won⟩
+  | appendFailure prior slot disk failed ih =>
+    obtain ⟨_, _, _, _, _, updated⟩ := failAppend_result failed
+    obtain ⟨atWin, first, later, sound⟩ := ih (by simpa [updated, Cluster.update] using member)
+    exact ⟨atWin, first, .appendFailure later slot disk failed, sound⟩
 
 /-- A leader in the same campaign still extends its log from the win. -/
-theorem victory_prefix_of_live_campaign {voters cluster} (reached : Reached voters cluster) {win : Victory}
-    (member : win ∈ cluster.victories) (active : (cluster.nodes win.campaign.candidate).campaign = some win.campaign)
+theorem StorageReached.victory_prefix_of_live_campaign {voters cluster} (reached : StorageReached voters cluster)
+    {win : Victory} (member : win ∈ cluster.victories)
+    (active : (cluster.nodes win.campaign.candidate).campaign = some win.campaign)
     (term : (cluster.nodes win.campaign.candidate).hard.term = win.campaign.term) :
     win.entries <+: (cluster.nodes win.campaign.candidate).entries := by
-  have source : ∃ electedAt, Continues voters electedAt cluster ∧ WonWith electedAt win := by
+  have source : ∃ electedAt, StorageContinues voters electedAt cluster ∧ WonWith electedAt win := by
     clear active term
     induction reached with
     | initial => simp at member
@@ -207,12 +235,22 @@ theorem victory_prefix_of_live_campaign {voters cluster} (reached : Reached vote
       · obtain ⟨electedAt, path, exactWin⟩ := ih old
         exact ⟨electedAt, .next path action taken, exactWin⟩
       · exact ⟨_, .here, won⟩
+    | appendFailure prior slot disk failed ih =>
+      obtain ⟨_, _, _, _, _, updated⟩ := failAppend_result failed
+      obtain ⟨electedAt, path, exactWin⟩ := ih (by simpa [updated, Cluster.update] using member)
+      exact ⟨electedAt, .appendFailure path slot disk failed, exactWin⟩
   obtain ⟨electedAt, path, exactWin⟩ := source
-  exact exactWin.entries ▸ (campaign_grows_prefix path win.campaign.candidate
+  exact exactWin.entries ▸ (path.campaign_grows_prefix win.campaign.candidate
     (term.trans exactWin.term.symm) (by simp [active])).2
 
+theorem victory_prefix_of_live_campaign {voters cluster} (reached : Reached voters cluster) {win : Victory}
+    (member : win ∈ cluster.victories) (active : (cluster.nodes win.campaign.candidate).campaign = some win.campaign)
+    (term : (cluster.nodes win.campaign.candidate).hard.term = win.campaign.term) :
+    win.entries <+: (cluster.nodes win.campaign.candidate).entries :=
+  reached.with_storage.victory_prefix_of_live_campaign member active term
+
 /-- Record the same victory through subsequent steps. -/
-theorem victory_stays_in_history {voters before after} (path : Continues voters before after)
+theorem StorageContinues.victory_stays_in_history {voters before after} (path : StorageContinues voters before after)
     {win : Victory} (member : win ∈ before.victories) : win ∈ after.victories := by
   induction path with
   | here => exact member
@@ -232,5 +270,12 @@ theorem victory_stays_in_history {voters before after} (path : Continues voters 
       unfold Cluster.handleRequest
       dsimp only
       split <;> exact ih
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    exact ih
+
+theorem victory_stays_in_history {voters before after} (path : Continues voters before after)
+    {win : Victory} (member : win ∈ before.victories) : win ∈ after.victories :=
+  path.with_storage.victory_stays_in_history member
 
 end QuorumKit.ClusterHistory
