@@ -85,7 +85,9 @@ keeps the ledger valid when the write syncs or the voter stops on a
 write error. `Run.request_keeps_ledger` uses this rule after checking the
 receiver's current voter list. `Run.reply_keeps_ledger` counts a grant
 from the queue on the candidate's original ballot. A replay can count
-only a grant that the ledger already knows.
+only a grant that the ledger already knows. `Run.start_keeps_ledger`
+records a self vote if the new term and vote reach disk. A failed write
+ends the local ballot and sends no requests, even if the pair survives.
 
 [ReplicaBallot.lean][replica-ballot] connects the grant history to
 `receiveVoteReply`. If the host pairs a positive reply with the voter's

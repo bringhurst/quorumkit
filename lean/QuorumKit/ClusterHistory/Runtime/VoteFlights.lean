@@ -82,7 +82,7 @@ theorem CampaignWrite.voteFlight_source {state snapshot entries self limit write
       cases write <;> simp [started] at taken <;> subst result
       all_goals simp at running
       exact congrArg ReplicaState.hard running
-  obtain ⟨synced, campaign, ballot, term, _, _⟩ := writeCampaign_supports taken running
+  obtain ⟨synced, campaign, ballot, term, _, _, _, _⟩ := writeCampaign_supports taken running
   rw [voteFlights, running] at issued
   cases role : live.role <;> simp only [role, List.not_mem_nil] at issued
   rename_i configuration candidate
@@ -181,7 +181,7 @@ theorem GrantHistory.receive_first_campaign_grant {state snapshot entries self l
     have same := (Role.candidate.inj (active.symm.trans role)).2
     exact (congrArg VoteRequest.candidate source).trans (congrArg Campaign.candidate same.symm)
   · intro voters candidate active
-    obtain ⟨_, original, role, term, _, supported⟩ := writeCampaign_supports started running
+    obtain ⟨_, original, role, term, _, supported, _, _⟩ := writeCampaign_supports started running
     have same := (Prod.mk.inj (Option.some.inj (active.symm.trans role))).2
     subst candidate
     intro voter counted
