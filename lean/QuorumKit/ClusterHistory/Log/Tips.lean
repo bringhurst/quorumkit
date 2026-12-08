@@ -22,6 +22,20 @@ structure DiskTip (hard : State) (entries : List Entry) : Prop where
 
 abbrev Node.HasDiskTip (node : Node) : Prop := DiskTip node.hard node.entries
 
+/-- Compare the disk records in the same order as Raft compares their
+cached tips. A greater last term wins even if its log is shorter. -/
+def LogAtLeastAsCurrent (candidate voter : List Entry) : Prop :=
+  (voter.map Entry.term).getLastD 0 < (candidate.map Entry.term).getLastD 0 ∨
+    ((voter.map Entry.term).getLastD 0 = (candidate.map Entry.term).getLastD 0 ∧ voter.length ≤ candidate.length)
+
+theorem logIsCurrent_compares_records {voter candidate : Node} {request : VoteRequest}
+    (candidateTip : candidate.HasDiskTip) (voterTip : voter.HasDiskTip)
+    (term : request.lastLogTerm = candidate.hard.lastLogTerm)
+    (index : request.lastLogIndex = candidate.hard.lastLogIndex) :
+    logIsCurrent voter.hard request ↔ LogAtLeastAsCurrent candidate.entries voter.entries := by
+  simp only [logIsCurrent, LogAtLeastAsCurrent, term, index, UInt64.le_iff_toNat_le,
+    candidateTip.term, voterTip.term, candidateTip.index, voterTip.index]
+
 private theorem propose_tip {node next : Node} {voters command}
     (tip : node.HasDiskTip) (written : node.propose voters command = some next) : next.HasDiskTip := by
   unfold Node.propose at written

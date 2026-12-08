@@ -1035,6 +1035,15 @@ private def diskLogAt (peer : Peer) (events : List Event) :=
     match run.cluster.network[0]? with
     | some (Message.grant vote) => some (vote.voter, vote.term, vote.candidate)
     | _ => none) = some (1, 2, 2)
+example {voting after : Run} (played : play (jointCampaign ++ [.crash 2]) = some voting)
+    (delivered : step rules voting (.request 0 .written) = some after)
+    (sent : after.cluster.network = .grant ⟨1, 2, 2⟩ :: voting.cluster.network) :
+    ∃ starting, Reached rules starting ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes 2).entries (voting.cluster.nodes 1).entries := by
+  obtain ⟨starting, _, reached, _, _, _, compared⟩ :=
+    (play_reaches _ .initial played).new_grant_compares_records delivered sent
+  exact ⟨starting, reached, compared⟩
+
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written, .reply 0])).isNone
 
 #guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>

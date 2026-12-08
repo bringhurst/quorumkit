@@ -1277,4 +1277,19 @@ theorem Reached.disk_tip {rules : Rules} {run : Run} (reached : Reached rules ru
     | next _ _ taken ih => exact step_keeps_log_tips ih taken
   exact tips.disk peer
 
+/-- The last record of the candidate's campaign log is at least as
+current as the last record on the voter's disk when it grants the vote. -/
+theorem Reached.new_grant_compares_records {rules : Rules} {voting after : Run}
+    (reached : Reached rules voting) {slot write grant}
+    (delivered : step rules voting (.request slot write) = some after)
+    (sent : after.cluster.network = .grant grant :: voting.cluster.network) :
+    ∃ starting launched, Reached rules starting ∧ Continues rules launched voting ∧
+      step rules starting (.start grant.candidate .written) = some launched ∧
+      (launched.cluster.nodes grant.candidate).hard.term = grant.term ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
+  obtain ⟨starting, launched, _, prior, later, started, _, _, _, _, term, _, tipTerm, tipIndex, current⟩ :=
+    reached.new_grant_compares_campaign_tip delivered sent
+  exact ⟨starting, launched, prior, later, started, term,
+    (logIsCurrent_compares_records (prior.disk_tip grant.candidate) (reached.disk_tip grant.voter) tipTerm tipIndex).mp current⟩
+
 end QuorumKit.ClusterHistory.Changing
