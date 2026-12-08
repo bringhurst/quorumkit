@@ -166,6 +166,10 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   add_library(quorumkit_braft_cpp_node STATIC
     legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/flat_metadata.cpp legacy/log_flags.cpp
     legacy/meta_storage.cpp legacy/node.cpp legacy/storage_factory.cpp)
+  if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
+    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/merged_metadata.cpp)
+    target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_MERGED_META=1)
+  endif()
 
   set(raft_header "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/raft.h")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${raft_header}")
@@ -287,9 +291,6 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_executable(quorumkit_braft_cpp_node_test tests/legacy_node.cpp)
     target_compile_options(quorumkit_braft_cpp_node_test PRIVATE -UNDEBUG)
     target_link_libraries(quorumkit_braft_cpp_node_test PRIVATE QuorumKit::BraftNode ${GFLAGS_TARGET})
-    if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
-      target_compile_definitions(quorumkit_braft_cpp_node_test PRIVATE QUORUMKIT_BRAFT_MERGED_META)
-    endif()
 
     add_test(NAME quorumkit-braft-cpp-node COMMAND quorumkit_braft_cpp_node_test)
     set_tests_properties(quorumkit-braft-cpp-node PROPERTIES LABELS interop TIMEOUT 60)

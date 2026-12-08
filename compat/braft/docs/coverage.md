@@ -206,6 +206,11 @@ locks the metadata directory and starts at term one if there is no vote
 file. All group keys address the same pair. A failed write requires closing
 and reopening the store. Close the store before calling `destroy`.
 
+With LevelDB enabled, the metadata factory also accepts `local-merged://`.
+Keys select separate rows. The first read of a missing row writes term one
+and an empty vote. Each opened row has one owner. Close its owner before
+calling `destroy` to delete the row. Other rows can stay open.
+
 Use `local://` URIs for the local log, term and vote file, and snapshots.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
