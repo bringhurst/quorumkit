@@ -494,6 +494,21 @@ example : (runApplication (readContact ++ [.apply 3, .apply 3])).map (fun app =>
     Client.replyFromReplica app { initial := 0, write := fun _ value => value } 3 7) =
     some ⟨7, 2, .value 201⟩ := by decide
 
+/-- The source applies through index two. The destination then writes a
+third entry and crashes. On reopen it can keep that entry when it loads
+an image with the matching boundary. -/
+private def replaySnapshotSuffix (imageTerm : UInt64) : Option (Bool × Nat) := do
+  let source ← runApplication (committedPrefix.map .raft ++ [.apply 2, .apply 2])
+  let target ← run (committedPrefix ++ [.propose 2 303, .sendAppend 2 3 2 1, .append 0, .crash 3, .restart 3])
+  let node := target.nodes 3
+  let (_, keep) ← installSnapshot { hard := node.hard, role := .follower } (UInt64.ofNat node.committed) 2 imageTerm
+    (node.entries[1]?.map Entry.term)
+  let tail := if keep then node.entries.drop 2 else []
+  some (keep, tail.foldl (fun value entry => value * 1000 + entry.command) (orderedValue source 2))
+
+example : replaySnapshotSuffix 2 = some (true, 101202303) := by decide
+example : replaySnapshotSuffix 1 = some (false, 101202) := by decide
+
 /-- Command zero is a no-op for this machine. Its offset is at the old
 commit length. Applying it increases the observed index without changing
 what the machine returns. -/
