@@ -3,18 +3,24 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/storage.h>
+#include <brpc/channel.h>
 #include <fcntl.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
+#include <thread>
 #include <utility>
 
+#include "../peer_endpoint.hpp"
 #include "../segment_storage.hpp"
+#include "../snapshot_client.hpp"
 #include "../snapshot_directories.hpp"
 #include "../snapshot_payload.hpp"
 #include "local_path.hpp"
@@ -177,6 +183,7 @@ class Reader final : public ::braft::SnapshotReader {
 
   std::string generate_uri_for_copy() override { return {}; }
   LocalSnapshots* Owner() const { return owner_; }
+  const SnapshotManifest& Manifest() const { return manifest_; }
 
  private:
   std::string directory_;
@@ -271,16 +278,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return ec.value();
     }
 
-    auto& stage = closed->Stage();
-    if (auto ec = stage.Publish()) {
-      // The next owner must sync the published name before it can be used.
-      failed_ = stage.Published();
-      return ec.value();
-    }
-
-    const auto ec = PruneSnapshots(path_, stage.Manifest().index);
-    failed_ = bool(ec);
-    return ec.value();
+    return Publish(closed->Stage()).value();
   }
 
   ::braft::SnapshotReader* open() override {
@@ -290,23 +288,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return nullptr;
     }
 
-    std::optional<PublishedSnapshot> snapshot;
-    if (auto ec = detail::LoadRestorableSnapshot(path_, snapshot)) {
-      errno = ec.value();
-      return nullptr;
-    }
-
-    if (!snapshot) {
-      errno = ENODATA;
-      return nullptr;
-    }
-
-    detail::File directory(::open(snapshot->directory.c_str(), kDirectory));
-    if (directory.Get() < 0 || directory.Lock(LOCK_SH | LOCK_NB) != 0) {
-      return nullptr;
-    }
-
-    return new Reader(this, std::move(*snapshot), std::move(directory));
+    return OpenLatest();
   }
 
   int close(::braft::SnapshotReader* reader) override {
@@ -320,18 +302,16 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
     return failed_ ? 0 : PruneOld().value();
   }
 
-  ::braft::SnapshotReader* copy_from(const std::string&) override {
-    errno = EOPNOTSUPP;
-    return nullptr;
+  ::braft::SnapshotReader* copy_from(const std::string& uri) override;
+  ::braft::SnapshotCopier* start_to_copy_from(const std::string& uri) override;
+  int close(::braft::SnapshotCopier* copier) override;
+
+  int set_filter_before_copy_remote() override {
+    std::scoped_lock lock(mutex_);
+    reuse_files_ = true;
+    return 0;
   }
 
-  ::braft::SnapshotCopier* start_to_copy_from(const std::string&) override {
-    errno = EOPNOTSUPP;
-    return nullptr;
-  }
-
-  int close(::braft::SnapshotCopier*) override { return EINVAL; }
-  int set_filter_before_copy_remote() override { return EOPNOTSUPP; }
   int set_snapshot_throttle(::braft::SnapshotThrottle* throttle) override { return throttle ? EOPNOTSUPP : 0; }
 
   int set_file_system_adaptor(::braft::FileSystemAdaptor* fs) override {
@@ -356,6 +336,87 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
   }
 
  private:
+  class Copier;
+
+  Reader* OpenLatest() {
+    std::optional<PublishedSnapshot> snapshot;
+    if (auto ec = detail::LoadRestorableSnapshot(path_, snapshot)) {
+      errno = ec.value();
+      return nullptr;
+    }
+
+    if (!snapshot) {
+      errno = ENODATA;
+      return nullptr;
+    }
+
+    detail::File directory(::open(snapshot->directory.c_str(), kDirectory));
+    if (directory.Get() < 0 || directory.Lock(LOCK_SH | LOCK_NB) != 0) {
+      return nullptr;
+    }
+
+    return new Reader(this, std::move(*snapshot), std::move(directory));
+  }
+
+  std::error_code Publish(StagedSnapshot& stage) {
+    std::optional<PublishedSnapshot> latest;
+    if (auto ec = LoadLatestSnapshot(path_, latest)) {
+      return ec;
+    }
+
+    if (latest) {
+      const auto index = stage.Manifest().index;
+      if (latest->manifest.index > index) {
+        return {ESTALE, std::generic_category()};
+      }
+
+      if (latest->manifest.index == index) {
+        return std::make_error_code(std::errc::file_exists);
+      }
+    }
+
+    if (auto ec = stage.Publish()) {
+      // The next owner must sync the published name before it can be used.
+      failed_ = stage.Published();
+      return ec;
+    }
+
+    auto ec = PruneSnapshots(path_, stage.Manifest().index);
+    failed_ = bool(ec);
+    return ec;
+  }
+
+  std::error_code FinishCopy(StagedSnapshot& stage, std::stop_token stop, ::braft::SnapshotReader*& reader) {
+    std::scoped_lock lock(mutex_);
+    if (stop.stop_requested()) {
+      return std::make_error_code(std::errc::operation_canceled);
+    }
+
+    if (const int error = Ready()) {
+      return {error, std::generic_category()};
+    }
+
+    auto ec = Publish(stage);
+    if (ec && ec != std::errc::file_exists) {
+      return ec;
+    }
+
+    auto* latest = OpenLatest();
+    if (!latest) {
+      return detail::SysError();
+    }
+
+    // A repeat copy can open the same snapshot. It must not replace
+    // a snapshot with a different term, index, or voter set.
+    if (!SameSnapshotMetadata(latest->Manifest(), stage.Manifest())) {
+      delete latest;
+      return std::make_error_code(std::errc::file_exists);
+    }
+
+    reader = latest;
+    return {};
+  }
+
   int Ready() const {
     if (failed_) {
       return EIO;
@@ -376,8 +437,148 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
   fs::path path_;
   std::mutex mutex_;
   std::vector<detail::File> locks_;
+  bool reuse_files_ = false;
   bool failed_ = false;
 };
+
+class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
+ public:
+  explicit Copier(LocalSnapshots& storage) : storage_(storage) {}
+  ~Copier() override {
+    cancel();
+    join();
+    if (reader_ && !claimed_) {
+      (void)storage_.close(reader_);
+    }
+  }
+
+  std::error_code Start(const RemoteSnapshotReader& source, bool reuse_files) {
+    butil::EndPoint endpoint;
+    if (detail::EndpointPrefix(source.address) != source.address ||
+        butil::str2endpoint(source.address.c_str(), &endpoint) != 0 || endpoint.port <= 0) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    brpc::ChannelOptions options;
+    options.protocol = "baidu_std";
+    options.timeout_ms = static_cast<int>(kTimeout.count());
+    options.connect_timeout_ms = 1000;
+    options.max_retry = 0;
+    if (channel_.Init(endpoint, &options) != 0) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    try {
+      worker_ = std::thread([this, id = source.reader_id, reuse_files] { Copy(id, reuse_files); });
+    } catch (const std::system_error& error) {
+      return error.code();
+    }
+
+    return {};
+  }
+
+  void cancel() override { stop_.request_stop(); }
+
+  void join() override {
+    std::scoped_lock lock(join_mutex_);
+    if (worker_.joinable()) {
+      worker_.join();
+    }
+  }
+
+  ::braft::SnapshotReader* get_reader() override {
+    join();
+    std::scoped_lock lock(join_mutex_);
+    claimed_ = true;
+    return reader_;
+  }
+
+  LocalSnapshots& Storage() const { return storage_; }
+
+ private:
+  static constexpr auto kTimeout = std::chrono::milliseconds(10000);
+
+  void Copy(int64_t id, bool reuse_files) {
+    const auto stop = stop_.get_token();
+    const auto fetch = [&](const RpcPacket& request, RpcPacket& response) {
+      return detail::FetchSnapshotChunk(channel_, request, response, stop);
+    };
+    const auto retry = [&](auto elapsed) {
+      return detail::WaitForSnapshotRetry(elapsed, kTimeout, std::chrono::milliseconds(100), stop);
+    };
+
+    std::error_code ec;
+    auto stage = StagedSnapshot::Download(storage_.path_, id, {.reuse_local_files = reuse_files}, fetch, ec, retry);
+    if (stage) {
+      ec = storage_.FinishCopy(*stage, stop, reader_);
+    }
+
+    if (ec) {
+      set_error(ec.value(), "%s", ec.message().c_str());
+    }
+  }
+
+  LocalSnapshots& storage_;
+  brpc::Channel channel_;
+  std::stop_source stop_;
+  std::thread worker_;
+  std::mutex join_mutex_;
+  ::braft::SnapshotReader* reader_ = nullptr;
+  bool claimed_ = false;
+};
+
+::braft::SnapshotReader* LocalSnapshots::copy_from(const std::string& uri) {
+  auto* copier = start_to_copy_from(uri);
+  if (!copier) {
+    return nullptr;
+  }
+
+  auto* reader = copier->get_reader();
+  const auto error = copier->error_code();
+  close(copier);
+  if (!reader) {
+    errno = error;
+  }
+
+  return reader;
+}
+
+::braft::SnapshotCopier* LocalSnapshots::start_to_copy_from(const std::string& uri) {
+  bool reuse_files;
+  {
+    std::scoped_lock lock(mutex_);
+    if (const int error = Ready()) {
+      errno = error;
+      return nullptr;
+    }
+
+    reuse_files = reuse_files_;
+  }
+
+  RemoteSnapshotReader source;
+  if (auto ec = ParseSnapshotUri(uri, source)) {
+    errno = ec.value();
+    return nullptr;
+  }
+
+  auto copier = std::make_unique<Copier>(*this);
+  if (auto ec = copier->Start(source, reuse_files)) {
+    errno = ec.value();
+    return nullptr;
+  }
+
+  return copier.release();
+}
+
+int LocalSnapshots::close(::braft::SnapshotCopier* copier) {
+  auto* local = dynamic_cast<Copier*>(copier);
+  if (!local || &local->Storage() != this) {
+    return EINVAL;
+  }
+
+  delete local;
+  return 0;
+}
 
 class Completion final : public ::braft::Closure {
  public:

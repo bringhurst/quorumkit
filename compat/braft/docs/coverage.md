@@ -210,8 +210,19 @@ With braft snapshot protos enabled, `braft::SnapshotStorage::create` and
 `destroy` accept `local://` for local reads and writes. A writer owns a
 private directory until close. List every payload file and close it before
 closing the writer. Readers keep their snapshot directories from being
-pruned. The factory uses POSIX storage. It does not serve or copy remote
-snapshots or redirect file operations through a custom filesystem.
+pruned.
+
+Use `copy_from` or `start_to_copy_from` to fetch a `remote://` snapshot from
+a server you trust. Keep the source reader open through the copy. The
+factory stages the files and syncs them before publication. It rejects a
+copy older than the current snapshot. Use `set_filter_before_copy_remote`
+to reuse immutable files with matching application checksums. For an
+asynchronous copy, call `join` before checking status. Close the copier
+and any reader it returns before closing the store. `cancel` stops the
+transfer if publication has not started.
+
+The factory uses POSIX storage. Serving through `generate_uri_for_copy`,
+custom filesystems, and standalone throttles are still unsupported.
 
 `braft::RaftMetaStorage::create` and `destroy` also accept `local://`.
 Create and sync the parent directory before opening the store. `init`

@@ -22,6 +22,7 @@
 #include "peer_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "segment_storage.hpp"
+#include "snapshot_client.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
@@ -194,46 +195,6 @@ std::string AddressPool(std::vector<std::string> addresses, LiveRuntime::Outboun
   }
 
   return pool;
-}
-
-std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
-                                   std::stop_token stop) {
-  if (stop.stop_requested()) {
-    return Canceled();
-  }
-
-  auto done = std::make_shared<std::promise<std::error_code>>();
-  auto completed = done->get_future();
-  SendRpc(channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
-    response = std::move(packet);
-    done->set_value(error);
-  });
-  return completed.get();
-}
-
-std::error_code WaitForSnapshotRetry(std::chrono::steady_clock::duration elapsed, std::chrono::milliseconds window,
-                                     std::chrono::milliseconds delay, std::stop_token stop) {
-  using Clock = std::chrono::steady_clock;
-  if (stop.stop_requested()) {
-    return Canceled();
-  }
-
-  delay = std::clamp(delay, std::chrono::milliseconds(1), window);
-  const auto timeout = std::make_error_code(std::errc::timed_out);
-  if (elapsed + delay >= window) {
-    return timeout;
-  }
-
-  const auto started = Clock::now();
-  std::condition_variable_any ready;
-  std::mutex mutex;
-  std::unique_lock lock(mutex);
-  ready.wait_for(lock, stop, delay, [] { return false; });
-  if (stop.stop_requested()) {
-    return Canceled();
-  }
-
-  return elapsed + (Clock::now() - started) >= window ? timeout : std::error_code{};
 }
 
 }  // namespace
@@ -509,12 +470,12 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
-          return FetchSnapshotChunk(*channel, request, response, stop);
+          return detail::FetchSnapshotChunk(*channel, request, response, stop);
         };
         const StagedSnapshot::WaitForRetry retry = [&](auto elapsed) {
           const auto& rate = limits.rate_limit;
           const auto delay = rate && rate->retry_delay ? rate->retry_delay() : std::chrono::milliseconds(100);
-          return WaitForSnapshotRetry(elapsed, std::chrono::milliseconds(retry_window_ms), delay, stop);
+          return detail::WaitForSnapshotRetry(elapsed, std::chrono::milliseconds(retry_window_ms), delay, stop);
         };
         std::error_code ignored;
         stage =

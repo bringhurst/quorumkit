@@ -64,6 +64,12 @@ class StagedSnapshot final {
                                                                 const SnapshotManifest& expected, int64_t reader_id,
                                                                 SnapshotDownloadOptions options, const Fetch& fetch,
                                                                 std::error_code& ec, const WaitForRetry& retry = {});
+
+  // Import a snapshot from a reader the caller selected. Take its metadata
+  // from the downloaded manifest. Raft installs use the overload above.
+  [[nodiscard]] static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage, int64_t reader_id,
+                                                                SnapshotDownloadOptions options, const Fetch& fetch,
+                                                                std::error_code& ec, const WaitForRetry& retry = {});
   ~StagedSnapshot();
 
   StagedSnapshot(const StagedSnapshot&) = delete;
@@ -82,6 +88,10 @@ class StagedSnapshot final {
   enum class State { kWriting, kFailed, kReady, kPublished };
 
   explicit StagedSnapshot(std::filesystem::path directory);
+  static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage,
+                                                  const SnapshotManifest* expected, int64_t reader_id,
+                                                  SnapshotDownloadOptions options, const Fetch& fetch,
+                                                  std::error_code& ec, const WaitForRetry& retry);
 
   std::filesystem::path directory_;
   SnapshotManifest manifest_{};
