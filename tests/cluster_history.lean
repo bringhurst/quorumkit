@@ -1052,6 +1052,11 @@ private def grantSurvives : List Event := jointCampaign ++ [.request 0 .written,
 
 example {run : Run} (played : play grantSurvives = some run)
     (queued : Message.grant ⟨1, 2, 2⟩ ∈ run.cluster.network) :
+    GrantHistory.Holds (run.cluster.nodes 2).hard ⟨2, 2, 2⟩ :=
+  (play_reaches _ .initial played).grant_has_self_vote queued
+
+example {run : Run} (played : play grantSurvives = some run)
+    (queued : Message.grant ⟨1, 2, 2⟩ ∈ run.cluster.network) :
     ∃ starting voting, Reached rules starting ∧ Reached rules voting ∧
       LogAtLeastAsCurrent (starting.cluster.nodes 2).entries (voting.cluster.nodes 1).entries := by
   obtain ⟨starting, _, voting, _, _, prior, delivered, _, _, _, _, _, compared⟩ :=

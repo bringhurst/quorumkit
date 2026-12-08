@@ -155,8 +155,11 @@ completes a quorum back to those two logs. The last voter joins the
 winning ballot in its term. `Changing.Continues.later_start_raises_term`
 uses the recorded self vote to show that a later campaign by that replica
 must start in a higher term. Crashes and voter changes cannot reuse the
-first campaign's term. These results cover the changing voter model
-before adding snapshot cuts.
+first campaign's term. `Changing.Reached.request_has_self_vote` and
+`Changing.Reached.grant_has_self_vote` carry this link through queued
+requests and replies. The candidate's disk still records the self vote
+in that term or has advanced past it. These results cover the changing
+voter model before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.

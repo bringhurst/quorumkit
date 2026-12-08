@@ -1167,6 +1167,34 @@ theorem Reached.request_trace {rules : Rules} {run : Run} (reached : Reached rul
       · obtain ⟨_, _, _, _, impossible, _⟩ := grant
         cases impossible
 
+private theorem Continues.keeps_self_vote {rules : Rules} {starting launched run : Run} {peer : Peer}
+    (later : Continues rules launched run) (reached : Reached rules run)
+    (started : step rules starting (.start peer .written) = some launched) :
+    GrantHistory.Holds (run.cluster.nodes peer).hard ⟨peer, (launched.cluster.nodes peer).hard.term, peer⟩ := by
+  obtain ⟨_, voted⟩ := Run.synced_start_raises_term started
+  exact reached.grant_ledger.durable _ (later.grants_subset voted)
+
+/-- A queued request has a self vote on disk. At its original term the
+sender still records that vote. Otherwise the sender has moved on. -/
+theorem Reached.request_has_self_vote {rules : Rules} {run : Run} (reached : Reached rules run)
+    {voter : Peer} {request : VoteRequest} (queued : Message.request voter request ∈ run.cluster.network) :
+    GrantHistory.Holds (run.cluster.nodes request.candidate).hard ⟨request.candidate, request.term, request.candidate⟩ := by
+  obtain ⟨_, launched, _, later, started, fresh, sent⟩ := reached.request_trace queued
+  obtain ⟨_, _, _, _, term, _, _, _, _⟩ := Run.started_request_source started sent fresh
+  rw [term]
+  exact later.keeps_self_vote reached started
+
+/-- A new campaign has a greater term than any request the same replica
+already sent. Delay or replay cannot give the new campaign an old vote. -/
+theorem Reached.start_after_queued_request {rules : Rules} {run after : Run} (reached : Reached rules run)
+    {voter : Peer} {request : VoteRequest} (queued : Message.request voter request ∈ run.cluster.network)
+    (started : step rules run (.start request.candidate .written) = some after) :
+    request.term < (after.cluster.nodes request.candidate).hard.term := by
+  have raised := (Run.synced_start_raises_term started).1
+  rcases reached.request_has_self_vote queued with earlier | ⟨same, _⟩
+  · exact UInt64.lt_trans earlier raised
+  · exact UInt64.lt_of_le_of_lt (UInt64.le_of_eq same) raised
+
 /-- A new remote grant compares the voter's disk tip at delivery with
 the candidate's disk tip at its synced campaign start. The two disks
 need not have those tips at the same time. -/
@@ -1435,6 +1463,17 @@ theorem Reached.queued_grant_compares_records {rules : Rules} {run : Run} (reach
   obtain ⟨starting, launched, startReached, heard, started, term, compared⟩ :=
     prior.new_grant_compares_records voted sent
   exact ⟨starting, launched, voting, delivered, slot, startReached, prior, heard, later, started, term, voted, compared⟩
+
+/-- A delayed remote grant also refers to a synced campaign on its
+candidate. The request that led to it may already be gone. -/
+theorem Reached.grant_has_self_vote {rules : Rules} {run : Run} (reached : Reached rules run)
+    {grant : Grant} (queued : Message.grant grant ∈ run.cluster.network) :
+    GrantHistory.Holds (run.cluster.nodes grant.candidate).hard ⟨grant.candidate, grant.term, grant.candidate⟩ := by
+  obtain ⟨_, launched, _, _, _, _, _, toVote, toRun, started, term, voted, _⟩ :=
+    reached.queued_grant_compares_records queued
+  have self := (Continues.next toVote _ voted).grants_subset (Run.synced_start_raises_term started).2
+  rw [← term]
+  exact reached.grant_ledger.durable _ (toRun.grants_subset self)
 
 /-- A new win on a reply uses a grant for that winner and term. The
 reply leads back to the logs used before the voter granted it. -/
