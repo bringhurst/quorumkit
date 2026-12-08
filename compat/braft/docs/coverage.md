@@ -277,7 +277,9 @@ installs also controls the byte budget here. Standalone callers manage
 the number of concurrent copies.
 
 With `snapshot.h` and the file service schemas, `local://` returns a
-`braft::LocalSnapshotStorage`. To serve a snapshot, register the server
+`braft::LocalSnapshotStorage`. Open and copy return a
+`braft::LocalSnapshotReader` with the stock layout. The reader keeps its
+directory pinned until close. To serve a snapshot, register the server
 with `braft::add_service` or `AttachNodeServices`. Set its address with
 `set_server_addr` before opening the reader. The reader's
 `generate_uri_for_copy` registers a file reader on that service. Close

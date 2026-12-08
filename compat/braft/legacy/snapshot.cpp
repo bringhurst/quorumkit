@@ -223,6 +223,54 @@ class Reader final : public ::braft::SnapshotReader {
   SnapshotExport exported_;
 };
 
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+// The stock reader layout has no room for a directory pin or an export.
+struct SnapshotReaders {
+  std::mutex mutex;
+  std::map<const ::braft::SnapshotReader*, std::shared_ptr<Reader>> readers;
+};
+
+SnapshotReaders& Readers() {
+  static auto* const readers = new SnapshotReaders;
+  return *readers;
+}
+
+void KeepReader(const ::braft::SnapshotReader* key, std::unique_ptr<Reader> reader) {
+  auto& registry = Readers();
+  std::scoped_lock lock(registry.mutex);
+  registry.readers.emplace(key, std::move(reader));
+}
+
+std::shared_ptr<Reader> FindReader(const ::braft::SnapshotReader* key) {
+  auto& registry = Readers();
+  std::scoped_lock lock(registry.mutex);
+  const auto found = registry.readers.find(key);
+  return found != registry.readers.end() ? found->second : nullptr;
+}
+
+void ReleaseReader(const ::braft::SnapshotReader* key) {
+  auto& registry = Readers();
+  decltype(registry.readers)::node_type closing;
+  {
+    std::scoped_lock lock(registry.mutex);
+    closing = registry.readers.extract(key);
+  }
+}
+#endif
+
+LocalSnapshots* ReaderOwner(::braft::SnapshotReader* reader) {
+  if (auto* local = dynamic_cast<Reader*>(reader)) {
+    return local->Owner();
+  }
+
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  if (const auto local = FindReader(reader)) {
+    return local->Owner();
+  }
+#endif
+  return nullptr;
+}
+
 std::error_code CheckSnapshotPath(const fs::path& path, detail::MissingDirectory missing) {
   return detail::CheckStoragePaths({.snapshot = path}, missing, {.log = true, .hard_state = true});
 }
@@ -234,9 +282,13 @@ detail::File OpenParent(const fs::path& path) {
 
 class LocalSnapshots final : public ::braft::SnapshotStorage {
  public:
+  using ReaderFactory = ::braft::SnapshotReader* (*)(std::unique_ptr<Reader>);
+
   explicit LocalSnapshots(fs::path path) : path_(std::move(path)) {}
 
-  int init() override {
+  int init() override { return Init(nullptr); }
+
+  int Init(ReaderFactory factory) {
     std::scoped_lock lock(mutex_);
     if (!locks_.empty()) {
       return failed_ ? EIO : 0;
@@ -268,6 +320,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return ec.value();
     }
 
+    reader_factory_ = factory;
     locks_ = std::move(locks);
     return 0;
   }
@@ -321,17 +374,16 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return nullptr;
     }
 
-    return OpenLatest(address);
+    return WrapReader(OpenLatest(address));
   }
 
   int close(::braft::SnapshotReader* reader) override {
     std::scoped_lock lock(mutex_);
-    auto* local = dynamic_cast<Reader*>(reader);
-    if (!local || local->Owner() != this) {
+    if (ReaderOwner(reader) != this) {
       return EINVAL;
     }
 
-    delete local;
+    delete reader;
     return failed_ ? 0 : PruneOld().value();
   }
 
@@ -377,7 +429,11 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
  private:
   class Copier;
 
-  Reader* OpenLatest(butil::EndPoint address) {
+  ::braft::SnapshotReader* WrapReader(std::unique_ptr<Reader> reader) const {
+    return reader && reader_factory_ ? reader_factory_(std::move(reader)) : reader.release();
+  }
+
+  std::unique_ptr<Reader> OpenLatest(butil::EndPoint address) {
     std::optional<PublishedSnapshot> snapshot;
     if (auto ec = detail::LoadRestorableSnapshot(path_, snapshot)) {
       errno = ec.value();
@@ -394,7 +450,8 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return nullptr;
     }
 
-    return new Reader(this, std::move(*snapshot), std::move(directory), address, MakeSnapshotRateLimit(throttle_));
+    return std::make_unique<Reader>(this, std::move(*snapshot), std::move(directory), address,
+                                    MakeSnapshotRateLimit(throttle_));
   }
 
   std::error_code Publish(StagedSnapshot& stage) {
@@ -441,7 +498,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return ec;
     }
 
-    auto* latest = OpenLatest(address);
+    auto latest = OpenLatest(address);
     if (!latest) {
       return detail::SysError();
     }
@@ -449,11 +506,10 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
     // A repeat copy can open the same snapshot. It must not replace
     // a snapshot with a different term, index, or voter set.
     if (!SameSnapshotMetadata(latest->Manifest(), stage.Manifest())) {
-      delete latest;
       return std::make_error_code(std::errc::file_exists);
     }
 
-    reader = latest;
+    reader = WrapReader(std::move(latest));
     return {};
   }
 
@@ -478,6 +534,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
   std::mutex mutex_;
   std::vector<detail::File> locks_;
   scoped_refptr<::braft::SnapshotThrottle> throttle_;
+  ReaderFactory reader_factory_ = nullptr;
   bool reuse_files_ = false;
   bool failed_ = false;
 };
@@ -804,6 +861,41 @@ namespace legacy = quorumkit::braft::legacy;
 
 }  // namespace
 
+LocalSnapshotReader::LocalSnapshotReader(const std::string& path, butil::EndPoint addr, FileSystemAdaptor* fs,
+                                         SnapshotThrottle* throttle)
+    : _path(path), _addr(addr), _reader_id(0), _fs(fs), _snapshot_throttle(throttle) {}
+
+LocalSnapshotReader::~LocalSnapshotReader() { legacy::ReleaseReader(this); }
+
+int LocalSnapshotReader::init() { return legacy::FindReader(this) ? 0 : EINVAL; }
+
+int64_t LocalSnapshotReader::snapshot_index() {
+  const auto reader = legacy::FindReader(this);
+  return reader ? reader->Manifest().index : 0;
+}
+
+int LocalSnapshotReader::load_meta(SnapshotMeta* meta) {
+  const auto reader = legacy::FindReader(this);
+  return reader && meta ? reader->load_meta(meta) : -1;
+}
+
+std::string LocalSnapshotReader::generate_uri_for_copy() {
+  const auto reader = legacy::FindReader(this);
+  return reader ? reader->generate_uri_for_copy() : std::string{};
+}
+
+void LocalSnapshotReader::list_files(std::vector<std::string>* files) {
+  if (const auto reader = legacy::FindReader(this); reader && files) {
+    reader->list_files(files);
+    std::ranges::sort(*files);
+  }
+}
+
+int LocalSnapshotReader::get_file_meta(const std::string& filename, google::protobuf::Message* meta) {
+  const auto reader = legacy::FindReader(this);
+  return reader ? reader->get_file_meta(filename, meta) : -1;
+}
+
 const char* LocalSnapshotStorage::_s_temp_path = "temp";
 
 LocalSnapshotStorage::LocalSnapshotStorage(const std::string& path)
@@ -813,7 +905,15 @@ LocalSnapshotStorage::~LocalSnapshotStorage() { legacy::ReleaseBacking(this); }
 
 int LocalSnapshotStorage::init() {
   auto* store = legacy::Backing(this, _path);
-  return store ? store->init() : EINVAL;
+  if (!store) {
+    return EINVAL;
+  }
+
+  return store->Init([](std::unique_ptr<legacy::Reader> reader) -> SnapshotReader* {
+    std::unique_ptr<SnapshotReader> stock(new LocalSnapshotReader(reader->get_path(), {}, nullptr, nullptr));
+    legacy::KeepReader(stock.get(), std::move(reader));
+    return stock.release();
+  });
 }
 
 SnapshotWriter* LocalSnapshotStorage::create() {
