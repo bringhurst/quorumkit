@@ -1,4 +1,5 @@
 import QuorumKit.Snapshot
+import QuorumKit.AppendProbe
 
 /-!
 # Native entry points
@@ -137,6 +138,19 @@ def stateRole (state : ReplicaState) : UInt8 :=
   | .follower => 0
   | .candidate .. => 1
   | .leader .. => 2
+
+@[export quorumkit_lean_append_retry_index]
+def appendRetry (next matched followerNext conflictNext : UInt64) : UInt64 :=
+  UInt64.ofNat (appendRetryIndex next.toNat matched.toNat followerNext.toNat conflictNext.toNat)
+
+/-- The C result represents the same index when the probe is past the
+confirmed prefix. The result fits in the input index's machine word. -/
+theorem appendRetry_index {next matched : UInt64} (ahead : matched.toNat < next.toNat)
+    (followerNext conflictNext : UInt64) :
+    (appendRetry next matched followerNext conflictNext).toNat =
+      appendRetryIndex next.toNat matched.toNat followerNext.toNat conflictNext.toNat := by
+  apply UInt64.toNat_ofNat_of_lt'
+  exact Nat.lt_of_le_of_lt (appendRetryIndex_backtracks ahead _ _) (UInt64.toNat_lt next)
 
 @[export quorumkit_lean_append]
 def append (state : ReplicaState) (term baseTerm baseIndex committed prevTerm prevIndex leaderCommit : UInt64)

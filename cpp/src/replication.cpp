@@ -38,6 +38,31 @@ bool Contains(std::span<const std::string> peers, std::string_view peer) {
   return std::find(peers.begin(), peers.end(), peer) != peers.end();
 }
 
+uint64_t ConflictNext(const protocol::AppendResponse& response, uint64_t previous, LogPosition snapshot,
+                      std::span<const uint64_t> terms) {
+  const auto& conflict = response.conflict_start;
+  if (!conflict || conflict->term == 0 || conflict->term > response.term || conflict->index == 0 ||
+      conflict->index > previous || response.last_index.value_or(previous) < previous) {
+    return 0;
+  }
+
+  // Search only the prefix before the rejected position. The term table
+  // can grow or be compacted while an append is in flight.
+  if (previous > snapshot.index) {
+    const auto prefix = terms.first(static_cast<std::size_t>(previous - snapshot.index - 1));
+    const auto end = std::ranges::upper_bound(prefix, conflict->term);
+    if (end != prefix.begin() && end[-1] == conflict->term) {
+      return snapshot.index + static_cast<uint64_t>(end - prefix.begin()) + 1;
+    }
+
+    if (snapshot.term == conflict->term) {
+      return snapshot.index + 1;
+    }
+  }
+
+  return conflict->index;
+}
+
 }  // namespace
 
 void ReplicaState::Progress::RecordError() {
@@ -590,12 +615,15 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     return AdvanceCommit(status);
   }
 
-  auto next = progress.next - 1;
-  if (response->last_index) {
-    next = std::min(next, *response->last_index + 1);
+  const auto follower_next = response->last_index ? *response->last_index + 1 : 0;
+  const auto conflict_next = ConflictNext(*response, progress.next - 1, options_.snapshot, terms_);
+  const auto next = quorumkit_append_retry_index(progress.next, progress.matched, follower_next, conflict_next);
+  if (next == 0) {
+    failed_ = true;
+    return CorruptLog();
   }
 
-  progress.next = std::max(next, progress.matched + 1);
+  progress.next = next;
   return {};
 }
 

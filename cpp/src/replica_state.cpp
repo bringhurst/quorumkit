@@ -338,9 +338,22 @@ std::error_code ReplicaState::FinishReceiveAppend(const protocol::AppendHeader& 
     heard_leader_ = header.route.from;
   }
 
-  response = {.term = durable_.term, .success = plan.commit.has_value(), .last_index = storage_->LastIndex()};
+  const auto last = storage_->LastIndex();
+  response = {.term = durable_.term, .success = plan.commit.has_value(), .last_index = last};
   if (response.success && plan.heartbeat) {
     response.read_only = local_read_only_;
+  } else if (!response.success && leader_contact && header.previous.index != 0 &&
+             header.previous.index >= options_.snapshot.index && header.previous.index <= last) {
+    const auto offset = static_cast<std::size_t>(header.previous.index - options_.snapshot.index);
+    const auto term = offset == 0 ? options_.snapshot.term : terms_.at(offset - 1);
+    if (term != header.previous.term) {
+      // The snapshot is the earliest entry we can name after compaction.
+      const auto first = term == options_.snapshot.term
+                             ? options_.snapshot.index
+                             : options_.snapshot.index + 1 +
+                                   static_cast<uint64_t>(std::ranges::lower_bound(terms_, term) - terms_.begin());
+      response.conflict_start = LogPosition{.term = term, .index = first};
+    }
   }
 
   failed_ = false;

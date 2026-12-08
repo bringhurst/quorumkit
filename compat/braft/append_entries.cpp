@@ -175,6 +175,11 @@ std::error_code DecodeAppendResponse(std::string_view body, AppendEntriesRespons
     response.readonly = message.readonly();
   }
 
+  const auto& conflict = message.conflict();
+  if (!response.success && conflict.term() > 0 && conflict.term() <= response.term && conflict.first_index() > 0) {
+    response.conflict = AppendConflict{.term = conflict.term(), .first_index = conflict.first_index()};
+  }
+
   return {};
 }
 
@@ -192,6 +197,13 @@ std::error_code EncodeAppendResponse(const AppendEntriesResponse& response, std:
 
   if (response.readonly) {
     message.set_readonly(*response.readonly);
+  }
+
+  if (!response.success && response.conflict && response.conflict->term > 0 &&
+      response.conflict->term <= response.term && response.conflict->first_index > 0) {
+    auto* conflict = message.mutable_conflict();
+    conflict->set_term(response.conflict->term);
+    conflict->set_first_index(response.conflict->first_index);
   }
 
   return Serialize(message, body);

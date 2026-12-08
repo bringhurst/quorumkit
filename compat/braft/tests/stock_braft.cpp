@@ -117,6 +117,31 @@ void VoteDisruptionWireFields() {
   Require(!response.previous_term && !response.disrupted && !response.rejected_by_lease, "check optional reply fields");
 }
 
+void ConflictHintWireField() {
+  namespace codec = compat::detail;
+  namespace protocol = quorumkit::protocol;
+  const protocol::AppendResponse mismatch{
+      .term = 4, .success = false, .last_index = 32, .conflict_start = quorumkit::LogPosition{.term = 3, .index = 2}};
+  std::string body;
+  Check(codec::EncodeAppendReply(mismatch, body), "encode append conflict");
+  braft::AppendEntriesResponse stock;
+  Require(stock.ParseFromString(body) && stock.term() == 4 && !stock.success() && stock.last_log_index() == 32,
+          "stock reply keeps the rejection fields");
+
+  protocol::AppendResponse decoded;
+  Check(codec::DecodeAppendReply(body, decoded), "decode append conflict");
+  Require(decoded.conflict_start && decoded.conflict_start->term == 3 && decoded.conflict_start->index == 2,
+          "decode the conflict term and first index");
+
+  stock.mutable_unknown_fields()->Clear();
+  Check(codec::DecodeAppendReply(stock.SerializeAsString(), decoded), "decode stock rejection");
+  Require(!decoded.success && !decoded.conflict_start && decoded.last_index == 32, "fall back to the stock last index");
+
+  stock.mutable_unknown_fields()->AddLengthDelimited(1001, "\x08\x03");
+  Check(codec::DecodeAppendReply(stock.SerializeAsString(), decoded), "decode incomplete conflict");
+  Require(!decoded.conflict_start && !decoded.success, "ignore a hint without an index");
+}
+
 void TransferReleaseWireField() {
   namespace codec = compat::detail;
   namespace protocol = quorumkit::protocol;
@@ -2358,6 +2383,7 @@ int main(int argc, char** argv) {
     } else {
       Require(argc == 1, "unknown interop scenario");
       VoteDisruptionWireFields();
+      ConflictHintWireField();
       TransferReleaseWireField();
       LimitServedSnapshotBytes();
       AttachListener();
