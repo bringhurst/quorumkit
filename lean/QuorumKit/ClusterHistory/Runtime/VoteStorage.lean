@@ -210,13 +210,14 @@ theorem deliverVote_keeps_disk_log {cluster after slot write}
 private theorem request_keeps_active_campaign (cluster : Cluster) (voter : Peer) (request : VoteRequest)
     (peer : Peer) {campaign : Campaign} (active : ((cluster.handleRequest voter request).nodes peer).campaign = some campaign) :
     (cluster.nodes peer).campaign = some campaign ∧
-      ((cluster.handleRequest voter request).nodes peer).hard.term = (cluster.nodes peer).hard.term := by
+      ((cluster.handleRequest voter request).nodes peer).hard.term = (cluster.nodes peer).hard.term ∧
+      ((cluster.handleRequest voter request).nodes peer).matchIndex = (cluster.nodes peer).matchIndex := by
   by_cases same : peer = voter
   · subst peer
     by_cases term : (QuorumKit.step (cluster.nodes voter).hard request).1.term = (cluster.nodes voter).hard.term
     all_goals cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
       simp [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, term] at active ⊢
-    all_goals exact active
+    all_goals simp [active]
   · cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
       simpa [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, same] using active
 
@@ -251,12 +252,13 @@ theorem deliverVote_term_monotone {cluster after slot write}
             simp [stopAfterVote, Cluster.update, Node.afterCrash, granted, same, raised]
     | _ => simp [deliverVote, queued] at taken
 
-/-- Vote delivery can leave a ballot active only if its disk term did
-not change. A write failure stops the voter and ends its ballot. -/
+/-- Vote delivery leaves an active ballot in its term with its match
+scores unchanged. A write failure stops the voter and ends its ballot. -/
 theorem deliverVote_keeps_active_campaign {cluster after slot write}
     (taken : deliverVote cluster slot write = some after) {peer : Peer} {campaign : Campaign}
     (active : (after.nodes peer).campaign = some campaign) :
-    (cluster.nodes peer).campaign = some campaign ∧ (after.nodes peer).hard.term = (cluster.nodes peer).hard.term := by
+    (cluster.nodes peer).campaign = some campaign ∧ (after.nodes peer).hard.term = (cluster.nodes peer).hard.term ∧
+      (after.nodes peer).matchIndex = (cluster.nodes peer).matchIndex := by
   cases queued : cluster.network[slot]? with
   | none => simp [deliverVote, queued] at taken
   | some message =>

@@ -1708,7 +1708,7 @@ private theorem step_keeps_ballots_at_term {rules : Rules} {before after : Run} 
   case request =>
     obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
     intro peer campaign active
-    obtain ⟨prior, term⟩ := deliverVote_keeps_active_campaign delivered active
+    obtain ⟨prior, term, _⟩ := deliverVote_keeps_active_campaign delivered active
     exact (known peer campaign prior).trans term.symm
   case reply => exact Run.reply_keeps_ballots_at_term known taken
   case propose => exact Run.propose_keeps_ballots_at_term known taken
@@ -2199,7 +2199,9 @@ private theorem Run.count_source {rules : Rules} {run after : Run} {slot : Nat}
       (run.cluster.nodes append.sender).hard.term = append.term ∧
       (run.cluster.nodes append.sender).campaign.isSome = true ∧
       (after.cluster.nodes append.sender).matchIndex append.recipient =
-        max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
+        max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through ∧
+      after = { run with
+        cluster := run.cluster.update append.sender ((run.cluster.nodes append.sender).recordMatch append.recipient append.through) } := by
   cases selected : run.cluster.network[slot]? with
   | none => simp [Run.count, selected] at counted
   | some message =>
@@ -2209,9 +2211,140 @@ private theorem Run.count_source {rules : Rules} {run after : Run} {slot : Nat}
       obtain ⟨⟨_, term⟩, rfl⟩ := counted
       have live := congrArg (fun role : Role => role.ballot.isSome) role
       rw [Run.replica_ballot] at live
-      refine ⟨append, rfl, term, ?_, by simp [Cluster.update, Node.recordMatch]⟩
+      refine ⟨append, rfl, term, ?_, by simp [Cluster.update, Node.recordMatch], rfl⟩
       simpa [Role.ballot] using live
     | _ => simp [Run.count, selected] at counted
+
+private def SameScore (before after : Node) (voter : Peer) : Prop :=
+  after.matchIndex voter = before.matchIndex voter ∧ after.hard.term = before.hard.term
+
+private theorem Run.configure_keeps_score {rules : Rules} {before after : Run} {writer command change result}
+    (taken : before.configure rules writer command change result = some after) {leader voter campaign}
+    (active : (after.cluster.nodes leader).campaign = some campaign) :
+    SameScore (before.cluster.nodes leader) (after.cluster.nodes leader) voter := by
+  cases plan : before.planConfiguration rules writer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    have term := (appendMembership_preserves_vote (Run.configurationPlan plan).1).1
+    rw [Run.replica_hard] at term
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      subst after
+      by_cases same : leader = writer <;> simp [SameScore, Run.writeLocal, Cluster.recordProposal, Cluster.update, same, term]
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after <;>
+        by_cases same : leader = writer <;>
+        simp [SameScore, Run.stop, Run.writeLocal, Cluster.recordProposal, Cluster.update, Node.afterCrash, same] at active ⊢
+
+-- A positive score in a live ballot comes from an unchanged score in
+-- the same term or a reply counted for this voter.
+private theorem step_match_score {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after) (leader voter : Peer) {campaign : Campaign}
+    (active : (after.cluster.nodes leader).campaign = some campaign)
+    (positive : 0 < (after.cluster.nodes leader).matchIndex voter) :
+    SameScore (before.cluster.nodes leader) (after.cluster.nodes leader) voter ∨
+      ∃ slot append, event = .count slot ∧ before.cluster.network[slot]? = some (.acknowledged append) ∧
+        append.sender = leader ∧ append.recipient = voter ∧
+        append.term = (before.cluster.nodes leader).hard.term ∧
+        (after.cluster.nodes leader).hard.term = (before.cluster.nodes leader).hard.term ∧
+        append.through = (after.cluster.nodes leader).matchIndex voter := by
+  cases event <;> simp only [step] at taken
+  case count slot =>
+    obtain ⟨append, queued, term, _, _, rfl⟩ := Run.count_source taken
+    by_cases sender : leader = append.sender
+    · subst leader
+      by_cases recipient : voter = append.recipient
+      · subst voter
+        by_cases newer : append.through ≤ (before.cluster.nodes append.sender).matchIndex append.recipient
+        · exact Or.inl (by simp [SameScore, Cluster.update, Node.recordMatch, Nat.max_eq_left newer])
+        · exact Or.inr ⟨slot, append, rfl, queued, rfl, rfl, term.symm,
+            by simp [Cluster.update, Node.recordMatch],
+            by simp [Cluster.update, Node.recordMatch, Nat.max_eq_right (Nat.le_of_not_ge newer)]⟩
+      · exact Or.inl (by simp [SameScore, Cluster.update, Node.recordMatch, recipient])
+    · exact Or.inl (by simp [SameScore, Cluster.update, sender])
+  all_goals left
+  case start peer write =>
+    cases online : (before.cluster.nodes peer).online with
+    | false => simp [Run.start, online] at taken
+    | true =>
+      cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+          peer maxTerm write with
+      | none => simp [Run.start, online, saved] at taken
+      | some result =>
+        cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after <;>
+          by_cases same : leader = peer <;>
+          simp [SameScore, Run.saveBallot, Cluster.update, Node.afterCrash, same] at positive ⊢
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    obtain ⟨_, term, scores⟩ := deliverVote_keeps_active_campaign delivered active
+    exact ⟨congrFun scores voter, term⟩
+  case reply =>
+    obtain ⟨grant, _, rfl⟩ := Run.reply_result taken
+    by_cases same : leader = grant.candidate
+    · subst leader
+      simp only [Run.saveBallot, Cluster.update, ite_true, Option.map_eq_some_iff] at active
+      obtain ⟨⟨voters, ballot⟩, live, _⟩ := active
+      have hard := receiveVoteReply_hard_with_ballot live
+      simp [SameScore, Run.saveBallot, Cluster.update, hard, Run.replica_hard]
+    · simp [SameScore, Run.saveBallot, Cluster.update, same]
+  case propose peer command =>
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [Run.propose, admitted, assigned] at taken
+    subst after
+    have term := (appendLocal_extends _ _ _ assigned).2.2.1
+    rw [Run.replica_hard] at term
+    by_cases same : leader = peer <;> simp [SameScore, Run.writeLocal, Cluster.recordProposal, Cluster.update, same, term]
+  case configure | failConfigure => exact Run.configure_keeps_score taken active
+  case send =>
+    obtain ⟨_, _, _, _, role, made, _⟩ := Run.sent_append_source taken
+    simp [Run.send, role, made] at taken
+    obtain ⟨_, rfl⟩ := taken
+    exact ⟨rfl, rfl⟩
+  case append slot =>
+    obtain ⟨cluster, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, packet] at delivered
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online <;>
+          simp [ClusterHistory.step, packet, online] at delivered
+        subst cluster
+        by_cases same : leader = append.recipient
+        · subst leader
+          simp only [Cluster.handleAppend, Cluster.update, ite_true] at active
+          have old := (before.cluster.nodes append.recipient).receiveAppend_campaign_keeps_log append campaign active
+          refine ⟨?_, by simpa [Cluster.handleAppend, Cluster.update] using congrArg State.term old.1⟩
+          simp [Cluster.handleAppend, Cluster.update, Node.receiveAppend] at active ⊢
+          simp [active]
+        · simp [SameScore, Cluster.handleAppend, Cluster.update, same]
+      | _ => simp [ClusterHistory.step, packet] at delivered
+  case failAppend =>
+    obtain ⟨_, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨append, _, _, _, failed, rfl⟩ := failAppend_result delivered
+    by_cases same : leader = append.recipient <;>
+      simp [SameScore, Cluster.update, same, failed_append_ends_campaign failed] at active ⊢
+  case commit peer =>
+    cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
+    obtain ⟨_, rfl⟩ := taken
+    generalize commitAsLeader (before.replica rules peer) ((before.cluster.nodes peer).commitMatches peer)
+      (before.cluster.nodes peer).committed (before.cluster.nodes peer).indexedTerms = index at active ⊢
+    cases committedRole : (membershipCommitted (before.replica rules peer) index).role <;>
+      by_cases advanced : (before.cluster.nodes peer).committed < index <;> by_cases same : leader = peer <;>
+      simp [SameScore, committedRole, advanced, Cluster.recordCommit, Cluster.update, same] at active ⊢
+  case drop => exact (Option.some.inj taken) ▸ ⟨rfl, rfl⟩
+  case crash peer =>
+    cases Option.some.inj taken
+    by_cases same : leader = peer <;> simp [SameScore, Cluster.update, Node.afterCrash, same] at active ⊢
+  case restart peer =>
+    obtain ⟨_, reopened, rfl⟩ := Option.map_eq_some_iff.mp taken
+    simp only [ClusterHistory.step] at reopened
+    split at reopened
+    · contradiction
+    · cases Option.some.inj reopened
+      by_cases same : leader = peer <;> simp [SameScore, Cluster.update, same]
 
 /-- Counting a reply uses its own last index and a write from the
 leader's term. It does not use the follower's current tip. -/
@@ -2223,7 +2356,7 @@ theorem Reached.counted_append_follows_write {rules : Rules} {run after : Run} (
       append.through ≤ (written.cluster.nodes append.recipient).entries.length ∧
       (after.cluster.nodes append.sender).matchIndex append.recipient =
         max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
-  obtain ⟨append, selected, term, _, score⟩ := Run.count_source counted
+  obtain ⟨append, selected, term, _, score, _⟩ := Run.count_source counted
   obtain ⟨_, written, _, _, _, saved, later, _, _, _, acceptedTerm, fits, _⟩ :=
     reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
   exact ⟨append, written, selected, saved, later, acceptedTerm.trans term.symm, fits, score⟩
@@ -2245,7 +2378,7 @@ theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run
       termAt Entry.term (run.cluster.nodes append.sender).log append.through = some (append.request.endTerm Entry.term) ∧
       termAt Entry.term (written.cluster.nodes append.recipient).log append.through =
         some (append.request.endTerm Entry.term) := by
-  obtain ⟨append, selected, term, live, score⟩ := Run.count_source counted
+  obtain ⟨append, selected, term, live, score, _⟩ := Run.count_source counted
   obtain ⟨receiving, written, arrival, _, receivingReached, saved, later, received, packet, _, _, diskFits, diskTerms, diskEnd⟩ :=
     reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
   obtain ⟨source, _, _, _, _, toReceiver, ⟨_, count, sent, made⟩, _, _, _, _⟩ :=
@@ -2266,6 +2399,44 @@ theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run
     exact (List.take_prefix count _).trans (List.prefix_append _ _)
   · have sentEnd := Node.makeAppend_end_term made
     exact termAt_of_prefix Entry.term (log := (source.cluster.nodes append.sender).log) sentEnd grew
+
+/-- A positive match score in a live ballot names a reply counted in
+its term. The term at that index still agrees with the follower's log
+at acceptance, even after queue loss or a later follower write. -/
+theorem Reached.match_score_follows_reply {rules : Rules} {run : Run} (reached : Reached rules run)
+    (leader voter : Peer) {campaign : Campaign}
+    (active : (run.cluster.nodes leader).campaign = some campaign)
+    (positive : 0 < (run.cluster.nodes leader).matchIndex voter) :
+    ∃ counting counted written slot append,
+      step rules counting (.count slot) = some counted ∧
+      counting.cluster.network[slot]? = some (.acknowledged append) ∧
+      Reached rules written ∧ Continues rules written counting ∧ Continues rules counted run ∧
+      append.sender = leader ∧ append.recipient = voter ∧
+      append.term = (run.cluster.nodes leader).hard.term ∧
+      append.through = (run.cluster.nodes leader).matchIndex voter ∧
+      termAt Entry.term (run.cluster.nodes leader).log append.through = some (append.request.endTerm Entry.term) ∧
+      termAt Entry.term (written.cluster.nodes voter).log append.through = some (append.request.endTerm Entry.term) := by
+  induction reached generalizing campaign with
+  | initial => contradiction
+  | @next before after prior event taken known =>
+    have segment := Continues.next .here event taken
+    let oldLog := (before.cluster.nodes leader).log
+    rcases step_match_score taken leader voter active positive with kept |
+      ⟨slot, append, rfl, queued, sender, recipient, term, sameTerm, score⟩
+    · obtain ⟨oldActive, grew⟩ := (segment.progress leader).campaign kept.2 campaign active
+      obtain ⟨old, oldActive⟩ := Option.isSome_iff_exists.mp oldActive
+      obtain ⟨counting, counted, written, slot, append, count, queued, saved, accepted, later, sender, recipient,
+        term, score, last, follower⟩ := known oldActive (kept.1 ▸ positive)
+      exact ⟨counting, counted, written, slot, append, count, queued, saved, accepted, later.trans segment,
+        sender, recipient, term.trans kept.2.symm, score.trans kept.1.symm, termAt_of_prefix Entry.term (log := oldLog) last grew, follower⟩
+    · obtain ⟨actual, written, selected, saved, accepted, _, _, _, _, _, senderEnd, followerEnd⟩ :=
+        prior.counted_append_covers_both_logs taken
+      cases Message.acknowledged.inj (Option.some.inj (selected.symm.trans queued))
+      rw [sender] at senderEnd
+      rw [recipient] at followerEnd
+      have grew := ((segment.progress leader).campaign sameTerm campaign active).2
+      exact ⟨before, after, written, slot, append, taken, queued, saved, accepted, .here, sender, recipient,
+        term.trans sameTerm.symm, score, termAt_of_prefix Entry.term (log := oldLog) senderEnd grew, followerEnd⟩
 
 /-! ## Voters and scores at a commit advance -/
 
