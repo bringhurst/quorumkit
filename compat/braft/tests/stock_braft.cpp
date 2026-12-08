@@ -974,13 +974,17 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     request = requested.get();
   }
 
-  Require(!std::filesystem::is_empty(storage), "keep the staged snapshot while fetching payload");
-
-  if (scenario == SnapshotDownload::kRetry) {
-    Require(chunk_attempts == 2, "retry the throttled payload offset");
+  const bool staged = !std::filesystem::is_empty(storage);
+  const auto release_file_reply = [&] {
     compat::RpcPacket response;
     const auto file_error = reader->GetFile(request->packet, response);
     request->reply(file_error, std::move(response));
+  };
+
+  if (scenario == SnapshotDownload::kRetry) {
+    release_file_reply();
+    Require(staged, "keep the staged snapshot while fetching payload");
+    Require(chunk_attempts == 2, "retry the throttled payload offset");
     const auto [ec, packet] = wait_for_install();
     Check(ec, "finish the snapshot install");
     braft::InstallSnapshotResponse installed_snapshot;
@@ -990,6 +994,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   }
 
   if (fail_waiting) {
+    Require(staged, "keep the staged snapshot while waiting for payload");
     braft::AppendEntriesRequest append;
     append.set_group_id(kGroup);
     append.set_server_id(sender);
@@ -1014,22 +1019,26 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     return;
   }
 
+  auto duplicate_options = options;
+  duplicate_options.replica.group_id = "duplicate";
+  auto duplicate = compat::LiveReplica::Open(runtime, std::move(duplicate_options), callbacks, error);
+  const bool locked = !duplicate && error == std::errc::resource_unavailable_try_again;
+
   auto finished = std::make_shared<std::promise<void>>();
   auto stopped = finished->get_future();
   compat::LiveReplica* self = replica.get();
   replica->RequestStop([self, finished] { self->RequestStop([finished] { finished->set_value(); }); });
-  Require(wait_for_install().first == std::errc::operation_canceled, "cancel the pending install reply on stop");
+  const auto stop_status = stopped.wait_for(kWait);
   if (request) {
-    Require(stopped.wait_for(0ms) == std::future_status::timeout, "wait for download before releasing storage");
-    auto duplicate = compat::LiveReplica::Open(runtime, options, callbacks, error);
-    Require(!duplicate && error == std::errc::resource_unavailable_try_again, "keep the receiver directory locked");
-
-    compat::RpcPacket response;
-    const auto file_error = reader->GetFile(request->packet, response);
-    request->reply(file_error, std::move(response));
+    // The server still owns its reply after the client cancels the call.
+    // Finish it before any check can unwind into the server's destructor.
+    release_file_reply();
   }
 
-  Require(stopped.wait_for(kWait) == std::future_status::ready, "drain the repeated stop callbacks");
+  Require(staged, "keep the staged snapshot while fetching payload");
+  Require(locked, "keep the receiver directory locked during download");
+  Require(stop_status == std::future_status::ready, "stop without waiting for the snapshot source");
+  Require(wait_for_install().first == std::errc::operation_canceled, "cancel the pending install reply on stop");
   replica->Join();
   replica.reset();
   Require(restored == 0 && std::filesystem::is_empty(storage), "discard the interrupted snapshot");
