@@ -133,6 +133,25 @@ example : (do
     some (winners elected, (elected.nodes 1).hard.votedFor, entriesAt 1 elected)) =
     some ([(2, 3), (3, 2), (1, 1)], some 2, [⟨2, 202⟩]) := by decide
 
+/-- A worker reports a failed write with one surviving replacement.
+After reopen, the old completion cannot finish the retry. Only the
+retry's own ticket can release the acknowledgment. -/
+private def deferredRepair : Option Bool := do
+  let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 0 2])
+  let .append packet ← before.network[0]? | none
+  let receiver : AppendReceiver := { node := before.nodes 1 }
+  let pending ← receiver.prepare packet
+  let (failed, reply) ← pending.complete 0 (.failed (.suffix 1))
+  let reopened ← failed.reopen
+  let retry ← reopened.prepare packet
+  let (written, accepted) ← retry.complete 1 .synced
+  let staged := decide (pending.node.entries = [⟨1, 101⟩]) && (pending.prepare packet).isNone
+  let stopped := decide (failed.node.entries = [⟨2, 202⟩]) && reply.isNone
+  let recovered := decide (written.node.entries = [⟨2, 202⟩, ⟨2, 303⟩]) && accepted.isSome
+  some (staged && stopped && recovered && (retry.complete 0 .synced).isNone)
+
+example : deferredRepair = some true := by decide
+
 /-- A mismatch can still write a higher term. No suffix write follows it. -/
 private def stopDuringMismatch (disk : AppendDisk) : Option Cluster := do
   let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 1 1])
