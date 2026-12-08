@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Model
+import QuorumKit.ClusterHistory.Model.VoteHistory
 
 /-!
 # Vote delivery through storage
@@ -108,6 +108,50 @@ theorem deliverVote_refines {voters cluster after slot write}
           simp [deliverVote, queued, online] at taken
           exact taken.2 ▸ surviving_vote_stops queued online
     | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
+
+private theorem surviving_vote_ledger {cluster : Cluster} (sound : GrantHistory.Ledger cluster)
+    (voter : Peer) (request : VoteRequest) : GrantHistory.Ledger (stopAfterVote cluster voter request) := by
+  let delivered := cluster.handleRequest voter request
+  have oldMessages : ∀ g, Message.grant g ∈ cluster.network → Message.grant g ∈ delivered.network := by
+    intro g mem
+    unfold delivered Cluster.handleRequest
+    dsimp only
+    split
+    · exact List.mem_cons_of_mem _ mem
+    · exact mem
+  have stopped := ((sound.request (voter := voter) (request := request)).replaceNetwork _ oldMessages).crash voter
+  apply stopped.same_state
+  · funext id
+    cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases here : id = voter <;>
+      simp [here, granted, stopAfterVote, Cluster.handleRequest, Cluster.sendGrant, Cluster.update, Node.afterCrash]
+  · cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
+      simp [granted, stopAfterVote, Cluster.update]
+  · cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
+      simp [granted, stopAfterVote, Cluster.handleRequest, Cluster.sendGrant, Cluster.update]
+
+/-- Deliver votes without choosing election quorums. Even a grant kept on
+disk after an error agrees with past grants and leaves no queued reply. -/
+theorem GrantHistory.Ledger.deliverVote {cluster after slot write} (sound : GrantHistory.Ledger cluster)
+    (taken : ClusterHistory.deliverVote cluster slot write = some after) : GrantHistory.Ledger after := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [ClusterHistory.deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [ClusterHistory.deliverVote, queued, online] at taken
+      | true =>
+        cases write with
+        | written =>
+          simp [ClusterHistory.deliverVote, queued, online] at taken
+          exact taken ▸ sound.request
+        | lost =>
+          simp [ClusterHistory.deliverVote, queued, online] at taken
+          exact taken.2 ▸ sound.crash voter
+        | survived =>
+          simp [ClusterHistory.deliverVote, queued, online] at taken
+          exact taken.2 ▸ surviving_vote_ledger sound voter request
+    | grant _ | append _ | acknowledged _ => simp [ClusterHistory.deliverVote, queued] at taken
 
 /-- A storage failure cannot publish a reply, even if the vote survives. -/
 theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠ .written)
