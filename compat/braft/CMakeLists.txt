@@ -314,6 +314,10 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
     add_test(NAME quorumkit-braft-cpp-node COMMAND quorumkit_braft_cpp_node_test)
     set_tests_properties(quorumkit-braft-cpp-node PROPERTIES LABELS interop TIMEOUT 60)
+    if("snapshot.h" IN_LIST header_names)
+      add_test(NAME quorumkit-braft-snapshot-filesystem COMMAND quorumkit_braft_cpp_node_test snapshot-filesystem)
+      set_tests_properties(quorumkit-braft-snapshot-filesystem PROPERTIES LABELS interop TIMEOUT 30)
+    endif()
   endif()
 endif()
 

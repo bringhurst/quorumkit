@@ -912,6 +912,42 @@ struct SnapshotDisk {
   int removals = 0;
 };
 
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+class SnapshotFileSystem final : public braft::PosixFileSystemAdaptor {
+ public:
+  braft::FileAdaptor* open(const std::string& path, int flags, const google::protobuf::Message* meta,
+                           butil::File::Error* error) override {
+    assert((flags & O_ACCMODE) == O_WRONLY && std::filesystem::path(path).filename() == "state");
+    const auto* file = dynamic_cast<const braft::LocalFileMeta*>(meta);
+    assert(file && file->user_meta() == "schema=1" && file->checksum() == "test-checksum");
+    assert(file->source() == braft::FILE_SOURCE_LOCAL);
+    ++opens;
+    return PosixFileSystemAdaptor::open(path, flags, meta, error);
+  }
+
+  std::atomic<int> opens = 0;
+};
+
+class SnapshotStorageWithFileSystem final : public braft::LocalSnapshotStorage {
+ public:
+  using LocalSnapshotStorage::LocalSnapshotStorage;
+
+  int set_file_system_adaptor(braft::FileSystemAdaptor* fs) override {
+    assert(!fs_ && dynamic_cast<SnapshotFileSystem*>(fs));
+    fs_ = fs;
+    return 0;
+  }
+
+  int init() override {
+    assert(fs_);
+    return LocalSnapshotStorage::init();
+  }
+
+ private:
+  scoped_refptr<braft::FileSystemAdaptor> fs_;
+};
+#endif
+
 class TestSnapshotStorage final : public braft::SnapshotStorage {
  public:
   explicit TestSnapshotStorage(SnapshotDisk& disk) : disk_(disk) {}
@@ -934,6 +970,11 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
   int close(braft::SnapshotCopier*) override { return ENOTSUP; }
 
   braft::SnapshotStorage* new_instance(const std::string& parameter) const override {
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+    if (parameter.starts_with("fs|")) {
+      return new SnapshotStorageWithFileSystem(parameter.substr(3));
+    }
+#endif
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
     const auto sep = parameter.find('|');
     if (sep != std::string::npos) {
@@ -2438,7 +2479,7 @@ void ReadLegacyConfigurationRecords() {
 }
 #endif
 
-enum class SnapshotCatchUp { kLocal, kRegistered, kStopSender };
+enum class SnapshotCatchUp { kLocal, kRegistered, kStopSender, kFileSystem };
 
 void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   const bool registered = scenario != SnapshotCatchUp::kLocal;
@@ -2506,11 +2547,24 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
     }
   };
 
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+  scoped_refptr<SnapshotFileSystem> custom_fs;
+  scoped_refptr<braft::FileSystemAdaptor> fs;
+#endif
   options = learner_directory.Options(learner_app);
   if (registered) {
     std::filesystem::create_directory(learner_directory.Path() / "log");
     std::filesystem::create_directory(learner_directory.Path() / "raft_meta");
-    options.snapshot_uri = "catchup-snapshot://" + (learner_directory.Path() / "snapshot").string();
+    const auto directory = (learner_directory.Path() / "snapshot").string();
+    options.snapshot_uri = "catchup-snapshot://" + directory;
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+    if (scenario == SnapshotCatchUp::kFileSystem) {
+      custom_fs = new SnapshotFileSystem;
+      fs = custom_fs.get();
+      options.snapshot_file_system_adaptor = &fs;
+      options.snapshot_uri = "catchup-snapshot://fs|" + directory;
+    }
+#endif
   } else {
     options.snapshot_uri = learner_directory.SnapshotUri();
   }
@@ -2520,6 +2574,9 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   assert(learner.init(options) == 0);
   send_policy = nullptr;
   receive_policy = nullptr;
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+  fs = nullptr;
+#endif
 
   Done added;
   leader.add_peer(learner_server.peer(), &added);
@@ -2552,6 +2609,9 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   assert(error == 0);
   learner_app.WaitForDataAndVoters({"checkpoint", "suffix"}, 2);
   assert(learner_app.restores == 1);
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+  assert(!custom_fs || custom_fs->opens == 1);
+#endif
   for (const auto* throttle : {send.get(), receive.get()}) {
     assert(throttle->attempts >= 2 && throttle->active == 0);
   }
@@ -2582,6 +2642,13 @@ int main(int argc, char** argv) {
 
     return braft::bootstrap(options) == 0 ? 0 : 1;
   }
+
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+  if (argc == 2 && std::string_view(argv[1]) == "snapshot-filesystem") {
+    CatchUpFromSnapshot(SnapshotCatchUp::kFileSystem);
+    return 0;
+  }
+#endif
 
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
   if (argc == 2 && std::string_view(argv[1]) == "stop-snapshot-sender") {

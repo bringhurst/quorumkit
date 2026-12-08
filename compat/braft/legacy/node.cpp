@@ -98,17 +98,15 @@ bool WitnessRequested(const Options& options) {
   return false;
 }
 
-bool SupportsSnapshotFileSystem(const NodeOptions& options) {
-  if (!options.snapshot_file_system_adaptor) {
-    return true;
-  }
-
+FileSystemAdaptor* CustomSnapshotFileSystem(const NodeOptions& options) {
+  auto* fs = options.snapshot_file_system_adaptor ? options.snapshot_file_system_adaptor->get() : nullptr;
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
-  const auto* fs = options.snapshot_file_system_adaptor->get();
-  return !fs || typeid(*fs) == typeid(PosixFileSystemAdaptor);
-#else
-  return false;
+  if (fs && typeid(*fs) == typeid(PosixFileSystemAdaptor)) {
+    return nullptr;
+  }
 #endif
+
+  return fs;
 }
 
 std::optional<compat::ElectionTiming> Timing(int timeout_ms) {
@@ -158,7 +156,7 @@ class NodeImpl final {
     }
 
     auto local_peer = id.peer_id.to_string();
-    if (FLAGS_raft_enable_leader_lease || !SupportsSnapshotFileSystem(options) || WitnessRequested(options) ||
+    if (FLAGS_raft_enable_leader_lease || WitnessRequested(options) ||
         compat::detail::SplitPeerId(local_peer).role != "0") {
       return ENOTSUP;
     }
@@ -186,6 +184,7 @@ class NodeImpl final {
     }
 
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
+    auto* snapshot_fs = CustomSnapshotFileSystem(options);
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     auto snapshot_extension =
         snapshot ? std::nullopt
@@ -197,6 +196,16 @@ class NodeImpl final {
     if (!log || !metadata || !snapshot) {
       return ENOTSUP;
     }
+
+#if defined(QUORUMKIT_BRAFT_CPP_SNAPSHOTS) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
+    if (snapshot_fs && !snapshot_extension) {
+      return ENOTSUP;
+    }
+#else
+    if (snapshot_fs) {
+      return ENOTSUP;
+    }
+#endif
 
 #ifndef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (snapshots) {
@@ -257,7 +266,8 @@ class NodeImpl final {
             const int status = machine_->on_snapshot_load(&reader);
             return status < 0 ? std::make_error_code(std::errc::io_error)
                               : std::error_code(status, std::generic_category());
-          });
+          },
+          snapshot_fs);
     } else if (snapshots) {
       callbacks.load = [this](const auto& directory, const auto& manifest) {
         CallbackScope callback;

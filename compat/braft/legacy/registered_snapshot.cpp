@@ -3,6 +3,7 @@
 #include <fcntl.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <limits>
 #include <utility>
@@ -10,6 +11,10 @@
 #include "../file.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
 #include "snapshot.hpp"
+
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+#include <braft/file_system_adaptor.h>
+#endif
 
 namespace quorumkit::braft::legacy {
 namespace {
@@ -54,7 +59,84 @@ std::error_code MatchMetadata(::braft::SnapshotReader& reader, const SnapshotMet
   return {};
 }
 
-std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter& writer) {
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+std::error_code FileError(butil::File::Error error) {
+  return Status(error == butil::File::FILE_OK ? EIO : ::braft::file_error_to_os_error(error));
+}
+
+std::error_code CopyToAdaptor(const fs::path& source, const fs::path& target, const ::braft::LocalFileMeta& meta,
+                              ::braft::FileSystemAdaptor& fs) {
+  const detail::File input(open(source.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+  if (input.Get() < 0) {
+    return detail::SysError();
+  }
+
+  auto error = butil::File::FILE_OK;
+  if (!fs.create_directory(target.parent_path().string(), &error, true)) {
+    return FileError(error);
+  }
+
+  const std::unique_ptr<::braft::FileAdaptor> output(
+      fs.open(target.string(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, &meta, &error));
+  if (!output) {
+    return FileError(error);
+  }
+
+  std::error_code ec;
+  off_t offset = 0;
+  std::array<char, 32 * 1024> chunk;
+  for (;;) {
+    const auto count = read(input.Get(), chunk.data(), chunk.size());
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count < 0) {
+      ec = detail::SysError();
+      break;
+    }
+    if (count == 0) {
+      break;
+    }
+
+    butil::IOBuf bytes;
+    if (bytes.append(chunk.data(), static_cast<std::size_t>(count)) != 0 || output->write(bytes, offset) != count) {
+      ec = Status(EIO);
+      break;
+    }
+
+    offset += count;
+  }
+
+  if (!ec && !output->sync()) {
+    ec = Status(EIO);
+  }
+  if (!output->close() && !ec) {
+    ec = Status(EIO);
+  }
+
+  return ec;
+}
+#endif
+
+std::error_code CopyToPosix(const fs::path& source, const fs::path& target) {
+  std::error_code ec;
+  fs::create_directories(target.parent_path(), ec);
+  if (ec) {
+    return ec;
+  }
+  if (!fs::copy_file(source, target, ec)) {
+    return ec ? ec : std::make_error_code(std::errc::file_exists);
+  }
+
+  const detail::File payload(open(target.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+  return payload.Get() < 0 ? detail::SysError() : detail::SyncFile(payload.Get());
+}
+
+std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter& writer,
+                            ::braft::FileSystemAdaptor* adaptor) {
+#ifndef QUORUMKIT_BRAFT_FILE_SYSTEM
+  (void)adaptor;
+#endif
   const fs::path directory = writer.get_path();
   if (directory.empty()) {
     return std::make_error_code(std::errc::invalid_argument);
@@ -62,24 +144,6 @@ std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter
 
   const auto& manifest = stage.Manifest();
   for (const auto& file : manifest.files) {
-    const auto target = directory / file.name;
-    std::error_code ec;
-    fs::create_directories(target.parent_path(), ec);
-    if (ec) {
-      return ec;
-    }
-    if (!fs::copy_file(stage.Directory() / file.name, target, ec)) {
-      return ec ? ec : std::make_error_code(std::errc::file_exists);
-    }
-
-    const detail::File payload(open(target.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
-    if (payload.Get() < 0) {
-      return detail::SysError();
-    }
-    if ((ec = detail::SyncFile(payload.Get()))) {
-      return ec;
-    }
-
     ::braft::LocalFileMeta meta;
     if (file.user_meta) {
       meta.set_user_meta(*file.user_meta);
@@ -89,7 +153,14 @@ std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter
     }
 
     meta.set_source(::braft::FILE_SOURCE_LOCAL);
-    if ((ec = Status(writer.add_file(file.name, &meta)))) {
+    const auto source = stage.Directory() / file.name;
+    const auto target = directory / file.name;
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    auto ec = adaptor ? CopyToAdaptor(source, target, meta, *adaptor) : CopyToPosix(source, target);
+#else
+    auto ec = CopyToPosix(source, target);
+#endif
+    if (ec || (ec = Status(writer.add_file(file.name, &meta)))) {
       return ec;
     }
   }
@@ -99,14 +170,27 @@ std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter
 
 class RegisteredSnapshots final : public SnapshotBackend {
  public:
-  RegisteredSnapshots(SnapshotExtension extension, SaveImage save, LoadImage load)
-      : extension_(std::move(extension)), save_(std::move(save)), load_(std::move(load)) {}
+  RegisteredSnapshots(SnapshotExtension extension, SaveImage save, LoadImage load, ::braft::FileSystemAdaptor* fs)
+      : extension_(std::move(extension)), save_(std::move(save)), load_(std::move(load)) {
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    fs_ = fs;
+#else
+    (void)fs;
+#endif
+  }
 
   std::error_code Find(std::optional<SnapshotMetadata>& latest) override {
     storage_.reset(extension_.type->new_instance(extension_.parameter));
     if (!storage_) {
       return std::make_error_code(std::errc::io_error);
     }
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    if (fs_) {
+      if (auto ec = Status(storage_->set_file_system_adaptor(fs_.get()))) {
+        return ec;
+      }
+    }
+#endif
     if (auto ec = Status(storage_->init())) {
       return ec;
     }
@@ -155,7 +239,11 @@ class RegisteredSnapshots final : public SnapshotBackend {
   }
 
   std::error_code Publish(const StagedSnapshot& stage) override {
-    return Write([&](auto& writer) { return CopyPayload(stage, writer); }).error;
+    ::braft::FileSystemAdaptor* fs = nullptr;
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+    fs = fs_.get();
+#endif
+    return Write([&](auto& writer) { return CopyPayload(stage, writer, fs); }).error;
   }
 
   std::error_code Export(const SnapshotMetadata& expected, SnapshotExport& offer) override {
@@ -212,13 +300,17 @@ class RegisteredSnapshots final : public SnapshotBackend {
   SnapshotExtension extension_;
   SaveImage save_;
   LoadImage load_;
+#ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
+  scoped_refptr<::braft::FileSystemAdaptor> fs_;
+#endif
   std::shared_ptr<::braft::SnapshotStorage> storage_;
 };
 
 }  // namespace
 
-std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save, LoadImage load) {
-  return std::make_shared<RegisteredSnapshots>(std::move(extension), std::move(save), std::move(load));
+std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save, LoadImage load,
+                                                     ::braft::FileSystemAdaptor* fs) {
+  return std::make_shared<RegisteredSnapshots>(std::move(extension), std::move(save), std::move(load), fs);
 }
 
 }  // namespace quorumkit::braft::legacy

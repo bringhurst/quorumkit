@@ -18,7 +18,7 @@ using SaveImage = std::function<std::error_code(::braft::SnapshotWriter&, const 
 using LoadImage = std::function<std::error_code(::braft::SnapshotReader&)>;
 
 [[nodiscard]] std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save,
-                                                                   LoadImage load);
+                                                                   LoadImage load, ::braft::FileSystemAdaptor* fs);
 
 [[nodiscard]] ::braft::SnapshotStorage* CreateLocalSnapshotStorage(const std::filesystem::path& path);
 [[nodiscard]] butil::Status DestroyLocalSnapshotStorage(const std::filesystem::path& path);
