@@ -284,8 +284,10 @@ constructor. The local store still rejects metadata-only copies.
 
 With `snapshot.h` and the file service schemas, `local://` returns a
 `braft::LocalSnapshotStorage`. Its `create` returns a
-`braft::LocalSnapshotWriter` with the stock layout. `sync` writes the file
-metadata into the staging directory. Close syncs the payload and
+`braft::LocalSnapshotWriter` with the stock layout. `add_file` takes a
+relative payload name with no empty, `.` or `..` components. The root
+metadata file and its temporary names are reserved. `sync` writes the
+file metadata into the staging directory. Close syncs the payload and
 publishes the image. Open and copy return a `braft::LocalSnapshotReader`
 with the stock layout. The reader keeps its
 directory pinned until close. To serve a snapshot, register the server

@@ -9,6 +9,7 @@
 #include "peer_lists.hpp"
 #include "proto_file.hpp"
 #include "snapshot_directories.hpp"
+#include "snapshot_names.hpp"
 #include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
@@ -16,31 +17,10 @@ namespace {
 
 namespace wire = compat::wire;
 
-constexpr char kFileName[] = "__raft_snapshot_meta";
 constexpr std::string_view kPrefix = "snapshot_";
 constexpr std::size_t kIndexWidth = 20;
 
 std::error_code Corruption() { return std::make_error_code(std::errc::illegal_byte_sequence); }
-
-bool ValidName(std::string_view name) {
-  if (!detail::ValidId(name) || name == kFileName || name == "__raft_snapshot_meta.quorumkit.tmp") {
-    return false;
-  }
-
-  for (;;) {
-    const auto end = name.find('/');
-    const auto component = name.substr(0, end);
-    if (component.empty() || component == "." || component == "..") {
-      return false;
-    }
-
-    if (end == std::string_view::npos) {
-      return true;
-    }
-
-    name.remove_prefix(end + 1);
-  }
-}
 
 bool ValidManifest(const SnapshotManifest& manifest) {
   if (manifest.term <= 0 || manifest.index <= 0 || !detail::ValidPeers(manifest.peers) ||
@@ -50,7 +30,7 @@ bool ValidManifest(const SnapshotManifest& manifest) {
 
   std::set<std::string_view> names;
   for (const auto& file : manifest.files) {
-    if (!ValidName(file.name) || !names.insert(file.name).second ||
+    if (!detail::ValidSnapshotPayloadName(file.name) || !names.insert(file.name).second ||
         (file.source && file.source != FileSource::kLocal && file.source != FileSource::kReference)) {
       return false;
     }
@@ -164,7 +144,7 @@ std::error_code DecodeRemoteSnapshotManifest(std::string_view payload, SnapshotM
 
 std::error_code LoadSnapshotManifest(const std::filesystem::path& directory, SnapshotManifest& manifest) {
   std::optional<std::string> payload;
-  if (auto ec = detail::ReadProtoFile(directory, kFileName, kMaxSnapshotManifestBytes, payload)) {
+  if (auto ec = detail::ReadProtoFile(directory, detail::kSnapshotMetadataName, kMaxSnapshotManifestBytes, payload)) {
     return ec;
   }
 
@@ -181,7 +161,7 @@ std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, con
     return ec;
   }
 
-  return detail::WriteProtoFile(directory, kFileName, payload);
+  return detail::WriteProtoFile(directory, detail::kSnapshotMetadataName, payload);
 }
 
 std::error_code detail::ListSnapshots(const std::filesystem::path& storage, SnapshotDirectories& snapshots) {

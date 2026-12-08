@@ -14,6 +14,7 @@
 #include "quorumkit/braft/file_pieces.hpp"
 #include "snapshot_budget.hpp"
 #include "snapshot_directories.hpp"
+#include "snapshot_names.hpp"
 #include "snapshot_payload.hpp"
 #include "snapshot_transfer.pb.h"
 
@@ -22,7 +23,6 @@ namespace {
 
 namespace wire = compat::wire;
 
-constexpr std::string_view kSnapshotMeta = "__raft_snapshot_meta";
 constexpr std::size_t kMaxRequestBytes = 4096;
 constexpr int kReadFlags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
 
@@ -337,7 +337,7 @@ std::error_code SnapshotFiles::GetFile(const RpcPacket& request, RpcPacket& resp
   std::string bytes;
   bool eof = true;
   std::string_view payload;
-  if (message.filename() == kSnapshotMeta) {
+  if (message.filename() == detail::kSnapshotMetadataName) {
     if (message.offset() != 0) {
       return std::make_error_code(std::errc::invalid_argument);
     }

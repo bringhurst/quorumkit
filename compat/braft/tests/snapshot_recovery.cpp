@@ -72,6 +72,22 @@ void ReadSparsePayload() {
   assert(stream.ReadFile("payload", 7, write, size) == std::errc::file_too_large && calls == 3 && pieces == 1);
 }
 
+void RejectMetadataAsPayload() {
+  compat::SnapshotManifest manifest{.index = 4,
+                                    .term = 2,
+                                    .peers = {"127.0.0.1:5000:0"},
+                                    .old_peers = {},
+                                    .files = {{.name = {}, .user_meta = {}, .source = {}, .checksum = {}}}};
+  std::string encoded;
+  for (const auto* name : {"__raft_snapshot_meta", "__raft_snapshot_meta.tmp", "__raft_snapshot_meta.quorumkit.tmp"}) {
+    manifest.files.front().name = name;
+    assert(compat::EncodeRemoteSnapshotManifest(manifest, encoded) == std::errc::invalid_argument);
+  }
+
+  manifest.files.front().name = "nested/__raft_snapshot_meta";
+  assert(!compat::EncodeRemoteSnapshotManifest(manifest, encoded));
+}
+
 void ServeExternalPayload() {
   const compat::SnapshotManifest manifest{
       .index = 4,
@@ -840,6 +856,7 @@ void PruneOnlySupersededSnapshots() {
 
 int main() {
   ReadSparsePayload();
+  RejectMetadataAsPayload();
   ServeExternalPayload();
   ServeStreamingPayload();
   OpenExternalLog();

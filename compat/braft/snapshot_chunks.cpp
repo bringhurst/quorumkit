@@ -5,13 +5,13 @@
 #include <utility>
 
 #include "snapshot_budget.hpp"
+#include "snapshot_names.hpp"
 #include "snapshot_transfer.pb.h"
 
 namespace quorumkit::braft::detail {
 namespace {
 
 constexpr std::size_t kMaxReplyBody = 4096;
-constexpr char kSnapshotMeta[] = "__raft_snapshot_meta";
 
 std::error_code BadReply() { return std::make_error_code(std::errc::illegal_byte_sequence); }
 
@@ -33,7 +33,7 @@ std::error_code SnapshotChunks::Read(const std::string& name, uint64_t offset, C
 }
 
 std::error_code SnapshotChunks::ReadOnce(const std::string& name, uint64_t offset, Chunk& chunk) const {
-  const bool manifest = name == kSnapshotMeta;
+  const bool manifest = name == kSnapshotMetadataName;
   SnapshotBudget budget(manifest ? nullptr : options_.rate_limit.get(), options_.chunk_bytes);
   const auto count = budget.Available();
   if (count == 0) {
@@ -81,7 +81,7 @@ std::error_code SnapshotChunks::ReadOnce(const std::string& name, uint64_t offse
 
 std::error_code SnapshotChunks::ReadManifest(SnapshotManifest& manifest) const {
   Chunk chunk;
-  if (auto ec = Read(kSnapshotMeta, 0, chunk)) {
+  if (auto ec = Read(kSnapshotMetadataName, 0, chunk)) {
     return ec;
   }
 
