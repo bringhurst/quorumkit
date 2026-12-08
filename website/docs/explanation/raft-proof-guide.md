@@ -166,6 +166,15 @@ not change the indexes used for quorum commit. The C++ driver uses the
 Lean retry calculation and sends the next request through the usual log
 checks. See Raft §5.3 for the conflict-term optimization.
 
+[AppendFlights.lean][append-flights] models scoring replies with several
+requests in flight to one follower. Each ticket names the packet it
+sent. Given a reply paired with that packet, `counted_request_is_durable`
+proves that it covers the exact prefix counted for the request.
+`complete_keeps_durable_match` carries that fact through out-of-order
+successes. Rejections keep both scores. A new generation ignores the
+old tickets, including when a replica reopens in the same term. The C++
+driver still sends one append at a time to each follower.
+
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
 it after checking the leader term. The store must still report the terms
@@ -636,6 +645,7 @@ them as a source for a rule.
 [application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
 [observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
 [commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
+[append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendFlights.lean
 [client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
 [client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientHistory.lean
 [sequential-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/SequentialClient.lean
