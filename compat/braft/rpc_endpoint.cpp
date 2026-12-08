@@ -303,13 +303,15 @@ RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, Rp
   return lease;
 }
 
-std::error_code RpcEndpoint::Export(const PublishedSnapshot& snapshot, std::string_view advertised_address,
-                                    SnapshotExport& offer, std::shared_ptr<const SnapshotRateLimit> rate_limit) {
+namespace {
+
+std::error_code OfferSnapshot(const std::shared_ptr<Routes>& routes, std::string_view advertised_address,
+                              const auto& open, SnapshotExport& offer) {
   int64_t id;
   {
-    std::scoped_lock lock(impl_->routes->mutex);
+    std::scoped_lock lock(routes->mutex);
     std::uniform_int_distribution<int64_t> ids(1, std::numeric_limits<int64_t>::max());
-    id = ids(impl_->routes->entropy);
+    id = ids(routes->entropy);
   }
 
   auto uri = "remote://" + std::string(advertised_address) + "/" + std::to_string(id);
@@ -319,19 +321,42 @@ std::error_code RpcEndpoint::Export(const PublishedSnapshot& snapshot, std::stri
   }
 
   std::error_code ec;
-  std::shared_ptr<const SnapshotFiles> files =
-      SnapshotFiles::Open(snapshot.directory, {.reader_id = id, .rate_limit = std::move(rate_limit)}, ec);
+  auto files = open(id, ec);
   if (ec) {
     return ec;
   }
 
-  auto lease = Add(impl_->routes, &Routes::readers, id, std::move(files));
+  auto lease = Add(routes, &Routes::readers, id, std::shared_ptr<const SnapshotFiles>(std::move(files)));
   if (!lease) {
     return std::make_error_code(std::errc::resource_unavailable_try_again);
   }
 
   offer = {.uri = std::move(uri), .reader = std::move(lease)};
   return {};
+}
+
+}  // namespace
+
+std::error_code RpcEndpoint::Export(const PublishedSnapshot& snapshot, std::string_view advertised_address,
+                                    SnapshotExport& offer, std::shared_ptr<const SnapshotRateLimit> rate_limit) {
+  return OfferSnapshot(
+      impl_->routes, advertised_address,
+      [&](int64_t id, auto& ec) {
+        return SnapshotFiles::Open(snapshot.directory, {.reader_id = id, .rate_limit = std::move(rate_limit)}, ec);
+      },
+      offer);
+}
+
+std::error_code RpcEndpoint::Export(const SnapshotManifest& manifest, SnapshotFiles::OpenPayload open,
+                                    std::string_view advertised_address, SnapshotExport& offer,
+                                    std::shared_ptr<const SnapshotRateLimit> rate_limit) {
+  return OfferSnapshot(
+      impl_->routes, advertised_address,
+      [&](int64_t id, auto& ec) {
+        return SnapshotFiles::Open(manifest, std::move(open), {.reader_id = id, .rate_limit = std::move(rate_limit)},
+                                   ec);
+      },
+      offer);
 }
 
 }  // namespace quorumkit::braft

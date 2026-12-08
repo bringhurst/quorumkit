@@ -264,6 +264,12 @@ std::error_code LiveRuntime::ExportSnapshot(const PublishedSnapshot& snapshot, s
   return impl_->endpoint->Export(snapshot, address, offer, std::move(rate_limit));
 }
 
+std::error_code LiveRuntime::ExportSnapshot(const SnapshotManifest& manifest, SnapshotFiles::OpenPayload open,
+                                            std::string_view address, SnapshotExport& offer,
+                                            std::shared_ptr<const SnapshotRateLimit> rate_limit) {
+  return impl_->endpoint->Export(manifest, std::move(open), address, offer, std::move(rate_limit));
+}
+
 struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   using Event = std::function<void(Impl&)>;
 

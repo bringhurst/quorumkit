@@ -49,6 +49,9 @@ class LiveRuntime final {
   [[nodiscard]] std::error_code ExportSnapshot(const PublishedSnapshot& snapshot, std::string_view address,
                                                SnapshotExport& offer,
                                                std::shared_ptr<const SnapshotRateLimit> rate_limit = {});
+  [[nodiscard]] std::error_code ExportSnapshot(const SnapshotManifest& manifest, SnapshotFiles::OpenPayload open,
+                                               std::string_view address, SnapshotExport& offer,
+                                               std::shared_ptr<const SnapshotRateLimit> rate_limit = {});
 
  private:
   friend class LiveReplica;

@@ -4,7 +4,7 @@
 #include <optional>
 
 #include "quorumkit/braft/rpc.hpp"
-#include "quorumkit/braft/snapshot_rate_limit.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
 namespace brpc {
@@ -48,6 +48,12 @@ class RpcEndpoint final {
   // snapshot directory while a reader can use it.
   [[nodiscard]] std::error_code Export(const PublishedSnapshot& snapshot, std::string_view advertised_address,
                                        SnapshotExport& offer, std::shared_ptr<const SnapshotRateLimit> rate_limit = {});
+
+  // Register a caller-owned image on the same authorized file service.
+  // The opener must keep the image readable until all active reads finish.
+  [[nodiscard]] std::error_code Export(const SnapshotManifest& manifest, SnapshotFiles::OpenPayload open,
+                                       std::string_view advertised_address, SnapshotExport& offer,
+                                       std::shared_ptr<const SnapshotRateLimit> rate_limit = {});
 
  private:
   struct Impl;

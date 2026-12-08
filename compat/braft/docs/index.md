@@ -232,7 +232,11 @@ with its manifest and a file opener. The opener gives the file size
 and a function that reads one byte range. It runs on transport workers.
 Keep the image available for the reader's lifetime. The reader serves
 only files named in the manifest and applies the same chunk and byte
-limits as a local reader.
+limits as a local reader. A snapshot backend can pass the same arguments
+to `LiveRuntime::ExportSnapshot()` to use the runtime's file listener.
+The file service checks the runtime access policy before opening a file.
+Dropping the offer's lease stops new reads. Calls already using the
+opener can finish.
 
 Set `LiveReplica::Options::snapshot_read_limit` to share a byte budget
 across snapshot readers. A reader asks the budget before reading a file
