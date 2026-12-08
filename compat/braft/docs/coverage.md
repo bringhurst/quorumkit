@@ -200,8 +200,8 @@ it and calls `init`. `destroy` calls `gc_instance` and returns its status.
 The registered store owns locking and durability. Registering a snapshot
 store for direct use does not change the Node snapshot path.
 
-`braft::LogStorage::create` and `destroy` accept `local://` for the segment
-log. `init` opens the directory and loads its configurations into the
+With braft log entry support enabled, `braft::LogStorage::create` and
+`destroy` accept `local://` for the segment log. `init` opens the directory and loads its configurations into the
 caller's manager. Append and truncate calls sync before returning success.
 After an I/O error, close the log and reopen it before retrying. Close the
 log before calling `destroy`. Use `reset` only when the log can be discarded.

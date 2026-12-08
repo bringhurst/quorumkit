@@ -1377,7 +1377,6 @@ void BootstrapReplica(int64_t snapshot_index) {
   }
 }
 
-#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 void BootstrapRegisteredMetadata(int64_t snapshot_index) {
   static MetaDisk disk;
   static const TestMetaStorage extension(disk);
@@ -1431,6 +1430,7 @@ void BootstrapRegisteredMetadata(int64_t snapshot_index) {
   assert(log->Term(index) == 6 && log->Type(index) == quorumkit::braft::EntryType::kConfiguration);
 }
 
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 void FailBootstrapSnapshot() {
   DataDirectory directory;
   App seed({"checkpoint"});
@@ -2060,6 +2060,10 @@ int main(int argc, char** argv) {
 
   assert(argc == 1);
   CreateLocalMetadata();
+#ifndef QUORUMKIT_BRAFT_LOG_ENTRIES
+  assert(!braft::LogStorage::create("local://unused") && errno == EOPNOTSUPP);
+  assert(braft::LogStorage::destroy("local://unused").error_code() == EOPNOTSUPP);
+#endif
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   CreateMergedMetadata();
   CreateMixedMetadata();

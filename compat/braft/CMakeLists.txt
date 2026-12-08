@@ -164,8 +164,8 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   set_target_properties(quorumkit_braft_cpp_services PROPERTIES EXPORT_NAME BraftServices)
 
   add_library(quorumkit_braft_cpp_node STATIC
-    legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/flat_metadata.cpp legacy/local_log.cpp
-    legacy/log_flags.cpp legacy/meta_storage.cpp legacy/node.cpp legacy/storage_factory.cpp)
+    legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/flat_metadata.cpp legacy/log_flags.cpp
+    legacy/meta_storage.cpp legacy/node.cpp legacy/storage_factory.cpp)
   if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
     target_sources(quorumkit_braft_cpp_node PRIVATE legacy/merged_metadata.cpp legacy/mixed_metadata.cpp)
     target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_MERGED_META=1)
@@ -210,7 +210,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/log_entry.h" AND
        EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/configuration_manager.h")
       list(APPEND header_names log_entry.h configuration_manager.h)
-      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/log_entry.cpp legacy/log_storage.cpp)
+      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/log_entry.cpp legacy/log_storage.cpp legacy/local_log.cpp)
       target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_LOG_ENTRIES=1)
     endif()
 

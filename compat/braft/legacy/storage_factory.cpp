@@ -35,7 +35,12 @@ butil::Status DestroyStorage(const std::string& uri, brpc::Extension<const Stora
 
 LogStorage* LogStorage::create(const std::string& uri) {
   if (const auto path = compat::LocalPath(uri)) {
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
     return compat::CreateLocalLog(*path);
+#else
+    errno = EOPNOTSUPP;
+    return nullptr;
+#endif
   }
 
   return CreateStorage(uri, log_storage_extension());
@@ -43,7 +48,11 @@ LogStorage* LogStorage::create(const std::string& uri) {
 
 butil::Status LogStorage::destroy(const std::string& uri) {
   if (const auto path = compat::LocalPath(uri)) {
+#ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
     return compat::DestroyLocalLog(*path);
+#else
+    return {EOPNOTSUPP, "Local log factory requires braft log entry support"};
+#endif
   }
 
   return DestroyStorage(uri, log_storage_extension());
