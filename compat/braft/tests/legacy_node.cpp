@@ -84,17 +84,30 @@ class DataDirectory {
 
 class Server {
  public:
-  Server() {
-    assert(butil::str2endpoint("127.0.0.1:0", &address_) == 0);
-    {
-      const butil::fd_guard socket(butil::tcp_listen(address_));
-      assert(socket >= 0 && butil::get_local_side(socket, &address_) == 0);
-    }
-
-    assert(braft::add_service(&server_, address_) == 0);
+  explicit Server(const std::function<void(butil::EndPoint)>& before_first_listen = {}) {
     brpc::ServerOptions options;
     options.has_builtin_services = false;
-    assert(server_.Start(address_, &options) == 0);
+    for (int attempt = 0; attempt < 8; ++attempt) {
+      assert(butil::str2endpoint("127.0.0.1:0", &address_) == 0);
+      {
+        const butil::fd_guard socket(butil::tcp_listen(address_));
+        assert(socket >= 0 && butil::get_local_side(socket, &address_) == 0);
+      }
+
+      assert(braft::add_service(&server_, address_) == 0);
+      if (attempt == 0 && before_first_listen) {
+        before_first_listen(address_);
+      }
+
+      if (server_.Start(address_, &options) == 0) {
+        return;
+      }
+
+      // The probe socket can lose its port before brpc binds it.
+      server_.ClearServices();
+    }
+
+    assert(false && "Cannot start the braft listener");
   }
 
   braft::PeerId peer() const { return braft::PeerId(address_, 7); }
@@ -664,7 +677,15 @@ void RejectLeaderLease() {
 
 void RequestElection() {
   DataDirectory directory;
-  Server server;
+  butil::fd_guard occupied;
+  int first_port = 0;
+  Server server([&](butil::EndPoint address) {
+    first_port = address.port;
+    occupied.reset(butil::tcp_listen(address));
+    assert(occupied >= 0);
+  });
+  assert(first_port > 0 && server.peer().addr.port != first_port);
+
   App app;
   braft::Node node("election", server.peer());
   auto options = directory.Options(app);
