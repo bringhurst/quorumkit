@@ -1167,6 +1167,12 @@ example {run : Run} (played : play secondHandoff = some run) {win : Win} (record
       (started.cluster.nodes win.campaign.candidate).hard.term = win.campaign.term :=
   (play_reaches secondHandoff .initial played).winner_start recorded
 
+example {run : Run} (played : play secondHandoff = some run) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) :
+    ∃ before after, Reached rules before ∧ Continues rules after run ∧
+      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record :=
+  (play_reaches secondHandoff .initial played).commit_has_quorum recorded
+
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 

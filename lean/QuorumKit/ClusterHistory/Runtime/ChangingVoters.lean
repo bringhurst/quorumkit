@@ -2197,6 +2197,152 @@ theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run
   rw [← extended, List.drop_append_of_le_length previous, batch]
   exact (List.take_prefix count _).trans (List.prefix_append _ _)
 
+/-! ## Voters and scores at a commit advance -/
+
+/-- A leader uses its saved election to act and the latest configuration
+on its disk to count replicas for commit. These can be different voter sets. -/
+structure CommitChoice (rules : Rules) (before : Run) (record : CommitRecord) : Prop where
+  election : ∃ campaign, (before.cluster.nodes record.leader).campaign = some campaign ∧
+    elected (before.startingVoters record.leader) campaign = true
+  advanced : (before.cluster.nodes record.leader).committed < record.index
+  term : (before.cluster.nodes record.leader).hard.term = record.term
+  chosen : record.entries = (before.cluster.nodes record.leader).entries.take record.index
+  currentEntry : ∃ entry, (before.cluster.nodes record.leader).entries[record.index - 1]? = some entry ∧
+    entry.term = record.term
+  quorum : replicated (rules.membership (before.cluster.nodes record.leader)).configuration
+    ((before.cluster.nodes record.leader).commitMatches record.leader) record.index = true
+
+private theorem Run.commit_choice {rules : Rules} {before after : Run} {peer : Peer} {record : CommitRecord}
+    (taken : before.commit rules peer = some after) (added : record ∈ after.cluster.commits)
+    (new : record ∉ before.cluster.commits) : record.leader = peer ∧ CommitChoice rules before record := by
+  cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
+  rename_i voters campaign won
+  obtain ⟨_, rfl⟩ := taken
+  let node := before.cluster.nodes peer
+  let state := before.replica rules peer
+  let index := commitAsLeader state (node.commitMatches peer) node.committed node.indexedTerms
+  let cluster := if node.committed < index then before.cluster.recordCommit peer index else before.cluster
+  have member : record ∈ cluster.commits := by
+    change record ∈ (match (membershipCommitted state index).role with
+      | .follower => cluster.update peer { cluster.nodes peer with campaign := none, matchIndex := fun _ => 0 }
+      | _ => cluster).commits at added
+    split at added <;> exact added
+  by_cases advanced : node.committed < index
+  · simp only [cluster, advanced, ite_true, Cluster.recordCommit, List.mem_cons] at member
+    rcases member with rfl | old
+    · obtain ⟨membership, active, current, quorum⟩ := commitAsLeader_has_certificate _ _ _ _ advanced
+      rw [Run.activeMembership_from_disk active] at quorum
+      have ballot := congrArg Role.ballot role
+      rw [Run.replica_ballot] at ballot
+      have electedHere : node.campaign = some campaign ∧ voters = before.startingVoters peer := by
+        cases atDisk : node.campaign <;> simp [node, atDisk, Role.ballot] at ballot
+        exact ⟨by simp [ballot.2], ballot.1.symm⟩
+      have current : (index, node.hard.term) ∈ node.indexedTerms := by
+        simpa only [state, Run.replica_hard] using current
+      obtain ⟨⟨entry, position⟩, onDisk, same⟩ := List.mem_map.mp current
+      obtain ⟨indexEq, entryTerm⟩ := Prod.mk.inj same
+      exact ⟨rfl, ⟨⟨campaign, electedHere.1, electedHere.2 ▸ won⟩, advanced, rfl, rfl,
+        ⟨entry, indexEq ▸ (List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp onDisk).2, entryTerm⟩, quorum⟩⟩
+    · exact (new old).elim
+  · exact (new (by simpa [cluster, advanced] using member)).elim
+
+private theorem step_commits_source {rules : Rules} {before after : Run} {event : Event} {record : CommitRecord}
+    (taken : step rules before event = some after) (member : record ∈ after.cluster.commits) :
+    record ∈ before.cluster.commits ∨ event = .commit record.leader ∧ CommitChoice rules before record := by
+  cases event <;> simp only [step] at taken
+  case commit peer =>
+    by_cases older : record ∈ before.cluster.commits
+    · exact Or.inl older
+    · obtain ⟨rfl, choice⟩ := Run.commit_choice taken member older
+      exact Or.inr ⟨rfl, choice⟩
+  all_goals left
+  case start peer write =>
+    cases online : (before.cluster.nodes peer).online with
+    | false => simp [Run.start, online] at taken
+    | true =>
+      cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+          peer maxTerm write with
+      | none => simp [Run.start, online, saved] at taken
+      | some result =>
+        cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after
+        · exact member
+        · exact member
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    exact deliverVote_keeps_commits delivered ▸ member
+  case reply =>
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact member
+  case propose peer command =>
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [Run.propose, admitted, assigned] at taken
+    subst after
+    exact member
+  case configure peer command change =>
+    cases plan : before.planConfiguration rules peer command change <;> simp [Run.configure, plan] at taken
+    subst after
+    exact member
+  case failConfigure peer command change survives =>
+    cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
+      simp [Run.configure, plan] at taken <;> subst after <;> exact member
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [Run.send, role, packet] at taken
+    obtain ⟨_, rfl⟩ := taken
+    exact member
+  case append slot =>
+    obtain ⟨cluster, received, rfl⟩ := Option.map_eq_some_iff.mp taken
+    cases selected : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, selected] at received
+    | some packet =>
+      cases packet with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online <;>
+          simp [ClusterHistory.step, selected, online] at received
+        subst cluster
+        exact member
+      | _ => simp [ClusterHistory.step, selected] at received
+  case failAppend =>
+    obtain ⟨_, received, rfl⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result received
+    exact member
+  case count slot =>
+    cases selected : before.cluster.network[slot]? with
+    | none => simp [Run.count, selected] at taken
+    | some packet =>
+      cases packet with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [Run.count, selected, role] at taken
+        obtain ⟨_, rfl⟩ := taken
+        exact member
+      | _ => simp [Run.count, selected] at taken
+  case drop | crash =>
+    cases Option.some.inj taken
+    exact member
+  case restart =>
+    obtain ⟨_, opened, rfl⟩ := Option.map_eq_some_iff.mp taken
+    simp only [ClusterHistory.step] at opened
+    split at opened
+    · contradiction
+    · cases Option.some.inj opened
+      exact member
+
+/-- Find the step that added a recorded commit, the current-term entry
+it chose, and the quorum of scores under the voters on that leader's disk. -/
+theorem Reached.commit_has_quorum {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
+    ∃ before after, Reached rules before ∧ Continues rules after run ∧
+      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record := by
+  induction reached with
+  | initial => simp at recorded
+  | next prior event taken ih =>
+    rcases step_commits_source taken recorded with old | ⟨rfl, choice⟩
+    · obtain ⟨before, after, source, later, committed, choice⟩ := ih old
+      exact ⟨before, after, source, .next later event taken, committed, choice⟩
+    · exact ⟨_, _, prior, .here, taken, choice⟩
+
 /-! ## The voters and log that a winner started with -/
 
 private structure WaitingBallot where
