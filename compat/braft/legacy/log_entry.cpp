@@ -61,7 +61,7 @@ butil::Status parse_configuration_meta(const butil::IOBuf& data, LogEntry* entry
   }
 
   quorumkit::VoterConfiguration voters;
-  if (auto error = compat::detail::DecodeConfiguration(data.to_string(), voters)) {
+  if (auto error = compat::DecodeConfiguration(data.to_string(), voters)) {
     return {error.value(), "Invalid configuration record"};
   }
 

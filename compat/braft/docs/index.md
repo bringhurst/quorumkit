@@ -93,6 +93,12 @@ Replicas can share a listener and worker pool. The host implements apply,
 snapshot, and network authorization callbacks. A write or apply failure
 stops the replica.
 
+For a configuration entry, pass the applied record's payload to
+`quorumkit::braft::DecodeConfiguration` in
+`<quorumkit/braft/configuration_record.hpp>`. A joint entry has both voter
+lists. The applied record names the voters at that index. The replication
+view can already name a later configuration.
+
 On Linux and macOS the worker's Raft clock counts time spent in system
 suspend. Election and quorum deadlines can expire during that time.
 
