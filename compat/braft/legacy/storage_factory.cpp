@@ -4,6 +4,7 @@
 
 #include "local_path.hpp"
 #include "meta_storage.hpp"
+#include "metadata_paths.hpp"
 #include "storage_uri.hpp"
 
 namespace braft {
@@ -41,8 +42,8 @@ RaftMetaStorage* RaftMetaStorage::create(const std::string& uri) {
   }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
-  if (auto path = compat::LocalPath(uri, "local-merged://")) {
-    return compat::CreateMergedMetadata(*path);
+  if (const auto paths = compat::ParseMetaPaths(uri); paths && paths->uses_leveldb) {
+    return paths->mixed_db.empty() ? compat::CreateMergedMetadata(paths->primary) : compat::CreateMixedMetadata(*paths);
   }
 #endif
 
@@ -56,8 +57,9 @@ butil::Status RaftMetaStorage::destroy(const std::string& uri, const VersionedGr
   }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
-  if (auto path = compat::LocalPath(uri, "local-merged://")) {
-    return compat::DestroyMergedMetadata(*path, vgid);
+  if (const auto paths = compat::ParseMetaPaths(uri); paths && paths->uses_leveldb) {
+    return paths->mixed_db.empty() ? compat::DestroyMergedMetadata(paths->primary, vgid)
+                                   : compat::DestroyMixedMetadata(*paths, vgid);
   }
 #endif
 

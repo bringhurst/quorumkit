@@ -1108,6 +1108,102 @@ void CreateMergedMetadata() {
   assert(term == 9 && vote.is_empty());
 }
 
+void CreateMixedMetadata() {
+  DataDirectory data;
+  const auto path = data.Path() / "flat";
+  const auto db = data.Path() / "merged";
+  const auto flat_uri = "local://" + path.string();
+  const auto merged_uri = "local-merged://" + db.string();
+  const auto mixed_uri = "local-mixed://merged_path=" + db.string() + "&&single_path=" + path.string();
+  const auto open = [](const std::string& uri) {
+    auto store = std::unique_ptr<braft::RaftMetaStorage>(braft::RaftMetaStorage::create(uri));
+    assert(store && store->init().ok());
+    return store;
+  };
+
+  const braft::PeerId first("127.0.0.1:8210:7");
+  const braft::PeerId second("127.0.0.1:8211:7");
+  auto flat = open(flat_uri);
+  assert(flat->set_term_and_votedfor(7, first, "group_7").ok());
+  flat.reset();
+
+  auto mixed = open(mixed_uri);
+  int64_t term = 0;
+  braft::PeerId vote;
+  assert(mixed->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 7 && vote == first);
+  assert(mixed->set_term_and_votedfor(8, second, "group_7").ok());
+  assert(!braft::RaftMetaStorage::destroy(mixed_uri, "group_7").ok());
+  mixed.reset();
+
+  auto merged = open(merged_uri);
+  assert(merged->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 8 && vote == second);
+  assert(merged->set_term_and_votedfor(8, second, "other_7").ok());
+  assert(merged->set_term_and_votedfor(9, first, "group_7").ok());
+  assert(!braft::RaftMetaStorage::destroy(mixed_uri, "group_7").ok());
+  assert(std::filesystem::exists(path / "raft_meta"));
+
+  mixed = open(mixed_uri);
+  assert(!mixed->set_term_and_votedfor(10, second, "group_7").ok());
+  mixed.reset();
+  flat = open(flat_uri);
+  assert(flat->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 8 && vote == second);
+  flat.reset();
+  merged.reset();
+
+  mixed = open(mixed_uri);
+  assert(mixed->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 9 && vote == first);
+  mixed.reset();
+
+  flat = open(flat_uri);
+  assert(flat->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 9 && vote == first);
+  assert(flat->set_term_and_votedfor(9, {}, "group_7").ok());
+  flat.reset();
+
+  mixed = open(mixed_uri);
+  assert(mixed->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 9 && vote == first);
+  const auto blocked = path / "raft_meta.quorumkit.tmp";
+  assert(std::filesystem::create_directory(blocked));
+  assert(!mixed->set_term_and_votedfor(10, second, "group_7").ok());
+  assert(!mixed->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  mixed.reset();
+  assert(std::filesystem::remove(blocked));
+
+  merged = open(merged_uri);
+  assert(merged->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 9 && vote == first);
+  merged.reset();
+
+  flat = open(flat_uri);
+  assert(flat->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 9 && vote == first);
+  assert(flat->set_term_and_votedfor(9, second, "group_7").ok());
+  flat.reset();
+
+  mixed = open(mixed_uri);
+  assert(mixed->get_term_and_votedfor(&term, &vote, "group_7").error_code() == EILSEQ);
+  assert(!mixed->set_term_and_votedfor(9, second, "group_7").ok());
+  mixed.reset();
+
+  const auto alias = "local-mixed://merged_path=" + db.string() + "&&single_path=" + db.string();
+  std::unique_ptr<braft::RaftMetaStorage> invalid(braft::RaftMetaStorage::create(alias));
+  assert(invalid && !invalid->init().ok() && !braft::RaftMetaStorage::destroy(alias, "group_7").ok());
+
+  assert(braft::RaftMetaStorage::destroy(mixed_uri, "group_7").ok());
+  assert(braft::RaftMetaStorage::destroy(mixed_uri, "group_7").ok());
+  assert(!std::filesystem::exists(path));
+  merged = open(merged_uri);
+  assert(merged->get_term_and_votedfor(&term, &vote, "group_7").ok());
+  assert(term == 1 && vote.is_empty());
+  assert(merged->get_term_and_votedfor(&term, &vote, "other_7").ok());
+  assert(term == 8 && vote == second);
+}
+
 void OpenMergedMetadata() {
   DataDirectory store;
   Server server;
@@ -1901,6 +1997,7 @@ int main(int argc, char** argv) {
   CreateLocalMetadata();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   CreateMergedMetadata();
+  CreateMixedMetadata();
 #endif
   ParseConfiguration<braft::PeerId>();
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE

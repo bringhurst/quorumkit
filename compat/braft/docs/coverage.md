@@ -211,6 +211,12 @@ Keys select separate rows. The first read of a missing row writes term one
 and an empty vote. Each opened row has one owner. Close its owner before
 calling `destroy` to delete the row. Other rows can stay open.
 
+The factory also accepts `local-mixed://merged_path=<db>&&single_path=<dir>`.
+Use one group key per flat directory. A read copies the higher term to the
+other store. In the same term, a vote fills an empty copy. Different votes
+in the same term fail the read. Writes sync the flat copy before updating
+the row. Close the owners before destroying the flat directory and its row.
+
 Use `local://` URIs for the local log, term and vote file, and snapshots.
 Leave `snapshot_uri` empty to turn snapshots off. A common parent with
 `log`, `raft_meta`, and `snapshot` is created on first open. For any other
