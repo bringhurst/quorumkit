@@ -1473,6 +1473,73 @@ void RecoverAfterVoteWriteFailure(bool vote_survives) {
   assert(reply.term == 1 && reply.granted == vote_survives);
 }
 
+void RecoverAfterSelfVoteWriteFailure(bool vote_survives) {
+  const std::vector<std::string> old_voters{"a", "b", "c"};
+  const VoterConfiguration joint{.peers = {"a", "d", "e"}, .old_peers = old_voters};
+  Disk disk;
+  disk.term_vote = {.term = 1, .voted_for = "b"};
+  disk.log = {{.term = 1, .kind = EntryKind::kConfiguration, .data = {}, .voters = joint}};
+  unsigned applied = 0;
+  std::error_code ec;
+  const auto open = [&](TimeMs now) {
+    auto driver = Driver::Open(
+        Config(old_voters), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [&](uint64_t, const LogEntry&) {
+          ++applied;
+          return std::error_code{};
+        },
+        ec);
+    ReplicaView view;
+    assert(driver && !ec && !driver->GetView(view) && view.role == Role::kFollower);
+    assert(view.voters.peers == joint.peers && view.voters.old_peers == joint.old_peers &&
+           view.configuration_index == 1);
+    return driver;
+  };
+
+  auto driver = open(0);
+  const auto pre_vote = [&](TimeMs now) {
+    assert(!driver->Tick(now));
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 4);
+    const Reply granted = protocol::VoteResponse{.term = disk.term_vote.term, .granted = true, .previous_term = {}};
+    const auto vote = [&](std::string_view peer) {
+      const auto it =
+          std::ranges::find(requests, peer, [](const auto& request) { return std::string_view(request.token.peer); });
+      assert(it != requests.end() && it->token.kind == RequestKind::kPreVote);
+      const auto& request = std::get<protocol::VoteRequest>(it->request);
+      assert(request.term == disk.term_vote.term + 1 && request.last_log.index == 1 && request.last_log.term == 1);
+      return driver->Complete(now, it->token, &granted);
+    };
+
+    assert(!vote("b") && driver->TakeRequests().empty());
+    return vote("d");
+  };
+
+  disk.fail_vote = !vote_survives;
+  disk.fail_vote_sync = vote_survives;
+  assert(pre_vote(40) == std::errc::io_error);
+  assert(disk.term_vote.term == (vote_survives ? 2 : 1));
+  assert(disk.term_vote.voted_for == (vote_survives ? "a" : "b"));
+  assert(driver->Tick(41) == std::errc::io_error && driver->TakeRequests().empty());
+  assert(disk.log.size() == 1 && applied == 0);
+  driver.reset();
+
+  disk.fail_vote = false;
+  disk.fail_vote_sync = false;
+  driver = open(42);
+  const auto retry_term = disk.term_vote.term + 1;
+  assert(!pre_vote(82));
+  assert(disk.term_vote.term == retry_term && disk.term_vote.voted_for == "a");
+  const auto requests = driver->TakeRequests();
+  assert(requests.size() == 4);
+  for (const auto& request : requests) {
+    assert(request.token.kind == RequestKind::kVote && request.token.term == retry_term);
+  }
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.role == Role::kCandidate && !view.leader_ready);
+  assert(disk.log.size() == 1 && applied == 0);
+}
+
 void RecoverAfterFollowerWriteFailure(bool record_survives) {
   Disk disk;
   auto applied = 0;
@@ -2009,6 +2076,8 @@ int main() {
   quorumkit::HoldVotesAfterSnapshotAndReopen();
   quorumkit::RecoverAfterVoteWriteFailure(false);
   quorumkit::RecoverAfterVoteWriteFailure(true);
+  quorumkit::RecoverAfterSelfVoteWriteFailure(false);
+  quorumkit::RecoverAfterSelfVoteWriteFailure(true);
   quorumkit::RecoverAfterFollowerWriteFailure(false);
   quorumkit::RecoverAfterFollowerWriteFailure(true);
   quorumkit::RecoverAfterPartialFollowerRepair(0);
