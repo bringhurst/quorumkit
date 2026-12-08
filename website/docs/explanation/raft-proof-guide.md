@@ -78,6 +78,13 @@ quorum check. `record_supported` traces counted votes back to grants
 for either stable or joint voters. `same_candidate` uses the grant from
 one common voter. The election proof must still find that voter.
 
+[VoteHistory.lean][vote-history] keeps a ledger that ties queued grants
+and live ballots to durable votes. The ledger has no voter list. The
+fixed-voter proof checks winning quorums separately. `Ledger.deliverVote`
+keeps the ledger valid when the write syncs or the voter stops on a
+write error. `Run.request_keeps_ledger` uses this rule after checking the
+receiver's current voter list.
+
 [ReplicaBallot.lean][replica-ballot] connects the grant history to
 `receiveVoteReply`. If the host pairs a positive reply with the voter's
 grant to that candidate in that term, the result counts only recorded

@@ -160,6 +160,27 @@ private def Run.request (run : Run) (rules : Rules) (slot : Nat) (write : VoteWr
     let cluster ← deliverVote run.cluster slot write
     some { run with cluster }
 
+/-- A receiver checks its current voters before delivering the request.
+The disk rules for an accepted request are the same for every voter set. -/
+theorem Run.request_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat} {write : VoteWrite}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.request rules slot write = some after) :
+    GrantHistory.Ledger after.cluster := by
+  cases packet : run.cluster.network[slot]? with
+  | none => simp [Run.request, packet] at taken
+  | some message =>
+    cases message with
+    | grant _ | append _ | acknowledged _ => simp [Run.request, packet] at taken
+    | request voter request =>
+      cases receiver : isVoter (rules.membership (run.cluster.nodes voter)).configuration voter <;>
+        cases candidate : isVoter (rules.membership (run.cluster.nodes voter)).configuration request.candidate <;>
+        simp [Run.request, packet, receiver, candidate] at taken
+      cases delivered : deliverVote run.cluster slot write with
+      | none => simp [delivered] at taken
+      | some cluster =>
+        simp [delivered] at taken
+        subst after
+        exact ledger.deliverVote delivered
+
 private def Run.reply (run : Run) (rules : Rules) (slot : Nat) : Option Run := do
   let .grant grant ← run.cluster.network[slot]? | none
   let node := run.cluster.nodes grant.candidate
