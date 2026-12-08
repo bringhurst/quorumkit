@@ -1,4 +1,5 @@
 import QuorumKit.ClusterHistory.Model.AppendFailure
+import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.VoteFlights
 
 /-!
@@ -69,6 +70,25 @@ theorem Run.replica_ballot (run : Run) (rules : Rules) (peer : Peer) :
   split <;> rename_i _ same
   · simp [same, Role.ballot]
   · split <;> simp [same, Role.ballot]
+
+@[simp] theorem Run.replica_hard (run : Run) (rules : Rules) (peer : Peer) :
+    (run.replica rules peer).hard = (run.cluster.nodes peer).hard := by
+  unfold Run.replica
+  dsimp only
+  split
+  · rfl
+  · split <;> rfl
+
+private theorem Run.activeMembership_from_disk {run : Run} {rules : Rules} {peer : Peer} {current : Membership}
+    (active : activeMembership (run.replica rules peer) = some current) :
+    current = rules.membership (run.cluster.nodes peer) := by
+  unfold Run.replica at active
+  dsimp only at active
+  split at active
+  · simp [activeMembership] at active
+  · split at active
+    · simpa [activeMembership] using active.symm
+    · simp [activeMembership] at active
 
 private def Run.saveBallot (run : Run) (peer : Peer) (node : Node) (replica : ReplicaState) : Run :=
   let ballot := replica.role.ballot
@@ -171,22 +191,114 @@ private def Run.propose (run : Run) (rules : Rules) (peer : Peer) (command : Nat
     let next ← appendLocal replica maxTerm
     some (run.writeLocal peer command next)
 
-private def Run.configure (run : Run) (rules : Rules) (peer : Peer) (command : Nat)
-    (change : MembershipChange) : Option Run := do
+private def Run.canConfigure (run : Run) (rules : Rules) (peer : Peer) (change : MembershipChange) : Bool :=
   let node := run.cluster.nodes peer
-  let replica := run.replica rules peer
-  if !node.online then none else do
-    match change with
-    | .finish => pure ()
-    | .start voters =>
-      -- The model uses the current tip as the learner barrier. With an
-      -- empty log a learner must still acknowledge an append.
-      let scores := fun voter => if node.matchIndex voter = 0 then none else some (node.matchIndex voter)
-      if membershipCaughtUp replica voters scores then pure () else none
-    let next ← appendMembership replica (UInt64.ofNat node.committed) maxTerm change
+  node.online && match change with
+  | .finish => true
+  | .start voters =>
+    -- The current tip is the learner barrier. Index zero does not
+    -- certify that a learner has replied in this term.
+    let scores := fun voter => if node.matchIndex voter = 0 then none else some (node.matchIndex voter)
+    membershipCaughtUp (run.replica rules peer) voters scores
+
+private def Run.planConfiguration (run : Run) (rules : Rules) (peer : Peer) (command : Nat)
+    (change : MembershipChange) : Option ReplicaState := do
+  if !run.canConfigure rules peer change then none else do
+    let next ← appendMembership (run.replica rules peer) (UInt64.ofNat (run.cluster.nodes peer).committed) maxTerm change
     let expected ← activeMembership next
-    let .voters configuration := rules.decode command | none
-    if configuration = expected.configuration then some (run.writeLocal peer command next) else none
+    if (rules.decode command).configuration = some expected.configuration then some next else none
+
+private theorem Run.configurationPlan {run : Run} {rules : Rules} {peer : Peer} {command : Nat}
+    {change : MembershipChange} {next : ReplicaState}
+    (planned : run.planConfiguration rules peer command change = some next) :
+    appendMembership (run.replica rules peer) (UInt64.ofNat (run.cluster.nodes peer).committed) maxTerm change =
+      some next ∧ ∃ membership, activeMembership next = some membership ∧
+        (rules.decode command).configuration = some membership.configuration := by
+  cases ready : run.canConfigure rules peer change with
+  | false => simp [Run.planConfiguration, ready] at planned
+  | true =>
+    cases assigned : appendMembership (run.replica rules peer)
+        (UInt64.ofNat (run.cluster.nodes peer).committed) maxTerm change with
+    | none => simp [Run.planConfiguration, ready, assigned] at planned
+    | some replica =>
+      cases current : activeMembership replica with
+      | none => simp [Run.planConfiguration, ready, assigned, current] at planned
+      | some membership =>
+        by_cases decoded : (rules.decode command).configuration = some membership.configuration
+        · simp [Run.planConfiguration, ready, assigned, current, decoded] at planned
+          subst next
+          exact ⟨rfl, membership, current, decoded⟩
+        · simp [Run.planConfiguration, ready, assigned, current, decoded] at planned
+
+private def Run.stop (run : Run) (peer : Peer) : Run :=
+  { run with cluster := run.cluster.update peer (run.cluster.nodes peer).afterCrash }
+
+def Run.configure (run : Run) (rules : Rules) (peer : Peer) (command : Nat)
+    (change : MembershipChange) (result : MembershipLog.MembershipWrite) : Option Run := do
+  let next ← run.planConfiguration rules peer command change
+  match result with
+  | .synced => some (run.writeLocal peer command next)
+  | .failed false => some (run.stop peer)
+  | .failed true => some ((run.writeLocal peer command next).stop peer)
+
+/-- The cluster stores whole entries. Scanning their configuration
+slots gives the same result as the one-record storage model. -/
+theorem Run.configure_matches_write {run after : Run} {rules : Rules} {peer : Peer} {command : Nat}
+    {change : MembershipChange} {result : MembershipLog.MembershipWrite}
+    (taken : run.configure rules peer command change result = some after) :
+    ∃ written, MembershipLog.writeMembership (run.replica rules peer) (rules.slots (run.cluster.nodes peer))
+      (UInt64.ofNat (run.cluster.nodes peer).committed) maxTerm change result = some written ∧
+      rules.slots (after.cluster.nodes peer) = written.slots := by
+  cases plan : run.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    obtain ⟨appended, membership, active, decoded⟩ := Run.configurationPlan plan
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      subst after
+      refine ⟨_, by simp [MembershipLog.writeMembership, appended, active] <;> rfl, ?_⟩
+      simp [Run.writeLocal, Cluster.recordProposal, Cluster.update, Rules.slots, decoded]
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · refine ⟨_, by simp [MembershipLog.writeMembership, appended, active] <;> rfl, ?_⟩
+        simp [Run.stop, Cluster.update, Node.afterCrash, Rules.slots]
+      · refine ⟨_, by simp [MembershipLog.writeMembership, appended, active] <;> rfl, ?_⟩
+        simp [Run.stop, Node.afterCrash, Run.writeLocal, Cluster.recordProposal, Cluster.update, Rules.slots, decoded]
+
+/-- The source boundary remains valid whether the record syncs, survives
+an error, or is lost. A stopped replica still has to learn what it can apply. -/
+theorem Run.configure_keeps_boundary {run after : Run} {rules : Rules} {peer : Peer} {command boundary : Nat}
+    {change : MembershipChange} {result : MembershipLog.MembershipWrite}
+    (taken : run.configure rules peer command change result = some after)
+    (source : MembershipLog.LeaderLog rules.base (rules.slots (run.cluster.nodes peer)) boundary)
+    (tip : (run.cluster.nodes peer).hard.lastLogIndex.toNat = (run.cluster.nodes peer).entries.length)
+    (atCommit : (UInt64.ofNat (run.cluster.nodes peer).committed).toNat = boundary) :
+    MembershipLog.LeaderLog rules.base (rules.slots (after.cluster.nodes peer)) boundary := by
+  cases plan : run.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    obtain ⟨appended, _, _⟩ := Run.configurationPlan plan
+    obtain ⟨current, _, active, _, _, _⟩ := appendMembership_has_plan _ _ _ _ _ appended
+    rw [Run.activeMembership_from_disk active] at active
+    obtain ⟨written, write, recovered⟩ := Run.configure_matches_write taken
+    rw [recovered]
+    exact MembershipLog.writeMembership_keeps_boundary source active
+      (by simpa [Rules.slots, Rules.base] using tip)
+      (by simpa [Rules.base] using atCommit) appended write
+
+/-- A failed configuration write ends the ballot and publishes nothing.
+The complete entry may survive for a later ballot to recover. -/
+theorem Run.failed_configuration_stops {run after : Run} {rules : Rules} {peer : Peer} {command : Nat}
+    {change : MembershipChange} {survives : Bool}
+    (taken : run.configure rules peer command change (.failed survives) = some after) :
+    (after.cluster.nodes peer).online = false ∧ (after.replica rules peer).role.ballot = none ∧
+      after.cluster.network = run.cluster.network := by
+  cases plan : run.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    cases survives <;> simp [Run.configure, plan] at taken <;> subst after <;>
+      simp [Run.stop, Run.replica_ballot, Cluster.update, Node.afterCrash, Run.writeLocal, Cluster.recordProposal]
 
 private def Run.send (run : Run) (rules : Rules) (peer recipient : Peer) (prev count : Nat) : Option Run := do
   let node := run.cluster.nodes peer
@@ -220,6 +332,7 @@ inductive Event where
   | reply (slot : Nat)
   | propose (peer : Peer) (command : Nat)
   | configure (peer : Peer) (command : Nat) (change : MembershipChange)
+  | failConfigure (peer : Peer) (command : Nat) (change : MembershipChange) (survives : Bool)
   | send (peer recipient : Peer) (prev count : Nat)
   | append (slot : Nat)
   | failAppend (slot : Nat) (disk : AppendDisk)
@@ -236,7 +349,8 @@ def step (rules : Rules) (run : Run) : Event → Option Run
   | .request slot write => run.request rules slot write
   | .reply slot => run.reply rules slot
   | .propose peer command => run.propose rules peer command
-  | .configure peer command change => run.configure rules peer command change
+  | .configure peer command change => run.configure rules peer command change .synced
+  | .failConfigure peer command change survives => run.configure rules peer command change (.failed survives)
   | .send peer recipient prev count => run.send rules peer recipient prev count
   | .append slot => (ClusterHistory.step [] run.cluster (.append slot)).map fun cluster => { run with cluster }
   | .failAppend slot disk => (failAppend run.cluster slot disk).map fun cluster => { run with cluster }

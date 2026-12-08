@@ -490,8 +490,13 @@ ballot uses the last configuration on that replica's disk. The winner
 keeps the ballot it used to win. Its commit decision uses the latest log
 configuration. A leader can write another configuration once its log
 has drained. `Run.started_uses_disk_voters` connects a live ballot to
-its recovered voters and synced self vote. The model permits replay of
-queued votes and appends. It does not model snapshots or clocks.
+its recovered voters and synced self vote. `Run.configure_matches_write`
+connects a whole log record to the decoded configuration write model.
+`Run.configure_keeps_boundary` carries the source log's commit boundary
+across the write. If the write fails, `Run.failed_configuration_stops`
+clears the ballot and leaves the network alone. The next campaign
+recovers the surviving log. The model permits replay of queued votes
+and appends. It does not model snapshots or clocks.
 
 A cluster proof still needs to show which configurations can hold
 authority at the same time. It also needs to show that later leaders

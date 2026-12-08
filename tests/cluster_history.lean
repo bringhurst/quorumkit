@@ -974,9 +974,22 @@ private def ship (sender recipient : Peer) (previous count : Nat) : List Event :
 
 private def play (events : List Event) : Option Run := events.foldlM (step rules) {}
 
+private def learnerReady : List Event :=
+  [.start 1 .written, .propose 1 100, .commit 1] ++ ship 1 2 0 1
+
+private def survivingConfiguration (survives : Bool) : Option (Configuration × Nat) :=
+  (play (learnerReady ++ [.failConfigure 1 101 (.start [2]) survives, .restart 1, .start 1 .written])).bind
+    fun run => (run.replica rules 1).role.ballot.map fun (configuration, _) => (configuration, run.wins.length)
+
+-- The second ballot is live in both cases. It can win on its self vote
+-- only when the failed write left the old configuration on disk.
+#guard survivingConfiguration false = some (.stable [1], 2)
+#guard survivingConfiguration true = some (.joint [1] [2], 1)
+
+#guard (play (learnerReady ++ [.failConfigure 1 101 (.start [2]) true, .send 1 2 1 1])).isNone
+
 private def firstJoint : List Event :=
-  [.start 1 .written, .propose 1 100, .commit 1] ++ ship 1 2 0 1 ++
-    [.configure 1 101 (.start [2])] ++ ship 1 2 1 1 ++ [.commit 1]
+  learnerReady ++ [.configure 1 101 (.start [2])] ++ ship 1 2 1 1 ++ [.commit 1]
 
 private def jointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1, .start 2 .written]
 
