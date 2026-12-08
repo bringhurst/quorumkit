@@ -74,9 +74,36 @@ class ReplicaState final {
   [[nodiscard]] std::error_code ReceiveElectionReply(std::string_view peer, std::optional<uint64_t> round,
                                                      uint64_t request_term, const protocol::VoteResponse& response,
                                                      Status& status);
+  struct AppendWrites {
+    std::optional<TermVote> vote;
+    uint64_t keep;
+    std::size_t skip;
+
+    [[nodiscard]] std::error_code Run(Storage& storage, std::span<const LogEntryView> entries) const;
+  };
+
+  struct PreparedAppend {
+    Replica next;
+    AppendWrites writes;
+    std::optional<uint64_t> commit;
+    std::vector<uint64_t> suffix_terms;
+    std::size_t keep_terms;
+    bool recover_voters;
+    bool heartbeat;
+  };
+
+  // The driver keeps all other storage calls off this store until completion.
+  [[nodiscard]] std::shared_ptr<Storage> PinStorage() const { return storage_; }
+  [[nodiscard]] std::optional<PreparedAppend> PrepareReceiveAppend(const protocol::AppendHeader& header,
+                                                                   std::span<const LogEntryView> entries,
+                                                                   std::error_code& ec);
+  [[nodiscard]] std::error_code FinishReceiveAppend(const protocol::AppendHeader& header, PreparedAppend plan,
+                                                    std::error_code written, protocol::AppendResponse& response,
+                                                    bool& leader_contact);
   [[nodiscard]] std::error_code ReceiveAppend(const protocol::AppendHeader& header,
                                               std::span<const LogEntryView> entries, protocol::AppendResponse& response,
                                               bool& leader_contact);
+
   struct AppendLimits {
     std::size_t entries;
     std::size_t bytes;
@@ -163,7 +190,7 @@ class ReplicaState final {
   ReplicaOptions options_;
   TermVote durable_;
   Replica replica_;
-  std::unique_ptr<Storage> storage_;
+  std::shared_ptr<Storage> storage_;
   std::vector<uint64_t> terms_;
   std::vector<std::string> peer_ids_;
   VoterConfiguration voters_;

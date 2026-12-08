@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <functional>
 
 #include "quorumkit/storage.hpp"
 
@@ -17,6 +18,8 @@ struct Disk {
   bool fail_suffix = false;
   bool fail_suffix_sync = false;
   std::optional<std::size_t> fail_suffix_after{};
+  std::function<void()> before_replace{};
+  std::function<void()> on_close{};
   bool reject_final_configuration = false;
   std::optional<uint64_t> unreadable_kind{};
 };
@@ -24,6 +27,12 @@ struct Disk {
 class MemoryStorage final : public Storage {
  public:
   explicit MemoryStorage(Disk& disk) : disk_(disk) {}
+
+  ~MemoryStorage() override {
+    if (disk_.on_close) {
+      disk_.on_close();
+    }
+  }
 
   std::error_code LoadTermVote(TermVote& vote) const override {
     vote = disk_.term_vote;
@@ -77,6 +86,10 @@ class MemoryStorage final : public Storage {
 
   std::error_code ReplaceSuffix(uint64_t keep, std::span<const LogEntryView> entries) override {
     assert(keep >= FirstIndex() - 1 && keep <= LastIndex());
+    if (disk_.before_replace) {
+      disk_.before_replace();
+    }
+
     if (disk_.fail_suffix) {
       return std::make_error_code(std::errc::io_error);
     }

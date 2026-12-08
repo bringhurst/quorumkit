@@ -15,7 +15,9 @@ struct TermVote {
   std::optional<std::string> voted_for;
 };
 
-// The replica owns this store and uses it on one thread.
+// The replica owns this store. It calls storage methods on the driver
+// thread or on the worker running an append job. Calls do not overlap.
+// Return errors without throwing.
 class Storage : public LogStorage {
  public:
   // Return the durable term and vote. A retry can reuse them without writing.

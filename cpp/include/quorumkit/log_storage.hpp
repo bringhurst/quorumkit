@@ -29,7 +29,9 @@ struct LogEntryView {
   std::span<const std::string> old_voters{};
 };
 
-// A replica calls its log on one thread. Indexes start at one.
+// A replica serializes its log calls. An async append may write on a
+// storage worker. The driver waits for it before making any other calls.
+// Indexes start at one.
 // An empty log has LastIndex() equal to FirstIndex() minus one.
 // Open and sync recovered entries before handing the log to a replica.
 class LogStorage {

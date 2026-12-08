@@ -11,6 +11,7 @@ storage, monotonic clock, transport, and application.
 | `Open` | Select a published snapshot, recover the log and term, prepare the application, and load the snapshot before accepting traffic. |
 | `Tick`, `NextDeadline` | Drive elections, heartbeats, quorum checks, and timeouts. |
 | `ReceiveVote`, `ReceiveAppend`, `ReceiveTransfer` | Deliver typed requests from authenticated peers. |
+| `PrepareAppend`, `CompleteAppend` | Hand the writes for an incoming append to a storage worker. |
 | `TakeRequests`, `Complete` | Send outgoing messages and return their tokens with a reply or transport failure. |
 | `Submit` | Write a proposal in the caller's expected term. It rejects data larger than `max_bytes_per_append` before writing. |
 | `ChangeVoters` | Catch up new voters and begin a joint configuration change. A zero `voter_catchup_timeout_ms` uses the current election timeout when setting a catch-up deadline. Set `renew_voter_catchup` to renew the deadline while every lagging learner answers replication requests within the election window. |
@@ -45,8 +46,9 @@ window to answer appends before checking contact. This does not change
 which replies count for a read or a commit.
 
 Call the driver with nondecreasing times. Drain the outbox after each
-event. Application and storage callbacks run on the driver thread. They
-must finish without calling back into the driver or throwing.
+event. Application callbacks run on the driver thread. Storage runs there
+by default. Callbacks and storage methods must finish without calling
+back into the driver or throwing.
 
 Use stable peer IDs in `ReplicaConfig`, voter lists, and request headers.
 Resolve those IDs to network addresses in the transport. A replica can
@@ -128,6 +130,28 @@ and the leader term. The check advances the local clock without running
 any timers. On success, read application state before processing another
 driver event. On an expired or unavailable lease, use a fresh read quorum
 or a read barrier.
+
+## Follower append on a storage worker
+
+Use `ReceiveAppend` for inline writes. For a storage worker, move the
+incoming `protocol::AppendRequest` into `PrepareAppend` with an empty
+`AppendWrite`. Send the job to the worker and call `std::move(job).Run()`.
+Return the completion with a fresh clock sample to `CompleteAppend` on the
+driver thread. Send the append reply only when that call succeeds.
+
+The job writes term and vote before replacing the log suffix. While it
+is pending, pause protocol events and reads on this replica. The driver
+has no next deadline and releases no queued requests until completion.
+Defer incoming requests, timer events, and transport completions or let
+the transport retry them. Storage must permit the switch between the
+driver and worker threads. No two storage calls for this replica overlap.
+
+Call `std::move(job).Cancel()` for a job that has not started. Return that
+completion to stop the driver. Once a job starts, let it finish. A failed
+or canceled write stops the driver without a reply. Close and reopen the
+store before retrying. The job keeps the old store open on shutdown. Drain
+or join the worker before opening a new owner for the same directory.
+A completion from a different job or driver cannot finish the current job.
 
 ## Storage and recovery
 

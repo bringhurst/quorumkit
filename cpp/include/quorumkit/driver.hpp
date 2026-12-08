@@ -146,6 +146,39 @@ class ReadQuorum {
   uint64_t sent_through_ = 0;
 };
 
+// Move this job to a storage worker or run it inline. It owns the request
+// bytes and keeps the store open. It carries no Lean state or driver callback.
+class AppendWrite {
+ private:
+  struct Ticket {};
+
+ public:
+  class Completion {
+   private:
+    friend class AppendWrite;
+    friend class Driver;
+
+    Completion(std::shared_ptr<const Ticket> ticket, std::error_code error);
+
+    std::shared_ptr<const Ticket> ticket_;
+    std::error_code error_;
+  };
+
+  AppendWrite() = default;
+  AppendWrite(AppendWrite&&) noexcept = default;
+  AppendWrite& operator=(AppendWrite&&) noexcept = default;
+
+  // Run once. Cancel can consume an unstarted job without writing to disk.
+  [[nodiscard]] Completion Run() &&;
+  [[nodiscard]] Completion Cancel() &&;
+
+ private:
+  friend class Driver;
+
+  std::shared_ptr<const Ticket> ticket_;
+  std::function<std::error_code()> run_;
+};
+
 // The host owns the clock, authenticated transport, and application. Call
 // on one thread with nondecreasing times. Drain the outbox after each event.
 // Callbacks run on this thread and must not reenter the driver or throw.
@@ -175,6 +208,15 @@ class Driver final {
                                             protocol::VoteResponse& reply);
   [[nodiscard]] std::error_code ReceiveAppend(TimeMs now, const protocol::AppendHeader& header,
                                               std::span<const LogEntryView> entries, protocol::AppendResponse& reply);
+  // Move the request into an empty job. While a job is pending, defer
+  // other events and reads. The driver reports operation_in_progress for
+  // busy calls. No outbox or deadline is available. Drain the worker before
+  // reopening the store.
+  [[nodiscard]] std::error_code PrepareAppend(TimeMs now, protocol::AppendRequest request, AppendWrite& write);
+  // Finish on the driver thread. A stale completion returns invalid_argument.
+  // An I/O or cancel result stops the driver without assigning a reply.
+  [[nodiscard]] std::error_code CompleteAppend(TimeMs now, const AppendWrite::Completion& completion,
+                                               protocol::AppendResponse& reply);
   [[nodiscard]] std::error_code ReceiveTransfer(TimeMs now, const protocol::TransferRequest& request,
                                                 protocol::TransferResponse& reply);
 
@@ -238,6 +280,8 @@ class Driver final {
  private:
   friend struct detail::DriverAccess;
 
+  struct PendingAppend;
+
   struct Transfer {
     std::string peer;
     uint64_t id;
@@ -248,6 +292,7 @@ class Driver final {
   Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
          uint64_t applied, Apply apply, FollowingChanged following_changed);
 
+  [[nodiscard]] std::error_code StoreReady() const;
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] bool ExpectsReply(const RequestToken& token, TimeMs now, const Status& status) const;
   [[nodiscard]] std::error_code AdvanceClock(TimeMs now);
@@ -271,6 +316,7 @@ class Driver final {
                                                      uint32_t heartbeat_ms, bool campaign);
 
   std::unique_ptr<detail::ReplicaState> replica_;
+  std::unique_ptr<PendingAppend> pending_append_;
   std::string self_;
   DriverOptions options_;
   Apply apply_;

@@ -204,18 +204,22 @@ std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protoco
   return {};
 }
 
-std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header, std::span<const LogEntryView> entries,
-                                            protocol::AppendResponse& response, bool& leader_contact) {
+std::optional<ReplicaState::PreparedAppend> ReplicaState::PrepareReceiveAppend(const protocol::AppendHeader& header,
+                                                                               std::span<const LogEntryView> entries,
+                                                                               std::error_code& ec) {
   if (failed_) {
-    return Stopped();
+    ec = Stopped();
+    return std::nullopt;
   }
+
+  ec = Invalid();
 
   if (header.route.group != options_.group_id || header.route.to != options_.local_peer ||
       header.route.from == options_.local_peer || !ValidId(header.route.from) || header.term == 0 ||
       header.term > kMaxTerm || header.previous.term > header.term || header.previous.index > kMaxIndex ||
       entries.size() > kMaxIndex - header.previous.index || header.leader_commit > kMaxIndex ||
       (header.previous.index == 0) != (header.previous.term == 0)) {
-    return Invalid();
+    return std::nullopt;
   }
 
   std::vector<uint64_t> incoming;
@@ -223,28 +227,29 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
   auto previous_term = header.previous.term;
   for (const auto& entry : entries) {
     if (entry.term == 0 || entry.term < previous_term || entry.term > header.term) {
-      return Invalid();
+      return std::nullopt;
     }
 
     switch (entry.kind) {
       case EntryKind::kConfiguration:
         if (!entry.data.empty() || entry.voters.empty() || !ValidPeers(entry.voters) || !ValidPeers(entry.old_voters)) {
-          return Invalid();
+          return std::nullopt;
         }
         break;
       case EntryKind::kNoOp:
       case EntryKind::kData:
         if (!entry.voters.empty() || !entry.old_voters.empty() ||
             (entry.kind == EntryKind::kNoOp && !entry.data.empty())) {
-          return Invalid();
+          return std::nullopt;
         }
         break;
       default:
-        return Invalid();
+        return std::nullopt;
     }
 
-    if (auto ec = storage_->Validate(entry)) {
-      return ec;
+    if (auto invalid = storage_->Validate(entry)) {
+      ec = invalid;
+      return std::nullopt;
     }
 
     previous_term = entry.term;
@@ -261,51 +266,69 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
       {.term = header.term, .previous = header.previous, .terms = incoming, .leader_commit = header.leader_commit},
       edit);
   if (!next) {
-    return Invalid();
+    return std::nullopt;
   }
 
-  failed_ = true;
   if (edit.accepted && (edit.keep > window.size() || edit.skip > incoming.size() || edit.committed < committed_)) {
-    return Stopped();
+    failed_ = true;
+    ec = Stopped();
+    return std::nullopt;
   }
 
-  auto vote = NextTermVote(edit.hard_state);
-  const auto appended = edit.accepted ? entries.subspan(edit.skip) : std::span<const LogEntryView>{};
   const auto keep = base_index + edit.keep;
+  const auto skip = edit.accepted ? edit.skip : entries.size();
+  const auto appended = entries.subspan(skip);
+  const bool update_voters =
+      !appended.empty() && (keep < configuration_index_ || std::ranges::find(appended, EntryKind::kConfiguration,
+                                                                             &LogEntryView::kind) != appended.end());
+  incoming.erase(incoming.begin(), incoming.begin() + skip);
 
-  // Put the new term on disk before writing entries from that term. A
-  // failure leaves the live state unusable until the store is reopened.
+  ec.clear();
+  return PreparedAppend{.next = std::move(*next),
+                        .writes = {.vote = NextTermVote(edit.hard_state), .keep = keep, .skip = skip},
+                        .commit = edit.accepted ? std::optional{edit.committed} : std::nullopt,
+                        .suffix_terms = std::move(incoming),
+                        .keep_terms = cut + edit.keep,
+                        .recover_voters = update_voters,
+                        .heartbeat = entries.empty()};
+}
+
+std::error_code ReplicaState::AppendWrites::Run(Storage& storage, std::span<const LogEntryView> entries) const {
+  // Recovery must never find entries from a term that did not reach disk.
   if (vote) {
-    if (auto ec = storage_->SaveTermVote(*vote)) {
+    if (auto ec = storage.SaveTermVote(*vote)) {
       return ec;
     }
   }
 
-  if (!appended.empty()) {
-    if (auto ec = storage_->ReplaceSuffix(keep, appended)) {
-      return ec;
-    }
+  return skip == entries.size() ? std::error_code{} : storage.ReplaceSuffix(keep, entries.subspan(skip));
+}
+
+std::error_code ReplicaState::FinishReceiveAppend(const protocol::AppendHeader& header, PreparedAppend plan,
+                                                  std::error_code written, protocol::AppendResponse& response,
+                                                  bool& leader_contact) {
+  failed_ = true;
+  if (written) {
+    return written;
   }
 
-  if (!appended.empty()) {
-    terms_.resize(cut + edit.keep);
-    terms_.insert(terms_.end(), incoming.begin() + edit.skip, incoming.end());
-    const bool update_voters = keep < configuration_index_ || std::ranges::find(appended, EntryKind::kConfiguration,
-                                                                                &LogEntryView::kind) != appended.end();
-    if (update_voters) {
+  if (!plan.suffix_terms.empty()) {
+    terms_.resize(plan.keep_terms);
+    terms_.insert(terms_.end(), plan.suffix_terms.begin(), plan.suffix_terms.end());
+    if (plan.recover_voters) {
       if (auto ec = RecoverVoters()) {
         return ec;
       }
     }
   }
 
-  replica_ = std::move(*next);
-  if (vote) {
-    durable_ = std::move(*vote);
+  replica_ = std::move(plan.next);
+  if (plan.writes.vote) {
+    durable_ = std::move(*plan.writes.vote);
   }
 
-  if (edit.accepted) {
-    committed_ = edit.committed;
+  if (plan.commit) {
+    committed_ = *plan.commit;
   }
 
   leader_contact = header.term == durable_.term;
@@ -315,13 +338,26 @@ std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header
     heard_leader_ = header.route.from;
   }
 
-  response = {.term = durable_.term, .success = edit.accepted, .last_index = storage_->LastIndex()};
-  if (response.success && entries.empty()) {
+  response = {.term = durable_.term, .success = plan.commit.has_value(), .last_index = storage_->LastIndex()};
+  if (response.success && plan.heartbeat) {
     response.read_only = local_read_only_;
   }
 
   failed_ = false;
   return {};
+}
+
+std::error_code ReplicaState::ReceiveAppend(const protocol::AppendHeader& header, std::span<const LogEntryView> entries,
+                                            protocol::AppendResponse& response, bool& leader_contact) {
+  std::error_code ec;
+  auto plan = PrepareReceiveAppend(header, entries, ec);
+  if (!plan) {
+    return ec;
+  }
+
+  failed_ = true;
+  ec = plan->writes.Run(*storage_, entries);
+  return FinishReceiveAppend(header, std::move(*plan), ec, response, leader_contact);
 }
 
 std::error_code ReplicaState::ReceiveTransfer(const protocol::TransferRequest& request,
