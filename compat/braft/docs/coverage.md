@@ -90,7 +90,10 @@ both majorities.
 `raft_max_entries_size` limits the total entries outstanding per follower.
 `raft_max_parallel_append_entries_rpc_num` limits outstanding data append
 requests per follower and defaults to one. Heartbeats and snapshot offers
-wait for outstanding appends to finish.
+wait for outstanding appends to finish. A stock follower's successful
+reply confirms its request's last entry even if another reply is still
+in flight. An older reply cannot move the match index backward.
+
 `raft_max_body_size` ends the batch after an entry brings the attachment
 size to the target or above it. It does not limit a single entry. The
 adapter's 64 MiB payload limit still applies. These flags must be positive.
