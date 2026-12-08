@@ -1810,33 +1810,49 @@ void BootstrapHandoff(const char* fixture) {
 }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
-void BootstrapSharedMetadataHandoff(const char* fixture) {
-  for (bool mixed : {false, true}) {
-    TempDirectory root;
-    StockServer server;
-    const auto peer = server.Peer();
-    const compat::StorageDirectories paths{.log = root.Path() / "log",
-                                           .raft_meta = root.Path() / "raft_meta",
-                                           .snapshot = root.Path() / "snapshot",
-                                           .merged_raft_meta = mixed ? root.Path() / "db" : std::filesystem::path{}};
-    for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta}) {
-      if (!path->empty()) {
-        std::filesystem::create_directory(*path);
-      }
-    }
+constexpr int kStockMetadataUnavailable = 77;
 
-    const auto uri = mixed ? "local-mixed://merged_path=" + paths.merged_raft_meta.string() +
-                                 "&&single_path=" + paths.raft_meta.string()
-                           : "local-merged://" + paths.raft_meta.string();
-    RunChild(fixture, {"bootstrap-fixture", root.Path().string(), peer.to_string(), "42", uri});
-
-    StockState app;
-    StockNode node(peer, paths, {}, app, 120, uri);
-    const auto term = app.applied.WaitForLeader();
-    Require(term > 1, "elect with shared metadata and a bootstrap snapshot");
-    node.Submit(term, "after bootstrap");
-    app.applied.WaitForData({"checkpoint\n", "after bootstrap"});
+bool HasStockMetadata(const char* scheme) {
+  // Service registration initializes the stock storage extensions.
+  StockServer server;
+  if (braft::meta_storage_extension()->Find(scheme)) {
+    return true;
   }
+
+  std::cout << "Stock braft does not register " << scheme << '\n';
+  return false;
+}
+
+int BootstrapSharedMetadataHandoff(const char* fixture, bool mixed) {
+  if (!HasStockMetadata(mixed ? "local-mixed" : "local-merged")) {
+    return kStockMetadataUnavailable;
+  }
+
+  TempDirectory root;
+  StockServer server;
+  const auto peer = server.Peer();
+  const compat::StorageDirectories paths{.log = root.Path() / "log",
+                                         .raft_meta = root.Path() / "raft_meta",
+                                         .snapshot = root.Path() / "snapshot",
+                                         .merged_raft_meta = mixed ? root.Path() / "db" : std::filesystem::path{}};
+  for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta}) {
+    if (!path->empty()) {
+      std::filesystem::create_directory(*path);
+    }
+  }
+
+  const auto uri = mixed ? "local-mixed://merged_path=" + paths.merged_raft_meta.string() +
+                               "&&single_path=" + paths.raft_meta.string()
+                         : "local-merged://" + paths.raft_meta.string();
+  RunChild(fixture, {"bootstrap-fixture", root.Path().string(), peer.to_string(), "42", uri});
+
+  StockState app;
+  StockNode node(peer, paths, {}, app, 120, uri);
+  const auto term = app.applied.WaitForLeader();
+  Require(term > 1, "elect with shared metadata and a bootstrap snapshot");
+  node.Submit(term, "after bootstrap");
+  app.applied.WaitForData({"checkpoint\n", "after bootstrap"});
+  return 0;
 }
 
 compat::StorageDirectories MetadataPaths(const std::filesystem::path& root, bool mixed) {
@@ -2298,9 +2314,12 @@ int main(int argc, char** argv) {
     }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
-    if (argc == 3 && std::string_view(argv[1]) == "bootstrap-shared-meta-handoff") {
-      BootstrapSharedMetadataHandoff(argv[2]);
-      return 0;
+    if (argc == 3 && std::string_view(argv[1]) == "bootstrap-merged-meta-handoff") {
+      return BootstrapSharedMetadataHandoff(argv[2], false);
+    }
+
+    if (argc == 3 && std::string_view(argv[1]) == "bootstrap-mixed-meta-handoff") {
+      return BootstrapSharedMetadataHandoff(argv[2], true);
     }
 
     if (argc == 5) {
@@ -2311,11 +2330,19 @@ int main(int argc, char** argv) {
     }
 
     if (argc == 2 && std::string_view(argv[1]) == "merged-meta-handoff") {
+      if (!HasStockMetadata("local-merged")) {
+        return kStockMetadataUnavailable;
+      }
+
       MergedMetaHandoff(argv[0]);
       return 0;
     }
 
     if (argc == 2 && std::string_view(argv[1]) == "mixed-meta-handoff") {
+      if (!HasStockMetadata("local-mixed")) {
+        return kStockMetadataUnavailable;
+      }
+
       MixedMetaHandoff(argv[0]);
       return 0;
     }

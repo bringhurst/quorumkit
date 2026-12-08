@@ -327,8 +327,9 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_test(NAME quorumkit-merged-meta-handoff COMMAND quorumkit_stock_braft merged-meta-handoff)
     add_test(NAME quorumkit-mixed-meta-handoff COMMAND quorumkit_stock_braft mixed-meta-handoff)
     add_test(NAME quorumkit-mixed-meta-recovery COMMAND quorumkit_stock_braft mixed-meta-recovery)
-    set_tests_properties(quorumkit-merged-meta-handoff quorumkit-mixed-meta-handoff quorumkit-mixed-meta-recovery
-      PROPERTIES LABELS interop TIMEOUT 60)
+    set_tests_properties(quorumkit-merged-meta-handoff quorumkit-mixed-meta-handoff
+      PROPERTIES LABELS interop TIMEOUT 60 SKIP_RETURN_CODE 77)
+    set_tests_properties(quorumkit-mixed-meta-recovery PROPERTIES LABELS interop TIMEOUT 60)
   endif()
 
   if(TARGET quorumkit_braft_cpp_services_test)
@@ -344,9 +345,12 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       COMMAND quorumkit_stock_braft copy-stock-snapshot $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
     set_tests_properties(quorumkit-bootstrap-handoff quorumkit-stock-snapshot-copy PROPERTIES LABELS interop TIMEOUT 60)
     if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
-      add_test(NAME quorumkit-bootstrap-shared-meta-handoff
-        COMMAND quorumkit_stock_braft bootstrap-shared-meta-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
-      set_tests_properties(quorumkit-bootstrap-shared-meta-handoff PROPERTIES LABELS interop TIMEOUT 60)
+      foreach(metadata IN ITEMS merged mixed)
+        add_test(NAME quorumkit-bootstrap-${metadata}-meta-handoff
+          COMMAND quorumkit_stock_braft bootstrap-${metadata}-meta-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
+        set_tests_properties(quorumkit-bootstrap-${metadata}-meta-handoff
+          PROPERTIES LABELS interop TIMEOUT 60 SKIP_RETURN_CODE 77)
+      endforeach()
     endif()
 
     if("snapshot.h" IN_LIST header_names)
