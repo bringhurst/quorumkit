@@ -532,4 +532,37 @@ example :
     (next.hard.term, next.hard.votedFor, next.hard.lastLogIndex, Native.appendAccepted result) =
       (4, none, 7, false) := by decide
 
+private def flightPacket (prior command : Nat) : Append :=
+  { sender := 1, recipient := 2, term := 3,
+    request := { prevIndex := prior, prevTerm := 3, entries := [⟨3, command⟩], leaderCommit := 0 } }
+
+private def flightStream : AppendFlights := { leader := 1, follower := 2, term := 3 }
+
+/-- The second batch can reply first. A later success still names only
+its own batch. Neither score goes back to that batch's index or ticket. -/
+example :
+    let (pending, first) := flightStream.issue (flightPacket 7 71)
+    let (pending, second) := pending.issue (flightPacket 8 81)
+    let (confirmed, newer) := pending.complete second (some 3)
+    let (after, older) := confirmed.complete first (some 3)
+    (newer.map Append.through, older.map Append.through, after.matched, after.lastAck) = (some 9, some 8, 9, 2) := by decide
+
+/-- A rejection after the newer success keeps its scores. Replaying a
+completion for the consumed ticket does not score another request. -/
+example :
+    let (pending, first) := flightStream.issue (flightPacket 7 71)
+    let (pending, second) := pending.issue (flightPacket 8 81)
+    let (confirmed, _) := pending.complete second (some 3)
+    let (after, _) := confirmed.complete first none
+    (after.matched, after.lastAck, (after.complete first (some 3)).2.isNone) = (9, 2, true) := by decide
+
+/-- Reopen in the same term and reuse the number for a different packet.
+The first driver's completion must not consume the new request. -/
+example :
+    let (pending, old) := flightStream.issue (flightPacket 7 71)
+    let (reopened, current) := (pending.reset 3).issue (flightPacket 8 81)
+    let (ignored, stale) := reopened.complete old (some 3)
+    let (done, accepted) := ignored.complete current (some 3)
+    (old.number, current.number, stale.isNone, accepted.map Append.through, done.matched) = (1, 1, true, some 9, 9) := by decide
+
 end QuorumKit.ClusterHistory
