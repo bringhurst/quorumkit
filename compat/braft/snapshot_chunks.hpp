@@ -1,0 +1,41 @@
+#ifndef QUORUMKIT_BRAFT_SNAPSHOT_CHUNKS_HPP
+#define QUORUMKIT_BRAFT_SNAPSHOT_CHUNKS_HPP
+
+#include "quorumkit/braft/file_pieces.hpp"
+#include "quorumkit/braft/snapshot_download.hpp"
+
+namespace quorumkit::braft::detail {
+
+// Read from one remote reader. Only the transport handles retry delays.
+// The stream passes data pieces and reports the logical size, including holes.
+class SnapshotChunks final {
+ public:
+  using Write = std::function<std::error_code(FilePiece)>;
+
+  SnapshotChunks(int64_t reader_id, const SnapshotDownloadOptions& options, const StagedSnapshot::Fetch& fetch,
+                 const StagedSnapshot::WaitForRetry& retry)
+      : reader_id_(reader_id), options_(options), fetch_(fetch), retry_(retry) {}
+
+  [[nodiscard]] std::error_code ReadManifest(SnapshotManifest& manifest) const;
+  [[nodiscard]] std::error_code ReadFile(const std::string& name, uint64_t limit, const Write& write,
+                                         uint64_t& size) const;
+
+ private:
+  struct Chunk {
+    RpcPacket packet;
+    uint64_t size = 0;
+    bool eof = false;
+  };
+
+  [[nodiscard]] std::error_code Read(const std::string& name, uint64_t offset, Chunk& chunk) const;
+  [[nodiscard]] std::error_code ReadOnce(const std::string& name, uint64_t offset, Chunk& chunk) const;
+
+  int64_t reader_id_;
+  const SnapshotDownloadOptions& options_;
+  const StagedSnapshot::Fetch& fetch_;
+  const StagedSnapshot::WaitForRetry& retry_;
+};
+
+}  // namespace quorumkit::braft::detail
+
+#endif

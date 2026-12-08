@@ -15,140 +15,15 @@
 #include <vector>
 
 #include "file.hpp"
-#include "quorumkit/braft/file_pieces.hpp"
-#include "snapshot_budget.hpp"
+#include "snapshot_chunks.hpp"
 #include "snapshot_payload.hpp"
-#include "snapshot_transfer.pb.h"
 
 namespace quorumkit::braft {
 namespace {
 
-namespace wire = compat::wire;
-
 constexpr int kReadDirectory = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
-constexpr std::size_t kMaxReplyBody = 4096;
-constexpr char kSnapshotMeta[] = "__raft_snapshot_meta";
 constexpr std::string_view kStagePrefix = "stage.";
 constexpr std::string_view kStageSuffix = "XXXXXX";
-
-std::error_code BadReply() { return std::make_error_code(std::errc::illegal_byte_sequence); }
-
-struct Chunk {
-  RpcPacket packet;
-  uint64_t size = 0;
-  bool eof = false;
-};
-
-class ChunkReader final {
- public:
-  ChunkReader(int64_t reader_id, const SnapshotDownloadOptions& options, const StagedSnapshot::Fetch& fetch,
-              const StagedSnapshot::WaitForRetry& retry)
-      : reader_id_(reader_id), options_(options), fetch_(fetch), retry_(retry) {}
-
-  [[nodiscard]] std::error_code Read(const std::string& name, uint64_t offset, Chunk& chunk) const {
-    using Clock = std::chrono::steady_clock;
-    const auto started = Clock::now();
-    for (;;) {
-      const auto ec = ReadOnce(name, offset, chunk);
-      if (ec != std::errc::resource_unavailable_try_again || !retry_) {
-        return ec;
-      }
-
-      if (auto error = retry_(Clock::now() - started)) {
-        return error;
-      }
-    }
-  }
-
- private:
-  [[nodiscard]] std::error_code ReadOnce(const std::string& name, uint64_t offset, Chunk& chunk) const {
-    const bool manifest = name == kSnapshotMeta;
-    detail::SnapshotBudget budget(manifest ? nullptr : options_.rate_limit.get(), options_.chunk_bytes);
-    const auto count = budget.Available();
-    if (count == 0) {
-      return std::make_error_code(std::errc::resource_unavailable_try_again);
-    }
-
-    wire::GetFileRequest request;
-    request.set_reader_id(reader_id_);
-    request.set_filename(name);
-    request.set_offset(static_cast<int64_t>(offset));
-    request.set_count(static_cast<int64_t>(count));
-    request.set_read_partly(true);
-
-    RpcPacket call;
-    if (!request.SerializeToString(&call.body)) {
-      return std::make_error_code(std::errc::io_error);
-    }
-
-    RpcPacket packet;
-    if (auto ec = fetch_(call, packet)) {
-      return ec;
-    }
-
-    budget.Consume(std::min(count, packet.attachment.size()));
-    wire::GetFileResponse reply;
-    if (packet.body.size() > kMaxReplyBody || !reply.ParseFromString(packet.body) || !reply.has_read_size() ||
-        reply.read_size() < 0 || (reply.read_size() == 0 && !reply.eof())) {
-      return BadReply();
-    }
-
-    const auto size = static_cast<uint64_t>(reply.read_size());
-    if (!manifest && size > count) {
-      return BadReply();
-    }
-
-    // Each nonempty piece adds a 12-byte header. Check the reply size before
-    // allocating the piece list.
-    if (size <= std::numeric_limits<uint64_t>::max() / 13 && packet.attachment.size() > 13 * size) {
-      return BadReply();
-    }
-
-    chunk = {.packet = std::move(packet), .size = size, .eof = reply.eof()};
-    return {};
-  }
-
-  int64_t reader_id_;
-  const SnapshotDownloadOptions& options_;
-  const StagedSnapshot::Fetch& fetch_;
-  const StagedSnapshot::WaitForRetry& retry_;
-};
-
-std::error_code FetchManifest(const ChunkReader& reader, SnapshotManifest& manifest) {
-  Chunk chunk;
-  if (auto ec = reader.Read(kSnapshotMeta, 0, chunk)) {
-    return ec;
-  }
-
-  const auto size = chunk.size;
-
-  // braft sends its whole manifest even when it exceeds the byte count in
-  // the request. A manifest cannot contain sparse holes.
-  if (!chunk.eof || size == 0 || size > kMaxSnapshotManifestBytes) {
-    return BadReply();
-  }
-
-  std::vector<FilePiece> pieces;
-  if (auto ec = DecodeFilePieces(chunk.packet.attachment, 0, size, pieces)) {
-    return ec;
-  }
-
-  std::string payload;
-  payload.reserve(static_cast<std::size_t>(size));
-  for (const auto& piece : pieces) {
-    if (piece.offset != payload.size()) {
-      return BadReply();
-    }
-
-    payload.append(piece.data);
-  }
-
-  if (payload.size() != size) {
-    return BadReply();
-  }
-
-  return DecodeRemoteSnapshotManifest(payload, manifest);
-}
 
 class LocalSnapshotFiles final {
  public:
@@ -196,50 +71,36 @@ class LocalSnapshotFiles final {
   std::map<std::string, std::string> checksums_;
 };
 
-std::error_code FetchFile(const ChunkReader& reader, const std::string& name, const std::filesystem::path& path,
-                          uint64_t& budget) {
+std::error_code FetchFile(const detail::SnapshotChunks& reader, const std::string& name,
+                          const std::filesystem::path& path, uint64_t& budget) {
   const detail::File file(open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
   if (file.Get() < 0) {
     return detail::SysError();
   }
 
-  uint64_t offset = 0;
-  for (;;) {
-    Chunk chunk;
-    if (auto ec = reader.Read(name, offset, chunk)) {
-      return ec;
-    }
-
-    const auto size = chunk.size;
-    if (size > budget || size > static_cast<uint64_t>(std::numeric_limits<off_t>::max()) - offset) {
-      return std::make_error_code(std::errc::file_too_large);
-    }
-
-    std::vector<FilePiece> pieces;
-    if (auto ec = DecodeFilePieces(chunk.packet.attachment, offset, size, pieces)) {
-      return ec;
-    }
-
-    for (auto piece : pieces) {
-      if (auto ec =
-              detail::WriteAt(file.Get(), static_cast<off_t>(piece.offset), {piece.data.data(), piece.data.size()})) {
-        return ec;
-      }
-    }
-
-    offset += size;
-    budget -= size;
-    if (chunk.eof) {
-      break;
-    }
+  const auto limit = std::min(budget, static_cast<uint64_t>(std::numeric_limits<off_t>::max()));
+  uint64_t size = 0;
+  if (auto ec = reader.ReadFile(
+          name, limit,
+          [&](FilePiece piece) {
+            return detail::WriteAt(file.Get(), static_cast<off_t>(piece.offset),
+                                   {piece.data.data(), piece.data.size()});
+          },
+          size)) {
+    return ec;
   }
 
   // Holes can extend past the last piece in the reply.
-  if (ftruncate(file.Get(), static_cast<off_t>(offset)) < 0) {
+  if (ftruncate(file.Get(), static_cast<off_t>(size)) < 0) {
     return detail::SysError();
   }
 
-  return detail::SyncFile(file.Get());
+  if (auto ec = detail::SyncFile(file.Get())) {
+    return ec;
+  }
+
+  budget -= size;
+  return {};
 }
 
 std::error_code SyncDirectories(const std::set<std::filesystem::path>& directories) {
@@ -452,14 +313,14 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
     return {};
   }
 
-  const ChunkReader reader(reader_id, options, fetch, retry);
+  const detail::SnapshotChunks reader(reader_id, options, fetch, retry);
   SnapshotManifest manifest;
-  if ((ec = FetchManifest(reader, manifest))) {
+  if ((ec = reader.ReadManifest(manifest))) {
     return {};
   }
 
   if (expected && !SameSnapshotMetadata(manifest, *expected)) {
-    ec = BadReply();
+    ec = std::make_error_code(std::errc::illegal_byte_sequence);
     return {};
   }
 

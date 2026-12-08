@@ -23,7 +23,7 @@ target_link_libraries(quorumkit_braft_append PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_append APPEND_PATH)
 
 add_library(quorumkit_braft_snapshot STATIC
-  file_pieces.cpp snapshot_download.cpp snapshot_files.cpp snapshot_rpc.cpp snapshot_transfer.proto
+  file_pieces.cpp snapshot_chunks.cpp snapshot_download.cpp snapshot_files.cpp snapshot_rpc.cpp snapshot_transfer.proto
 )
 target_include_directories(quorumkit_braft_snapshot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
@@ -91,7 +91,8 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   endforeach()
 
   add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
-  target_link_libraries(quorumkit_snapshot_recovery PRIVATE quorumkit_braft_follower)
+  target_include_directories(quorumkit_snapshot_recovery PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(quorumkit_snapshot_recovery PRIVATE quorumkit_braft_follower protobuf::libprotobuf)
   target_compile_options(quorumkit_snapshot_recovery PRIVATE -UNDEBUG)
   add_test(NAME quorumkit-snapshot-recovery COMMAND quorumkit_snapshot_recovery)
   set_tests_properties(quorumkit-snapshot-recovery PROPERTIES LABELS simulation TIMEOUT 20)
