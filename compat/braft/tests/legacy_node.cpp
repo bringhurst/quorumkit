@@ -40,6 +40,9 @@
 #include <braft/configuration_manager.h>
 #include <braft/log_entry.h>
 #endif
+#ifdef QUORUMKIT_BRAFT_SEGMENT_READER
+#include <braft/log.h>
+#endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
@@ -2324,6 +2327,30 @@ void CreateLocalLog() {
   assert(busy && busy->init(&recovered) != 0);
   assert(!braft::LogStorage::destroy(uri).ok());
   store.reset();
+
+#ifdef QUORUMKIT_BRAFT_SEGMENT_READER
+  {
+    scoped_refptr<braft::Segment> open = new braft::Segment(path.string(), 1, 0);
+    scoped_refptr<braft::Segment> closed = new braft::Segment(path.string(), 1, 2, 0);
+    const auto open_path = path / "log_inprogress_00000000000000000001";
+    const auto closed_path = path / "log_00000000000000000001_00000000000000000002";
+    std::filesystem::copy_file(open_path, closed_path);
+    assert(closed->load(nullptr) == 0 && closed->last_index() == 2);
+    assert(!closed->get(0) && !closed->get(3));
+    std::filesystem::remove(closed_path);
+
+    const auto size = std::filesystem::file_size(open_path);
+    std::ofstream(open_path, std::ios::binary | std::ios::app) << "tail";
+
+    braft::ConfigurationManager configurations;
+    assert(open->load(&configurations) == 0 && open->last_index() == 2);
+    assert(std::filesystem::file_size(open_path) == size + 4);
+    assert(configurations.last_configuration().old_conf.contains(second));
+    auto* entry = open->get(2);
+    assert(entry && entry->id.term == 2 && entry->data.to_string() == "command");
+    entry->Release();
+  }
+#endif
 
   assert(busy->init(&recovered) == 0);
   braft::ConfigurationEntry configuration;

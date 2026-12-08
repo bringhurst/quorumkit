@@ -13,6 +13,7 @@
 
 #include "../segment_storage.hpp"
 #include "local_path.hpp"
+#include "log_entry.hpp"
 #include "log_flags.hpp"
 #include "log_storage.hpp"
 #include "quorumkit/braft/segment_log.hpp"
@@ -39,27 +40,7 @@ int DecodeEntry(const SegmentLog& log, int64_t index, scoped_refptr<::braft::Log
     return ec.value();
   }
 
-  entry = new ::braft::LogEntry;
-  entry->id = {index, record.term};
-  switch (record.type) {
-    case EntryType::kNoOp:
-      entry->type = ::braft::ENTRY_TYPE_NO_OP;
-      return 0;
-    case EntryType::kData:
-      entry->type = ::braft::ENTRY_TYPE_DATA;
-      return entry->data.append(record.payload) == 0 ? 0 : ENOMEM;
-    case EntryType::kConfiguration:
-      entry->type = ::braft::ENTRY_TYPE_CONFIGURATION;
-      if (entry->data.append(record.payload) != 0) {
-        return ENOMEM;
-      }
-
-      const auto status = ::braft::parse_configuration_meta(entry->data, entry.get());
-      entry->data.clear();
-      return status.error_code();
-  }
-
-  return EILSEQ;
+  return legacy::DecodeEntry(record, index, entry);
 }
 
 int LoadConfigurations(const SegmentLog& log, ::braft::ConfigurationManager& manager) {

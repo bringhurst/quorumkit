@@ -255,6 +255,12 @@ caller's manager. Append and truncate calls sync before returning success.
 After an I/O error, close the log and reopen it before retrying. Close the
 log before calling `destroy`. Use `reset` only when the log can be discarded.
 
+With `braft/log.h`, an offline log tool can use `braft::Segment::load`
+and `get` to inspect one segment. Stop the replica first. The reader
+checks the record checksums and leaves the file alone, including a
+short final record in an open segment. It does not implement segment
+writes.
+
 With braft snapshot protos enabled, `braft::SnapshotStorage::create` and
 `destroy` accept `local://` for local reads and writes. A writer owns a
 private directory until close. List every payload file and close it before
