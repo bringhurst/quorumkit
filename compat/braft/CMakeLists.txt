@@ -83,6 +83,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
       PROPERTIES LABELS simulation TIMEOUT 20)
   endforeach()
 
+  foreach(mode faults snapshot clients)
+    add_test(NAME quorumkit-simulation-pipeline-${mode}
+      COMMAND quorumkit_driver_simulation 42 --${mode} --pipeline)
+    set_tests_properties(quorumkit-simulation-pipeline-${mode} PROPERTIES LABELS simulation TIMEOUT 20)
+  endforeach()
+
   add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
   target_link_libraries(quorumkit_snapshot_recovery PRIVATE quorumkit_braft_follower)
   target_compile_options(quorumkit_snapshot_recovery PRIVATE -UNDEBUG)
