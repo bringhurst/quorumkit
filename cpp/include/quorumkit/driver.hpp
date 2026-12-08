@@ -57,6 +57,8 @@ struct DriverOptions {
   // Limit of outstanding data appends per follower. Probes, heartbeats and
   // snapshot installs run alone. One sends each append after the last reply.
   std::size_t max_append_flights = 1;
+  // Total entries in outstanding appends per follower. Zero leaves it unset.
+  std::size_t max_pending_append_entries = 0;
 };
 
 struct ReplicaConfig {

@@ -479,7 +479,8 @@ std::error_code Driver::QueueAppends() {
                                           {.entries = options_.max_entries_per_append,
                                            .bytes = options_.max_bytes_per_append,
                                            .target_bytes = options_.append_bytes_target,
-                                           .flights = options_.max_append_flights},
+                                           .flights = options_.max_append_flights,
+                                           .pending_entries = options_.max_pending_append_entries},
                                           batch, lease_send_time);
     if (ec == std::errc::operation_in_progress) {
       continue;

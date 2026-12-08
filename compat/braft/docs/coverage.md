@@ -87,7 +87,10 @@ The log must drain before writing the joint entry. Commit still requires
 both majorities.
 
 `raft_max_segment_size` sets the log segment rotation threshold.
-`raft_max_entries_size` limits the number of entries per append request.
+`raft_max_entries_size` limits the total entries outstanding per follower.
+`raft_max_parallel_append_entries_rpc_num` limits outstanding data append
+requests per follower and defaults to one. Heartbeats and snapshot offers
+wait for outstanding appends to finish.
 `raft_max_body_size` ends the batch after an entry brings the attachment
 size to the target or above it. It does not limit a single entry. The
 adapter's 64 MiB payload limit still applies. These flags must be positive.

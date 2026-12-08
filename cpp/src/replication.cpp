@@ -503,6 +503,20 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
     return std::make_error_code(std::errc::value_too_large);
   }
 
+  if (limits.pending_entries != 0) {
+    auto remaining = limits.pending_entries;
+    for (const auto& pending : progress.appends) {
+      const auto entries = pending.last - pending.previous;
+      if (entries >= remaining) {
+        return std::make_error_code(std::errc::operation_in_progress);
+      }
+
+      remaining -= static_cast<std::size_t>(entries);
+    }
+
+    limits.entries = std::min(limits.entries, remaining);
+  }
+
   const auto previous = next - 1;
   const auto offset = static_cast<std::size_t>(previous - options_.snapshot.index);
   const auto term = offset == 0 ? options_.snapshot.term : terms_.at(offset - 1);

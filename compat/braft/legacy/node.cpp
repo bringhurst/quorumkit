@@ -148,9 +148,11 @@ class NodeImpl final {
     const auto election = Timing(options.election_timeout_ms);
     const auto segment_bytes = FLAGS_raft_max_segment_size;
     const auto append_entries = FLAGS_raft_max_entries_size;
+    const auto append_flights = FLAGS_raft_max_parallel_append_entries_rpc_num;
     const auto append_bytes_target = FLAGS_raft_max_body_size;
     if (machine_ || !options.fsm || !election || options.catchup_timeout_ms < 0 || options.catchup_margin < 0 ||
-        options.max_clock_drift_ms < 0 || segment_bytes <= 0 || append_entries <= 0 || append_bytes_target <= 0) {
+        options.max_clock_drift_ms < 0 || segment_bytes <= 0 || append_entries <= 0 || append_flights <= 0 ||
+        append_bytes_target <= 0) {
       return EINVAL;
     }
 
@@ -219,7 +221,9 @@ class NodeImpl final {
                                         .append_bytes_target = static_cast<std::size_t>(append_bytes_target),
                                         .voter_catchup_timeout_ms = static_cast<uint32_t>(options.catchup_timeout_ms),
                                         .renew_voter_catchup = true,
-                                        .voter_catchup_margin = static_cast<uint32_t>(options.catchup_margin)};
+                                        .voter_catchup_margin = static_cast<uint32_t>(options.catchup_margin),
+                                        .max_append_flights = static_cast<std::size_t>(append_flights),
+                                        .max_pending_append_entries = static_cast<std::size_t>(append_entries)};
 
     compat::LiveReplica::Callbacks callbacks{
         .apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },
