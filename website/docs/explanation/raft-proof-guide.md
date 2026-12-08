@@ -85,6 +85,11 @@ votes. The ballot keeps the voters from the start of the campaign even
 after the replica becomes leader. Later membership entries change the
 voters for commit.
 
+[CampaignWrite.lean][campaign-write] starts that ballot from the voters
+read from disk. The first grant is the synced self vote. A failed write
+can leave the old term or the new term and vote. Neither result can
+start a campaign or act as leader.
+
 `grant_follows_comparison` identifies the candidate's log at campaign
 start and the voter's log when it writes the vote. The grant means the
 candidate had a newer last term or at least as many entries in the case
@@ -783,6 +788,7 @@ them as a source for a rule.
 [vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean
 [grants]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/Grants.lean
 [replica-ballot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReplicaBallot.lean
+[campaign-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/CampaignWrite.lean
 [write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Leadership.lean
 [write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/WriteIndexes.lean
 [merge-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/MergePrefix.lean

@@ -89,6 +89,34 @@ def Role.ballot : Role → Option (Configuration × Campaign)
   | .follower => none
   | .candidate configuration campaign | .leader configuration campaign _ => some (configuration, campaign)
 
+/-- Beginning a campaign chooses its ballot and first vote. The host
+can use the ballot after syncing the returned hard state. -/
+theorem beginCampaign_ballot {state next : ReplicaState} {configuration : Configuration} {self limit : UInt64}
+    (started : beginCampaign state configuration self limit = some next) :
+    ∃ campaign, next.role.ballot = some (configuration, campaign) ∧ campaign.candidate = self ∧
+      campaign.votes = [self] ∧ campaign.term = next.hard.term ∧ next.hard.votedFor = some self := by
+  have project (computed : (startElection state.hard configuration self limit).map
+      (fun (hard, campaign) => { hard, role := campaignRole configuration campaign }) = some next) :
+      ∃ campaign, next.role.ballot = some (configuration, campaign) ∧ campaign.candidate = self ∧
+        campaign.votes = [self] ∧ campaign.term = next.hard.term ∧ next.hard.votedFor = some self := by
+    cases election : startElection state.hard configuration self limit with
+    | none => simp [election] at computed
+    | some result =>
+      obtain ⟨hard, campaign⟩ := result
+      simp only [election, Option.map_some, Option.some.injEq] at computed
+      subst next
+      obtain ⟨candidate, votes⟩ := startElection_self_vote _ _ _ _ _ _ election
+      obtain ⟨_, _, term, vote⟩ := startElection_raises_term _ _ _ _ _ _ election
+      refine ⟨campaign, ?_, candidate, votes, term, vote⟩
+      unfold campaignRole
+      split <;> rfl
+  unfold beginCampaign at started
+  split at started
+  · contradiction
+  · split at started
+    · exact project started
+    · contradiction
+
 /-- A reply can leave the old ballot, end it, or count one vote for it.
 This view keeps the starting voter list even when the reply elects the
 leader. -/
