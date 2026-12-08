@@ -168,6 +168,10 @@ shows why the log named by a vote request contains only earlier terms.
 `Changing.Reached.queued_append_has_leader` follows an append back to the
 log and winning ballot at send time. The vote ledger still supports
 that ballot after loss, replay or a change of leaders.
+`Changing.Continues.progress` shows that the durable term never decreases.
+A campaign still live in the same term keeps its log through each step.
+With `Changing.Reached.queued_append_in_live_log`, this puts the sent
+batch in the current log while the sender remains in that campaign.
 `Changing.Reached.queued_acknowledgment_follows_write` traces a reply
 back to the follower that accepted the append. The follower's log at
 that step covers the batch's terms at the indices named in the request.

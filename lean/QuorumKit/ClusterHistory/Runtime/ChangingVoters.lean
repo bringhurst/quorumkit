@@ -1,4 +1,5 @@
 import QuorumKit.ClusterHistory.Log.TermOrder
+import QuorumKit.ClusterHistory.Log.WriteIndexes
 import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.VoteFlights
 
@@ -1714,9 +1715,9 @@ theorem Reached.ballots_at_term {rules : Rules} {run : Run} (reached : Reached r
   | initial => simp [Run.BallotsAtTerm]
   | next _ _ taken ih => exact step_keeps_ballots_at_term ih taken
 
-private theorem Run.start_term_monotone {rules : Rules} {before after : Run} {peer write}
+private theorem Run.start_progress {rules : Rules} {before after : Run} {peer write}
     (taken : before.start rules peer write = some after) (id : Peer) :
-    (before.cluster.nodes id).hard.term ≤ (after.cluster.nodes id).hard.term := by
+    Progress (before.cluster.nodes id) (after.cluster.nodes id) := by
   cases online : (before.cluster.nodes peer).online with
   | false => simp [Run.start, online] at taken
   | true =>
@@ -1735,13 +1736,144 @@ private theorem Run.start_term_monotone {rules : Rules} {before after : Run} {pe
       | none =>
         simp [Run.start, online, saved, running] at taken
         subst after
-        by_cases same : id = peer <;> simp [Cluster.update, same, durable]
+        apply progress_update
+        exact ⟨durable, by simp [Node.afterCrash]⟩
       | some live =>
         obtain ⟨synced, _, _, _, _, _, hard, _⟩ := writeCampaign_supports saved running
         subst write
         simp [Run.start, online, saved, running] at taken
         subst after
-        by_cases same : id = peer <;> simp [Run.saveBallot, Cluster.update, same, hard, durable]
+        have raised := (writeCampaign_disk saved).1
+        simp only [Run.replica_hard] at raised
+        apply progress_update
+        refine ⟨by simpa [hard] using durable, ?_⟩
+        intro same
+        exact (UInt64.ne_of_lt raised (by simpa [hard] using same.symm)).elim
+
+private theorem Run.writeLocal_progress {before : Run} {peer command next}
+    (term : next.hard.term = (before.cluster.nodes peer).hard.term) (id : Peer) :
+    Progress (before.cluster.nodes id) ((before.writeLocal peer command next).cluster.nodes id) := by
+  apply progress_update
+  refine ⟨?_, ?_⟩
+  · change (before.cluster.nodes peer).hard.term ≤ next.hard.term
+    exact term ▸ UInt64.le_refl _
+  · intro _ campaign active
+    have prior : (before.cluster.nodes peer).campaign = some campaign := active
+    exact ⟨by simp [prior], List.prefix_append _ _⟩
+
+private theorem Run.stop_progress (before : Run) (peer id : Peer) :
+    Progress (before.cluster.nodes id) ((before.stop peer).cluster.nodes id) := by
+  apply progress_update
+  exact ⟨UInt64.le_refl _, by simp [Node.afterCrash]⟩
+
+private theorem Run.configure_progress {rules : Rules} {before after : Run} {peer command change result}
+    (taken : before.configure rules peer command change result = some after) (id : Peer) :
+    Progress (before.cluster.nodes id) (after.cluster.nodes id) := by
+  cases plan : before.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    have term := (appendMembership_preserves_vote (Run.configurationPlan plan).1).1
+    have written := Run.writeLocal_progress (before := before) (command := command) (next := next)
+      (by simpa only [Run.replica_hard] using term) id
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      exact taken ▸ written
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · exact Run.stop_progress before peer id
+      · exact written.trans (Run.stop_progress _ peer id)
+
+private theorem step_progress {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after) (id : Peer) :
+    Progress (before.cluster.nodes id) (after.cluster.nodes id) := by
+  cases event <;> simp only [step] at taken
+  case start => exact Run.start_progress taken id
+  case request =>
+    obtain ⟨cluster, delivered, rfl⟩ := Run.request_result taken
+    refine ⟨deliverVote_term_monotone delivered id, ?_⟩
+    intro _ campaign active
+    have prior := (deliverVote_keeps_active_campaign delivered active).1
+    have entries : (cluster.nodes id).entries = (before.cluster.nodes id).entries :=
+      congrArg Prod.fst (deliverVote_keeps_disk_log delivered id)
+    refine ⟨by simp [prior], ?_⟩
+    change _ <+: (cluster.nodes id).entries
+    rw [entries]
+    exact List.prefix_refl _
+  case reply =>
+    obtain ⟨grant, _, _, _, role, rfl⟩ := Run.reply_transition taken
+    apply progress_update
+    refine ⟨?_, fun _ _ _ => ⟨?_, List.prefix_refl _⟩⟩
+    · simpa only [Run.replica_hard] using receiveVoteReply_term_monotone (before.replica rules grant.candidate)
+        ⟨grant.voter, grant.term, grant.term, true⟩
+    · have ballot := congrArg Role.ballot role
+      rw [Run.replica_ballot] at ballot
+      cases live : (before.cluster.nodes grant.candidate).campaign <;> simp [Role.ballot, live] at ballot ⊢
+  case propose peer command =>
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [Run.propose, admitted, assigned] at taken
+    subst after
+    have term := (appendLocal_extends _ _ _ assigned).2.2.1
+    exact Run.writeLocal_progress (by simpa only [Run.replica_hard] using term) id
+  case configure | failConfigure => exact Run.configure_progress taken id
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases made : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [Run.send, role, made] at taken
+    obtain ⟨_, rfl⟩ := taken
+    exact progress_same _
+  case append | restart =>
+    obtain ⟨_, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    exact progress_step (step_facts delivered) id
+  case failAppend =>
+    obtain ⟨_, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨_, _, _, _, stopped, rfl⟩ := failAppend_result delivered
+    exact progress_update (progress_failed_append stopped) id
+  case count slot =>
+    cases selected : before.cluster.network[slot]? with
+    | none => simp [Run.count, selected] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [Run.count, selected, role] at taken
+        obtain ⟨_, rfl⟩ := taken
+        apply progress_update
+        exact ⟨UInt64.le_refl _, fun _ _ active => ⟨by simp [Node.recordMatch] at active; simp [active], List.prefix_refl _⟩⟩
+      | _ => simp [Run.count, selected] at taken
+  case commit peer =>
+    unfold Run.commit at taken
+    dsimp only at taken
+    split at taken
+    · split at taken
+      · contradiction
+      · cases Option.some.inj taken
+        split <;> split <;> by_cases same : id = peer <;>
+          try simp only [Cluster.recordCommit, Cluster.update, same, ite_true, ite_false]
+        all_goals
+          try subst id
+          refine ⟨UInt64.le_refl _, ?_⟩
+          intro _ campaign active
+          first
+          | change none = some campaign at active; contradiction
+          | exact ⟨Option.isSome_iff_exists.mpr ⟨_, active⟩, List.prefix_refl _⟩
+    · contradiction
+  case drop => exact (Option.some.inj taken) ▸ progress_same _
+  case crash peer => exact (Option.some.inj taken) ▸ Run.stop_progress before peer id
+
+/-- The durable term never goes backwards. A campaign still live in
+that term keeps the old log as a prefix across the history segment. -/
+theorem Continues.progress {rules : Rules} {before after : Run} (later : Continues rules before after)
+    (id : Peer) : Progress (before.cluster.nodes id) (after.cluster.nodes id) := by
+  induction later with
+  | here => exact progress_same _
+  | next _ _ taken known => exact known.trans (step_progress taken id)
+
+private theorem Continues.trans {rules : Rules} {before middle after : Run}
+    (first : Continues rules before middle) (second : Continues rules middle after) : Continues rules before after := by
+  induction second with
+  | here => exact first
+  | next _ event taken prior => exact .next prior event taken
 
 private theorem ordered_of_same_records {before after : Node}
     (known : OrderedTerms before.hard.term before.entries) (same : after.diskLog = before.diskLog)
@@ -1814,7 +1946,7 @@ private theorem step_keeps_terms {rules : Rules} {before after : Run} {event : E
   cases event
   case start =>
     refine ⟨fun id => ordered_of_same_records (terms.disks id) (Run.start_keeps_disk_log taken id)
-      (Run.start_term_monotone taken id), ?_⟩
+      (Run.start_progress taken id).term, ?_⟩
     intro append queued
     rcases Run.start_packet_source taken queued with old | ⟨_, _, impossible⟩
     · exact terms.queued append old
@@ -1826,13 +1958,8 @@ private theorem step_keeps_terms {rules : Rules} {before after : Run} {event : E
       fun append queued => terms.queued append (deliverVote_packet_source delivered (by simp) queued)⟩
   case reply =>
     have disk := step_vote_keeps_disk_log trivial taken
-    obtain ⟨grant, _, rfl⟩ := Run.reply_result taken
-    refine ⟨fun id => ordered_of_same_records (terms.disks id) (disk id) ?_, terms.queued⟩
-    by_cases same : id = grant.candidate
-    · subst id
-      simpa [Run.saveBallot, Cluster.update] using receiveVoteReply_term_monotone
-        (before.replica rules grant.candidate) ⟨grant.voter, grant.term, grant.term, true⟩
-    · simp [Run.saveBallot, Cluster.update, same]
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact ⟨fun id => ordered_of_same_records (terms.disks id) (disk id) (step_progress taken id).term, terms.queued⟩
   case propose peer command =>
     cases admitted : before.admitProposal rules peer command <;>
       cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
@@ -1955,6 +2082,25 @@ theorem Reached.queued_append_has_leader {rules : Rules} {run : Run} (reached : 
       exact ⟨_, _, voters, campaign, prior, .here, ⟨prev, count, by simpa only [id, target] using taken,
         by simpa only [id, target] using made⟩, sender, term, won,
         fun voter vote => step_grants_subset taken (grants voter vote)⟩
+
+/-- A queued append still fits its sender's log if the campaign is live
+in the send term. Later commands or configuration entries can extend
+that log without changing what the request sent. -/
+theorem Reached.queued_append_in_live_log {rules : Rules} {run : Run} (reached : Reached rules run)
+    {append : Append} (queued : Message.append append ∈ run.cluster.network)
+    (term : (run.cluster.nodes append.sender).hard.term = append.term)
+    (active : (run.cluster.nodes append.sender).campaign.isSome = true) :
+    ∃ before, Reached rules before ∧ Continues rules before run ∧
+      (before.cluster.nodes append.sender).entries <+: (run.cluster.nodes append.sender).entries ∧
+      append.through ≤ (before.cluster.nodes append.sender).entries.length ∧
+      ∃ count, append.request.entries = ((before.cluster.nodes append.sender).entries.drop append.request.prevIndex).take count := by
+  obtain ⟨before, _, _, _, reached, later, ⟨_, count, sent, made⟩, _, _, _, _⟩ :=
+    reached.queued_append_has_leader queued
+  have sinceSend := (Continues.next .here _ sent).trans later
+  obtain ⟨campaign, live⟩ := Option.isSome_iff_exists.mp active
+  obtain ⟨_, _, sentTerm, _, batch⟩ := Node.makeAppend_source made
+  have grown := ((sinceSend.progress append.sender).campaign (term.trans sentTerm) campaign live).2
+  exact ⟨before, reached, sinceSend, grown, append_through_le_length made, count, batch⟩
 
 /-- A positive reply comes from an accepted append on this history.
 The write and its term describe the follower at acceptance, even if the
