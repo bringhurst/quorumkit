@@ -723,4 +723,30 @@ example : ∃ voter : UInt64, [1, 4].contains voter = true ∧ [4, 5, 7, 8].cont
   exact MembershipLog.LeaderLog.recovered_quorums_intersect wroteNext.data wroteNext.data rfl 0 2
     [1, 4].contains [4, 5, 7, 8].contains rfl rfl
 
+/-- A leader commits the joint configuration. The candidate uses the
+old configuration and still needs one voter that matched the entry. -/
+example :
+    let matchesAt := fun voter : UInt64 => if [1, 2, 4, 5].contains voter then 1 else 0
+    ∃ voter : UInt64, 1 ≤ matchesAt voter ∧ [2, 3].contains voter = true := by
+  let old := Configuration.stable [1, 2, 3]
+  let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+  let before : ReplicaState :=
+    { hard := ⟨1, some 1, 0, 0⟩, role := .leader old ⟨1, 1, [1, 2]⟩ rfl }
+  let after : ReplicaState :=
+    { hard := ⟨1, some 1, 1, 1⟩, role := before.role, leaderMembership := some ⟨1, joint⟩ }
+  have empty : MembershipLog.LeaderLog initialMembership [] 0 := .start []
+  have written : MembershipLog.LeaderLog initialMembership [some joint] 0 :=
+    .configuration (leader := before) (next := after) (limit := maxTerm) (change := .start [4, 5, 6])
+      empty rfl rfl rfl rfl rfl
+  let candidate : Campaign := ⟨3, 2, [2, 3]⟩
+  let tip := fun voter : UInt64 => if [1, 2, 4, 5].contains voter then 1 else 0
+  have committed : commitAsLeader after tip 0 [(1, 1)] = 1 := rfl
+  have advance : initialMembership.index + 0 < commitAsLeader after tip (initialMembership.index + 0) [(1, 1)] := by
+    change 0 < commitAsLeader after tip 0 [(1, 1)]
+    rw [committed]
+    omega
+  obtain ⟨voter, matched, grant⟩ := written.commit_intersects_recovered_election empty rfl after rfl
+    tip [(1, 1)] advance 0 candidate rfl
+  exact ⟨voter, committed ▸ matched, grant⟩
+
 end QuorumKit.ClusterHistory
