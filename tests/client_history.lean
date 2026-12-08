@@ -89,4 +89,18 @@ example : (runClients readAfterFailover).map (fun state =>
     register.executeAll register.initial (Client.writeCalls (committedEntries state.app.cluster.commits) ++ [.read])) =
     some (37, [.written, .written, .value 37]) := by decide
 
+/-- Both reads see the overlapping write. The write has no reply and is
+already committed, so it comes before both reads in the schedule. -/
+private def twoReadsSeePendingWrite : List Client.Action := pendingRead ++
+  [.invoke (.write 37), .submit 2 1, .invoke .read, .submit 3 1] ++
+  ([.sendAppend 1 2 1 3, .append 0, .appendReply 0, .advanceCommit 1] : List Action).map
+    (fun action => .drive (.raft action)) ++ [.drive (.apply 1), .drive (.apply 1), .drive (.apply 1), .respond 1, .respond 3]
+
+example : (runClients twoReadsSeePendingWrite).map Client.State.schedule =
+    some [.write 1 31, .write 3 37, .read ⟨3, 4, 37⟩, .read ⟨1, 4, 37⟩] := by decide
+
+example : (runClients twoReadsSeePendingWrite).map (fun state =>
+    register.executeAll register.initial (state.schedule.map Client.Scheduled.call)) =
+    some (37, [.written, .written, .value 37, .value 37]) := by decide
+
 end QuorumKit.ClusterHistory
