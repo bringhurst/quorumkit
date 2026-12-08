@@ -189,15 +189,34 @@ class Replica final {
       return std::nullopt;
     }
 
-    return AppendResult{.hard_state = result.hard_state,
-                        .last_log = FromC(result.last_log),
-                        .accepted = result.accepted,
-                        .keep = result.keep,
-                        .skip = result.skip,
-                        .committed = result.committed};
+    return FromC(result);
+  }
+
+  // Keep the live replica unchanged until the planned writes have synced.
+  [[nodiscard]] std::optional<Replica> PrepareAppend(LogView log, AppendRequest request, AppendResult& result) const {
+    quorumkit_append_result plan;
+    auto* next = quorumkit_prepare_append(
+        replica_.get(), {ToC(log.base), {log.terms.data(), log.terms.size()}, log.committed},
+        {request.term, ToC(request.previous), {request.terms.data(), request.terms.size()}, request.leader_commit},
+        &plan);
+    if (next == nullptr) {
+      return std::nullopt;
+    }
+
+    result = FromC(plan);
+    return Replica{next};
   }
 
  private:
+  static AppendResult FromC(quorumkit_append_result result) {
+    return {.hard_state = result.hard_state,
+            .last_log = FromC(result.last_log),
+            .accepted = result.accepted,
+            .keep = result.keep,
+            .skip = result.skip,
+            .committed = result.committed};
+  }
+
   explicit Replica(quorumkit_replica* replica) : replica_{replica, quorumkit_replica_destroy} {}
 
   static quorumkit_log_position ToC(LogPosition position) { return {position.term, position.index}; }

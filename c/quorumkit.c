@@ -387,31 +387,55 @@ bool quorumkit_leader_commit(const quorumkit_replica* replica, quorumkit_log_pos
   return true;
 }
 
-bool quorumkit_append_entries(quorumkit_replica* replica, quorumkit_log_view log, quorumkit_append_request request,
-                              quorumkit_append_result* result) {
+static bool valid_append(const quorumkit_replica* replica, quorumkit_log_view log, quorumkit_append_request request) {
   const uint64_t term = quorumkit_lean_state_term(copy_ref(replica->state));
-  if (result == NULL || request.term == 0 || !valid_terms(log.base, log.terms, term) ||
+  if (request.term == 0 || !valid_terms(log.base, log.terms, term) ||
       !valid_terms(request.previous, request.terms, request.term)) {
     return false;
   }
 
   const quorumkit_log_position last = last_log(replica->state);
   const uint64_t local_term = log.terms.count == 0 ? log.base.term : log.terms.data[log.terms.count - 1];
-  if (log.base.index + log.terms.count != last.index || local_term != last.term || log.committed < log.base.index ||
-      log.committed > last.index) {
-    return false;
-  }
+  return log.base.index + log.terms.count == last.index && local_term == last.term && log.committed >= log.base.index &&
+         log.committed <= last.index;
+}
 
-  lean_object* next = quorumkit_lean_append(replica->state, request.term, log.base.term, log.base.index, log.committed,
-                                            request.previous.term, request.previous.index, request.leader_commit,
-                                            make_array(log.terms.data, log.terms.count),
-                                            make_array(request.terms.data, request.terms.count));
-  replica->state = quorumkit_lean_append_state(copy_ref(next));
-  *result = (quorumkit_append_result){.hard_state = hard_state(replica->state),
-                                      .last_log = last_log(replica->state),
+static lean_object* append(lean_object* state, quorumkit_log_view log, quorumkit_append_request request,
+                           quorumkit_append_result* result) {
+  lean_object* next =
+      quorumkit_lean_append(state, request.term, log.base.term, log.base.index, log.committed, request.previous.term,
+                            request.previous.index, request.leader_commit, make_array(log.terms.data, log.terms.count),
+                            make_array(request.terms.data, request.terms.count));
+  state = quorumkit_lean_append_state(copy_ref(next));
+  *result = (quorumkit_append_result){.hard_state = hard_state(state),
+                                      .last_log = last_log(state),
                                       .accepted = quorumkit_lean_append_accepted(copy_ref(next)),
                                       .keep = quorumkit_lean_append_keep(copy_ref(next)),
                                       .skip = quorumkit_lean_append_skip(copy_ref(next)),
                                       .committed = quorumkit_lean_append_committed(next)};
+  return state;
+}
+
+bool quorumkit_append_entries(quorumkit_replica* replica, quorumkit_log_view log, quorumkit_append_request request,
+                              quorumkit_append_result* result) {
+  if (result == NULL || !valid_append(replica, log, request)) {
+    return false;
+  }
+
+  replica->state = append(replica->state, log, request, result);
   return true;
+}
+
+quorumkit_replica* quorumkit_prepare_append(const quorumkit_replica* replica, quorumkit_log_view log,
+                                            quorumkit_append_request request, quorumkit_append_result* result) {
+  if (result == NULL || !valid_append(replica, log, request)) {
+    return NULL;
+  }
+
+  quorumkit_replica* prepared = malloc(sizeof(*prepared));
+  if (prepared != NULL) {
+    prepared->state = append(copy_ref(replica->state), log, request, result);
+  }
+
+  return prepared;
 }
