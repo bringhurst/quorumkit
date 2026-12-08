@@ -991,30 +991,63 @@ private theorem Run.start_packet_source {run after : Run} {rules : Rules} {peer 
         rcases List.mem_append.mp queued with new | old
       all_goals first | exact Or.inl old | (obtain ⟨flight, _, rfl⟩ := List.mem_map.mp new; exact Or.inr ⟨_, _, rfl⟩)
 
-/-- A new vote request comes from a campaign start. A new grant comes
-from request delivery. Only a send can add an append packet. -/
-private theorem vote_packet_source {rules : Rules} {before after : Run} {event : Event} {packet : Message}
-    (isVote : (∃ voter request, packet = .request voter request) ∨ (∃ grant, packet = .grant grant))
+private inductive PacketSource (before after : Run) : Event → Message → Prop where
+  | queued {event packet} : packet ∈ before.cluster.network → PacketSource before after event packet
+  | request {peer write voter request} : PacketSource before after (.start peer write) (.request voter request)
+  | grant {slot write grant} : after.cluster.network = .grant grant :: before.cluster.network →
+      PacketSource before after (.request slot write) (.grant grant)
+  | append {peer recipient prev count append} : after.cluster.network = .append append :: before.cluster.network →
+      PacketSource before after (.send peer recipient prev count) (.append append)
+  | acknowledged {slot append edit} : before.cluster.network[slot]? = some (.append append) →
+      ((before.cluster.nodes append.recipient).planReceive append).2 = some edit →
+      after = { before with cluster := before.cluster.handleAppend append } →
+      PacketSource before after (.append slot) (.acknowledged append)
+
+-- Only a successful append delivery can add a positive reply. A disk
+-- failure may leave more records on disk without sending a reply.
+private theorem packet_source {rules : Rules} {before after : Run} {event : Event} {packet : Message}
     (taken : step rules before event = some after) (queued : packet ∈ after.cluster.network) :
-    packet ∈ before.cluster.network ∨
-      (∃ peer write voter request, event = .start peer write ∧ packet = .request voter request) ∨
-      (∃ slot write grant, event = .request slot write ∧ packet = .grant grant ∧
-        after.cluster.network = .grant grant :: before.cluster.network) := by
+    PacketSource before after event packet := by
   cases event <;> simp only [step] at taken
-  case start peer write =>
-    rcases Run.start_packet_source taken queued with old | ⟨voter, request, isRequest⟩
-    · exact Or.inl old
-    · exact Or.inr (Or.inl ⟨peer, write, voter, request, rfl, isRequest⟩)
-  case request slot write =>
+  case start =>
+    rcases Run.start_packet_source taken queued with old | ⟨_, _, rfl⟩
+    · exact .queued old
+    · exact .request
+  case request =>
     obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
     rcases deliverVote_network delivered with same | ⟨grant, sent⟩
-    · left
-      rwa [same] at queued
+    · exact .queued (same ▸ queued)
     · rw [sent] at queued
       rcases List.mem_cons.mp queued with rfl | old
-      · exact Or.inr (Or.inr ⟨slot, write, grant, rfl, rfl, sent⟩)
-      · exact Or.inl old
-  all_goals left
+      · exact .grant sent
+      · exact .queued old
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases made : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [Run.send, role, made] at taken
+    obtain ⟨_, rfl⟩ := taken
+    rcases List.mem_cons.mp queued with rfl | old
+    · exact .append rfl
+    · exact .queued old
+  case append slot =>
+    obtain ⟨cluster, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    cases selected : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, selected] at delivered
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online <;>
+          simp [ClusterHistory.step, selected, online] at delivered
+        subst cluster
+        cases planned : ((before.cluster.nodes append.recipient).planReceive append).2 with
+        | none => exact .queued (by simpa [Cluster.handleAppend, planned] using queued)
+        | some edit =>
+          simp [Cluster.handleAppend, planned] at queued
+          rcases queued with rfl | old
+          · exact .acknowledged selected planned rfl
+          · exact .queued old
+      | _ => simp [ClusterHistory.step, selected] at delivered
+  all_goals apply PacketSource.queued
   case reply =>
     obtain ⟨_, _, rfl⟩ := Run.reply_result taken
     exact queued
@@ -1031,25 +1064,6 @@ private theorem vote_packet_source {rules : Rules} {before after : Run} {event :
   case failConfigure peer command change survives =>
     cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
       simp [Run.configure, plan] at taken <;> subst after <;> exact queued
-  case send peer recipient prev count =>
-    cases role : (before.replica rules peer).role <;>
-      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
-      simp [Run.send, role, packet] at taken
-    rw [← taken.2] at queued
-    rcases isVote with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> simpa using queued
-  case append slot =>
-    obtain ⟨cluster, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
-    cases packet : before.cluster.network[slot]? with
-    | none => simp [ClusterHistory.step, packet] at delivered
-    | some message =>
-      cases message with
-      | append append =>
-        cases online : (before.cluster.nodes append.recipient).online <;>
-          simp [ClusterHistory.step, packet, online] at delivered
-        subst cluster
-        simp only [Cluster.handleAppend] at queued
-        split at queued <;> rcases isVote with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> simpa using queued
-      | _ => simp [ClusterHistory.step, packet] at delivered
   case failAppend =>
     obtain ⟨cluster, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
     obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result failed
@@ -1167,13 +1181,11 @@ theorem Reached.request_trace {rules : Rules} {run : Run} (reached : Reached rul
     by_cases old : Message.request voter request ∈ before.cluster.network
     · obtain ⟨beforeStart, launched, reachedStart, later, started, new, sent⟩ := ih old
       exact ⟨beforeStart, launched, reachedStart, Continues.next later event taken, started, new, sent⟩
-    · rcases vote_packet_source (Or.inl ⟨voter, request, rfl⟩) taken queued with earlier | start | grant
-      · exact (old earlier).elim
-      · obtain ⟨peer, write, _, _, rfl, _⟩ := start
+    · cases packet_source taken queued with
+      | queued earlier => exact (old earlier).elim
+      | request =>
         obtain ⟨rfl, identity, _⟩ := Run.started_request_source taken queued old
         exact ⟨before, after, prior, .here, identity ▸ taken, old, queued⟩
-      · obtain ⟨_, _, _, _, impossible, _⟩ := grant
-        cases impossible
 
 private theorem Continues.keeps_self_vote {rules : Rules} {starting launched run : Run} {peer : Peer}
     (later : Continues rules launched run) (reached : Reached rules run)
@@ -1445,13 +1457,11 @@ theorem Reached.grant_trace {rules : Rules} {run : Run} (reached : Reached rules
   induction reached with
   | initial => simp at queued
   | next prior event taken ih =>
-    rcases vote_packet_source (Or.inr ⟨grant, rfl⟩) taken queued with old | start | new
-    · obtain ⟨voting, delivered, slot, reached, later, voted, sent⟩ := ih old
+    cases packet_source taken queued with
+    | queued old =>
+      obtain ⟨voting, delivered, slot, reached, later, voted, sent⟩ := ih old
       exact ⟨voting, delivered, slot, reached, .next later event taken, voted, sent⟩
-    · obtain ⟨_, _, _, _, _, impossible⟩ := start
-      cases impossible
-    · obtain ⟨slot, write, sentGrant, rfl, same, sent⟩ := new
-      cases Message.grant.inj same
+    | @grant slot write _ sent =>
       have synced : write = .written := by
         obtain ⟨_, delivered, eq⟩ := Run.request_result taken
         exact (delivered_grant_was_synced delivered ((congrArg (·.cluster.network) eq).symm.trans sent)).1
@@ -1920,93 +1930,6 @@ theorem Reached.sent_append_has_leader {rules : Rules} {before after : Run} (rea
   obtain ⟨sender, _, sentTerm, _, _⟩ := Node.makeAppend_source made
   exact ⟨append, voters, campaign, queued, made, sender.trans candidate.symm, sentTerm.trans term.symm, won, supports⟩
 
-private theorem append_packet_source {rules : Rules} {before after : Run} {event : Event} {append : Append}
-    (taken : step rules before event = some after) (queued : Message.append append ∈ after.cluster.network) :
-    Message.append append ∈ before.cluster.network ∨
-      ∃ peer recipient prev count, event = .send peer recipient prev count ∧
-        after.cluster.network = .append append :: before.cluster.network := by
-  cases event <;> simp only [step] at taken
-  case send =>
-    obtain ⟨packet, _, _, _, _, _, added⟩ := Run.sent_append_source taken
-    rw [added] at queued
-    rcases List.mem_cons.mp queued with new | old
-    · cases Message.append.inj new
-      exact Or.inr ⟨_, _, _, _, rfl, added⟩
-    · exact Or.inl old
-  all_goals left
-  case start =>
-    rcases Run.start_packet_source taken queued with old | ⟨_, _, impossible⟩
-    · exact old
-    · cases impossible
-  case request =>
-    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
-    exact deliverVote_packet_source delivered (by simp) queued
-  case reply =>
-    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
-    exact queued
-  case propose peer command =>
-    cases admitted : before.admitProposal rules peer command <;>
-      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
-      simp [Run.propose, admitted, assigned] at taken
-    subst after
-    exact queued
-  case configure peer command change =>
-    cases plan : before.planConfiguration rules peer command change <;> simp [Run.configure, plan] at taken
-    subst after
-    exact queued
-  case failConfigure peer command change survives =>
-    cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
-      simp [Run.configure, plan] at taken <;> subst after <;> exact queued
-  case append slot =>
-    obtain ⟨cluster, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
-    cases packet : before.cluster.network[slot]? with
-    | none => simp [ClusterHistory.step, packet] at delivered
-    | some message =>
-      cases message with
-      | append other =>
-        cases online : (before.cluster.nodes other.recipient).online <;>
-          simp [ClusterHistory.step, packet, online] at delivered
-        subst cluster
-        simp only [Cluster.handleAppend] at queued
-        split at queued <;> simpa using queued
-      | _ => simp [ClusterHistory.step, packet] at delivered
-  case failAppend =>
-    obtain ⟨_, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
-    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result delivered
-    exact queued
-  case count slot =>
-    cases packet : before.cluster.network[slot]? with
-    | none => simp [Run.count, packet] at taken
-    | some message =>
-      cases message with
-      | acknowledged other =>
-        cases role : (before.replica rules other.sender).role <;> simp [Run.count, packet, role] at taken
-        obtain ⟨_, rfl⟩ := taken
-        exact queued
-      | _ => simp [Run.count, packet] at taken
-  case commit =>
-    unfold Run.commit at taken
-    dsimp only at taken
-    split at taken
-    · split at taken
-      · contradiction
-      · cases Option.some.inj taken
-        split at queued <;> split at queued <;> exact queued
-    · contradiction
-  case drop =>
-    cases Option.some.inj taken
-    exact List.mem_of_mem_eraseIdx queued
-  case crash =>
-    cases Option.some.inj taken
-    exact queued
-  case restart =>
-    obtain ⟨_, reopened, rfl⟩ := Option.map_eq_some_iff.mp taken
-    simp only [ClusterHistory.step] at reopened
-    split at reopened
-    · contradiction
-    · cases Option.some.inj reopened
-      exact queued
-
 /-- Delivery, loss and restart cannot invent an append. A queued
 append traces back to its sender's winning ballot and log at send time. -/
 theorem Reached.queued_append_has_leader {rules : Rules} {run : Run} (reached : Reached rules run)
@@ -2019,17 +1942,71 @@ theorem Reached.queued_append_has_leader {rules : Rules} {run : Run} (reached : 
   induction reached with
   | initial => simp at queued
   | next prior event taken ih =>
-    rcases append_packet_source taken queued with old | ⟨peer, recipient, prev, count, rfl, added⟩
-    · obtain ⟨before, sent, voters, campaign, reached, later, source, sender, term, won, grants⟩ := ih old
+    cases packet_source taken queued with
+    | queued old =>
+      obtain ⟨before, sent, voters, campaign, reached, later, source, sender, term, won, grants⟩ := ih old
       exact ⟨before, sent, voters, campaign, reached, .next later event taken, source, sender, term, won,
         fun voter vote => step_grants_subset taken (grants voter vote)⟩
-    · obtain ⟨_, voters, campaign, queued, made, sender, term, won, grants⟩ := prior.sent_append_has_leader taken
+    | @append peer recipient prev count _ added =>
+      obtain ⟨_, voters, campaign, queued, made, sender, term, won, grants⟩ := prior.sent_append_has_leader taken
       have equal := Message.append.inj (List.cons.inj (queued.symm.trans added)).1
       cases equal
       obtain ⟨id, target, _, _⟩ := Node.makeAppend_source made
       exact ⟨_, _, voters, campaign, prior, .here, ⟨prev, count, by simpa only [id, target] using taken,
         by simpa only [id, target] using made⟩, sender, term, won,
         fun voter vote => step_grants_subset taken (grants voter vote)⟩
+
+/-- A positive reply comes from an accepted append on this history.
+The write and its term describe the follower at acceptance, even if the
+reply stays in flight after a crash or a log change. -/
+theorem Reached.queued_acknowledgment_follows_write {rules : Rules} {run : Run}
+    (reached : Reached rules run) {append : Append} (queued : Message.acknowledged append ∈ run.cluster.network) :
+    ∃ before written slot edit, Reached rules before ∧ Reached rules written ∧ Continues rules written run ∧
+      step rules before (.append slot) = some written ∧
+      before.cluster.network[slot]? = some (.append append) ∧
+      ((before.cluster.nodes append.recipient).planReceive append).2 = some edit ∧
+      (written.cluster.nodes append.recipient).hard.term = append.term := by
+  induction reached with
+  | initial => simp at queued
+  | next prior event taken ih =>
+    cases packet_source taken queued with
+    | queued old =>
+      obtain ⟨before, written, slot, edit, source, saved, later, delivered, selected, accepted, term⟩ := ih old
+      exact ⟨before, written, slot, edit, source, saved, .next later event taken, delivered, selected, accepted, term⟩
+    | @acknowledged slot _ edit selected accepted updated =>
+      refine ⟨_, _, slot, edit, prior, .next prior _ taken, .here, taken, selected, accepted, ?_⟩
+      rw [updated]
+      simpa [Cluster.handleAppend, Cluster.update] using Node.receiveAppend_accepted_term accepted
+
+private theorem Run.count_source {rules : Rules} {run after : Run} {slot : Nat}
+    (counted : run.count rules slot = some after) :
+    ∃ append, run.cluster.network[slot]? = some (.acknowledged append) ∧
+      (run.cluster.nodes append.sender).hard.term = append.term ∧
+      (after.cluster.nodes append.sender).matchIndex append.recipient =
+        max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
+  cases selected : run.cluster.network[slot]? with
+  | none => simp [Run.count, selected] at counted
+  | some message =>
+    cases message with
+    | acknowledged append =>
+      cases role : (run.replica rules append.sender).role <;> simp [Run.count, selected, role] at counted
+      obtain ⟨⟨_, term⟩, rfl⟩ := counted
+      exact ⟨append, rfl, term, by simp [Cluster.update, Node.recordMatch]⟩
+    | _ => simp [Run.count, selected] at counted
+
+/-- Counting a reply uses its own last index and a write from the
+leader's term. It does not use the follower's current tip. -/
+theorem Reached.counted_append_follows_write {rules : Rules} {run after : Run} (reached : Reached rules run)
+    {slot : Nat} (counted : step rules run (.count slot) = some after) :
+    ∃ append written, run.cluster.network[slot]? = some (.acknowledged append) ∧
+      Reached rules written ∧ Continues rules written run ∧
+      (written.cluster.nodes append.recipient).hard.term = (run.cluster.nodes append.sender).hard.term ∧
+      (after.cluster.nodes append.sender).matchIndex append.recipient =
+        max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
+  obtain ⟨append, selected, term, score⟩ := Run.count_source counted
+  obtain ⟨_, written, _, _, _, saved, later, _, _, _, acceptedTerm⟩ :=
+    reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
+  exact ⟨append, written, selected, saved, later, acceptedTerm.trans term.symm, score⟩
 
 /-! ## The voters and log that a winner started with -/
 

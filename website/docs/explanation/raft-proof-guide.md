@@ -168,6 +168,12 @@ shows why the log named by a vote request contains only earlier terms.
 `Changing.Reached.queued_append_has_leader` follows an append back to the
 log and winning ballot at send time. The vote ledger still supports
 that ballot after loss, replay or a change of leaders.
+`Changing.Reached.queued_acknowledgment_follows_write` traces a reply
+back to the follower that accepted the append. A failed write can leave
+records on disk without adding a reply. `Changing.Reached.counted_append_follows_write`
+relates the leader's updated match index to the end of the batch and a
+follower write in the same term. The follower can have crashed or changed
+its log since then.
 `Changing.Reached.winner_start` finds the synced start of a recorded
 winner. The winner's voters and records come from that start. Counting
 votes can change the ballot's tally, and a disk edit that would change
