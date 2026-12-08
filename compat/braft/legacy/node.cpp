@@ -268,9 +268,11 @@ class NodeImpl final {
 
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
     if (custom_log) {
-      auto log_owner = std::make_shared<std::unique_ptr<LogStorage>>(options.log_storage);
-      storage.open_log = [log_owner, max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
-        return compat::legacy::OpenLegacyLog(std::move(*log_owner), max_bytes, ec);
+      auto log_handle = options.node_owns_log_storage ? std::shared_ptr<LogStorage>(options.log_storage)
+                                                      : std::shared_ptr<LogStorage>(options.log_storage, [](auto*) {});
+      storage.open_log = [log_handle = std::move(log_handle),
+                          max_bytes = storage.log_options.max_entry_bytes](auto& ec) mutable {
+        return compat::legacy::OpenLegacyLog(std::move(log_handle), max_bytes, ec);
       };
     } else if (log_extension) {
       storage.open_log = [ext = std::move(*log_extension), max_bytes = storage.log_options.max_entry_bytes](auto& ec) {
