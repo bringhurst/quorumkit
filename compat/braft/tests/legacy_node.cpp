@@ -1040,7 +1040,7 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 class TestThrottle final : public braft::SnapshotThrottle {
  public:
-  explicit TestThrottle(bool sender) : sender_(sender) {}
+  explicit TestThrottle(bool sender, int64_t retry_ms = 5) : sender_(sender), retry_ms_(retry_ms) {}
 
   size_t throttled_by_throughput(int64_t bytes) override {
     return ++reservations == 1 ? 0 : static_cast<size_t>(std::min<int64_t>(bytes, 13));
@@ -1058,7 +1058,7 @@ class TestThrottle final : public braft::SnapshotThrottle {
 
   void finish_one_task(bool sender) override { assert(sender == sender_ && active.fetch_sub(1) > 0); }
 
-  int64_t get_retry_interval_ms() override { return 5; }
+  int64_t get_retry_interval_ms() override { return retry_ms_; }
 
   std::atomic<int> attempts = 0;
   std::atomic<int> active = 0;
@@ -1066,6 +1066,7 @@ class TestThrottle final : public braft::SnapshotThrottle {
 
  private:
   bool sender_;
+  int64_t retry_ms_;
 };
 
 void CreateLocalSnapshots() {
@@ -2524,7 +2525,8 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   App leader_app;
   App learner_app;
   scoped_refptr<TestThrottle> send = new TestThrottle(true);
-  scoped_refptr<TestThrottle> receive = new TestThrottle(false);
+  // A throttled download can wait longer than an election timeout.
+  scoped_refptr<TestThrottle> receive = new TestThrottle(false, 700);
   scoped_refptr<braft::SnapshotThrottle> send_policy = send.get();
   scoped_refptr<braft::SnapshotThrottle> receive_policy = receive.get();
   braft::Node leader("catchup", leader_server.peer());
@@ -2555,6 +2557,7 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
 #endif
   options.snapshot_interval_s = 0;
   options.snapshot_throttle = &send_policy;
+  options.catchup_timeout_ms = 4000;
   assert(leader.init(options) == 0);
   (void)leader_app.WaitForLeader();
   assert(Submit(leader, "checkpoint") == 0);
@@ -2657,7 +2660,9 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
     learner.get_status(&replica);
     std::cerr << "Snapshot catch-up failed: " << error << ", leader " << primary.peer_id << " term " << primary.term
               << " tip " << primary.last_index << ", learner " << replica.peer_id << " term " << replica.term << " tip "
-              << replica.last_index << ", restores " << learner_app.restores.load() << '\n';
+              << replica.last_index << ", restores " << learner_app.restores.load() << ", registered " << registered
+              << ", send attempts " << send->attempts << ", receive attempts " << receive->attempts
+              << ", receive reservations " << receive->reservations << '\n';
   }
 
   assert(error == 0);
