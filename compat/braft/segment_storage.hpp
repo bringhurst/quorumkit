@@ -25,8 +25,11 @@ struct ExternalStorage {
 [[nodiscard]] std::error_code CheckFlatMetadata(const std::filesystem::path& directory);
 [[nodiscard]] std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
                                              std::vector<File>& locks);
+enum class SharedMetadataStart { kRecover, kBootstrap };
+
 [[nodiscard]] std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
-                                                   std::error_code& ec);
+                                                   std::error_code& ec,
+                                                   SharedMetadataStart start = SharedMetadataStart::kRecover);
 [[nodiscard]] EntryKind ToEntryKind(EntryType type);
 [[nodiscard]] EntryType ToEntryType(EntryKind kind);
 [[nodiscard]] std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record);

@@ -10,6 +10,7 @@
 #include "local_path.hpp"
 #include "log_flags.hpp"
 #include "meta_storage.hpp"
+#include "metadata_paths.hpp"
 
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 #include "log_storage.hpp"
@@ -97,7 +98,7 @@ int bootstrap(const BootstrapOptions& options) {
   }
 #endif
 
-  auto metadata = compat::legacy::LocalPath(options.raft_meta_uri);
+  auto metadata = compat::legacy::ParseMetaPaths(options.raft_meta_uri);
   auto meta_extension = metadata ? std::nullopt : compat::legacy::FindMetaStorageExtension(options.raft_meta_uri);
   if (meta_extension) {
     metadata.emplace();
@@ -109,17 +110,24 @@ int bootstrap(const BootstrapOptions& options) {
     return -1;
   }
 
+#ifndef QUORUMKIT_BRAFT_MERGED_META
+  if (metadata->uses_leveldb) {
+    return -1;
+  }
+#endif
+
   std::vector<std::string> peers;
   peers.reserve(options.group_conf.size());
   for (const auto& peer : options.group_conf) {
     peers.push_back(peer.to_string());
   }
 
-  compat::FollowerOptions storage{
-      .data_directory = compat::legacy::StandardStorageRoot(*log_path, *metadata, *snapshot),
-      .group_id = {},
-      .local_peer = {},
-      .snapshot_voters = {}};
+  const bool shared_metadata = metadata->uses_leveldb;
+  compat::FollowerOptions storage{.data_directory = {}, .group_id = {}, .local_peer = {}, .snapshot_voters = {}};
+  if (!shared_metadata) {
+    storage.data_directory = compat::legacy::StandardStorageRoot(*log_path, metadata->primary, *snapshot);
+  }
+
   storage.log_options.segment_bytes = static_cast<std::size_t>(segment_bytes);
   storage.log_options.require_empty = true;
   std::string configuration;
@@ -136,17 +144,21 @@ int bootstrap(const BootstrapOptions& options) {
   }
 #endif
 
+  // BootstrapOptions has no group or local peer. Stock braft uses the
+  // empty group and the default peer index zero for this row.
   if (meta_extension) {
     storage.open_hard_state = [ext = std::move(*meta_extension)](auto& ec) {
-      // BootstrapOptions has no group or local peer. Stock braft uses
-      // the empty group and the default peer index zero for this row.
       return compat::legacy::OpenLegacyMeta(ext, "_0", ec);
     };
+  } else if (shared_metadata) {
+    storage.merged_meta_key = "_0";
   }
 
   if (storage.data_directory.empty()) {
-    storage.storage_directories = compat::StorageDirectories{
-        .log = std::move(*log_path), .raft_meta = std::move(*metadata), .snapshot = std::move(*snapshot)};
+    storage.storage_directories = compat::StorageDirectories{.log = std::move(*log_path),
+                                                             .raft_meta = std::move(metadata->primary),
+                                                             .snapshot = std::move(*snapshot),
+                                                             .merged_raft_meta = std::move(metadata->mixed_db)};
   }
 
   const auto paths = compat::detail::StoragePaths(storage);
@@ -158,18 +170,18 @@ int bootstrap(const BootstrapOptions& options) {
   }
 
   std::error_code error;
-  if ((!storage.open_hard_state && !std::filesystem::is_empty(paths.raft_meta, error)) ||
+  if ((!storage.open_hard_state && !shared_metadata && !std::filesystem::is_empty(paths.raft_meta, error)) ||
       (!paths.snapshot.empty() && !std::filesystem::is_empty(paths.snapshot, error))) {
     return -1;
   }
 
-  auto opened = compat::detail::OpenStorage(paths, storage, error);
+  auto opened = compat::detail::OpenStorage(paths, storage, error, compat::detail::SharedMetadataStart::kBootstrap);
   if (!opened || opened->FirstIndex() != 1 || opened->LastIndex() != 0) {
     return -1;
   }
 
   std::optional<uint64_t> existing_term;
-  if (storage.open_hard_state) {
+  if (storage.open_hard_state || shared_metadata) {
     quorumkit::TermVote state;
     if (opened->LoadTermVote(state)) {
       return -1;

@@ -1810,6 +1810,35 @@ void BootstrapHandoff(const char* fixture) {
 }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
+void BootstrapSharedMetadataHandoff(const char* fixture) {
+  for (bool mixed : {false, true}) {
+    TempDirectory root;
+    StockServer server;
+    const auto peer = server.Peer();
+    const compat::StorageDirectories paths{.log = root.Path() / "log",
+                                           .raft_meta = root.Path() / "raft_meta",
+                                           .snapshot = root.Path() / "snapshot",
+                                           .merged_raft_meta = mixed ? root.Path() / "db" : std::filesystem::path{}};
+    for (const auto* path : {&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta}) {
+      if (!path->empty()) {
+        std::filesystem::create_directory(*path);
+      }
+    }
+
+    const auto uri = mixed ? "local-mixed://merged_path=" + paths.merged_raft_meta.string() +
+                                 "&&single_path=" + paths.raft_meta.string()
+                           : "local-merged://" + paths.raft_meta.string();
+    RunChild(fixture, {"bootstrap-fixture", root.Path().string(), peer.to_string(), "42", uri});
+
+    StockState app;
+    StockNode node(peer, paths, {}, app, 120, uri);
+    const auto term = app.applied.WaitForLeader();
+    Require(term > 1, "elect with shared metadata and a bootstrap snapshot");
+    node.Submit(term, "after bootstrap");
+    app.applied.WaitForData({"checkpoint\n", "after bootstrap"});
+  }
+}
+
 compat::StorageDirectories MetadataPaths(const std::filesystem::path& root, bool mixed) {
   return {.log = root / "entries",
           .raft_meta = root / (mixed ? "flat" : "leveldb"),
@@ -2269,6 +2298,11 @@ int main(int argc, char** argv) {
     }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
+    if (argc == 3 && std::string_view(argv[1]) == "bootstrap-shared-meta-handoff") {
+      BootstrapSharedMetadataHandoff(argv[2]);
+      return 0;
+    }
+
     if (argc == 5) {
       const std::string_view mode = argv[1];
       Require(mode == "stock-merged" || mode == "stock-mixed", "unknown metadata scenario");
