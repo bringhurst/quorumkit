@@ -1044,6 +1044,20 @@ example {voting after : Run} (played : play (jointCampaign ++ [.crash 2]) = some
     (play_reaches _ .initial played).new_grant_compares_records delivered sent
   exact ⟨starting, reached, compared⟩
 
+private def grantSurvives : List Event := jointCampaign ++ [.request 0 .written, .crash 1, .restart 1, .drop 1]
+
+#guard (play grantSurvives).bind (fun run => (run.cluster.network[0]?).map fun
+  | .grant grant => (grant.voter, grant.candidate, grant.term)
+  | _ => (0, 0, 0)) = some (1, 2, 2)
+
+example {run : Run} (played : play grantSurvives = some run)
+    (queued : Message.grant ⟨1, 2, 2⟩ ∈ run.cluster.network) :
+    ∃ starting voting, Reached rules starting ∧ Reached rules voting ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes 2).entries (voting.cluster.nodes 1).entries := by
+  obtain ⟨starting, _, voting, _, _, prior, delivered, _, _, _, _, _, compared⟩ :=
+    (play_reaches _ .initial played).queued_grant_compares_records queued
+  exact ⟨starting, voting, prior, delivered, compared⟩
+
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written, .reply 0])).isNone
 
 #guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>
