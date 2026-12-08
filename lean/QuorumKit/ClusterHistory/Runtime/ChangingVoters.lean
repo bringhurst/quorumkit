@@ -2307,16 +2307,86 @@ private theorem Run.commit_choice {rules : Rules} {before after : Run} {peer : P
     · exact (new old).elim
   · exact (new (by simpa [cluster, advanced] using member)).elim
 
-private theorem step_commits_source {rules : Rules} {before after : Run} {event : Event} {record : CommitRecord}
-    (taken : step rules before event = some after) (member : record ∈ after.cluster.commits) :
-    record ∈ before.cluster.commits ∨ event = .commit record.leader ∧ CommitChoice rules before record := by
+/-- A local write extends the writer log in the term of its ballot.
+This covers a configuration record that survives a failed sync. -/
+private structure LocalWrite (rules : Rules) (before after : Run) (write : Proposal) : Prop where
+  added : after.cluster.proposals = write :: before.cluster.proposals
+  prior : write.prior = (before.cluster.nodes write.leader).entries
+  term : write.entry.term = (before.cluster.nodes write.leader).hard.term
+  leader : ∃ voters campaign won, (before.replica rules write.leader).role = .leader voters campaign won
+  written : (after.cluster.nodes write.leader).entries = write.prior ++ [write.entry]
+  durableTerm : (after.cluster.nodes write.leader).hard.term = write.entry.term
+
+private theorem LocalWrite.campaign {rules : Rules} {before after : Run} {write : Proposal}
+    (recorded : LocalWrite rules before after write) :
+    ∃ voters campaign, (before.cluster.nodes write.leader).campaign = some campaign ∧
+      elected voters campaign = true := by
+  obtain ⟨voters, campaign, won, role⟩ := recorded.leader
+  have ballot : (before.replica rules write.leader).role.ballot = some (voters, campaign) := by
+    simp [role, Role.ballot]
+  have projected := congrArg (Option.map Prod.snd) ballot
+  exact ⟨voters, campaign, by simpa [Run.replica_ballot, Option.map_map, Function.comp_def] using projected, won⟩
+
+private theorem Run.wrote_local {rules : Rules} (before : Run) (peer : Peer) (command : Nat)
+    (next : ReplicaState) (stops : Bool)
+    (term : next.hard.term = (before.cluster.nodes peer).hard.term)
+    (leader : ∃ voters campaign won, (before.replica rules peer).role = .leader voters campaign won) :
+    ∃ write, LocalWrite rules before
+      (if stops then (before.writeLocal peer command next).stop peer else before.writeLocal peer command next) write := by
+  refine ⟨⟨peer, (before.cluster.nodes peer).entries, ⟨(before.cluster.nodes peer).hard.term, command⟩⟩, ?_⟩
+  cases stops <;>
+    exact ⟨rfl, rfl, rfl, leader, by simp [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, Node.afterCrash],
+      by simpa [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, Node.afterCrash] using term⟩
+
+private theorem Run.configuration_write {rules : Rules} {before after : Run} {peer command change result}
+    (taken : before.configure rules peer command change result = some after) :
+    (after.cluster.proposals = before.cluster.proposals ∨ ∃ write, LocalWrite rules before after write) ∧
+      after.cluster.commits = before.cluster.commits := by
+  cases plan : before.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    have appended := (Run.configurationPlan plan).1
+    have term := (appendMembership_preserves_vote appended).1
+    obtain ⟨_, _, active, _, _, _⟩ := appendMembership_has_plan _ _ _ _ _ appended
+    have leader : ∃ voters campaign won, (before.replica rules peer).role = .leader voters campaign won := by
+      cases role : (before.replica rules peer).role <;> simp [activeMembership, role] at active
+      exact ⟨_, _, _, rfl⟩
+    have written := fun stops => before.wrote_local peer command next stops
+      (by simpa only [Run.replica_hard] using term) leader
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      subst after
+      exact ⟨Or.inr (written false), rfl⟩
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · exact ⟨Or.inl rfl, rfl⟩
+      · exact ⟨Or.inr (written true), rfl⟩
+
+private structure StepWrites (rules : Rules) (before after : Run) (event : Event) : Prop where
+  proposals : after.cluster.proposals = before.cluster.proposals ∨ ∃ write, LocalWrite rules before after write
+  commits : ∀ record ∈ after.cluster.commits,
+    record ∈ before.cluster.commits ∨ event = .commit record.leader ∧ CommitChoice rules before record
+
+private theorem StepWrites.unchanged {rules : Rules} {before after : Run} {event : Event}
+    (proposals : after.cluster.proposals = before.cluster.proposals)
+    (commits : after.cluster.commits = before.cluster.commits) : StepWrites rules before after event :=
+  ⟨Or.inl proposals, fun _ member => Or.inl (commits ▸ member)⟩
+
+private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after) : StepWrites rules before after event := by
   cases event <;> simp only [step] at taken
   case commit peer =>
-    by_cases older : record ∈ before.cluster.commits
-    · exact Or.inl older
-    · obtain ⟨rfl, choice⟩ := Run.commit_choice taken member older
-      exact Or.inr ⟨rfl, choice⟩
-  all_goals left
+    constructor
+    · left
+      cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
+      obtain ⟨_, rfl⟩ := taken
+      split <;> split <;> rfl
+    · intro record member
+      by_cases older : record ∈ before.cluster.commits
+      · exact Or.inl older
+      · obtain ⟨rfl, choice⟩ := Run.commit_choice taken member older
+        exact Or.inr ⟨rfl, choice⟩
   case start peer write =>
     cases online : (before.cluster.nodes peer).online with
     | false => simp [Run.start, online] at taken
@@ -2325,34 +2395,35 @@ private theorem step_commits_source {rules : Rules} {before after : Run} {event 
           peer maxTerm write with
       | none => simp [Run.start, online, saved] at taken
       | some result =>
-        cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after
-        · exact member
-        · exact member
+        cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after <;>
+          exact .unchanged rfl rfl
   case request =>
     obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
-    exact deliverVote_keeps_commits delivered ▸ member
+    obtain ⟨proposals, commits⟩ := deliverVote_keeps_writes delivered
+    exact .unchanged proposals commits
   case reply =>
     obtain ⟨_, _, rfl⟩ := Run.reply_result taken
-    exact member
+    exact .unchanged rfl rfl
   case propose peer command =>
     cases admitted : before.admitProposal rules peer command <;>
       cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
       simp [Run.propose, admitted, assigned] at taken
     subst after
-    exact member
-  case configure peer command change =>
-    cases plan : before.planConfiguration rules peer command change <;> simp [Run.configure, plan] at taken
-    subst after
-    exact member
-  case failConfigure peer command change survives =>
-    cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
-      simp [Run.configure, plan] at taken <;> subst after <;> exact member
+    have term := (appendLocal_extends _ _ _ assigned).2.2.1
+    have leader : ∃ voters campaign won, (before.replica rules peer).role = .leader voters campaign won := by
+      cases role : (before.replica rules peer).role <;> simp [appendLocal, role] at assigned
+      exact ⟨_, _, _, rfl⟩
+    exact ⟨Or.inr (before.wrote_local peer command _ false (by simpa only [Run.replica_hard] using term) leader),
+      fun _ member => Or.inl member⟩
+  case configure | failConfigure =>
+    obtain ⟨proposals, commits⟩ := Run.configuration_write taken
+    exact ⟨proposals, fun _ member => Or.inl (commits ▸ member)⟩
   case send peer recipient prev count =>
     cases role : (before.replica rules peer).role <;>
       cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
       simp [Run.send, role, packet] at taken
     obtain ⟨_, rfl⟩ := taken
-    exact member
+    exact .unchanged rfl rfl
   case append slot =>
     obtain ⟨cluster, received, rfl⟩ := Option.map_eq_some_iff.mp taken
     cases selected : before.cluster.network[slot]? with
@@ -2363,12 +2434,12 @@ private theorem step_commits_source {rules : Rules} {before after : Run} {event 
         cases online : (before.cluster.nodes append.recipient).online <;>
           simp [ClusterHistory.step, selected, online] at received
         subst cluster
-        exact member
+        exact .unchanged rfl rfl
       | _ => simp [ClusterHistory.step, selected] at received
   case failAppend =>
     obtain ⟨_, received, rfl⟩ := Option.map_eq_some_iff.mp taken
     obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result received
-    exact member
+    exact .unchanged rfl rfl
   case count slot =>
     cases selected : before.cluster.network[slot]? with
     | none => simp [Run.count, selected] at taken
@@ -2377,18 +2448,106 @@ private theorem step_commits_source {rules : Rules} {before after : Run} {event 
       | acknowledged append =>
         cases role : (before.replica rules append.sender).role <;> simp [Run.count, selected, role] at taken
         obtain ⟨_, rfl⟩ := taken
-        exact member
+        exact .unchanged rfl rfl
       | _ => simp [Run.count, selected] at taken
   case drop | crash =>
     cases Option.some.inj taken
-    exact member
+    exact .unchanged rfl rfl
   case restart =>
     obtain ⟨_, opened, rfl⟩ := Option.map_eq_some_iff.mp taken
     simp only [ClusterHistory.step] at opened
     split at opened
     · contradiction
     · cases Option.some.inj opened
-      exact member
+      exact .unchanged rfl rfl
+
+private def WrittenPrefix (write : Proposal) : List Entry := write.prior ++ [write.entry]
+
+private structure WriteIndexes (run : Run) : Prop where
+  atWriter : ∀ write ∈ run.cluster.proposals, write.AtWriter (run.cluster.nodes write.leader)
+  ordered : ∀ a ∈ run.cluster.proposals, ∀ b ∈ run.cluster.proposals,
+    a.leader = b.leader → a.entry.term = b.entry.term → a.prior.length ≤ b.prior.length →
+    WrittenPrefix a <+: WrittenPrefix b
+
+private theorem WriteIndexes.step {rules : Rules} {before after : Run} {event : Event}
+    (known : WriteIndexes before) (taken : Changing.step rules before event = some after) : WriteIndexes after := by
+  have carry := fun write member => (known.atWriter write member).advance (step_progress taken write.leader)
+  rcases (step_writes taken).proposals with same | ⟨new, written⟩
+  · exact ⟨fun write member => carry write (same ▸ member), same.symm ▸ known.ordered⟩
+  have grows : ∀ old ∈ before.cluster.proposals, old.leader = new.leader → old.entry.term = new.entry.term →
+      WrittenPrefix old <+: new.prior := by
+    intro old member writer term
+    have prior := known.atWriter old member
+    rw [writer] at prior
+    rw [written.prior]
+    obtain ⟨_, campaign, active, _⟩ := written.campaign
+    exact prior.2 (term.trans written.term) (by simp [active])
+  refine ⟨?_, ?_⟩
+  · intro write member
+    rw [written.added] at member
+    rcases List.mem_cons.mp member with rfl | old
+    · simp [Proposal.AtWriter, written.durableTerm, written.written]
+    · exact carry write old
+  · rw [written.added]
+    intro a first b second writer term position
+    rcases List.mem_cons.mp first with rfl | oldA <;> rcases List.mem_cons.mp second with rfl | oldB
+    · exact List.prefix_refl _
+    · have length := (grows b oldB writer.symm term.symm).length_le
+      simp [WrittenPrefix] at length
+      omega
+    · exact (grows a oldA writer term).trans (List.prefix_append _ _)
+    · exact known.ordered a oldA b oldB writer term position
+
+private theorem Reached.write_indexes {rules : Rules} {run : Run} (reached : Reached rules run) : WriteIndexes run := by
+  induction reached with
+  | initial => exact ⟨by simp, by simp⟩
+  | next _ _ taken ih => exact ih.step taken
+
+/-- A live campaign still has its original entries at their written
+indices. Losing the ballot ends this promise even if the term stays. -/
+theorem Reached.write_prefix_at_live_campaign {rules : Rules} {run : Run} (reached : Reached rules run)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+    (term : write.entry.term = (run.cluster.nodes write.leader).hard.term)
+    (active : (run.cluster.nodes write.leader).campaign.isSome = true) :
+    write.prior ++ [write.entry] <+: (run.cluster.nodes write.leader).entries :=
+  (reached.write_indexes.atWriter write recorded).2 term active
+
+/-- A single writer cannot reuse an index in its term. Uniqueness
+across different writers still needs election safety. -/
+theorem Reached.writes_same_writer_term_index {rules : Rules} {run : Run} (reached : Reached rules run)
+    {a b : Proposal} (first : a ∈ run.cluster.proposals) (second : b ∈ run.cluster.proposals)
+    (writer : a.leader = b.leader) (term : a.entry.term = b.entry.term) (index : a.prior.length = b.prior.length) :
+    a = b := by
+  have covers := reached.write_indexes.ordered a first b second writer term (Nat.le_of_eq index)
+  have sameLog := covers.eq_of_length (by simp [WrittenPrefix, index])
+  obtain ⟨prior, entry⟩ := List.append_inj' sameLog (by simp)
+  cases a
+  cases b
+  simp_all
+
+/-- The original write used an elected ballot in the entry's term.
+A later disk edit or stop cannot erase the votes behind the write. -/
+theorem Reached.write_has_leader {rules : Rules} {run : Run} (reached : Reached rules run)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals) :
+    ∃ voters campaign, campaign.candidate = write.leader ∧ campaign.term = write.entry.term ∧
+      elected voters campaign = true ∧ GrantHistory.Supported run.cluster.grants campaign := by
+  induction reached with
+  | initial => simp at recorded
+  | @next before after prior event taken ih =>
+    have carry (member : write ∈ before.cluster.proposals) :
+        ∃ voters campaign, campaign.candidate = write.leader ∧ campaign.term = write.entry.term ∧
+          elected voters campaign = true ∧ GrantHistory.Supported after.cluster.grants campaign := by
+      obtain ⟨voters, campaign, writer, term, won, votes⟩ := ih member
+      exact ⟨voters, campaign, writer, term, won, fun voter counted => step_grants_subset taken (votes voter counted)⟩
+    rcases (step_writes taken).proposals with same | ⟨new, written⟩
+    · exact carry (same ▸ recorded)
+    · rw [written.added] at recorded
+      rcases List.mem_cons.mp recorded with rfl | old
+      · obtain ⟨voters, campaign, active, won⟩ := written.campaign
+        obtain ⟨writer, votes⟩ := prior.grant_ledger.campaigns write.leader campaign active
+        exact ⟨voters, campaign, writer, (prior.ballots_at_term _ _ active).trans written.term.symm, won,
+          fun voter counted => step_grants_subset taken (votes voter counted)⟩
+      · exact carry old
 
 /-- Find the step that added a recorded commit, the current-term entry
 it chose, and the quorum of scores under the voters on that leader's disk. -/
@@ -2399,7 +2558,7 @@ theorem Reached.commit_has_quorum {rules : Rules} {run : Run} (reached : Reached
   induction reached with
   | initial => simp at recorded
   | next prior event taken ih =>
-    rcases step_commits_source taken recorded with old | ⟨rfl, choice⟩
+    rcases (step_writes taken).commits record recorded with old | ⟨rfl, choice⟩
     · obtain ⟨before, after, source, later, committed, choice⟩ := ih old
       exact ⟨before, after, source, .next later event taken, committed, choice⟩
     · exact ⟨_, _, prior, .here, taken, choice⟩

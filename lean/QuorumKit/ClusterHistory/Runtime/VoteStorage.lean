@@ -41,8 +41,9 @@ def deliverVote (cluster : Cluster) (slot : Nat) (write : VoteWrite) : Option Cl
     | .lost => if changed then some (cluster.update voter node.afterCrash) else none
     | .survived => if changed then some (stopAfterVote cluster voter request) else none
 
-theorem deliverVote_keeps_commits {cluster after slot write}
-    (taken : deliverVote cluster slot write = some after) : after.commits = cluster.commits := by
+theorem deliverVote_keeps_writes {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) :
+    after.proposals = cluster.proposals ∧ after.commits = cluster.commits := by
   cases queued : cluster.network[slot]? with
   | none => simp [deliverVote, queued] at taken
   | some message =>
@@ -53,13 +54,13 @@ theorem deliverVote_keeps_commits {cluster after slot write}
         · rw [← taken]
           unfold Cluster.handleRequest
           dsimp only
-          split <;> rfl
+          split <;> exact ⟨rfl, rfl⟩
         · rw [← taken.2]
-          rfl
+          exact ⟨rfl, rfl⟩
         · rw [← taken.2]
           unfold stopAfterVote
           dsimp only
-          split <;> rfl
+          split <;> exact ⟨rfl, rfl⟩
       · simp [deliverVote, queued, online] at taken
     | _ => simp [deliverVote, queued] at taken
 

@@ -174,8 +174,14 @@ log and winning ballot at send time. The vote ledger still supports
 that ballot after loss, replay or a change of leaders.
 `Changing.Continues.progress` shows that the durable term never decreases.
 A campaign still live in the same term keeps its log through each step.
-With `Changing.Reached.queued_append_in_live_log`, this puts the sent
-batch in the current log while the sender remains in that campaign.
+`Changing.Reached.writes_same_writer_term_index` shows that one replica
+cannot write two records at the same index in one term.
+`Changing.Reached.write_has_leader` identifies the ballot that authorized
+each original write. The trace covers configuration records that survive
+a failed sync. Comparing writes from different replicas still needs
+election safety.
+`Changing.Reached.queued_append_in_live_log` places the sent batch in
+the current log while the same campaign remains live.
 `Changing.Reached.queued_acknowledgment_follows_write` traces a reply
 back to the follower that accepted the append. The follower's log at
 that step covers the batch's terms at the indices named in the request.
