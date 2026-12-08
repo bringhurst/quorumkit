@@ -3,7 +3,42 @@
 
 #include "../legacy/state_machine.hpp"
 
+#ifdef QUORUMKIT_BRAFT_ASYNC_CLOSURE
+#include <braft/util.h>
+#include <bthread/bthread.h>
+
+#include <future>
+#include <utility>
+#endif
+
 namespace {
+
+#ifdef QUORUMKIT_BRAFT_ASYNC_CLOSURE
+class AsyncCompletion final : public braft::Closure {
+ public:
+  explicit AsyncCompletion(std::promise<bthread_t> done) : done_(std::move(done)) {}
+
+  void Run() override {
+    auto done = std::move(done_);
+    done.set_value(bthread_self());
+  }
+
+ private:
+  std::promise<bthread_t> done_;
+};
+
+void FinishApplyOnBthread() {
+  std::promise<bthread_t> done;
+  auto thread = done.get_future();
+  AsyncCompletion completion(std::move(done));
+  {
+    braft::AsyncClosureGuard guard(&completion);
+  }
+
+  const auto id = thread.get();
+  assert(id != 0 && bthread_join(id, nullptr) == 0);
+}
+#endif
 
 class Completion final : public braft::Closure {
  public:
@@ -55,6 +90,10 @@ class App final : public braft::StateMachine {
 }  // namespace
 
 int main() {
+#ifdef QUORUMKIT_BRAFT_ASYNC_CLOSURE
+  FinishApplyOnBthread();
+#endif
+
   constexpr quorumkit::LogPosition position{.term = 4, .index = 17};
   const std::string data("local\0entry", 11);
   butil::IOBuf input;
