@@ -24,6 +24,11 @@ inline std::optional<std::filesystem::path> LocalPath(std::string_view uri, std:
   return path;
 }
 
+inline std::filesystem::path SnapshotStagePath(std::filesystem::path log) {
+  log += ".snapshot-stage";
+  return log;
+}
+
 inline std::filesystem::path StandardStorageRoot(const std::filesystem::path& log, const std::filesystem::path& meta,
                                                  const std::filesystem::path& snapshot) {
   const auto root = log.parent_path();

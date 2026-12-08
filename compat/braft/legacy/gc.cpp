@@ -8,6 +8,7 @@
 #include "../merged_hard_state.hpp"
 #include "../segment_storage.hpp"
 #include "../snapshot_directories.hpp"
+#include "../snapshot_payload.hpp"
 #include "log_storage.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
@@ -24,10 +25,11 @@ using SnapshotStorageExtension = compat::legacy::StorageExtension<SnapshotStorag
 struct Removal {
   std::optional<std::filesystem::path> path;
   storage::File parent;
+  bool staging;
 };
 
 std::error_code PrepareRemoval(const std::filesystem::path& path, std::vector<storage::File>& locks,
-                               std::vector<Removal>& removals) {
+                               std::vector<Removal>& removals, bool staging = false) {
   if (path.empty()) {
     return {};
   }
@@ -51,7 +53,8 @@ std::error_code PrepareRemoval(const std::filesystem::path& path, std::vector<st
   }
 
   // Sync the parent again if an earlier removal may have failed to sync it.
-  removals.push_back({.path = exists ? std::optional{path} : std::nullopt, .parent = std::move(directory)});
+  removals.push_back(
+      {.path = exists ? std::optional{path} : std::nullopt, .parent = std::move(directory), .staging = staging});
   return {};
 }
 
@@ -66,8 +69,9 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
 
   const bool flat = !external_meta && (!merged || !paths.merged_raft_meta.empty());
   const auto local_meta = flat ? paths.raft_meta : std::filesystem::path{};
+  const auto local_snapshot = external_snapshot ? std::filesystem::path{} : paths.snapshot;
   std::vector<storage::File> locks;
-  const auto root = flat && !merged ? compat::legacy::StandardStorageRoot(paths.log, local_meta, paths.snapshot)
+  const auto root = flat && !merged ? compat::legacy::StandardStorageRoot(paths.log, local_meta, local_snapshot)
                                     : std::filesystem::path{};
   std::error_code error;
   if (!root.empty() && std::filesystem::exists(root, error)) {
@@ -81,7 +85,13 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
   }
 
   std::vector<Removal> removals;
-  for (const auto* path : {&paths.log, &paths.snapshot, &local_meta}) {
+  if (external_snapshot) {
+    if (auto ec = PrepareRemoval(paths.snapshot, locks, removals, true)) {
+      return ec;
+    }
+  }
+
+  for (const auto* path : {&paths.log, &local_snapshot, &local_meta}) {
     if (auto ec = PrepareRemoval(*path, locks, removals)) {
       return ec;
     }
@@ -93,9 +103,9 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
     }
   }
 
-  if (!paths.snapshot.empty() && std::filesystem::exists(paths.snapshot, error)) {
+  if (!local_snapshot.empty() && std::filesystem::exists(local_snapshot, error)) {
     storage::SnapshotDirectories snapshots;
-    if (auto ec = storage::ListSnapshots(paths.snapshot, snapshots)) {
+    if (auto ec = storage::ListSnapshots(local_snapshot, snapshots)) {
       return ec;
     }
 
@@ -136,7 +146,16 @@ std::error_code RemoveReplica(const compat::StorageDirectories& paths, const Ver
   // Keep the vote until after the replica's log and snapshot are gone.
   for (const auto& removal : removals) {
     if (removal.path) {
-      std::filesystem::remove_all(*removal.path, error);
+      if (removal.staging) {
+        if (auto ec = storage::RemoveAbandonedSnapshots(*removal.path)) {
+          return ec;
+        }
+
+        std::filesystem::remove(*removal.path, error);
+      } else {
+        std::filesystem::remove_all(*removal.path, error);
+      }
+
       if (error) {
         return error;
       }
@@ -176,7 +195,7 @@ int gc_raft_data(const GCOptions& options) {
   if (!snapshot) {
     external_snapshot = compat::legacy::FindStorageExtension(options.snapshot_uri, snapshot_storage_extension(), {"local"});
     if (external_snapshot) {
-      snapshot.emplace();
+      snapshot = log && !log->empty() ? compat::legacy::SnapshotStagePath(*log) : std::filesystem::path{};
     }
   }
 

@@ -296,10 +296,13 @@ term. A bootstrap snapshot uses term one.
 
 For a registered `snapshot_uri`, `braft::gc_raft_data` passes the URI
 parameter to the store's `gc_instance`. The shim holds the local store
-locks and calls it after any registered log removal. A snapshot removal
-error leaves the local directories and term and vote state alone. The
-registered snapshot store owns locking and syncing its removal. Retry
-with the replica still stopped if any removal step fails.
+locks and calls it after any registered log removal. If the registered
+store returns an error, the local directories and term and vote state
+stay in place. The registered store owns locking and syncing its removal.
+After it succeeds, the shim removes abandoned downloads and the empty
+`.snapshot-stage` directory before removing the other local stores.
+Files with other names in the download directory stay in place and make
+removal fail. Retry with the replica still stopped if any step fails.
 
 For a registered `raft_meta_uri`, `braft::gc_raft_data` passes the URI
 parameter and `GCOptions::vgid` to the store's `gc_instance` after removing
