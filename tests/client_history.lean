@@ -126,6 +126,13 @@ private def pendingAfterRead : List Client.Action := readAfterFailover ++ [.invo
 example : (runClients pendingAfterRead).map Client.State.schedule =
     some [.write 1 31, .write 2 37, .read ⟨3, 3, 37⟩, .write 4 41] := by decide
 
+/-- Feed the replay function two read observations of the same prefix.
+The reads take the same value in invocation order. The last write has
+no reply and still participates. -/
+example : (runClients pendingAfterRead).map (fun client =>
+    (⟨client, [], [⟨8, 3, .value 37⟩, ⟨5, 3, .value 37⟩]⟩ : Client.Fresh.State Nat).schedule) =
+    some [.write 1 31, .write 2 37, .read ⟨5, 3, 37⟩, .read ⟨8, 3, 37⟩, .write 4 41] := by decide
+
 private theorem run_reached (actions : List Client.Action) {start last : Client.State Nat}
     (reached : Client.Reached [1, 2, 3] register start)
     (run : actions.foldlM (Client.State.step [1, 2, 3] register) start = some last) :

@@ -416,9 +416,14 @@ prefix as more writes commit.
 [FreshClient.lean][fresh-client] records these replies alongside writes.
 Reads and writes get IDs from the same counter. A read's slot keeps its
 invocation and can answer through one fresh round. The reply still names
-that invocation after later writes and restarts. These proofs use fixed
-voters and a pure state machine. Follower reads still need a proof that
-one sequential execution fits all their replies and a link to the native
+that invocation after later writes and restarts.
+
+[FreshSchedule.lean][fresh-schedule] replays the committed writes with
+those reads. The run includes unanswered writes that committed. Each
+call has one owner. Reads can share an index and the run places them in
+invocation order at that index. These proofs use fixed voters and a
+pure state machine. The whole-history ordering across response and
+invocation steps still needs a proof, as does the link to the native
 read round and apply steps.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
@@ -695,6 +700,7 @@ them as a source for a rule.
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Read.lean
 [read-index]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ReadIndex.lean
 [fresh-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshClient.lean
+[fresh-schedule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshSchedule.lean
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
