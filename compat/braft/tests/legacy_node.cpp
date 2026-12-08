@@ -1131,6 +1131,12 @@ void CreateLocalSnapshots() {
     braft::LocalFileMeta file;
     file.set_checksum("checksum");
     file.set_user_meta("application meta");
+    for (const auto* name : {"", "nested//state", "nested/./state", "nested/", "__raft_snapshot_meta",
+                             "__raft_snapshot_meta.tmp", "__raft_snapshot_meta.quorumkit.tmp"}) {
+      assert(writer->add_file(name, &file) != 0);
+    }
+    assert(writer->add_file(std::string("state\0copy", 10), &file) != 0);
+
     assert(writer->add_file("nested/state", &file) == 0);
     assert(writer->add_file("nested/state", &file) != 0);
 

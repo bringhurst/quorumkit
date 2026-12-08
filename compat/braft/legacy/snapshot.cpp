@@ -27,6 +27,7 @@
 #include "../segment_storage.hpp"
 #include "../snapshot_client.hpp"
 #include "../snapshot_directories.hpp"
+#include "../snapshot_names.hpp"
 #include "../snapshot_payload.hpp"
 #include "local_path.hpp"
 #include "log_flags.hpp"
@@ -113,7 +114,7 @@ class Writer final : public ::braft::SnapshotWriter {
   }
 
   int add_file(const std::string& name, const google::protobuf::Message* metadata) override {
-    if (GetFileMeta(manifest_.files, name, nullptr) == 0) {
+    if (!detail::ValidSnapshotPayloadName(name) || GetFileMeta(manifest_.files, name, nullptr) == 0) {
       return -1;
     }
 
@@ -914,8 +915,8 @@ int LocalSnapshotWriter::save_meta(const SnapshotMeta& meta) {
 int LocalSnapshotWriter::add_file(const std::string& name, const google::protobuf::Message* metadata) {
   static const LocalFileMeta empty;
   const auto* local = metadata ? dynamic_cast<const LocalFileMeta*>(metadata) : &empty;
-  if (!local || (local->has_source() && local->source() != FILE_SOURCE_LOCAL) || name == "__raft_snapshot_meta" ||
-      name == "__raft_snapshot_meta.tmp") {
+  if (!local || (local->has_source() && local->source() != FILE_SOURCE_LOCAL) ||
+      !quorumkit::braft::detail::ValidSnapshotPayloadName(name)) {
     return -1;
   }
 

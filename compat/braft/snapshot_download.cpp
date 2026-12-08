@@ -16,6 +16,7 @@
 
 #include "file.hpp"
 #include "snapshot_chunks.hpp"
+#include "snapshot_names.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
@@ -123,7 +124,8 @@ std::error_code SyncCapturedFiles(const std::filesystem::path& root, const Snaps
   const auto invalid = std::make_error_code(std::errc::invalid_argument);
   std::set<std::string> names;
   for (const auto& file : manifest.files) {
-    if (file.source == FileSource::kReference || !names.insert(file.name).second) {
+    if (!detail::ValidSnapshotPayloadName(file.name) || file.source == FileSource::kReference ||
+        !names.insert(file.name).second) {
       return invalid;
     }
   }
