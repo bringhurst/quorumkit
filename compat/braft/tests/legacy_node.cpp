@@ -10,6 +10,7 @@
 #include <butil/fd_guard.h>
 #include <butil/time.h>
 #include <gflags/gflags.h>
+#include <sys/file.h>
 
 #include <algorithm>
 #include <atomic>
@@ -32,6 +33,7 @@
 
 #include "quorumkit/braft/election_timing.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "quorumkit/braft/node_startup.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 #include <braft/configuration_manager.h>
@@ -133,7 +135,7 @@ class Done final : public braft::Closure {
   std::promise<int> finished_;
 };
 
-class App final : public braft::StateMachine {
+class App : public braft::StateMachine {
  public:
   explicit App(std::vector<std::string> seed = {}) : data_(std::move(seed)) {}
 
@@ -676,6 +678,49 @@ void RequestElection() {
   (void)app.WaitForLeader();
   assert(node.vote(100).error_code() == EPERM);
   assert(Submit(node, "elected") == 0);
+}
+
+class PreparingApp final : public App, public quorumkit::braft::NodeStartup {
+ public:
+  explicit PreparingApp(const std::filesystem::path& root) : root_(root) {}
+
+  std::error_code PrepareApplication() override {
+    ++preparations;
+    const butil::fd_guard directory(open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    assert(directory >= 0 && flock(directory, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK);
+    return fail ? std::make_error_code(std::errc::io_error) : std::error_code{};
+  }
+
+  int preparations = 0;
+  bool fail = true;
+
+ private:
+  std::filesystem::path root_;
+};
+
+void PrepareOnlyWithTheStoreLocked() {
+  DataDirectory directory;
+  Server server;
+  PreparingApp app(directory.Path());
+  auto options = directory.Options(app);
+  options.initial_conf.add_peer(server.peer());
+  {
+    const butil::fd_guard lock(open(directory.Path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    assert(lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) == 0);
+    braft::Node node("prepare", server.peer());
+    assert(node.init(options) == EWOULDBLOCK && app.preparations == 0);
+  }
+
+  {
+    braft::Node node("prepare", server.peer());
+    assert(node.init(options) == EIO && app.preparations == 1);
+  }
+
+  app.fail = false;
+  braft::Node node("prepare", server.peer());
+  assert(node.init(options) == 0 && app.preparations == 2);
+  (void)app.WaitForLeader();
+  assert(Submit(node, "prepared") == 0);
 }
 
 void OpenSeparateLocalStores() {
@@ -2874,6 +2919,7 @@ int main(int argc, char** argv) {
 #endif
   StopOnApplyFailure();
   ReportApplyingIndex();
+  PrepareOnlyWithTheStoreLocked();
   OpenSeparateLocalStores();
   CheckElectionFlags();
   CheckLogFlags();

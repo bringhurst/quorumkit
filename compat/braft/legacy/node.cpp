@@ -16,6 +16,7 @@
 #include "metadata_paths.hpp"
 #include "peer_id.hpp"
 #include "quorumkit/braft/election_timing.hpp"
+#include "quorumkit/braft/node_startup.hpp"
 #include "services.hpp"
 #include "state_machine.hpp"
 
@@ -251,6 +252,12 @@ class NodeImpl final {
         .view = [this](const auto& view) { Publish(view); },
         .failed = [this](auto error) { Fail(error); },
         .following_changed = [this](const auto& leader) { ObserveFollowing(leader); }};
+    if (auto* startup = dynamic_cast<compat::NodeStartup*>(machine_)) {
+      callbacks.prepare = [startup] {
+        CallbackScope callback;
+        return startup->PrepareApplication();
+      };
+    }
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (snapshot_extension) {

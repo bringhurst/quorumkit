@@ -50,7 +50,13 @@ exclude a node from CLI routing even when the listener serves other nodes.
 `braft::Node` headers. Link it without libbraft. It covers
 opening and closing a node, applying tasks, reporting node status, reading
 local applied data, adding and removing voters, replacing the voter list,
-and transferring leadership. `Configuration::parse_from` reads a
+and transferring leadership. A state machine that rebuilds its own files
+on open can implement `quorumkit::braft::NodeStartup` from
+`quorumkit/braft/node_startup.hpp`. The shim calls `PrepareApplication`
+with the Raft store locked, before loading a snapshot or applying entries.
+Return an error to stop open.
+
+`Configuration::parse_from` reads a
 comma-separated list of peers. Streaming a `Configuration` prints the
 list in peer order. Close the nodes before destroying their server.
 Run blocking node methods outside the replica callbacks.
