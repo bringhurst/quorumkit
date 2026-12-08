@@ -910,6 +910,11 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
   int close(braft::SnapshotCopier*) override { return ENOTSUP; }
 
   braft::SnapshotStorage* new_instance(const std::string& parameter) const override {
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    if (parameter.starts_with('/')) {
+      return braft::SnapshotStorage::create("local://" + parameter);
+    }
+#endif
     return parameter == "test-snapshot" ? new TestSnapshotStorage(disk_) : nullptr;
   }
 
@@ -1724,6 +1729,53 @@ void FailBootstrapSnapshot() {
   assert(braft::bootstrap(retry_options) == 0 && retry.closed == 1);
 }
 
+void BootstrapRegisteredSnapshot() {
+  static SnapshotDisk disk;
+  static const TestSnapshotStorage extension(disk);
+  braft::snapshot_storage_extension()->RegisterOrDie("bootstrap-snapshot", &extension);
+
+  DataDirectory directory;
+  DataDirectory images;
+  Server server;
+  const auto log = directory.Path() / "log";
+  const auto meta = directory.Path() / "raft_meta";
+  const auto snapshot = images.Path() / "snapshot";
+  std::filesystem::create_directory(log);
+  std::filesystem::create_directory(meta);
+  const auto uri = "bootstrap-snapshot://" + snapshot.string();
+
+  App seed({"checkpoint"});
+  auto bootstrap = OptionsForBootstrap(directory.Path(), server.peer(), seed, 42);
+  bootstrap.snapshot_uri = uri;
+  seed.fail_snapshot = true;
+  assert(braft::bootstrap(bootstrap) == -1 && seed.closed == 1);
+  assert(std::filesystem::is_empty(meta) && std::filesystem::is_empty(snapshot));
+
+  App retry({"checkpoint"});
+  bootstrap.fsm = &retry;
+  assert(braft::bootstrap(bootstrap) == 0 && retry.closed == 1);
+  assert(!std::filesystem::exists(directory.Path() / "snapshot"));
+
+  DataDirectory other;
+  std::filesystem::create_directory(other.Path() / "log");
+  std::filesystem::create_directory(other.Path() / "raft_meta");
+  App stale({"stale"});
+  auto duplicate = OptionsForBootstrap(other.Path(), server.peer(), stale, 43);
+  duplicate.snapshot_uri = uri;
+  assert(braft::bootstrap(duplicate) == -1 && stale.closed == 0);
+  assert(std::filesystem::is_empty(other.Path() / "raft_meta"));
+
+  App app;
+  braft::Node node("bootstrap-snapshot", server.peer());
+  auto options = directory.Options(app);
+  options.snapshot_uri = "local://" + snapshot.string();
+  options.snapshot_interval_s = 0;
+  assert(node.init(options) == 0 && app.restores == 1);
+  assert(app.WaitForLeader() > 1);
+  assert(Submit(node, "new write") == 0);
+  app.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
+}
+
 void CaptureAndReopen(bool separate) {
   DataDirectory directory;
   DataDirectory snapshots;
@@ -2396,6 +2448,7 @@ int main(int argc, char** argv) {
   BootstrapReplica(42);
   BootstrapRegisteredMetadata(42);
   FailBootstrapSnapshot();
+  BootstrapRegisteredSnapshot();
   CaptureAndReopen(false);
   CaptureAndReopen(true);
   LimitSnapshotThroughput();

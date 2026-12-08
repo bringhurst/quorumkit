@@ -1,5 +1,7 @@
 #include <braft/raft.h>
+#include <braft/storage.h>
 
+#include <cerrno>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -11,6 +13,7 @@
 #include "log_flags.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
+#include "storage_uri.hpp"
 
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 #include "log_storage.hpp"
@@ -27,7 +30,7 @@ namespace compat = quorumkit::braft;
 
 std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::StorageDirectories& paths,
                                const BootstrapOptions& options, const std::vector<std::string>& peers,
-                               std::optional<uint64_t> existing_term) {
+                               std::optional<uint64_t> existing_term, SnapshotStorage* registered) {
   const auto term = existing_term.value_or(1);
   const quorumkit::LogEntryView record{.term = term, .kind = quorumkit::EntryKind::kConfiguration, .voters = peers};
   if (auto error = storage.Validate(record)) {
@@ -35,12 +38,43 @@ std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::Storag
   }
 
   const auto index = static_cast<uint64_t>(options.last_log_index);
-  std::unique_ptr<compat::StagedSnapshot> stage;
+  const auto save_term = [&] {
+    return existing_term ? std::error_code{} : storage.SaveTermVote({.term = term, .voted_for = {}});
+  };
+  if (index == 0) {
+    if (auto error = save_term()) {
+      return error;
+    }
+
+    return storage.ReplaceSuffix(index, std::span{&record, 1});
+  }
+
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
-  if (options.last_log_index != 0) {
+  const compat::SnapshotManifest manifest{
+      .index = options.last_log_index, .term = 1, .peers = peers, .old_peers = {}, .files = {}};
+  if (registered) {
+    auto* writer = registered->create();
+    if (!writer) {
+      return std::make_error_code(std::errc::io_error);
+    }
+
+    auto error = compat::legacy::SaveSnapshot(*options.fsm, *writer, manifest);
+    if (!error) {
+      error = save_term();
+    }
+
+    if (error) {
+      writer->set_error(error.value(), "%s", error.message().c_str());
+    }
+
+    const int closed = registered->close(writer);
+    if (error || closed != 0) {
+      return error ? error : std::make_error_code(std::errc::io_error);
+    }
+  } else {
     std::error_code error;
-    stage = compat::StagedSnapshot::CaptureLocal(
-        paths.snapshot, {.index = options.last_log_index, .term = 1, .peers = peers, .old_peers = {}, .files = {}},
+    auto stage = compat::StagedSnapshot::CaptureLocal(
+        paths.snapshot, manifest,
         [&](const auto& directory, auto& files) {
           return compat::legacy::SaveSnapshot(*options.fsm, directory, files);
         },
@@ -48,24 +82,20 @@ std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::Storag
     if (!stage) {
       return error;
     }
+
+    if (auto publish = save_term(); publish || (publish = stage->Publish())) {
+      return publish;
+    }
   }
+
+  if (auto error = storage.CompactPrefix(index + 1)) {
+    return error;
+  }
+#else
+  (void)paths;
+  (void)registered;
+  return std::make_error_code(std::errc::operation_not_supported);
 #endif
-
-  if (!existing_term) {
-    if (auto error = storage.SaveTermVote({.term = term, .voted_for = {}})) {
-      return error;
-    }
-  }
-
-  if (stage) {
-    if (auto error = stage->Publish()) {
-      return error;
-    }
-
-    if (auto error = storage.CompactPrefix(index + 1)) {
-      return error;
-    }
-  }
 
   return storage.ReplaceSuffix(index, std::span{&record, 1});
 }
@@ -106,6 +136,13 @@ int bootstrap(const BootstrapOptions& options) {
 
   auto snapshot = options.snapshot_uri.empty() ? std::optional{std::filesystem::path{}}
                                                : compat::legacy::LocalPath(options.snapshot_uri);
+  const auto snapshot_extension =
+      snapshot ? std::nullopt
+               : compat::legacy::FindStorageExtension(options.snapshot_uri, snapshot_storage_extension(), {"local"});
+  if (snapshot_extension) {
+    snapshot.emplace();
+  }
+
   if (!log_path || !metadata || !snapshot) {
     return -1;
   }
@@ -124,7 +161,7 @@ int bootstrap(const BootstrapOptions& options) {
 
   const bool shared_metadata = metadata->uses_leveldb;
   compat::FollowerOptions storage{.data_directory = {}, .group_id = {}, .local_peer = {}, .snapshot_voters = {}};
-  if (!shared_metadata) {
+  if (!shared_metadata && !snapshot_extension) {
     storage.data_directory = compat::legacy::StandardStorageRoot(*log_path, metadata->primary, *snapshot);
   }
 
@@ -197,7 +234,25 @@ int bootstrap(const BootstrapOptions& options) {
     existing_term = state.term;
   }
 
-  error = WriteBootstrap(*opened, paths, options, peers, existing_term);
+  std::unique_ptr<SnapshotStorage> registered;
+  if (snapshot_extension && options.last_log_index != 0) {
+    registered.reset(snapshot_extension->type->new_instance(snapshot_extension->parameter));
+    if (!registered || registered->init() != 0) {
+      return -1;
+    }
+
+    errno = 0;
+    if (auto* reader = registered->open()) {
+      (void)registered->close(reader);
+      return -1;
+    }
+
+    if (errno != 0 && errno != ENOENT && errno != ENODATA) {
+      return -1;
+    }
+  }
+
+  error = WriteBootstrap(*opened, paths, options, peers, existing_term, registered.get());
   if (options.fsm) {
     options.fsm->on_shutdown();
   }

@@ -650,6 +650,14 @@ std::error_code SnapshotError(int code) {
   return {code, std::generic_category()};
 }
 
+std::error_code RunSnapshotSave(::braft::StateMachine& machine, ::braft::SnapshotWriter& writer) {
+  Completion done;
+  auto result = done.GetFuture();
+  machine.on_snapshot_save(&writer, &done);
+  const auto code = result.get();
+  return SnapshotError(code ? code : writer.error_code());
+}
+
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
 // The installed braft headers define the layout of LocalSnapshotStorage.
 // Keep the directory owner outside that object.
@@ -748,16 +756,32 @@ butil::Status DestroyLocalSnapshotStorage(const fs::path& path) {
 std::error_code SaveSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,
                              std::vector<SnapshotFile>& files) {
   Writer writer(directory);
-  Completion done;
-  auto result = done.GetFuture();
-  machine.on_snapshot_save(&writer, &done);
-  const auto code = result.get();
-  if (auto error = SnapshotError(code ? code : writer.error_code())) {
+  if (auto error = RunSnapshotSave(machine, writer)) {
     return error;
   }
 
   files = writer.TakeFiles();
   return {};
+}
+
+std::error_code SaveSnapshot(::braft::StateMachine& machine, ::braft::SnapshotWriter& writer,
+                             const SnapshotManifest& manifest) {
+  if (auto error = RunSnapshotSave(machine, writer)) {
+    return error;
+  }
+
+  ::braft::SnapshotMeta meta;
+  meta.set_last_included_index(manifest.index);
+  meta.set_last_included_term(manifest.term);
+  for (const auto& peer : manifest.peers) {
+    meta.add_peers(peer);
+  }
+
+  for (const auto& peer : manifest.old_peers) {
+    meta.add_old_peers(peer);
+  }
+
+  return SnapshotError(writer.save_meta(meta));
 }
 
 std::error_code LoadSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,

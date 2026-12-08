@@ -320,12 +320,22 @@ configuration uses the current term. Other rows stay in place.
 
 With a nonzero `last_log_index` bootstrap calls the snapshot save callback
 for the application state at that index. It needs the snapshot bridge for
-this mode. Use it
-only before the group starts. Every replica must start with the same
-voters and the same state. The shim refuses nonempty log and snapshot
+this mode. Use it only before the group starts. Every replica must start
+with the same voters and state. The shim refuses nonempty log and snapshot
 stores. A log with only its initial `log_meta` at index one is empty.
 If bootstrap fails after publishing a snapshot or adding entries, keep
 the replica offline and use new empty stores before retrying.
+
+Bootstrap also accepts a `snapshot_uri` registered through
+`braft::snapshot_storage_extension()`. Create and sync the local log and
+metadata directories first. The store owns its files and locks. Keep them
+outside the other stores. An empty store returns no reader from `open`.
+The save callback receives the store's own writer. The store must discard
+a writer with an error and sync a successful snapshot before `close`
+returns. The shim compacts the log only after `close` succeeds.
+
+The Node shim still opens snapshots through its local path. Use a
+compatible local snapshot directory to reopen this data with the shim.
 
 Build with `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` to use
 `local-merged://` for `raft_meta_uri`. This build needs LevelDB and its
