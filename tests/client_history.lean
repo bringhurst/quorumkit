@@ -50,4 +50,11 @@ example : (runClients replacedRead).map (fun state => (state.app.applied 1, stat
 
 example : (runClients (replacedRead ++ [.respond 1])).isNone = true := by decide
 
+/-- A fresh read starts after the new leader's write has answered. It
+waits for a later index and returns the value from that leader's prefix. -/
+example : (runClients (replacedRead ++ [.invoke .read, .submit 3 2] ++
+    ([.sendAppend 2 1 2 1, .append 0, .appendReply 0, .advanceCommit 2] : List Action).map
+      (fun action => .drive (.raft action)) ++ [.drive (.apply 2), .respond 3])).map
+    Client.State.replies = some [⟨3, 3, .value 37⟩, ⟨2, 2, .written⟩, ⟨0, 1, .written⟩] := by decide
+
 end QuorumKit.ClusterHistory

@@ -170,6 +170,11 @@ private theorem respond_step {voters} {machine : Machine α} {before after id}
         simp [lookedUp, observed] at taken
         exact ⟨operation, proposal, reply, rfl, observed, taken.symm⟩
 
+theorem response_keeps_application {voters} {machine : Machine α} {before after id}
+    (taken : State.step voters machine before (.respond id) = some after) : after.app = before.app := by
+  obtain ⟨_, _, _, _, _, rfl⟩ := respond_step taken
+  rfl
+
 /-- A response comes from the entry checked by its submission. The read
 value comes from the applied prefix at the response step. -/
 theorem response_source {voters} {machine : Machine α} {before after id}
