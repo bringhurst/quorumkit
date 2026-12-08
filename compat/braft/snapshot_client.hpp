@@ -7,12 +7,9 @@
 #include <mutex>
 #include <stop_token>
 
-#include "quorumkit/braft/rpc.hpp"
+#include "blocking_rpc.hpp"
 
 namespace quorumkit::braft::detail {
-
-[[nodiscard]] std::error_code FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
-                                                 std::stop_token stop);
 
 inline std::error_code WaitForSnapshotRetry(std::chrono::steady_clock::duration elapsed,
                                             std::chrono::milliseconds window, std::chrono::milliseconds delay,
