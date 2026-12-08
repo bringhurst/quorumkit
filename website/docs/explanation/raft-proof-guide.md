@@ -259,8 +259,25 @@ an index. `write_commit_point` finds that step for an applied proposal
 made after invocation. `observation_commit_point` finds it for the applied
 index a read observed. The value at that index is the same at the commit
 step and at response. One step can commit both an older write and the read's
-no-op. The order within that step follows the log positions. These results
-do not yet model the client reply path or establish linearizability.
+no-op. The order within that step follows the log positions.
+
+### Follow a client reply
+
+The [client model][client-model] allocates one request slot per invocation.
+A successful submission saves its proposal. `submission_source` shows that
+this is the new proposal for that command. Different slots can hold the
+same payload.
+
+`response_source` connects the reply to the applied entry by term and
+index. A write returns completion for its own index. A read checks the
+leader again and returns the value from the current applied index. A
+concurrent write can appear in that value. An entry from a later term at
+the same index cannot complete the old request.
+
+The model covers one submission per invocation and leaves unanswered
+requests in the history. The client steps refine the fixed voter
+application model. Ordering whole client histories and relating the
+client steps to the native host still need separate proofs.
 
 ### Follow a voter change
 
@@ -558,6 +575,7 @@ them as a source for a rule.
 [application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
 [observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
 [commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
+[client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
 [state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean

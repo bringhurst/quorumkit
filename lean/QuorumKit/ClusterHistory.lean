@@ -10,6 +10,7 @@ import QuorumKit.ClusterHistory.Runtime.AppendWindow
 import QuorumKit.ClusterHistory.Runtime.DeferredAppend
 import QuorumKit.ClusterHistory.ObservationOrder
 import QuorumKit.ClusterHistory.CommitPoint
+import QuorumKit.ClusterHistory.Client
 
 /-!
 # Cluster history proofs
