@@ -77,4 +77,59 @@ theorem committed_commands_agree {voters cluster} (reached : Reached voters clus
     {offset : Nat} {x y : Entry} (atA : a.entries[offset]? = some x) (atB : b.entries[offset]? = some y) : x = y :=
   reached.with_storage.committed_commands_agree a b first second atA atB
 
+/-- Pick the longest sequence the cluster has recorded as committed. This
+reads proof history only. Individual replicas may know a shorter prefix. -/
+def committedEntries : List CommitRecord → List Entry
+  | [] => []
+  | record :: earlier =>
+    if (committedEntries earlier).length ≤ record.entries.length then record.entries else committedEntries earlier
+
+private theorem committedEntries_source (commits : List CommitRecord) :
+    committedEntries commits = [] ∨ ∃ record ∈ commits, committedEntries commits = record.entries := by
+  induction commits with
+  | nil => exact Or.inl rfl
+  | cons record earlier ih =>
+    unfold committedEntries
+    split
+    · exact Or.inr ⟨record, List.mem_cons_self, rfl⟩
+    · rcases ih with empty | ⟨previous, member, same⟩
+      · exact Or.inl empty
+      · exact Or.inr ⟨previous, List.mem_cons_of_mem _ member, same⟩
+
+private theorem committedEntries_length {commits : List CommitRecord} {record : CommitRecord}
+    (member : record ∈ commits) : record.entries.length ≤ (committedEntries commits).length := by
+  induction commits with
+  | nil => simp at member
+  | cons head tail ih =>
+    rcases List.mem_cons.mp member with rfl | found
+    · unfold committedEntries
+      split <;> omega
+    · have length := ih found
+      unfold committedEntries
+      split <;> omega
+
+/-- Every recorded commit is a prefix of the longest recorded commit. -/
+theorem StorageReached.commit_prefix_of_entries {voters cluster} (reached : StorageReached voters cluster)
+    {record : CommitRecord} (member : record ∈ cluster.commits) :
+    record.entries <+: committedEntries cluster.commits := by
+  have length := committedEntries_length member
+  rcases committedEntries_source cluster.commits with empty | ⟨source, logged, same⟩
+  · rw [empty] at length ⊢
+    have nil : record.entries = [] := List.length_eq_zero_iff.mp (by simpa using length)
+    simp [nil]
+  · rw [same] at length ⊢
+    rcases reached.commit_prefixes_comparable record source member logged with first | second
+    · exact first
+    · simpa only [second.eq_of_length_le length] using List.prefix_rfl (l := record.entries)
+
+/-- Keeping past commit records preserves the whole committed sequence.
+New records may extend it or describe an earlier prefix. -/
+theorem StorageReached.committedEntries_extend {voters cluster} (reached : StorageReached voters cluster)
+    {earlier : List CommitRecord} (kept : earlier ⊆ cluster.commits) :
+    committedEntries earlier <+: committedEntries cluster.commits := by
+  rcases committedEntries_source earlier with empty | ⟨record, member, same⟩
+  · simp [empty]
+  · rw [same]
+    exact reached.commit_prefix_of_entries (kept member)
+
 end QuorumKit.ClusterHistory

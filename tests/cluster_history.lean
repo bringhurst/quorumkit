@@ -403,10 +403,15 @@ example : (run (delayedCommit ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0
 
 /-- Term two commits before the old acknowledgment reaches the term one
 leader. The two commits cover the same command at the first index. -/
-example : (run (winWithMatchInFlight ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0,
-    .appendReply 0, .advanceCommit 2, .appendReply 5, .advanceCommit 1])).map
-    (fun c => c.commits.map fun record => (record.term, record.entries)) =
+private def shorterCommitArrivesLast : List Action :=
+  winWithMatchInFlight ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0, .appendReply 0,
+    .advanceCommit 2, .appendReply 5, .advanceCommit 1]
+
+example : (run shorterCommitArrivesLast).map (fun c => c.commits.map fun record => (record.term, record.entries)) =
     some [(1, [⟨1, 101⟩]), (2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
+
+example : (run shorterCommitArrivesLast).map (fun c => committedEntries c.commits) =
+    some [⟨1, 101⟩, ⟨2, 202⟩] := by decide
 
 private def runApplication (actions : List Application.Action) : Option Application :=
   actions.foldlM (Application.step voters) {}
@@ -428,11 +433,22 @@ example : (runApplication (notified.map .raft ++ [.apply 2, .apply 2, .apply 3, 
 /-- The first command has already applied when the cut stops the replica.
 After restart, repair and a commit notice allow it to replay that command
 and apply the replacement. No invocation uses either old suffix entry. -/
-example : (runApplication (beforeSegmentCut.map .raft ++ [.apply 1, .appendFailure 0 (.cut 2),
-    .raft (.restart 1), .raft (.append 0), .raft (.appendReply 0), .raft (.advanceCommit 2),
-    .raft (.sendAppend 2 1 2 0), .raft (.append 0), .apply 1, .apply 1])).map
-    (fun app => app.history.map fun event => (event.peer, event.index, event.entry)) =
+private def applyBeforeCut : List Application.Action :=
+  beforeSegmentCut.map .raft ++ [.apply 1, .appendFailure 0 (.cut 2)]
+
+private def replayAfterCut : List Application.Action :=
+  applyBeforeCut ++ [.raft (.restart 1), .raft (.append 0), .raft (.appendReply 0), .raft (.advanceCommit 2),
+    .raft (.sendAppend 2 1 2 0), .raft (.append 0), .apply 1, .apply 1]
+
+example : (runApplication replayAfterCut).map (fun app => app.history.map fun event => (event.peer, event.index, event.entry)) =
     some [(1, 2, ⟨2, 202⟩), (1, 1, ⟨1, 101⟩), (1, 1, ⟨1, 101⟩)] := by decide
+
+private def orderedValue (app : Application) (peer : Peer) : Nat :=
+  app.machineState peer 0 fun value entry => value * 1000 + entry.command
+
+example : (runApplication applyBeforeCut).map (fun app => orderedValue app 1) = some 0 := by decide
+
+example : (runApplication replayAfterCut).map (fun app => orderedValue app 1) = some 101202 := by decide
 
 /-- The append conflicts with the last local entry above a snapshot.
 Even if none of the replacement is written, the cut keeps the entry
