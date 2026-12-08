@@ -34,7 +34,8 @@ target_link_libraries(my_replica PRIVATE QuorumKit::Braft)
 
 `Braft` provides the braft wire codecs, storage, and packet driver. It needs
 protobuf. Use `BraftRpc` and `QuorumKit::BraftRpc` for `LiveRuntime` and
-`LiveReplica`. That component also looks up brpc through `pkg-config`. Use
+`LiveReplica`. The package uses your `brpc::brpc` target if you have
+already loaded one. Otherwise it finds brpc through `pkg-config`. Use
 the same protobuf and brpc builds that you used to build QuorumKit.
 
 ## Stock braft tests
