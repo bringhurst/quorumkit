@@ -316,7 +316,9 @@ order and gives the same value as apply. `sequential_read` places one read
 after those writes and gives the same answer as the recorded reply.
 
 `State.schedule` visits each committed index in order. It puts the write
-at that index before the reads that observed it. `execute_schedule` runs
+at that index before the reads that observed it. `schedule_ordered_with_ties`
+orders those reads by request ID. IDs follow invocation order, so this
+also orders separate calls that read the same applied index. `execute_schedule` runs
 all these calls together and returns the recorded read values. The schedule
 includes writes that committed without a reply.
 
