@@ -1148,6 +1148,18 @@ private def secondHandoff : List Event :=
 #guard (play secondHandoff).map (fun run => run.cluster.grants.map fun grant => (grant.voter, grant.term)) =
   some [(3, 4), (2, 3), (2, 2), (1, 1)]
 
+example {run : Run} (played : play secondHandoff = some run) {a b : Proposal}
+    (first : a ∈ run.cluster.proposals) (second : b ∈ run.cluster.proposals)
+    (writer : a.leader = b.leader) (term : a.entry.term = b.entry.term) (index : a.prior.length = b.prior.length) :
+    a = b :=
+  (play_reaches secondHandoff .initial played).writes_same_writer_term_index first second writer term index
+
+example {run : Run} (played : play secondHandoff = some run) {write : Proposal}
+    (recorded : write ∈ run.cluster.proposals) :
+    ∃ voters campaign, campaign.candidate = write.leader ∧ campaign.term = write.entry.term ∧
+      elected voters campaign = true ∧ GrantHistory.Supported run.cluster.grants campaign :=
+  (play_reaches secondHandoff .initial played).write_has_leader recorded
+
 example {run : Run} (played : play secondHandoff = some run) (peer : Peer) :
     (run.cluster.nodes peer).HasDiskTip :=
   (play_reaches secondHandoff .initial played).disk_tip peer

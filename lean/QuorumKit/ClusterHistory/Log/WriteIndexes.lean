@@ -139,12 +139,12 @@ theorem campaign_grows_prefix {voters before after} (later : Continues voters be
 
 /-- A writer that is still leading in the proposal's term has the
 whole prefix it wrote. Its next command must extend that prefix. -/
-private def Past (node : Node) (write : Proposal) : Prop :=
+def Proposal.AtWriter (write : Proposal) (node : Node) : Prop :=
   write.entry.term ≤ node.hard.term ∧ (write.entry.term = node.hard.term →
     node.campaign.isSome = true → write.prior ++ [write.entry] <+: node.entries)
 
-private theorem past_grows {old next : Node} {write : Proposal} (known : Past old write)
-    (progress : Progress old next) : Past next write := by
+theorem Proposal.AtWriter.advance {old next : Node} {write : Proposal} (known : write.AtWriter old)
+    (progress : Progress old next) : write.AtWriter next := by
   refine ⟨UInt64.le_trans known.1 progress.term, ?_⟩
   intro sameTerm active
   -- If the old proposal and the new tip have the same term, the term did
@@ -158,18 +158,18 @@ private theorem past_grows {old next : Node} {write : Proposal} (known : Past ol
 
 private theorem past_recorded {voters} {before : Cluster} {peer command next}
     (written : (before.nodes peer).propose voters command = some next) :
-    Past next ⟨peer, (before.nodes peer).entries, ⟨(before.nodes peer).hard.term, command⟩⟩ := by
+    (⟨peer, (before.nodes peer).entries, ⟨(before.nodes peer).hard.term, command⟩⟩ : Proposal).AtWriter next := by
   obtain ⟨entries, term, _, _⟩ := Node.propose_writes_command written
-  simp [Past, entries, term]
+  simp [Proposal.AtWriter, entries, term]
 
 private structure Indexed (cluster : Cluster) : Prop where
-  past : ∀ write ∈ cluster.proposals, Past (cluster.nodes write.leader) write
+  past : ∀ write ∈ cluster.proposals, write.AtWriter (cluster.nodes write.leader)
   prefixes : ∀ a ∈ cluster.proposals, ∀ b ∈ cluster.proposals, a.entry.term = b.entry.term →
     a.prior.length ≤ b.prior.length → a.prior ++ [a.entry] <+: b.prior ++ [b.entry]
 
 private theorem indexed_step {voters before after} (known : Indexed before) (reached : StorageReached voters after)
     (facts : StepFacts voters before after) : Indexed after := by
-  have carry := fun write member => past_grows (known.past write member) (progress_step facts write.leader)
+  have carry := fun write member => (known.past write member).advance (progress_step facts write.leader)
   cases facts <;> try exact ⟨carry, known.prefixes⟩
   case propose peer command next written =>
     let new : Proposal := { leader := peer, prior := (before.nodes peer).entries,
@@ -213,7 +213,7 @@ private theorem reached_indexed {voters cluster} (reached : StorageReached voter
   | next prior action taken ih => exact indexed_step ih (.next prior action taken) (step_facts taken)
   | appendFailure _ _ _ taken ih =>
     obtain ⟨_, _, _, _, failed, rfl⟩ := failAppend_result taken
-    exact ⟨fun write member => past_grows (ih.past write member)
+    exact ⟨fun write member => (ih.past write member).advance
       (progress_update (progress_failed_append failed) write.leader), ih.prefixes⟩
 
 /-- A live campaign extends each of its earlier writes. Two proposals
