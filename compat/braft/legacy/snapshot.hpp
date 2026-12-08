@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "quorumkit/braft/snapshot_backend.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_manifest.hpp"
 #include "storage_uri.hpp"
 
@@ -16,9 +17,12 @@ namespace quorumkit::braft::legacy {
 using SnapshotExtension = StorageExtension<::braft::SnapshotStorage>;
 using SaveImage = std::function<std::error_code(::braft::SnapshotWriter&, const SnapshotManifest&)>;
 using LoadImage = std::function<std::error_code(::braft::SnapshotReader&)>;
+using ExportImage =
+    std::function<std::error_code(const SnapshotManifest&, SnapshotFiles::OpenPayload, SnapshotExport&)>;
 
 [[nodiscard]] std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save,
-                                                                   LoadImage load, ::braft::FileSystemAdaptor* fs);
+                                                                   LoadImage load, ::braft::FileSystemAdaptor* fs,
+                                                                   ExportImage export_image);
 
 [[nodiscard]] ::braft::SnapshotStorage* CreateLocalSnapshotStorage(const std::filesystem::path& path);
 [[nodiscard]] butil::Status DestroyLocalSnapshotStorage(const std::filesystem::path& path);
