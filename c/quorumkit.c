@@ -55,6 +55,8 @@ uint8_t quorumkit_lean_append_accepted(lean_obj_arg result);
 uint64_t quorumkit_lean_append_keep(lean_obj_arg result);
 uint64_t quorumkit_lean_append_skip(lean_obj_arg result);
 uint64_t quorumkit_lean_append_committed(lean_obj_arg result);
+uint64_t quorumkit_lean_append_retry_index(uint64_t next, uint64_t matched, uint64_t follower_next,
+                                           uint64_t conflict_next);
 
 struct quorumkit_replica {
   lean_object* state;
@@ -424,6 +426,14 @@ bool quorumkit_append_entries(quorumkit_replica* replica, quorumkit_log_view log
 
   replica->state = append(replica->state, log, request, result);
   return true;
+}
+
+uint64_t quorumkit_append_retry_index(uint64_t next, uint64_t matched, uint64_t follower_next, uint64_t conflict_next) {
+  if (matched >= next || !quorumkit_initialize()) {
+    return 0;
+  }
+
+  return quorumkit_lean_append_retry_index(next, matched, follower_next, conflict_next);
 }
 
 quorumkit_replica* quorumkit_prepare_append(const quorumkit_replica* replica, quorumkit_log_view log,

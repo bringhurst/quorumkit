@@ -56,10 +56,15 @@ void RestoreBeforeTraffic() {
   assert(!driver->GetView(view) && view.snapshot.term == 3 && view.snapshot.index == 1);
 
   protocol::AppendResponse reply;
-  const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
-                                      .term = 4,
-                                      .previous = {.term = 4, .index = 3},
-                                      .leader_commit = 2};
+  protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                .term = 4,
+                                .previous = {.term = 2, .index = 1},
+                                .leader_commit = 2};
+  assert(!driver->ReceiveAppend(1, append, {}, reply) && !reply.success && reply.conflict_start);
+  assert(reply.conflict_start->index == 1 && reply.conflict_start->term == 3);
+  assert(applies == 0 && driver->AppliedIndex() == 1);
+
+  append.previous = {.term = 4, .index = 3};
   assert(!driver->ReceiveAppend(1, append, {}, reply));
   assert(reply.success && reply.last_index == 3 && driver->AppliedIndex() == 2 && applies == 1);
   assert(!driver->GetView(view) && view.applied == 2 && view.snapshot.index == 1);
@@ -412,6 +417,104 @@ void CheckQuorumAfterSlowSnapshot(bool learner_replies) {
   assert(!driver->Complete(111, take(RequestKind::kAppend), &final_reply));
   assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 7 && !view.changing_voters);
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+}
+
+enum class ConflictReply { kHint, kNoHint, kOutOfRange };
+
+void BacktrackAppend(ConflictReply mode, bool leader_has_conflict_term) {
+  constexpr uint64_t kTip = 32;
+  const uint64_t shared = leader_has_conflict_term ? 4 : 1;
+  Disk local;
+  Disk remote;
+  local.term_vote.term = remote.term_vote.term = 4;
+  for (uint64_t index = 1; index <= kTip; ++index) {
+    const uint64_t follower_term = index == 1 ? 1 : 3;
+    local.log.push_back(
+        {.term = index <= shared ? follower_term : 4, .kind = EntryKind::kNoOp, .data = {}, .voters = {}});
+    remote.log.push_back({.term = follower_term, .kind = EntryKind::kNoOp, .data = {}, .voters = {}});
+  }
+
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  std::error_code ec;
+  auto leader = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(local), {}, 0, apply, ec);
+  assert(leader && !ec);
+  auto config = Config();
+  config.local_peer = "b";
+  auto follower = Driver::Open(config, kTiming, std::make_unique<MemoryStorage>(remote), {}, 0, apply, ec);
+  assert(follower && !ec);
+
+  const auto take = [&](RequestKind kind) {
+    auto requests = leader->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b" && requests.front().token.kind == kind);
+    return std::move(requests.front());
+  };
+  assert(!leader->Tick(40));
+  for (const bool pre_vote : {true, false}) {
+    const auto request = take(pre_vote ? RequestKind::kPreVote : RequestKind::kVote);
+    protocol::VoteResponse granted;
+    assert(!follower->ReceiveVote(40, std::get<protocol::VoteRequest>(request.request), pre_vote, granted));
+    assert(granted.granted);
+    const Reply reply = granted;
+    assert(!leader->Complete(40, request.token, &reply));
+  }
+
+  const auto receive = [&](TimeMs now, const protocol::AppendRequest& request) {
+    std::vector<LogEntryView> entries;
+    for (const auto& entry : request.entries) {
+      entries.push_back({.term = entry.term,
+                         .kind = entry.kind,
+                         .data = entry.data,
+                         .voters = entry.voters.peers,
+                         .old_voters = entry.voters.old_peers});
+    }
+
+    protocol::AppendResponse reply;
+    assert(!follower->ReceiveAppend(now, request.header, entries, reply));
+    return reply;
+  };
+
+  const auto first = take(RequestKind::kAppend);
+  const auto& probe = std::get<protocol::AppendRequest>(first.request);
+  assert(probe.header.previous.index == kTip);
+  auto mismatch = receive(40, probe);
+  assert(!mismatch.success && mismatch.last_index == kTip && mismatch.conflict_start);
+  assert(mismatch.conflict_start->index == 2 && mismatch.conflict_start->term == 3);
+  if (mode == ConflictReply::kNoHint) {
+    mismatch.conflict_start.reset();
+  } else if (mode == ConflictReply::kOutOfRange) {
+    mismatch.conflict_start->index = kTip + 1;
+  }
+
+  const Reply rejected = mismatch;
+  assert(!leader->Complete(40, first.token, &rejected));
+  ReplicaView before;
+  assert(!leader->GetView(before) && before.committed == 0 && !before.leader_ready);
+  assert(before.replication.front().next_index == (mode == ConflictReply::kHint ? shared + 1 : kTip));
+
+  assert(!leader->Tick(50));
+  const auto second = take(RequestKind::kAppend);
+  const auto& retry = std::get<protocol::AppendRequest>(second.request);
+  assert(!leader->Complete(50, first.token, &rejected));
+  assert(retry.header.previous.index == (mode == ConflictReply::kHint ? shared : kTip - 1));
+  if (mode != ConflictReply::kHint) {
+    assert(!receive(50, retry).success);
+    return;
+  }
+
+  const auto accepted = receive(50, retry);
+  assert(accepted.success && !accepted.conflict_start && accepted.last_index == kTip + 1);
+  const Reply replicated = accepted;
+  assert(!leader->Complete(50, second.token, &replicated));
+  ReplicaView after;
+  assert(!leader->GetView(after) && after.committed == kTip + 1 && after.leader_ready);
+
+  // Even a rejection for the current request cannot move behind a match.
+  assert(!leader->Tick(60));
+  const auto heartbeat = take(RequestKind::kAppend);
+  const Reply old_hint = protocol::AppendResponse{
+      .term = 5, .success = false, .last_index = kTip + 1, .conflict_start = LogPosition{.term = 3, .index = 2}};
+  assert(!leader->Complete(60, heartbeat.token, &old_hint));
+  assert(!leader->GetView(after) && after.committed == kTip + 1 && after.replication.front().next_index == kTip + 2);
 }
 
 void ReportReplicationErrors() {
@@ -1407,6 +1510,10 @@ int main() {
   quorumkit::ReadOnlyFollowers();
   quorumkit::CheckQuorumAfterSlowSnapshot(true);
   quorumkit::CheckQuorumAfterSlowSnapshot(false);
+  quorumkit::BacktrackAppend(quorumkit::ConflictReply::kHint, true);
+  quorumkit::BacktrackAppend(quorumkit::ConflictReply::kHint, false);
+  quorumkit::BacktrackAppend(quorumkit::ConflictReply::kNoHint, true);
+  quorumkit::BacktrackAppend(quorumkit::ConflictReply::kOutOfRange, true);
   quorumkit::ReportReplicationErrors();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::ReadWithinLeaderLease();

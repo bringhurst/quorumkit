@@ -159,6 +159,13 @@ shows that each positive match still names a write that covered the
 leader's prefix. The proof carries that write forward even after the
 reply is lost or the peer changes terms.
 
+`AppendProbe.lean` proves that a rejected append only moves the retry
+index. `appendRetryIndex_decreases` shows that it moves back when there is
+room above the last match. `rejectPeer_keeps_commit` shows that hints do
+not change the indexes used for quorum commit. The C++ driver uses the
+Lean retry calculation and sends the next request through the usual log
+checks. See Raft §5.3 for the conflict-term optimization.
+
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies
 it after checking the leader term. The store must still report the terms

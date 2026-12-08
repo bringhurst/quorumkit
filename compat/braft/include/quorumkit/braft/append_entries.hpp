@@ -27,11 +27,17 @@ struct AppendEntriesRequest {
   std::vector<AppendEntry> entries;
 };
 
+struct AppendConflict {
+  int64_t term;
+  int64_t first_index;
+};
+
 struct AppendEntriesResponse {
   int64_t term;
   bool success;
   std::optional<int64_t> last_log_index;
   std::optional<bool> readonly;
+  std::optional<AppendConflict> conflict{};
 };
 
 // Decode a braft protobuf body and its brpc attachment. Entry data aliases

@@ -69,6 +69,11 @@ std::error_code EncodeAppendReply(const protocol::AppendResponse& response, std:
     packet.last_log_index = static_cast<int64_t>(*response.last_index);
   }
 
+  if (response.conflict_start) {
+    packet.conflict = AppendConflict{.term = static_cast<int64_t>(response.conflict_start->term),
+                                     .first_index = static_cast<int64_t>(response.conflict_start->index)};
+  }
+
   return EncodeAppendResponse(packet, body);
 }
 
@@ -89,6 +94,11 @@ std::error_code DecodeAppendReply(std::string_view body, protocol::AppendRespons
               .read_only = packet.readonly};
   if (packet.last_log_index) {
     response.last_index = static_cast<uint64_t>(*packet.last_log_index);
+  }
+
+  if (packet.conflict) {
+    response.conflict_start = LogPosition{.term = static_cast<uint64_t>(packet.conflict->term),
+                                          .index = static_cast<uint64_t>(packet.conflict->first_index)};
   }
 
   return {};
