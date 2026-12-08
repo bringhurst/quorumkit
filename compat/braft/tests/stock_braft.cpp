@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "../packets.hpp"
+#include "../rpc_call.hpp"
 #include "child_process.hpp"
 #include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
@@ -1707,6 +1708,113 @@ void MixedPeers() {
   Require(!std::filesystem::exists(original->directory), "prune the superseded snapshot");
 }
 
+void OverlapAppendsToStock() {
+  TempDirectory root;
+  StockServer server;
+  const auto stock_peer = server.Peer();
+  const braft::PeerId local_peer("127.0.0.1:1:7");
+  const auto stock_dir = root.Path() / "stock";
+  std::filesystem::create_directory(stock_dir);
+  StockState stock_state;
+  StockNode stock(stock_peer, stock_dir, {local_peer, stock_peer}, stock_state, 5000);
+
+  const auto shim_dir = root.Path() / "quorumkit";
+  for (const auto* directory : {"raft_meta", "log", "snapshot"}) {
+    std::filesystem::create_directories(shim_dir / directory);
+  }
+
+  std::error_code error;
+  std::vector<std::string> applied;
+  auto driver = compat::Driver::Open(
+      {.data_directory = shim_dir,
+       .group_id = kGroup,
+       .local_peer = local_peer.to_string(),
+       .snapshot_voters = {.peers = {local_peer.to_string(), stock_peer.to_string()}, .old_peers = {}}},
+      {.election_timeout_ms = 100,
+       .election_jitter_ms = 0,
+       .heartbeat_ms = 10,
+       .max_append_flights = 3,
+       .max_pending_append_entries = 2},
+      0,
+      [&](auto, const auto& entry) {
+        if (entry.type == compat::EntryType::kData) {
+          applied.push_back(entry.payload);
+        }
+
+        return std::error_code{};
+      },
+      error);
+  Check(error, "open pipelined leader");
+
+  brpc::Channel channel;
+  brpc::ChannelOptions options;
+  options.timeout_ms = 2000;
+  options.max_retry = 0;
+  Require(channel.Init(stock_peer.addr, &options) == 0, "dial stock follower");
+  const auto send = [&](const auto& request) {
+    Require(request.token.peer == stock_peer.to_string(), "send to the stock voter");
+    compat::RpcPacket reply;
+    Check(compat::detail::CallRpc(channel, request.token.method, request.packet, reply), "send to stock braft");
+    return reply;
+  };
+  const auto pump = [&](auto now) {
+    for (int round = 0; round < 12; ++round) {
+      const auto requests = driver->TakeRequests();
+      if (requests.empty()) {
+        return;
+      }
+
+      for (const auto& request : requests) {
+        Check(driver->Complete(now, request.token, send(request)), "complete stock reply");
+      }
+    }
+
+    Require(false, "drain the stock requests");
+  };
+
+  Check(driver->Tick(100), "campaign against stock braft");
+  pump(100);
+  compat::ReplicaView view;
+  Check(driver->GetView(view), "read leader state");
+  Require(view.leader_ready, "commit the leader barrier with stock braft");
+
+  const std::vector<std::string> payloads{"one", "two", "three"};
+  quorumkit::LogPosition last;
+  for (const auto& data : payloads) {
+    Check(driver->Submit(100, view.status.hard_state.term, data, last), "queue pipelined entry");
+  }
+
+  const auto check_append = [](const auto& request, uint64_t prev, const std::string& data) {
+    braft::AppendEntriesRequest append;
+    Require(request.token.method == compat::RpcMethod::kAppendEntries && append.ParseFromString(request.packet.body) &&
+                append.entries_size() == 1 && std::cmp_equal(append.prev_log_index(), prev) &&
+                request.packet.attachment == data,
+            "check the data flight range and payload");
+  };
+
+  const auto first = driver->TakeRequests();
+  Require(first.size() == 2, "two data flights fill the entry budget");
+  check_append(first[0], last.index - 3, payloads[0]);
+  check_append(first[1], last.index - 2, payloads[1]);
+  const auto first_reply = send(first[0]);
+  const auto second_reply = send(first[1]);
+  Require(applied.empty(), "do not apply until the leader receives a match");
+  Check(driver->Complete(100, first[1].token, second_reply), "process the later stock reply first");
+  Require(applied == std::vector<std::string>{"one", "two"}, "apply through the later reply");
+
+  Check(driver->Tick(110), "schedule the next append");
+  const auto rest = driver->TakeRequests();
+  Require(rest.size() == 1, "use the free entry slot for the next append");
+  check_append(rest.front(), last.index - 1, payloads[2]);
+  Check(driver->Complete(110, rest.front().token, send(rest.front())), "complete the third append");
+  Check(driver->Complete(110, first[0].token, first_reply), "process the delayed stock reply");
+  Require(applied == payloads && driver->AppliedIndex() == last.index, "do not apply the old reply again");
+
+  Check(driver->Tick(120), "advertise the final commit index");
+  pump(120);
+  stock_state.applied.WaitForData(payloads);
+}
+
 void DiskHandoff() {
   TempDirectory root;
   const compat::StorageDirectories paths{
@@ -2380,6 +2488,11 @@ int main(int argc, char** argv) {
       DownloadSnapshot(SnapshotDownload::kStop);
       DownloadSnapshot(SnapshotDownload::kStopWaiting);
       DownloadSnapshot(SnapshotDownload::kFailWaiting);
+      return 0;
+    }
+
+    if (argc == 2 && std::string_view(argv[1]) == "overlap-appends") {
+      OverlapAppendsToStock();
       return 0;
     }
 
