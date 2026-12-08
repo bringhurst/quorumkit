@@ -222,17 +222,18 @@ cannot commit different commands at an index they both cover.
 ### Follow a command through apply and replay
 
 The [application model][application] can apply only the next entry, and
-only when the local commit index covers it. A crash loses the apply
-cursor and the known commit index. The node waits to learn commit again
-before replaying. A step records the index and full command it applies.
+only when the local commit index covers it. A crash or interrupted append
+loses the apply cursor and the known commit index. The node waits to learn
+commit again before replaying. A step records the index and full command it applies.
 The record is part of the proof history and does not affect decisions.
 
 `applied_command_was_committed` follows each apply event to the original
 leader commit. `applied_commands_agree` compares two such events at
 one index. They apply the same command, including when a replica applies
 the entry again after restart. This proves agreement on apply inputs in
-the fixed voter model. Client responses, the effects of a command, and
-the storage used by a real application need separate proofs.
+the fixed voter model with interrupted appends and no snapshots. Client
+responses, the effects of a command, and the storage used by a real
+application need separate proofs.
 
 ### Follow a voter change
 
@@ -407,8 +408,9 @@ later election if its quorum writes came earlier.
 across interrupted appends. `StorageReached.node_commit_has_prefix`
 traces each positive commit index back to a recorded leader commit.
 The failed follower forgets its commit index. It can learn the prefix
-again after reopen from a request queued before the failure. Apply
-agreement still uses the history without interrupted suffix writes.
+again after reopen from a request queued before the failure. The apply
+model resets its cursor on the same step. When the replica learns commit
+again, it can replay only the entries in the committed prefix.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the
