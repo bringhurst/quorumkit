@@ -22,8 +22,7 @@ theorem StorageReached.election_safety {voters cluster} (reached : StorageReache
   -- Both majorities counted this voter. Its durable vote ties the two
   -- grants to the same candidate even if the replies arrived far apart.
   obtain ⟨voter, _, aVote, bVote⟩ := majorities_intersect voters _ _ aWon bWon
-  exact reached.one_candidate_per_vote _ _ (aVotes voter (List.contains_iff_mem.mp aVote))
-    (bVotes voter (List.contains_iff_mem.mp bVote)) rfl sameTerm
+  exact GrantHistory.same_candidate reached.grants_consistent aVotes bVotes sameTerm voter aVote bVote
 
 theorem election_safety {voters cluster} (reached : Reached voters cluster)
     (a b : Campaign) (first : a ∈ cluster.winners) (second : b ∈ cluster.winners)

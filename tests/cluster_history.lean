@@ -749,4 +749,19 @@ example :
     tip [(1, 1)] advance 0 candidate rfl
   exact ⟨voter, committed ▸ matched, grant⟩
 
+/-- A grant from the new side can complete a joint campaign. The votes
+from both sides are still backed by the same durable grant history. -/
+example :
+    let configuration := Configuration.joint [1, 2, 3] [4, 5, 6]
+    let campaign : Campaign := ⟨1, 2, [1, 2, 4]⟩
+    let grants : List Grant := [⟨1, 2, 1⟩, ⟨2, 2, 1⟩, ⟨4, 2, 1⟩, ⟨5, 2, 1⟩]
+    let counted := recordGrant configuration campaign ⟨5, 2, 2, true⟩
+    GrantHistory.Supported grants counted ∧ elected configuration counted = true := by
+  dsimp only
+  refine ⟨(GrantHistory.record_supported (configuration := .joint [1, 2, 3] [4, 5, 6])
+    (g := (⟨5, 2, 1⟩ : Grant)) ?_ (by simp) rfl).2, rfl⟩
+  intro voter member
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl <;> simp
+
 end QuorumKit.ClusterHistory

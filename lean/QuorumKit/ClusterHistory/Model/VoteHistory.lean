@@ -1,4 +1,5 @@
 import QuorumKit.ClusterHistory.Model.AppendFailure
+import QuorumKit.ClusterHistory.Model.Grants
 import QuorumKit.ClusterHistory.Model.StepFacts
 
 /-!
@@ -16,17 +17,9 @@ winning campaign came from such a grant.
 
 namespace QuorumKit.ClusterHistory
 
+open GrantHistory
+
 /-! ## The history invariant -/
-
-/-- An old grant can outlive the vote on disk by surviving into a later term. -/
-private def Holds (state : State) (grant : Grant) : Prop :=
-  grant.term < state.term ∨ (grant.term = state.term ∧ state.votedFor = some grant.candidate)
-
-private def Consistent (grants : List Grant) : Prop :=
-  ∀ a ∈ grants, ∀ b ∈ grants, a.voter = b.voter → a.term = b.term → a.candidate = b.candidate
-
-private def Supported (grants : List Grant) (campaign : Campaign) : Prop :=
-  ∀ voter ∈ campaign.votes, (⟨voter, campaign.term, campaign.candidate⟩ : Grant) ∈ grants
 
 /-- Follow votes from disk to network to campaign. The durable field
 compares each past grant with the latest disk state. The candidates
@@ -39,42 +32,6 @@ private structure Sound (voters : List Peer) (cluster : Cluster) : Prop where
   winners : ∀ c ∈ cluster.winners, elected (.stable voters) c = true ∧ Supported cluster.grants c
 
 /-! ## Changes to disk, history, and campaigns -/
-
-/-- A disk update keeps old grants valid by preserving the term and vote
-or moving to a later term. -/
-private theorem holds_later {old next : State} {g : Grant} (held : Holds old g)
-    (monotone : old.term ≤ next.term)
-    (keeps : ∀ c, old.term = next.term → old.votedFor = some c → next.votedFor = some c) :
-    Holds next g := by
-  rcases held with past | ⟨term, vote⟩
-  · exact Or.inl (UInt64.lt_of_lt_of_le past monotone)
-  · by_cases same : old.term = next.term
-    · exact Or.inr ⟨term.trans same, keeps _ same vote⟩
-    · exact Or.inl (term ▸ UInt64.lt_of_le_of_ne monotone same)
-
-/-- Compare a new grant with every older grant from the same voter and term.
-They must all agree with the one vote on disk. -/
-private theorem merge_grant {grants : List Grant} {g : Grant} {nodes : Peer → Node}
-    (consistent : Consistent grants) (held : ∀ a ∈ grants, Holds (nodes a.voter).hard a)
-    (term : g.term = (nodes g.voter).hard.term) (vote : (nodes g.voter).hard.votedFor = some g.candidate) :
-    Consistent (g :: grants) := by
-  have agrees : ∀ a ∈ grants, a.voter = g.voter → a.term = g.term → a.candidate = g.candidate := by
-    intro a member voter same
-    have h := held a member
-    rw [voter] at h
-    rcases h with past | ⟨_, other⟩
-    · rw [same, term] at past
-      exact (UInt64.lt_irrefl _ past).elim
-    · exact Option.some.inj (other.symm.trans vote)
-
-  -- Pairs of old grants agree by the previous invariant.
-  intro a am b bm voter same
-  simp only [List.mem_cons] at am bm
-  rcases am with rfl | am <;> rcases bm with rfl | bm
-  · rfl
-  · exact (agrees b bm voter.symm same.symm).symm
-  · exact agrees a am voter same
-  · exact consistent a am b bm voter same
 
 /-- Only the changed replica needs a fresh disk and campaign argument. -/
 private theorem sound_update {voters cluster peer node} (sound : Sound voters cluster)
@@ -92,16 +49,14 @@ private theorem sound_update {voters cluster peer node} (sound : Sound voters cl
       exact campaign c (by simpa [Cluster.update] using active)
     · exact sound.campaigns id c (by simpa [Cluster.update, atPeer] using active)
 
-private theorem supported_cons {grants c} (g : Grant) (known : Supported grants c) :
-    Supported (g :: grants) c := fun voter member => List.mem_cons_of_mem g (known voter member)
-
 /-- Adding a grant needs a matching disk vote. Existing references to the
 history still work because the old grants are all in the longer list. -/
 private theorem sound_record {voters cluster g} (sound : Sound voters cluster)
     (term : g.term = (cluster.nodes g.voter).hard.term)
     (vote : (cluster.nodes g.voter).hard.votedFor = some g.candidate) :
     Sound voters { cluster with grants := g :: cluster.grants } := by
-  refine ⟨merge_grant sound.consistent sound.durable term vote, ?_, ?_, ?_, ?_⟩
+  refine ⟨merge_grant (disk := fun voter => (cluster.nodes voter).hard) sound.consistent sound.durable term vote,
+    ?_, ?_, ?_, ?_⟩
   · intro a member
     rcases List.mem_cons.mp member with rfl | old
     · exact Or.inr ⟨term, vote⟩
@@ -216,23 +171,6 @@ private theorem sound_request {voters cluster voter request} (sound : Sound vote
     · exact List.mem_cons_of_mem g (saved.network a old)
   · exact saved
 
-/-- A reply can add only its sender's vote. The campaign rule checks its term.
-The destination of the message ties the grant to this candidate. -/
-private theorem record_supported {voters grants c g} (known : Supported grants c)
-    (received : g ∈ grants) (owner : c.candidate = g.candidate) :
-    (recordGrant (.stable voters) c ⟨g.voter, g.term, g.term, true⟩).candidate = c.candidate ∧
-      Supported grants (recordGrant (.stable voters) c ⟨g.voter, g.term, g.term, true⟩) := by
-  unfold recordGrant
-  split
-  · rename_i counts
-    refine ⟨rfl, ?_⟩
-    intro voter member
-    rcases List.mem_cons.mp member with rfl | old
-    · cases g
-      simp_all
-    · exact known voter old
-  · exact ⟨rfl, known⟩
-
 /-! ## Induction over the cluster history -/
 
 private theorem sound_step {voters before after} (sound : Sound voters before)
@@ -243,7 +181,8 @@ private theorem sound_step {voters before after} (sound : Sound voters before)
   | grant grant campaign queued active _ =>
     -- Check the reply against the old history before letting it count.
     obtain ⟨owner, known⟩ := sound.campaigns grant.candidate campaign active
-    obtain ⟨unchanged, supported⟩ := record_supported (voters := voters) known (sound.network grant queued) owner
+    obtain ⟨unchanged, supported⟩ := record_supported (configuration := .stable voters) known
+      (sound.network grant queued) owner
     exact sound_save sound (fun g member same => by simpa [same] using sound.durable g member)
       (unchanged.trans owner) supported
   | propose peer _ node written =>
@@ -318,10 +257,14 @@ private theorem reached_sound {voters cluster} (reached : StorageReached voters 
 
 /-- Any two grants by a voter in one term name the same candidate, even
 when those grants were sent on opposite sides of a crash. -/
+theorem StorageReached.grants_consistent {voters cluster} (reached : StorageReached voters cluster) :
+    Consistent cluster.grants :=
+  (reached_sound reached).consistent
+
 theorem StorageReached.one_candidate_per_vote {voters cluster} (reached : StorageReached voters cluster)
     (a b : Grant) (first : a ∈ cluster.grants) (second : b ∈ cluster.grants)
     (sameVoter : a.voter = b.voter) (sameTerm : a.term = b.term) : a.candidate = b.candidate :=
-  (reached_sound reached).consistent a first b second sameVoter sameTerm
+  reached.grants_consistent a first b second sameVoter sameTerm
 
 /-- A winner has a quorum and every vote it counted came from a grant. -/
 theorem StorageReached.winning_campaign_has_grants {voters cluster} (reached : StorageReached voters cluster)
