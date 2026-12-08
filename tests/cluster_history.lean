@@ -122,6 +122,14 @@ private def stopDuringMismatch (disk : AppendDisk) : Option Cluster := do
 example : (stopDuringMismatch .termAndVote).map repairDisk = some (2, 1, 1, [⟨1, 101⟩]) := by decide
 example : (stopDuringMismatch (.suffix 0)).map repairDisk = none := by decide
 
+/-- A heartbeat that matches can also raise the term without writing the
+log. The new term survives, with the same disk tip and no positive reply. -/
+example : (do
+    let before ← run (secondBatch ++ [Action.restart 1, Action.sendAppend 3 1 0 0])
+    let stopped ← failAppend before 0 .termAndVote
+    some (repairDisk stopped, stopped.network.length == before.network.length)) =
+    some ((2, 1, 1, [⟨1, 101⟩]), true) := by decide
+
 /-- Two never learns a commit. A retry starts at index zero and matches
 the first two entries. The cut leaves both in place even when the third
 entry never reaches disk. -/

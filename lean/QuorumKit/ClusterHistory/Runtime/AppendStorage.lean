@@ -176,6 +176,22 @@ theorem failed_suffix_disk_tip {node stopped : Node} {append : Append} {written 
   obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
   exact ⟨UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt shorter fits), rfl⟩
 
+private theorem interruptedEdit_full {node : Node} {append : Append} {edit : AppendEdit}
+    (planned : (node.planReceive append).2 = some edit) (tip : (node.receiveAppend append).HasDiskTip) :
+    node.interruptedEdit append edit (append.request.entries.drop edit.log.skip).length =
+      (node.receiveAppend append).afterCrash := by
+  let recovered := node.interruptedEdit append edit (append.request.entries.drop edit.log.skip).length
+  let complete := node.receiveAppend append
+  have entries : recovered.entries = complete.entries := by
+    simp only [recovered, complete, Node.interruptedEdit, Node.receiveAppend, LogEdit.apply, planned, List.take_length]
+  have index : UInt64.ofNat complete.entries.length = complete.hard.lastLogIndex := by
+    simpa using congrArg UInt64.ofNat tip.index.symm
+  change { node.afterCrash with entries := recovered.entries, hard := { complete.hard with
+    lastLogTerm := (recovered.entries.map Entry.term).getLastD 0
+    lastLogIndex := UInt64.ofNat recovered.entries.length } } = complete.afterCrash
+  rw [entries, ← tip.term, index]
+  rfl
+
 /-- Each recovered command in a partial edit came from a proposal at
 that index. Compare with the full edit to trace the entry. That edit is
 used only for comparison. It did not run or send a reply. -/
@@ -273,5 +289,86 @@ theorem failed_rejected_append_refines {voters cluster after slot append}
     obtain ⟨⟨term, vote, logTerm, logIndex⟩, edit⟩ := plan
     simpa using tip
   · simp [same]
+
+private theorem stop_accepted_append {voters : List Peer} {cluster : Cluster} {slot : Nat} {append : Append}
+    {edit : AppendEdit} (queued : cluster.network[slot]? = some (.append append)) (online : (cluster.nodes append.recipient).online = true)
+    (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
+    Continues voters cluster (cluster.update append.recipient ((cluster.nodes append.recipient).receiveAppend append).afterCrash) := by
+  let delivered := cluster.handleAppend append
+  have accepted : step voters cluster (.append slot) = some delivered := by
+    simp [step, queued, online, delivered]
+  let dropped := { delivered with network := cluster.network }
+  have lost : step voters delivered (.drop 0) = some dropped := by
+    simp [step, delivered, dropped, Cluster.handleAppend, Cluster.update, planned]
+  apply Continues.next (Continues.next (Continues.next .here (.append slot) accepted) (.drop 0) lost)
+    (.crash append.recipient)
+  simp [step, delivered, dropped, Cluster.handleAppend, Cluster.update]
+  funext id
+  by_cases same : id = append.recipient <;> simp [same]
+
+/-- Every replacement record can survive even when the write returns an
+error. In that case the cluster can take the ordinary append step, drop
+its acknowledgment, and crash the receiver. An edit with fewer surviving
+records needs a different step. -/
+theorem failed_full_append_refines {voters cluster after slot append written edit} (reached : Reached voters cluster)
+    (queued : cluster.network[slot]? = some (.append append))
+    (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit)
+    (complete : written = (append.request.entries.drop edit.log.skip).length)
+    (taken : failAppend cluster slot (.suffix written) = some after) : Continues voters cluster after := by
+  obtain ⟨packet, stopped, same, online, result, rfl⟩ := failAppend_result taken
+  have eq := Message.append.inj (Option.some.inj (same.symm.trans queued))
+  subst packet
+  obtain ⟨actual, chosen, rfl⟩ := failed_suffix result
+  have eq := Option.some.inj (chosen.symm.trans planned)
+  subst actual
+  subst written
+
+  have delivered : Reached voters (cluster.handleAppend append) :=
+    .next reached (.append slot) (by simp [step, queued, online])
+  have tip : ((cluster.nodes append.recipient).receiveAppend append).HasDiskTip := by
+    simpa [Cluster.handleAppend, Cluster.update] using disk_tip delivered append.recipient
+  rw [interruptedEdit_full planned tip]
+  exact stop_accepted_append queued online planned
+
+private theorem matchedAppend_keeps_log {node : Node} {append : Append} {edit : AppendEdit}
+    (planned : (node.planReceive append).2 = some edit) (matched : edit.log.skip = append.request.entries.length) :
+    let next := node.receiveAppend append
+    next.entries = node.entries ∧
+      next.hard.lastLogTerm = node.hard.lastLogTerm ∧ next.hard.lastLogIndex = node.hard.lastLogIndex := by
+  have counts := planAppend_log_counts Entry.term node.log append.request edit (node.planReceive_edit planned)
+  have keeps : edit.log.keep = node.entries.length := counts.2.2.1 matched
+  refine ⟨by simp [Node.receiveAppend, planned, LogEdit.apply, keeps, matched], ?_⟩
+
+  have current := stepAppend_accepts_current_term _ _ _ _ _ planned
+  have accepted := (stepAppend_edit_of_current_term _ _ _ _ current).symm.trans planned
+  simp only [Node.receiveAppend, Node.planReceive, stepAppend, UInt64.not_lt.mpr current, ite_false, accepted]
+  simp [AppendRequest.mapEntries, matched]
+
+/-- A heartbeat or an already matching batch needs no suffix write. If
+the term write fails and survives, the disk matches an append whose
+acknowledgment was lost before the receiver crashed. -/
+theorem failed_matched_append_refines {voters cluster after slot append edit}
+    (queued : cluster.network[slot]? = some (.append append))
+    (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit)
+    (matched : edit.log.skip = append.request.entries.length)
+    (taken : failAppend cluster slot .termAndVote = some after) : Continues voters cluster after := by
+  obtain ⟨packet, stopped, same, online, result, rfl⟩ := failAppend_result taken
+  have eq := Message.append.inj (Option.some.inj (same.symm.trans queued))
+  subst packet
+  simp [Node.afterFailedAppend] at result
+  rw [← result.2]
+  let node := cluster.nodes append.recipient
+  let complete := node.receiveAppend append
+  obtain ⟨entries, term, index⟩ := matchedAppend_keeps_log planned matched
+  let hard := { node.hard with term := complete.hard.term, votedFor := complete.hard.votedFor }
+  have stopped : { node.afterCrash with hard } = complete.afterCrash := by
+    change { node.afterCrash with entries := node.entries, hard := { complete.hard with
+      lastLogTerm := node.hard.lastLogTerm
+      lastLogIndex := node.hard.lastLogIndex } } = complete.afterCrash
+    rw [← entries, ← term, ← index]
+    rfl
+  change Continues voters cluster (cluster.update append.recipient { node.afterCrash with hard })
+  rw [stopped]
+  exact stop_accepted_append queued online planned
 
 end QuorumKit.ClusterHistory
