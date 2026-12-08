@@ -534,6 +534,27 @@ example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 1 }).rec
     some [] := by decide
 example : (⟨5, []⟩ : SnapshotRecovery.Disk).recoverSuffix 5 2 true = some [] := by decide
 
+private def jointImage : Membership := ⟨5, .joint [1, 2, 3] [4, 5, 6]⟩
+
+private def decodeSnapshotVoters (entry : Entry) : Option Configuration :=
+  match entry.command with
+  | 51 => some jointImage.configuration
+  | 61 => some (.stable [4, 5, 6])
+  | _ => none
+
+/-- Publication interrupted before removing the old records. A mismatched
+boundary discards the final voter list even when all its bytes survived. -/
+example : oldSnapshotLog.recoverVoters decodeSnapshotVoters jointImage 2 true = some jointImage :=
+  SnapshotRecovery.Published.recover_image_voters (.unchanged (disk := oldSnapshotLog))
+    (by decide) (by decide) _
+
+/-- A matching image keeps the final configuration above its joint
+prefix. The fallback moved to the snapshot without changing the voters. -/
+example : (oldSnapshotLog.recoverVoters decodeSnapshotVoters jointImage 1 true).map Membership.configuration =
+    some (.stable [4, 5, 6]) := by
+  exact SnapshotRecovery.Published.recover_matching_voters (.unchanged (disk := oldSnapshotLog))
+    (by decide) rfl decodeSnapshotVoters (.stable [1, 2, 3]) rfl
+
 /-- The append conflicts with the last local entry above a snapshot.
 Even if none of the replacement is written, the cut keeps the entry
 already committed after the snapshot. -/

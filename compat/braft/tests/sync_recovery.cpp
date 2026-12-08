@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "../configuration_record.hpp"
 #include "../segment_storage.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
@@ -298,16 +299,21 @@ void RecoverAfterInterruptedSnapshotCut(std::size_t old_length) {
 
   const std::string local = "127.0.0.1:5000:0";
   const std::string leader = "127.0.0.1:5001:0";
+  const std::vector<std::string> old_voters{local, leader, "127.0.0.1:5002:0"};
+  const std::vector<std::string> new_voters{local, leader, "127.0.0.1:5003:0"};
   const compat::FollowerOptions options{.data_directory = directory,
                                         .group_id = "g",
                                         .local_peer = local,
-                                        .snapshot_voters = {.peers = {local, leader}, .old_peers = {}},
+                                        .snapshot_voters = {.peers = old_voters, .old_peers = {}},
                                         .log_options = {.segment_bytes = 1}};
   std::error_code ec;
   assert(!compat::SaveHardState(metadata, {.term = 1, .voted_for = local}));
   {
     auto log = compat::SegmentLog::Open(log_path, options.log_options, ec);
-    const std::vector<compat::LogRecord> old(old_length, {1, compat::EntryType::kData, "old"});
+    std::string config;
+    assert(!compat::detail::EncodeConfiguration(old_voters, {}, 1024, config));
+    std::vector<compat::LogRecord> old(old_length, {1, compat::EntryType::kData, "old"});
+    old[1] = {1, compat::EntryType::kConfiguration, config};
     assert(log && !ec && !log->ReplaceSuffix(0, old));
   }
 
@@ -329,7 +335,7 @@ void RecoverAfterInterruptedSnapshotCut(std::size_t old_length) {
   auto driver = compat::Driver::Open(options, {}, 0, apply, ec);
   assert(driver && !ec);
   const compat::SnapshotManifest manifest{
-      .index = 2, .term = 2, .peers = {local, leader}, .old_peers = {}, .files = {}};
+      .index = 2, .term = 2, .peers = new_voters, .old_peers = old_voters, .files = {}};
   compat::RpcPacket request, response;
   assert(!compat::EncodeInstallSnapshot({.group_id = "g",
                                          .server_id = leader,
@@ -374,6 +380,9 @@ void RecoverAfterInterruptedSnapshotCut(std::size_t old_length) {
   quorumkit::Status status;
   assert(!driver->GetStatus(status) && status.hard_state.term == 2 && status.last_log.index == 2 &&
          status.last_log.term == 2);
+  compat::ReplicaView view;
+  assert(!driver->GetView(view) && view.configuration_index == 2 && view.voters.peers == new_voters &&
+         view.voters.old_peers == old_voters);
 
   const compat::AppendEntriesRequest append{
       .group_id = "g",
