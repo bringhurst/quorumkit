@@ -389,6 +389,30 @@ theorem StorageReached.accepted_append_matches_sent_log {voters atSend before ap
       ((before.nodes append.recipient).receiveAppend append).entries :=
   (accepted_batch_from_send reached later made planned).covered
 
+/-- A failed append leaves a prefix of the old receiver log or of the
+log that supplied the batch. The send's log is the one from that step,
+even if the sender now has a different suffix. -/
+theorem StorageReached.failed_append_uses_sent_or_local_log {voters atSend before append prev count stopped disk}
+    (reached : StorageReached voters atSend) (later : StorageContinues voters atSend before)
+    (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
+    (failed : (before.nodes append.recipient).afterFailedAppend append disk = some stopped) :
+    stopped.entries <+: (before.nodes append.recipient).entries ∨
+      stopped.entries <+: (atSend.nodes append.sender).entries := by
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact Or.inl (failed.2 ▸ List.prefix_rfl)
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    exact Or.inl (failed.2 ▸ List.prefix_rfl)
+  | cut _ => exact Or.inl (failed_cut_prefix failed)
+  | suffix _ =>
+    obtain ⟨_, planned, _⟩ := failed_suffix failed
+    have saved := failed_suffix_prefix failed
+    rcases (accepted_batch_from_send reached later made planned).origin with same | copied
+    · exact Or.inl (same ▸ saved)
+    · exact Or.inr (saved.trans copied)
+
 theorem accepted_append_matches_sent_log {voters atSend before append prev count edit}
     (reached : Reached voters atSend) (later : Continues voters atSend before)
     (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)

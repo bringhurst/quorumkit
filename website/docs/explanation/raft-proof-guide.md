@@ -413,6 +413,11 @@ same entries. An interrupted append preserves the voters through the
 old commit index. A snapshot can replace the earlier part of that
 prefix when its voters come from the log at the snapshot index. The
 history still uses fixed voters for elections.
+`failed_append_recovers_membership_log` follows the surviving entries
+back to the receiver's old log or the sender's log at the send step.
+Each source must have a membership boundary. The copy uses that boundary
+up to the last surviving slot. Reopen still has to learn commit before
+applying any of those entries.
 
 [MembershipWrite.lean][membership-write] follows one leader write from
 `appendMembership` to the decoded slot on disk. The slot carries the

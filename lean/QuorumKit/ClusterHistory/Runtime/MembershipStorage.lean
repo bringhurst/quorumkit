@@ -1,6 +1,6 @@
 import QuorumKit.ClusterHistory.LogMatching
 import QuorumKit.ClusterHistory.Runtime.AppendStorage
-import QuorumKit.ClusterHistory.Runtime.MembershipLog
+import QuorumKit.ClusterHistory.Runtime.MembershipDrain
 
 /-!
 # Voters in a shared log prefix
@@ -58,6 +58,38 @@ theorem failed_append_keeps_voters_through {node stopped : Node} {append : Appen
     through decode snapshot stopped.entries count = through decode snapshot (node.entries.take node.committed) count :=
       (through_of_prefix (failed_append_keeps_commit failed) inside).symm
     _ = through decode snapshot node.entries count := through_of_prefix (List.take_prefix ..) inside
+
+/-- A copy of a log prefix inherits its membership boundary up to its
+last slot. A short copy of the committed prefix has no pending change.
+This says nothing about the receiver's in-memory commit index. -/
+theorem LeaderLog.of_prefix {snapshot log copied committed} (source : LeaderLog snapshot log committed)
+    (prefixOfSource : copied <+: log) : LeaderLog snapshot copied (min committed copied.length) := by
+  by_cases keeps : committed ≤ copied.length
+  · rw [Nat.min_eq_left keeps, List.prefix_iff_eq_take.mp prefixOfSource]
+    exact source.cut keeps
+  · rw [Nat.min_eq_right (Nat.le_of_not_ge keeps)]
+    exact .start copied
+
+/-- Carry the membership rule through an interrupted follower write.
+A cut can leave a prefix of the receiver's old log. A replacement can
+leave a prefix of the log that produced the send. Each branch uses the
+boundary of that source, up to the last surviving slot. The caller must
+establish valid boundaries for those sources. The append history still
+uses fixed voters. -/
+theorem failed_append_recovers_membership_log {voters atSend before append prev count stopped disk}
+    (reached : StorageReached voters atSend) (later : StorageContinues voters atSend before)
+    (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
+    (failed : (before.nodes append.recipient).afterFailedAppend append disk = some stopped)
+    (decode : Entry → Option Configuration) (snapshot : Membership) {receiverCommit senderCommit : Nat}
+    (receiver : LeaderLog snapshot ((before.nodes append.recipient).entries.map decode) receiverCommit)
+    (sender : LeaderLog snapshot ((atSend.nodes append.sender).entries.map decode) senderCommit) :
+    (stopped.entries <+: (before.nodes append.recipient).entries ∧
+      LeaderLog snapshot (stopped.entries.map decode) (min receiverCommit stopped.entries.length)) ∨
+    (stopped.entries <+: (atSend.nodes append.sender).entries ∧
+      LeaderLog snapshot (stopped.entries.map decode) (min senderCommit stopped.entries.length)) := by
+  rcases reached.failed_append_uses_sent_or_local_log later made failed with old | sent
+  · exact Or.inl ⟨old, by simpa only [List.length_map] using receiver.of_prefix (old.map decode)⟩
+  · exact Or.inr ⟨sent, by simpa only [List.length_map] using sender.of_prefix (sent.map decode)⟩
 
 /-- A snapshot can stand in for a prefix that ends at or before the
 position being read. Its voters come from the prefix at the snapshot

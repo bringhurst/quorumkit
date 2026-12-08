@@ -7,6 +7,17 @@ private def voters : List Peer := [1, 2, 3]
 private def run (actions : List Action) : Option Cluster :=
   actions.foldlM (step voters) {}
 
+private theorem run_reaches (actions : List Action) {before after : Cluster} (start : Reached voters before)
+    (done : actions.foldlM (step voters) before = some after) : Reached voters after := by
+  induction actions generalizing before with
+  | nil =>
+    have same : before = after := by simpa using done
+    exact same ▸ start
+  | cons action rest ih =>
+    cases taken : step voters before action with
+    | none => simp [List.foldlM_cons, taken] at done
+    | some next => exact ih (.next start action taken) (by simpa [List.foldlM_cons, taken] using done)
+
 /-- A heartbeat sent in the read interval can count after its recipient
 restarts. The successful reply still comes from this send. -/
 example :
@@ -732,6 +743,29 @@ private def finalWrite (result : MembershipLog.MembershipWrite) : Option (Bool �
 example : finalWrite (.failed false) = some (false, ⟨2, .joint [1, 2, 3] [4, 5, 6]⟩) := rfl
 example : finalWrite (.failed true) = some (false, ⟨3, .stable [4, 5, 6]⟩) := rfl
 example : finalWrite .synced = some (true, ⟨3, .stable [4, 5, 6]⟩) := rfl
+
+/-- The append fails and the joint entry survives. The stopped disk
+uses the sender's membership boundary. -/
+example : MembershipLog.LeaderLog initialMembership [some (.joint [1, 2, 3] [1, 4, 5])] 0 := by
+  let joint := Configuration.joint [1, 2, 3] [1, 4, 5]
+  let decode (_ : Entry) := some joint
+  let election : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101]
+  let sender := (run election).getD {}
+  let before := (step voters sender (.sendAppend 1 2 0 1)).getD {}
+  let batch : Append := ⟨1, 2, 1, { prevIndex := 0, prevTerm := 0, entries := [⟨1, 101⟩], leaderCommit := 0 }⟩
+  let stopped := ((before.nodes 2).afterFailedAppend batch (.suffix 1)).getD {}
+  have reached : Reached voters sender := run_reaches election .initial rfl
+  have delivered : StorageContinues voters sender before := .next .here (.sendAppend 1 2 0 1) rfl
+  let leader : ReplicaState := { hard := ⟨1, some 1, 0, 0⟩, role := .leader (.stable [1, 2, 3]) ⟨1, 1, [1, 2]⟩ rfl }
+  have source : MembershipLog.LeaderLog initialMembership ((sender.nodes 1).entries.map decode) 0 :=
+    .configuration (leader := leader) (limit := maxTerm) (change := .start [1, 4, 5]) (.start []) rfl rfl rfl rfl rfl
+  rcases MembershipLog.failed_append_recovers_membership_log (append := batch) (prev := 0) (count := 1)
+      (stopped := stopped) (disk := .suffix 1) reached.with_storage delivered rfl rfl
+      decode initialMembership (.start []) source with old | copied
+  · have missing := old.1.length_le
+    change 1 ≤ 0 at missing
+    omega
+  · exact copied.2
 
 /-- The commit moves past data before the next joint entry. A follower
 that has only the previous stable configuration and one that has the
