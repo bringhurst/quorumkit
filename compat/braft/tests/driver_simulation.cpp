@@ -258,6 +258,77 @@ class Cluster {
     }
   }
 
+  void RunCompetingVoterChanges() {
+    const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Open(i, initial);
+    }
+
+    const auto original = WaitForWriter();
+    const auto first_write = ClientWrite(original, 1);
+    Until([&] { return Applied("1", 0) && Applied("1", 1) && Applied("1", 2); });
+    Check(history_.Completed(first_write), "the initial write did not finish");
+
+    // This target needs no learner, so the leader can write a joint entry
+    // locally before sending anything to the other old voters.
+    isolated_ = original;
+    Trace(original, "isolate before joint append");
+    const auto before = View(original);
+    auto abandoned = initial;
+    abandoned.erase(abandoned.begin() + (original + 1) % initial.size());
+    Check(nodes_[original].driver->ChangeVoters(now_, before.status.hard_state.term, abandoned),
+          "append an isolated voter change");
+    const auto abandoned_index = before.committed + 1;
+    const auto joint = View(original);
+    Check(joint.configuration_index == abandoned_index && joint.committed == before.committed &&
+              joint.voters.peers == abandoned && joint.voters.old_peers == initial,
+          "the isolated leader did not write an uncommitted joint entry");
+    Stop(original);
+
+    const auto successor = WaitForWriter();
+    const auto elected = View(successor);
+    Check(successor != original && elected.status.hard_state.term > before.status.hard_state.term &&
+              elected.voters.peers == initial && elected.voters.old_peers.empty(),
+          "the old majority did not elect a successor");
+    Check(committed_.at(abandoned_index).type == raft::EntryType::kNoOp,
+          "the successor did not replace the abandoned position with its barrier");
+
+    Open(original, initial);
+    const auto recovered = View(original);
+    Check(recovered.configuration_index == abandoned_index && recovered.voters.peers == abandoned &&
+              recovered.voters.old_peers == initial,
+          "reopen lost the isolated joint entry");
+
+    constexpr std::size_t learner = 3;
+    Open(learner, {});
+    std::vector<std::string> target{peers_[original], peers_[successor], peers_[learner]};
+    std::ranges::sort(target);
+    Check(nodes_[successor].driver->ChangeVoters(now_, elected.status.hard_state.term, target),
+          "append a different voter change");
+    Send(successor);
+    Until([&] {
+      const auto view = View(successor);
+      return view.voters.peers == target && !view.changing_voters && view.applied >= view.configuration_index;
+    });
+    Check(View(original).configuration_index == abandoned_index, "the isolated replica left its partition");
+
+    const auto final = View(successor).configuration_index;
+    const auto next_write = ClientWrite(successor, 2);
+    Until([&] { return history_.Completed(next_write) && Applied("2", learner); });
+
+    isolated_.reset();
+    Trace(original, "heal and replace the abandoned joint entry");
+    Until([&] { return Applied("2", original); });
+    const auto repaired = View(original);
+    Check(repaired.configuration_index == final && repaired.voters.peers == target &&
+              repaired.voters.old_peers.empty() && Applied("1", original),
+          "suffix repair did not restore the committed configuration and data");
+
+    const auto read = ClientRead(successor);
+    Until([&] { return history_.Completed(read); });
+    Check(history_.Linearizable(), "client register history is not linearizable across competing changes");
+  }
+
   void RunClientHistory() {
     const std::vector<std::string> voters{peers_[0], peers_[1], peers_[2]};
     for (std::size_t i = 0; i < voters.size(); ++i) {
@@ -1135,7 +1206,8 @@ int main(int argc, char** argv) {
   uint32_t seed = 1;
   bool print_trace = false;
   bool pipeline = false;
-  constexpr std::array<std::string_view, 5> modes{"--faults", "--cut", "--snapshot", "--clients", "--disjoint"};
+  constexpr std::array<std::string_view, 6> modes{"--faults",  "--cut",      "--snapshot",
+                                                  "--clients", "--disjoint", "--competing"};
   std::string_view mode;
   bool have_seed = false;
   for (int i = 1; i < argc; ++i) {
@@ -1157,8 +1229,8 @@ int main(int argc, char** argv) {
 
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot | --clients | --disjoint]"
-                   " [--pipeline] [--trace]\n";
+      std::cerr << "Usage: quorumkit_driver_simulation [seed]"
+                   " [--faults | --cut | --snapshot | --clients | --disjoint | --competing] [--pipeline] [--trace]\n";
       return 2;
     }
 
@@ -1179,6 +1251,8 @@ int main(int argc, char** argv) {
       cluster.RunClientHistory();
     } else if (mode == "--disjoint") {
       cluster.RunDisjointVoterHandoff();
+    } else if (mode == "--competing") {
+      cluster.RunCompetingVoterChanges();
     } else {
       cluster.Run();
     }
