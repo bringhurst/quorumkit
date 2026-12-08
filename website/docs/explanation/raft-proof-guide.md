@@ -402,6 +402,14 @@ uses the recorded grants and durable terms to rule out a higher-term
 winner at invocation, through crashes and interrupted appends. The host
 must pair replies with their requests.
 
+[ReadFlightScores.lean][read-flight-scores] connects the sequence fence
+and per-peer contact score to those traces. The round starts with no
+fresh contacts. A higher request number counts only with the send and
+acceptance for that ticket. A late reply with a lower number leaves a
+newer contact in place. `append_scores_confirm_read` turns the modeled
+score check into a fresh quorum. This assumes that the host matches each
+completion to its own send and acceptance.
+
 [ReadIndex.lean][read-index] shows why the commit index at invocation is
 sufficient once the leader has committed in its own term. Its current
 term commit covers every lower-term commit. The live campaign still
@@ -683,6 +691,7 @@ them as a source for a rule.
 [observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
 [commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
 [append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendFlights.lean
+[read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReadFlightScores.lean
 [client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
 [client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientHistory.lean
 [sequential-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/SequentialClient.lean

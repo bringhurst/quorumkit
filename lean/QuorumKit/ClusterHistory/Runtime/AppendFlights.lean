@@ -32,11 +32,16 @@ structure AppendFlights where
 def AppendFlights.reset (stream : AppendFlights) (term : UInt64) : AppendFlights :=
   { leader := stream.leader, follower := stream.follower, generation := stream.generation + 1, term }
 
-/-- Number the packet as sent. Callers keep the ticket with the RPC. -/
-def AppendFlights.issue (stream : AppendFlights) (append : Append) : AppendFlights × AppendTicket :=
-  let number := stream.lastIssued + 1
+/-- Number the packet as sent. A driver can share its counter across
+followers, so each follower can see gaps in its ticket numbers. -/
+def AppendFlights.issueAt (stream : AppendFlights) (number : Nat) (append : Append)
+    (_fresh : stream.lastIssued < number) : AppendFlights × AppendTicket :=
   ({ stream with lastIssued := number, pending := fun id => if id = number then some append else stream.pending id },
     ⟨stream.leader, stream.follower, stream.generation, number⟩)
+
+/-- Issue the next ticket on a single stream. -/
+def AppendFlights.issue (stream : AppendFlights) (append : Append) : AppendFlights × AppendTicket :=
+  stream.issueAt (stream.lastIssued + 1) append (Nat.lt_succ_self _)
 
 def AppendFlights.owns (stream : AppendFlights) (ticket : AppendTicket) : Bool :=
   ticket.leader == stream.leader && ticket.follower == stream.follower && ticket.generation == stream.generation
@@ -59,12 +64,12 @@ def AppendFlights.complete (stream : AppendFlights) (ticket : AppendTicket)
 theorem AppendFlights.issue_records (stream : AppendFlights) (append : Append) :
     let (next, ticket) := stream.issue append
     next.pending ticket.number = some append := by
-  simp [issue]
+  simp [issue, issueAt]
 
 /-- Issuing another append does not replace the packet for an older ticket. -/
 theorem AppendFlights.issue_keeps_pending (stream : AppendFlights) (append : Append) (id : Nat)
     (alreadyIssued : id ≤ stream.lastIssued) : (stream.issue append).1.pending id = stream.pending id := by
-  simp [issue, show id ≠ stream.lastIssued + 1 by omega]
+  simp [issue, issueAt, show id ≠ stream.lastIssued + 1 by omega]
 
 /-- A scored reply names its own packet and term, even if more requests
 are now pending. Neither score moves back on success. -/
@@ -111,6 +116,76 @@ theorem AppendFlights.complete_keeps_other_ticket (stream : AppendFlights) (tick
           append.sender = stream.leader ∧ append.recipient = stream.follower <;>
         simp [complete, current, queued, accepted, other]
   · simp [complete, current]
+
+/-- Completion removes a ticket or leaves it alone. It cannot create a
+pending packet or change the packet under an existing number. -/
+theorem AppendFlights.complete_pending_subset {stream : AppendFlights} {ticket : AppendTicket}
+    {result : Option UInt64} {number : Nat} {packet : Append}
+    (pending : (stream.complete ticket result).1.pending number = some packet) :
+    stream.pending number = some packet := by
+  by_cases same : number = ticket.number
+  · subst number
+    by_cases owns : stream.owns ticket = true
+    · rw [stream.complete_retires_ticket ticket owns result] at pending
+      cases pending
+    · simpa [complete, show stream.owns ticket = false from Bool.eq_false_iff.mpr owns] using pending
+  · rwa [stream.complete_keeps_other_ticket ticket number same result] at pending
+
+/-- Only scored appends change a contact or match score. -/
+theorem AppendFlights.complete_unscored_keeps_scores {stream : AppendFlights} {ticket : AppendTicket}
+    {result : Option UInt64} (unscored : (stream.complete ticket result).2 = none) :
+    (stream.complete ticket result).1.matched = stream.matched ∧
+      (stream.complete ticket result).1.lastAck = stream.lastAck := by
+  unfold complete at unscored
+  split at unscored <;> rename_i owned
+  · simp [complete, owned]
+  · split at unscored <;> rename_i queued
+    · simp [complete, owned, queued]
+    · split at unscored
+      · cases unscored
+      · rename_i rejected
+        simp [complete, owned, queued, rejected]
+
+/-- Pending tickets and the contact score use numbers that have already
+been issued. -/
+def AppendFlights.IssuedNumbers (stream : AppendFlights) : Prop :=
+  stream.lastAck ≤ stream.lastIssued ∧
+    ∀ {id packet}, stream.pending id = some packet → id ≤ stream.lastIssued
+
+theorem AppendFlights.reset_numbers (stream : AppendFlights) (term : UInt64) : (stream.reset term).IssuedNumbers := by
+  simp [reset, IssuedNumbers]
+
+theorem AppendFlights.issueAt_numbers {stream : AppendFlights} (numbers : stream.IssuedNumbers) (number : Nat)
+    (append : Append) (fresh : stream.lastIssued < number) : (stream.issueAt number append fresh).1.IssuedNumbers := by
+  refine ⟨Nat.le_trans numbers.1 (Nat.le_of_lt fresh), ?_⟩
+  intro id packet pending
+  by_cases same : id = number
+  · exact Nat.le_of_eq same
+  · have previous : stream.pending id = some packet := by simpa [issueAt, same] using pending
+    exact Nat.le_trans (numbers.2 previous) (Nat.le_of_lt fresh)
+
+theorem AppendFlights.complete_lastIssued (stream : AppendFlights) (ticket : AppendTicket) (result : Option UInt64) :
+    (stream.complete ticket result).1.lastIssued = stream.lastIssued := by
+  unfold complete
+  split <;> try rfl
+  split <;> try rfl
+  split <;> rfl
+
+theorem AppendFlights.complete_numbers {stream : AppendFlights} (numbers : stream.IssuedNumbers) (ticket : AppendTicket)
+    (result : Option UInt64) : (stream.complete ticket result).1.IssuedNumbers := by
+  constructor
+  · rw [complete_lastIssued]
+    cases settled : (stream.complete ticket result).2 with
+    | none =>
+      rw [(complete_unscored_keeps_scores settled).2]
+      exact numbers.1
+    | some packet =>
+      obtain ⟨_, pending, _, _, _, _, _, acknowledged⟩ := complete_counts_request settled
+      rw [acknowledged]
+      exact Nat.max_le.mpr ⟨numbers.1, numbers.2 pending⟩
+  · intro _ _ pending
+    rw [complete_lastIssued]
+    exact numbers.2 (complete_pending_subset pending)
 
 /-- A late rejection cannot undo a match or a fresh contact. -/
 theorem AppendFlights.complete_rejection_keeps_scores (stream : AppendFlights) (ticket : AppendTicket) :

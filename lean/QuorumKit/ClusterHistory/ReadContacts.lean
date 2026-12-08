@@ -28,13 +28,25 @@ def AppendCountedBy (voters : List Peer) (written checked : Cluster) (append : A
     counting.network[slot]? = some (.acknowledged append) ∧ (counting.nodes append.sender).canCountAppendReply voters append ∧
     step voters counting (.appendReply slot) = some counted ∧ StorageContinues voters counted checked
 
-/-- One send, acceptance, and counted reply in the read's interval.
-The host must pair the completion with this send, including when two
+/-- The send, acceptance, and counted reply for one packet in the read's
+interval. The host pairs the completion with this send, including when
 requests have identical contents. -/
-def FreshAppendContact (voters : List Peer) (arrived checked : Cluster) (leader voter : Peer) (term : UInt64) : Prop :=
-  ∃ append sent written, append.sender = leader ∧ append.recipient = voter ∧ append.term = term ∧
+def FreshAppendTrace (voters : List Peer) (arrived checked : Cluster)
+    (leader voter : Peer) (term : UInt64) (append : Append) : Prop :=
+  ∃ sent written, append.sender = leader ∧ append.recipient = voter ∧ append.term = term ∧
     AppendSentSince voters arrived sent append ∧ AppendAcceptedSince voters sent written append ∧
     AppendCountedBy voters written checked append
+
+def FreshAppendContact (voters : List Peer) (arrived checked : Cluster) (leader voter : Peer) (term : UInt64) : Prop :=
+  ∃ append, FreshAppendTrace voters arrived checked leader voter term append
+
+theorem FreshAppendTrace.extend {voters arrived checked later leader voter term packet}
+    (trace : FreshAppendTrace voters arrived checked leader voter term packet)
+    (more : StorageContinues voters checked later) : FreshAppendTrace voters arrived later leader voter term packet := by
+  obtain ⟨sent, written, sender, recipient, sameTerm, send, accept, counting, counted, slot, afterWrite,
+    queued, active, complete, rest⟩ := trace
+  exact ⟨sent, written, sender, recipient, sameTerm, send, accept, counting, counted, slot, afterWrite,
+    queued, active, complete, rest.trans more⟩
 
 private theorem FreshAppendContact.accepted_term {voters arrived checked leader voter term}
     (contact : FreshAppendContact voters arrived checked leader voter term) :

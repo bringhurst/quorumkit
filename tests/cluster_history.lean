@@ -577,6 +577,21 @@ example :
     let (after, older) := confirmed.complete first (some 3)
     (newer.map Append.through, older.map Append.through, after.matched, after.lastAck) = (some 9, some 8, 9, 2) := by decide
 
+/-- The caller samples the shared counter between two sends of the same
+packet. A reply to the older send can advance the match without counting
+as a contact for the read. -/
+example :
+    let packet := flightPacket 7 71
+    let first := flightStream.issueAt 3 packet (by decide)
+    let fence := 5
+    let second := first.1.issueAt 7 packet (by
+      change 3 < 7
+      decide)
+    let (before, _) := second.1.complete first.2 (some 3)
+    let (after, _) := before.complete second.2 (some 3)
+    (before.matched, decide (fence < before.lastAck), after.matched, decide (fence < after.lastAck)) =
+      (8, false, 8, true) := by decide
+
 /-- A rejection after the newer success keeps its scores. Replaying a
 completion for the consumed ticket does not score another request. -/
 example :
