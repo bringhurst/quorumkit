@@ -22,6 +22,7 @@
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "register_history.hpp"
 
 namespace {
 
@@ -37,6 +38,28 @@ void Check(std::error_code ec, const char* what) {
   if (ec) {
     throw std::system_error(ec, what);
   }
+}
+
+using History = raft::test::RegisterHistory;
+
+void CheckHistorySearch() {
+  History stale;
+  stale.Complete(stale.Write(1));
+  stale.Complete(stale.Read(), 0);
+  Check(!stale.Linearizable(), "history search accepted a stale read after a write response");
+
+  History concurrent;
+  const auto read = concurrent.Read();
+  concurrent.Complete(concurrent.Write(1));
+  concurrent.Complete(read, 0);
+  Check(concurrent.Linearizable(), "history search rejected an overlapping read");
+
+  History unknown;
+  unknown.Write(1);
+  unknown.Complete(unknown.Read(), 1);
+  Check(unknown.Linearizable(), "history search lost a write with no response");
+  unknown.Complete(unknown.Read(), 2);
+  Check(!unknown.Linearizable(), "history search accepted an unwritten value");
 }
 
 class Cluster {
@@ -146,6 +169,49 @@ class Cluster {
     RecoverJointChange(learner, initial);
   }
 
+  void RunClientHistory() {
+    const std::vector<std::string> voters{peers_[0], peers_[1], peers_[2]};
+    for (std::size_t i = 0; i < voters.size(); ++i) {
+      Open(i, voters);
+    }
+
+    const auto leader = WaitForWriter();
+    const auto initial_write = ClientWrite(leader, 1);
+    const auto initial_read = ClientRead(leader);
+    Check(!history_.Completed(initial_write) && !history_.Completed(initial_read),
+          "client got a response before replication");
+    Until([&] { return history_.Completed(initial_write) && history_.Completed(initial_read); });
+
+    const auto concurrent_read = ClientRead(leader);
+    const auto concurrent_write = ClientWrite(leader, 2);
+    Until([&] { return history_.Completed(concurrent_write) && history_.Completed(concurrent_read); });
+
+    isolated_ = leader;
+    Trace(leader, "isolate client leader");
+    const auto unknown_write = ClientWrite(leader, 3);
+    const auto interrupted_read = ClientRead(leader);
+    Advance(1 + random_() % 35);
+    Check(!history_.Completed(unknown_write) && !history_.Completed(interrupted_read),
+          "minority replica answered a client");
+    Stop(leader);
+
+    const auto successor = WaitForWriter();
+    Check(successor != leader, "the stopped replica served another client");
+    const auto later_write = ClientWrite(successor, 4);
+    const auto later_read = ClientRead(successor);
+    const auto final_write = ClientWrite(successor, 5);
+    Until([&] {
+      return history_.Completed(later_write) && history_.Completed(later_read) && history_.Completed(final_write);
+    });
+
+    isolated_.reset();
+    Open(leader, voters);
+    const auto final_read = ClientRead(successor);
+    Until([&] { return history_.Completed(final_read) && Applied("5", leader); });
+    Check(!Applied("3", leader), "the isolated write survived the conflicting suffix repair");
+    Check(history_.Linearizable(), "client register history is not linearizable");
+  }
+
   void RunSnapshotCatchUp() {
     const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
     for (std::size_t i = 0; i < initial.size(); ++i) {
@@ -241,6 +307,12 @@ class Cluster {
     uint64_t committed;
   };
 
+  struct ClientProposal {
+    History::Id id;
+    uint64_t term;
+    std::string payload;
+  };
+
   struct Node {
     uint64_t generation = 0;
     uint64_t applied_index = 0;
@@ -248,6 +320,8 @@ class Cluster {
     unsigned restores = 0;
     std::unique_ptr<raft::Driver> driver;
     std::vector<std::string> applied;
+    std::map<uint64_t, ClientProposal> writes;
+    std::map<History::Id, quorumkit::LogPosition> reads;
   };
 
   void Partition() {
@@ -440,18 +514,19 @@ class Cluster {
   }
 
   void CaptureSnapshot(std::size_t i) {
-    Check(nodes_[i].driver->SaveSnapshot(now_,
-                                         [&](const auto& directory, std::vector<raft::SnapshotFile>& files) {
-                                           std::ofstream out(directory / kSnapshotPayload);
-                                           for (const auto& command : nodes_[i].applied) {
-                                             out << command << '\n';
-                                           }
+    Check(nodes_[i].driver->SaveSnapshot(
+              now_,
+              [&](const auto& directory, std::vector<raft::SnapshotFile>& files) {
+                std::ofstream out(directory / kSnapshotPayload);
+                for (const auto& command : nodes_[i].applied) {
+                  out << command << '\n';
+                }
 
-                                           out.close();
-                                           Check(static_cast<bool>(out), "write snapshot payload");
-                                           files.push_back({.name = kSnapshotPayload, .user_meta = {}, .source = {}, .checksum = {}});
-                                           return std::error_code{};
-                                         }),
+                out.close();
+                Check(static_cast<bool>(out), "write snapshot payload");
+                files.push_back({.name = kSnapshotPayload, .user_meta = {}, .source = {}, .checksum = {}});
+                return std::error_code{};
+              }),
           "capture snapshot");
     Trace(i, "capture snapshot at " + std::to_string(View(i).snapshot.index));
   }
@@ -538,6 +613,15 @@ class Cluster {
           }
 
           Trace(i, "apply " + std::to_string(index));
+          if (auto write = node.writes.extract(index); !write.empty()) {
+            const auto& proposal = write.mapped();
+            if (entry.type == raft::EntryType::kData && std::cmp_equal(entry.term, proposal.term) &&
+                entry.payload == proposal.payload) {
+              history_.Complete(proposal.id);
+              Trace(i, "client write reply " + std::to_string(proposal.id));
+            }
+          }
+
           return std::error_code{};
         },
         ec, &startup);
@@ -550,6 +634,8 @@ class Cluster {
     auto& node = nodes_[i];
     node.driver.reset();
     node.applied.clear();
+    node.writes.clear();
+    node.reads.clear();
     Trace(i, "stop");
   }
 
@@ -637,6 +723,60 @@ class Cluster {
     Check(nodes_[i].driver->Submit(now_, View(i).status.hard_state.term, payload, position), "submit proposal");
     Trace(i, "submit " + std::to_string(position.index));
     Send(i);
+  }
+
+  History::Id ClientWrite(std::size_t i, History::Value value) {
+    const auto id = history_.Write(value);
+    const auto payload = std::to_string(value);
+    Trace(i, "client write " + std::to_string(id) + " value " + payload);
+    quorumkit::LogPosition position;
+    const auto appended = [&](quorumkit::LogPosition offset) {
+      nodes_[i].writes.insert_or_assign(offset.index, ClientProposal{id, offset.term, payload});
+    };
+    Check(nodes_[i].driver->Submit(now_, View(i).status.hard_state.term, payload, position, appended),
+          "submit client write");
+    Send(i);
+    return id;
+  }
+
+  History::Id ClientRead(std::size_t i) {
+    const auto id = history_.Read();
+    Trace(i, "client read " + std::to_string(id));
+    quorumkit::LogPosition position;
+    Check(nodes_[i].driver->AppendReadBarrier(now_, View(i).status.hard_state.term, position), "append read barrier");
+    nodes_[i].reads.emplace(id, position);
+    Send(i);
+    return id;
+  }
+
+  void PollClientReads(std::size_t i) {
+    auto& node = nodes_[i];
+    for (auto it = node.reads.begin(); it != node.reads.end();) {
+      const auto ec = node.driver->CheckReadBarrier(it->second);
+      if (ec == std::errc::resource_unavailable_try_again) {
+        ++it;
+        continue;
+      }
+
+      if (ec == std::errc::operation_not_permitted) {
+        Trace(i, "client read lost leader " + std::to_string(it->first));
+        it = node.reads.erase(it);
+        continue;
+      }
+
+      Check(ec, "check read barrier");
+      History::Value value = 0;
+      if (!node.applied.empty()) {
+        const auto& payload = node.applied.back();
+        const auto end = payload.data() + payload.size();
+        const auto result = std::from_chars(payload.data(), end, value);
+        Check(result.ec == std::errc{} && result.ptr == end, "read invalid register value");
+      }
+
+      history_.Complete(it->first, value);
+      Trace(i, "client read reply " + std::to_string(it->first) + " value " + std::to_string(value));
+      it = node.reads.erase(it);
+    }
   }
 
   bool Connected(std::size_t from, std::size_t to) const {
@@ -766,6 +906,7 @@ class Cluster {
 
   void Send(std::size_t i) {
     ObserveReplicas();
+    PollClientReads(i);
     for (auto& request : nodes_[i].driver->TakeRequests()) {
       const auto target = std::ranges::find(peers_, request.token.peer);
       Check(target != peers_.end(), "unknown destination");
@@ -872,6 +1013,7 @@ class Cluster {
   bool network_faults_ = false;
   std::optional<std::pair<std::size_t, uint64_t>> slow_replies_;
   std::vector<std::string>& trace_;
+  History history_;
   std::minstd_rand random_;
   uint32_t seed_;
   bool interrupt_cut_;
@@ -889,9 +1031,8 @@ class Cluster {
 int main(int argc, char** argv) {
   uint32_t seed = 1;
   bool print_trace = false;
-  bool faults = false;
-  bool interrupt_cut = false;
-  bool snapshot_catchup = false;
+  constexpr std::array<std::string_view, 4> modes{"--faults", "--cut", "--snapshot", "--clients"};
+  std::string_view mode;
   bool have_seed = false;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg(argv[i]);
@@ -900,59 +1041,53 @@ int main(int argc, char** argv) {
       continue;
     }
 
-    if (!faults && !interrupt_cut && !snapshot_catchup) {
-      if (arg == "--faults") {
-        faults = true;
-        continue;
-      }
-
-      if (arg == "--cut") {
-        interrupt_cut = true;
-        continue;
-      }
-
-      if (arg == "--snapshot") {
-        snapshot_catchup = true;
-        continue;
-      }
+    if (mode.empty() && std::ranges::find(modes, arg) != modes.end()) {
+      mode = arg;
+      continue;
     }
 
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot] [--trace]\n";
+      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot | --clients] [--trace]\n";
       return 2;
     }
 
     have_seed = true;
   }
 
-  const auto mode = faults ? " --faults" : interrupt_cut ? " --cut" : snapshot_catchup ? " --snapshot" : "";
+  const auto replay = std::to_string(seed) + (mode.empty() ? "" : " " + std::string(mode));
   std::vector<std::string> trace;
   int run = 1;
   const auto simulate = [&] {
-    Cluster cluster(seed, trace, interrupt_cut);
-    if (faults) {
+    Cluster cluster(seed, trace, mode == "--cut");
+    if (mode == "--faults") {
       cluster.RunFaults();
-    } else if (snapshot_catchup) {
+    } else if (mode == "--snapshot") {
       cluster.RunSnapshotCatchUp();
+    } else if (mode == "--clients") {
+      cluster.RunClientHistory();
     } else {
       cluster.Run();
     }
   };
   try {
+    if (mode == "--clients") {
+      CheckHistorySearch();
+    }
+
     simulate();
     const auto first = std::exchange(trace, {});
     ++run;
     simulate();
     Check(first == trace, "same seed produced different traces");
-    std::cout << "Seed " << seed << mode << ": " << trace.size() << " trace events\n";
+    std::cout << "Seed " << replay << ": " << trace.size() << " trace events\n";
     if (print_trace) {
       for (const auto& entry : trace) {
         std::cout << entry << '\n';
       }
     }
   } catch (const std::exception& error) {
-    std::cerr << "Seed " << seed << mode << " run " << run << ": " << error.what() << '\n';
+    std::cerr << "Seed " << replay << " run " << run << ": " << error.what() << '\n';
     constexpr std::size_t kRecentEvents = 80;
     const auto start = print_trace || trace.size() <= kRecentEvents ? 0 : trace.size() - kRecentEvents;
     std::cerr << "Events " << start << ".." << trace.size() << '\n';

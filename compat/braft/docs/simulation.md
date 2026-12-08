@@ -54,6 +54,17 @@ learner rejects the old completion while the newer install is pending.
 It publishes and restores the newer snapshot, joins the voter set, then
 reopens and applies another write.
 
+Run `./build/quorumkit_driver_simulation 42 --clients --trace` to check
+client history for a single register. The simulated host responds to a
+write when its entry applies. It returns a read after a no-op barrier
+applies.
+Reads and writes overlap before isolation and after a new election. The
+checker looks for a sequential history that preserves the order of
+nonoverlapping operations and returns the observed values. It allows a
+write with no reply to take effect. This check covers the recorded
+histories with no-op barriers. It does not cover fresh-quorum reads or
+leases.
+
 The simulator uses the same driver and disk codecs as the live adapter.
 It runs without a network listener. The scripted run checks repair of a
 partial record header. Disk fixtures also check a cut between segment

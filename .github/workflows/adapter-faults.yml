@@ -30,4 +30,6 @@ jobs:
         run: |
           for seed in $(seq 1 128); do
             ./build/quorumkit_driver_simulation "$seed" --faults
+            ./build/quorumkit_driver_simulation "$seed" --snapshot
+            ./build/quorumkit_driver_simulation "$seed" --clients
           done

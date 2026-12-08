@@ -77,8 +77,10 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
     add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
     add_test(NAME quorumkit-simulation-faults-${seed} COMMAND quorumkit_driver_simulation ${seed} --faults)
     add_test(NAME quorumkit-simulation-snapshot-${seed} COMMAND quorumkit_driver_simulation ${seed} --snapshot)
+    add_test(NAME quorumkit-simulation-clients-${seed} COMMAND quorumkit_driver_simulation ${seed} --clients)
     set_tests_properties(quorumkit-simulation-${seed} quorumkit-simulation-faults-${seed}
-      quorumkit-simulation-snapshot-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
+      quorumkit-simulation-snapshot-${seed} quorumkit-simulation-clients-${seed}
+      PROPERTIES LABELS simulation TIMEOUT 20)
   endforeach()
 
   add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
