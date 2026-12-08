@@ -90,6 +90,12 @@ read from disk. The first grant is the synced self vote. A failed write
 can leave the old term or the new term and vote. Neither result can
 start a campaign or act as leader.
 
+`delivered_grant_was_synced` ties each new vote message to the request
+that selected the term and candidate on disk. A failed write adds no
+message. `receive_published_grant` counts a message from this storage
+model in the replica ballot. The transport still has to route it back
+to the candidate that made the request.
+
 `grant_follows_comparison` identifies the candidate's log at campaign
 start and the voter's log when it writes the vote. The grant means the
 candidate had a newer last term or at least as many entries in the case
