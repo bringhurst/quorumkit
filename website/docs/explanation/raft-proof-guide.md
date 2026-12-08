@@ -357,10 +357,9 @@ the append plan. `failed_append_keeps_commit` preserves the entries the
 replica knew were committed during the cut and replacement.
 `failed_append_was_proposed` traces each surviving command to its
 original index. `failed_same_term_append_keeps_proposal` protects a
-prefix from replays in the term that wrote it. The cut leaves the common
-entries in place even if the follower has not learned a commit. The
-same-term replay result covers one failed append from an ordinary
-fixed voter history.
+prefix from replays in the term that wrote it, even after earlier
+interrupted writes. The cut leaves the common entries in place even if
+the follower has not learned a commit.
 
 `StorageReached` allows repeated interrupted appends followed by restart
 and ordinary cluster steps. `StorageReached.election_safety` proves that

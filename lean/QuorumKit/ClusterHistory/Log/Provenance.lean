@@ -364,7 +364,7 @@ theorem accepted_append_covers_prefix {voters cluster append edit} (reached : Re
   · rw [batch, List.length_take, ← List.take_take, List.take_length]
 
 private theorem accepted_batch_from_send {voters atSend before append prev count edit}
-    (reached : Reached voters atSend) (later : Continues voters atSend before)
+    (reached : StorageReached voters atSend) (later : StorageContinues voters atSend before)
     (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
     (planned : ((before.nodes append.recipient).planReceive append).2 = some edit) :
     AcceptedBatch (before.nodes append.recipient).entries ((before.nodes append.recipient).receiveAppend append).entries
@@ -374,9 +374,9 @@ private theorem accepted_batch_from_send {voters atSend before append prev count
   have senderTrace : Traces before.proposals (atSend.nodes append.sender).entries := by
     intro offset entry present
     obtain ⟨write, member, index, command, path⟩ :=
-      (reached_traced reached.with_storage).disk append.sender offset entry present
-    exact ⟨write, proposal_stays_in_history later member, index, command, path⟩
-  exact accepted_prefix now.with_storage ((reached_traced now.with_storage).disk append.recipient) senderTrace
+      (reached_traced reached).disk append.sender offset entry present
+    exact ⟨write, later.proposal_stays_in_history member, index, command, path⟩
+  exact accepted_prefix now ((reached_traced now).disk append.recipient) senderTrace
     ⟨boundary, count, batch⟩ planned
 
 /-- The receiver now has the prefix through the last index in a batch
@@ -387,13 +387,13 @@ theorem accepted_append_matches_sent_log {voters atSend before append prev count
     (planned : ((before.nodes append.recipient).planReceive append).2 = some edit) :
     (atSend.nodes append.sender).entries.take append.through <+:
       ((before.nodes append.recipient).receiveAppend append).entries :=
-  (accepted_batch_from_send reached later made planned).covered
+  (accepted_batch_from_send reached.with_storage later.with_storage made planned).covered
 
 /-- An append from a compatible log leaves the common prefix in place.
 Use the sender log at the original send even if its disk now differs.
 The receiver needs no commit index to preserve this prefix. -/
-theorem append_keeps_comparable_prefix {voters atSend before append prev count}
-    (reached : Reached voters atSend) (later : Continues voters atSend before)
+theorem StorageReached.append_keeps_comparable_prefix {voters atSend before append prev count}
+    (reached : StorageReached voters atSend) (later : StorageContinues voters atSend before)
     (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
     {common : List Entry} (localHas : common <+: (before.nodes append.recipient).entries)
     (compatible : common <+: (atSend.nodes append.sender).entries ∨ (atSend.nodes append.sender).entries <+: common) :
@@ -403,6 +403,14 @@ theorem append_keeps_comparable_prefix {voters atSend before append prev count}
   | some edit =>
     have merged := accepted_batch_from_send reached later made planned
     simpa [Cluster.handleAppend, Cluster.update] using merged.keeps common localHas compatible
+
+theorem append_keeps_comparable_prefix {voters atSend before append prev count}
+    (reached : Reached voters atSend) (later : Continues voters atSend before)
+    (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
+    {common : List Entry} (localHas : common <+: (before.nodes append.recipient).entries)
+    (compatible : common <+: (atSend.nodes append.sender).entries ∨ (atSend.nodes append.sender).entries <+: common) :
+    common <+: ((before.handleAppend append).nodes append.recipient).entries :=
+  reached.with_storage.append_keeps_comparable_prefix later.with_storage made localHas compatible
 
 /-- A disk entry and the prefix through it match an earlier proposal. -/
 theorem StorageReached.replica_prefix_was_proposed {voters cluster} (reached : StorageReached voters cluster)

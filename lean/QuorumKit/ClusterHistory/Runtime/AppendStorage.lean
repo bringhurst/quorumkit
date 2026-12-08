@@ -92,14 +92,14 @@ theorem failed_append_keeps_shared_prefix {node sender stopped : Node} {append :
 
 /-- A failed same-term replay preserves an earlier proposal even when
 it reaches the cut and writes none of the replacement batch. -/
-theorem failed_same_term_append_keeps_proposal {voters before append stopped disk} (reached : Reached voters before)
+theorem failed_same_term_append_keeps_proposal {voters before append stopped disk} (reached : StorageReached voters before)
     (queued : Message.append append ∈ before.network) (write : Proposal) (member : write ∈ before.proposals)
     (sameTerm : append.term = write.entry.term)
     (localHas : write.prior ++ [write.entry] <+: (before.nodes append.recipient).entries)
     (failed : (before.nodes append.recipient).afterFailedAppend append disk = some stopped) :
     write.prior ++ [write.entry] <+: stopped.entries := by
   obtain ⟨_, _, _, ⟨_, _, made⟩, compatible⟩ :=
-    same_term_send_comparable_proposal reached queued write member sameTerm
+    reached.same_term_send_comparable_proposal queued write member sameTerm
   exact failed_append_keeps_shared_prefix made localHas compatible failed
 
 private theorem append_delivered {voters cluster append} {slot : Nat} (reached : Reached voters cluster)

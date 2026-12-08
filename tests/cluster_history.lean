@@ -159,6 +159,13 @@ private def stopDuringExtension : Option Cluster := do
 example : stopDuringExtension.map (fun cluster => ((cluster.nodes 2).committed, entriesAt 2 cluster)) =
     some (0, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
 
+example : (do
+    let stopped ← stopDuringExtension
+    let reopened ← step voters stopped (.restart 2)
+    let stoppedAgain ← failAppend reopened 0 (.suffix 0)
+    some ((stoppedAgain.nodes 2).committed, entriesAt 2 stoppedAgain)) =
+    some (0, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+
 /-- Two wins with the prefix from term two. When three comes back, its
 third entry differs. The batch skips the matching second entry and
 replaces the third. A replay after the fourth entry keeps the longer log. -/
