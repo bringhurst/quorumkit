@@ -34,7 +34,7 @@ theorem QuorumCommit.shared_vote {voters before last record} (cert : QuorumCommi
   have elected := (winning_campaign_has_grants final campaign won).1
   obtain ⟨voter, _, matched, counted⟩ := majorities_intersect voters _ _ cert.quorum elected
   have vote := List.contains_iff_mem.mp counted
-  obtain ⟨disk, atDisk, sinceWrite, diskTerm, copied⟩ := (cert.writes voter (of_decide_eq_true matched)).written
+  obtain ⟨disk, ⟨atDisk, sinceWrite⟩, diskTerm, copied⟩ := (cert.writes voter (of_decide_eq_true matched)).written
   have prefixOnDisk := (chosen.trans cert.chosen) ▸ copied
 
   -- The matching entry on this voter's disk traces to the very proposal

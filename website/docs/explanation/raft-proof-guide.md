@@ -381,8 +381,12 @@ A term and index still name one original proposal and its prefix.
 later write failures to the successful write that sent it.
 `StorageReached.acknowledgment_matches_live_leader` compares that write
 to the leader's log when it counts the reply. A failed append has no reply
-of its own. Leader completeness and apply agreement still use the history
-without interrupted suffix writes.
+of its own. `StorageReached.counted_match_is_durable` keeps the original
+write behind each match index. `StorageReached.committed_prefix_has_quorum`
+links a leader's commit to those writes. The quorum's writes can occur
+at different steps and need not describe the voters' current disks.
+Leader completeness and apply agreement still use the history without
+interrupted suffix writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the
