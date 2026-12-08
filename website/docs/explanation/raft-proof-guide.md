@@ -355,13 +355,12 @@ forgets its commit index.
 [`AppendStorage.lean`][append-storage] relates the recovered disk to
 the append plan. `failed_append_keeps_commit` preserves the entries the
 replica knew were committed during the cut and replacement.
-`failed_suffix_was_proposed`
-traces each surviving command to its original index by comparing the
-partial disk to the full edit. `failed_same_term_append_keeps_proposal`
-also protects a prefix from replays in the term that wrote it. The cut
-leaves the common entries in place even if the follower has not learned
-a commit. These prefix and provenance results cover one failed append
-from a fixed voter history.
+`failed_append_was_proposed` traces each surviving command to its
+original index. `failed_same_term_append_keeps_proposal` protects a
+prefix from replays in the term that wrote it. The cut leaves the common
+entries in place even if the follower has not learned a commit. The
+same-term replay result covers one failed append from an ordinary
+fixed voter history.
 
 `StorageReached` allows repeated interrupted appends followed by restart
 and ordinary cluster steps. `StorageReached.election_safety` proves that
@@ -372,8 +371,12 @@ names the last surviving entry and the terms stay in order throughout the
 history. The stored term is at least as high as every term in the log.
 These rules let a voter compare logs by their tips.
 
-The proofs of log matching, leader completeness, and apply agreement
-still use the history without interrupted suffix writes.
+`StorageReached.log_matching` also covers repeated interrupted appends.
+The proof traces a partial cut to the old log and a partial replacement
+to the full planned edit. The comparison does not send an acknowledgment.
+A term and index still name one original proposal and its prefix.
+Leader completeness and apply agreement still use the history without
+interrupted suffix writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the

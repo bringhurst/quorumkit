@@ -107,18 +107,23 @@ private theorem append_delivered {voters cluster append} {slot : Nat} (reached :
     Reached voters (cluster.handleAppend append) :=
   .next reached (.append slot) (by simp [step, queued, online])
 
+private theorem append_stopped {voters cluster append stopped disk} {slot : Nat}
+    (reached : StorageReached voters cluster) (queued : cluster.network[slot]? = some (.append append))
+    (online : (cluster.nodes append.recipient).online = true)
+    (failed : (cluster.nodes append.recipient).afterFailedAppend append disk = some stopped) :
+    StorageReached voters (cluster.update append.recipient stopped) :=
+  reached.appendFailure slot disk (by simp [failAppend, queued, online, failed])
+
 /-- A disk recovered from an interrupted append has ordered terms and the
-correct last index and term for its next vote comparison. A partial edit
-uses the tip of the surviving prefix, not the tip of the original batch. -/
+correct last index and term for its next vote comparison. The tip names
+the last record that survived. -/
 theorem failed_append_recovers_log {voters cluster append stopped disk} {slot : Nat}
     (reached : StorageReached voters cluster) (queued : cluster.network[slot]? = some (.append append))
     (online : (cluster.nodes append.recipient).online = true)
     (failed : (cluster.nodes append.recipient).afterFailedAppend append disk = some stopped) :
     stopped.HasDiskTip ∧ OrderedTerms stopped.hard.term stopped.entries := by
-  let after := cluster.update append.recipient stopped
-  have taken : failAppend cluster slot disk = some after := by simp [failAppend, queued, online, failed, after]
-  have later := reached.appendFailure slot disk taken
-  simpa [after, Cluster.update] using And.intro (later.disk_tip append.recipient) (later.disk_terms append.recipient)
+  have later := append_stopped reached queued online failed
+  simpa [Cluster.update] using And.intro (later.disk_tip append.recipient) (later.disk_terms append.recipient)
 
 private theorem interruptedEdit_full {node : Node} {append : Append} {edit : AppendEdit}
     (planned : (node.planReceive append).2 = some edit) (tip : (node.receiveAppend append).HasDiskTip) :
@@ -137,20 +142,24 @@ private theorem interruptedEdit_full {node : Node} {append : Append} {edit : App
   rw [entries, ← tip.term, index]
   rfl
 
-/-- Each recovered command in a partial edit came from a proposal at
-that index. Compare with the full edit to trace the entry. That edit is
-used only for comparison. It did not run or send a reply. -/
+/-- Each recovered entry came from a proposal at that index. The
+interrupted call does not create a proposal or send a reply. -/
+theorem failed_append_was_proposed {voters cluster append stopped disk}
+    (reached : StorageReached voters cluster) {slot : Nat}
+    (queued : cluster.network[slot]? = some (.append append)) (online : (cluster.nodes append.recipient).online = true)
+    (failed : (cluster.nodes append.recipient).afterFailedAppend append disk = some stopped)
+    {offset : Nat} {entry : Entry} (present : stopped.entries[offset]? = some entry) :
+    Issued cluster.proposals offset entry :=
+  (append_stopped reached queued online failed).replica_entry_was_proposed append.recipient offset entry
+    (by simpa [Cluster.update] using present)
+
 theorem failed_suffix_was_proposed {voters cluster append stopped written}
     (reached : Reached voters cluster) {slot : Nat}
     (queued : cluster.network[slot]? = some (.append append)) (online : (cluster.nodes append.recipient).online = true)
     (failed : (cluster.nodes append.recipient).afterFailedAppend append (.suffix written) = some stopped)
     {offset : Nat} {entry : Entry} (present : stopped.entries[offset]? = some entry) :
-    Issued cluster.proposals offset entry := by
-  obtain ⟨within, found⟩ := List.getElem?_eq_some_iff.mp present
-  have writtenInFull := List.prefix_iff_getElem?.mp (failed_suffix_prefix failed) offset within
-  have delivered := append_delivered reached queued online
-  exact replica_entry_was_proposed delivered append.recipient offset entry (by
-    simpa [Cluster.handleAppend, Cluster.update, found] using writtenInFull)
+    Issued cluster.proposals offset entry :=
+  failed_append_was_proposed reached.with_storage queued online failed present
 
 /-- An interrupted request cannot publish an append reply. -/
 theorem failed_append_sends_nothing {cluster after slot disk} (taken : failAppend cluster slot disk = some after) :

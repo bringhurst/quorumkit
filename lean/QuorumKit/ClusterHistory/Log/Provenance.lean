@@ -71,27 +71,33 @@ private theorem traces_of_prefix {proposals entries shorter} (known : Traces pro
 /-- When terms match, both entries came from the same write. That write
 records one command and one prefix. This applies to a disk log and a copy
 in flight as well as to two disks. -/
-theorem same_term_same_origin {voters cluster} (reached : Reached voters cluster) {a b : List Entry}
+theorem StorageReached.same_term_same_origin {voters cluster} (reached : StorageReached voters cluster) {a b : List Entry}
     {offset : Nat} {x y : Entry} (first : PrefixOrigin cluster.proposals a offset x)
     (second : PrefixOrigin cluster.proposals b offset y) (term : x.term = y.term) :
     x = y ∧ a.take (offset + 1) = b.take (offset + 1) := by
   obtain ⟨p, memberP, indexP, entryP, logP⟩ := first
   obtain ⟨q, memberQ, indexQ, entryQ, logQ⟩ := second
-  have same := proposals_same_term_index reached p q memberP memberQ
+  have same := reached.proposals_same_term_index p q memberP memberQ
     (congrArg Entry.term entryP |>.trans (term.trans (congrArg Entry.term entryQ).symm))
     (indexP.trans indexQ.symm)
   subst q
   exact ⟨entryP.symm.trans entryQ, logP.symm.trans logQ⟩
 
-private theorem same_term_same_prefix {voters cluster} (reached : Reached voters cluster)
+theorem same_term_same_origin {voters cluster} (reached : Reached voters cluster) {a b : List Entry}
+    {offset : Nat} {x y : Entry} (first : PrefixOrigin cluster.proposals a offset x)
+    (second : PrefixOrigin cluster.proposals b offset y) (term : x.term = y.term) :
+    x = y ∧ a.take (offset + 1) = b.take (offset + 1) :=
+  reached.with_storage.same_term_same_origin first second term
+
+private theorem same_term_same_prefix {voters cluster} (reached : StorageReached voters cluster)
     {a b : List Entry} (first : Traces cluster.proposals a) (second : Traces cluster.proposals b)
     {offset : Nat} {x y : Entry} (xa : a[offset]? = some x) (yb : b[offset]? = some y) (term : x.term = y.term) :
     x = y ∧ a.take (offset + 1) = b.take (offset + 1) :=
-  same_term_same_origin reached (first offset x xa) (second offset y yb) term
+  reached.same_term_same_origin (first offset x xa) (second offset y yb) term
 
 /-- Index zero has no command before the batch. For a positive index,
 look up the element one position earlier in the list and compare its term. -/
-private theorem matched_previous_prefix {voters cluster} (reached : Reached voters cluster)
+private theorem matched_previous_prefix {voters cluster} (reached : StorageReached voters cluster)
     {a b : List Entry} (first : Traces cluster.proposals a) (second : Traces cluster.proposals b)
     (prev : Nat) (term : UInt64)
     (xa : termAt Entry.term (commandLog a) prev = some term)
@@ -188,7 +194,7 @@ private structure AcceptedBatch (old written sender : List Entry) (through : Nat
   covered : sender.take through <+: written
   keeps : ∀ common : List Entry, common <+: old → (common <+: sender ∨ sender <+: common) → common <+: written
 
-private theorem accepted_prefix {voters cluster append edit sender} (reached : Reached voters cluster)
+private theorem accepted_prefix {voters cluster append edit sender} (reached : StorageReached voters cluster)
     (receiverTrace : Traces cluster.proposals (cluster.nodes append.recipient).entries)
     (senderTrace : Traces cluster.proposals sender) (source : BatchSource append sender)
     (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
@@ -223,19 +229,22 @@ private theorem accepted_prefix {voters cluster append edit sender} (reached : R
         localHas senderHas edited
   · contradiction
 
-private theorem traced_receive {voters cluster append} (reached : Reached voters cluster) (traced : Traced cluster)
+private theorem trace_full_edit {voters cluster append} (reached : StorageReached voters cluster)
+    (traced : Traced cluster) (sent : Message.append append ∈ cluster.network) :
+    Traces cluster.proposals ((cluster.nodes append.recipient).receiveAppend append).entries := by
+  cases planned : ((cluster.nodes append.recipient).planReceive append).2 with
+  | none => simpa [Node.receiveAppend, planned] using traced.disk append.recipient
+  | some edit =>
+    obtain ⟨_, senderTrace, source⟩ := traced.network append sent
+    obtain ⟨origin, _, _⟩ := accepted_prefix reached (traced.disk _) senderTrace source planned
+    rcases origin with kept | copied
+    · rw [kept]
+      exact traced.disk append.recipient
+    · exact traces_of_prefix senderTrace copied
+
+private theorem traced_receive {voters cluster append} (reached : StorageReached voters cluster) (traced : Traced cluster)
     (sent : Message.append append ∈ cluster.network) : Traced (cluster.handleAppend append) := by
-  have written : Traces cluster.proposals ((cluster.nodes append.recipient).receiveAppend append).entries := by
-    cases planned : ((cluster.nodes append.recipient).planReceive append).2 with
-    | none => simpa [Node.receiveAppend, planned] using traced.disk append.recipient
-    | some edit =>
-      obtain ⟨_, senderTrace, source⟩ := traced.network append sent
-      obtain ⟨origin, _, _⟩ := accepted_prefix reached (traced.disk _) senderTrace source planned
-      rcases origin with kept | copied
-      · rw [kept]
-        exact traced.disk append.recipient
-      · exact traces_of_prefix senderTrace copied
-  have updated := traced_update (peer := append.recipient) traced written
+  have updated := traced_update (peer := append.recipient) traced (trace_full_edit reached traced sent)
   refine ⟨updated.disk, ?_⟩
   intro packet member
   apply traced.network packet
@@ -243,7 +252,7 @@ private theorem traced_receive {voters cluster append} (reached : Reached voters
   dsimp only at member
   split at member <;> simpa using member
 
-private theorem traced_step {voters before after} (reached : Reached voters before) (traced : Traced before)
+private theorem traced_step {voters before after} (reached : StorageReached voters before) (traced : Traced before)
     (taken : StepFacts voters before after) : Traced after := by
   cases taken with
   | start _ _ _ _ => exact traced_start traced
@@ -272,10 +281,29 @@ private theorem traced_step {voters before after} (reached : Reached voters befo
     exact traced_update traced (traced.disk peer)
   | unchanged => exact traced
 
-private theorem reached_traced {voters cluster} (reached : Reached voters cluster) : Traced cluster := by
+private theorem traced_failed_append {voters cluster after slot disk} (reached : StorageReached voters cluster)
+    (traced : Traced cluster) (taken : failAppend cluster slot disk = some after) : Traced after := by
+  obtain ⟨append, stopped, queued, _, failed, rfl⟩ := failAppend_result taken
+  apply traced_update traced
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ traced.disk append.recipient
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ traced.disk append.recipient
+  | cut kept => exact traces_of_prefix (traced.disk append.recipient) (failed_cut_prefix failed)
+  | suffix written =>
+    -- Trace the surviving entries against the planned edit. There is no
+    -- acknowledgment in this step.
+    have sent := List.mem_of_getElem? queued
+    exact traces_of_prefix (trace_full_edit reached traced sent) (failed_suffix_prefix failed)
+
+private theorem reached_traced {voters cluster} (reached : StorageReached voters cluster) : Traced cluster := by
   induction reached with
   | initial => exact ⟨by simp [Traces], by simp⟩
   | next prior _ taken ih => exact traced_step prior ih (step_facts taken)
+  | appendFailure prior _ _ taken ih => exact traced_failed_append prior ih taken
 
 private theorem source_covers_index {append entries} (source : BatchSource append entries) :
     append.through ≤ entries.length := by
@@ -294,10 +322,10 @@ theorem accepted_append_matches_source {voters cluster append edit entries} (rea
     (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
     append.through ≤ entries.length ∧
       entries.take append.through = ((cluster.handleAppend append).nodes append.recipient).entries.take append.through := by
-  have traced := reached_traced reached
+  have traced := reached_traced reached.with_storage
   have source : BatchSource append entries := ⟨boundary, batch⟩
   have through := source_covers_index source
-  have covered := (accepted_prefix reached (traced.disk _) (traces_of_prefix (traced.disk _) sentPrefix)
+  have covered := (accepted_prefix reached.with_storage (traced.disk _) (traces_of_prefix (traced.disk _) sentPrefix)
     source planned).covered
   have exactPrefix := List.prefix_iff_eq_take.mp covered
   rw [List.length_take_of_le through] at exactPrefix
@@ -314,9 +342,9 @@ theorem accepted_append_covers_prefix {voters cluster append edit} (reached : Re
       termAt Entry.term (commandLog source) append.request.prevIndex = some append.request.prevTerm ∧
       source.take append.through = ((cluster.handleAppend append).nodes append.recipient).entries.take append.through ∧
       (source.drop append.request.prevIndex).take append.request.entries.length = append.request.entries := by
-  have traced := reached_traced reached
+  have traced := reached_traced reached.with_storage
   obtain ⟨entries, senderTrace, source⟩ := traced.network append sent
-  have covered := (accepted_prefix reached (traced.disk _) senderTrace source planned).covered
+  have covered := (accepted_prefix reached.with_storage (traced.disk _) senderTrace source planned).covered
   have through := source_covers_index source
   obtain ⟨boundary, count, batch⟩ := source
   refine ⟨entries, through, boundary, ?_, ?_⟩
@@ -336,9 +364,10 @@ private theorem accepted_batch_from_send {voters atSend before append prev count
   have senderTrace : Traces before.proposals (atSend.nodes append.sender).entries := by
     intro offset entry present
     obtain ⟨write, member, index, command, path⟩ :=
-      (reached_traced reached).disk append.sender offset entry present
+      (reached_traced reached.with_storage).disk append.sender offset entry present
     exact ⟨write, proposal_stays_in_history later member, index, command, path⟩
-  exact accepted_prefix now ((reached_traced now).disk append.recipient) senderTrace ⟨boundary, count, batch⟩ planned
+  exact accepted_prefix now.with_storage ((reached_traced now.with_storage).disk append.recipient) senderTrace
+    ⟨boundary, count, batch⟩ planned
 
 /-- The receiver now has the prefix through the last index in a batch
 from this send. The sender's disk may have changed since the send. -/
@@ -366,21 +395,21 @@ theorem append_keeps_comparable_prefix {voters atSend before append prev count}
     simpa [Cluster.handleAppend, Cluster.update] using merged.keeps common localHas compatible
 
 /-- A disk entry and the prefix through it match an earlier proposal. -/
-theorem replica_prefix_was_proposed {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.replica_prefix_was_proposed {voters cluster} (reached : StorageReached voters cluster)
     (peer : Peer) (offset : Nat) (entry : Entry) (present : (cluster.nodes peer).entries[offset]? = some entry) :
     PrefixOrigin cluster.proposals (cluster.nodes peer).entries offset entry :=
   (reached_traced reached).disk peer offset entry present
 
 /-- The term, command, and offset on disk come from one proposal. -/
-theorem replica_entry_was_proposed {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.replica_entry_was_proposed {voters cluster} (reached : StorageReached voters cluster)
     (peer : Peer) (offset : Nat) (entry : Entry) (present : (cluster.nodes peer).entries[offset]? = some entry) :
     Issued cluster.proposals offset entry := by
-  obtain ⟨write, member, index, command, _⟩ := replica_prefix_was_proposed reached peer offset entry present
+  obtain ⟨write, member, index, command, _⟩ := reached.replica_prefix_was_proposed peer offset entry present
   exact ⟨write, member, index, command⟩
 
 /-- The copy in the network has the same command and index as the leader's
 original proposal. -/
-theorem packet_entry_was_proposed {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.packet_entry_was_proposed {voters cluster} (reached : StorageReached voters cluster)
     (append : Append) (member : Message.append append ∈ cluster.network)
     (offset : Nat) (entry : Entry) (present : append.request.entries[offset]? = some entry) :
     Issued cluster.proposals (append.request.prevIndex + offset) entry := by
@@ -389,5 +418,21 @@ theorem packet_entry_was_proposed {voters cluster} (reached : Reached voters clu
   simp [List.getElem?_take, List.getElem?_drop] at present
   obtain ⟨write, member, index, command, _⟩ := source _ entry present.2
   exact ⟨write, member, index, command⟩
+
+theorem replica_prefix_was_proposed {voters cluster} (reached : Reached voters cluster)
+    (peer : Peer) (offset : Nat) (entry : Entry) (present : (cluster.nodes peer).entries[offset]? = some entry) :
+    PrefixOrigin cluster.proposals (cluster.nodes peer).entries offset entry :=
+  reached.with_storage.replica_prefix_was_proposed peer offset entry present
+
+theorem replica_entry_was_proposed {voters cluster} (reached : Reached voters cluster)
+    (peer : Peer) (offset : Nat) (entry : Entry) (present : (cluster.nodes peer).entries[offset]? = some entry) :
+    Issued cluster.proposals offset entry :=
+  reached.with_storage.replica_entry_was_proposed peer offset entry present
+
+theorem packet_entry_was_proposed {voters cluster} (reached : Reached voters cluster)
+    (append : Append) (member : Message.append append ∈ cluster.network)
+    (offset : Nat) (entry : Entry) (present : append.request.entries[offset]? = some entry) :
+    Issued cluster.proposals (append.request.prevIndex + offset) entry :=
+  reached.with_storage.packet_entry_was_proposed append member offset entry present
 
 end QuorumKit.ClusterHistory

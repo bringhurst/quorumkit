@@ -227,6 +227,17 @@ example : (do
     some ((before.nodes 1).committed, stopped.network.length == before.network.length, entriesAt 1 replayed)) =
     some (1, true, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
 
+/-- Replay can fail in a later phase. This time the cut survives and no
+replacement survives. A final replay gives both peers the same prefix. -/
+example : (do
+    let stopped ← stopDuringCut (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let stoppedAgain ← failAppend reopened 0 (.suffix 0)
+    let reopenedAgain ← step voters stoppedAgain (.restart 1)
+    let delivered ← step voters reopenedAgain (.append 0)
+    some (entriesAt 1 stoppedAgain, entriesAt 1 delivered, entriesAt 2 delivered)) =
+    some ([⟨1, 101⟩], [⟨1, 101⟩, ⟨2, 202⟩], [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
 private def beforeQuorum : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101, .advanceCommit 1]
 
 example : (run beforeQuorum).map (fun c => c.commits.length) = some 0 := by decide
