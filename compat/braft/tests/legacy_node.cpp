@@ -41,6 +41,8 @@
 #include <braft/snapshot_throttle.h>
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
 #include <braft/snapshot.h>
+
+#include "child_process.hpp"
 #endif
 
 #include "quorumkit/braft/rpc.hpp"
@@ -2239,6 +2241,23 @@ int main(int argc, char** argv) {
     const auto options = OptionsForBootstrap(argv[2], braft::PeerId(argv[3]), seed, std::stoll(argv[4]));
     return braft::bootstrap(options) == 0 ? 0 : 1;
   }
+
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  if (argc == 6 && std::string_view(argv[1]) == "round-trip-snapshot-fixture") {
+    Server server;
+    braft::LocalSnapshotStorage storage(argv[2]);
+    storage.set_server_addr(server.peer().addr);
+    assert(storage.init() == 0);
+
+    auto* reader = storage.copy_from(argv[3]);
+    assert(reader);
+    const auto uri = reader->generate_uri_for_copy();
+    assert(!uri.empty());
+    quorumkit::braft::test::RunChild(argv[4], {"copy-snapshot-fixture", argv[5], uri});
+    assert(storage.close(reader) == 0);
+    return 0;
+  }
+#endif
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   if (argc == 4 && std::string_view(argv[1]) == "copy-snapshot-fixture") {
