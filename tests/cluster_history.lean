@@ -1111,6 +1111,11 @@ example {run : Run} (played : play secondHandoff = some run) (peer : Peer) :
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 
+example {run : Run} (played : play secondHandoff = some run) {peer : Peer} {campaign : Campaign}
+    (active : (run.cluster.nodes peer).campaign = some campaign) :
+    campaign.term = (run.cluster.nodes peer).hard.term :=
+  (play_reaches secondHandoff .initial played).ballots_at_term peer campaign active
+
 example {run : Run} (played : play secondHandoff = some run) {win : Win} (recorded : win ∈ run.wins) :
     elected win.configuration win.campaign = true ∧ GrantHistory.Supported run.cluster.grants win.campaign :=
   (play_reaches secondHandoff .initial played).winning_quorum recorded

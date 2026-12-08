@@ -179,6 +179,32 @@ theorem receiveVoteReply_ballot (state : ReplicaState) (reply : VoteReply) :
         split <;> rfl
     · exact Or.inl (by simp [paired, role])
 
+private theorem receiveVoteReply_hard_with_ballot {state : ReplicaState} {reply : VoteReply} {configuration campaign}
+    (active : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
+    (receiveVoteReply state reply).hard = state.hard := by
+  cases role : state.role with
+  | follower | leader _ _ _ => simp [receiveVoteReply, role]
+  | candidate voters prior =>
+    by_cases paired : reply.requestTerm = prior.term ∧ isVoter voters reply.peer = true
+    · by_cases higher : state.hard.term < reply.term
+      · simp [receiveVoteReply, role, paired, observeTerm, higher, Role.ballot] at active
+      · simp [receiveVoteReply, role, paired, higher]
+    · simp [receiveVoteReply, role, paired]
+
+/-- A reply either ends the ballot or keeps its term in sync with the
+hard state. Counting a vote cannot put the ballot in another term. -/
+theorem receiveVoteReply_ballot_term {state : ReplicaState} {reply : VoteReply} {configuration campaign}
+    (before : ∀ voters prior, state.role.ballot = some (voters, prior) → prior.term = state.hard.term)
+    (active : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
+    campaign.term = (receiveVoteReply state reply).hard.term := by
+  rw [receiveVoteReply_hard_with_ballot active]
+  rcases receiveVoteReply_ballot state reply with same | gone | ⟨voters, prior, candidate, counted⟩
+  · exact before configuration campaign (same.symm.trans active)
+  · rw [gone] at active
+    contradiction
+  · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj (active.symm.trans counted))
+    exact (recordGrant_keeps_candidate_term _ _ _).2.trans (before voters prior (by simp [candidate, Role.ballot]))
+
 def receiveVote (state : ReplicaState) (request : VoteRequest) : ReplicaState × Bool :=
   let (hard, granted) := step state.hard request
   let updated := if state.hard.term < hard.term then { hard, role := .follower } else { state with hard }

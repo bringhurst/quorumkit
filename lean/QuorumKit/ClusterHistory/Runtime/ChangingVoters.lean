@@ -1493,4 +1493,207 @@ theorem Reached.reply_win_compares_records {rules : Rules} {run after : Run} (re
   exact ⟨grant, starting, launched, voting, delivered, queued, candidate.symm, term, vote, prior, heard, toVote,
     toReply, started, campaignTerm.trans term, compared⟩
 
+/-- An active ballot uses the term that its replica has on disk. -/
+def Run.BallotsAtTerm (run : Run) : Prop :=
+  ∀ peer campaign, (run.cluster.nodes peer).campaign = some campaign → campaign.term = (run.cluster.nodes peer).hard.term
+
+private theorem Run.start_keeps_ballots_at_term {rules : Rules} {before after : Run} {peer write}
+    (known : before.BallotsAtTerm) (started : before.start rules peer write = some after) : after.BallotsAtTerm := by
+  cases online : (before.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at started
+  | true =>
+    cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at started
+    | some result =>
+      cases running : result.live with
+      | none =>
+        simp [Run.start, online, saved, running] at started
+        subst after
+        intro id campaign active
+        by_cases same : id = peer
+        · simp [Cluster.update, Node.afterCrash, same] at active
+        · exact (by simpa [Cluster.update, same] using known id campaign (by simpa [Cluster.update, same] using active))
+      | some live =>
+        obtain ⟨synced, first, ballot, term, _, _, durable, _⟩ := writeCampaign_supports saved running
+        subst write
+        simp [Run.start, online, saved, running] at started
+        subst after
+        intro id campaign active
+        by_cases same : id = peer
+        · subst id
+          simp [Run.saveBallot, Cluster.update, ballot] at active
+          subst campaign
+          simpa [Run.saveBallot, Cluster.update, durable] using term.symm
+        · simpa [Run.saveBallot, Cluster.update, same] using
+            known id campaign (by simpa [Run.saveBallot, Cluster.update, same] using active)
+
+private theorem Run.reply_keeps_ballots_at_term {rules : Rules} {before after : Run} {slot : Nat}
+    (known : before.BallotsAtTerm) (taken : before.reply rules slot = some after) : after.BallotsAtTerm := by
+  obtain ⟨grant, _, rfl⟩ := Run.reply_result taken
+  intro id campaign active
+  by_cases same : id = grant.candidate
+  · subst id
+    simp [Run.saveBallot, Cluster.update] at active ⊢
+    obtain ⟨_, counted⟩ := active
+    apply receiveVoteReply_ballot_term _ counted
+    intro priorVoters prior live
+    rw [Run.replica_hard]
+    apply known grant.candidate prior
+    have projected := congrArg (Option.map Prod.snd) live
+    simpa [Run.replica_ballot, Option.map_map, Function.comp_def] using projected
+  · simpa [Run.saveBallot, Cluster.update, same] using
+      known id campaign (by simpa [Run.saveBallot, Cluster.update, same] using active)
+
+private theorem Run.BallotsAtTerm.update {before : Run} (known : before.BallotsAtTerm)
+    {peer : Peer} {next : Node}
+    (kept : ∀ campaign, next.campaign = some campaign →
+      (before.cluster.nodes peer).campaign = some campaign ∧ next.hard.term = (before.cluster.nodes peer).hard.term) :
+    ({ before with cluster := before.cluster.update peer next } : Run).BallotsAtTerm := by
+  intro id campaign active
+  by_cases same : id = peer
+  · subst id
+    have ⟨prior, term⟩ := kept campaign (by simpa [Cluster.update] using active)
+    simpa [Cluster.update] using (known peer campaign prior).trans term.symm
+  · simpa [Cluster.update, same] using known id campaign (by simpa [Cluster.update, same] using active)
+
+private theorem Run.BallotsAtTerm.writeLocal {before : Run} (known : before.BallotsAtTerm)
+    {peer command next} (term : next.hard.term = (before.cluster.nodes peer).hard.term) :
+    (before.writeLocal peer command next).BallotsAtTerm :=
+  known.update (fun _ active => ⟨active, term⟩)
+
+private theorem Run.BallotsAtTerm.stop {before : Run} (known : before.BallotsAtTerm) (peer : Peer) :
+    (before.stop peer).BallotsAtTerm :=
+  known.update (by simp [Node.afterCrash])
+
+private theorem Run.propose_keeps_ballots_at_term {rules : Rules} {before after : Run} {peer command}
+    (known : before.BallotsAtTerm) (taken : before.propose rules peer command = some after) : after.BallotsAtTerm := by
+  cases admitted : before.admitProposal rules peer command with
+  | none => simp [Run.propose, admitted] at taken
+  | some _ =>
+    cases assigned : appendLocal (before.replica rules peer) maxTerm with
+    | none => simp [Run.propose, admitted, assigned] at taken
+    | some next =>
+      simp [Run.propose, admitted, assigned] at taken
+      subst after
+      obtain ⟨_, _, term, _, _⟩ := appendLocal_extends _ _ _ assigned
+      exact known.writeLocal (by simpa only [Run.replica_hard] using term)
+
+private theorem Run.configure_keeps_ballots_at_term {rules : Rules} {before after : Run} {peer command change result}
+    (known : before.BallotsAtTerm) (taken : before.configure rules peer command change result = some after) :
+    after.BallotsAtTerm := by
+  cases plan : before.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    obtain ⟨appended, _, _⟩ := Run.configurationPlan plan
+    have term := (appendMembership_preserves_vote appended).1
+    have written := known.writeLocal (command := command) (by simpa only [Run.replica_hard] using term)
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      exact taken ▸ written
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · exact known.stop peer
+      · exact written.stop peer
+
+private theorem Run.commit_keeps_ballots_at_term {rules : Rules} {before after : Run} {peer}
+    (known : before.BallotsAtTerm) (taken : before.commit rules peer = some after) : after.BallotsAtTerm := by
+  unfold Run.commit at taken
+  dsimp only at taken
+  split at taken
+  · split at taken
+    · contradiction
+    · cases Option.some.inj taken
+      generalize commitAsLeader (before.replica rules peer) ((before.cluster.nodes peer).commitMatches peer)
+        (before.cluster.nodes peer).committed (before.cluster.nodes peer).indexedTerms = index
+      let committed := if (before.cluster.nodes peer).committed < index then before.cluster.recordCommit peer index else before.cluster
+      have saved : ({ before with cluster := committed } : Run).BallotsAtTerm := by
+        unfold committed
+        split
+        · exact known.update (fun _ active => ⟨active, rfl⟩)
+        · exact known
+      change ({ before with cluster := match (membershipCommitted (before.replica rules peer) index).role with
+        | .follower => committed.update peer { committed.nodes peer with campaign := none, matchIndex := fun _ => 0 }
+        | _ => committed } : Run).BallotsAtTerm
+      split
+      · exact saved.update (by simp)
+      · exact saved
+  · contradiction
+
+private theorem step_keeps_ballots_at_term {rules : Rules} {before after : Run} {event : Event}
+    (known : before.BallotsAtTerm) (taken : step rules before event = some after) : after.BallotsAtTerm := by
+  cases event <;> simp only [step] at taken
+  case start => exact Run.start_keeps_ballots_at_term known taken
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    intro peer campaign active
+    obtain ⟨prior, term⟩ := deliverVote_keeps_active_campaign delivered active
+    exact (known peer campaign prior).trans term.symm
+  case reply => exact Run.reply_keeps_ballots_at_term known taken
+  case propose => exact Run.propose_keeps_ballots_at_term known taken
+  case configure | failConfigure => exact Run.configure_keeps_ballots_at_term known taken
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role with
+    | follower => simp [Run.send, role] at taken
+    | candidate _ _ => simp [Run.send, role] at taken
+    | leader _ _ _ =>
+      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count with
+      | none => simp [Run.send, role, packet] at taken
+      | some append =>
+        simp [Run.send, role, packet] at taken
+        obtain ⟨_, rfl⟩ := taken
+        exact known
+  case append slot =>
+    obtain ⟨cluster, sent, rfl⟩ := Option.map_eq_some_iff.mp taken
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, packet] at sent
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online with
+        | false => simp [ClusterHistory.step, packet, online] at sent
+        | true =>
+          simp [ClusterHistory.step, packet, online] at sent
+          subst cluster
+          let node := before.cluster.nodes append.recipient
+          exact known.update (fun campaign active => ⟨node.receiveAppend_campaign append campaign active,
+            congrArg State.term (node.receiveAppend_campaign_keeps_log append campaign active).1⟩)
+      | _ => simp [ClusterHistory.step, packet] at sent
+  case failAppend =>
+    obtain ⟨_, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨_, _, _, _, stopped, rfl⟩ := failAppend_result failed
+    exact known.update (by simp [failed_append_ends_campaign stopped])
+  case count slot =>
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [Run.count, packet] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role with
+        | follower => simp [Run.count, packet, role] at taken
+        | candidate _ _ => simp [Run.count, packet, role] at taken
+        | leader _ _ _ =>
+          simp [Run.count, packet, role] at taken
+          obtain ⟨_, rfl⟩ := taken
+          exact known.update (fun _ active => ⟨active, rfl⟩)
+      | _ => simp [Run.count, packet] at taken
+  case commit => exact Run.commit_keeps_ballots_at_term known taken
+  case drop => exact (Option.some.inj taken) ▸ known
+  case crash peer => exact (Option.some.inj taken) ▸ known.stop peer
+  case restart peer =>
+    obtain ⟨_, reopened, rfl⟩ := Option.map_eq_some_iff.mp taken
+    simp only [ClusterHistory.step] at reopened
+    split at reopened
+    · contradiction
+    · cases Option.some.inj reopened
+      exact known.update (fun _ active => ⟨active, rfl⟩)
+
+/-- Every live ballot still names the term on disk. Log writes,
+replication and recovery cannot move a ballot to another term. -/
+theorem Reached.ballots_at_term {rules : Rules} {run : Run} (reached : Reached rules run) : run.BallotsAtTerm := by
+  induction reached with
+  | initial => simp [Run.BallotsAtTerm]
+  | next _ _ taken ih => exact step_keeps_ballots_at_term ih taken
+
 end QuorumKit.ClusterHistory.Changing
