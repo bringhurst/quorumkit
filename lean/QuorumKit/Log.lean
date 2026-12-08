@@ -22,6 +22,29 @@ def mergeSuffix {Entry : Type} (termOf : Entry → UInt64) :
     else
       none
 
+/-- A successful suffix merge covers each incoming term in order. Entries
+with the same term can stay on disk, so the conclusion compares terms. -/
+private theorem mergeSuffix_covers_terms {Entry : Type} (termOf : Entry → UInt64)
+    {committed : Nat} {localEntries incoming merged : List Entry}
+    (ok : mergeSuffix termOf committed localEntries incoming = some merged) :
+    incoming.map termOf <+: merged.map termOf := by
+  induction incoming generalizing committed localEntries merged with
+  | nil => simp
+  | cons entry incoming ih =>
+    cases localEntries with
+    | nil =>
+      by_cases empty : committed = 0 <;> simp [mergeSuffix, empty] at ok
+      subst merged
+      exact List.prefix_rfl
+    | cons localEntry localEntries =>
+      by_cases same : termOf localEntry = termOf entry
+      · simp [mergeSuffix, same] at ok
+        obtain ⟨suffix, rest, rfl⟩ := ok
+        simpa [same, List.cons_prefix_cons] using ih rest
+      · by_cases empty : committed = 0 <;> simp [mergeSuffix, same, empty] at ok
+        subst merged
+        exact List.prefix_rfl
+
 /-- A successful merge leaves the committed prefix untouched. At each
 matching entry, carry the same obligation into the remaining suffix. -/
 theorem mergeSuffix_keeps_committed {Entry : Type} (termOf : Entry → UInt64)
@@ -135,6 +158,21 @@ def mergeAfter {Entry : Type} (termOf : Entry → UInt64) (prefixLength committe
   else
     (mergeSuffix termOf (committed - prefixLength) (localEntries.drop prefixLength) incoming).map
       (localEntries.take prefixLength ++ ·)
+
+/-- Compare the batch with the terms at its starting point in the edited log. -/
+theorem mergeAfter_covers_terms {Entry : Type} (termOf : Entry → UInt64)
+    {cut committed : Nat} {localEntries incoming merged : List Entry}
+    (ok : mergeAfter termOf cut committed localEntries incoming = some merged) :
+    cut ≤ merged.length ∧ incoming.map termOf <+: (merged.drop cut).map termOf := by
+  simp only [mergeAfter] at ok
+  split at ok
+  · contradiction
+  · rename_i fits
+    obtain ⟨suffix, mergedSuffix, rfl⟩ := Option.map_eq_some_iff.mp ok
+    have atCut : (localEntries.take cut).length = cut := by simp [Nat.min_eq_left (Nat.le_of_not_gt fits)]
+    refine ⟨by simp [atCut], ?_⟩
+    rw [List.drop_left' atCut]
+    exact mergeSuffix_covers_terms termOf mergedSuffix
 
 /-- Each installed entry comes from the old log at its original index or
 from the request at the index after the matched prefix. Adding the prefix

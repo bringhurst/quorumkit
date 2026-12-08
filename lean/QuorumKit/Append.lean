@@ -67,6 +67,19 @@ def appendLog {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
   else
     none
 
+/-- An accepted batch covers its terms from the matching point onward.
+`baseIndex` can be the index of a compacted checkpoint. -/
+theorem appendLog_covers_terms {Entry : Type} (termOf : Entry → UInt64)
+    {log next : LogView Entry} {request : AppendRequest Entry}
+    (ok : appendLog termOf log request = some next) :
+    request.prevIndex - log.baseIndex ≤ next.entries.length ∧
+      request.entries.map termOf <+: (next.entries.drop (request.prevIndex - log.baseIndex)).map termOf := by
+  by_cases matched : termAt termOf log request.prevIndex = some request.prevTerm
+  · simp [appendLog, matched] at ok
+    obtain ⟨entries, merged, rfl⟩ := ok
+    exact mergeAfter_covers_terms termOf merged
+  · simp [appendLog, matched] at ok
+
 /-- The matched prefix and the protected part of the suffix keep their
 original entries. This is a local preservation result for one append. -/
 theorem appendLog_keeps_committed {Entry : Type} (termOf : Entry → UInt64)

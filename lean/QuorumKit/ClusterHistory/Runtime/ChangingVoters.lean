@@ -1965,18 +1965,23 @@ theorem Reached.queued_acknowledgment_follows_write {rules : Rules} {run : Run}
       step rules before (.append slot) = some written ∧
       before.cluster.network[slot]? = some (.append append) ∧
       ((before.cluster.nodes append.recipient).planReceive append).2 = some edit ∧
-      (written.cluster.nodes append.recipient).hard.term = append.term := by
+      (written.cluster.nodes append.recipient).hard.term = append.term ∧
+      append.through ≤ (written.cluster.nodes append.recipient).entries.length ∧
+      append.request.entries.map Entry.term <+:
+        ((written.cluster.nodes append.recipient).entries.drop append.request.prevIndex).map Entry.term := by
   induction reached with
   | initial => simp at queued
   | next prior event taken ih =>
     cases packet_source taken queued with
     | queued old =>
-      obtain ⟨before, written, slot, edit, source, saved, later, delivered, selected, accepted, term⟩ := ih old
-      exact ⟨before, written, slot, edit, source, saved, .next later event taken, delivered, selected, accepted, term⟩
+      obtain ⟨before, written, slot, edit, source, saved, later, delivered, selected, accepted, term, covers⟩ := ih old
+      exact ⟨before, written, slot, edit, source, saved, .next later event taken, delivered, selected, accepted, term,
+        covers⟩
     | @acknowledged slot _ edit selected accepted updated =>
       refine ⟨_, _, slot, edit, prior, .next prior _ taken, .here, taken, selected, accepted, ?_⟩
       rw [updated]
-      simpa [Cluster.handleAppend, Cluster.update] using Node.receiveAppend_accepted_term accepted
+      simpa [Cluster.handleAppend, Cluster.update] using
+        And.intro (Node.receiveAppend_accepted_term accepted) (Node.receiveAppend_covers_terms accepted)
 
 private theorem Run.count_source {rules : Rules} {run after : Run} {slot : Nat}
     (counted : run.count rules slot = some after) :
@@ -2001,12 +2006,13 @@ theorem Reached.counted_append_follows_write {rules : Rules} {run after : Run} (
     ∃ append written, run.cluster.network[slot]? = some (.acknowledged append) ∧
       Reached rules written ∧ Continues rules written run ∧
       (written.cluster.nodes append.recipient).hard.term = (run.cluster.nodes append.sender).hard.term ∧
+      append.through ≤ (written.cluster.nodes append.recipient).entries.length ∧
       (after.cluster.nodes append.sender).matchIndex append.recipient =
         max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
   obtain ⟨append, selected, term, score⟩ := Run.count_source counted
-  obtain ⟨_, written, _, _, _, saved, later, _, _, _, acceptedTerm⟩ :=
+  obtain ⟨_, written, _, _, _, saved, later, _, _, _, acceptedTerm, fits, _⟩ :=
     reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
-  exact ⟨append, written, selected, saved, later, acceptedTerm.trans term.symm, score⟩
+  exact ⟨append, written, selected, saved, later, acceptedTerm.trans term.symm, fits, score⟩
 
 /-! ## The voters and log that a winner started with -/
 
