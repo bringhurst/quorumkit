@@ -39,4 +39,5 @@ jobs:
             ./build/quorumkit_driver_simulation "$seed" --faults "${args[@]}"
             ./build/quorumkit_driver_simulation "$seed" --snapshot "${args[@]}"
             ./build/quorumkit_driver_simulation "$seed" --clients "${args[@]}"
+            ./build/quorumkit_driver_simulation "$seed" --disjoint "${args[@]}"
           done

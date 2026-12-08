@@ -65,6 +65,13 @@ write with no reply to take effect. This check covers the recorded
 histories with no-op barriers. It does not cover fresh-quorum reads or
 leases.
 
+Run `./build/quorumkit_driver_simulation 42 --disjoint --trace` to replace
+all three voters. The old leader crashes after committing the joint
+configuration and before its final configuration reaches the new voters.
+The surviving voters finish the change. The crashed leader reopens on
+the old side of a partition. The new voters elect a leader on their own
+and apply a new write after the write from the old configuration.
+
 Add `--pipeline` to run with up to three outstanding appends to each
 follower and one entry per batch. The client scenario checks that two
 appends actually overlap. The same seed reproduces the schedule when
