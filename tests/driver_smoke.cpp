@@ -550,6 +550,43 @@ void IgnorePreVoteFromClosedDriver() {
   assert(disk.term_vote.term == 1 && votes.size() == 1 && votes.front().token.kind == RequestKind::kVote);
 }
 
+void ConsumeElectionReplyTickets() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a", "b", "c"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  const auto take = [&](RequestKind kind) {
+    auto out = driver->TakeRequests();
+    assert(out.size() == 2 && out[0].token.kind == kind && out[1].token.kind == kind);
+    assert(out[0].token.peer == "b" && out[1].token.peer == "c");
+    return std::pair{std::move(out[0].token), std::move(out[1].token)};
+  };
+
+  assert(!driver->Tick(40));
+  const auto [pre_b, pre_c] = take(RequestKind::kPreVote);
+  const Reply pre = protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}};
+  auto moved = pre_b;
+  moved.peer = pre_c.peer;
+  assert(!driver->Complete(41, moved, &pre));
+  assert(disk.term_vote.term == 0 && driver->TakeRequests().empty());
+
+  assert(!driver->Complete(41, pre_b, &pre));
+  const auto [vote_b, vote_c] = take(RequestKind::kVote);
+  assert(disk.term_vote.term == 1 && disk.term_vote.voted_for == "a");
+
+  const Reply vote = protocol::VoteResponse{.term = 1, .granted = true, .previous_term = {}};
+  assert(!driver->Complete(42, vote_b, nullptr));
+  assert(!driver->Complete(43, vote_b, &vote));
+  assert(disk.log.empty() && driver->TakeRequests().empty());
+
+  assert(!driver->Complete(44, vote_c, &vote));
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.role == Role::kLeader && view.term == 1 && disk.log.size() == 1);
+}
+
 void IgnoreAppendReplyFromClosedDriver() {
   Disk disk;
   const auto open = [&](TimeMs now) {
@@ -2060,6 +2097,7 @@ int main() {
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kNoHint, true);
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kOutOfRange, true);
   quorumkit::IgnorePreVoteFromClosedDriver();
+  quorumkit::ConsumeElectionReplyTickets();
   quorumkit::IgnoreAppendReplyFromClosedDriver();
   quorumkit::IgnoreSnapshotDownloadFromClosedDriver();
   quorumkit::RejectReadQuorumFromAnotherDriver();

@@ -25,6 +25,7 @@ namespace detail {
 class ReplicaState;
 struct DriverAccess;
 struct RequestOrigin;
+struct VoteTicket;
 }  // namespace detail
 
 using TimeMs = uint64_t;
@@ -97,6 +98,7 @@ struct RequestToken {
   uint64_t id = 0;
   TimeMs queued_at = 0;
   std::shared_ptr<const detail::RequestOrigin> origin{};
+  std::shared_ptr<const detail::VoteTicket> vote_ticket{};
 };
 
 using Request =
@@ -230,7 +232,8 @@ class Driver final {
                                                 protocol::TransferResponse& reply);
 
   // Return the unchanged token to the instance that issued it. Ignore replies
-  // for other instances. Pass no reply on a transport failure or timeout.
+  // for other instances and consume each election ticket at most once.
+  // Pass no reply on a transport failure or timeout.
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const Reply* reply);
   // Use the transport's send time for diagnostics instead of queued_at.
   // Use the same clock for all send times on this driver.
@@ -334,6 +337,7 @@ class Driver final {
   FollowingChanged following_changed_;
   std::optional<Following> following_;
   std::vector<OutboundRequest> outgoing_;
+  std::map<std::string, std::shared_ptr<const detail::VoteTicket>, std::less<>> pending_votes_;
   std::map<std::string, TimeMs, std::less<>> last_contact_;
   TimeMs now_;
   TimeMs vote_wait_started_;
