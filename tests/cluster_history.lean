@@ -1069,6 +1069,9 @@ example {run : Run} (played : play grantSurvives = some run)
 #guard (play (jointCampaign ++ [.request 0 .written, .start 2 .written, .reply 1])).map (fun run =>
     run.wins.map (·.campaign.term)) = some [1]
 
+#guard (play (jointCampaign ++ [.drop 0, .crash 2, .restart 2, .start 2 .written])).map (fun run =>
+    ((run.cluster.nodes 2).hard.term, run.cluster.grants.take 2 |>.map Grant.term)) = some (3, [3, 2])
+
 /-- The final record survives a failed append. Reopen sees its new
 voters. The old leader needs a successful replay before it can commit. -/
 private def firstHandoff : List Event :=
