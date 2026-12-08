@@ -103,25 +103,39 @@ private theorem Progress.trans {a b c : Node} (first : Progress a b) (second : P
   obtain ⟨was, grew⟩ := first.campaign middle priorCampaign priorLive
   exact ⟨was, grew.trans forward⟩
 
-private theorem progress_continues {voters before after} (later : Continues voters before after) (peer : Peer) :
+private theorem progress_continues {voters before after} (later : StorageContinues voters before after) (peer : Peer) :
     Progress (before.nodes peer) (after.nodes peer) := by
   induction later with
   | here => exact progress_same _
   | next _ _ step ih => exact ih.trans (progress_step (step_facts step) peer)
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, failed, rfl⟩ := failAppend_result taken
+    exact ih.trans (progress_update (progress_failed_append failed) peer)
 
 /-- A replica's durable term never goes backwards, including on reopen. -/
+theorem StorageContinues.term_monotone {voters before after} (later : StorageContinues voters before after)
+    (peer : Peer) : (before.nodes peer).hard.term ≤ (after.nodes peer).hard.term :=
+  (progress_continues later peer).term
+
 theorem term_monotone {voters before after} (later : Continues voters before after) (peer : Peer) :
-    (before.nodes peer).hard.term ≤ (after.nodes peer).hard.term := (progress_continues later peer).term
+    (before.nodes peer).hard.term ≤ (after.nodes peer).hard.term := later.with_storage.term_monotone peer
 
 /-- If a campaign is still active in the same term, the replica has kept
 its old log and might have added new entries. In particular, a leader
 that sent an append in this term still has the entries it sent. -/
-theorem campaign_grows_prefix {voters before after} (later : Continues voters before after) (peer : Peer)
+theorem StorageContinues.campaign_grows_prefix {voters before after} (later : StorageContinues voters before after)
+    (peer : Peer)
     (steady : (after.nodes peer).hard.term = (before.nodes peer).hard.term)
     (active : (after.nodes peer).campaign.isSome = true) :
     (before.nodes peer).campaign.isSome = true ∧ (before.nodes peer).entries <+: (after.nodes peer).entries := by
   obtain ⟨campaign, live⟩ := Option.isSome_iff_exists.mp active
   exact (progress_continues later peer).campaign steady campaign live
+
+theorem campaign_grows_prefix {voters before after} (later : Continues voters before after) (peer : Peer)
+    (steady : (after.nodes peer).hard.term = (before.nodes peer).hard.term)
+    (active : (after.nodes peer).campaign.isSome = true) :
+    (before.nodes peer).campaign.isSome = true ∧ (before.nodes peer).entries <+: (after.nodes peer).entries :=
+  later.with_storage.campaign_grows_prefix peer steady active
 
 /-- A writer that is still leading in the proposal's term has the
 whole prefix it wrote. Its next command must extend that prefix. -/

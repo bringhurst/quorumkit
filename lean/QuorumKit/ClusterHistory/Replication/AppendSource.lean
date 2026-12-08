@@ -68,25 +68,53 @@ theorem append_follows_send {voters cluster} (reached : Reached voters cluster)
   obtain ⟨before, earlier, later, sent⟩ := append_follows_leader_send reached append queued
   exact ⟨before, earlier, later, sent.made⟩
 
+/-- Find the original send even if replicas have stopped while writing
+other appends. An interrupted write does not introduce a new packet. -/
+theorem StorageReached.append_follows_leader_send {voters cluster} (reached : StorageReached voters cluster)
+    (append : Append) (queued : Message.append append ∈ cluster.network) :
+    ∃ before, StorageReached voters before ∧ StorageContinues voters before cluster ∧
+      LeaderSend voters before append := by
+  induction reached with
+  | initial => simp at queued
+  | next prior action taken ih =>
+    rcases append_source_step (step_facts taken) queued with old | new
+    · obtain ⟨before, reached, later, sent⟩ := ih old
+      exact ⟨before, reached, .next later action taken, sent⟩
+    · exact ⟨_, prior, .next .here action taken, new⟩
+  | appendFailure _ slot disk taken ih =>
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result taken
+    obtain ⟨before, reached, later, sent⟩ := ih queued
+    exact ⟨before, reached, .appendFailure later slot disk taken, sent⟩
+
 /-- A live leader in the request's term still has the entire log it had
-at send time. When a higher term or a crash ends the campaign, the
-caller cannot use this result to count a delayed reply. -/
+at send time. A crash or failed log write ends the local campaign. The
+same campaign must still be live to count the delayed reply. -/
+theorem StorageReached.live_sender_extends_sent_log {voters before after} (reached : StorageReached voters before)
+    (later : StorageContinues voters before after) (append : Append) (queued : Message.append append ∈ before.network)
+    (sameTerm : (after.nodes append.sender).hard.term = append.term)
+    (active : (after.nodes append.sender).campaign.isSome = true) :
+    ∃ entries, entries <+: (before.nodes append.sender).entries ∧ entries <+: (after.nodes append.sender).entries ∧
+      termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm ∧
+      ∃ count, append.request.entries = (entries.drop append.request.prevIndex).take count := by
+  obtain ⟨sent, _, sinceSent, source⟩ := reached.append_follows_leader_send append queued
+  obtain ⟨prev, count, made⟩ := source.made
+  obtain ⟨_, _, term, boundary, batch⟩ := Node.makeAppend_source made
+  let peer := append.sender
+  -- All three terms lie between the term of the request and the live
+  -- leader's term, which are equal. The campaign must have stayed live.
+  have beforeTerm : (before.nodes peer).hard.term = (sent.nodes peer).hard.term :=
+    UInt64.le_antisymm ((sameTerm.trans term) ▸ later.term_monotone peer) (sinceSent.term_monotone peer)
+  have ⟨live, forward⟩ := later.campaign_grows_prefix peer ((sameTerm.trans term).trans beforeTerm.symm) active
+  have ⟨_, original⟩ := sinceSent.campaign_grows_prefix peer beforeTerm live
+  exact ⟨(sent.nodes peer).entries, original, original.trans forward, boundary, count, batch⟩
+
 theorem live_sender_extends_sent_log {voters before after} (reached : Reached voters before)
     (later : Continues voters before after) (append : Append) (queued : Message.append append ∈ before.network)
     (sameTerm : (after.nodes append.sender).hard.term = append.term)
     (active : (after.nodes append.sender).campaign.isSome = true) :
     ∃ entries, entries <+: (before.nodes append.sender).entries ∧ entries <+: (after.nodes append.sender).entries ∧
       termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm ∧
-      ∃ count, append.request.entries = (entries.drop append.request.prevIndex).take count := by
-  obtain ⟨sent, _, sinceSent, prev, count, made⟩ := append_follows_send reached append queued
-  obtain ⟨_, _, term, boundary, batch⟩ := Node.makeAppend_source made
-  let peer := append.sender
-  -- All three terms lie between the term of the request and the live
-  -- leader's term, which are equal. The campaign must have stayed live.
-  have beforeTerm : (before.nodes peer).hard.term = (sent.nodes peer).hard.term :=
-    UInt64.le_antisymm ((sameTerm.trans term) ▸ term_monotone later peer) (term_monotone sinceSent peer)
-  have ⟨live, forward⟩ := campaign_grows_prefix later peer ((sameTerm.trans term).trans beforeTerm.symm) active
-  have ⟨_, original⟩ := campaign_grows_prefix sinceSent peer beforeTerm live
-  exact ⟨(sent.nodes peer).entries, original, original.trans forward, boundary, count, batch⟩
+      ∃ count, append.request.entries = (entries.drop append.request.prevIndex).take count :=
+  reached.with_storage.live_sender_extends_sent_log later.with_storage append queued sameTerm active
 
 end QuorumKit.ClusterHistory

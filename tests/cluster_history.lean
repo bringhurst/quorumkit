@@ -238,6 +238,20 @@ example : (do
     some (entriesAt 1 stoppedAgain, entriesAt 1 delivered, entriesAt 2 delivered)) =
     some ([⟨1, 101⟩], [⟨1, 101⟩, ⟨2, 202⟩], [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
 
+/-- A failed extension sends no reply. The live leader can still count
+an older reply for the first write. After restart the extension can
+succeed and the new reply can advance the match. -/
+example : (do
+    let before ← run [.timeout 1, .request 0, .reply 0, .propose 1 101,
+      .sendAppend 1 2 0 1, .append 0, .propose 1 102, .sendAppend 1 2 1 1]
+    let stopped ← failAppend before 0 (.suffix 0)
+    let matched ← step voters stopped (.appendReply 1)
+    let reopened ← step voters matched (.restart 2)
+    let delivered ← step voters reopened (.append 0)
+    let advanced ← step voters delivered (.appendReply 0)
+    some (acknowledgments stopped, (matched.nodes 1).matchIndex 2, (advanced.nodes 1).matchIndex 2)) =
+    some ([(1, 1)], 1, 2) := by decide
+
 private def beforeQuorum : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101, .advanceCommit 1]
 
 example : (run beforeQuorum).map (fun c => c.commits.length) = some 0 := by decide

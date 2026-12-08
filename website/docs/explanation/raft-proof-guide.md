@@ -375,8 +375,14 @@ These rules let a voter compare logs by their tips.
 The proof traces a partial cut to the old log and a partial replacement
 to the full planned edit. The comparison does not send an acknowledgment.
 A term and index still name one original proposal and its prefix.
-Leader completeness and apply agreement still use the history without
-interrupted suffix writes.
+
+`StorageContinues` follows actual steps between two points in this history.
+`StorageReached.acknowledgment_follows_write` traces an older reply past
+later write failures to the successful write that sent it.
+`StorageReached.acknowledgment_matches_live_leader` compares that write
+to the leader's log when it counts the reply. A failed append has no reply
+of its own. Leader completeness and apply agreement still use the history
+without interrupted suffix writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the
