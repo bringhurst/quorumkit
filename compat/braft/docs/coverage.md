@@ -144,6 +144,16 @@ to another. A read that overlaps an active read returns `EAGAIN`.
 The reader closes the current file and snapshot when it is destroyed.
 This class reads files for callers. It does not register a wire reader.
 
+With `file_service.h`, `util.h`, and the stock file service schema,
+callers can register `braft::FileReader` objects with `file_service_add`.
+Attach `braft::file_service()` to a separate caller-owned brpc server
+with `brpc::SERVER_DOESNT_OWN_SERVICE`. Give that listener its own access
+policy. Removing a reader stops new calls through its ID. Reads already
+in progress finish with their reference to the reader. The service
+supports the stock `raft_file_check_hole` flag for sparse replies.
+Do not attach this service to a listener that already serves the Raft
+snapshot file endpoint. Each service manages its own reader IDs.
+
 With `protobuf_file.h`, callers can use `braft::ProtoBufFile` with the default
 or a custom file adaptor. The file stores a four-byte big-endian length and
 a serialized protobuf message. A synced POSIX save syncs the file and its

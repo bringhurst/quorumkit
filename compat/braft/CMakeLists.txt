@@ -253,6 +253,17 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE=1)
     endif()
 
+    if("file_reader.h" IN_LIST header_names AND
+       EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/file_service.h" AND
+       EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/util.h" AND
+       EXISTS "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/file_service.proto")
+      list(APPEND header_names file_service.h util.h)
+      list(APPEND legacy_proto_names file_service)
+      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_service.cpp)
+      target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_SERVICE=1)
+    endif()
+
+    list(REMOVE_DUPLICATES legacy_proto_names)
     foreach(name IN LISTS legacy_proto_names)
       list(APPEND legacy_proto_inputs "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/${name}.proto")
       list(APPEND legacy_proto_sources "${legacy_proto_output}/braft/${name}.pb.cc")
