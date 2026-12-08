@@ -54,7 +54,9 @@ and transferring leadership. A state machine that rebuilds its own files
 on open can implement `quorumkit::braft::NodeStartup` from
 `quorumkit/braft/node_startup.hpp`. The shim calls `PrepareApplication`
 with the Raft store locked, before loading a snapshot or applying entries.
-Return an error to stop open.
+Return an error to stop open. At shutdown the state machine's `on_shutdown`
+runs before the Raft store is unlocked. The shutdown closure runs after
+the unlock.
 
 `Configuration::parse_from` reads a
 comma-separated list of peers. Streaming a `Configuration` prints the

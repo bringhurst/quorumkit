@@ -689,19 +689,28 @@ class PreparingApp final : public App, public quorumkit::braft::NodeStartup {
 
   std::error_code PrepareApplication() override {
     ++preparations;
-    const butil::fd_guard directory(open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    assert(directory >= 0 && flock(directory, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK);
+    CheckStoreLocked();
     return fail ? std::make_error_code(std::errc::io_error) : std::error_code{};
+  }
+
+  void on_shutdown() override {
+    CheckStoreLocked();
+    App::on_shutdown();
   }
 
   int preparations = 0;
   bool fail = true;
 
  private:
+  void CheckStoreLocked() const {
+    const butil::fd_guard directory(open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    assert(directory >= 0 && flock(directory, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK);
+  }
+
   std::filesystem::path root_;
 };
 
-void PrepareOnlyWithTheStoreLocked() {
+void PrepareAndShutdownWithTheStoreLocked() {
   DataDirectory directory;
   Server server;
   PreparingApp app(directory.Path());
@@ -724,6 +733,15 @@ void PrepareOnlyWithTheStoreLocked() {
   assert(node.init(options) == 0 && app.preparations == 2);
   (void)app.WaitForLeader();
   assert(Submit(node, "prepared") == 0);
+
+  Done stopped;
+  node.shutdown(&stopped);
+  assert(stopped.Result() == 0);
+  node.join();
+  assert(app.closed == 1);
+
+  const butil::fd_guard lock(open(directory.Path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  assert(lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) == 0);
 }
 
 void OpenSeparateLocalStores() {
@@ -2946,7 +2964,7 @@ int main(int argc, char** argv) {
 #endif
   StopOnApplyFailure();
   ReportApplyingIndex();
-  PrepareOnlyWithTheStoreLocked();
+  PrepareAndShutdownWithTheStoreLocked();
   OpenSeparateLocalStores();
   CheckElectionFlags();
   CheckLogFlags();

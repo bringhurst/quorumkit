@@ -112,6 +112,10 @@ class LiveReplica final {
 
     // Observe follower transitions before applying entries from the leader.
     FollowingChanged following_changed{};
+
+    // Finish application work on the replica worker after it drains accepted
+    // work and before it releases the stores. Do not wait on the worker.
+    std::function<void()> before_close{};
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;

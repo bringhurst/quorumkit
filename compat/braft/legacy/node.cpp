@@ -251,7 +251,8 @@ class NodeImpl final {
         .capture = {},
         .view = [this](const auto& view) { Publish(view); },
         .failed = [this](auto error) { Fail(error); },
-        .following_changed = [this](const auto& leader) { ObserveFollowing(leader); }};
+        .following_changed = [this](const auto& leader) { ObserveFollowing(leader); },
+        .before_close = [this] { FinishShutdown(); }};
     if (auto* startup = dynamic_cast<compat::NodeStartup*>(machine_)) {
       callbacks.prepare = [startup] {
         CallbackScope callback;
@@ -459,24 +460,8 @@ class NodeImpl final {
       }
     }
 
-    open->RequestStop([this, done] {
+    open->RequestStop([done] {
       CallbackScope callback;
-      bool notify;
-      {
-        std::scoped_lock lock(view_mutex_);
-        notify = state_ != STATE_SHUTDOWN;
-        state_ = STATE_SHUTDOWN;
-        view_.reset();
-      }
-
-      if (notify) {
-        const butil::Status status{ENODESHUTDOWN, "Node is shut down"};
-        EndLeadership(status);
-        EndFollowing(status);
-        machine_->on_shutdown();
-        stopped_.set_value();
-      }
-
       Finish(done);
     });
   }
@@ -774,6 +759,21 @@ class NodeImpl final {
     failure.set_type(apply_error_.ok() ? ERROR_TYPE_LOG : ERROR_TYPE_STATE_MACHINE);
     failure.status() = status;
     machine_->on_error(failure);
+  }
+
+  void FinishShutdown() {
+    CallbackScope callback;
+    {
+      std::scoped_lock lock(view_mutex_);
+      state_ = STATE_SHUTDOWN;
+      view_.reset();
+    }
+
+    const butil::Status status{ENODESHUTDOWN, "Node is shut down"};
+    EndLeadership(status);
+    EndFollowing(status);
+    machine_->on_shutdown();
+    stopped_.set_value();
   }
 
   void EndLeadership(const butil::Status& status) {
