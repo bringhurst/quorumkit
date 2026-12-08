@@ -1120,6 +1120,14 @@ example {run : Run} (played : play secondHandoff = some run) {append : Append}
     (play_reaches secondHandoff .initial played).queued_append_has_leader queued
   exact ⟨voters, campaign, leader, term, quorum, votes⟩
 
+example {run : Run} (played : play secondHandoff = some run) {win : Win} (recorded : win ∈ run.wins) :
+    ∃ before started, Reached rules before ∧ Continues rules started run ∧
+      step rules before (.start win.campaign.candidate .written) = some started ∧
+      win.configuration = (rules.membership (before.cluster.nodes win.campaign.candidate)).configuration ∧
+      win.entries = (before.cluster.nodes win.campaign.candidate).entries ∧
+      (started.cluster.nodes win.campaign.candidate).hard.term = win.campaign.term :=
+  (play_reaches secondHandoff .initial played).winner_start recorded
+
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 

@@ -86,13 +86,8 @@ theorem receive_reply_preserves_vote (state : ReplicaState) (reply : VoteReply) 
 theorem receive_reply_keeps_voters (state : ReplicaState) (reply : VoteReply) {configuration campaign}
     (after : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
     ∃ prior, state.role.ballot = some (configuration, prior) := by
-  rcases receiveVoteReply_ballot state reply with same | gone | ⟨voters, prior, role, counted⟩
-  · exact ⟨campaign, same.symm.trans after⟩
-  · rw [gone] at after
-    contradiction
-  · rw [counted] at after
-    obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj after)
-    exact ⟨prior, by simp [role, Role.ballot]⟩
+  obtain ⟨prior, source, _⟩ := receiveVoteReply_ballot_round after
+  exact ⟨prior, source⟩
 
 /-- A reply in this model comes from a grant selected from the network.
 The live ballot belongs to its destination. An older reply can stay

@@ -179,6 +179,17 @@ theorem receiveVoteReply_ballot (state : ReplicaState) (reply : VoteReply) :
         split <;> rfl
     · exact Or.inl (by simp [paired, role])
 
+/-- Counting a reply keeps the configuration and term of the ballot. -/
+theorem receiveVoteReply_ballot_round {state : ReplicaState} {reply : VoteReply} {configuration campaign}
+    (active : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
+    ∃ prior, state.role.ballot = some (configuration, prior) ∧ campaign.term = prior.term := by
+  rcases receiveVoteReply_ballot state reply with kept | gone | ⟨voters, prior, role, counted⟩
+  · exact ⟨campaign, kept.symm.trans active, rfl⟩
+  · rw [gone] at active
+    contradiction
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (active.symm.trans counted))
+    exact ⟨prior, by simp [role, Role.ballot], (recordGrant_keeps_candidate_term _ _ _).2⟩
+
 private theorem receiveVoteReply_hard_with_ballot {state : ReplicaState} {reply : VoteReply} {configuration campaign}
     (active : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
     (receiveVoteReply state reply).hard = state.hard := by

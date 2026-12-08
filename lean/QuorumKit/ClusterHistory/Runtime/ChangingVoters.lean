@@ -237,7 +237,8 @@ theorem Run.started_win_source {run after : Run} {rules : Rules} {peer : Peer} {
     (recorded : win ∈ after.wins) (new : win ∉ run.wins) :
     write = .written ∧ win.configuration = (rules.membership (run.cluster.nodes peer)).configuration ∧
       win.campaign.candidate = peer ∧ win.entries = (run.cluster.nodes peer).entries ∧
-      elected win.configuration win.campaign = true ∧ GrantHistory.Supported after.cluster.grants win.campaign := by
+      elected win.configuration win.campaign = true ∧ GrantHistory.Supported after.cluster.grants win.campaign ∧
+      (after.cluster.nodes peer).hard.term = win.campaign.term := by
   have nextLedger := Run.start_keeps_ledger ledger started
   cases online : (run.cluster.nodes peer).online with
   | false => simp [Run.start, online] at started
@@ -253,7 +254,7 @@ theorem Run.started_win_source {run after : Run} {rules : Rules} {peer : Peer} {
         subst after
         exact (new recorded).elim
       | some state =>
-        obtain ⟨synced, campaign, ballot, _, _, _, _, _⟩ := writeCampaign_supports taken live
+        obtain ⟨synced, campaign, ballot, term, _, _, durable, _⟩ := writeCampaign_supports taken live
         subst write
         simp [taken, live] at started
         subst after
@@ -266,7 +267,8 @@ theorem Run.started_win_source {run after : Run} {rules : Rules} {peer : Peer} {
           · simp only [role, Role.ballot, Option.some.injEq, Prod.mk.injEq] at ballot
             obtain ⟨owner, known⟩ := nextLedger.campaigns peer winner (by
               simp [Run.saveBallot, Cluster.update, role, Role.ballot])
-            exact ⟨rfl, ballot.1, owner, rfl, won, known⟩
+            refine ⟨rfl, ballot.1, owner, rfl, won, known, ?_⟩
+            simpa [Run.saveBallot, Cluster.update, durable, ballot.2] using term
           · exact (new old).elim
 
 /-- A new request leaves a synced campaign for a remote voter in its
@@ -449,7 +451,9 @@ theorem Run.reply_win_source {run after : Run} {rules : Rules} {slot : Nat} {win
       win.configuration = run.startingVoters grant.candidate ∧ win.campaign.candidate = grant.candidate ∧
       win.entries = (run.cluster.nodes grant.candidate).entries ∧ grant.term = win.campaign.term ∧
       grant.voter ∈ win.campaign.votes ∧ elected win.configuration win.campaign = true ∧
-      GrantHistory.Supported after.cluster.grants win.campaign := by
+      GrantHistory.Supported after.cluster.grants win.campaign ∧
+      (∃ prior, (run.replica rules grant.candidate).role = .candidate win.configuration prior ∧
+        prior.term = win.campaign.term) := by
   obtain ⟨grant, _, _, queued, active, rfl⟩ := Run.reply_transition taken
   let state := run.replica rules grant.candidate
   let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
@@ -463,12 +467,16 @@ theorem Run.reply_win_source {run after : Run} {rules : Rules} {slot : Nat} {win
     rcases recorded with rfl | old
     · have ballot : (receiveVoteReply state reply).role.ballot = some (configuration, campaign) := by
         simp [role, Role.ballot]
-      obtain ⟨prior, source⟩ := GrantHistory.receive_reply_keeps_voters state reply ballot
+      obtain ⟨prior, source, round⟩ := receiveVoteReply_ballot_round ballot
+      have waiting : state.role = .candidate configuration prior := by
+        rw [active, Role.ballot] at source
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj source)
+        exact active
       rw [Run.replica_ballot] at source
       obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp source
       obtain ⟨owner, known⟩ := Run.selected_grant ledger queued ballot
       obtain ⟨term, voter⟩ := receiveVoteReply_winning_vote active (Run.candidate_waiting active) role
-      exact ⟨grant, queued, (congrArg Prod.fst same).symm, owner, rfl, term, voter, won, known⟩
+      exact ⟨grant, queued, (congrArg Prod.fst same).symm, owner, rfl, term, voter, won, known, prior, waiting, round.symm⟩
     · exact (new old).elim
 
 private def Run.writeLocal (run : Run) (peer : Peer) (command : Nat) (next : ReplicaState) : Run :=
@@ -938,14 +946,14 @@ theorem Reached.winning_quorum {rules : Rules} {run : Run} (reached : Reached ru
     · obtain ⟨peer, write, rfl⟩ := start
       by_cases old : win ∈ before.wins
       · exact keep (Run.start_keeps_grants taken) old
-      · obtain ⟨_, _, _, _, quorum, supported⟩ := Run.started_win_source prior.grant_ledger taken recorded old
+      · obtain ⟨_, _, _, _, quorum, supported, _⟩ := Run.started_win_source prior.grant_ledger taken recorded old
         exact ⟨quorum, supported⟩
     by_cases reply : ∃ slot, event = .reply slot
     · obtain ⟨slot, rfl⟩ := reply
       by_cases old : win ∈ before.wins
       · obtain ⟨_, _, rfl⟩ := Run.reply_result taken
         exact keep (fun _ member => member) old
-      · obtain ⟨_, _, _, _, _, _, _, quorum, supported⟩ := Run.reply_win_source prior.grant_ledger taken recorded old
+      · obtain ⟨_, _, _, _, _, _, _, quorum, supported, _⟩ := Run.reply_win_source prior.grant_ledger taken recorded old
         exact ⟨quorum, supported⟩
     by_cases request : ∃ slot write, event = .request slot write
     · obtain ⟨slot, write, rfl⟩ := request
@@ -1486,7 +1494,7 @@ theorem Reached.reply_win_compares_records {rules : Rules} {run after : Run} (re
       step rules starting (.start grant.candidate .written) = some launched ∧
       (launched.cluster.nodes grant.candidate).hard.term = win.campaign.term ∧
       LogAtLeastAsCurrent (starting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
-  obtain ⟨grant, queued, _, candidate, _, term, vote, _, _⟩ :=
+  obtain ⟨grant, queued, _, candidate, _, term, vote, _, _, _⟩ :=
     Run.reply_win_source reached.grant_ledger taken recorded new
   obtain ⟨starting, launched, voting, delivered, _, prior, heard, toVote, toReply, started, campaignTerm, _, compared⟩ :=
     reached.queued_grant_compares_records (List.mem_of_getElem? queued)
@@ -2022,5 +2030,307 @@ theorem Reached.queued_append_has_leader {rules : Rules} {run : Run} (reached : 
       exact ⟨_, _, voters, campaign, prior, .here, ⟨prev, count, by simpa only [id, target] using taken,
         by simpa only [id, target] using made⟩, sender, term, won,
         fun voter vote => step_grants_subset taken (grants voter vote)⟩
+
+/-! ## The voters and log that a winner started with -/
+
+private structure WaitingBallot where
+  configuration : Configuration
+  term : UInt64
+  entries : List Entry
+
+-- Remember the ballot and its log while the candidate counts votes.
+-- The list of votes can change without changing this view.
+private def Run.waitingBallot (run : Run) (peer : Peer) : Option WaitingBallot := do
+  let node := run.cluster.nodes peer
+  let campaign ← node.campaign
+  let configuration := run.startingVoters peer
+  if elected configuration campaign then none else some ⟨configuration, campaign.term, node.entries⟩
+
+private theorem Run.waitingBallot_of_candidate {rules : Rules} {run : Run} {peer configuration campaign}
+    (role : (run.replica rules peer).role = .candidate configuration campaign) :
+    run.waitingBallot peer = some ⟨configuration, campaign.term, (run.cluster.nodes peer).entries⟩ := by
+  have active : (run.replica rules peer).role.ballot = some (configuration, campaign) := by simp [role, Role.ballot]
+  rw [Run.replica_ballot] at active
+  obtain ⟨saved, atDisk, equal⟩ := Option.map_eq_some_iff.mp active
+  obtain ⟨voters, rfl⟩ := Prod.mk.inj equal
+  simp [Run.waitingBallot, atDisk, voters, Run.candidate_waiting role]
+
+private theorem Run.waitingBallot_of_leader {rules : Rules} {run : Run} {peer configuration campaign won}
+    (role : (run.replica rules peer).role = .leader configuration campaign won) : run.waitingBallot peer = none := by
+  have active : (run.replica rules peer).role.ballot = some (configuration, campaign) := by simp [role, Role.ballot]
+  rw [Run.replica_ballot] at active
+  obtain ⟨saved, atDisk, equal⟩ := Option.map_eq_some_iff.mp active
+  obtain ⟨voters, rfl⟩ := Prod.mk.inj equal
+  simp [Run.waitingBallot, atDisk, voters, won]
+
+private theorem Run.waitingBallot_reads_disk {run : Run} {peer ballot}
+    (waiting : run.waitingBallot peer = some ballot) :
+    ∃ campaign, (run.cluster.nodes peer).campaign = some campaign ∧ elected (run.startingVoters peer) campaign ≠ true ∧
+      ballot = ⟨run.startingVoters peer, campaign.term, (run.cluster.nodes peer).entries⟩ := by
+  cases active : (run.cluster.nodes peer).campaign with
+  | none => simp [Run.waitingBallot, active] at waiting
+  | some campaign =>
+    by_cases won : elected (run.startingVoters peer) campaign = true
+    · simp [Run.waitingBallot, active, won] at waiting
+    · exact ⟨campaign, rfl, won, by simpa [Run.waitingBallot, active, won] using waiting.symm⟩
+
+private theorem Run.waitingBallot_unchanged {before after : Run} {peer ballot}
+    (waiting : after.waitingBallot peer = some ballot)
+    (voters : after.startingVoters peer = before.startingVoters peer)
+    (records : ∀ campaign, (after.cluster.nodes peer).campaign = some campaign →
+      (before.cluster.nodes peer).campaign = some campaign ∧
+        (after.cluster.nodes peer).entries = (before.cluster.nodes peer).entries) : before.waitingBallot peer = some ballot := by
+  obtain ⟨campaign, active, notWon, rfl⟩ := Run.waitingBallot_reads_disk waiting
+  obtain ⟨prior, entries⟩ := records campaign active
+  simpa [Run.waitingBallot, prior, voters, entries] using notWon
+
+private theorem Run.waitingBallot_updated {before : Run} {writer peer next ballot}
+    (waiting : ({ before with cluster := before.cluster.update writer next } : Run).waitingBallot peer = some ballot)
+    (kept : ∀ campaign, next.campaign = some campaign →
+      (before.cluster.nodes writer).campaign = some campaign ∧ next.entries = (before.cluster.nodes writer).entries) :
+    before.waitingBallot peer = some ballot := by
+  apply Run.waitingBallot_unchanged (before := before) waiting rfl
+  intro campaign active
+  by_cases same : peer = writer
+  · subst peer
+    simpa [Cluster.update] using kept campaign (by simpa [Cluster.update] using active)
+  · simpa [Cluster.update, same] using active
+
+private theorem Run.reply_keeps_waitingBallot {rules : Rules} {before after : Run} {slot peer ballot}
+    (taken : before.reply rules slot = some after) (waiting : after.waitingBallot peer = some ballot) :
+    before.waitingBallot peer = some ballot := by
+  obtain ⟨grant, voters, prior, _, role, rfl⟩ := Run.reply_transition taken
+  by_cases same : peer = grant.candidate
+  · subst peer
+    let state := before.replica rules grant.candidate
+    let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
+    let next := receiveVoteReply state reply
+    change (before.saveBallot grant.candidate (before.cluster.nodes grant.candidate) next).waitingBallot
+      grant.candidate = some ballot at waiting
+    cases saved : next.role.ballot with
+    | none => simp [Run.waitingBallot, Run.saveBallot, Cluster.update, saved] at waiting
+    | some key =>
+      obtain ⟨configuration, campaign⟩ := key
+      obtain ⟨known, active, _, observed⟩ := Run.waitingBallot_reads_disk waiting
+      change _ = some known at active
+      simp [Run.saveBallot, Cluster.update, saved] at active
+      subst known
+      obtain ⟨old, source, round⟩ := receiveVoteReply_ballot_round saved
+      rw [show state.role = .candidate voters prior from role, Role.ballot] at source
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj source)
+      rw [observed, Run.waitingBallot_of_candidate role]
+      simp [Run.saveBallot, Cluster.update, saved, round]
+  · simpa [Run.waitingBallot, Run.saveBallot, Cluster.update, same] using waiting
+
+private theorem Run.start_other_waitingBallot {rules : Rules} {before after : Run} {peer id write ballot}
+    (taken : before.start rules peer write = some after) (other : id ≠ peer)
+    (waiting : after.waitingBallot id = some ballot) : before.waitingBallot id = some ballot := by
+  cases online : (before.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at taken
+  | true =>
+    cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at taken
+    | some result =>
+      cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after <;>
+        simpa [Run.waitingBallot, Run.saveBallot, Cluster.update, other] using waiting
+
+private theorem Run.writeLocal_keeps_waitingBallot {before : Run} {writer peer command next ballot}
+    (leading : before.waitingBallot writer = none)
+    (waiting : (before.writeLocal writer command next).waitingBallot peer = some ballot) :
+    before.waitingBallot peer = some ballot := by
+  by_cases same : peer = writer
+  · subst peer
+    obtain ⟨campaign, active, notWon, _⟩ := Run.waitingBallot_reads_disk waiting
+    simp [Run.writeLocal, Cluster.recordProposal, Cluster.update] at active notWon
+    simp [Run.waitingBallot, active, notWon] at leading
+  · simpa [Run.waitingBallot, Run.writeLocal, Cluster.recordProposal, Cluster.update, same] using waiting
+
+private theorem Run.stop_keeps_waitingBallot {before : Run} {writer peer ballot}
+    (waiting : (before.stop writer).waitingBallot peer = some ballot) : before.waitingBallot peer = some ballot :=
+  Run.waitingBallot_updated waiting (by simp [Node.afterCrash])
+
+private theorem Run.configure_keeps_waitingBallot {rules : Rules} {before after : Run} {writer peer command change result ballot}
+    (taken : before.configure rules writer command change result = some after)
+    (waiting : after.waitingBallot peer = some ballot) : before.waitingBallot peer = some ballot := by
+  cases plan : before.planConfiguration rules writer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    obtain ⟨_, _, membership, _, _⟩ := appendMembership_has_plan _ _ _ _ _ (Run.configurationPlan plan).1
+    have leading : before.waitingBallot writer = none := by
+      cases role : (before.replica rules writer).role with
+      | follower | candidate _ _ => simp [activeMembership, role] at membership
+      | leader _ _ _ => exact Run.waitingBallot_of_leader role
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      subst after
+      exact Run.writeLocal_keeps_waitingBallot leading waiting
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · exact Run.stop_keeps_waitingBallot waiting
+      · exact Run.writeLocal_keeps_waitingBallot leading (Run.stop_keeps_waitingBallot waiting)
+
+private theorem Run.commit_keeps_waitingBallot {rules : Rules} {before after : Run} {writer peer ballot}
+    (taken : before.commit rules writer = some after)
+    (waiting : after.waitingBallot peer = some ballot) : before.waitingBallot peer = some ballot := by
+  unfold Run.commit at taken
+  dsimp only at taken
+  split at taken
+  · split at taken
+    · contradiction
+    · cases Option.some.inj taken
+      apply Run.waitingBallot_unchanged (before := before) waiting rfl
+      intro campaign active
+      generalize commitAsLeader (before.replica rules writer) ((before.cluster.nodes writer).commitMatches writer)
+        (before.cluster.nodes writer).committed (before.cluster.nodes writer).indexedTerms = index at active ⊢
+      cases role : (membershipCommitted (before.replica rules writer) index).role <;>
+        by_cases same : peer = writer <;> by_cases advanced : (before.cluster.nodes writer).committed < index <;>
+        simp [role, same, advanced, Cluster.recordCommit, Cluster.update] at active ⊢
+      all_goals exact active
+  · contradiction
+
+private theorem step_waitingBallot_source {rules : Rules} {before after : Run} {event : Event} {peer ballot}
+    (taken : step rules before event = some after) (waiting : after.waitingBallot peer = some ballot) :
+    before.waitingBallot peer = some ballot ∨ ∃ write, event = .start peer write := by
+  cases event <;> simp only [step] at taken
+  case start starter write =>
+    by_cases same : peer = starter
+    · subst starter
+      exact Or.inr ⟨write, rfl⟩
+    · exact Or.inl (Run.start_other_waitingBallot taken same waiting)
+  all_goals left
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    apply Run.waitingBallot_unchanged (before := before) waiting rfl
+    intro campaign active
+    exact ⟨(deliverVote_keeps_active_campaign delivered active).1,
+      congrArg Prod.fst (deliverVote_keeps_disk_log delivered peer)⟩
+  case reply => exact Run.reply_keeps_waitingBallot taken waiting
+  case propose writer command =>
+    cases admitted : before.admitProposal rules writer command with
+    | none => simp [Run.propose, admitted] at taken
+    | some _ =>
+      cases role : (before.replica rules writer).role with
+      | follower | candidate _ _ => simp [Run.propose, admitted, appendLocal, role] at taken
+      | leader _ _ _ =>
+        cases assigned : appendLocal (before.replica rules writer) maxTerm with
+        | none => simp [Run.propose, admitted, assigned] at taken
+        | some next =>
+          simp [Run.propose, admitted, assigned] at taken
+          subst after
+          exact Run.writeLocal_keeps_waitingBallot (Run.waitingBallot_of_leader role) waiting
+  case configure | failConfigure => exact Run.configure_keeps_waitingBallot taken waiting
+  case send writer recipient prev count =>
+    cases role : (before.replica rules writer).role <;>
+      cases packet : (before.cluster.nodes writer).makeAppend writer recipient prev count <;>
+      simp [Run.send, role, packet] at taken
+    obtain ⟨_, rfl⟩ := taken
+    exact waiting
+  case append slot =>
+    obtain ⟨cluster, sent, rfl⟩ := Option.map_eq_some_iff.mp taken
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, packet] at sent
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online with
+        | false => simp [ClusterHistory.step, packet, online] at sent
+        | true =>
+          simp [ClusterHistory.step, packet, online] at sent
+          subst cluster
+          let node := before.cluster.nodes append.recipient
+          exact Run.waitingBallot_updated waiting (fun campaign active =>
+            ⟨node.receiveAppend_campaign append campaign active,
+              (node.receiveAppend_campaign_keeps_log append campaign active).2⟩)
+      | _ => simp [ClusterHistory.step, packet] at sent
+  case failAppend =>
+    obtain ⟨_, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨_, _, _, _, stopped, rfl⟩ := failAppend_result failed
+    exact Run.waitingBallot_updated waiting (by simp [failed_append_ends_campaign stopped])
+  case count slot =>
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [Run.count, packet] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [Run.count, packet, role] at taken
+        obtain ⟨_, rfl⟩ := taken
+        exact Run.waitingBallot_updated waiting (fun _ active => ⟨active, rfl⟩)
+      | _ => simp [Run.count, packet] at taken
+  case commit => exact Run.commit_keeps_waitingBallot taken waiting
+  case drop =>
+    cases Option.some.inj taken
+    exact waiting
+  case crash =>
+    cases Option.some.inj taken
+    exact Run.stop_keeps_waitingBallot waiting
+  case restart =>
+    obtain ⟨_, reopened, rfl⟩ := Option.map_eq_some_iff.mp taken
+    simp only [ClusterHistory.step] at reopened
+    split at reopened
+    · contradiction
+    · cases Option.some.inj reopened
+      exact Run.waitingBallot_updated waiting (fun _ active => ⟨active, rfl⟩)
+
+private theorem Reached.waitingBallot_start {rules : Rules} {run : Run} (reached : Reached rules run)
+    {peer ballot} (waiting : run.waitingBallot peer = some ballot) :
+    ∃ before started, Reached rules before ∧ Continues rules started run ∧
+      step rules before (.start peer .written) = some started ∧
+      ballot.configuration = (rules.membership (before.cluster.nodes peer)).configuration ∧
+      ballot.entries = (before.cluster.nodes peer).entries ∧ (started.cluster.nodes peer).hard.term = ballot.term := by
+  induction reached with
+  | initial => simp [Run.waitingBallot] at waiting
+  | next prior event taken ih =>
+    rename_i before after
+    rcases step_waitingBallot_source taken waiting with old | ⟨write, rfl⟩
+    · obtain ⟨origin, started, reachable, path, source, voters, entries, term⟩ := ih old
+      exact ⟨origin, started, reachable, .next path event taken, source, voters, entries, term⟩
+    · obtain ⟨campaign, active, _, rfl⟩ := Run.waitingBallot_reads_disk waiting
+      have ballot : (after.replica rules peer).role.ballot = some (after.startingVoters peer, campaign) := by
+        simp [Run.replica_ballot, active]
+      obtain ⟨rfl, voters, _⟩ := Run.started_uses_disk_voters taken ballot
+      have entries : (after.cluster.nodes peer).entries = (before.cluster.nodes peer).entries :=
+        congrArg Prod.fst (Run.start_keeps_disk_log taken peer)
+      have term := (Reached.next prior (.start peer .written) taken).ballots_at_term peer campaign active
+      exact ⟨before, after, prior, .here, taken, voters, entries, term.symm⟩
+
+/-- A winner uses the voters and records from the disk where it started.
+A candidate can count replies with that log or end the ballot. A new
+log write after the win does not change this historical record. -/
+theorem Reached.winner_start {rules : Rules} {run : Run} (reached : Reached rules run)
+    {win : Win} (recorded : win ∈ run.wins) :
+    ∃ before started, Reached rules before ∧ Continues rules started run ∧
+      step rules before (.start win.campaign.candidate .written) = some started ∧
+      win.configuration = (rules.membership (before.cluster.nodes win.campaign.candidate)).configuration ∧
+      win.entries = (before.cluster.nodes win.campaign.candidate).entries ∧
+      (started.cluster.nodes win.campaign.candidate).hard.term = win.campaign.term := by
+  induction reached with
+  | initial => simp at recorded
+  | next prior event taken ih =>
+    rename_i before after
+    by_cases old : win ∈ before.wins
+    · obtain ⟨origin, started, reachable, path, source, voters, entries, term⟩ := ih old
+      exact ⟨origin, started, reachable, .next path event taken, source, voters, entries, term⟩
+    by_cases start : ∃ peer write, event = .start peer write
+    · obtain ⟨peer, write, rfl⟩ := start
+      obtain ⟨rfl, voters, owner, entries, _, _, term⟩ := Run.started_win_source prior.grant_ledger taken recorded old
+      exact ⟨before, after, prior, .here, owner ▸ taken, owner ▸ voters, owner ▸ entries, owner ▸ term⟩
+    by_cases reply : ∃ slot, event = .reply slot
+    · obtain ⟨slot, rfl⟩ := reply
+      obtain ⟨grant, _, _, owner, entries, _, _, _, _, campaign, waiting, term⟩ :=
+        Run.reply_win_source prior.grant_ledger taken recorded old
+      have active := Run.waitingBallot_of_candidate waiting
+      rw [term, ← entries] at active
+      obtain ⟨origin, started, reachable, path, source, voters, log, durable⟩ := prior.waitingBallot_start active
+      exact ⟨origin, started, reachable, .next path (.reply slot) taken, owner ▸ source, owner ▸ voters,
+        owner ▸ log, owner ▸ durable⟩
+    by_cases request : ∃ slot write, event = .request slot write
+    · obtain ⟨slot, write, rfl⟩ := request
+      have same := (Run.request_history taken).2
+      exact (old (same ▸ recorded)).elim
+    have same := (step_other_history taken (fun p w h => start ⟨p, w, h⟩)
+      (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).2
+    exact (old (same ▸ recorded)).elim
 
 end QuorumKit.ClusterHistory.Changing
