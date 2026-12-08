@@ -4,9 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <span>
+#include <string_view>
 
 #include "quorumkit/braft/message.hpp"
+#include "quorumkit/braft/snapshot_manifest.hpp"
 #include "quorumkit/braft/snapshot_rate_limit.hpp"
 
 namespace quorumkit::braft {
@@ -28,8 +32,22 @@ class SnapshotFiles final {
     std::shared_ptr<const SnapshotRateLimit> rate_limit{};
   };
 
+  // Open a file for one RPC. The read fills the requested span or returns
+  // an error. Own the file in the callback until the RPC finishes.
+  struct Payload {
+    uint64_t size = 0;
+    std::function<std::error_code(uint64_t offset, std::span<char> bytes)> read;
+  };
+
+  using OpenPayload = std::function<std::error_code(std::string_view name, Payload& file)>;
+
   [[nodiscard]] static std::unique_ptr<SnapshotFiles> Open(const std::filesystem::path& directory, Options options,
                                                            std::error_code& ec);
+
+  // Keep the whole image available until the reader is released. The
+  // callback can run concurrently. It receives only names in the manifest.
+  [[nodiscard]] static std::unique_ptr<SnapshotFiles> Open(const SnapshotManifest& manifest, OpenPayload open,
+                                                           Options options, std::error_code& ec);
   ~SnapshotFiles();
 
   [[nodiscard]] std::error_code GetFile(const RpcPacket& request, RpcPacket& response) const;

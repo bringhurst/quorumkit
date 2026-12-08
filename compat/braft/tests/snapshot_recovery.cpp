@@ -1,11 +1,14 @@
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -67,6 +70,60 @@ void ReadSparsePayload() {
   calls = 0;
   pieces = 0;
   assert(stream.ReadFile("payload", 7, write, size) == std::errc::file_too_large && calls == 3 && pieces == 1);
+}
+
+void ServeExternalPayload() {
+  const compat::SnapshotManifest manifest{
+      .index = 4,
+      .term = 2,
+      .peers = {"127.0.0.1:5000:0"},
+      .old_peers = {},
+      .files = {{.name = "nested/payload", .user_meta = "file metadata", .source = {}, .checksum = {}}}};
+  auto bytes = std::make_shared<const std::string>("snapshot data");
+  std::weak_ptr<const std::string> pinned = bytes;
+  unsigned opened = 0;
+  std::error_code ec;
+  auto reader = compat::SnapshotFiles::Open(
+      manifest,
+      [bytes, &opened](std::string_view name, compat::SnapshotFiles::Payload& file) {
+        assert(name == "nested/payload");
+        ++opened;
+        file = {.size = bytes->size(), .read = [bytes](uint64_t offset, std::span<char> out) {
+                  assert(offset <= bytes->size() && out.size() <= bytes->size() - offset);
+                  std::ranges::copy(std::string_view(*bytes).substr(offset, out.size()), out.begin());
+                  return std::error_code{};
+                }};
+        return std::error_code{};
+      },
+      {.reader_id = 5, .max_chunk_bytes = 4}, ec);
+  assert(reader && !ec);
+  bytes.reset();
+  assert(!pinned.expired());
+
+  const compat::SnapshotDownloadOptions options{.chunk_bytes = 8};
+  const compat::StagedSnapshot::Fetch fetch = [&](const auto& call, auto& reply) {
+    return reader->GetFile(call, reply);
+  };
+  const compat::StagedSnapshot::WaitForRetry retry;
+  const compat::detail::SnapshotChunks stream(5, options, fetch, retry);
+  compat::SnapshotManifest decoded;
+  assert(!stream.ReadManifest(decoded) && compat::SameSnapshotMetadata(decoded, manifest) && opened == 0);
+  assert(decoded.files.size() == 1 && decoded.files.front().name == manifest.files.front().name &&
+         decoded.files.front().user_meta == manifest.files.front().user_meta);
+
+  std::string result;
+  const auto write = [&](compat::FilePiece piece) {
+    assert(piece.offset == result.size());
+    result.append(piece.data);
+    return std::error_code{};
+  };
+  uint64_t size = 0;
+  assert(!stream.ReadFile("nested/payload", 32, write, size));
+  assert(result == "snapshot data" && size == result.size() && opened == 4);
+  assert(stream.ReadFile("other-file", 32, write, size) == std::errc::operation_not_permitted && opened == 4);
+
+  reader.reset();
+  assert(pinned.expired());
 }
 
 void OpenExternalLog() {
@@ -725,6 +782,7 @@ void PruneOnlySupersededSnapshots() {
 
 int main() {
   ReadSparsePayload();
+  ServeExternalPayload();
   OpenExternalLog();
   UseExternalSnapshots();
   MatchSnapshotReaderToPeerEndpoint();

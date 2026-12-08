@@ -227,6 +227,13 @@ for their readers to close before releasing the backend and the local
 directory locks. A receiver can finish loading an image it already
 published.
 
+To serve an image outside the local file store, open `SnapshotFiles`
+with its manifest and a file opener. The opener gives the file size
+and a function that reads one byte range. It runs on transport workers.
+Keep the image available for the reader's lifetime. The reader serves
+only files named in the manifest and applies the same chunk and byte
+limits as a local reader.
+
 Set `LiveReplica::Options::snapshot_read_limit` to share a byte budget
 across snapshot readers. A reader asks the budget before reading a file
 chunk. It returns `EAGAIN` when no bytes are available or the budget
