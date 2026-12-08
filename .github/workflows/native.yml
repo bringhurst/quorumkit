@@ -64,3 +64,36 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libprotobuf-dev protobuf-compiler
       - run: ./test-sanitizers.sh
+
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: leanprover/lean4
+          ref: 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9 # v4.36.0
+          path: lean-source
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libgmp-dev libuv1-dev
+      - name: Build Lean with the system allocator
+        run: |
+          release=$(lean --print-prefix)
+          build="$RUNNER_TEMP/lean-system-allocator"
+          cmake -S lean-source/src -B "$build" -DCMAKE_BUILD_TYPE=Release \
+            -DSTAGE=1 -DPREV_STAGE="$release" -DUSE_MIMALLOC=OFF -DLEAN_STANDALONE=OFF \
+            -DCADICAL="$release/bin/cadical" -DCADICAL_LIB="$release/lib/lean/libcadical.a" \
+            -DLEANTAR="$release/bin/leantar"
+          cmake --build "$build" --parallel 4 --target lean lake
+          printf '%s\n' "$build/bin" >> "$GITHUB_PATH"
+      - run: ./test-thread-sanitizer.sh
