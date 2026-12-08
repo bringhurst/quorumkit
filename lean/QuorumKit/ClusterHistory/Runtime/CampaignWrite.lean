@@ -40,13 +40,47 @@ theorem writeCampaign_stops {state snapshot slots self limit write result}
     | written => exact (failed rfl).elim
     | lost | survived => simpa [started] using congrArg (fun output => output.map CampaignWrite.live) taken.symm
 
+private theorem beginCampaign_hard_vote {state next : ReplicaState} {configuration : Configuration} {self limit : Peer}
+    (started : beginCampaign state configuration self limit = some next) :
+    state.hard.term < next.hard.term ∧ next.hard.votedFor = some self := by
+  unfold beginCampaign at started
+  split at started
+  · contradiction
+  · split at started
+    · cases election : startElection state.hard configuration self limit with
+      | none => simp [election] at started
+      | some pair =>
+        obtain ⟨hard, campaign⟩ := pair
+        simp [election] at started
+        subst next
+        obtain ⟨raised, _, _, vote⟩ := startElection_raises_term _ _ _ _ _ _ election
+        exact ⟨raised, vote⟩
+    · contradiction
+
+/-- An attempted self vote either leaves the old pair or writes a vote
+in a later term. This includes a write that survives on a stopped node. -/
+theorem writeCampaign_disk {state snapshot slots self limit write result}
+    (taken : writeCampaign state snapshot slots self limit write = some result) :
+    match write with
+    | .lost => result.durable = state.hard
+    | .written | .survived => state.hard.term < result.durable.term ∧ result.durable.votedFor = some self := by
+  unfold writeCampaign at taken
+  cases started : beginCampaign state (MembershipLog.recover snapshot slots).configuration self limit with
+  | none => simp [started] at taken
+  | some next =>
+    cases write <;> simp [started] at taken <;> subst result
+    · exact beginCampaign_hard_vote started
+    · rfl
+    · exact beginCampaign_hard_vote started
+
 /-- The only vote in the initial ballot is recorded in the durable term
 and vote. This includes a campaign that wins with its first vote. -/
 theorem writeCampaign_supports {state snapshot slots self limit write result live}
     (taken : writeCampaign state snapshot slots self limit write = some result) (running : result.live = some live) :
     write = .written ∧ ∃ campaign, live.role.ballot = some ((MembershipLog.recover snapshot slots).configuration, campaign) ∧
       result.durable.term = campaign.term ∧ result.durable.votedFor = some self ∧
-      GrantHistory.Supported [⟨self, campaign.term, self⟩] campaign := by
+      GrantHistory.Supported [⟨self, campaign.term, self⟩] campaign ∧
+      live.hard = result.durable ∧ campaign.candidate = self := by
   unfold writeCampaign at taken
   cases started : beginCampaign state (MembershipLog.recover snapshot slots).configuration self limit with
   | none => simp [started] at taken
@@ -55,7 +89,7 @@ theorem writeCampaign_supports {state snapshot slots self limit write result liv
     all_goals simp at running
     subst live
     obtain ⟨campaign, ballot, candidate, votes, term, vote⟩ := beginCampaign_ballot started
-    refine ⟨rfl, campaign, ballot, term.symm, vote, ?_⟩
+    refine ⟨rfl, campaign, ballot, term.symm, vote, ?_, rfl, candidate⟩
     intro voter member
     have same : voter = self := by simpa [votes] using member
     simp [same, candidate]

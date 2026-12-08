@@ -138,7 +138,7 @@ theorem Run.started_uses_disk_voters {run after : Run} {rules : Rules} {peer : P
         subst after
         simp [Cluster.update, Node.afterCrash] at ballot
       | some replica =>
-        obtain ⟨synced, source, identity, term, _, supported⟩ := writeCampaign_supports taken live
+        obtain ⟨synced, source, identity, term, _, supported, _, _⟩ := writeCampaign_supports taken live
         subst write
         simp [taken, live] at started
         subst after
@@ -150,6 +150,85 @@ theorem Run.started_uses_disk_voters {run after : Run} {rules : Rules} {peer : P
         change (⟨voter, source.term, source.candidate⟩ : Grant) ∈ _
         rw [grant, ← term]
         exact List.mem_cons_self
+
+/-- Record the self vote before adding any live ballot. A new term
+puts earlier grants from this candidate in the past. -/
+private theorem record_self_vote {cluster : Cluster} {peer : Peer} {node : Node}
+    (ledger : GrantHistory.Ledger cluster) (cleared : node.campaign = none)
+    (raised : (cluster.nodes peer).hard.term < node.hard.term) (vote : node.hard.votedFor = some peer) :
+    GrantHistory.Ledger { cluster.update peer node with grants := ⟨peer, node.hard.term, peer⟩ :: cluster.grants } := by
+  have saved := ledger.update (node := node) (peer := peer) (by
+    intro grant member same
+    have held := ledger.durable grant member
+    rw [same] at held
+    exact GrantHistory.holds_later held (UInt64.le_of_lt raised) (fun _ eq _ => (UInt64.ne_of_lt raised eq).elim))
+    (by simp [cleared])
+  exact saved.record (by simp [Cluster.update]) (by simpa [Cluster.update] using vote)
+
+private theorem requests_keep_grants (cluster : Cluster) (requests : List VoteFlight) :
+    ∀ grant, Message.grant grant ∈ requests.map (fun sent => Message.request sent.ticket.voter sent.request) ++
+      cluster.network → Message.grant grant ∈ cluster.network := by
+  intro grant member
+  rcases List.mem_append.mp member with new | queued
+  · obtain ⟨_, _, eq⟩ := List.mem_map.mp new
+    contradiction
+  · exact queued
+
+/-- Starting a ballot only adds the self vote on disk. If the write
+fails, the ledger can include a vote the stopped node never used. -/
+theorem Run.start_keeps_ledger {run after : Run} {rules : Rules} {peer : Peer} {write : VoteWrite}
+    (ledger : GrantHistory.Ledger run.cluster) (started : run.start rules peer write = some after) :
+    GrantHistory.Ledger after.cluster := by
+  let node := run.cluster.nodes peer
+  let state := run.replica rules peer
+  cases online : (run.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at started
+  | true =>
+    simp only [Run.start, online, Bool.not_true, Bool.false_eq_true, ite_false] at started
+    cases taken : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
+      peer maxTerm write with
+    | none => simp [taken] at started
+    | some result =>
+      have disk := writeCampaign_disk taken
+      cases live : result.live with
+      | none =>
+        let stopped := { node.afterCrash with hard := result.durable }
+        have failed (advance : state.hard.term < result.durable.term ∧ result.durable.votedFor = some peer) :
+            GrantHistory.Ledger { run.cluster.update peer stopped with
+                grants := ⟨peer, result.durable.term, peer⟩ :: run.cluster.grants } :=
+          record_self_vote ledger rfl (by simpa [state, stopped] using advance.1) advance.2
+        cases write <;> simp [taken, live, CampaignWrite.voteFlights] at started <;> subst after
+        · exact (failed disk).same_state rfl rfl rfl
+        · have old : result.durable = node.hard := by simpa [state, node] using disk
+          exact (ledger.crash peer).same_state (by simp only [old]; rfl) rfl rfl
+        · exact (failed disk).same_state rfl rfl rfl
+      | some liveState =>
+        obtain ⟨synced, campaign, ballot, term, vote, supported, durable, owner⟩ := writeCampaign_supports taken live
+        subst write
+        have raised : (run.cluster.nodes peer).hard.term < result.durable.term := by
+          simpa [state] using disk.1
+        let cleared := { node with hard := result.durable, campaign := none, matchIndex := fun _ => 0 }
+        have recorded := record_self_vote (node := cleared) ledger rfl raised vote
+        let running := { cleared with campaign := some campaign }
+        have runningLedger := recorded.update (peer := peer) (node := running) (by
+          intro g member same
+          simpa [same, Cluster.update] using recorded.durable g member) (by
+          intro c active
+          cases Option.some.inj active
+          refine ⟨owner, ?_⟩
+          intro voter member
+          apply List.mem_cons.mpr ∘ Or.inl
+          change (⟨voter, campaign.term, campaign.candidate⟩ : Grant) = ⟨peer, result.durable.term, peer⟩
+          simpa only [term] using List.mem_singleton.mp (supported voter member))
+        simp [taken, live] at started
+        subst after
+        have sent := runningLedger.replaceNetwork _ (requests_keep_grants run.cluster (result.voteFlights 0 0))
+        apply sent.same_state
+        · funext id
+          by_cases same : id = peer <;>
+            simp [Run.saveBallot, Cluster.update, same, ballot, running, cleared, durable, node, online]
+        · rfl
+        · rfl
 
 private def Run.request (run : Run) (rules : Rules) (slot : Nat) (write : VoteWrite) : Option Run := do
   let .request voter request ← run.cluster.network[slot]? | none
