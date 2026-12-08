@@ -2133,6 +2133,7 @@ private theorem Run.count_source {rules : Rules} {run after : Run} {slot : Nat}
     (counted : run.count rules slot = some after) :
     ∃ append, run.cluster.network[slot]? = some (.acknowledged append) ∧
       (run.cluster.nodes append.sender).hard.term = append.term ∧
+      (run.cluster.nodes append.sender).campaign.isSome = true ∧
       (after.cluster.nodes append.sender).matchIndex append.recipient =
         max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
   cases selected : run.cluster.network[slot]? with
@@ -2142,7 +2143,10 @@ private theorem Run.count_source {rules : Rules} {run after : Run} {slot : Nat}
     | acknowledged append =>
       cases role : (run.replica rules append.sender).role <;> simp [Run.count, selected, role] at counted
       obtain ⟨⟨_, term⟩, rfl⟩ := counted
-      exact ⟨append, rfl, term, by simp [Cluster.update, Node.recordMatch]⟩
+      have live := congrArg (fun role : Role => role.ballot.isSome) role
+      rw [Run.replica_ballot] at live
+      refine ⟨append, rfl, term, ?_, by simp [Cluster.update, Node.recordMatch]⟩
+      simpa [Role.ballot] using live
     | _ => simp [Run.count, selected] at counted
 
 /-- Counting a reply uses its own last index and a write from the
@@ -2155,10 +2159,43 @@ theorem Reached.counted_append_follows_write {rules : Rules} {run after : Run} (
       append.through ≤ (written.cluster.nodes append.recipient).entries.length ∧
       (after.cluster.nodes append.sender).matchIndex append.recipient =
         max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
-  obtain ⟨append, selected, term, score⟩ := Run.count_source counted
+  obtain ⟨append, selected, term, _, score⟩ := Run.count_source counted
   obtain ⟨_, written, _, _, _, saved, later, _, _, _, acceptedTerm, fits, _⟩ :=
     reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
   exact ⟨append, written, selected, saved, later, acceptedTerm.trans term.symm, fits, score⟩
+
+/-- A counted reply covers the terms of its batch on both disks. The
+sender still has the whole batch. The follower had these terms when
+it accepted the append and can have changed its log since then. -/
+theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run} (reached : Reached rules run)
+    {slot : Nat} (counted : step rules run (.count slot) = some after) :
+    ∃ append written, run.cluster.network[slot]? = some (.acknowledged append) ∧
+      Reached rules written ∧ Continues rules written run ∧
+      append.request.entries <+: (run.cluster.nodes append.sender).entries.drop append.request.prevIndex ∧
+      append.request.entries.map Entry.term <+:
+        ((written.cluster.nodes append.recipient).entries.drop append.request.prevIndex).map Entry.term ∧
+      append.through ≤ (run.cluster.nodes append.sender).entries.length ∧
+      append.through ≤ (written.cluster.nodes append.recipient).entries.length ∧
+      (after.cluster.nodes append.sender).matchIndex append.recipient =
+        max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through := by
+  obtain ⟨append, selected, term, live, score⟩ := Run.count_source counted
+  obtain ⟨receiving, written, arrival, _, receivingReached, saved, later, received, packet, _, _, diskFits, diskTerms⟩ :=
+    reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
+  obtain ⟨source, _, _, _, _, toReceiver, ⟨_, count, sent, made⟩, _, _, _, _⟩ :=
+    receivingReached.queued_append_has_leader (List.mem_of_getElem? packet)
+  have fromSource := (Continues.next .here _ sent).trans toReceiver
+  have toWrite := Continues.next fromSource (.append arrival) received
+  have toCount := toWrite.trans later
+  obtain ⟨campaign, active⟩ := Option.isSome_iff_exists.mp live
+  obtain ⟨_, _, sendTerm, _, batch⟩ := Node.makeAppend_source made
+  have grew := ((toCount.progress append.sender).campaign (term.trans sendTerm) campaign active).2
+  have sendFits := append_through_le_length made
+  refine ⟨append, written, selected, saved, later, ?_, diskTerms, Nat.le_trans sendFits grew.length_le, diskFits, score⟩
+  obtain ⟨suffix, extended⟩ := grew
+  have previous : append.request.prevIndex ≤ (source.cluster.nodes append.sender).entries.length :=
+    Nat.le_trans (by simp [Append.through]) sendFits
+  rw [← extended, List.drop_append_of_le_length previous, batch]
+  exact (List.take_prefix count _).trans (List.prefix_append _ _)
 
 /-! ## The voters and log that a winner started with -/
 
