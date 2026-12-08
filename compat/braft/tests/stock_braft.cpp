@@ -13,14 +13,7 @@
 #include <butil/fd_guard.h>
 #include <butil/logging.h>
 #include <gflags/gflags.h>
-#include <spawn.h>
 #include <sys/socket.h>
-#include <sys/wait.h>
-#ifdef __APPLE__
-#include <crt_externs.h>
-#else
-extern char** environ;
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -46,6 +39,7 @@ extern char** environ;
 #include <vector>
 
 #include "../packets.hpp"
+#include "child_process.hpp"
 #include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
 #include "quorumkit/braft/hard_state.hpp"
@@ -58,6 +52,7 @@ namespace {
 
 using namespace std::chrono_literals;
 namespace compat = quorumkit::braft;
+using compat::test::RunChild;
 
 constexpr const char* kGroup = "interop";
 constexpr auto kWait = 10s;
@@ -153,45 +148,6 @@ void TransferReleaseWireField() {
     request.term = std::numeric_limits<uint64_t>::max();
     Require(codec::EncodeTransfer(request, encoded) == std::errc::invalid_argument,
             "reject an unrepresentable transfer term");
-  }
-}
-
-void RunChild(const char* binary, std::vector<std::string> arguments) {
-  arguments.insert(arguments.begin(), binary);
-  std::vector<char*> args;
-  args.reserve(arguments.size() + 1);
-  for (auto& argument : arguments) {
-    args.push_back(argument.data());
-  }
-
-  args.push_back(nullptr);
-#ifdef __APPLE__
-  char** environment = *_NSGetEnviron();
-#else
-  char** environment = environ;
-#endif
-  pid_t child = 0;
-  Require(posix_spawn(&child, binary, nullptr, nullptr, args.data(), environment) == 0, "start child process");
-
-  int status = 0;
-  pid_t waited;
-  do {
-    waited = waitpid(child, &status, 0);
-  } while (waited < 0 && errno == EINTR);
-  if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-    const int wait_error = errno;
-    for (const auto& argument : arguments) {
-      std::cerr << argument << ' ';
-    }
-    if (waited != child) {
-      std::cerr << "waitpid: " << std::generic_category().message(wait_error);
-    } else if (WIFSIGNALED(status)) {
-      std::cerr << "signal " << WTERMSIG(status);
-    } else {
-      std::cerr << "wait status " << status;
-    }
-    std::cerr << '\n';
-    Require(false, "finish child process");
   }
 }
 
@@ -1768,7 +1724,14 @@ void StockCliReset(const char* fixture) {
   app.applied.WaitForData({"after forced reset"});
 }
 
-void CopyStockSnapshot(const char* fixture) {
+void CopySnapshotFixture(const char* path, const char* uri) {
+  braft::LocalSnapshotStorage destination(path);
+  Require(destination.init() == 0, "open stock snapshot destination");
+  auto* reader = destination.copy_from(uri);
+  Require(reader && destination.close(reader) == 0, "copy served snapshot with stock braft");
+}
+
+void CopyStockSnapshot(const char* fixture, const char* stock = nullptr) {
   TempDirectory root;
   StockServer server;
   braft::LocalSnapshotStorage source((root.Path() / "source").string());
@@ -1799,10 +1762,16 @@ void CopyStockSnapshot(const char* fixture) {
   Require(!uri.empty(), "serve stock snapshot reader");
 
   const auto path = root.Path() / "copy";
-  RunChild(fixture, {"copy-snapshot-fixture", "local://" + path.string(), uri});
+  const auto returned = root.Path() / "returned";
+  if (stock) {
+    RunChild(fixture, {"round-trip-snapshot-fixture", path.string(), uri, stock, returned.string()});
+  } else {
+    RunChild(fixture, {"copy-snapshot-fixture", "local://" + path.string(), uri});
+  }
+
   Require(source.close(offered) == 0, "close stock source reader");
 
-  braft::LocalSnapshotStorage copy(path.string());
+  braft::LocalSnapshotStorage copy((stock ? returned : path).string());
   Require(copy.init() == 0, "reopen copied snapshot with stock braft");
   auto* reader = copy.open();
   Require(reader != nullptr, "open copied snapshot reader");
@@ -2281,6 +2250,16 @@ int main(int argc, char** argv) {
 
     if (argc == 3 && std::string_view(argv[1]) == "copy-stock-snapshot") {
       CopyStockSnapshot(argv[2]);
+      return 0;
+    }
+
+    if (argc == 3 && std::string_view(argv[1]) == "round-trip-stock-snapshot") {
+      CopyStockSnapshot(argv[2], argv[0]);
+      return 0;
+    }
+
+    if (argc == 4 && std::string_view(argv[1]) == "copy-snapshot-fixture") {
+      CopySnapshotFixture(argv[2], argv[3]);
       return 0;
     }
 

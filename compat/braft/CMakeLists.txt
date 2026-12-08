@@ -343,6 +343,11 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_test(NAME quorumkit-stock-snapshot-copy
       COMMAND quorumkit_stock_braft copy-stock-snapshot $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
     set_tests_properties(quorumkit-bootstrap-handoff quorumkit-stock-snapshot-copy PROPERTIES LABELS interop TIMEOUT 60)
+    if("snapshot.h" IN_LIST header_names)
+      add_test(NAME quorumkit-stock-snapshot-round-trip
+        COMMAND quorumkit_stock_braft round-trip-stock-snapshot $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
+      set_tests_properties(quorumkit-stock-snapshot-round-trip PROPERTIES LABELS interop TIMEOUT 60)
+    endif()
   endif()
 
   add_test(NAME quorumkit-stock-braft COMMAND quorumkit_stock_braft)
