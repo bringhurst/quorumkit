@@ -10,7 +10,7 @@
 namespace quorumkit::braft::detail {
 
 [[nodiscard]] StorageDirectories StoragePaths(const FollowerOptions& options);
-enum class MissingDirectory { kReject, kAllow };
+enum class MissingDirectory { kReject, kAllow, kAllowSnapshot };
 
 struct ExternalStorage {
   bool log = false;
@@ -20,11 +20,12 @@ struct ExternalStorage {
 [[nodiscard]] std::error_code CheckStoragePaths(const StorageDirectories& paths,
                                                 MissingDirectory missing = MissingDirectory::kReject,
                                                 ExternalStorage external = {});
-[[nodiscard]] std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths);
+[[nodiscard]] std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths,
+                                                       MissingDirectory missing = MissingDirectory::kReject);
 [[nodiscard]] std::error_code LockDirectory(const std::filesystem::path& path, std::vector<File>& locks);
 [[nodiscard]] std::error_code CheckFlatMetadata(const std::filesystem::path& directory);
 [[nodiscard]] std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
-                                             std::vector<File>& locks);
+                                             std::vector<File>& locks, bool create_snapshot = false);
 enum class SharedMetadataStart { kRecover, kBootstrap };
 
 [[nodiscard]] std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,

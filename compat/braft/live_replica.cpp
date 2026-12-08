@@ -370,7 +370,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     std::vector<detail::File> storage_locks;
-    if (auto ec = detail::PrepareStorage(options.replica, paths, storage_locks)) {
+    if (auto ec = detail::PrepareStorage(options.replica, paths, storage_locks, backend)) {
       return ec;
     }
 

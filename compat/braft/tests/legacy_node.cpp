@@ -934,6 +934,16 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
   int close(braft::SnapshotCopier*) override { return ENOTSUP; }
 
   braft::SnapshotStorage* new_instance(const std::string& parameter) const override {
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+    const auto sep = parameter.find('|');
+    if (sep != std::string::npos) {
+      butil::EndPoint address;
+      assert(butil::str2endpoint(parameter.substr(0, sep).c_str(), &address) == 0);
+      auto* local = new braft::LocalSnapshotStorage(parameter.substr(sep + 1));
+      local->set_server_addr(address);
+      return local;
+    }
+#endif
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (parameter.starts_with('/')) {
       return braft::SnapshotStorage::create("local://" + parameter);
@@ -1789,15 +1799,37 @@ void BootstrapRegisteredSnapshot() {
   assert(braft::bootstrap(duplicate) == -1 && stale.closed == 0);
   assert(std::filesystem::is_empty(other.Path() / "raft_meta"));
 
-  App app;
+  const auto options_for = [&](App& app) {
+    auto options = directory.Options(app);
+    options.snapshot_uri = uri;
+    options.snapshot_interval_s = 0;
+    return options;
+  };
+  {
+    App app;
+    braft::Node node("bootstrap-snapshot", server.peer());
+    assert(node.init(options_for(app)) == 0 && app.restores == 1);
+    assert(app.WaitForLeader() > 1);
+    assert(Submit(node, "new write") == 0);
+    app.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
+
+    Done refused;
+    app.fail_snapshot = true;
+    node.snapshot(&refused);
+    assert(refused.Result() == EIO);
+
+    Done saved;
+    node.snapshot(&saved);
+    assert(saved.Result() == 0);
+    node.shutdown(nullptr);
+    node.join();
+    assert(app.closed == 1);
+  }
+
+  App reopened;
   braft::Node node("bootstrap-snapshot", server.peer());
-  auto options = directory.Options(app);
-  options.snapshot_uri = "local://" + snapshot.string();
-  options.snapshot_interval_s = 0;
-  assert(node.init(options) == 0 && app.restores == 1);
-  assert(app.WaitForLeader() > 1);
-  assert(Submit(node, "new write") == 0);
-  app.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
+  assert(node.init(options_for(reopened)) == 0 && reopened.restores == 1);
+  reopened.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
 }
 
 void SkipSnapshotsBelowMinimumGap() {
@@ -2392,7 +2424,7 @@ void ReadLegacyConfigurationRecords() {
 }
 #endif
 
-void CatchUpFromSnapshot() {
+void CatchUpFromSnapshot(bool registered) {
   DataDirectory leader_directory;
   DataDirectory learner_directory;
   Server leader_server;
@@ -2406,9 +2438,26 @@ void CatchUpFromSnapshot() {
   braft::Node leader("catchup", leader_server.peer());
   braft::Node learner("catchup", learner_server.peer());
 
+  static SnapshotDisk disk;
+  static const TestSnapshotStorage extension(disk);
+  if (registered) {
+    braft::snapshot_storage_extension()->RegisterOrDie("catchup-snapshot", &extension);
+  }
+
   auto options = leader_directory.Options(leader_app);
   options.initial_conf.add_peer(leader_server.peer());
   options.snapshot_uri = leader_directory.SnapshotUri();
+  bool registered_sender = false;
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  if (registered) {
+    const auto address = butil::endpoint2str(leader_server.peer().addr);
+    std::filesystem::create_directory(leader_directory.Path() / "log");
+    std::filesystem::create_directory(leader_directory.Path() / "raft_meta");
+    options.snapshot_uri =
+        "catchup-snapshot://" + std::string(address.c_str()) + "|" + (leader_directory.Path() / "snapshot").string();
+    registered_sender = true;
+  }
+#endif
   options.snapshot_interval_s = 0;
   options.snapshot_throttle = &send_policy;
   assert(leader.init(options) == 0);
@@ -2429,7 +2478,14 @@ void CatchUpFromSnapshot() {
   };
 
   options = learner_directory.Options(learner_app);
-  options.snapshot_uri = learner_directory.SnapshotUri();
+  if (registered) {
+    std::filesystem::create_directory(learner_directory.Path() / "log");
+    std::filesystem::create_directory(learner_directory.Path() / "raft_meta");
+    options.snapshot_uri = "catchup-snapshot://" + (learner_directory.Path() / "snapshot").string();
+  } else {
+    options.snapshot_uri = learner_directory.SnapshotUri();
+  }
+
   options.snapshot_interval_s = 0;
   options.snapshot_throttle = &receive_policy;
   assert(learner.init(options) == 0);
@@ -2453,8 +2509,10 @@ void CatchUpFromSnapshot() {
   learner_app.WaitForDataAndVoters({"checkpoint", "suffix"}, 2);
   assert(learner_app.restores == 1);
   for (const auto* throttle : {send.get(), receive.get()}) {
-    assert(throttle->attempts >= 2 && throttle->active == 0 && throttle->reservations >= 2);
+    assert(throttle->attempts >= 2 && throttle->active == 0);
   }
+  assert(receive->reservations >= 2);
+  assert(registered_sender ? send->reservations == 0 : send->reservations >= 2);
 
   assert(Submit(leader, "following") == 0);
   learner_app.WaitForDataAndVoters({"checkpoint", "suffix", "following"}, 2);
@@ -2576,6 +2634,7 @@ int main(int argc, char** argv) {
   BootstrapRegisteredLog(0);
   BootstrapRegisteredLog(42);
 #endif
-  CatchUpFromSnapshot();
+  CatchUpFromSnapshot(false);
+  CatchUpFromSnapshot(true);
 #endif
 }

@@ -186,6 +186,16 @@ class NodeImpl final {
     }
 
     auto snapshot = snapshots ? LocalPath(options.snapshot_uri) : std::optional{std::filesystem::path{}};
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    auto snapshot_extension =
+        snapshot ? std::nullopt
+                 : compat::legacy::FindStorageExtension(options.snapshot_uri, snapshot_storage_extension(), {"local"});
+    if (snapshot_extension && log && !log->empty()) {
+      auto staging = *log;
+      staging += ".snapshot-stage";
+      snapshot = std::move(staging);
+    }
+#endif
     if (!log || !metadata || !snapshot) {
       return ENOTSUP;
     }
@@ -236,7 +246,21 @@ class NodeImpl final {
         .following_changed = [this](const auto& leader) { ObserveFollowing(leader); }};
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
-    if (snapshots) {
+    if (snapshot_extension) {
+      timing.snapshot_backend = compat::legacy::MakeSnapshotBackend(
+          std::move(*snapshot_extension),
+          [this](auto& writer, const auto& manifest) {
+            CallbackScope callback;
+            return compat::legacy::SaveSnapshot(*machine_, writer, manifest);
+          },
+          [this](auto& reader) {
+            CallbackScope callback;
+            EndLeadership({EPERM, "Node is restoring a snapshot"});
+            const int status = machine_->on_snapshot_load(&reader);
+            return status < 0 ? std::make_error_code(std::errc::io_error)
+                              : std::error_code(status, std::generic_category());
+          });
+    } else if (snapshots) {
       callbacks.load = [this](const auto& directory, const auto& manifest) {
         CallbackScope callback;
         EndLeadership({EPERM, "Node is restoring a snapshot"});
@@ -287,14 +311,15 @@ class NodeImpl final {
     }
 #endif
 
-    auto live =
-        compat::LiveReplica::Options{.replica = std::move(storage),
-                                     .driver = std::move(timing),
-                                     .download = {.reuse_local_files = options.filter_before_copy_remote},
-                                     .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
-                                     .prune_snapshots = snapshots,
-                                     .accept_cli = !options.disable_cli,
-                                     .snapshot_min_index_gap = snapshots ? static_cast<uint64_t>(snapshot_gap) : 1};
+    const bool local_snapshots = snapshots && !timing.snapshot_backend;
+    auto live = compat::LiveReplica::Options{
+        .replica = std::move(storage),
+        .driver = std::move(timing),
+        .download = {.reuse_local_files = local_snapshots && options.filter_before_copy_remote},
+        .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
+        .prune_snapshots = local_snapshots,
+        .accept_cli = !options.disable_cli,
+        .snapshot_min_index_gap = snapshots ? static_cast<uint64_t>(snapshot_gap) : 1};
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (snapshots && options.snapshot_throttle) {
       compat::legacy::SetSnapshotThrottle(*options.snapshot_throttle, live);

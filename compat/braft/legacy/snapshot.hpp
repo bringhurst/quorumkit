@@ -4,9 +4,21 @@
 #include <braft/raft.h>
 #include <braft/storage.h>
 
+#include <functional>
+#include <memory>
+
+#include "quorumkit/braft/snapshot_backend.hpp"
 #include "quorumkit/braft/snapshot_manifest.hpp"
+#include "storage_uri.hpp"
 
 namespace quorumkit::braft::legacy {
+
+using SnapshotExtension = StorageExtension<::braft::SnapshotStorage>;
+using SaveImage = std::function<std::error_code(::braft::SnapshotWriter&, const SnapshotManifest&)>;
+using LoadImage = std::function<std::error_code(::braft::SnapshotReader&)>;
+
+[[nodiscard]] std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save,
+                                                                   LoadImage load);
 
 [[nodiscard]] ::braft::SnapshotStorage* CreateLocalSnapshotStorage(const std::filesystem::path& path);
 [[nodiscard]] butil::Status DestroyLocalSnapshotStorage(const std::filesystem::path& path);
@@ -15,6 +27,7 @@ namespace quorumkit::braft::legacy {
                                            std::vector<SnapshotFile>& files);
 [[nodiscard]] std::error_code SaveSnapshot(::braft::StateMachine& machine, ::braft::SnapshotWriter& writer,
                                            const SnapshotManifest& manifest);
+[[nodiscard]] std::error_code SaveSnapshotMetadata(::braft::SnapshotWriter& writer, const SnapshotManifest& manifest);
 [[nodiscard]] std::error_code LoadSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,
                                            const SnapshotManifest& manifest);
 

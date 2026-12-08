@@ -177,8 +177,8 @@ shares credit by time slice and caps concurrent follower downloads.
 `raft_minimal_throttle_threshold_mb` sets a throughput floor in MiB per
 second. `raft_max_install_snapshot_tasks_num` sets the follower task limit.
 
-Set `NodeOptions::filter_before_copy_remote` to reuse files from the latest
-published snapshot. The downloader links a regular file when both manifests
+With local storage, set `NodeOptions::filter_before_copy_remote` to reuse
+files from the latest published snapshot. The downloader links a regular file when both manifests
 list the same name and application checksum. It fetches the file from the
 sender if it cannot reuse it. Use checksums that identify the full file
 contents. Keep published files read-only and copy them before writing.
@@ -350,8 +350,26 @@ The save callback receives the store's own writer. The store must discard
 a writer with an error and sync a successful snapshot before `close`
 returns. The shim compacts the log only after `close` succeeds.
 
-The Node shim still opens snapshots through its local path. Use a
-compatible local snapshot directory to reopen this data with the shim.
+The Node shim also opens a registered `snapshot_uri` in the snapshot
+bridge build. Use a local log and create the separate log and metadata
+directories before open. The shim creates a download directory alongside
+the log by appending `.snapshot-stage` to the log directory name. Keep the
+registered store separate from this directory and from the other stores.
+
+For a live node, report an empty store by setting `errno` to `ENODATA`
+when `open` returns no reader. Return only durable and complete images.
+The shim downloads an incoming snapshot with its normal source checks.
+It copies the verified files into a private POSIX writer directory and
+registers them with `braft::LocalFileMeta`. The store syncs the image,
+metadata, and directory changes on close. The shim then reconciles the
+log and loads the image through the store's own reader.
+
+For outgoing offers, the reader returns a `remote://` URI at the node's
+Raft address and serves the manifest and files there. The registered
+store owns serving, access checks, and any file read budget. The shim
+keeps the reader open until the transfer finishes. Keep the prototype
+alive for the life of the process and allow reader close on the RPC
+completion thread.
 
 Build with `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` to use
 `local-merged://` for `raft_meta_uri`. This build needs LevelDB and its
