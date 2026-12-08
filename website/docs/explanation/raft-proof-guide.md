@@ -384,6 +384,14 @@ old commit index. A snapshot can replace the earlier part of that
 prefix when its voters come from the log at the snapshot index. The
 history still uses fixed voters for elections.
 
+[MembershipCampaign.lean][membership-campaign] compares two replicas
+that share a log prefix and recover different lengths of a suffix with
+one planned configuration entry. One may reopen before the entry and
+one after it. `one_entry_cut_quorums_intersect` finds a common voter in
+the two quorums, even when the old and new stable lists are disjoint.
+`one_entry_cut_same_candidate` uses the durable vote for that voter to
+show that both successful campaigns in a term name the same candidate.
+
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
 replicas. It also needs to show that later leaders carry committed entries
@@ -746,6 +754,7 @@ them as a source for a rule.
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipLog.lean
 [membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipStorage.lean
+[membership-campaign]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipCampaign.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean
