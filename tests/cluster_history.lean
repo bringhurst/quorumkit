@@ -723,6 +723,36 @@ example : ∃ voter : UInt64, [1, 4].contains voter = true ∧ [4, 5, 7, 8].cont
   exact MembershipLog.LeaderLog.recovered_quorums_intersect wroteNext.data wroteNext.data rfl 0 2
     [1, 4].contains [4, 5, 7, 8].contains rfl rfl
 
+/-- One replica has yet to learn that the final entry committed. Both
+copies still have that entry. The newer joint configuration needs a
+majority of the voters named by the final entry. -/
+example : ∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].contains voter = true := by
+  let old := Configuration.stable [1, 2, 3]
+  let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+  let stable := Configuration.stable [4, 5, 6]
+  let next := Configuration.joint [4, 5, 6] [7, 8, 9]
+  let leader : ReplicaState :=
+    { hard := ⟨2, some 4, 1, 2⟩, role := .leader stable ⟨4, 2, [4, 5]⟩ rfl,
+      leaderMembership := some ⟨2, stable⟩ }
+  have before : MembershipLog.LeaderLog initialMembership [some joint] 1 := .start _
+  let finalLeader : ReplicaState :=
+    { hard := ⟨1, some 1, 1, 1⟩, role := .leader old ⟨1, 1, [1, 2]⟩ rfl,
+      leaderMembership := some ⟨1, joint⟩ }
+  let finalWritten : ReplicaState :=
+    { finalLeader with hard := ⟨1, some 1, 1, 2⟩, leaderMembership := some ⟨2, stable⟩ }
+  have pending : MembershipLog.LeaderLog initialMembership [some joint, some stable] 1 :=
+    .configuration (leader := finalLeader) (next := finalWritten) (limit := maxTerm) (change := .finish)
+      before rfl rfl rfl rfl rfl
+  have after : MembershipLog.LeaderLog initialMembership [some joint, some stable] 2 := .start _
+  let jointWritten : ReplicaState :=
+    { leader with hard := ⟨2, some 4, 2, 3⟩, leaderMembership := some ⟨3, next⟩ }
+  have changed : MembershipLog.LeaderLog initialMembership [some joint, some stable, some next] 2 :=
+    .configuration (leader := leader) (next := jointWritten) (limit := maxTerm) (change := .start [7, 8, 9])
+      after rfl rfl rfl rfl rfl
+  exact pending.shared_cut_quorums_intersect (through := 2) (cutA := 2) (cutB := 3) changed rfl
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    [4, 5].contains [5, 6, 7, 8].contains rfl rfl
+
 /-- A leader commits the joint configuration. The candidate uses the
 old configuration and still needs one voter that matched the entry. -/
 example :
