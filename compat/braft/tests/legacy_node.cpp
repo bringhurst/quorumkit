@@ -1278,6 +1278,16 @@ void CreateLocalSnapshots() {
   assert(idle.init(remote) == 0);
   idle.join();
   assert(!idle.get_reader());
+
+  [&]<class Copier>(const Copier&) {
+    if constexpr (requires { Copier(false); }) {
+      Copier metadata_only(false);
+      assert(metadata_only.init(remote) == 0);
+      metadata_only.cancel();
+      metadata_only.join();
+      assert(!metadata_only.get_reader());
+    }
+  }(idle);
 #endif
 
   const auto copy_uri = "local://" + (data.Path() / "copy").string();

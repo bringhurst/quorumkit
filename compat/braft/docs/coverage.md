@@ -278,7 +278,9 @@ the number of concurrent copies.
 
 With the stock file copier headers and schemas, `start_to_copy_from`
 returns a `braft::LocalSnapshotCopier`. After `join`, close any reader
-returned by `get_reader` separately from the copier.
+returned by `get_reader` separately from the copier. The role variant
+of the header can also construct an idle copier with its `bool`
+constructor. The local store still rejects metadata-only copies.
 
 With `snapshot.h` and the file service schemas, `local://` returns a
 `braft::LocalSnapshotStorage`. Its `create` returns a
