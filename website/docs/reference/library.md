@@ -43,7 +43,8 @@ request. A success advances the match through the last index in that
 request. On a gap, wait for outstanding calls to finish and probe from
 the last known match. The transport must complete lost calls with a
 failure so probing can resume. Heartbeats and snapshot installs run
-alone on each follower's stream.
+alone on each follower's stream. Set `max_pending_append_entries` to cap
+the total entries in outstanding requests to each follower.
 
 Set `voter_catchup_margin` to allow a confirmed learner to lag that many
 entries before it joins the voter list. All added voters must match at

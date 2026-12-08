@@ -616,9 +616,12 @@ void CheckLogFlags() {
   assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_segment_size", "24").empty());
   assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_entries_size", "0").empty());
   assert(node.init(options) == EINVAL);
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_entries_size", "1").empty());
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_parallel_append_entries_rpc_num", "0").empty());
+  assert(node.init(options) == EINVAL);
   assert(std::filesystem::is_empty(directory.Path()));
 
-  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_entries_size", "1").empty());
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_parallel_append_entries_rpc_num", "2").empty());
   assert(node.init(options) == 0);
   app.WaitForLeader();
   assert(Submit(node, "rotate") == 0);

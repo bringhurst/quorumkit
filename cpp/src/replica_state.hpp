@@ -109,6 +109,7 @@ class ReplicaState final {
     std::size_t bytes;
     std::size_t target_bytes = 0;
     std::size_t flights = 1;
+    std::size_t pending_entries = 0;
   };
 
   [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,

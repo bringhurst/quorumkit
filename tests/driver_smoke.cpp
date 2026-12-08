@@ -1083,12 +1083,13 @@ void ReplicateToFollower(Driver& leader, Driver& follower, TimeMs receive, TimeM
   assert(!leader.Complete(complete, requests.front().token, &reply));
 }
 
-void CompleteOverlappingAppends() {
+void CompleteOverlappingAppends(std::size_t flights, std::size_t pending_entries) {
   Disk leader_disk;
   Disk follower_disk;
   auto timing = kTiming;
   timing.max_entries_per_append = 1;
-  timing.max_append_flights = 3;
+  timing.max_append_flights = flights;
+  timing.max_pending_append_entries = pending_entries;
 
   std::vector<std::string> applied;
   const auto apply = [&](uint64_t, const LogEntry& entry) {
@@ -1888,7 +1889,8 @@ int main() {
   quorumkit::RejectReadQuorumFromAnotherDriver();
   quorumkit::ReportReplicationErrors();
   quorumkit::CountOnlyTheSentAppendPrefix();
-  quorumkit::CompleteOverlappingAppends();
+  quorumkit::CompleteOverlappingAppends(3, 0);
+  quorumkit::CompleteOverlappingAppends(4, 3);
   quorumkit::DrainAppendsBeforeSnapshotFallback();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::ReadWithinLeaderLease();
