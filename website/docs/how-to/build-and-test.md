@@ -34,6 +34,13 @@ their own builds. The job does not instrument the installed Lean runtime.
 The script lets Lean manage its alternate signal stack and suppresses
 LeakSanitizer reports from Lean's GMP allocator.
 
+Run `./test-thread-sanitizer.sh` with a Clang that includes ThreadSanitizer.
+It instruments the native C and C++ tests and libraries in a separate
+build directory. On Linux, use a Lean toolchain built with
+`-DUSE_MIMALLOC=OFF`. ThreadSanitizer can follow memory reuse through the
+system allocator. The Linux CI job builds this toolchain from the pinned
+Lean release.
+
 ## Install the library
 
 On Linux or macOS, install the built library to a prefix:
