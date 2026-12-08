@@ -1216,12 +1216,26 @@ void RemoveRegisteredSnapshots() {
 
   const auto log = directory.Path() / "log";
   const auto meta = directory.Path() / "raft_meta";
+  const auto staging = directory.Path() / "log.snapshot-stage";
+  const auto abandoned = staging / "stage.abc123";
+  const auto notes = staging / "notes";
+  std::filesystem::create_directories(abandoned);
+  std::ofstream(abandoned / "partial") << "unfinished download";
+  std::ofstream(notes) << "leave this alone";
+
   assert(braft::gc_raft_data(gc) == -1 && errno == EIO);
   assert(disk.removals == 1 && std::filesystem::exists(log) && std::filesystem::exists(meta));
+  assert(std::filesystem::exists(abandoned / "partial") && std::filesystem::exists(notes));
 
   disk.fail_remove = false;
+  assert(braft::gc_raft_data(gc) == -1 && errno == ENOTEMPTY);
+  assert(disk.removals == 2 && std::filesystem::exists(log) && std::filesystem::exists(meta));
+  assert(!std::filesystem::exists(abandoned) && std::filesystem::exists(notes));
+
+  assert(std::filesystem::remove(notes));
   assert(braft::gc_raft_data(gc) == 0);
-  assert(disk.removals == 2 && !std::filesystem::exists(log) && !std::filesystem::exists(meta));
+  assert(disk.removals == 3 && !std::filesystem::exists(log) && !std::filesystem::exists(meta));
+  assert(!std::filesystem::exists(staging));
 }
 #endif
 

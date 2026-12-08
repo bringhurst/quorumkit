@@ -191,9 +191,7 @@ class NodeImpl final {
         snapshot ? std::nullopt
                  : compat::legacy::FindStorageExtension(options.snapshot_uri, snapshot_storage_extension(), {"local"});
     if (snapshot_extension && log && !log->empty()) {
-      auto staging = *log;
-      staging += ".snapshot-stage";
-      snapshot = std::move(staging);
+      snapshot = compat::legacy::SnapshotStagePath(*log);
     }
 #endif
     if (!log || !metadata || !snapshot) {
