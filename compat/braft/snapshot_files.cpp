@@ -206,12 +206,12 @@ std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t act
       break;
     }
 
-    const detail::File directory(open(path.c_str(), kReadFlags | O_DIRECTORY));
+    detail::File directory(open(path.c_str(), kReadFlags | O_DIRECTORY));
     if (directory.Get() < 0) {
       return detail::SysError();
     }
 
-    if (flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
+    if (directory.Lock(LOCK_EX | LOCK_NB) != 0) {
       if (errno == EWOULDBLOCK) {
         continue;
       }
@@ -253,7 +253,7 @@ std::unique_ptr<SnapshotFiles> SnapshotFiles::Open(const std::filesystem::path& 
   }
 
   auto impl = std::make_unique<Impl>(directory, options);
-  if (impl->directory.Get() < 0 || flock(impl->directory.Get(), LOCK_SH | LOCK_NB) != 0) {
+  if (impl->directory.Get() < 0 || impl->directory.Lock(LOCK_SH | LOCK_NB) != 0) {
     ec = detail::SysError();
     return nullptr;
   }

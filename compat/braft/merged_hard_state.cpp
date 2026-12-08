@@ -56,7 +56,7 @@ std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, MergedStore 
     }
   }
 
-  if (flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
+  if (directory.Lock(LOCK_EX | LOCK_NB) != 0) {
     ec = SysError();
     return {};
   }

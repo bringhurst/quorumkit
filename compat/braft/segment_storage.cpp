@@ -221,7 +221,7 @@ class ReplicaStorage final : public Storage {
 
 std::error_code LockDirectory(const std::filesystem::path& path, std::vector<File>& locks) {
   File directory(open(path.c_str(), kDirectory));
-  if (directory.Get() < 0 || flock(directory.Get(), LOCK_EX | LOCK_NB) != 0) {
+  if (directory.Get() < 0 || directory.Lock(LOCK_EX | LOCK_NB) != 0) {
     return SysError();
   }
 
