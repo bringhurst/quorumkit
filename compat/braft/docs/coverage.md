@@ -157,6 +157,15 @@ supports the stock `raft_file_check_hole` flag for sparse replies.
 Do not attach this service to a listener that already serves the Raft
 snapshot file endpoint. Each service manages its own reader IDs.
 
+With `remote_file_copier.h` and the stock file service schema, the shim
+links `braft::RemoteFileCopier`. It reads from a `remote://` URI into an
+`IOBuf` or a file opened through the caller's adaptor. File copies keep
+sparse offsets and sync and close the destination before success. A failed
+file copy can leave a partial destination. Use a staging path before
+publishing the result. The copier and its destination buffer must live
+until the session joins. Canceling a session stops its local work and
+cancels the current RPC. A remote read may still be running.
+
 With `protobuf_file.h`, callers can use `braft::ProtoBufFile` with the default
 or a custom file adaptor. The file stores a four-byte big-endian length and
 a serialized protobuf message. A synced POSIX save syncs the file and its

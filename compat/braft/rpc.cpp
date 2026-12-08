@@ -298,7 +298,7 @@ std::unique_ptr<pb::Service> MakeAddressedCliRpcService(AddressedRpcDispatch dis
 }
 
 std::optional<brpc::CallId> detail::StartRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& packet,
-                                             RpcReply reply) {
+                                             RpcReply reply, int timeout_ms) {
   const auto* descriptor = RpcSchema().Method(method);
   if (descriptor == nullptr) {
     reply(std::make_error_code(std::errc::invalid_argument), {});
@@ -306,6 +306,10 @@ std::optional<brpc::CallId> detail::StartRpc(brpc::Channel& channel, RpcMethod m
   }
 
   auto call = std::make_unique<OutgoingCall>(*descriptor, std::move(reply));
+  if (timeout_ms > 0) {
+    call->controller.set_timeout_ms(timeout_ms);
+  }
+
   if (method == RpcMethod::kResetPeer) {
     call->controller.set_max_retry(0);
     call->controller.set_backup_request_ms(-1);
@@ -334,7 +338,7 @@ void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcRepl
 }
 
 std::error_code detail::CallRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& request, RpcPacket& response,
-                                std::stop_token stop) {
+                                std::stop_token stop, int timeout_ms) {
   const auto canceled = std::make_error_code(std::errc::operation_canceled);
   if (stop.stop_requested()) {
     return canceled;
@@ -342,10 +346,13 @@ std::error_code detail::CallRpc(brpc::Channel& channel, RpcMethod method, const 
 
   auto done = std::make_shared<std::promise<std::error_code>>();
   auto completed = done->get_future();
-  const auto id = StartRpc(channel, method, request, [&response, done](auto error, auto packet) {
-    response = std::move(packet);
-    done->set_value(error);
-  });
+  const auto id = StartRpc(
+      channel, method, request,
+      [&response, done](auto error, auto packet) {
+        response = std::move(packet);
+        done->set_value(error);
+      },
+      timeout_ms);
   const std::stop_callback cancel(stop, [id] {
     if (id) {
       brpc::StartCancel(*id);

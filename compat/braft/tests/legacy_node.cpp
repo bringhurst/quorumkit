@@ -2,6 +2,9 @@
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
 #include <braft/file_system_adaptor.h>
 #endif
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+#include <braft/remote_file_copier.h>
+#endif
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
 #include <braft/route_table.h>
 #endif
@@ -2724,6 +2727,16 @@ int main(int argc, char** argv) {
 
     auto* reader = storage.copy_from(argv[3]);
     assert(reader);
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+    braft::RemoteFileCopier copier;
+    assert(copier.init(argv[3], nullptr, nullptr) == 0);
+    butil::IOBuf fetched;
+    assert(copier.copy_to_iobuf("nested/state", &fetched, nullptr) == 0);
+    std::ifstream input(std::filesystem::path(reader->get_path()) / "nested/state", std::ios::binary);
+    const std::string staged{std::istreambuf_iterator<char>(input), {}};
+    assert(!staged.empty() && fetched.to_string() == staged);
+#endif
+
     const auto uri = reader->generate_uri_for_copy();
     assert(!uri.empty());
     quorumkit::braft::test::RunChild(argv[4], {"copy-snapshot-fixture", argv[5], uri});
