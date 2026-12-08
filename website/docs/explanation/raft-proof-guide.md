@@ -401,8 +401,14 @@ prefix through ordinary and interrupted appends until it grants its vote.
 A cut cannot remove entries that still match the sender's log. A partial
 replacement has the same property. The later candidate compares against
 that surviving prefix. The result also covers a commit recorded after the
-later election if its quorum writes came earlier. Commit agreement and
-apply agreement still use the history without interrupted suffix writes.
+later election if its quorum writes came earlier.
+
+`StorageReached.committed_commands_agree` compares recorded commits
+across interrupted appends. `StorageReached.node_commit_has_prefix`
+traces each positive commit index back to a recorded leader commit.
+The failed follower forgets its commit index. It can learn the prefix
+again after reopen from a request queued before the failure. Apply
+agreement still uses the history without interrupted suffix writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the

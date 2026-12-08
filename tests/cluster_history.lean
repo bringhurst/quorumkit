@@ -276,6 +276,24 @@ example : (do
     some (entriesAt 1 stoppedAgain, entriesAt 1 delivered, entriesAt 2 delivered)) =
     some ([⟨1, 101⟩], [⟨1, 101⟩, ⟨2, 202⟩], [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
 
+/-- The repaired log puts two terms' commits in the same history.
+A later failed extension clears the follower's index. It learns the
+committed prefix again from the heartbeat already in flight. -/
+example : (do
+    let stopped ← stopDuringCut (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let repaired ← step voters reopened (.append 0)
+    let matched ← step voters repaired (.appendReply 0)
+    let committed ← step voters matched (.advanceCommit 2)
+    let notice ← step voters committed (.sendAppend 2 1 2 0)
+    let proposed ← step voters notice (.propose 2 203)
+    let extending ← step voters proposed (.sendAppend 2 1 2 1)
+    let interrupted ← failAppend extending 0 (.suffix 0)
+    let restarted ← step voters interrupted (.restart 1)
+    let learned ← step voters restarted (.append 1)
+    some (learned.commits.map CommitRecord.entries, (interrupted.nodes 1).committed, (learned.nodes 1).committed)) =
+    some ([[⟨1, 101⟩, ⟨2, 202⟩], [⟨1, 101⟩]], 0, 2) := by decide
+
 /-- A failed extension sends no reply. The live leader can still count
 an older reply for the first write. After restart the extension can
 succeed and the new reply can advance the match. -/
