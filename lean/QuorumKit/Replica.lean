@@ -334,6 +334,25 @@ theorem appendMembership_has_plan (state next : ReplicaState) (committed maxInde
         exact ⟨current, updated, rfl, activeMembership_afterLocal state entry maxIndex current updated before assigned,
           index.trans (appendLocal_extends state entry maxIndex assigned).1, by simpa only [index] using planned⟩
 
+theorem appendMembership_preserves_vote {state next : ReplicaState} {committed maxIndex : UInt64}
+    {change : MembershipChange} (appended : appendMembership state committed maxIndex change = some next) :
+    next.hard.term = state.hard.term ∧ next.hard.votedFor = state.hard.votedFor := by
+  have ready := appendMembership_drains_log state next committed maxIndex change appended
+  rw [appendMembership, ite_eq_left ready] at appended
+  cases before : activeMembership state with
+  | none => simp [before] at appended
+  | some current =>
+    cases assigned : appendLocal state maxIndex with
+    | none => simp [before, assigned] at appended
+    | some entry =>
+      cases planned : planMembership current committed.toNat entry.hard.lastLogIndex.toNat change with
+      | none => simp [before, assigned, planned] at appended
+      | some updated =>
+        simp [before, assigned, planned] at appended
+        subst next
+        obtain ⟨_, _, term, vote, _⟩ := appendLocal_extends state entry maxIndex assigned
+        exact ⟨term, vote⟩
+
 theorem appendMembership_shares_side (state next : ReplicaState) (committed maxIndex : UInt64)
     (change : MembershipChange) (current updated : Membership)
     (appended : appendMembership state committed maxIndex change = some next)

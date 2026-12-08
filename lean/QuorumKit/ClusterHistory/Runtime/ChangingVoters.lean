@@ -334,20 +334,46 @@ private def Run.writeLocal (run : Run) (peer : Peer) (command : Nat) (next : Rep
   let entries := node.entries ++ [⟨node.hard.term, command⟩]
   { run with cluster := run.cluster.recordProposal peer command { node with hard := next.hard, entries } }
 
-private def Run.propose (run : Run) (rules : Rules) (peer : Peer) (command : Nat) : Option Run := do
+private def Run.admitProposal (run : Run) (rules : Rules) (peer : Peer) (command : Nat) : Option Unit := do
   let node := run.cluster.nodes peer
-  let replica := run.replica rules peer
-  if !node.online then none else do
+  if !node.online then none else
     match rules.decode command with
     | .voters _ => none
     | .barrier => pure ()
     | .data =>
-      let current ← activeMembership replica
+      let current ← activeMembership (run.replica rules peer)
       match current.configuration with
       | .joint .. => none
       | .stable _ => if current.index ≤ node.committed then pure () else none
-    let next ← appendLocal replica maxTerm
-    some (run.writeLocal peer command next)
+
+private def Run.propose (run : Run) (rules : Rules) (peer : Peer) (command : Nat) : Option Run := do
+  run.admitProposal rules peer command
+  let next ← appendLocal (run.replica rules peer) maxTerm
+  some (run.writeLocal peer command next)
+
+private theorem Run.writeLocal_keeps_ledger (run : Run) (peer : Peer) (command : Nat) (next : ReplicaState)
+    (ledger : GrantHistory.Ledger run.cluster) (term : next.hard.term = (run.cluster.nodes peer).hard.term)
+    (vote : next.hard.votedFor = (run.cluster.nodes peer).hard.votedFor) :
+    GrantHistory.Ledger (run.writeLocal peer command next).cluster := by
+  let node := run.cluster.nodes peer
+  let written : Node := { node with hard := next.hard, entries := node.entries ++ [⟨node.hard.term, command⟩] }
+  have updated := ledger.update_without_vote (peer := peer) (node := written) term vote (fun _ same => same)
+  exact updated.same_state rfl rfl rfl
+
+private theorem Run.propose_keeps_ledger {run after : Run} {rules : Rules} {peer : Peer} {command : Nat}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.propose rules peer command = some after) :
+    GrantHistory.Ledger after.cluster := by
+  cases admitted : run.admitProposal rules peer command with
+  | none => simp [Run.propose, admitted] at taken
+  | some _ =>
+    cases assigned : appendLocal (run.replica rules peer) maxTerm with
+    | none => simp [Run.propose, admitted, assigned] at taken
+    | some next =>
+      simp [Run.propose, admitted, assigned] at taken
+      subst after
+      obtain ⟨_, _, term, vote, _⟩ := appendLocal_extends _ _ _ assigned
+      exact run.writeLocal_keeps_ledger peer command next ledger
+        (by simpa only [Run.replica_hard] using term) (by simpa only [Run.replica_hard] using vote)
 
 private def Run.canConfigure (run : Run) (rules : Rules) (peer : Peer) (change : MembershipChange) : Bool :=
   let node := run.cluster.nodes peer
@@ -398,6 +424,27 @@ def Run.configure (run : Run) (rules : Rules) (peer : Peer) (command : Nat)
   | .synced => some (run.writeLocal peer command next)
   | .failed false => some (run.stop peer)
   | .failed true => some ((run.writeLocal peer command next).stop peer)
+
+private theorem Run.configure_keeps_ledger {run after : Run} {rules : Rules} {peer : Peer} {command : Nat}
+    {change : MembershipChange} {result : MembershipLog.MembershipWrite}
+    (ledger : GrantHistory.Ledger run.cluster)
+    (taken : run.configure rules peer command change result = some after) : GrantHistory.Ledger after.cluster := by
+  cases plan : run.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    obtain ⟨appended, _, _⟩ := Run.configurationPlan plan
+    obtain ⟨term, vote⟩ := appendMembership_preserves_vote appended
+    have written := run.writeLocal_keeps_ledger peer command next ledger
+      (by simpa only [Run.replica_hard] using term) (by simpa only [Run.replica_hard] using vote)
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      subst after
+      exact written
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · exact ledger.crash peer
+      · exact written.crash peer
 
 /-- The cluster stores whole entries. Scanning their configuration
 slots gives the same result as the one-record storage model. -/
@@ -484,6 +531,60 @@ private def Run.commit (run : Run) (rules : Rules) (peer : Peer) : Option Run :=
       | _ => committed
     some { run with cluster }
 
+private theorem Run.send_keeps_ledger {run after : Run} {rules : Rules} {peer recipient : Peer} {prev count : Nat}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.send rules peer recipient prev count = some after) :
+    GrantHistory.Ledger after.cluster := by
+  cases role : (run.replica rules peer).role with
+  | follower => simp [Run.send, role] at taken
+  | candidate _ _ => simp [Run.send, role] at taken
+  | leader configuration campaign won =>
+    cases packet : (run.cluster.nodes peer).makeAppend peer recipient prev count with
+    | none => simp [Run.send, role, packet] at taken
+    | some append =>
+      simp [Run.send, role, packet] at taken
+      obtain ⟨_, rfl⟩ := taken
+      exact ledger.replaceNetwork _ (fun _ member => by simpa using member)
+
+private theorem Run.count_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.count rules slot = some after) :
+    GrantHistory.Ledger after.cluster := by
+  cases packet : run.cluster.network[slot]? with
+  | none => simp [Run.count, packet] at taken
+  | some message =>
+    cases message with
+    | acknowledged append =>
+      cases role : (run.replica rules append.sender).role with
+      | follower => simp [Run.count, packet, role] at taken
+      | candidate _ _ => simp [Run.count, packet, role] at taken
+      | leader _ _ _ =>
+        simp [Run.count, packet, role] at taken
+        obtain ⟨_, rfl⟩ := taken
+        exact ledger.update_without_vote rfl rfl (fun _ same => same)
+    | _ => simp [Run.count, packet] at taken
+
+private theorem Run.commit_keeps_ledger {run after : Run} {rules : Rules} {peer : Peer}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.commit rules peer = some after) :
+    GrantHistory.Ledger after.cluster := by
+  unfold Run.commit at taken
+  dsimp only at taken
+  split at taken
+  · split at taken
+    · contradiction
+    · cases Option.some.inj taken
+      generalize commitAsLeader (run.replica rules peer) ((run.cluster.nodes peer).commitMatches peer)
+        (run.cluster.nodes peer).committed (run.cluster.nodes peer).indexedTerms = index
+      have committed : GrantHistory.Ledger
+          (if (run.cluster.nodes peer).committed < index then run.cluster.recordCommit peer index else run.cluster) := by
+        split
+        · have updated := ledger.update_without_vote
+            (node := { run.cluster.nodes peer with committed := index }) rfl rfl (fun _ same => same)
+          exact updated.same_state rfl rfl rfl
+        · exact ledger
+      split
+      · exact committed.update_without_vote rfl rfl (by simp)
+      · exact committed
+  · contradiction
+
 inductive Event where
   | start (peer : Peer) (write : VoteWrite)
   | request (slot : Nat) (write : VoteWrite)
@@ -518,9 +619,64 @@ def step (rules : Rules) (run : Run) : Event → Option Run
   | .crash peer => (ClusterHistory.step [] run.cluster (.crash peer)).map fun cluster => { run with cluster }
   | .restart peer => (ClusterHistory.step [] run.cluster (.restart peer)).map fun cluster => { run with cluster }
 
+private theorem step_keeps_ledger {rules : Rules} {before after : Run} {event : Event}
+    (ledger : GrantHistory.Ledger before.cluster) (taken : step rules before event = some after) :
+    GrantHistory.Ledger after.cluster := by
+  cases event <;> simp only [step] at taken
+  case start => exact Run.start_keeps_ledger ledger taken
+  case request => exact Run.request_keeps_ledger ledger taken
+  case reply => exact Run.reply_keeps_ledger ledger taken
+  case propose => exact Run.propose_keeps_ledger ledger taken
+  case configure => exact Run.configure_keeps_ledger ledger taken
+  case failConfigure => exact Run.configure_keeps_ledger ledger taken
+  case send => exact Run.send_keeps_ledger ledger taken
+  case count => exact Run.count_keeps_ledger ledger taken
+  case commit => exact Run.commit_keeps_ledger ledger taken
+  case append slot =>
+    obtain ⟨cluster, sent, same⟩ := Option.map_eq_some_iff.mp taken
+    subst after
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, packet] at sent
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online with
+        | false => simp [ClusterHistory.step, packet, online] at sent
+        | true =>
+          simp [ClusterHistory.step, packet, online] at sent
+          subst cluster
+          exact ledger.append append
+      | _ => simp [ClusterHistory.step, packet] at sent
+  case failAppend =>
+    obtain ⟨cluster, failed, same⟩ := Option.map_eq_some_iff.mp taken
+    subst after
+    exact ledger.failAppend failed
+  case drop slot =>
+    cases Option.some.inj taken
+    exact ledger.replaceNetwork _ (fun _ member => List.mem_of_mem_eraseIdx member)
+  case crash peer =>
+    cases Option.some.inj taken
+    exact ledger.crash peer
+  case restart peer =>
+    obtain ⟨cluster, reopened, same⟩ := Option.map_eq_some_iff.mp taken
+    subst after
+    simp only [ClusterHistory.step] at reopened
+    split at reopened
+    · contradiction
+    · cases Option.some.inj reopened
+      exact ledger.update_without_vote rfl rfl (fun _ ballot => ballot)
+
 inductive Reached (rules : Rules) : Run → Prop where
   | initial : Reached rules {}
   | next {before after : Run} (prior : Reached rules before) (event : Event)
       (taken : step rules before event = some after) : Reached rules after
+
+/-- Every vote in a reachable ballot comes from a matching durable
+vote. Membership steps do not let a voter grant twice in one term. -/
+theorem Reached.grant_ledger {rules : Rules} {run : Run} (reached : Reached rules run) :
+    GrantHistory.Ledger run.cluster := by
+  induction reached with
+  | initial => exact GrantHistory.Ledger.initial
+  | next _ _ taken ledger => exact step_keeps_ledger ledger taken
 
 end QuorumKit.ClusterHistory.Changing
