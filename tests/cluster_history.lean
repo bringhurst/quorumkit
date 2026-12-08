@@ -416,6 +416,15 @@ example : (runApplication (notified.map .raft ++ [.apply 2, .apply 2, .apply 3, 
     some [(3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩), (3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩),
       (2, 2, ⟨2, 202⟩), (2, 1, ⟨1, 101⟩)] := by decide
 
+/-- The first command has already applied when the cut stops the replica.
+After restart, repair and a commit notice allow it to replay that command
+and apply the replacement. No invocation uses either old suffix entry. -/
+example : (runApplication (beforeSegmentCut.map .raft ++ [.apply 1, .appendFailure 0 (.cut 2),
+    .raft (.restart 1), .raft (.append 0), .raft (.appendReply 0), .raft (.advanceCommit 2),
+    .raft (.sendAppend 2 1 2 0), .raft (.append 0), .apply 1, .apply 1])).map
+    (fun app => app.history.map fun event => (event.peer, event.index, event.entry)) =
+    some [(1, 2, ⟨2, 202⟩), (1, 1, ⟨1, 101⟩), (1, 1, ⟨1, 101⟩)] := by decide
+
 /-- The append conflicts with the last local entry above a snapshot.
 Even if none of the replacement is written, the cut keeps the entry
 already committed after the snapshot. -/
