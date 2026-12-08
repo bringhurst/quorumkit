@@ -1018,6 +1018,14 @@ private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 ×
 
 #guard (play (jointCampaign ++ [.request 0 .survived, .reply 0])).isNone
 
+-- The voter can answer a request after its candidate stops. It compares
+-- the tip in the queued request, and the stopped candidate cannot win.
+#guard (play (jointCampaign ++ [.crash 2, .request 0 .written])).bind (fun (run : Run) =>
+    match run.cluster.network[0]? with
+    | some (Message.grant vote) => some (vote.voter, vote.term, vote.candidate)
+    | _ => none) = some (1, 2, 2)
+#guard (play (jointCampaign ++ [.crash 2, .request 0 .written, .reply 0])).isNone
+
 #guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>
     run.wins.map (·.configuration)) = some [.joint [1] [2], .stable [1]]
 
