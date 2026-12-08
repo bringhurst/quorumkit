@@ -82,4 +82,11 @@ example : (runClients (readAfterFailover ++ [.drive (.raft (.crash 2))])).map (f
 example : (runClients (readAfterFailover ++ [.drive (.raft (.crash 2)), .drive (.raft (.restart 2)),
     .respond 3])).isNone = true := by decide
 
+example : register.executeAll register.initial [.write 0, .read, .write 37, .read, .read] =
+    (37, [.written, .value 0, .written, .value 37, .value 37]) := by decide
+
+example : (runClients readAfterFailover).map (fun state =>
+    register.executeAll register.initial (Client.writeCalls (committedEntries state.app.cluster.commits) ++ [.read])) =
+    some (37, [.written, .written, .value 37]) := by decide
+
 end QuorumKit.ClusterHistory

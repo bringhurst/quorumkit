@@ -13,6 +13,7 @@ import QuorumKit.ClusterHistory.CommitPoint
 import QuorumKit.ClusterHistory.Client
 import QuorumKit.ClusterHistory.ClientHistory
 import QuorumKit.ClusterHistory.ClientOwnership
+import QuorumKit.ClusterHistory.SequentialClient
 
 /-!
 # Cluster history proofs
