@@ -46,7 +46,10 @@ class LogStorage {
   [[nodiscard]] virtual std::error_code Validate(LogEntryView entry) const = 0;
 
   // Sync the new suffix before returning success. The caller chooses the
-  // prefix to keep and must preserve committed entries.
+  // prefix to keep and must preserve committed entries. Remove the old suffix
+  // from the end before writing its replacement. On successful reopen after
+  // an error, the log must have an old prefix through at least the cut, or
+  // the cut followed by a prefix of the replacement entries.
   [[nodiscard]] virtual std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const LogEntryView> entries) = 0;
 
   // The caller has already published a durable snapshot through first_index - 1.

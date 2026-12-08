@@ -44,7 +44,9 @@ class SegmentLog final {
 
   // Write a suffix and sync it before returning. The caller chooses the part
   // of the log to keep and must keep all committed entries. Keep LastIndex()
-  // to append without truncating. The log stops on a write error.
+  // to append without truncating. The log stops on a write error. On reopen,
+  // the old log may still extend beyond the cut. Once the cut reaches disk,
+  // a prefix of the replacement records may also have survived.
   [[nodiscard]] std::error_code ReplaceSuffix(int64_t keep_through, std::span<const LogRecord> records);
 
   // The caller has already synced a snapshot through first_index - 1.

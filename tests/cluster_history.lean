@@ -202,6 +202,31 @@ example : (run (firstMatch ++ [.propose 1 102, .sendAppend 1 2 1 1, .append 0,
 example : (run (firstMatch ++ [.crash 1, .restart 1, .timeout 1, .request 0, .reply 0, .appendReply 3])).map
     (fun c => (winners c, (c.nodes 1).matchIndex 2)) = some ([(1, 2), (1, 1)], 0) := by decide
 
+/-- One commits the first entry and writes two more. Two takes over
+with only the first entry. The edit cuts to index one and writes a new
+second entry. A stop while removing the old tail leaves index two from
+the old term, which no other failure outcome can produce. -/
+private def beforeSegmentCut : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .append 0, .appendReply 0,
+    .advanceCommit 1, .propose 1 102, .propose 1 103, .timeout 2, .request 1, .reply 0, .propose 2 202,
+    .sendAppend 2 1 1 1]
+
+private def stopDuringCut (disk : AppendDisk) : Option Cluster := do
+  let before ← run beforeSegmentCut
+  failAppend before 0 disk
+
+example : (stopDuringCut (.cut 2)).map repairDisk = some (2, 1, 2, [⟨1, 101⟩, ⟨1, 102⟩]) := by decide
+example : (stopDuringCut (.cut 1)).map repairDisk = none := by decide
+example : (stopDuringCut (.cut 3)).map repairDisk = none := by decide
+
+example : (do
+    let before ← run beforeSegmentCut
+    let stopped ← failAppend before 0 (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let replayed ← step voters reopened (.append 0)
+    some ((before.nodes 1).committed, stopped.network.length == before.network.length, entriesAt 1 replayed)) =
+    some (1, true, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
 private def beforeQuorum : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101, .advanceCommit 1]
 
 example : (run beforeQuorum).map (fun c => c.commits.length) = some 0 := by decide

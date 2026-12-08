@@ -109,6 +109,8 @@ private theorem failed_append_terms {node stopped : Node} {append : Append} {dis
     simp [Node.afterFailedAppend] at failed
     rw [← failed.2] at raised ⊢
     exact terms.raise raised
+  | cut kept =>
+    exact (terms.raise raised).of_prefix (failed_cut_prefix failed)
   | suffix written =>
     have kept := failed_suffix_prefix failed
     obtain ⟨_, _, rfl⟩ := failed_suffix failed
