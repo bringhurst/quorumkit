@@ -824,4 +824,16 @@ example :
     (receiveVoteReply state ⟨5, 2, 2, true⟩).role.ballot = some (configuration, ⟨1, 2, [5, 1, 2, 4]⟩) ∧
       (receiveVoteReply state ⟨5, 2, 3, true⟩).role.ballot = none := ⟨rfl, rfl⟩
 
+private def fromRecoveredJoint (write : VoteWrite) : Option (UInt64 × Option (Configuration × Campaign)) := do
+  let state : ReplicaState := { hard := ⟨2, some 1, 2, 3⟩, role := .follower }
+  let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+  let ready ← writeCampaign state initialMembership [none, some joint, none] 4 maxTerm write
+  some (ready.durable.term, ready.live.bind fun replica => replica.role.ballot)
+
+example : (fromRecoveredJoint .written).map (fun result =>
+    (result.1, result.2.map fun (voters, campaign) => (voters, campaign.votes))) =
+    some (3, some (.joint [1, 2, 3] [4, 5, 6], [4])) := rfl
+example : fromRecoveredJoint .lost = some (2, none) := rfl
+example : fromRecoveredJoint .survived = some (3, none) := rfl
+
 end QuorumKit.ClusterHistory
