@@ -425,6 +425,15 @@ newer contact in place. `append_scores_confirm_read` turns the modeled
 score check into a fresh quorum. This assumes that the host matches each
 completion to its own send and acceptance.
 
+[ReadQuorum.lean][read-quorum] models taking a fence and checking it on
+the same serialized driver. The check compares the driver, term, and
+configuration and waits for local apply through the starting commit
+index. `checked_round` follows the applied barrier to a commit in the
+leader's term and the contact scores to a fresh quorum.
+`checked_local_read` places the state sampled on that worker in the
+original caller's interval. These results use fixed voters and the
+projection of worker state and replies to the cluster history.
+
 [ReadIndex.lean][read-index] shows why the commit index at invocation is
 sufficient once the leader has committed in its own term. Its current
 term commit covers every lower-term commit. The live campaign still
@@ -707,6 +716,7 @@ them as a source for a rule.
 [commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
 [append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendFlights.lean
 [read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReadFlightScores.lean
+[read-quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReadQuorum.lean
 [client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
 [client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientHistory.lean
 [sequential-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/SequentialClient.lean
