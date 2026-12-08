@@ -104,12 +104,40 @@ def hasContacts (state : ReplicaState) (contacts : Array UInt64) : Bool :=
 def checkContacts (state : ReplicaState) (contacts : Array UInt64) : ReplicaState :=
   checkLeaderQuorum state contacts.toList
 
+def commitMatches (peers indexes : Array UInt64) (peer : UInt64) : Nat :=
+  (((peers.toList.zip indexes.toList).lookup peer).getD 0).toNat
+
+def commitEntries (committed : UInt64) (terms : Array UInt64) : List (Nat × UInt64) :=
+  (terms.toList.zipIdx (committed.toNat + 1)).map Prod.swap
+
 @[export quorumkit_lean_leader_commit]
 def commit (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64) : UInt64 :=
-  let positions := peers.toList.zip indexes.toList
-  let matchIndex := fun peer => ((positions.lookup peer).getD 0).toNat
-  let entries := (terms.toList.zipIdx (committed.toNat + 1)).map Prod.swap
-  UInt64.ofNat (commitAsLeader state matchIndex committed.toNat entries)
+  UInt64.ofNat (commitAsLeader state (commitMatches peers indexes) committed.toNat (commitEntries committed terms))
+
+/-- C checks that the term window fits before calling the export. The
+returned index is the core's decision without integer wraparound. It
+lies between the old commit boundary and the end of that window. -/
+theorem commit_spec (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64)
+    (fits : committed.toNat + terms.size < UInt64.size) :
+    let index := (commit state committed terms peers indexes).toNat
+    index = commitAsLeader state (commitMatches peers indexes) committed.toNat (commitEntries committed terms) ∧
+      committed.toNat ≤ index ∧ index ≤ committed.toNat + terms.size := by
+  let entries := commitEntries committed terms
+  let matched := commitMatches peers indexes
+  let chosen := commitAsLeader state matched committed.toNat entries
+  have lower : committed.toNat ≤ chosen := commitAsLeader_monotone state matched committed.toNat entries
+  have upper : chosen ≤ committed.toNat + terms.size := by
+    by_cases advanced : committed.toNat < chosen
+    · obtain ⟨_, _, member, _⟩ := commitAsLeader_has_certificate state matched committed.toNat entries advanced
+      obtain ⟨entry, inLog, same⟩ := List.mem_map.mp member
+      have endOfLog := List.snd_lt_of_mem_zipIdx inLog
+      have atIndex : entry.2 = chosen := congrArg Prod.fst same
+      simp only [Array.length_toList] at endOfLog
+      omega
+    · omega
+  have same : (commit state committed terms peers indexes).toNat = chosen :=
+    UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt upper fits)
+  exact ⟨same, same.symm ▸ lower, same.symm ▸ upper⟩
 
 @[export quorumkit_lean_result_state]
 def resultState (result : ReplicaState × Bool) : ReplicaState := result.1

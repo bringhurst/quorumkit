@@ -774,31 +774,29 @@ example : ∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].cont
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     [4, 5].contains [5, 6, 7, 8].contains rfl rfl
 
-/-- A leader commits the joint configuration. The candidate uses the
-old configuration and still needs one voter that matched the entry. -/
+/-- The native result commits a joint entry after a snapshot. The model
+advances one slot. A campaign from the snapshot's voters still needs a
+vote from a replica that matched the entry. -/
 example :
-    let matchesAt := fun voter : UInt64 => if [1, 2, 4, 5].contains voter then 1 else 0
-    ∃ voter : UInt64, 1 ≤ matchesAt voter ∧ [2, 3].contains voter = true := by
+    MembershipLog.LeaderLog ⟨7, .stable [1, 2, 3]⟩ [some (.joint [1, 2, 3] [4, 5, 6])] 1 ∧
+      (∃ voter, 8 ≤ Native.commitMatches #[1, 2, 4, 5] #[8, 8, 8, 8] voter ∧ [2, 3].contains voter = true) := by
   let old := Configuration.stable [1, 2, 3]
   let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+  let snapshot : Membership := ⟨7, old⟩
   let before : ReplicaState :=
-    { hard := ⟨1, some 1, 0, 0⟩, role := .leader old ⟨1, 1, [1, 2]⟩ rfl }
+    { hard := ⟨2, some 1, 1, 7⟩, role := .leader old ⟨1, 2, [1, 2]⟩ rfl, leaderMembership := some snapshot }
   let after : ReplicaState :=
-    { hard := ⟨1, some 1, 1, 1⟩, role := before.role, leaderMembership := some ⟨1, joint⟩ }
-  have empty : MembershipLog.LeaderLog initialMembership [] 0 := .start []
-  have written : MembershipLog.LeaderLog initialMembership [some joint] 0 :=
+    { hard := ⟨2, some 1, 2, 8⟩, role := before.role, leaderMembership := some ⟨8, joint⟩ }
+  have empty : MembershipLog.LeaderLog snapshot [] 0 := .start []
+  have written : MembershipLog.LeaderLog snapshot [some joint] 0 :=
     .configuration (leader := before) (next := after) (limit := maxTerm) (change := .start [4, 5, 6])
       empty rfl rfl rfl rfl rfl
-  let candidate : Campaign := ⟨3, 2, [2, 3]⟩
-  let tip := fun voter : UInt64 => if [1, 2, 4, 5].contains voter then 1 else 0
-  have committed : commitAsLeader after tip 0 [(1, 1)] = 1 := rfl
-  have advance : initialMembership.index + 0 < commitAsLeader after tip (initialMembership.index + 0) [(1, 1)] := by
-    change 0 < commitAsLeader after tip 0 [(1, 1)]
-    rw [committed]
-    omega
-  obtain ⟨voter, matched, grant⟩ := written.commit_intersects_recovered_election empty rfl after rfl
-    tip [(1, 1)] advance 0 candidate rfl
-  exact ⟨voter, committed ▸ matched, grant⟩
+  let peers : Array UInt64 := #[1, 2, 4, 5]
+  let indexes : Array UInt64 := #[8, 8, 8, 8]
+  have advanced : (7 : UInt64).toNat < (Native.commit after 7 #[2] peers indexes).toNat := by decide
+  refine ⟨(written.advance_native after 7 #[2] peers indexes rfl rfl (by decide)).1, ?_⟩
+  exact written.native_commit_intersects_recovered_election empty rfl after rfl 7 #[2] peers indexes
+    rfl (by decide) advanced 0 ⟨3, 3, [2, 3]⟩ rfl
 
 /-- A grant from the new side can complete a joint campaign. The votes
 from both sides are still backed by the same durable grant history. -/

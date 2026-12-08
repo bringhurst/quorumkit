@@ -439,6 +439,14 @@ takes the commit boundaries from the host. It does not establish that
 arbitrary leaders have that common configuration or trace the match
 and vote back to their RPCs.
 
+[MembershipCommit.lean][membership-commit] connects the commit boundary
+to the index returned by the Lean export used from C. `Native.commit_spec`
+shows that the result stays within the term window passed by the host
+and has the same value as the core decision. `LeaderLog.advance_native`
+moves the boundary by subtracting the snapshot index from that result.
+The host must pass the terms after the current boundary and the match
+indexes it collected for that leader.
+
 [MembershipOverlap.lean][membership-overlap] uses an entry that both
 logs keep at or beyond their commit boundaries. `matching_logs_quorums_intersect`
 uses the fixed-voter log matching theorem to show that the two logs name
@@ -818,6 +826,7 @@ them as a source for a rule.
 [membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipLog.lean
 [membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipStorage.lean
 [membership-campaign]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipCampaign.lean
+[membership-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipCommit.lean
 [membership-drain]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipDrain.lean
 [membership-overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipOverlap.lean
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
