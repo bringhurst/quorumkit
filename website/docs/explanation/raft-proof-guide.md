@@ -144,7 +144,11 @@ tip advances for a proposal or configuration record that reaches disk.
 On a failed configuration write it points to the last surviving record.
 `Changing.Reached.disk_tip` carries the same property across the whole
 run, including delayed appends, interrupted suffix writes, and reopen.
-It describes the disk view in the model before adding snapshot cuts.
+`Changing.Reached.new_grant_compares_records` uses this property to show
+that a voter grants only if the candidate's campaign log is at least as
+current as the voter's log at delivery. The comparison uses the last
+record's term first, then the length. These results cover the changing
+voter model before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.

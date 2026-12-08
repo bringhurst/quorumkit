@@ -118,15 +118,8 @@ private theorem vote_compares_logs {voter candidate : Node} {request : VoteReque
       ((QuorumKit.step voter.hard request).1.lastLogTerm = candidate.hard.lastLogTerm ∧
         voter.entries.length ≤ candidate.entries.length) := by
   obtain ⟨_, fresh⟩ := step_grant_needs_current_term_and_log _ _ granted
-  have unchanged : (QuorumKit.step voter.hard request).1.lastLogTerm = voter.hard.lastLogTerm := by
-    unfold QuorumKit.step
-    split <;> rfl
-  rw [unchanged]
-  unfold logIsCurrent at fresh
-  rw [tipTerm, tipIndex] at fresh
-  rcases fresh with later | ⟨same, index⟩
-  · exact Or.inl later
-  · exact Or.inr ⟨same, by simpa only [← sourceTip.index, ← voterTip.index] using UInt64.le_iff_toNat_le.mp index⟩
+  have records := (logIsCurrent_compares_records sourceTip voterTip tipTerm tipIndex).mp fresh
+  simpa only [(step_keeps_log_tip voter.hard request).2, sourceTip.term, voterTip.term, LogAtLeastAsCurrent] using records
 
 private theorem grant_source {reached : Cluster → Prop} {path : Cluster → Cluster → Prop} {voters before after}
     (reachedBefore : reached before) (tip : ∀ {point}, reached point → ∀ peer, (point.nodes peer).HasDiskTip)
