@@ -6,6 +6,7 @@
 #include <array>
 #include <cerrno>
 #include <limits>
+#include <map>
 #include <utility>
 
 #include "../file.hpp"
@@ -14,6 +15,9 @@
 
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
 #include <braft/file_system_adaptor.h>
+#endif
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+#include <braft/file_reader.h>
 #endif
 
 namespace quorumkit::braft::legacy {
@@ -58,6 +62,101 @@ std::error_code MatchMetadata(::braft::SnapshotReader& reader, const SnapshotMet
 
   return {};
 }
+
+SnapshotManifest Manifest(const SnapshotMetadata& metadata) {
+  return {.index = static_cast<int64_t>(metadata.position.index),
+          .term = static_cast<int64_t>(metadata.position.term),
+          .peers = metadata.voters.peers,
+          .old_peers = metadata.voters.old_peers,
+          .files = {}};
+}
+
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+class AdaptorFiles final : public ::braft::LocalDirReader {
+ public:
+  using LocalDirReader::LocalDirReader;
+
+  std::error_code Read(const std::string& name, ::braft::LocalFileMeta& meta, uint64_t offset, std::span<char> out,
+                       std::size_t& size, bool& eof) {
+    if (!std::in_range<off_t>(offset)) {
+      return Status(EINVAL);
+    }
+
+    butil::IOBuf bytes;
+    if (auto ec =
+            Status(read_file_with_meta(&bytes, name, &meta, static_cast<off_t>(offset), out.size(), &size, &eof))) {
+      return ec;
+    }
+
+    const auto copied = bytes.copy_to(out.data(), bytes.size());
+    std::ranges::fill(out.subspan(copied, size - copied), '\0');
+    return {};
+  }
+};
+
+using FileMetadata = std::map<std::string, ::braft::LocalFileMeta, std::less<>>;
+
+struct AdaptorImage {
+  AdaptorImage(std::shared_ptr<::braft::SnapshotReader> reader, ::braft::FileSystemAdaptor* fs, FileMetadata meta)
+      : snapshot(std::move(reader)), files(fs, snapshot->get_path()), metadata(std::move(meta)) {}
+
+  // Close the file and the adaptor's view before releasing the image.
+  std::shared_ptr<::braft::SnapshotReader> snapshot;
+  AdaptorFiles files;
+  const FileMetadata metadata;
+};
+
+std::error_code ExportAdaptorImage(std::shared_ptr<::braft::SnapshotReader> reader, ::braft::FileSystemAdaptor* fs,
+                                   const SnapshotMetadata& expected, const ExportImage& publish,
+                                   SnapshotExport& offer) {
+  auto manifest = Manifest(expected);
+  std::vector<std::string> names;
+  reader->list_files(&names);
+  FileMetadata metadata;
+  for (const auto& name : names) {
+    auto [file, inserted] = metadata.try_emplace(name);
+    if (!inserted) {
+      return Invalid();
+    }
+
+    if (auto ec = Status(reader->get_file_meta(name, &file->second))) {
+      return ec;
+    }
+
+    const auto& meta = file->second;
+    SnapshotFile row{.name = name, .user_meta = {}, .source = {}, .checksum = {}};
+    if (meta.has_user_meta()) {
+      row.user_meta = meta.user_meta();
+    }
+    if (meta.has_checksum()) {
+      row.checksum = meta.checksum();
+    }
+
+    manifest.files.push_back(std::move(row));
+  }
+
+  auto image = std::make_shared<AdaptorImage>(std::move(reader), fs, std::move(metadata));
+  if (!image->files.open()) {
+    return Status(EIO);
+  }
+
+  return publish(
+      manifest,
+      [image = std::move(image)](std::string_view name, SnapshotFiles::Payload& file) {
+        const auto it = image->metadata.find(name);
+        if (it == image->metadata.cend()) {
+          return Status(ENOENT);
+        }
+
+        file.read_some = [image, name = it->first, meta = it->second](auto offset, auto out, auto& size,
+                                                                      auto& eof) mutable {
+          return image->files.Read(name, meta, offset, out, size, eof);
+        };
+        return std::error_code{};
+      },
+      offer);
+}
+#endif
 
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
 std::error_code FileError(butil::File::Error error) {
@@ -170,8 +269,14 @@ std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter
 
 class RegisteredSnapshots final : public SnapshotBackend {
  public:
-  RegisteredSnapshots(SnapshotExtension extension, SaveImage save, LoadImage load, ::braft::FileSystemAdaptor* fs)
+  RegisteredSnapshots(SnapshotExtension extension, SaveImage save, LoadImage load, ::braft::FileSystemAdaptor* fs,
+                      ExportImage export_image)
       : extension_(std::move(extension)), save_(std::move(save)), load_(std::move(load)) {
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+    export_ = std::move(export_image);
+#else
+    (void)export_image;
+#endif
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
     fs_ = fs;
 #else
@@ -230,11 +335,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
       return {.error = std::make_error_code(std::errc::value_too_large)};
     }
 
-    const SnapshotManifest manifest{.index = static_cast<int64_t>(expected.position.index),
-                                    .term = static_cast<int64_t>(expected.position.term),
-                                    .peers = expected.voters.peers,
-                                    .old_peers = expected.voters.old_peers,
-                                    .files = {}};
+    const auto manifest = Manifest(expected);
     return Write([&](auto& writer) { return save_(writer, manifest); });
   }
 
@@ -255,7 +356,12 @@ class RegisteredSnapshots final : public SnapshotBackend {
 
     auto uri = reader->generate_uri_for_copy();
     if (uri.empty()) {
-      return std::make_error_code(std::errc::io_error);
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+      if (fs_ && export_) {
+        return ExportAdaptorImage(std::move(reader), fs_.get(), expected, export_, offer);
+      }
+#endif
+      return Status(EIO);
     }
 
     offer = {.uri = std::move(uri), .reader = std::move(reader)};
@@ -300,6 +406,9 @@ class RegisteredSnapshots final : public SnapshotBackend {
   SnapshotExtension extension_;
   SaveImage save_;
   LoadImage load_;
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+  ExportImage export_;
+#endif
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
   scoped_refptr<::braft::FileSystemAdaptor> fs_;
 #endif
@@ -309,8 +418,9 @@ class RegisteredSnapshots final : public SnapshotBackend {
 }  // namespace
 
 std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save, LoadImage load,
-                                                     ::braft::FileSystemAdaptor* fs) {
-  return std::make_shared<RegisteredSnapshots>(std::move(extension), std::move(save), std::move(load), fs);
+                                                     ::braft::FileSystemAdaptor* fs, ExportImage export_image) {
+  return std::make_shared<RegisteredSnapshots>(std::move(extension), std::move(save), std::move(load), fs,
+                                               std::move(export_image));
 }
 
 }  // namespace quorumkit::braft::legacy

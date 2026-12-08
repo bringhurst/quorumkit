@@ -254,6 +254,20 @@ class NodeImpl final {
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (snapshot_extension) {
+      compat::legacy::ExportImage export_image;
+#ifdef QUORUMKIT_BRAFT_FILE_READER
+      if (snapshot_fs) {
+        const auto sender = butil::endpoint2str(address);
+        const auto rate =
+            options.snapshot_throttle ? compat::legacy::MakeSnapshotRateLimit(*options.snapshot_throttle) : nullptr;
+        export_image = [runtime = std::weak_ptr(runtime), address = std::string(sender.c_str()), rate](
+                           const auto& manifest, auto opener, auto& offer) {
+          auto listener = runtime.lock();
+          return listener ? listener->ExportSnapshot(manifest, std::move(opener), address, offer, rate)
+                          : std::make_error_code(std::errc::operation_canceled);
+        };
+      }
+#endif
       timing.snapshot_backend = compat::legacy::MakeSnapshotBackend(
           std::move(*snapshot_extension),
           [this](auto& writer, const auto& manifest) {
@@ -267,7 +281,7 @@ class NodeImpl final {
             return status < 0 ? std::make_error_code(std::errc::io_error)
                               : std::error_code(status, std::generic_category());
           },
-          snapshot_fs);
+          snapshot_fs, std::move(export_image));
     } else if (snapshots) {
       callbacks.load = [this](const auto& directory, const auto& manifest) {
         CallbackScope callback;

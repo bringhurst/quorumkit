@@ -401,7 +401,11 @@ headers with `braft::FileSystemAdaptor`. The store must implement
 `set_file_system_adaptor` and accept the adaptor before `init`. The shim
 opens each destination through the adaptor and passes the file metadata.
 It writes, syncs, and closes the files before closing the writer. The
-separate download directory still uses POSIX.
+separate download directory uses POSIX. With `braft::LocalDirReader`
+headers, the shim can serve a registered reader that returns no copy URI.
+It opens the image and its files through the adaptor and serves them on
+the node's file listener. It keeps the storage reader open through the
+transfer. A store that returns a copy URI serves its own files.
 
 For outgoing offers, the reader returns a `remote://` URI at the node's
 Raft address and serves the manifest and files there. The registered
