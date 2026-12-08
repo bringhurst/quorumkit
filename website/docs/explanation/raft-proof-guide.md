@@ -178,8 +178,12 @@ A campaign still live in the same term keeps its log through each step.
 cannot write two records at the same index in one term.
 `Changing.Reached.write_has_leader` identifies the ballot that authorized
 each original write. The trace covers configuration records that survive
-a failed sync. Comparing writes from different replicas still needs
-election safety.
+a failed sync. `Changing.Reached.disk_entry_origin` and
+`Changing.Reached.queued_entry_origin` link records on disk and in
+append requests to original writes with the same index, term and command.
+An interrupted append can copy records without sending a reply. A queued
+request can outlive its sender's ballot. Comparing writes from different
+replicas still needs election safety.
 `Changing.Reached.queued_append_in_live_log` places the sent batch in
 the current log while the same campaign remains live.
 `Changing.Reached.queued_acknowledgment_follows_write` traces a reply
