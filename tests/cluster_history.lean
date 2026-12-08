@@ -490,6 +490,10 @@ example : (runApplication (readContact ++ [.raft (.propose 2 303), .raft (.sendA
     .raft (.appendReply 0), .raft (.advanceCommit 2), .raft (.sendAppend 2 3 3 0), .raft (.append 0),
     .apply 3, .apply 3, .apply 3])).map (fun app => (app.applied 3, orderedValue app 3)) = some (3, 101202303) := by decide
 
+example : (runApplication (readContact ++ [.apply 3, .apply 3])).map (fun app =>
+    Client.replyFromReplica app { initial := 0, write := fun _ value => value } 3 7) =
+    some ⟨7, 2, .value 201⟩ := by decide
+
 /-- Command zero is a no-op for this machine. Its offset is at the old
 commit length. Applying it increases the observed index without changing
 what the machine returns. -/

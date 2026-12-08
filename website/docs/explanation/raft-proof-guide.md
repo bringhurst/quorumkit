@@ -402,9 +402,12 @@ term commit covers every lower-term commit. The live campaign still
 knows its own term's commits. `FreshReadRound.read_point` places a local
 read of the applied state at invocation or at the first commit that
 covers its observed index. This also covers a follower that applies
-more than the read asked for. The proof uses fixed voters and a pure
-state machine. Follower reads still need a client history proof and a
-link to the native driver's read round and apply steps.
+more than the read asked for. `fresh_read_response` starts the interval
+at the caller, before the read reaches the leader. The reply records a
+positive applied index. `replica_reply_agrees` keeps that result with its
+prefix as more writes commit. These proofs use fixed voters and a pure
+state machine. Follower reads still need a whole client history proof
+and a link to the native driver's read round and apply steps.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still

@@ -70,6 +70,38 @@ theorem FreshReadRound.covers_invocation {voters arrived checked leader}
   exact reached.read_index_covers_invocation leader campaign active won ready
     (reached.fresh_contacts_exclude_prior_winner term contacts quorum fresh)
 
+/-- The leader already committed in this term, so this protocol never
+serves a read at index zero. -/
+theorem FreshReadRound.positive_index {voters arrived checked leader}
+    (round : FreshReadRound voters arrived checked leader) (reached : StorageReached voters arrived) :
+    0 < (arrived.nodes leader).committed := by
+  have floor := round.covers_invocation reached
+  obtain ⟨_, _, _, _, ⟨record, member, _⟩, _, _⟩ := round
+  obtain ⟨_, _, _, cert⟩ := reached.committed_prefix_has_quorum record member
+  obtain ⟨entry, current, _⟩ := cert.currentEntry
+  have present := (List.getElem?_eq_some_iff.mp current).choose
+  have nonempty : 0 < record.entries.length := by
+    rw [cert.chosen, List.length_take]
+    have positive := cert.positive
+    omega
+  exact Nat.lt_of_lt_of_le nonempty (Nat.le_trans (reached.commit_prefix_of_entries member).length_le floor)
+
+/-- The caller can invoke the round at a follower and forward it to the
+leader. The sampled index covers the follower's invocation because the
+committed sequence only grows while the request is in flight. -/
+theorem FreshReadRound.read_point_from_invocation {voters invocation arrived checked response leader}
+    (round : FreshReadRound voters arrived checked leader) (atInvocation : StorageReached voters invocation)
+    (atResponse : Application.Reached voters response) (forward : StorageContinues voters invocation arrived)
+    (confirm : StorageContinues voters arrived checked) (serve : StorageContinues voters checked response.cluster)
+    (peer : Peer) (applied : (arrived.nodes leader).committed ≤ response.applied peer) (initial : α) (run : α → Entry → α) :
+    ∃ point, ReadPoint voters invocation point response.cluster (response.applied peer) ∧
+      response.machineState peer initial run =
+        ((committedEntries point.commits).take (response.applied peer)).foldl run initial := by
+  have arrivedAfter := (forward.committed_entries_grow atInvocation).length_le
+  have covers := round.covers_invocation (forward.reached atInvocation)
+  exact atResponse.read_point_after_floor atInvocation (forward.trans (confirm.trans serve)) peer _
+    (Nat.le_trans arrivedAfter covers) applied initial run
+
 /-- After the quorum check, the serving replica can return its state once
 it has applied through the sampled index. The observed value agrees with
 the committed sequence at a point in the caller's interval. -/
@@ -81,7 +113,6 @@ theorem FreshReadRound.read_point {voters arrived checked response leader}
     ∃ point, ReadPoint voters arrived point response.cluster (response.applied peer) ∧
       response.machineState peer initial run =
         ((committedEntries point.commits).take (response.applied peer)).foldl run initial :=
-  atResponse.read_point_after_floor atInvocation (confirm.trans serve) peer _
-    (round.covers_invocation atInvocation) applied initial run
+  round.read_point_from_invocation atInvocation atResponse .here confirm serve peer applied initial run
 
 end QuorumKit.ClusterHistory
