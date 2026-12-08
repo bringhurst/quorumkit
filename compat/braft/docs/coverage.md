@@ -276,6 +276,10 @@ credit at the throttle's retry interval. The throttle flag for snapshot
 installs also controls the byte budget here. Standalone callers manage
 the number of concurrent copies.
 
+With the stock file copier headers and schemas, `start_to_copy_from`
+returns a `braft::LocalSnapshotCopier`. After `join`, close any reader
+returned by `get_reader` separately from the copier.
+
 With `snapshot.h` and the file service schemas, `local://` returns a
 `braft::LocalSnapshotStorage`. Its `create` returns a
 `braft::LocalSnapshotWriter` with the stock layout. `sync` writes the file

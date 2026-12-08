@@ -1273,6 +1273,12 @@ void CreateLocalSnapshots() {
   options.has_builtin_services = false;
   assert(server.Start("127.0.0.1:0", &options) == 0);
   const auto remote = "remote://" + std::string(butil::endpoint2str(server.listen_address()).c_str()) + "/-15";
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_COPIER)
+  braft::LocalSnapshotCopier idle;
+  assert(idle.init(remote) == 0);
+  idle.join();
+  assert(!idle.get_reader());
+#endif
 
   const auto copy_uri = "local://" + (data.Path() / "copy").string();
   std::unique_ptr<braft::SnapshotStorage> copy(braft::SnapshotStorage::create(copy_uri));
@@ -1286,10 +1292,16 @@ void CreateLocalSnapshots() {
 
   auto* copier = copy->start_to_copy_from(remote);
   assert(copier);
+#if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_COPIER)
+  assert(dynamic_cast<braft::LocalSnapshotCopier*>(copier));
+  assert(sink.close(copier) == EINVAL);
+#endif
+
   copier->join();
   assert(copier->ok());
   copied = copier->get_reader();
-  assert(copied && copy->close(copier) == 0);
+  copier->join();
+  assert(copied && copier->get_reader() == copied && copy->close(copier) == 0);
   read(*copied, 5, "second");
   assert(copy->close(copied) == 0);
 

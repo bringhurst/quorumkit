@@ -263,6 +263,21 @@ SnapshotHandles<::braft::SnapshotWriter, Writer>& Writers() {
   static auto* const writers = new SnapshotHandles<::braft::SnapshotWriter, Writer>;
   return *writers;
 }
+
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+struct CopyHandle {
+  explicit CopyHandle(std::unique_ptr<::braft::SnapshotCopier> copier) : worker(std::move(copier)) {}
+
+  std::unique_ptr<::braft::SnapshotCopier> worker;
+  std::mutex mutex;
+  bool joined = false;
+};
+
+SnapshotHandles<::braft::SnapshotCopier, CopyHandle>& Copies() {
+  static auto* const copies = new SnapshotHandles<::braft::SnapshotCopier, CopyHandle>;
+  return *copies;
+}
+#endif
 #endif
 
 LocalSnapshots* ReaderOwner(::braft::SnapshotReader* reader) {
@@ -646,6 +661,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
     return nullptr;
   }
 
+  copier->join();
   auto* reader = copier->get_reader();
   const auto error = copier->error_code();
   store.close(copier);
@@ -963,6 +979,56 @@ int LocalSnapshotReader::get_file_meta(const std::string& filename, google::prot
   return reader ? reader->get_file_meta(filename, meta) : -1;
 }
 
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+LocalSnapshotCopier::LocalSnapshotCopier()
+    : _tid{},
+      _cancelled(false),
+      _filter_before_copy_remote(false),
+      _fs(nullptr),
+      _throttle(nullptr),
+      _writer(nullptr),
+      _storage(nullptr),
+      _reader(nullptr),
+      _cur_session(nullptr) {}
+
+LocalSnapshotCopier::~LocalSnapshotCopier() { legacy::Copies().Remove(this); }
+
+int LocalSnapshotCopier::init(const std::string& uri) {
+  if (legacy::Copies().Find(this)) {
+    return EALREADY;
+  }
+
+  return _copier.init(uri, _fs, _throttle);
+}
+
+void LocalSnapshotCopier::cancel() {
+  if (const auto copy = legacy::Copies().Find(this)) {
+    copy->worker->cancel();
+  }
+}
+
+void LocalSnapshotCopier::join() {
+  const auto copy = legacy::Copies().Find(this);
+  if (!copy) {
+    return;
+  }
+
+  std::scoped_lock lock(copy->mutex);
+  if (copy->joined) {
+    return;
+  }
+
+  copy->worker->join();
+  if (copy->worker->ok()) {
+    _reader = copy->worker->get_reader();
+  } else {
+    set_error(copy->worker->error_code(), "%s", copy->worker->error_cstr());
+  }
+
+  copy->joined = true;
+}
+#endif
+
 const char* LocalSnapshotStorage::_s_temp_path = "temp";
 
 LocalSnapshotStorage::LocalSnapshotStorage(const std::string& path)
@@ -1058,12 +1124,38 @@ SnapshotCopier* LocalSnapshotStorage::start_to_copy_from(const std::string& uri)
   }
 
   auto* store = legacy::Backing(this, _path);
-  return store ? store->StartCopy(uri, _addr) : nullptr;
+  if (!store) {
+    return nullptr;
+  }
+
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+  auto copier = std::make_unique<LocalSnapshotCopier>();
+  copier->_storage = this;
+  std::unique_ptr<SnapshotCopier> worker(store->StartCopy(uri, _addr));
+  if (!worker) {
+    return nullptr;
+  }
+
+  legacy::Copies().Add(copier.get(), std::make_unique<legacy::CopyHandle>(std::move(worker)));
+  return copier.release();
+#else
+  return store->StartCopy(uri, _addr);
+#endif
 }
 
 int LocalSnapshotStorage::close(SnapshotCopier* copier) {
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+  auto* local = dynamic_cast<LocalSnapshotCopier*>(copier);
+  if (!local || local->_storage != this) {
+    return EINVAL;
+  }
+
+  delete local;
+  return 0;
+#else
   auto* store = legacy::Backing(this, _path);
   return store ? store->close(copier) : EINVAL;
+#endif
 }
 
 int LocalSnapshotStorage::set_filter_before_copy_remote() {
