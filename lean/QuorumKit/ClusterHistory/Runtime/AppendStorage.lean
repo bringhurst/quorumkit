@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Log.Tips
+import QuorumKit.ClusterHistory.Log.TermOrder
 import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 
 /-!
@@ -176,6 +176,44 @@ theorem failed_suffix_disk_tip {node stopped : Node} {append : Append} {written 
   obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
   exact ⟨UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt shorter fits), rfl⟩
 
+private theorem append_delivered {voters cluster append} {slot : Nat} (reached : Reached voters cluster)
+    (queued : cluster.network[slot]? = some (.append append)) (online : (cluster.nodes append.recipient).online = true) :
+    Reached voters (cluster.handleAppend append) :=
+  .next reached (.append slot) (by simp [step, queued, online])
+
+/-- A disk recovered from an interrupted append has ordered terms and the
+correct last index and term for its next vote comparison. A partial edit
+uses the tip of the surviving prefix, not the tip of the original batch. -/
+theorem failed_append_recovers_log {voters cluster append stopped disk} {slot : Nat}
+    (reached : Reached voters cluster) (queued : cluster.network[slot]? = some (.append append))
+    (online : (cluster.nodes append.recipient).online = true)
+    (failed : (cluster.nodes append.recipient).afterFailedAppend append disk = some stopped) :
+    stopped.HasDiskTip ∧ OrderedTerms stopped.hard.term stopped.entries := by
+  have tip := disk_tip reached append.recipient
+  have terms := disk_terms reached append.recipient
+  have raised := (failed_append_preserves_vote failed).1
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ ⟨tip, terms⟩
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    rw [← failed.2] at raised ⊢
+    exact ⟨⟨tip.index, tip.term⟩, terms.raise raised⟩
+  | suffix written =>
+    have delivered := append_delivered reached queued online
+    have fullTip : ((cluster.nodes append.recipient).receiveAppend append).HasDiskTip := by
+      simpa [Cluster.handleAppend, Cluster.update] using disk_tip delivered append.recipient
+    have fullTerms : OrderedTerms ((cluster.nodes append.recipient).receiveAppend append).hard.term
+        ((cluster.nodes append.recipient).receiveAppend append).entries := by
+      simpa [Cluster.handleAppend, Cluster.update] using disk_terms delivered append.recipient
+    have fits : ((cluster.nodes append.recipient).receiveAppend append).entries.length < 2 ^ 64 :=
+      fullTip.index ▸ UInt64.toNat_lt _
+    have kept := failed_suffix_prefix failed
+    refine ⟨failed_suffix_disk_tip failed fits, ?_⟩
+    obtain ⟨_, _, rfl⟩ := failed_suffix failed
+    exact fullTerms.of_prefix kept
+
 private theorem interruptedEdit_full {node : Node} {append : Append} {edit : AppendEdit}
     (planned : (node.planReceive append).2 = some edit) (tip : (node.receiveAppend append).HasDiskTip) :
     node.interruptedEdit append edit (append.request.entries.drop edit.log.skip).length =
@@ -203,8 +241,7 @@ theorem failed_suffix_was_proposed {voters cluster append stopped written}
     Issued cluster.proposals offset entry := by
   obtain ⟨within, found⟩ := List.getElem?_eq_some_iff.mp present
   have writtenInFull := List.prefix_iff_getElem?.mp (failed_suffix_prefix failed) offset within
-  have delivered : Reached voters (cluster.handleAppend append) :=
-    .next reached (.append slot) (by simp [step, queued, online])
+  have delivered := append_delivered reached queued online
   exact replica_entry_was_proposed delivered append.recipient offset entry (by
     simpa [Cluster.handleAppend, Cluster.update, found] using writtenInFull)
 
@@ -323,8 +360,7 @@ theorem failed_full_append_refines {voters cluster after slot append written edi
   subst actual
   subst written
 
-  have delivered : Reached voters (cluster.handleAppend append) :=
-    .next reached (.append slot) (by simp [step, queued, online])
+  have delivered := append_delivered reached queued online
   have tip : ((cluster.nodes append.recipient).receiveAppend append).HasDiskTip := by
     simpa [Cluster.handleAppend, Cluster.update] using disk_tip delivered append.recipient
   rw [interruptedEdit_full planned tip]

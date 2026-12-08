@@ -350,9 +350,12 @@ the term. The failed call adds no acknowledgment to the queue and
 forgets its commit index.
 
 `failed_append_keeps_commit` preserves the entries the replica knew
-were committed. `failed_suffix_disk_tip` checks the tip used for the
-next vote. `failed_suffix_was_proposed` traces each surviving command
-to its original index by comparing the partial disk to the full edit.
+were committed. `failed_append_recovers_log` shows that every recovered
+log has terms in order and that its tip names the last surviving entry.
+The stored term is at least as high as every term in the log. These rules
+let a voter compare logs by their tips. `failed_suffix_was_proposed` traces
+each surviving command to its original index by comparing the partial
+disk to the full edit.
 `failed_same_term_append_keeps_proposal` also protects a prefix from
 replays in the term that wrote it. The cut leaves the common entries in
 place even if the follower has not learned a commit. These results cover
