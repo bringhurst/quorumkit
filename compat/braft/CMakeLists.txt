@@ -272,6 +272,16 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       list(APPEND header_names remote_file_copier.h util.h)
       target_sources(quorumkit_braft_cpp_node PRIVATE legacy/remote_file_copier.cpp)
       target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_COPIER=1)
+
+      if("snapshot.h" IN_LIST header_names)
+        set(snapshot_header "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/snapshot.h")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${snapshot_header}")
+        file(STRINGS "${snapshot_header}" copy_mode_declaration
+          REGEX "^[ \t]*(explicit[ \t]+)?LocalSnapshotCopier\\([ \t]*bool[ \t]+" LIMIT_COUNT 1)
+        if(copy_mode_declaration)
+          target_compile_definitions(quorumkit_braft_cpp_node PRIVATE QUORUMKIT_BRAFT_COPY_MODE_CONSTRUCTOR=1)
+        endif()
+      endif()
     endif()
 
     list(REMOVE_DUPLICATES header_names)

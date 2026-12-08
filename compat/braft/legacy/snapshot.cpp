@@ -991,6 +991,10 @@ LocalSnapshotCopier::LocalSnapshotCopier()
       _reader(nullptr),
       _cur_session(nullptr) {}
 
+#ifdef QUORUMKIT_BRAFT_COPY_MODE_CONSTRUCTOR
+LocalSnapshotCopier::LocalSnapshotCopier(bool copy_file) : LocalSnapshotCopier() { _copy_file = copy_file; }
+#endif
+
 LocalSnapshotCopier::~LocalSnapshotCopier() { legacy::Copies().Remove(this); }
 
 int LocalSnapshotCopier::init(const std::string& uri) {
