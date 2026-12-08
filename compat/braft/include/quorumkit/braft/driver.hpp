@@ -51,6 +51,7 @@ struct RequestToken {
   uint64_t transfer_id = 0;
   TimeMs queued_at = 0;
   std::shared_ptr<const void> snapshot_reader{};
+  std::shared_ptr<const quorumkit::detail::RequestOrigin> origin{};
 };
 
 struct OutboundRequest {
