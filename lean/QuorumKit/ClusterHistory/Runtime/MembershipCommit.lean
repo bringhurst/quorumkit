@@ -1,3 +1,4 @@
+import QuorumKit.ClusterHistory.Commit
 import QuorumKit.ClusterHistory.Runtime.MembershipDrain
 import QuorumKit.Native
 
@@ -48,3 +49,19 @@ theorem LeaderLog.native_commit_intersects_recovered_election {a b logA logB com
     (Native.commitMatches peers indexes) (Native.commitEntries base terms) advanced keep campaign won
 
 end QuorumKit.ClusterHistory.MembershipLog
+
+namespace QuorumKit.ClusterHistory
+
+/-- An advancing native commit can use a voter through its returned
+index only if the voter's score covers that index. When that score
+comes from the model, follow it to the write on the voter's disk.
+The storage history still uses fixed voters. -/
+theorem StorageReached.native_commit_match_is_durable {voters before leader voter}
+    (reached : StorageReached voters before) (state : ReplicaState) (base : UInt64) (terms peers indexes : Array UInt64)
+    (score : Native.commitMatches peers indexes voter = (before.nodes leader).commitMatches leader voter)
+    (advanced : base.toNat < (Native.commit state base terms peers indexes).toNat)
+    (matched : (Native.commit state base terms peers indexes).toNat ≤ Native.commitMatches peers indexes voter) :
+    StorageMatch voters before leader voter (Native.commit state base terms peers indexes).toNat :=
+  reached.commit_match_is_durable (Nat.lt_of_le_of_lt (Nat.zero_le _) advanced) (score ▸ matched)
+
+end QuorumKit.ClusterHistory

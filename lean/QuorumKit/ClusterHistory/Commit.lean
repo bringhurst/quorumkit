@@ -62,6 +62,25 @@ abbrev QuorumCommit (voters : List Peer) :=
 abbrev StorageQuorumCommit (voters : List Peer) :=
   QuorumCommitFrom (fun disk cluster => StorageReached voters disk ∧ StorageContinues voters disk cluster) voters
 
+/-- The score used for commit counts the leader's local write as well
+as follower writes. A positive match through an index gives a durable
+copy without needing to know the configuration that used it. -/
+theorem commit_match_is_durable {history : Cluster → Cluster → Prop} {before : Cluster} {peer voter index}
+    (localWrite : history before before) (sound : SoundMatches history before) (positive : 0 < index)
+    (matched : index ≤ (before.nodes peer).commitMatches peer voter) :
+    DurableMatchFrom history before peer voter index := by
+  by_cases localReplica : voter = peer
+  · subst voter
+    -- The leader's own write needs no network reply.
+    exact ⟨by simpa [Node.commitMatches] using matched, before, localWrite, rfl, List.take_prefix _ _⟩
+  · simp [Node.commitMatches, localReplica] at matched
+    exact (sound peer voter (Nat.lt_of_lt_of_le positive matched)).through matched
+
+theorem StorageReached.commit_match_is_durable {voters before peer voter index} (reached : StorageReached voters before)
+    (positive : 0 < index) (matched : index ≤ (before.nodes peer).commitMatches peer voter) :
+    StorageMatch voters before peer voter index :=
+  ClusterHistory.commit_match_is_durable ⟨reached, .here⟩ reached.counted_match_is_durable positive matched
+
 private theorem advance_has_quorum {history : Cluster → Cluster → Prop} {voters before peer index}
     (localWrite : history before before) (sound : SoundMatches history before)
     (planned : (before.nodes peer).planCommit voters peer = some index)
@@ -70,15 +89,8 @@ private theorem advance_has_quorum {history : Cluster → Cluster → Prop} {vot
       ⟨peer, (before.nodes peer).hard.term, index, (before.nodes peer).entries.take index⟩ := by
   obtain ⟨⟨campaign, active, won⟩, current, quorum⟩ := Node.planCommit_has_quorum planned advanced
   have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
-  refine ⟨⟨campaign, active, won⟩, rfl, positive, rfl, current, quorum, ?_⟩
-  intro voter matched
-  change index ≤ (before.nodes peer).commitMatches peer voter at matched
-  by_cases localReplica : voter = peer
-  · subst voter
-    -- The leader's own write needs no network reply.
-    exact ⟨by simpa [Node.commitMatches] using matched, before, localWrite, rfl, List.take_prefix _ _⟩
-  · simp [Node.commitMatches, localReplica] at matched
-    exact (sound peer voter (Nat.lt_of_lt_of_le positive matched)).through matched
+  exact ⟨⟨campaign, active, won⟩, rfl, positive, rfl, current, quorum,
+    fun voter matched => commit_match_is_durable (voter := voter) localWrite sound positive matched⟩
 
 private theorem commit_step {history : Cluster → Cluster → Prop} {voters before after}
     (localWrite : history before before) (sound : SoundMatches history before) (taken : StepFacts voters before after)
