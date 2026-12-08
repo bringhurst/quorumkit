@@ -97,7 +97,7 @@ private def twoReadsSeePendingWrite : List Client.Action := pendingRead ++
     (fun action => .drive (.raft action)) ++ [.drive (.apply 1), .drive (.apply 1), .drive (.apply 1), .respond 1, .respond 3]
 
 example : (runClients twoReadsSeePendingWrite).map Client.State.schedule =
-    some [.write 1 31, .write 3 37, .read ⟨3, 4, 37⟩, .read ⟨1, 4, 37⟩] := by decide
+    some [.write 1 31, .write 3 37, .read ⟨1, 4, 37⟩, .read ⟨3, 4, 37⟩] := by decide
 
 example : (runClients twoReadsSeePendingWrite).map (fun state =>
     register.executeAll register.initial (state.schedule.map Client.Scheduled.call)) =

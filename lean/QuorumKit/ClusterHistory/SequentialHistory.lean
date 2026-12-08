@@ -6,7 +6,8 @@ import QuorumKit.ClusterHistory.SequentialClient
 Visit committed indexes in order. Put the write at that index first.
 Then put all the reads that observed that index. A barrier does not
 change the value. A pending write is included if its entry committed.
-The order of reads within one index does not affect their answers.
+Reads within one index yield the same state. Order them by invocation
+so a later call can observe the same index as an earlier reply.
 -/
 
 namespace QuorumKit.ClusterHistory.Client
@@ -39,8 +40,45 @@ def Scheduled.index : Scheduled α → Nat
   | .write index _ => index
   | .read observation => observation.index
 
+private def insertRead (read : ReadObservation α) : List (ReadObservation α) → List (ReadObservation α)
+  | [] => [read]
+  | head :: tail => if read.id ≤ head.id then read :: head :: tail else head :: insertRead read tail
+
+private def orderReads : List (ReadObservation α) → List (ReadObservation α)
+  | [] => []
+  | read :: tail => insertRead read (orderReads tail)
+
+private theorem insertRead_perm (read : ReadObservation α) (reads : List (ReadObservation α)) :
+    List.Perm (insertRead read reads) (read :: reads) := by
+  induction reads with
+  | nil => exact .refl _
+  | cons head tail ih =>
+    unfold insertRead
+    split
+    · exact .refl _
+    · exact (ih.cons head).trans (.swap read head tail)
+
+private theorem orderReads_perm (reads : List (ReadObservation α)) : List.Perm (orderReads reads) reads := by
+  induction reads with
+  | nil => exact .nil
+  | cons read tail ih => exact (insertRead_perm read (orderReads tail)).trans (ih.cons read)
+
+private def readBatch (reads : List (ReadObservation α)) (index : Nat) : List (ReadObservation α) :=
+  orderReads (reads.filter fun read => read.index == index)
+
+@[simp] private theorem mem_readBatch {reads index} {read : ReadObservation α} :
+    read ∈ readBatch reads index ↔ read ∈ reads ∧ read.index = index := by
+  rw [readBatch, (orderReads_perm _).mem_iff]
+  simp
+
 private def readsAt (reads : List (ReadObservation α)) (index : Nat) : List (Scheduled α) :=
-  (reads.filter fun read => read.index == index).map .read
+  (readBatch reads index).map .read
+
+/-- At an equal index, put the write first and order reads by request ID. -/
+def Scheduled.sameIndexOrder : Scheduled α → Scheduled α → Prop
+  | .write .., .read _ => True
+  | .read first, .read second => first.id ≤ second.id
+  | _, _ => False
 
 private def writeAt (entry : Entry) (index : Nat) : List (Scheduled α) :=
   match entry.command with
@@ -133,7 +171,7 @@ private theorem batch_index {reads entry index} {event : Scheduled α}
     rfl
   · unfold readsAt at observed
     obtain ⟨read, selected, rfl⟩ := List.mem_map.mp observed
-    exact beq_iff_eq.mp (List.mem_filter.mp selected).2
+    exact (mem_readBatch.mp selected).2
 
 theorem schedule_index_range {reads offset entries} {event : Scheduled α}
     (member : event ∈ scheduleFrom reads offset entries) : offset < event.index ∧ event.index ≤ offset + entries.length := by
@@ -148,19 +186,64 @@ theorem schedule_index_range {reads offset entries} {event : Scheduled α}
     · have ⟨past, fits⟩ := ih later
       omega
 
-/-- The sequential run visits committed indexes in order. -/
-theorem schedule_ordered (reads : List (ReadObservation α)) (offset : Nat) (entries : List Entry) :
-    (scheduleFrom reads offset entries).Pairwise (fun earlier later => earlier.index ≤ later.index) := by
+private theorem insertRead_ordered (read : ReadObservation α) {reads : List (ReadObservation α)}
+    (ordered : reads.Pairwise (fun a b => a.id ≤ b.id)) :
+    (insertRead read reads).Pairwise (fun a b => a.id ≤ b.id) := by
+  induction ordered with
+  | nil => exact List.pairwise_singleton _ _
+  | @cons head tail head_le tailOrder ih =>
+    unfold insertRead
+    split
+    · rename_i earlier
+      refine .cons (fun next member => ?_) (.cons head_le tailOrder)
+      rcases List.mem_cons.mp member with rfl | other
+      · exact earlier
+      · exact Nat.le_trans earlier (head_le _ other)
+    · rename_i later
+      refine .cons (fun next member => ?_) ih
+      rcases List.mem_cons.mp ((insertRead_perm _ _).mem_iff.mp member) with rfl | other
+      · exact Nat.le_of_not_ge later
+      · exact head_le _ other
+
+private theorem orderReads_ordered (reads : List (ReadObservation α)) :
+    (orderReads reads).Pairwise (fun a b => a.id ≤ b.id) := by
+  induction reads with
+  | nil => exact .nil
+  | cons read tail ih => exact insertRead_ordered read ih
+
+private theorem sameIndexBatch_ordered (reads : List (ReadObservation α)) (entry : Entry) (index : Nat) :
+    (writeAt entry index ++ readsAt reads index).Pairwise Scheduled.sameIndexOrder := by
+  have sorted : (readsAt reads index).Pairwise Scheduled.sameIndexOrder :=
+    List.pairwise_map.mpr (orderReads_ordered _)
+  unfold writeAt
+  cases entry.command with
+  | zero => exact sorted
+  | succ command =>
+    refine .cons ?_ sorted
+    intro event member
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp member
+    trivial
+
+/-- The sequential run visits indexes in order and keeps ties in their
+order within one index. -/
+theorem schedule_ordered_with_ties (reads : List (ReadObservation α)) (offset : Nat) (entries : List Entry) :
+    (scheduleFrom reads offset entries).Pairwise (fun a b => a.index < b.index ∨
+      a.index = b.index ∧ a.sameIndexOrder b) := by
   induction entries generalizing offset with
   | nil => exact .nil
   | cons entry rest ih =>
     rw [scheduleFrom, List.pairwise_append]
-    refine ⟨List.pairwise_of_forall_mem_list ?_, ih (offset + 1), ?_⟩
-    · intro left inLeft right inRight
-      simp only [batch_index inLeft, batch_index inRight, Nat.le_refl]
+    refine ⟨(sameIndexBatch_ordered reads entry (offset + 1)).imp_of_mem ?_, ih (offset + 1), ?_⟩
+    · intro left right inLeft inRight order
+      exact Or.inr ⟨(batch_index inLeft).trans (batch_index inRight).symm, order⟩
     · intro left inLeft right inRight
       rw [batch_index inLeft]
-      exact Nat.le_of_lt (schedule_index_range inRight).1
+      exact Or.inl (schedule_index_range inRight).1
+
+theorem schedule_ordered (reads : List (ReadObservation α)) (offset : Nat) (entries : List Entry) :
+    (scheduleFrom reads offset entries).Pairwise (fun earlier later => earlier.index ≤ later.index) :=
+  (schedule_ordered_with_ties reads offset entries).imp fun order =>
+    order.elim Nat.le_of_lt (fun tied => Nat.le_of_eq tied.1)
 
 theorem schedule_nodup {reads : List (ReadObservation α)} (distinct : reads.Nodup)
     (offset : Nat) (entries : List Entry) : (scheduleFrom reads offset entries).Nodup := by
@@ -170,8 +253,9 @@ theorem schedule_nodup {reads : List (ReadObservation α)} (distinct : reads.Nod
     rw [scheduleFrom, List.nodup_append]
     refine ⟨?_, ih (offset + 1), ?_⟩
     · have observations : (readsAt reads (offset + 1)).Nodup := by
-        unfold readsAt
-        exact (distinct.filter _).map _ (fun _ _ different same => different (Scheduled.read.inj same))
+        have batch : (readBatch reads (offset + 1)).Nodup :=
+          (orderReads_perm _).nodup_iff.mpr (distinct.filter _)
+        exact batch.map _ (fun _ _ different same => different (Scheduled.read.inj same))
       unfold writeAt
       cases entry.command with
       | zero => exact observations
@@ -196,7 +280,7 @@ private theorem execute_at_index {machine : Machine α} (reads : List (ReadObser
     (agrees : ∀ read ∈ reads, read.index = index → read.value = machine.apply state entry) :
     machine.executeAll state (((writeAt entry index : List (Scheduled α)) ++ readsAt reads index).map Scheduled.call) =
       (machine.apply state entry, ((writeAt entry index : List (Scheduled α)) ++ readsAt reads index).map Scheduled.answer) := by
-  have readBatch : ∀ batch : List (ReadObservation α),
+  have executeReadBatch : ∀ batch : List (ReadObservation α),
       (∀ read ∈ batch, read.value = machine.apply state entry) →
       machine.executeAll (machine.apply state entry) (batch.map (fun _ => .read)) =
         (machine.apply state entry, batch.map (fun read => .value read.value)) := by
@@ -207,10 +291,10 @@ private theorem execute_at_index {machine : Machine α} (reads : List (ReadObser
       have head := sameValue read List.mem_cons_self
       have tail := ih (fun other member => sameValue other (List.mem_cons_of_mem _ member))
       simp [Machine.executeAll, Machine.execute, head, tail]
-  have batch := readBatch (reads.filter fun read => read.index == index) (by
+  have batch := executeReadBatch (readBatch reads index) (by
     intro read member
-    obtain ⟨inReads, sameIndex⟩ := List.mem_filter.mp member
-    exact agrees read inReads (beq_iff_eq.mp sameIndex))
+    obtain ⟨inReads, sameIndex⟩ := mem_readBatch.mp member
+    exact agrees read inReads sameIndex)
   cases entry with
   | mk term command =>
     cases command with
