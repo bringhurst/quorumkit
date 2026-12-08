@@ -83,7 +83,9 @@ and live ballots to durable votes. The ledger has no voter list. The
 fixed-voter proof checks winning quorums separately. `Ledger.deliverVote`
 keeps the ledger valid when the write syncs or the voter stops on a
 write error. `Run.request_keeps_ledger` uses this rule after checking the
-receiver's current voter list.
+receiver's current voter list. `Run.reply_keeps_ledger` counts a grant
+from the queue on the candidate's original ballot. A replay can count
+only a grant that the ledger already knows.
 
 [ReplicaBallot.lean][replica-ballot] connects the grant history to
 `receiveVoteReply`. If the host pairs a positive reply with the voter's

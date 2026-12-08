@@ -192,6 +192,64 @@ private def Run.reply (run : Run) (rules : Rules) (slot : Nat) : Option Run := d
       some (run.saveBallot grant.candidate node next)
     | _ => none
 
+private theorem Run.reply_result {run after : Run} {rules : Rules} {slot : Nat}
+    (taken : run.reply rules slot = some after) :
+    ∃ grant, run.cluster.network[slot]? = some (.grant grant) ∧
+      after = run.saveBallot grant.candidate (run.cluster.nodes grant.candidate)
+        (receiveVoteReply (run.replica rules grant.candidate) ⟨grant.voter, grant.term, grant.term, true⟩) := by
+  cases packet : run.cluster.network[slot]? with
+  | none => simp [Run.reply, packet] at taken
+  | some message =>
+    cases message with
+    | request _ _ | append _ | acknowledged _ => simp [Run.reply, packet] at taken
+    | grant grant =>
+      cases online : (run.cluster.nodes grant.candidate).online with
+      | false => simp [Run.reply, packet, online] at taken
+      | true =>
+        cases role : (run.replica rules grant.candidate).role with
+        | follower | leader _ _ _ => simp [Run.reply, packet, online, role] at taken
+        | candidate _ _ =>
+          simp [Run.reply, packet, online, role] at taken
+          exact ⟨grant, rfl, taken.symm⟩
+
+private theorem Run.selected_grant {run : Run} {rules : Rules} {slot : Nat} {grant : Grant}
+    (ledger : GrantHistory.Ledger run.cluster) (packet : run.cluster.network[slot]? = some (.grant grant))
+    {configuration : Configuration} {campaign : Campaign}
+    (ballot : (receiveVoteReply (run.replica rules grant.candidate) ⟨grant.voter, grant.term, grant.term, true⟩).role.ballot =
+      some (configuration, campaign)) :
+    campaign.candidate = grant.candidate ∧ GrantHistory.Supported run.cluster.grants campaign := by
+  apply GrantHistory.count_selected_grant _ grant (ledger.network grant (List.mem_of_getElem? packet)) _ ballot
+  intro oldVoters old active
+  rw [Run.replica_ballot] at active
+  obtain ⟨actual, found, same⟩ := Option.map_eq_some_iff.mp active
+  obtain ⟨_, rfl⟩ := Prod.mk.inj same
+  exact ledger.campaigns grant.candidate actual found
+
+/-- Counting a selected grant preserves the ledger. A candidate can
+carry its ballot into leadership without changing its durable vote. -/
+theorem Run.reply_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.reply rules slot = some after) :
+    GrantHistory.Ledger after.cluster := by
+  obtain ⟨grant, queued, rfl⟩ := Run.reply_result taken
+  let state := run.replica rules grant.candidate
+  let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
+  obtain ⟨monotone, unchanged⟩ := GrantHistory.receive_reply_preserves_vote state reply
+  apply ledger.update
+  · intro old member atPeer
+    have held := ledger.durable old member
+    rw [atPeer, ← Run.replica_hard run rules grant.candidate] at held
+    exact GrantHistory.holds_later held monotone (fun _ term vote => (unchanged term).symm.trans vote)
+  · intro counted active
+    -- Read the saved candidate and its starting voters together.
+    change (receiveVoteReply state reply).role.ballot.map Prod.snd = some counted at active
+    cases ballot : (receiveVoteReply state reply).role.ballot with
+    | none => simp [ballot] at active
+    | some pair =>
+      obtain ⟨configuration, campaign⟩ := pair
+      simp [ballot] at active
+      subst counted
+      exact Run.selected_grant ledger queued ballot
+
 private def Run.writeLocal (run : Run) (peer : Peer) (command : Nat) (next : ReplicaState) : Run :=
   let node := run.cluster.nodes peer
   let entries := node.entries ++ [⟨node.hard.term, command⟩]
