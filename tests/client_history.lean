@@ -79,4 +79,7 @@ example : (runClients (readAfterFailover ++ [.drive (.raft (.crash 2))])).map (f
     (state.app.applied 2, reply, entries.foldl register.apply register.initial)) =
     some (0, some ⟨3, 3, .value 37⟩, 37) := by decide
 
+example : (runClients (readAfterFailover ++ [.drive (.raft (.crash 2)), .drive (.raft (.restart 2)),
+    .respond 3])).isNone = true := by decide
+
 end QuorumKit.ClusterHistory

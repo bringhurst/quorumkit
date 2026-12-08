@@ -188,6 +188,7 @@ value comes from the applied prefix at the response step. -/
 theorem response_source {voters} {machine : Machine α} {before after id}
     (taken : State.step voters machine before (.respond id) = some after) :
     ∃ operation proposal entry, before.requests id = some ⟨operation, .submitted proposal⟩ ∧
+      after.requests id = some ⟨operation, .answered proposal⟩ ∧
       (before.app.appliedEntries proposal.leader)[proposal.prior.length]? = some entry ∧
       entry.term = proposal.entry.term ∧
       after.replies = before.replyAt machine id operation proposal :: before.replies := by
@@ -200,7 +201,7 @@ theorem response_source {voters} {machine : Machine α} {before after id}
     · simp [State.observe, present, ready] at observed
       have term := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ready).1).2
       subst reply
-      exact ⟨operation, proposal, entry, request, present, beq_iff_eq.mp term, rfl⟩
+      exact ⟨operation, proposal, entry, request, by simp [State.setRequest], present, beq_iff_eq.mp term, rfl⟩
     · simp [State.observe, present, ready] at observed
 
 /-- Project a client step to the same application state or one application step. -/
@@ -340,7 +341,7 @@ theorem step_replies {voters} {machine : Machine α} {before after action}
     obtain ⟨_, _, _, _, _, _, _, replies, _⟩ := submit_step taken
     exact replies
   | respond id =>
-    obtain ⟨operation, proposal, _, _, _, _, added⟩ := response_source taken
+    obtain ⟨operation, proposal, _, _, _, _, _, added⟩ := response_source taken
     exact ⟨before.replyAt machine id operation proposal, by cases operation <;> rfl, added⟩
 
 private theorem nonproposal_keeps_proposals {voters before after action}

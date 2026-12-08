@@ -78,7 +78,7 @@ private theorem Reached.request_id_lt {voters} {machine : Machine α} {state}
       rw [slot.1]
       by_cases same : id = answered
       · subst answered
-        obtain ⟨_, _, _, submitted, _, _, _⟩ := response_source taken
+        obtain ⟨_, _, _, submitted, _, _, _, _⟩ := response_source taken
         exact ih submitted
       · have unchanged := slot.2
         rw [ite_eq_right same] at unchanged
@@ -89,6 +89,34 @@ theorem Reached.next_slot_unused {voters} {machine : Machine α} {state}
   cases assigned : state.requests state.nextId with
   | none => rfl
   | some request => exact False.elim (Nat.lt_irrefl _ (reached.request_id_lt assigned))
+
+/-- A used slot cannot be allocated again. An answered slot rejects
+another submission and another reply. -/
+theorem Reached.answered_stays {voters} {machine : Machine α} {before after id operation write action}
+    (reached : Reached voters machine before) (answered : before.requests id = some ⟨operation, .answered write⟩)
+    (taken : before.step voters machine action = some after) : after.requests id = some ⟨operation, .answered write⟩ := by
+  have slot := request_slot taken id
+  cases action with
+  | drive _ => exact slot.2.trans answered
+  | invoke _ =>
+    have different := Nat.ne_of_lt (reached.request_id_lt answered)
+    exact slot.2.trans ((ite_eq_right different).trans answered)
+  | submit written peer =>
+    by_cases same : id = written
+    · subst written
+      obtain ⟨_, _, invoked, _, _, _, _⟩ := submission_source reached taken
+      rw [answered] at invoked
+      cases invoked
+    · exact (slot.2 same).trans answered
+  | respond answeredId =>
+    by_cases same : id = answeredId
+    · subst answeredId
+      obtain ⟨_, _, _, submitted, _, _, _, _⟩ := response_source taken
+      rw [answered] at submitted
+      cases submitted
+    · have unchanged := slot.2
+      rw [ite_eq_right same] at unchanged
+      exact unchanged.trans answered
 
 /-- `invocation` is the state just before the call. The call creates `id`
 and the path ends before the response. -/
@@ -206,7 +234,7 @@ theorem response_origin_from {voters} {machine : Machine α} {first before after
       write ∉ invocation.app.cluster.proposals ∧ write ∈ before.app.cluster.proposals ∧
       (before.app.appliedEntries write.leader)[write.prior.length]? = some entry ∧ entry.term = write.entry.term ∧
       after.replies = before.replyAt machine id operation write :: before.replies := by
-  obtain ⟨operation, write, entry, assigned, applied, term, reply⟩ := response_source taken
+  obtain ⟨operation, write, entry, assigned, _, applied, term, reply⟩ := response_source taken
   obtain ⟨invocation, earlier, began, command, fresh, wrote⟩ := request_origin reached later freshId _ assigned
   exact ⟨invocation, operation, write, entry, earlier, began, command, fresh, wrote, applied, term, reply⟩
 
