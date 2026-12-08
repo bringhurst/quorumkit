@@ -4,6 +4,22 @@ namespace QuorumKit.ClusterHistory
 
 private def register : Client.Machine Nat := { initial := 0, write := fun _ value => value }
 
+private def writeCalled : Client.State Nat :=
+  (Client.State.step [1, 2, 3] register {} (.invoke (.write 31))).getD {}
+
+private def readCalled : Client.Fresh.State Nat :=
+  { client := (writeCalled.step [1, 2, 3] register (.invoke .read)).getD {}, calls := [writeCalled] }
+
+private theorem readCalled_reached : Client.Fresh.Reached [1, 2, 3] register readCalled :=
+  .invokeRead (.writeStep .initial (.invoke (.write 31)) trivial rfl) rfl
+
+example : readCalled.client.nextId = 2 ∧ writeCalled.nextId = 1 := by decide
+
+example : ¬ Client.Fresh.WritePath readCalled.client (.submit 1 1) := by
+  have slot := (readCalled_reached.call_slot (call := writeCalled) (by simp [readCalled])).2
+  change readCalled.client.requests 1 = some ⟨.read, .invoked⟩ at slot
+  simp [Client.Fresh.WritePath, slot]
+
 private def runClients (actions : List Client.Action) : Option (Client.State Nat) :=
   actions.foldlM (Client.State.step [1, 2, 3] register) {}
 

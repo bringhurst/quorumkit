@@ -411,9 +411,15 @@ covers its observed index. This also covers a follower that applies
 more than the read asked for. `fresh_read_response` starts the interval
 at the caller, before the read reaches the leader. The reply records a
 positive applied index. `replica_reply_agrees` keeps that result with its
-prefix as more writes commit. These proofs use fixed voters and a pure
-state machine. Follower reads still need a whole client history proof
-and a link to the native driver's read round and apply steps.
+prefix as more writes commit.
+
+[FreshClient.lean][fresh-client] records these replies alongside writes.
+Reads and writes get IDs from the same counter. A read's slot keeps its
+invocation and can answer through one fresh round. The reply still names
+that invocation after later writes and restarts. These proofs use fixed
+voters and a pure state machine. Follower reads still need a proof that
+one sequential execution fits all their replies and a link to the native
+read round and apply steps.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still
@@ -688,6 +694,7 @@ them as a source for a rule.
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Read.lean
 [read-index]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ReadIndex.lean
+[fresh-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshClient.lean
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
