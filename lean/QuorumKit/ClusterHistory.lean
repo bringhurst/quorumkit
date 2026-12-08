@@ -7,6 +7,7 @@ import QuorumKit.ClusterHistory.Runtime.SnapshotPrefix
 import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 import QuorumKit.ClusterHistory.Runtime.VoteStorage
 import QuorumKit.ClusterHistory.Runtime.ReplicaBallot
+import QuorumKit.ClusterHistory.Runtime.VoteFlights
 import QuorumKit.ClusterHistory.Runtime.CampaignWrite
 import QuorumKit.ClusterHistory.Runtime.AppendStorage
 import QuorumKit.ClusterHistory.Runtime.AppendFlights
