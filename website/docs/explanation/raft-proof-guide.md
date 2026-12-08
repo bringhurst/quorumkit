@@ -150,6 +150,10 @@ current as the voter's log at delivery. The comparison uses the last
 record's term first, then the length. `Changing.Reached.grant_trace`
 finds the synced delivery for a queued grant. A delayed reply still
 refers to the two logs that were compared at delivery.
+`Changing.Reached.remote_grant_compares_records` follows a remote vote
+in the disk ledger back to the logs it compared. This link remains
+when the request leaves the queue and when a failed write leaves the
+vote on disk without a reply.
 `Changing.Reached.reply_win_compares_records` follows the reply that
 completes a quorum back to those two logs. The last voter joins the
 winning ballot in its term. `Changing.Continues.later_start_raises_term`

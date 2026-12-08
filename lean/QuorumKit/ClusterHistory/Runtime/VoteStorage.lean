@@ -417,4 +417,35 @@ theorem delivered_grant_was_synced {cluster after slot write grant}
           · simp [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update]
           · simpa [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update] using recorded
 
+/-- A new ledger entry comes from a request that passed the log check.
+The vote write can survive an error and leave no reply to trace. -/
+theorem deliverVote_new_grant {cluster after slot write grant}
+    (taken : deliverVote cluster slot write = some after)
+    (recorded : grant ∈ after.grants) (new : grant ∉ cluster.grants) :
+    after.grants = grant :: cluster.grants ∧
+      ∃ request, cluster.network[slot]? = some (.request grant.voter request) ∧
+        request.term = grant.term ∧ request.candidate = grant.candidate ∧
+        logIsCurrent (cluster.nodes grant.voter).hard request := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      by_cases online : (cluster.nodes voter).online = true
+      · cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2
+        all_goals
+          cases write <;> simp [deliverVote, queued, online] at taken
+          all_goals
+            first | rw [← taken] at recorded ⊢ | rw [← taken.2] at recorded ⊢
+            simp [Cluster.handleRequest, stopAfterVote, granted, Cluster.sendGrant, Cluster.update] at recorded ⊢
+          all_goals
+            first
+            | exact (new recorded).elim
+            | rcases recorded with rfl | old
+              · exact ⟨rfl, request, ⟨rfl, rfl⟩, rfl, rfl,
+                  (step_grant_needs_current_term_and_log (cluster.nodes voter).hard request granted).2⟩
+              · exact (new old).elim
+      · simp [deliverVote, queued, online] at taken
+    | _ => simp [deliverVote, queued] at taken
+
 end QuorumKit.ClusterHistory

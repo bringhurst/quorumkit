@@ -1448,6 +1448,67 @@ theorem Reached.new_grant_compares_records {rules : Rules} {voting after : Run}
   exact ⟨starting, launched, prior, later, started, term,
     (logIsCurrent_compares_records (prior.disk_tip grant.candidate) (reached.disk_tip grant.voter) tipTerm tipIndex).mp current⟩
 
+private theorem Run.start_grants_are_self_votes {rules : Rules} {before after : Run} {peer write grant}
+    (taken : before.start rules peer write = some after)
+    (recorded : grant ∈ after.cluster.grants) (new : grant ∉ before.cluster.grants) :
+    grant.voter = grant.candidate := by
+  cases online : (before.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at taken
+  | true =>
+    cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at taken
+    | some result =>
+      cases live : result.live <;> cases write <;>
+        simp [Run.start, online, saved, live] at taken <;> subst after
+      all_goals
+        first
+        | exact (new recorded).elim
+        | exact ((List.mem_cons.mp recorded).resolve_right new) ▸ rfl
+
+/-- A recorded remote grant came from a request delivery. Its comparison
+survives loss of both packets and a vote write that stopped the voter. -/
+theorem Reached.remote_grant_compares_records {rules : Rules} {run : Run} (reached : Reached rules run)
+    {grant : Grant} (recorded : grant ∈ run.cluster.grants) (remote : grant.voter ≠ grant.candidate) :
+    ∃ starting launched voting delivered slot write, Reached rules starting ∧ Reached rules voting ∧
+      Continues rules launched voting ∧ Continues rules delivered run ∧
+      step rules starting (.start grant.candidate .written) = some launched ∧
+      (launched.cluster.nodes grant.candidate).hard.term = grant.term ∧
+      step rules voting (.request slot write) = some delivered ∧
+      delivered.cluster.grants = grant :: voting.cluster.grants ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
+  induction reached with
+  | initial => simp at recorded
+  | @next before after prior event taken ih =>
+    by_cases old : grant ∈ before.cluster.grants
+    · obtain ⟨starting, launched, voting, delivered, slot, write, atStart, atVote, toVote, later, started, term,
+        deliveredAt, added, compared⟩ := ih old
+      exact ⟨starting, launched, voting, delivered, slot, write, atStart, atVote, toVote, .next later event taken,
+        started, term, deliveredAt, added, compared⟩
+    by_cases start : ∃ peer write, event = .start peer write
+    · obtain ⟨peer, write, rfl⟩ := start
+      exact (remote (Run.start_grants_are_self_votes taken recorded old)).elim
+    by_cases reply : ∃ slot, event = .reply slot
+    · obtain ⟨slot, rfl⟩ := reply
+      obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+      exact (old recorded).elim
+    by_cases request : ∃ slot write, event = .request slot write
+    · obtain ⟨slot, write, rfl⟩ := request
+      obtain ⟨cluster, saved, same⟩ := Run.request_result taken
+      have member : grant ∈ cluster.grants := by simpa only [same] using recorded
+      obtain ⟨added, request, selected, term, owner, current⟩ := deliverVote_new_grant saved member old
+      obtain ⟨starting, launched, atStart, toVote, started, fresh, queued⟩ :=
+        prior.request_trace (List.mem_of_getElem? selected)
+      obtain ⟨_, _, _, _, selfTerm, _, tipTerm, tipIndex, _⟩ := Run.started_request_source started queued fresh
+      simp only [owner] at started selfTerm tipTerm tipIndex
+      have compared :=
+        (logIsCurrent_compares_records (atStart.disk_tip grant.candidate)
+          (prior.disk_tip grant.voter) tipTerm tipIndex).mp current
+      exact ⟨starting, launched, before, after, slot, write, atStart, prior, toVote, .here, started,
+        selfTerm.symm.trans term, taken, by simpa only [same] using added, compared⟩
+    exact (old ((step_other_history taken (fun p w h => start ⟨p, w, h⟩)
+      (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).1 ▸ recorded)).elim
+
 /-- Trace a queued grant to the request delivery that synced it. A grant
 can stay in flight after the voter or candidate changes its log. -/
 theorem Reached.grant_trace {rules : Rules} {run : Run} (reached : Reached rules run)
