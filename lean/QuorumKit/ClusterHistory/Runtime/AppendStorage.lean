@@ -1,52 +1,17 @@
 import QuorumKit.ClusterHistory.Log.TermOrder
+import QuorumKit.ClusterHistory.Model.AppendFailure
 import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 
 /-!
 # Append delivery through storage
 
-The receiver writes a higher term and clears its old vote before
-changing the log. An interrupted call can leave the old disk, the new
-term alone, or a truncated log with part of the replacement. On reopen
-the last position comes from the log on disk. None of these stopped
-calls sends an acknowledgment or passes a new command to apply.
-
-The suffix case assumes storage returns complete records starting at
-the planned cut. It does not model file recovery or prove that replicas
-with a partial write take only steps of the original cluster model.
+A recovered edit preserves committed entries and rebuilds the disk tip
+from the surviving log. Some failures reduce to steps in the cluster
+model without storage faults. The partial suffix case requires the
+interrupted append step and its own history arguments.
 -/
 
 namespace QuorumKit.ClusterHistory
-
-inductive AppendDisk where
-  | unchanged
-  | termAndVote
-  /-- The cut and this many complete replacement records survived. -/
-  | suffix (written : Nat)
-
-private def Node.interruptedEdit (node : Node) (append : Append) (edit : AppendEdit) (written : Nat) : Node :=
-  let entries := node.entries.take edit.log.keep ++ (append.request.entries.drop edit.log.skip).take written
-  let hard := { (node.planReceive append).1 with
-    lastLogTerm := (entries.map Entry.term).getLastD 0
-    lastLogIndex := UInt64.ofNat entries.length }
-  { node.afterCrash with hard, entries }
-
-def Node.afterFailedAppend (node : Node) (append : Append) (disk : AppendDisk) : Option Node :=
-  let (hard, plan) := node.planReceive append
-  let changed := hard.term != node.hard.term || hard.votedFor != node.hard.votedFor
-  match disk with
-  | .unchanged =>
-    if changed || plan.any (fun edit => edit.log.skip < append.request.entries.length) then
-      some node.afterCrash
-    else none
-  | .termAndVote =>
-    if changed then
-      some { node.afterCrash with hard := { node.hard with term := hard.term, votedFor := hard.votedFor } }
-    else none
-  | .suffix written => do
-    let edit ← plan
-    let replacement := append.request.entries.drop edit.log.skip
-    if replacement.isEmpty || replacement.length < written then none else
-      some (node.interruptedEdit append edit written)
 
 /-- The native core uses the same follower planner. This projects the
 hard state and edit for a full log, without snapshots or windowing. -/
@@ -58,23 +23,6 @@ theorem receiveAppend_projects (state : ReplicaState) (node : Node) (append : Ap
   by_cases stale : append.term < node.hard.term
   · simp [receiveAppend, Node.planReceive, stepAppend, hard, stale]
   · simp [receiveAppend, Node.planReceive, hard, stale]
-
-/-- No packet is sent. The next call must reopen the failed recipient. -/
-def failAppend (cluster : Cluster) (slot : Nat) (disk : AppendDisk) : Option Cluster := do
-  let .append append ← cluster.network[slot]? | none
-  let node := cluster.nodes append.recipient
-  if !node.online then none else do
-    let stopped ← node.afterFailedAppend append disk
-    some (cluster.update append.recipient stopped)
-
-private theorem failed_suffix {node stopped : Node} {append : Append} {written : Nat}
-    (failed : node.afterFailedAppend append (.suffix written) = some stopped) :
-    ∃ edit, (node.planReceive append).2 = some edit ∧ stopped = node.interruptedEdit append edit written := by
-  cases planned : (node.planReceive append).2 with
-  | none => simp [Node.afterFailedAppend, planned] at failed
-  | some edit =>
-    simp [Node.afterFailedAppend, planned] at failed
-    exact ⟨edit, rfl, failed.2.symm⟩
 
 /-- Once the log cut reaches disk, the disk contains a prefix of the full
 edit. The vote comparison uses its new tip after reopening. -/
@@ -149,23 +97,6 @@ theorem failed_same_term_append_keeps_proposal {voters before append stopped dis
   obtain ⟨_, _, _, ⟨_, _, made⟩, compatible⟩ :=
     same_term_send_comparable_proposal reached queued write member sameTerm
   exact failed_append_keeps_shared_prefix made localHas compatible failed
-
-/-- The first write raises the term or leaves it alone. It never clears
-or replaces a vote within its term, even if later writes fail. -/
-theorem failed_append_preserves_vote {node stopped : Node} {append : Append} {disk : AppendDisk}
-    (failed : node.afterFailedAppend append disk = some stopped) :
-    node.hard.term ≤ stopped.hard.term ∧
-      (stopped.hard.term = node.hard.term → stopped.hard.votedFor = node.hard.votedFor) := by
-  cases disk with
-  | unchanged =>
-    simp [Node.afterFailedAppend] at failed
-    exact failed.2 ▸ ⟨UInt64.le_refl _, fun _ => rfl⟩
-  | termAndVote =>
-    simp [Node.afterFailedAppend] at failed
-    exact failed.2 ▸ node.receiveAppend_preserves_vote append
-  | suffix written =>
-    obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
-    exact node.receiveAppend_preserves_vote append
 
 /-- The surviving log tip comes from the actual new prefix. The sender's
 log size bounds the full edit when a replacement was written. -/
@@ -244,26 +175,6 @@ theorem failed_suffix_was_proposed {voters cluster append stopped written}
   have delivered := append_delivered reached queued online
   exact replica_entry_was_proposed delivered append.recipient offset entry (by
     simpa [Cluster.handleAppend, Cluster.update, found] using writtenInFull)
-
-private theorem failAppend_result {cluster after slot disk} (taken : failAppend cluster slot disk = some after) :
-    ∃ append stopped, cluster.network[slot]? = some (.append append) ∧
-      (cluster.nodes append.recipient).online = true ∧
-      (cluster.nodes append.recipient).afterFailedAppend append disk = some stopped ∧
-      after = cluster.update append.recipient stopped := by
-  cases queued : cluster.network[slot]? with
-  | none => simp [failAppend, queued] at taken
-  | some message =>
-    cases message with
-    | append append =>
-      cases online : (cluster.nodes append.recipient).online with
-      | false => simp [failAppend, queued, online] at taken
-      | true =>
-        cases outcome : (cluster.nodes append.recipient).afterFailedAppend append disk with
-        | none => simp [failAppend, queued, online, outcome] at taken
-        | some stopped =>
-          simp [failAppend, queued, online, outcome] at taken
-          exact ⟨append, stopped, rfl, online, outcome, taken.symm⟩
-    | request _ _ | grant _ | acknowledged _ => simp [failAppend, queued] at taken
 
 /-- An interrupted request cannot publish an append reply. -/
 theorem failed_append_sends_nothing {cluster after slot disk} (taken : failAppend cluster slot disk = some after) :

@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Model.LogTransitions
+import QuorumKit.ClusterHistory.Model.AppendFailure
 import QuorumKit.ClusterHistory.Model.StepFacts
 
 /-!
@@ -297,29 +297,54 @@ private theorem sound_step {voters before after} (sound : Sound voters before)
       (sound.campaigns peer)
   | unchanged => exact sound
 
-private theorem reached_sound {voters cluster} (reached : Reached voters cluster) : Sound voters cluster := by
+/-- An interrupted append can move the replica to a higher term without
+sending a reply. Its stopped campaign contributes no further votes. -/
+private theorem sound_failed_append {voters before after slot disk} (sound : Sound voters before)
+    (taken : failAppend before slot disk = some after) : Sound voters after := by
+  obtain ⟨append, stopped, _, _, failed, rfl⟩ := failAppend_result taken
+  obtain ⟨monotone, keeps⟩ := failed_append_preserves_vote failed
+  refine sound_update sound ?_ ?_
+  · intro grant member same
+    have held := sound.durable grant member
+    rw [same] at held
+    exact holds_later held monotone (fun _ term vote => (keeps term.symm).trans vote)
+  · simp [failed_append_ends_campaign failed]
+
+private theorem reached_sound {voters cluster} (reached : StorageReached voters cluster) : Sound voters cluster := by
   induction reached with
   | initial => exact ⟨by simp [Consistent], by simp, by simp, by simp, by simp⟩
   | next _ _ taken ih => exact sound_step ih (step_facts taken)
+  | appendFailure _ _ _ taken ih => exact sound_failed_append ih taken
 
 /-- Any two grants by a voter in one term name the same candidate, even
 when those grants were sent on opposite sides of a crash. -/
-theorem one_candidate_per_vote {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.one_candidate_per_vote {voters cluster} (reached : StorageReached voters cluster)
     (a b : Grant) (first : a ∈ cluster.grants) (second : b ∈ cluster.grants)
     (sameVoter : a.voter = b.voter) (sameTerm : a.term = b.term) : a.candidate = b.candidate :=
   (reached_sound reached).consistent a first b second sameVoter sameTerm
 
 /-- A winner has a quorum and every vote it counted came from a grant. -/
-theorem winning_campaign_has_grants {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.winning_campaign_has_grants {voters cluster} (reached : StorageReached voters cluster)
     (campaign : Campaign) (winner : campaign ∈ cluster.winners) :
     elected (.stable voters) campaign = true ∧ ∀ voter ∈ campaign.votes,
       (⟨voter, campaign.term, campaign.candidate⟩ : Grant) ∈ cluster.grants :=
   (reached_sound reached).winners campaign winner
 
+theorem one_candidate_per_vote {voters cluster} (reached : Reached voters cluster)
+    (a b : Grant) (first : a ∈ cluster.grants) (second : b ∈ cluster.grants)
+    (sameVoter : a.voter = b.voter) (sameTerm : a.term = b.term) : a.candidate = b.candidate :=
+  reached.with_storage.one_candidate_per_vote a b first second sameVoter sameTerm
+
+theorem winning_campaign_has_grants {voters cluster} (reached : Reached voters cluster)
+    (campaign : Campaign) (winner : campaign ∈ cluster.winners) :
+    elected (.stable voters) campaign = true ∧ ∀ voter ∈ campaign.votes,
+      (⟨voter, campaign.term, campaign.candidate⟩ : Grant) ∈ cluster.grants :=
+  reached.with_storage.winning_campaign_has_grants campaign winner
+
 /-- A voter that has sent a grant cannot still be in a lower term. -/
 theorem grant_term_le_disk {voters cluster} (reached : Reached voters cluster) {grant : Grant}
     (member : grant ∈ cluster.grants) : grant.term ≤ (cluster.nodes grant.voter).hard.term := by
-  rcases (reached_sound reached).durable grant member with older | ⟨same, _⟩
+  rcases (reached_sound reached.with_storage).durable grant member with older | ⟨same, _⟩
   · exact UInt64.le_of_lt older
   · exact UInt64.le_of_eq same
 
