@@ -815,4 +815,13 @@ example :
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl <;> simp
 
+/-- The reply completes the joint election and preserves the voters that
+started it. A reply in a higher term ends the ballot instead. -/
+example :
+    let configuration := Configuration.joint [1, 2, 3] [4, 5, 6]
+    let campaign : Campaign := ⟨1, 2, [1, 2, 4]⟩
+    let state : ReplicaState := { hard := ⟨2, some 1, 0, 0⟩, role := .candidate configuration campaign }
+    (receiveVoteReply state ⟨5, 2, 2, true⟩).role.ballot = some (configuration, ⟨1, 2, [5, 1, 2, 4]⟩) ∧
+      (receiveVoteReply state ⟨5, 2, 3, true⟩).role.ballot = none := ⟨rfl, rfl⟩
+
 end QuorumKit.ClusterHistory

@@ -83,6 +83,34 @@ def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :
       state
   | _ => state
 
+/-- The campaign and the configuration used when it started. A later
+membership entry can change the leader's active voters. -/
+def Role.ballot : Role → Option (Configuration × Campaign)
+  | .follower => none
+  | .candidate configuration campaign | .leader configuration campaign _ => some (configuration, campaign)
+
+/-- A reply can leave the old ballot, end it, or count one vote for it.
+This view keeps the starting voter list even when the reply elects the
+leader. -/
+theorem receiveVoteReply_ballot (state : ReplicaState) (reply : VoteReply) :
+    (receiveVoteReply state reply).role.ballot = state.role.ballot ∨
+      (receiveVoteReply state reply).role.ballot = none ∨
+      ∃ configuration campaign, state.role = .candidate configuration campaign ∧
+        (receiveVoteReply state reply).role.ballot = some (configuration, recordGrant configuration campaign reply) := by
+  cases role : state.role with
+  | follower => simp [receiveVoteReply, role]
+  | leader configuration campaign won => simp [receiveVoteReply, role]
+  | candidate configuration campaign =>
+    simp only [receiveVoteReply, role]
+    by_cases paired : reply.requestTerm = campaign.term ∧ isVoter configuration reply.peer = true
+    · rw [ite_eq_left paired]
+      by_cases higher : state.hard.term < reply.term
+      · exact Or.inr (Or.inl (by simp [observeTerm, higher, Role.ballot]))
+      · refine Or.inr (Or.inr ⟨configuration, campaign, rfl, ?_⟩)
+        simp only [higher, ite_false, campaignRole]
+        split <;> rfl
+    · exact Or.inl (by simp [paired, role])
+
 def receiveVote (state : ReplicaState) (request : VoteRequest) : ReplicaState × Bool :=
   let (hard, granted) := step state.hard request
   let updated := if state.hard.term < hard.term then { hard, role := .follower } else { state with hard }
