@@ -40,6 +40,12 @@ RaftMetaStorage* RaftMetaStorage::create(const std::string& uri) {
     return compat::CreateFlatMetadata(*path);
   }
 
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+  if (auto path = compat::LocalPath(uri, "local-merged://")) {
+    return compat::CreateMergedMetadata(*path);
+  }
+#endif
+
   const auto extension = compat::FindMetaStorageExtension(uri);
   return extension ? extension->type->new_instance(extension->parameter) : nullptr;
 }
@@ -48,6 +54,12 @@ butil::Status RaftMetaStorage::destroy(const std::string& uri, const VersionedGr
   if (auto path = compat::LocalPath(uri)) {
     return compat::DestroyFlatMetadata(*path);
   }
+
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+  if (auto path = compat::LocalPath(uri, "local-merged://")) {
+    return compat::DestroyMergedMetadata(*path, vgid);
+  }
+#endif
 
   const auto extension = compat::FindMetaStorageExtension(uri);
   return extension ? extension->type->gc_instance(extension->parameter, vgid)

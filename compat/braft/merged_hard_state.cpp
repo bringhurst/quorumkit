@@ -24,8 +24,12 @@ std::error_code DatabaseError(const leveldb::Status& status) {
   return status.IsCorruption() ? Corruption() : std::make_error_code(std::errc::io_error);
 }
 
-struct Store {
+bool ValidKey(const std::string& key) { return !key.empty() && key.find('\0') == std::string::npos; }
+
+struct Store final : MergedHardStateStore, std::enable_shared_from_this<Store> {
   Store(File lock, std::unique_ptr<leveldb::DB> opened) : directory(std::move(lock)), db(std::move(opened)) {}
+
+  std::unique_ptr<MergedHardState> OpenRow(const std::string& key, std::error_code& ec) override;
 
   File directory;
   std::unique_ptr<leveldb::DB> db;
@@ -34,6 +38,7 @@ struct Store {
 };
 
 std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, MergedStore mode, std::error_code& ec) {
+  ec.clear();
   File directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
   struct stat info{};
   if (directory.Get() < 0 || fstat(directory.Get(), &info) != 0) {
@@ -49,10 +54,7 @@ std::shared_ptr<Store> OpenStore(const std::filesystem::path& path, MergedStore 
   const DirectoryId id{info.st_dev, info.st_ino};
   if (auto it = stores.find(id); it != stores.end()) {
     if (auto store = it->second.lock()) {
-      // A row can reopen while another replica still has the database
-      // open. A failed save may have left a directory sync outstanding.
-      ec = SyncDirectory(store->directory.Get());
-      return ec ? nullptr : store;
+      return store;
     }
   }
 
@@ -114,18 +116,27 @@ class Row final : public MergedHardState {
     store_->keys.erase(key_);
   }
 
-  std::error_code Load(HardState& state) const override {
+  std::error_code Read(std::optional<HardState>& state) const override {
     leveldb::ReadOptions options;
     options.verify_checksums = true;
     std::string payload;
     const auto status = store_->db->Get(options, key_, &payload);
     if (status.IsNotFound()) {
-      // Recovery rejects a nonempty log or snapshot without its metadata row.
-      state = {.term = 0, .voted_for = std::nullopt};
+      state.reset();
       return {};
     }
 
-    return status.ok() ? DecodeHardState(payload, state) : DatabaseError(status);
+    if (!status.ok()) {
+      return DatabaseError(status);
+    }
+
+    HardState decoded;
+    if (auto ec = DecodeHardState(payload, decoded)) {
+      return ec;
+    }
+
+    state = std::move(decoded);
+    return {};
   }
 
   std::error_code Save(const HardState& state) override {
@@ -152,30 +163,51 @@ class Row final : public MergedHardState {
   std::string key_;
 };
 
-}  // namespace
-
-std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path& directory, const std::string& key,
-                                                     std::error_code& ec, MergedStore mode) {
-  ec.clear();
-  if (key.empty() || key.find('\0') != std::string::npos) {
+std::unique_ptr<MergedHardState> Store::OpenRow(const std::string& key, std::error_code& ec) {
+  if (!ValidKey(key)) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
 
-  auto store = OpenStore(directory, mode, ec);
-  if (!store) {
-    return {};
-  }
-
-  std::scoped_lock lock(store->mutex);
-  if (!store->keys.insert(key).second) {
+  // A row can reopen while another replica still has the database open.
+  // Sync the directory before using a pair from a failed write.
+  std::scoped_lock lock(mutex);
+  if (keys.contains(key)) {
     ec = std::make_error_code(std::errc::device_or_resource_busy);
     return {};
   }
 
-  return std::make_unique<Row>(store, key);
+  if ((ec = SyncDirectory(directory.Get()))) {
+    return {};
+  }
+
+  keys.insert(key);
+  return std::make_unique<Row>(shared_from_this(), key);
+}
+
+}  // namespace
+
+std::shared_ptr<MergedHardStateStore> OpenMergedStore(const std::filesystem::path& directory, std::error_code& ec,
+                                                      MergedStore mode) {
+  return OpenStore(directory, mode, ec);
+}
+
+std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path& directory, const std::string& key,
+                                                     std::error_code& ec, MergedStore mode) {
+  if (!ValidKey(key)) {
+    ec = std::make_error_code(std::errc::invalid_argument);
+    return {};
+  }
+
+  auto store = OpenMergedStore(directory, ec, mode);
+  return store ? store->OpenRow(key, ec) : nullptr;
 }
 #else
+std::shared_ptr<MergedHardStateStore> OpenMergedStore(const std::filesystem::path&, std::error_code& ec, MergedStore) {
+  ec = std::make_error_code(std::errc::not_supported);
+  return {};
+}
+
 std::unique_ptr<MergedHardState> OpenMergedHardState(const std::filesystem::path&, const std::string&,
                                                      std::error_code& ec, MergedStore) {
   ec = std::make_error_code(std::errc::not_supported);

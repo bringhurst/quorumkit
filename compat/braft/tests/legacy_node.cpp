@@ -1066,6 +1066,48 @@ void OpenRegisteredMetadata() {
 }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
+void CreateMergedMetadata() {
+  DataDirectory data;
+  const auto path = data.Path() / "merged";
+  const auto uri = "local-merged://" + path.string();
+  const braft::PeerId peer("127.0.0.1:8210:7");
+  const auto open = [&] { return std::unique_ptr<braft::RaftMetaStorage>(braft::RaftMetaStorage::create(uri)); };
+  auto store = open();
+  assert(store && !std::filesystem::exists(path));
+  assert(store->init().ok());
+  assert(std::filesystem::exists(path / "CURRENT"));
+
+  int64_t term = 0;
+  braft::PeerId vote;
+  assert(store->get_term_and_votedfor(&term, &vote, "first_7").ok());
+  assert(term == 1 && vote.is_empty());
+  assert(store->set_term_and_votedfor(8, peer, "first_7").ok());
+  assert(store->get_term_and_votedfor(&term, &vote, "second_7").ok());
+  assert(term == 1 && vote.is_empty());
+  assert(store->set_term_and_votedfor(9, {}, "second_7").ok());
+
+  auto reopened = open();
+  assert(reopened && reopened->init().ok());
+  assert(!reopened->get_term_and_votedfor(&term, &vote, "first_7").ok());
+  assert(!braft::RaftMetaStorage::destroy(uri, "first_7").ok());
+  store.reset();
+
+  assert(reopened->get_term_and_votedfor(&term, &vote, "first_7").ok());
+  assert(term == 8 && vote == peer);
+  reopened.reset();
+
+  auto other = open();
+  assert(other && other->init().ok());
+  assert(other->get_term_and_votedfor(&term, &vote, "second_7").ok());
+  assert(term == 9 && vote.is_empty());
+  assert(braft::RaftMetaStorage::destroy(uri, "first_7").ok());
+  assert(braft::RaftMetaStorage::destroy(uri, "first_7").ok());
+  assert(other->get_term_and_votedfor(&term, &vote, "first_7").ok());
+  assert(term == 1 && vote.is_empty());
+  assert(other->get_term_and_votedfor(&term, &vote, "second_7").ok());
+  assert(term == 9 && vote.is_empty());
+}
+
 void OpenMergedMetadata() {
   DataDirectory store;
   Server server;
@@ -1857,6 +1899,9 @@ int main(int argc, char** argv) {
 
   assert(argc == 1);
   CreateLocalMetadata();
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+  CreateMergedMetadata();
+#endif
   ParseConfiguration<braft::PeerId>();
 #ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
   UpdateRoutes();
