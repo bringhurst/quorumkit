@@ -555,6 +555,21 @@ example : (oldSnapshotLog.recoverVoters decodeSnapshotVoters jointImage 1 true).
   exact SnapshotRecovery.Published.recover_matching_voters (.unchanged (disk := oldSnapshotLog))
     (by decide) rfl decodeSnapshotVoters (.stable [1, 2, 3]) rfl
 
+/-- Reopening keeps a pending final entry even after the first index
+has moved past the joint entry. -/
+example (after : SnapshotRecovery.Disk)
+    (crashed : SnapshotRecovery.Published oldSnapshotLog jointImage.index 1 after) :
+    ∃ entries, after.recoverSuffix jointImage.index 1 true = some entries ∧
+      MembershipLog.LeaderLog jointImage (entries.map decodeSnapshotVoters) 0 := by
+  let old := Configuration.stable [1, 2, 3]
+  let base : Membership := ⟨3, old⟩
+  let leader : ReplicaState :=
+    { hard := ⟨1, some 1, 1, 5⟩, role := .leader old ⟨1, 1, [1, 2]⟩ rfl, leaderMembership := some jointImage }
+  have before : MembershipLog.LeaderLog base [none, some jointImage.configuration] 2 := .start _
+  have written : MembershipLog.LeaderLog base (oldSnapshotLog.entries.map decodeSnapshotVoters) 2 :=
+    .configuration (leader := leader) (limit := maxTerm) (change := .finish) before rfl rfl rfl rfl rfl
+  exact crashed.recover_matching_membership_log (by decide) rfl decodeSnapshotVoters old written (by decide) rfl
+
 /-- The append conflicts with the last local entry above a snapshot.
 Even if none of the replacement is written, the cut keeps the entry
 already committed after the snapshot. -/

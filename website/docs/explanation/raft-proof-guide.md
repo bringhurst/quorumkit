@@ -609,6 +609,10 @@ reopen. A conflicting old configuration can still be on disk after a
 crash. The scan uses the verified image's voters in that case. When the
 image matches the log and names the voters from its prefix, compaction
 keeps the same active configuration. The fallback index can move forward.
+`Published.recover_matching_membership_log` gives the membership
+invariant for the suffix that reopen actually returns. The image must
+cover only committed slots of the source log. The source's commit
+boundary moves by the length of the covered prefix.
 
 ## End-to-end proof work
 
