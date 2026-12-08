@@ -453,6 +453,12 @@ uses the fixed-voter log matching theorem to show that the two logs name
 one transition side through that entry. Both recovered quorums need a
 majority of that side. This comparison also covers a replica that has a
 configuration entry on disk and has yet to learn that it committed.
+`LeaderLog.compacted_cut_quorums_intersect` carries the comparison
+through snapshots at different indexes. Each snapshot must use the
+voters at the end of its own covered prefix. `compacted_campaigns_same_candidate`
+uses the shared vote and durable grants to identify one candidate per
+term for those two cuts. Both results still require the common logical
+prefix through the two commit boundaries.
 
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
