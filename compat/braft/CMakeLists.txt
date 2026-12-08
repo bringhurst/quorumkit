@@ -202,6 +202,12 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   endif()
 
   set(header_names raft.h cli.h configuration.h storage.h)
+  if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/util.h")
+    list(APPEND header_names util.h)
+    target_sources(quorumkit_braft_state_machine PRIVATE legacy/closure.cpp)
+    target_compile_definitions(quorumkit_braft_state_machine PUBLIC QUORUMKIT_BRAFT_ASYNC_CLOSURE=1)
+  endif()
+
   if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/file_system_adaptor.h")
     list(APPEND header_names file_system_adaptor.h)
     target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_system.cpp)
@@ -260,7 +266,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
        EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/file_service.h" AND
        EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/util.h" AND
        EXISTS "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/file_service.proto")
-      list(APPEND header_names file_service.h util.h)
+      list(APPEND header_names file_service.h)
       list(APPEND legacy_proto_names file_service)
       target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_service.cpp)
       target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_SERVICE=1)
@@ -269,7 +275,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     if("file_system_adaptor.h" IN_LIST header_names AND "file_service" IN_LIST legacy_proto_names AND
        EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/remote_file_copier.h" AND
        EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/util.h")
-      list(APPEND header_names remote_file_copier.h util.h)
+      list(APPEND header_names remote_file_copier.h)
       target_sources(quorumkit_braft_cpp_node PRIVATE legacy/remote_file_copier.cpp)
       target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_COPIER=1)
 
