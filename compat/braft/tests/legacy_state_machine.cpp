@@ -124,6 +124,14 @@ int main() {
   assert(quorumkit::braft::legacy::ApplyOne(app, {}, input).status.error_code() == EINVAL);
   assert(app.applies == 5);
 
+  app.completion = &done;
+  for (const auto action : {App::Action::kFailBeforeNext, App::Action::kFailAfterNext}) {
+    app.action = action;
+    const auto failed = quorumkit::braft::legacy::ApplyOne(app, position, input, &done);
+    assert(failed.status.error_code() == braft::ESTATEMACHINE && !failed.gave_closure_to_application);
+    assert(done.calls == 1);
+  }
+
   Completion snapshot;
   app.on_snapshot_save(nullptr, &snapshot);
   assert(snapshot.calls == 1 && snapshot.status().error_code() == ENOSYS);

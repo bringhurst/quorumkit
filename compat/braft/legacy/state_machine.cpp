@@ -51,6 +51,10 @@ Closure* Iterator::done() const {
 }
 
 void Iterator::set_error_and_rollback(size_t ntail, const butil::Status* status) {
+  // The node must fail the completion for the rolled back entry, even
+  // if the application used done() while applying it.
+  _impl->gave_closure = false;
+
   if (ntail != 1) {
     _impl->status.set_error(ESTATEMACHINE, "Cannot roll back across apply callbacks");
     return;
