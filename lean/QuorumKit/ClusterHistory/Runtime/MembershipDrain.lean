@@ -146,4 +146,26 @@ theorem LeaderLog.recovered_quorums_intersect {a b logA logB committedA committe
     (first.recovered_has_side keepA) sideB quorumA quorumB
   exact ⟨voter, both⟩
 
+/-- A commit advance uses the leader's latest configuration. A campaign
+that recovered another cut above the same committed configuration must
+include a voter that matched the advance. This compares a match and a
+vote. The host still has to trace each to the corresponding RPC. -/
+theorem LeaderLog.commit_intersects_recovered_election {a b logA logB committedA committedB}
+    (leaderLog : LeaderLog a logA committedA) (campaignLog : LeaderLog b logB committedB)
+    (shared : (recover a (logA.take committedA)).configuration = (recover b (logB.take committedB)).configuration)
+    (leader : ReplicaState) (active : activeMembership leader = some (recover a logA))
+    (matchIndex : UInt64 → Nat) (entries : List (Nat × UInt64))
+    (advanced : a.index + committedA < commitAsLeader leader matchIndex (a.index + committedA) entries)
+    (keep : Nat) (campaign : Campaign)
+    (won : elected (recover b (logB.take (committedB + keep))).configuration campaign = true) :
+    ∃ voter, commitAsLeader leader matchIndex (a.index + committedA) entries ≤ matchIndex voter ∧
+      campaign.votes.contains voter = true := by
+  have commitSide := leaderLog.recovered_has_side logA.length
+  rw [List.take_of_length_le (by omega)] at commitSide
+  have electionSide := campaignLog.recovered_has_side keep
+  rw [← shared] at electionSide
+  obtain ⟨voter, _, matched, counted⟩ := commitAsLeader_intersects_election leader _ active matchIndex
+    (a.index + committedA) entries advanced _ campaign _ commitSide electionSide won
+  exact ⟨voter, matched, counted⟩
+
 end QuorumKit.ClusterHistory.MembershipLog

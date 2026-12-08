@@ -409,9 +409,12 @@ at most one planned change. The leader drains its log before adding
 another configuration. As commits advance, the proof moves the boundary
 past data and configuration entries. `LeaderLog.recovered_quorums_intersect`
 finds a shared voter for two surviving cuts when the commit boundaries
-select the same configuration. The model takes the commit advances from
-the host and does not establish that arbitrary leaders have that common
-configuration.
+select the same configuration. Under the same premise,
+`LeaderLog.commit_intersects_recovered_election` finds a voter that
+matched a commit advance and also granted a campaign vote. The model
+takes the commit boundaries from the host. It does not establish that
+arbitrary leaders have that common configuration or trace the match
+and vote back to their RPCs.
 
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
