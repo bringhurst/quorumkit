@@ -955,3 +955,58 @@ example :
     rcases member with rfl | rfl | rfl <;> simp [lastJointVote]
 
 end QuorumKit.ClusterHistory
+
+namespace QuorumKit.ClusterHistory.Changing
+
+private def rules : Rules := {
+  initial := .stable [1]
+  decode := fun command => match command with
+    | 100 => .barrier
+    | 101 => .voters (.joint [1] [2])
+    | 102 => .voters (.stable [2])
+    | 103 => .voters (.joint [2] [3])
+    | 104 => .voters (.stable [3])
+    | _ => .data
+}
+
+private def ship (sender recipient : Peer) (previous count : Nat) : List Event :=
+  [.send sender recipient previous count, .append 0, .count 0]
+
+private def play (events : List Event) : Option Run := events.foldlM (step rules) {}
+
+private def firstJoint : List Event :=
+  [.start 1 .written, .propose 1 100, .commit 1] ++ ship 1 2 0 1 ++
+    [.configure 1 101 (.start [2])] ++ ship 1 2 1 1 ++ [.commit 1]
+
+private def jointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1, .start 2 .written]
+
+#guard (play (jointCampaign ++ [.request 0 .survived, .reply 0])).isNone
+
+#guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>
+    run.wins.map (·.configuration)) = some [.joint [1] [2], .stable [1]]
+
+/-- The final record survives a failed append. Reopen sees its new
+voters. The old leader needs a successful replay before it can commit. -/
+private def firstHandoff : List Event :=
+  firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1),
+    .restart 2, .append 0, .count 0, .commit 1, .start 2 .survived, .restart 2, .start 2 .written]
+
+#guard (play firstHandoff).map (fun run => run.wins.map fun win =>
+    (win.campaign.candidate, win.campaign.term, win.configuration)) =
+    some [(2, 3, .stable [2]), (1, 1, .stable [1])]
+
+/-- With both changed voters offline, the third set can still order a
+command. It was elected from the final configuration on its disk. -/
+private def secondHandoff : List Event :=
+  firstHandoff ++ [.propose 2 100, .commit 2] ++ ship 2 3 0 4 ++
+    [.configure 2 103 (.start [3])] ++ ship 2 3 4 1 ++ [.commit 2, .configure 2 104 .finish] ++
+    ship 2 3 5 1 ++ [.commit 2, .crash 1, .crash 2, .crash 3, .restart 3,
+      .start 3 .written, .propose 3 100, .commit 3, .propose 3 301, .commit 3]
+
+#guard (play secondHandoff).map (fun run => (run.wins.map fun win =>
+    (win.campaign.candidate, win.configuration), (run.cluster.nodes 3).committed)) =
+    some ([(3, .stable [3]), (2, .stable [2]), (1, .stable [1])], 8)
+
+#guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
+
+end QuorumKit.ClusterHistory.Changing

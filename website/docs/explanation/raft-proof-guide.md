@@ -485,10 +485,18 @@ uses the shared vote and durable grants to identify one candidate per
 term for those two cuts. Both results still require the common logical
 prefix through the two commit boundaries.
 
-The membership lemmas describe local transitions. A cluster proof needs
-to show which configurations can hold authority at the same time across
-replicas. It also needs to show that later leaders carry committed entries
-through interrupted changes, restarts, and snapshot installs.
+[ChangingVoters.lean][changing-voters] runs a cluster where each new
+ballot uses the last configuration on that replica's disk. The winner
+keeps the ballot it used to win. Its commit decision uses the latest log
+configuration. A leader can write another configuration once its log
+has drained. `Run.started_uses_disk_voters` connects a live ballot to
+its recovered voters and synced self vote. The model permits replay of
+queued votes and appends. It does not model snapshots or clocks.
+
+A cluster proof still needs to show which configurations can hold
+authority at the same time. It also needs to show that later leaders
+carry committed entries through interrupted changes, restarts, and
+snapshot installs.
 
 ### Follow a leadership change
 
@@ -866,6 +874,7 @@ them as a source for a rule.
 [membership-drain]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipDrain.lean
 [membership-overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipOverlap.lean
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
+[changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean

@@ -10,6 +10,7 @@ namespace QuorumKit
 inductive Configuration where
   | stable (voters : List UInt64)
   | joint (oldVoters newVoters : List UInt64)
+  deriving DecidableEq
 
 /-- Count votes by peer ID. Each voter list must contain distinct IDs. -/
 def hasMajority (voters : List UInt64) (votes : UInt64 → Bool) : Bool :=
