@@ -114,12 +114,15 @@ std::vector<PeerReplication> ReplicaState::ReplicationView() const {
   std::vector<PeerReplication> peers;
   peers.reserve(progress_.size());
   for (const auto& [peer, progress] : progress_) {
-    const auto& pending = progress.pending;
-    const auto entries = pending && !pending->snapshot ? pending->last - pending->previous : 0;
+    uint64_t entries = 0;
+    for (const auto& append : progress.appends) {
+      entries += append.last - append.previous;
+    }
+
     peers.push_back({.peer = peer,
                      .next_index = progress.next,
                      .append_entries = entries,
-                     .installing_snapshot = pending && pending->snapshot,
+                     .installing_snapshot = progress.snapshot.has_value(),
                      .read_only_from = progress.read_only_from,
                      .consecutive_errors = progress.consecutive_errors,
                      .last_append_send_ms = progress.last_append_send_ms});
@@ -473,11 +476,26 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
   }
 
   auto& progress = remote->second;
-  if (progress.pending) {
+  if (progress.snapshot || progress.appends.size() >= limits.flights) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  if (progress.next <= options_.snapshot.index) {
+  auto next = progress.next;
+  if (!progress.appends.empty()) {
+    const auto& pending = progress.appends.back();
+    if (progress.probing || pending.previous == pending.last || next <= options_.snapshot.index) {
+      return std::make_error_code(std::errc::operation_in_progress);
+    }
+
+    // Speculate only for transmission. The retry position stays where a
+    // matching reply left it until another request completes.
+    next = std::max(next, pending.last + 1);
+    if (next > status.last_log.index) {
+      return std::make_error_code(std::errc::operation_in_progress);
+    }
+  }
+
+  if (next <= options_.snapshot.index) {
     return std::make_error_code(std::errc::result_out_of_range);
   }
 
@@ -485,7 +503,7 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
     return std::make_error_code(std::errc::value_too_large);
   }
 
-  const auto previous = progress.next - 1;
+  const auto previous = next - 1;
   const auto offset = static_cast<std::size_t>(previous - options_.snapshot.index);
   const auto term = offset == 0 ? options_.snapshot.term : terms_.at(offset - 1);
   protocol::AppendRequest request{
@@ -495,8 +513,7 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
                  .leader_commit = committed_},
       .entries = {}};
   std::size_t data_bytes = 0;
-  for (uint64_t index = progress.next; index <= status.last_log.index && request.entries.size() < limits.entries;
-       ++index) {
+  for (uint64_t index = next; index <= status.last_log.index && request.entries.size() < limits.entries; ++index) {
     LogEntry entry;
     if (auto ec = storage_->Read(index, entry)) {
       failed_ = true;
@@ -529,20 +546,25 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
     }
   }
 
+  if (request.entries.empty() && !progress.appends.empty()) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
   const auto last = previous + request.entries.size();
-  auto& pending =
-      progress.pending.emplace(PendingReplication{.id = ++replication_id_, .previous = previous, .last = last});
+  PendingAppend pending{.id = ++replication_id_, .previous = previous, .last = last};
   if (lease_send_time && !ChangingVoters() && last >= configuration_index_) {
     pending.lease_contact = LeaseContact{.sent = *lease_send_time, .configuration = configuration_index_};
   }
-  batch = {.id = replication_id_, .request = std::move(request)};
+
+  progress.appends.push_back(pending);
+  batch = {.id = pending.id, .request = std::move(request)};
   return {};
 }
 
 bool ReplicaState::HasPendingAppend(std::string_view peer, uint64_t call_id) const {
   const auto remote = progress_.find(peer);
-  return remote != progress_.end() && remote->second.pending && !remote->second.pending->snapshot &&
-         remote->second.pending->id == call_id;
+  return remote != progress_.end() &&
+         std::ranges::find(remote->second.appends, call_id, &PendingAppend::id) != remote->second.appends.end();
 }
 
 std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t call_id,
@@ -563,19 +585,28 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   auto& progress = remote->second;
-  if (!progress.pending || progress.pending->snapshot || progress.pending->id != call_id) {
+  const auto pending = std::ranges::find(progress.appends, call_id, &PendingAppend::id);
+  if (pending == progress.appends.end()) {
     return {};
   }
 
-  const auto sent = *progress.pending;
-  progress.pending.reset();
+  const auto sent = *pending;
+  progress.appends.erase(pending);
+  const auto pause = [&] {
+    if (!progress.confirmed || sent.last > progress.matched) {
+      progress.probing = true;
+    }
+  };
+
   if (!response) {
     progress.RecordError();
+    pause();
     return {};
   }
 
   if (response->term > kMaxIndex || response->last_index.value_or(0) > kMaxIndex) {
     progress.RecordError();
+    pause();
     return std::make_error_code(std::errc::invalid_argument);
   }
 
@@ -586,10 +617,11 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   if (term < durable_.term) {
+    pause();
     return {};
   }
 
-  progress.last_append_send_ms = send_ms;
+  progress.last_append_send_ms = std::max(progress.last_append_send_ms, send_ms);
   if (contact) {
     *contact = true;
   }
@@ -604,17 +636,25 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
       }
     }
 
-    progress.last_append_ack = sent.id;
-    if (sent.lease_contact) {
-      progress.lease_contact = sent.lease_contact;
+    if (sent.id > progress.last_append_ack) {
+      progress.last_append_ack = sent.id;
+      if (sent.lease_contact) {
+        progress.lease_contact = sent.lease_contact;
+      }
     }
 
     progress.confirmed = true;
+    progress.probing = false;
     progress.matched = std::max(progress.matched, sent.last);
     progress.next = progress.matched + 1;
     return AdvanceCommit(status);
   }
 
+  if (progress.confirmed && sent.last <= progress.matched) {
+    return {};
+  }
+
+  progress.probing = true;
   const auto follower_next = response->last_index ? *response->last_index + 1 : 0;
   const auto conflict_next = ConflictNext(*response, sent.previous, options_.snapshot, terms_);
   const auto next = quorumkit_append_retry_index(sent.previous + 1, progress.matched, follower_next, conflict_next);
@@ -623,7 +663,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     return CorruptLog();
   }
 
-  progress.next = next;
+  progress.next = std::min(progress.next, next);
   return {};
 }
 

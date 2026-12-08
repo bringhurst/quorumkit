@@ -102,7 +102,7 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
                                      const Startup& startup, TimeMs now, Apply apply, std::error_code& ec) {
   const bool valid_lease = options.leader_lease_ms == 0 || options.leader_lease_ms < options.voter_holdoff_ms;
   if (!apply || !storage || !ValidTiming(options.election_timeout_ms, options.heartbeat_ms) || !valid_lease ||
-      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0) {
+      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 || options.max_append_flights == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
@@ -478,7 +478,8 @@ std::error_code Driver::QueueAppends() {
     const auto ec = replica_->BuildAppend(peer,
                                           {.entries = options_.max_entries_per_append,
                                            .bytes = options_.max_bytes_per_append,
-                                           .target_bytes = options_.append_bytes_target},
+                                           .target_bytes = options_.append_bytes_target,
+                                           .flights = options_.max_append_flights},
                                           batch, lease_send_time);
     if (ec == std::errc::operation_in_progress) {
       continue;
@@ -882,7 +883,8 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
       }
 
       if (!result && contact) {
-        last_contact_[token.peer] = token.queued_at;
+        auto& contact_at = last_contact_[token.peer];
+        contact_at = std::max(contact_at, token.queued_at);
       }
       break;
     }

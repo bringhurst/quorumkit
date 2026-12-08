@@ -53,6 +53,10 @@ struct DriverOptions {
   // Zero disables leased reads. Enable only when every voter observes a
   // holdoff longer than this window after accounting for clock rates.
   uint32_t leader_lease_ms = 0;
+
+  // Limit of outstanding data appends per follower. Probes, heartbeats and
+  // snapshot installs run alone. One sends each append after the last reply.
+  std::size_t max_append_flights = 1;
 };
 
 struct ReplicaConfig {

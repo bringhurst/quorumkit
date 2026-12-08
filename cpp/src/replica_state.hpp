@@ -108,6 +108,7 @@ class ReplicaState final {
     std::size_t entries;
     std::size_t bytes;
     std::size_t target_bytes = 0;
+    std::size_t flights = 1;
   };
 
   [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,
@@ -143,12 +144,16 @@ class ReplicaState final {
     uint64_t configuration;
   };
 
-  struct PendingReplication {
+  struct PendingAppend {
     uint64_t id;
-    uint64_t previous = 0;
+    uint64_t previous;
     uint64_t last;
-    bool snapshot = false;
     std::optional<LeaseContact> lease_contact{};
+  };
+
+  struct SnapshotFlight {
+    uint64_t id;
+    uint64_t last;
   };
 
   struct Progress {
@@ -158,9 +163,11 @@ class ReplicaState final {
     uint64_t last_append_ack = 0;
     int consecutive_errors = 0;
     bool confirmed = false;
+    bool probing = true;
     std::optional<uint64_t> read_only_from{};
     std::optional<TimeMs> last_append_send_ms{};
-    std::optional<PendingReplication> pending{};
+    std::vector<PendingAppend> appends{};
+    std::optional<SnapshotFlight> snapshot{};
     std::optional<LeaseContact> lease_contact{};
 
     void RecordError();

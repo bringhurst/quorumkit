@@ -1083,6 +1083,182 @@ void ReplicateToFollower(Driver& leader, Driver& follower, TimeMs receive, TimeM
   assert(!leader.Complete(complete, requests.front().token, &reply));
 }
 
+void CompleteOverlappingAppends() {
+  Disk leader_disk;
+  Disk follower_disk;
+  auto timing = kTiming;
+  timing.max_entries_per_append = 1;
+  timing.max_append_flights = 3;
+
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t, const LogEntry& entry) {
+    if (entry.kind == EntryKind::kData) {
+      applied.push_back(entry.data);
+    }
+    return std::error_code{};
+  };
+  auto follower_config = Config();
+  follower_config.local_peer = "b";
+  std::error_code ec;
+  auto leader = Driver::Open(Config(), timing, std::make_unique<MemoryStorage>(leader_disk), {}, 0, apply, ec);
+  const auto open_follower = [&](TimeMs now) {
+    return Driver::Open(
+        follower_config, timing, std::make_unique<MemoryStorage>(follower_disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  };
+  auto follower = open_follower(0);
+  assert(leader && follower && !ec);
+  ElectWithFollower(*leader, *follower, 40);
+  ReplicateToFollower(*leader, *follower, 40, 40);
+
+  const auto take = [&](uint64_t previous, std::string_view data) {
+    auto requests = leader->TakeRequests();
+    assert(requests.size() == 1);
+    auto request = std::move(requests.front());
+    const auto& append = std::get<protocol::AppendRequest>(request.request);
+    assert(append.header.previous.index == previous && append.entries.size() == 1 && append.entries[0].data == data);
+    return request;
+  };
+  const auto deliver = [&](TimeMs now, const OutboundRequest& request, bool success) -> Reply {
+    const auto& append = std::get<protocol::AppendRequest>(request.request);
+    const LogEntryView view{.term = append.entries[0].term, .kind = EntryKind::kData, .data = append.entries[0].data};
+    protocol::AppendResponse response;
+    assert(!follower->ReceiveAppend(now, append.header, {&view, 1}, response) && response.success == success);
+    return response;
+  };
+
+  LogPosition one, two, three, four;
+  assert(!leader->Submit(41, 1, "one", one));
+  const auto first = take(1, "one");
+  ReadQuorum read;
+  assert(!leader->BeginReadQuorum(41, 1, read) && leader->TakeRequests().empty());
+  assert(!leader->Submit(42, 1, "two", two));
+  const auto second = take(one.index, "two");
+  assert(!leader->Submit(43, 1, "three", three));
+  const auto third = take(two.index, "three");
+  assert(!leader->Submit(44, 1, "four", four) && leader->TakeRequests().empty());
+  assert(leader->AppliedIndex() == 1 && leader->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+
+  // Hold a rejection for the second append. Retry delivery of that packet
+  // after its predecessor arrives. Count the third reply first.
+  const auto late_rejection = deliver(44, second, false);
+  const auto late_success = deliver(45, first, true);
+  (void)deliver(46, second, true);
+  const auto success = deliver(47, third, true);
+  assert(!leader->Complete(47, third.token, &success));
+  assert(leader->AppliedIndex() == three.index && !leader->CheckReadQuorum(read));
+  assert(!leader->Complete(48, second.token, &late_rejection));
+  assert(!leader->Complete(49, first.token, &late_success));
+  assert(!leader->Complete(50, third.token, &success));
+  assert(leader->AppliedIndex() == three.index && !leader->CheckReadQuorum(read));
+  assert((applied == std::vector<std::string>{"one", "two", "three"}));
+
+  assert(!leader->Tick(54));
+  const auto fourth = take(three.index, "four");
+  const Reply old_term = protocol::AppendResponse{.term = 0, .success = true, .last_index = four.index};
+  assert(!leader->Complete(55, fourth.token, &old_term) && leader->AppliedIndex() == three.index);
+  assert(!leader->Tick(64));
+  const auto retry = take(three.index, "four");
+  const auto last = deliver(65, retry, true);
+  assert(!leader->Complete(65, retry.token, &last));
+  assert(leader->AppliedIndex() == four.index && applied.back() == "four");
+
+  // Losing an earlier append leaves a gap for later packets. Probe from
+  // the last durable match once the outstanding appends have completed.
+  LogPosition five, six, seven;
+  assert(!leader->Submit(66, 1, "five", five));
+  const auto lost = take(four.index, "five");
+  assert(!leader->Submit(67, 1, "six", six));
+  const auto missing_prefix = take(five.index, "six");
+  const auto rejected = deliver(68, missing_prefix, false);
+  assert(!leader->Complete(68, missing_prefix.token, &rejected));
+  assert(!leader->Submit(69, 1, "seven", seven) && leader->TakeRequests().empty());
+  assert(!leader->Complete(70, lost.token, nullptr));
+  assert(leader->AppliedIndex() == four.index);
+
+  follower.reset();
+  follower = open_follower(71);
+  assert(follower && !ec);
+  assert(!leader->Tick(79));
+  const auto probe = take(four.index, "five");
+  assert(!leader->Tick(89) && leader->TakeRequests().empty());
+  const auto repaired = deliver(90, probe, true);
+  assert(!leader->Complete(90, probe.token, &repaired));
+  assert(leader->AppliedIndex() == five.index && applied.back() == "five");
+
+  assert(!leader->Tick(99));
+  const auto next = take(five.index, "six");
+  const auto appended = deliver(100, next, true);
+  assert(!leader->Complete(100, missing_prefix.token, &rejected));
+  assert(leader->AppliedIndex() == five.index);
+  assert(!leader->Complete(100, next.token, &appended));
+  assert(leader->AppliedIndex() == six.index && applied.back() == "six");
+}
+
+void DrainAppendsBeforeSnapshotFallback() {
+  Disk disk;
+  auto timing = kTiming;
+  timing.max_entries_per_append = 1;
+  timing.max_append_flights = 2;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a", "b", "c"}), timing, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto take_both = [&](RequestKind kind) {
+    auto requests = driver->TakeRequests();
+    assert(requests.size() == 2 && requests[0].token.peer == "b" && requests[1].token.peer == "c");
+    assert(requests[0].token.kind == kind && requests[1].token.kind == kind);
+    return requests;
+  };
+  const Reply pre_vote = protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}};
+  const Reply vote = protocol::VoteResponse{.term = 1, .granted = true, .previous_term = {}};
+  assert(!driver->Complete(40, take_both(RequestKind::kPreVote)[0].token, &pre_vote));
+  assert(!driver->Complete(40, take_both(RequestKind::kVote)[0].token, &vote));
+  const Reply success = protocol::AppendResponse{.term = 1, .success = true, .last_index = {}};
+  for (const auto& request : take_both(RequestKind::kAppend)) {
+    assert(!driver->Complete(40, request.token, &success));
+  }
+
+  LogPosition position;
+  assert(!driver->Submit(41, 1, "one", position));
+  const auto first = take_both(RequestKind::kAppend);
+  assert(!driver->Complete(41, first[0].token, &success));
+  assert(!driver->Submit(42, 1, "two", position));
+  const auto second = take_both(RequestKind::kAppend);
+  assert(!driver->Complete(42, second[0].token, &success));
+  assert(driver->AppliedIndex() == position.index);
+  assert(!driver->SaveSnapshot(43, [&](const SnapshotMetadata& metadata) {
+    assert(metadata.position.index == position.index);
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+
+  const auto heartbeat = [&](TimeMs now) {
+    assert(!driver->Tick(now));
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests[0].token.peer == "b" && requests[0].token.kind == RequestKind::kAppend);
+    assert(!driver->Complete(now, requests[0].token, &success));
+  };
+  heartbeat(52);
+  assert(!driver->Complete(53, second[1].token, nullptr));
+  heartbeat(62);
+  assert(!driver->Complete(63, first[1].token, nullptr));
+
+  assert(!driver->Tick(72));
+  const auto requests = driver->TakeRequests();
+  assert(requests.size() == 2 && requests[1].token.peer == "c" && requests[1].token.kind == RequestKind::kSnapshot);
+  assert(std::get<protocol::SnapshotRequest>(requests[1].request).snapshot.position.index == position.index);
+  assert(!driver->Complete(72, requests[0].token, &success));
+  assert(!driver->Complete(72, first[1].token, &success));
+  assert(!driver->Complete(72, second[1].token, &success));
+  const Reply installed = protocol::SnapshotResponse{.term = 1, .success = true};
+  assert(!driver->Complete(73, requests[1].token, &installed));
+  assert(!driver->Submit(74, 1, "after snapshot", position));
+  const auto after = take_both(RequestKind::kAppend);
+  assert(std::get<protocol::AppendRequest>(after[1].request).header.previous.index + 1 == position.index);
+}
+
 void ReadWithinLeaderLease() {
   Disk leader_disk;
   Disk follower_disk;
@@ -1712,6 +1888,8 @@ int main() {
   quorumkit::RejectReadQuorumFromAnotherDriver();
   quorumkit::ReportReplicationErrors();
   quorumkit::CountOnlyTheSentAppendPrefix();
+  quorumkit::CompleteOverlappingAppends();
+  quorumkit::DrainAppendsBeforeSnapshotFallback();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::ReadWithinLeaderLease();
   quorumkit::ResumeAfterTransferRefusal();
