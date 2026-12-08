@@ -610,6 +610,22 @@ example :
     let (done, accepted) := ignored.complete current (some 3)
     (old.number, current.number, stale.isNone, accepted.map Append.through, done.matched) = (1, 1, true, some 9, 9) := by decide
 
+private def readingLeader : ReadQuorum.View :=
+  { origin := 17, term := 3, configuration := 4, leader := true, transferring := false,
+    changingVoters := false, applied := 7 }
+
+/-- Keep the applied floor at seven. The send above the starting counter
+confirms the read. Its reply cannot confirm the same fence after reopen
+or a change in term or configuration. -/
+example :
+    let fence := (ReadQuorum.begin readingLeader 3 2 7 5).getD ⟨0, 0, 0, 0, 0⟩
+    let streams (ack : Nat) (peer : Peer) := { flightStream with lastAck := if peer == 2 then ack else 0 }
+    let check := fun view ack => ReadQuorum.check [1, 2, 3] 1 view fence (streams ack)
+    (check readingLeader 5, check readingLeader 7,
+      check { readingLeader with applied := 6 } 7, check { readingLeader with origin := 18 } 7,
+      check { readingLeader with term := 4 } 7, check { readingLeader with configuration := 8 } 7,
+      check { readingLeader with transferring := true } 7) = (false, true, false, false, false, false, false) := by decide
+
 private def initialMembership : Membership := ⟨0, .stable [1, 2, 3]⟩
 
 private def changeLog : List (Option Configuration) :=
