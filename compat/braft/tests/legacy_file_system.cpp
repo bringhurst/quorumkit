@@ -435,6 +435,19 @@ void RoundTripProtobufFile(const std::string& directory) {
 #endif
 
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+void DescribeEmptyRemoteSnapshot() {
+  braft::LocalSnapshot remote;
+  braft::Snapshot& snapshot = remote;
+  std::vector<std::string> names{"old"};
+  snapshot.list_files(&names);
+  assert(names.empty() && snapshot.get_path().empty());
+
+  braft::LocalFileMeta metadata;
+  metadata.set_checksum("prior");
+  assert(snapshot.get_file_meta("missing", &metadata) == -1 && metadata.checksum() == "prior");
+  assert(snapshot.get_file_meta("missing", nullptr) == -1);
+}
+
 void RoundTripSnapshotMetaTable(const std::string& directory) {
   const auto path = directory + "/__raft_snapshot_meta";
   braft::SnapshotMeta position;
@@ -548,6 +561,7 @@ int main() {
 #endif
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
   RoundTripSnapshotMetaTable(directory);
+  DescribeEmptyRemoteSnapshot();
 #endif
 
   assert(fs->delete_file(pattern, true) && !fs->path_exists(pattern));

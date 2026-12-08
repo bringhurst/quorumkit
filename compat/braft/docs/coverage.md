@@ -191,8 +191,8 @@ With `snapshot.h`, `protobuf_file.h`, and the matching storage and file
 service schemas, the shim also links `braft::LocalSnapshotMetaTable`.
 The table syncs local saves and uses the stock unframed protobuf format
 for remote manifests. It omits file source markers from remote manifests.
-The table describes files. The replica still owns snapshot publication
-and file access.
+`braft::LocalSnapshot` describes the remote file list and metadata. Its
+path is empty. The replica owns snapshot publication and file access.
 
 Set `NodeOptions::snapshot_throttle` to share one throttle across nodes.
 The shim takes a reference during open. A refused task slot delays the
