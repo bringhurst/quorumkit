@@ -24,6 +24,7 @@ struct Status;
 namespace detail {
 class ReplicaState;
 struct DriverAccess;
+struct RequestOrigin;
 }  // namespace detail
 
 using TimeMs = uint64_t;
@@ -89,6 +90,7 @@ struct RequestToken {
   uint64_t round = 0;
   uint64_t id = 0;
   TimeMs queued_at = 0;
+  std::shared_ptr<const detail::RequestOrigin> origin{};
 };
 
 using Request =
@@ -144,6 +146,7 @@ class ReadQuorum {
   uint64_t configuration_ = 0;
   uint64_t commit_ = 0;
   uint64_t sent_through_ = 0;
+  std::shared_ptr<const detail::RequestOrigin> origin_;
 };
 
 // Move this job to a storage worker or run it inline. It owns the request
@@ -220,8 +223,8 @@ class Driver final {
   [[nodiscard]] std::error_code ReceiveTransfer(TimeMs now, const protocol::TransferRequest& request,
                                                 protocol::TransferResponse& reply);
 
-  // Return the unchanged token to the instance that issued it. Pass no reply
-  // on a transport failure or timeout to allow another replication request.
+  // Return the unchanged token to the instance that issued it. Ignore replies
+  // for other instances. Pass no reply on a transport failure or timeout.
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const Reply* reply);
   // Use the transport's send time for diagnostics instead of queued_at.
   // Use the same clock for all send times on this driver.
@@ -316,6 +319,7 @@ class Driver final {
                                                      uint32_t heartbeat_ms, bool campaign);
 
   std::unique_ptr<detail::ReplicaState> replica_;
+  const std::shared_ptr<const detail::RequestOrigin> origin_;
   std::unique_ptr<PendingAppend> pending_append_;
   std::string self_;
   DriverOptions options_;

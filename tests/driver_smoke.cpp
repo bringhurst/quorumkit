@@ -517,6 +517,95 @@ void BacktrackAppend(ConflictReply mode, bool leader_has_conflict_term) {
   assert(!leader->GetView(after) && after.committed == kTip + 1 && after.replication.front().next_index == kTip + 2);
 }
 
+void IgnorePreVoteFromClosedDriver() {
+  Disk disk;
+  const auto open = [&](TimeMs now) {
+    std::error_code ec;
+    auto driver = Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+    assert(driver && !ec);
+    return driver;
+  };
+  const auto pre_vote = [](Driver& driver, TimeMs now) {
+    assert(!driver.Tick(now));
+    auto requests = driver.TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.kind == RequestKind::kPreVote);
+    return std::move(requests.front().token);
+  };
+
+  auto driver = open(0);
+  const auto old = pre_vote(*driver, 40);
+  driver.reset();
+  driver = open(50);
+  const auto current = pre_vote(*driver, 90);
+  assert(old.term == current.term && old.round == current.round);
+
+  const Reply granted = protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}};
+  assert(!driver->Complete(91, old, &granted));
+  assert(disk.term_vote.term == 0 && driver->TakeRequests().empty());
+
+  assert(!driver->Complete(91, current, &granted));
+  const auto votes = driver->TakeRequests();
+  assert(disk.term_vote.term == 1 && votes.size() == 1 && votes.front().token.kind == RequestKind::kVote);
+}
+
+void IgnoreAppendReplyFromClosedDriver() {
+  Disk disk;
+  const auto open = [&](TimeMs now) {
+    std::error_code ec;
+    auto driver = Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+    assert(driver && !ec);
+    return driver;
+  };
+  const auto campaign = [](Driver& driver, TimeMs now, uint64_t term) {
+    const auto take = [&](RequestKind kind) {
+      auto requests = driver.TakeRequests();
+      assert(requests.size() == 1 && requests.front().token.kind == kind);
+      return std::move(requests.front().token);
+    };
+    assert(!driver.Tick(now));
+    const Reply pre_vote = protocol::VoteResponse{.term = term - 1, .granted = true, .previous_term = {}};
+    assert(!driver.Complete(now, take(RequestKind::kPreVote), &pre_vote));
+    const Reply vote = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!driver.Complete(now, take(RequestKind::kVote), &vote));
+    return take(RequestKind::kAppend);
+  };
+
+  auto driver = open(0);
+  const auto old = campaign(*driver, 40, 1);
+  driver.reset();
+  driver = open(50);
+  const auto current = campaign(*driver, 90, 2);
+  assert(old.id == current.id);
+
+  // A reply to the closed leader's request reports the follower's new term.
+  const Reply stale = protocol::AppendResponse{.term = 2, .success = false, .last_index = 0};
+  assert(!driver->Complete(91, old, &stale));
+
+  const Reply accepted = protocol::AppendResponse{.term = 2, .success = true, .last_index = 2};
+  assert(!driver->Complete(91, current, &accepted));
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.leader_ready && view.committed == 2);
+}
+
+void RejectReadQuorumFromAnotherDriver() {
+  Disk first;
+  Disk second;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  std::error_code ec;
+  auto sender = Driver::Open(Config({"a"}), kTiming, std::make_unique<MemoryStorage>(first), {}, 0, apply, ec);
+  auto other = Driver::Open(Config({"a"}), kTiming, std::make_unique<MemoryStorage>(second), {}, 0, apply, ec);
+  assert(sender && other && !ec && !sender->Tick(40) && !other->Tick(40));
+
+  ReadQuorum read;
+  assert(!sender->BeginReadQuorum(40, 1, read));
+  assert(!sender->CheckReadQuorum(read));
+  assert(other->CheckReadQuorum(read) == std::errc::operation_not_permitted);
+}
+
 void ReportReplicationErrors() {
   Disk disk;
   disk.term_vote.term = 2;
@@ -1514,6 +1603,9 @@ int main() {
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kHint, false);
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kNoHint, true);
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kOutOfRange, true);
+  quorumkit::IgnorePreVoteFromClosedDriver();
+  quorumkit::IgnoreAppendReplyFromClosedDriver();
+  quorumkit::RejectReadQuorumFromAnotherDriver();
   quorumkit::ReportReplicationErrors();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::ReadWithinLeaderLease();

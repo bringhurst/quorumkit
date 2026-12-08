@@ -9,6 +9,11 @@
 #include "replica_state.hpp"
 
 namespace quorumkit {
+namespace detail {
+
+struct RequestOrigin {};
+
+}  // namespace detail
 namespace {
 
 TimeMs After(TimeMs now, TimeMs delay) { return now + std::min(delay, std::numeric_limits<TimeMs>::max() - now); }
@@ -78,6 +83,7 @@ struct Driver::PendingAppend {
 Driver::Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
                uint64_t applied, Apply apply, FollowingChanged following_changed)
     : replica_(std::move(replica)),
+      origin_(std::make_shared<const detail::RequestOrigin>()),
       self_(std::move(self)),
       options_(std::move(options)),
       apply_(std::move(apply)),
@@ -247,7 +253,16 @@ std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedDat
 }
 
 std::vector<OutboundRequest> Driver::TakeRequests() {
-  return pending_append_ ? std::vector<OutboundRequest>{} : std::exchange(outgoing_, {});
+  if (pending_append_) {
+    return {};
+  }
+
+  auto requests = std::exchange(outgoing_, {});
+  for (auto& request : requests) {
+    request.token.origin = origin_;
+  }
+
+  return requests;
 }
 
 void Driver::ResetElection() {
@@ -798,6 +813,10 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const S
 }
 
 bool Driver::ExpectsReply(const RequestToken& token, TimeMs now, const Status& status) const {
+  if (token.origin != origin_) {
+    return false;
+  }
+
   switch (token.kind) {
     case RequestKind::kPreVote:
     case RequestKind::kVote:
@@ -819,6 +838,10 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Reply* reply, TimeMs transport_send_ms) {
+  if (token.origin != origin_) {
+    return {};
+  }
+
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -1003,10 +1026,15 @@ std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, Read
   read.configuration_ = replica_->ConfigurationIndex();
   read.commit_ = replica_->CommitIndex();
   read.sent_through_ = sent_through;
+  read.origin_ = origin_;
   return {};
 }
 
 std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
+  if (read.origin_ != origin_) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;

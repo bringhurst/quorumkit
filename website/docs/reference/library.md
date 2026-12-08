@@ -54,7 +54,8 @@ Use stable peer IDs in `ReplicaConfig`, voter lists, and request headers.
 Resolve those IDs to network addresses in the transport. A replica can
 move to a new address or use several addresses without changing the voter
 list. Deliver the reply with the original request token, even when the
-transport chooses a different address for the next request.
+transport chooses a different address for the next request. A reopened
+driver ignores tokens issued by the closed driver.
 
 `voter_holdoff_ms` delays votes, pre-votes, and local campaigns after open
 or contact from a leader. This includes campaigns requested by a transfer.
@@ -97,8 +98,9 @@ append reply counts only if its request was queued after this read round
 started. The driver keeps one replication request per peer in flight, so
 keep delivering replies and ticking the heartbeat timer while you wait.
 
-Keep the round token with the same driver and the reads that arrived
-before it began. After each driver event, check it with `CheckReadQuorum`.
+The round token belongs to the driver that began the round. Keep it with
+the reads that arrived before the round. Check it with `CheckReadQuorum`
+after each driver event.
 On success, read from the local application on the driver thread. A term
 or configuration change ends the round. Use `AppendReadBarrier` for reads
 during a voter change. Both read paths need a quorum and ordered apply.

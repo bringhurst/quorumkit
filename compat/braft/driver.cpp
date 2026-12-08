@@ -49,6 +49,7 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
   request.token.term = out.token.term;
   request.token.round = out.token.round;
   request.token.queued_at = out.token.queued_at;
+  request.token.origin = out.token.origin;
   switch (out.token.kind) {
     case RequestKind::kPreVote:
     case RequestKind::kVote:
@@ -303,7 +304,8 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
       .term = token.term,
       .round = token.round,
       .id = *kind == RequestKind::kTransfer ? token.transfer_id : token.replication_id,
-      .queued_at = token.queued_at};
+      .queued_at = token.queued_at,
+      .origin = token.origin};
   if (!reply || !DriverAccess::ExpectsReply(*driver_, request, now)) {
     return driver_->Complete(now, request, nullptr);
   }
