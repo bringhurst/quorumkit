@@ -3,6 +3,7 @@
 #include <cerrno>
 
 #include "local_path.hpp"
+#include "log_storage.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
 #include "storage_uri.hpp"
@@ -32,9 +33,21 @@ butil::Status DestroyStorage(const std::string& uri, brpc::Extension<const Stora
 
 }  // namespace
 
-LogStorage* LogStorage::create(const std::string& uri) { return CreateStorage(uri, log_storage_extension()); }
+LogStorage* LogStorage::create(const std::string& uri) {
+  if (const auto path = compat::LocalPath(uri)) {
+    return compat::CreateLocalLog(*path);
+  }
 
-butil::Status LogStorage::destroy(const std::string& uri) { return DestroyStorage(uri, log_storage_extension()); }
+  return CreateStorage(uri, log_storage_extension());
+}
+
+butil::Status LogStorage::destroy(const std::string& uri) {
+  if (const auto path = compat::LocalPath(uri)) {
+    return compat::DestroyLocalLog(*path);
+  }
+
+  return DestroyStorage(uri, log_storage_extension());
+}
 
 RaftMetaStorage* RaftMetaStorage::create(const std::string& uri) {
   if (auto path = compat::LocalPath(uri)) {

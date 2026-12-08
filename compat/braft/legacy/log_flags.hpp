@@ -5,6 +5,7 @@
 
 namespace braft {
 
+DECLARE_bool(raft_create_parent_directories);
 DECLARE_int32(raft_max_segment_size);
 DECLARE_int32(raft_max_entries_size);
 DECLARE_int32(raft_max_body_size);
