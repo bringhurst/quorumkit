@@ -114,6 +114,14 @@ example : (do
     let reopened ← step voters stopped (.restart 1)
     step voters reopened (.append 0)).map repairDisk = some (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
 
+/-- One restarts with the first replacement and votes for two, whose
+log has both entries. The old append arrives after the vote. -/
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    let elected ← [Action.restart 1, .timeout 2, .request 0, .append 3, .reply 0].foldlM (step voters) stopped
+    some (winners elected, (elected.nodes 1).hard.votedFor, entriesAt 1 elected)) =
+    some ([(2, 3), (3, 2), (1, 1)], some 2, [⟨2, 202⟩]) := by decide
+
 /-- A mismatch can still write a higher term. No suffix write follows it. -/
 private def stopDuringMismatch (disk : AppendDisk) : Option Cluster := do
   let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 1 1])

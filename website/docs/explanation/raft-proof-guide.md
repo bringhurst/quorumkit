@@ -339,7 +339,7 @@ A write that survived maps to a vote and a crash, with any grant packet
 dropped before it can reach a candidate. `receiveVote_projects` connects
 the vote rule to the Lean function used by the native export.
 
-[`AppendStorage.lean`][append-storage] models the term and vote write
+[`AppendFailure.lean`][append-failure] models the term and vote write
 before the log write. A call can stop with the old disk, the new term
 and old log, or the cut and some complete replacement records. A call
 that leaves the disk alone maps to a crash. A surviving term write on
@@ -349,8 +349,9 @@ crashing the receiver. This includes a heartbeat whose only write was
 the term. The failed call adds no acknowledgment to the queue and
 forgets its commit index.
 
-`failed_append_keeps_commit` preserves the entries the replica knew
-were committed. `failed_append_recovers_log` shows that every recovered
+[`AppendStorage.lean`][append-storage] relates the recovered disk to
+the successful append. `failed_append_keeps_commit` preserves the
+entries the replica knew were committed. `failed_append_recovers_log` shows that every recovered
 log has terms in order and that its tip names the last surviving entry.
 The stored term is at least as high as every term in the log. These rules
 let a voter compare logs by their tips. `failed_suffix_was_proposed` traces
@@ -358,10 +359,15 @@ each surviving command to its original index by comparing the partial
 disk to the full edit.
 `failed_same_term_append_keeps_proposal` also protects a prefix from
 replays in the term that wrote it. The cut leaves the common entries in
-place even if the follower has not learned a commit. These results cover
-one failed append from a fixed voter history. Following a partially
-written suffix through later elections still needs a cluster model
-that admits such writes.
+place even if the follower has not learned a commit. These log results
+cover one failed append from a fixed voter history.
+
+`StorageReached` allows repeated interrupted appends followed by restart
+and ordinary cluster steps. `StorageReached.election_safety` proves that
+elections in the same term still choose one candidate. The failed step
+keeps the old vote or moves to a later term. It adds no grant to the queue.
+The proofs of log matching, leader completeness, and apply agreement
+still use the history without interrupted suffix writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the
@@ -441,6 +447,7 @@ them as a source for a rule.
 [election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
 [cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
 [vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
+[append-failure]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/AppendFailure.lean
 [append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendStorage.lean
 [append-window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendWindow.lean
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
