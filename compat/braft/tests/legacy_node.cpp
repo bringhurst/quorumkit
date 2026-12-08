@@ -1000,13 +1000,20 @@ class SnapshotStorageWithFileSystem final : public braft::LocalSnapshotStorage {
     return 0;
   }
 
+  int set_snapshot_throttle(braft::SnapshotThrottle* throttle) override {
+    assert(!has_throttle_ && throttle);
+    has_throttle_ = true;
+    return LocalSnapshotStorage::set_snapshot_throttle(throttle);
+  }
+
   int init() override {
-    assert(fs_);
+    assert(fs_ && has_throttle_);
     return LocalSnapshotStorage::init();
   }
 
  private:
   scoped_refptr<braft::FileSystemAdaptor> fs_;
+  bool has_throttle_ = false;
 };
 #endif
 
@@ -2721,8 +2728,7 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   for (const auto* throttle : {send.get(), receive.get()}) {
     assert(throttle->attempts >= 2 && throttle->active == 0);
   }
-  assert(receive->reservations >= 2);
-  assert(registered_sender ? send->reservations == 0 : send->reservations >= 2);
+  assert(receive->reservations >= 2 && send->reservations >= 2);
 
   assert(Submit(leader, "following") == 0);
   learner_app.WaitForDataAndVoters({checkpoint, "suffix", "following"}, 2);

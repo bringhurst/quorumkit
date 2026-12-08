@@ -281,7 +281,9 @@ class NodeImpl final {
             return status < 0 ? std::make_error_code(std::errc::io_error)
                               : std::error_code(status, std::generic_category());
           },
-          snapshot_fs, std::move(export_image));
+          {.file_system = snapshot_fs,
+           .throttle = options.snapshot_throttle ? options.snapshot_throttle->get() : nullptr,
+           .export_image = std::move(export_image)});
     } else if (snapshots) {
       callbacks.load = [this](const auto& directory, const auto& manifest) {
         CallbackScope callback;

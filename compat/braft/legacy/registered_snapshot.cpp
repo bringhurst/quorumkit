@@ -1,5 +1,6 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
+#include <braft/snapshot_throttle.h>
 #include <fcntl.h>
 
 #include <algorithm>
@@ -268,18 +269,13 @@ std::error_code CopyPayload(const StagedSnapshot& stage, ::braft::SnapshotWriter
 
 class RegisteredSnapshots final : public SnapshotBackend {
  public:
-  RegisteredSnapshots(SnapshotExtension extension, SaveImage save, LoadImage load, ::braft::FileSystemAdaptor* fs,
-                      ExportImage export_image)
-      : extension_(std::move(extension)), save_(std::move(save)), load_(std::move(load)) {
+  RegisteredSnapshots(SnapshotExtension extension, SaveImage save, LoadImage load, SnapshotBackendOptions options)
+      : extension_(std::move(extension)), save_(std::move(save)), load_(std::move(load)), throttle_(options.throttle) {
 #ifdef QUORUMKIT_BRAFT_FILE_READER
-    export_ = std::move(export_image);
-#else
-    (void)export_image;
+    export_ = std::move(options.export_image);
 #endif
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
-    fs_ = fs;
-#else
-    (void)fs;
+    fs_ = options.file_system;
 #endif
   }
 
@@ -295,6 +291,12 @@ class RegisteredSnapshots final : public SnapshotBackend {
       }
     }
 #endif
+    if (throttle_) {
+      if (auto ec = Status(storage_->set_snapshot_throttle(throttle_.get()))) {
+        return ec;
+      }
+    }
+
     if (auto ec = Status(storage_->init())) {
       return ec;
     }
@@ -405,6 +407,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
   SnapshotExtension extension_;
   SaveImage save_;
   LoadImage load_;
+  scoped_refptr<::braft::SnapshotThrottle> throttle_;
 #ifdef QUORUMKIT_BRAFT_FILE_READER
   ExportImage export_;
 #endif
@@ -417,9 +420,9 @@ class RegisteredSnapshots final : public SnapshotBackend {
 }  // namespace
 
 std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save, LoadImage load,
-                                                     ::braft::FileSystemAdaptor* fs, ExportImage export_image) {
-  return std::make_shared<RegisteredSnapshots>(std::move(extension), std::move(save), std::move(load), fs,
-                                               std::move(export_image));
+                                                     SnapshotBackendOptions options) {
+  return std::make_shared<RegisteredSnapshots>(std::move(extension), std::move(save), std::move(load),
+                                               std::move(options));
 }
 
 }  // namespace quorumkit::braft::legacy
