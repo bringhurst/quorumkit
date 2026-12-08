@@ -342,10 +342,14 @@ theorem winning_campaign_has_grants {voters cluster} (reached : Reached voters c
   reached.with_storage.winning_campaign_has_grants campaign winner
 
 /-- A voter that has sent a grant cannot still be in a lower term. -/
-theorem grant_term_le_disk {voters cluster} (reached : Reached voters cluster) {grant : Grant}
+theorem StorageReached.grant_term_le_disk {voters cluster} (reached : StorageReached voters cluster) {grant : Grant}
     (member : grant ∈ cluster.grants) : grant.term ≤ (cluster.nodes grant.voter).hard.term := by
-  rcases (reached_sound reached.with_storage).durable grant member with older | ⟨same, _⟩
+  rcases (reached_sound reached).durable grant member with older | ⟨same, _⟩
   · exact UInt64.le_of_lt older
   · exact UInt64.le_of_eq same
+
+theorem grant_term_le_disk {voters cluster} (reached : Reached voters cluster) {grant : Grant}
+    (member : grant ∈ cluster.grants) : grant.term ≤ (cluster.nodes grant.voter).hard.term :=
+  reached.with_storage.grant_term_le_disk member
 
 end QuorumKit.ClusterHistory

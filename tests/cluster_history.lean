@@ -253,6 +253,18 @@ example : (do
     some ((before.nodes 1).committed, stopped.network.length == before.network.length, entriesAt 1 replayed)) =
     some (1, true, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
 
+/-- Before the repair is replayed, one votes from the shorter old log.
+Two wins the next term with the committed first entry. -/
+example : (do
+    let stopped ← stopDuringCut (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let started ← step voters reopened (.timeout 2)
+    let voted ← step voters started (.request 0)
+    let elected ← step voters voted (.reply 0)
+    let win ← elected.victories[0]?
+    some (win.campaign.term, win.campaign.votes, win.entries)) =
+    some ((3 : UInt64), ([1, 2] : List Peer), [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
 /-- Replay can fail in a later phase. This time the cut survives and no
 replacement survives. A final replay gives both peers the same prefix. -/
 example : (do

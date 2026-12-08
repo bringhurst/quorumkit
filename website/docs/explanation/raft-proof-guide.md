@@ -393,9 +393,16 @@ uses that comparison and the prefix from earlier winning terms.
 `StorageReached.winning_campaign_unique` shows that the winning vote set
 is also fixed. `StorageReached.victory_prefix_of_live_campaign` traces a
 live leader's log back to the instant it won. An interrupted append cannot
-start a campaign or replace the recorded vote set. Leader completeness
-and apply agreement still use the history without interrupted suffix
-writes.
+start a campaign or replace the recorded vote set.
+
+`StorageReached.leader_completeness` shows that the prefix behind a
+leader commit is in every later winning log. The shared voter keeps the
+prefix through ordinary and interrupted appends until it grants its vote.
+A cut cannot remove entries that still match the sender's log. A partial
+replacement has the same property. The later candidate compares against
+that surviving prefix. The result also covers a commit recorded after the
+later election if its quorum writes came earlier. Commit agreement and
+apply agreement still use the history without interrupted suffix writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the

@@ -163,6 +163,24 @@ theorem failed_append_preserves_vote {node stopped : Node} {append : Append} {di
     obtain ⟨_, _, rfl⟩ := failed_suffix failed
     exact node.receiveAppend_preserves_vote append
 
+/-- If an interrupted append edits the log, its term reached disk first. -/
+theorem failed_append_preserves_log_or_sets_term {node stopped : Node} {append : Append} {disk : AppendDisk}
+    (failed : node.afterFailedAppend append disk = some stopped) :
+    stopped.entries = node.entries ∨ stopped.hard.term = append.term := by
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact Or.inl (failed.2 ▸ rfl)
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    exact Or.inl (failed.2 ▸ rfl)
+  | cut kept =>
+    obtain ⟨⟨edit, planned, _⟩, rfl⟩ := failed_cut failed
+    exact Or.inr (Node.receiveAppend_accepted_term planned)
+  | suffix written =>
+    obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
+    exact Or.inr (Node.receiveAppend_accepted_term planned)
+
 theorem failed_append_ends_campaign {node stopped : Node} {append : Append} {disk : AppendDisk}
     (failed : node.afterFailedAppend append disk = some stopped) : stopped.campaign = none := by
   cases disk with
