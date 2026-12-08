@@ -29,10 +29,13 @@ still checks its preceding log position on the follower.
 `QUORUMKIT_BUILD_BRAFT_CPP_SHIM` builds the `StateMachine` and `Iterator`
 callbacks against the selected braft headers. The callback library needs no
 braft binary. Each apply call presents one committed data entry. A failed
-apply stops the replica. `on_start_following` runs before applying entries
-from the new leader. `on_stop_following` runs on leader loss, term change,
-or shutdown. With `braft/util.h`, state machines can use
-`braft::AsyncClosureGuard` to finish an apply closure on a brpc bthread.
+apply stops the replica. With `braft/util.h`, state machines can use
+`braft::AsyncClosureGuard` to finish a successful apply on a brpc bthread.
+If a state machine calls `set_error_and_rollback(1)`, it leaves the
+failed entry's completion to the node, even if it called `done()`.
+
+`on_start_following` runs before applying entries from the new leader.
+`on_stop_following` runs on leader loss, term change, or shutdown.
 
 The shim implements `braft::add_service()` to register Raft and file RPCs on
 a caller-owned server. Use a fixed port on a private network. The shim

@@ -144,6 +144,7 @@ class App : public braft::StateMachine {
 
   void on_apply(braft::Iterator& records) override {
     for (; records.valid(); records.next()) {
+      auto* done = records.done();
       const auto bytes = records.data().to_string();
       if (bytes == "fail") {
         records.set_error_and_rollback(1);
@@ -164,7 +165,7 @@ class App : public braft::StateMachine {
         ready_.notify_all();
       }
 
-      if (auto* done = records.done()) {
+      if (done) {
         assert(dynamic_cast<Done*>(done));
         done->Run();
       }
