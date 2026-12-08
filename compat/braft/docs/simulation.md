@@ -72,6 +72,13 @@ The surviving voters finish the change. The crashed leader reopens on
 the old side of a partition. The new voters elect a leader on their own
 and apply a new write after the write from the old configuration.
 
+Run `./build/quorumkit_driver_simulation 42 --competing --trace` to start
+one voter change on an isolated leader. After the leader crashes, the
+old majority elects a successor and starts a different change. The
+isolated replica reopens with its joint configuration and repairs the
+log when the partition heals. The schedule checks applied entries and
+the client history across both changes.
+
 Add `--pipeline` to run with up to three outstanding appends to each
 follower and one entry per batch. The client scenario checks that two
 appends actually overlap. The same seed reproduces the schedule when
