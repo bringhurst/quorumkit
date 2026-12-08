@@ -262,7 +262,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
        EXISTS "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/file_service.proto")
       list(APPEND header_names file_service.h util.h)
       list(APPEND legacy_proto_names file_service)
-      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_service.cpp)
+      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_segment_data.cpp legacy/file_service.cpp)
       target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_SERVICE=1)
     endif()
 

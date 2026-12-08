@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifdef QUORUMKIT_BRAFT_FILE_READER
 #include <braft/file_reader.h>
@@ -22,6 +23,7 @@
 
 #ifdef QUORUMKIT_BRAFT_FILE_SERVICE
 #include <braft/file_service.h>
+#include <braft/util.h>
 #include <brpc/channel.h>
 #include <brpc/controller.h>
 #include <brpc/server.h>
@@ -240,6 +242,36 @@ class ExportedFile final : public braft::FileReader {
   int64_t& id_;
   std::atomic<unsigned>& closed_;
 };
+
+void PackSparseSegments() {
+  braft::FileSegData writer;
+  butil::IOBuf bytes;
+  assert(bytes.append("ab") == 0);
+  writer.append(bytes, 3);
+  char following[] = "cd";
+  writer.append(following, 5, 2);
+  writer.append(bytes, 12);
+
+  const auto payload = writer.data().to_string();
+  std::vector<quorumkit::braft::FilePiece> pieces;
+  assert(!quorumkit::braft::DecodeFilePieces(payload, 0, 14, pieces));
+  assert(pieces.size() == 2);
+  assert(pieces[0].offset == 3 && pieces[0].data == "abcd");
+  assert(pieces[1].offset == 12 && pieces[1].data == "ab");
+
+  braft::FileSegData reader(writer.data());
+  uint64_t offset = 0;
+  assert(reader.next(&offset, &bytes) == 4 && offset == 3 && bytes.to_string() == "abcd");
+  assert(reader.next(&offset, &bytes) == 2 && offset == 12 && bytes.to_string() == "ab");
+  assert(reader.next(&offset, &bytes) == 0 && bytes.empty());
+
+  butil::IOBuf truncated(writer.data());
+  truncated.pop_back(1);
+  braft::FileSegData short_reader(truncated);
+  assert(short_reader.next(&offset, &bytes) == 4);
+  errno = 0;
+  assert(short_reader.next(&offset, &bytes) == 0 && bytes.empty() && errno == EILSEQ);
+}
 
 void ServeRegisteredFile() {
   int64_t id = 0;
@@ -513,6 +545,7 @@ int main() {
   ReadSnapshotDirectory();
 #endif
 #ifdef QUORUMKIT_BRAFT_FILE_SERVICE
+  PackSparseSegments();
   ServeRegisteredFile();
 #endif
 

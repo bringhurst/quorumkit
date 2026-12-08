@@ -157,6 +157,10 @@ supports the stock `raft_file_check_hole` flag for sparse replies.
 Do not attach this service to a listener that already serves the Raft
 snapshot file endpoint. Each service manages its own reader IDs.
 
+`braft::FileSegData` packs and unpacks the same sparse replies for
+callers that work with attachments directly. A malformed segment ends
+iteration with `EILSEQ` in `errno`.
+
 With `remote_file_copier.h` and the stock file service schema, the shim
 links `braft::RemoteFileCopier`. It reads from a `remote://` URI into an
 `IOBuf` or a file opened through the caller's adaptor. File copies keep
