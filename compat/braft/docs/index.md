@@ -38,6 +38,43 @@ protobuf. Use `BraftRpc` and `QuorumKit::BraftRpc` for `LiveRuntime` and
 already loaded one. Otherwise it finds brpc through `pkg-config`. Use
 the same protobuf and brpc builds that you used to build QuorumKit.
 
+### Link an existing braft application
+
+Build the Node shim with the braft headers and schemas from the application's
+braft release. Give CMake the include directory that contains `braft/` and the
+source directory that contains `braft/raft.proto`.
+
+```sh
+cmake -S . -B shim-build -DBUILD_TESTING=OFF \
+  -DQUORUMKIT_INSTALL=ON \
+  -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON \
+  -DQUORUMKIT_BUILD_BRPC=ON \
+  -DQUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON \
+  -DQUORUMKIT_STOCK_BRAFT_INCLUDE=/path/to/braft/include \
+  -DQUORUMKIT_BRAFT_PROTO_DIR=/path/to/braft/src
+cmake --build shim-build
+cmake --install shim-build --prefix /path/to/quorumkit
+```
+
+Set `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` and make the LevelDB CMake
+package available for shared or mixed term and vote storage.
+
+Point the application build at the install prefix and set
+`QUORUMKIT_STOCK_BRAFT_INCLUDE` to the matching headers. Replace the braft
+link dependency in each executable that uses the shim, including local
+administration tools:
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)
+target_link_libraries(my_replica PRIVATE QuorumKit::BraftNode)
+```
+
+Keep libbraft off that link line. CMake checks that the selected braft
+headers match the ones used for the shim. Use matching brpc, protobuf,
+and gflags builds. The shim covers the calls listed in [Coverage](./coverage.md).
+Use the same replica IDs and paths and keep braft leases off across the group.
+Follow the [handoff guide](./handoff.md) before changing a running group.
+
 ## Stock braft tests
 
 With stock braft and its dependencies installed, also set
