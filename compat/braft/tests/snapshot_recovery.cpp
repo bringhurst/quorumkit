@@ -126,6 +126,64 @@ void ServeExternalPayload() {
   assert(pinned.expired());
 }
 
+void ServeStreamingPayload() {
+  const compat::SnapshotManifest manifest{.index = 4,
+                                          .term = 2,
+                                          .peers = {"127.0.0.1:5000:0"},
+                                          .old_peers = {},
+                                          .files = {{.name = "stream", .user_meta = {}, .source = {}, .checksum = {}}}};
+  constexpr std::string_view payload = "image";
+  bool stalled = false;
+  std::vector<uint64_t> offsets;
+  std::error_code ec;
+  auto reader = compat::SnapshotFiles::Open(
+      manifest,
+      [&](auto name, auto& file) {
+        assert(name == "stream");
+        file.read_some = [&](uint64_t offset, std::span<char> bytes, std::size_t& read, bool& eof) {
+          assert(bytes.size() <= 4);
+          offsets.push_back(offset);
+          if (stalled) {
+            return std::error_code{};
+          }
+          if (offsets.size() == 1) {
+            return std::make_error_code(std::errc::resource_unavailable_try_again);
+          }
+
+          assert(offset <= payload.size());
+          const auto piece = payload.substr(offset, bytes.size());
+          std::ranges::copy(piece, bytes.begin());
+          read = piece.size();
+          eof = offset + read == payload.size();
+          return std::error_code{};
+        };
+        return std::error_code{};
+      },
+      {.reader_id = 6, .max_chunk_bytes = 4}, ec);
+  assert(reader && !ec);
+
+  const compat::SnapshotDownloadOptions options{.chunk_bytes = 8};
+  const compat::StagedSnapshot::Fetch fetch = [&](const auto& call, auto& reply) {
+    return reader->GetFile(call, reply);
+  };
+  const compat::StagedSnapshot::WaitForRetry retry = [](auto) { return std::error_code{}; };
+  const compat::detail::SnapshotChunks stream(6, options, fetch, retry);
+  std::string result;
+  const auto write = [&](compat::FilePiece piece) {
+    assert(piece.offset == result.size());
+    result.append(piece.data);
+    return std::error_code{};
+  };
+
+  uint64_t size = 0;
+  assert(!stream.ReadFile("stream", 32, write, size));
+  assert(result == payload && size == 5 && (offsets == std::vector<uint64_t>{0, 0, 4}));
+
+  stalled = true;
+  assert(stream.ReadFile("stream", 32, write, size) == std::errc::io_error);
+  assert(result == payload);
+}
+
 void OpenExternalLog() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-external-log.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -783,6 +841,7 @@ void PruneOnlySupersededSnapshots() {
 int main() {
   ReadSparsePayload();
   ServeExternalPayload();
+  ServeStreamingPayload();
   OpenExternalLog();
   UseExternalSnapshots();
   MatchSnapshotReaderToPeerEndpoint();

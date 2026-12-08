@@ -32,11 +32,17 @@ class SnapshotFiles final {
     std::shared_ptr<const SnapshotRateLimit> rate_limit{};
   };
 
-  // Open a file for one RPC. The read fills the requested span or returns
-  // an error. Own the file in the callback until the RPC finishes.
+  // Open a file for one RPC. Own the file in the callback until the RPC
+  // finishes. Use size and read for files with a known length. The read
+  // fills the span or returns an error.
   struct Payload {
     uint64_t size = 0;
-    std::function<std::error_code(uint64_t offset, std::span<char> bytes)> read;
+    std::function<std::error_code(uint64_t offset, std::span<char> bytes)> read{};
+
+    // Use this alone for files whose length becomes known during the read.
+    // Set the number of bytes written and whether the file ended. A zero
+    // byte success must end the file. A retry can use the same offset.
+    std::function<std::error_code(uint64_t offset, std::span<char> bytes, std::size_t& read, bool& eof)> read_some{};
   };
 
   using OpenPayload = std::function<std::error_code(std::string_view name, Payload& file)>;
