@@ -18,6 +18,10 @@ using MetaStorageExtension = StorageExtension<::braft::RaftMetaStorage>;
 [[nodiscard]] butil::Status DestroyFlatMetadata(const std::filesystem::path& path);
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
+struct MetaPaths;
+
+[[nodiscard]] ::braft::RaftMetaStorage* CreateMixedMetadata(const MetaPaths& paths);
+[[nodiscard]] butil::Status DestroyMixedMetadata(const MetaPaths& paths, const ::braft::VersionedGroupId& key);
 [[nodiscard]] ::braft::RaftMetaStorage* CreateMergedMetadata(const std::filesystem::path& path);
 [[nodiscard]] butil::Status DestroyMergedMetadata(const std::filesystem::path& path,
                                                   const ::braft::VersionedGroupId& key);

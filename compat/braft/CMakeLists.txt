@@ -167,7 +167,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     legacy/bootstrap.cpp legacy/cli.cpp legacy/configuration.cpp legacy/flat_metadata.cpp legacy/log_flags.cpp
     legacy/meta_storage.cpp legacy/node.cpp legacy/storage_factory.cpp)
   if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
-    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/merged_metadata.cpp)
+    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/merged_metadata.cpp legacy/mixed_metadata.cpp)
     target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_MERGED_META=1)
   endif()
 
