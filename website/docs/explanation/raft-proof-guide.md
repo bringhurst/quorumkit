@@ -275,9 +275,14 @@ concurrent write can appear in that value. An entry from a later term at
 the same index cannot complete the old request.
 
 The model covers one submission per invocation and leaves unanswered
-requests in the history. The client steps refine the fixed voter
-application model. Ordering whole client histories and relating the
-client steps to the native host still need separate proofs.
+requests in the history. [Client history][client-history] follows a reply
+back to its invocation. The submitted proposal was absent at invocation.
+`response_commit_point` uses that fact to place each reply at its first
+commit through the returned index, within the invocation interval.
+
+These steps refine the fixed voter application model. Ordering a whole
+history of replies and relating the client steps to the native host
+still need separate proofs.
 
 ### Follow a voter change
 
@@ -576,6 +581,7 @@ them as a source for a rule.
 [observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
 [commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
 [client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
+[client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientHistory.lean
 [state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean

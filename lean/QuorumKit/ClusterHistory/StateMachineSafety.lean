@@ -66,6 +66,18 @@ private theorem Application.apply_source {voters before after peer}
       exact ⟨entry, fits, rfl, taken.symm⟩
   · contradiction
 
+/-- A successful application step is an ordinary cluster step, an
+interrupted append, or a local apply with no change to the cluster. -/
+theorem Application.step_cluster {voters before after action}
+    (taken : Application.step voters before action = some after) :
+    StorageContinues voters before.cluster after.cluster := by
+  cases action with
+  | raft action => exact .next .here action (Application.raft_step taken).1
+  | appendFailure slot disk => exact .appendFailure .here slot disk (Application.failed_append_step taken).1
+  | apply peer =>
+    obtain ⟨_, _, _, rfl⟩ := Application.apply_source taken
+    exact .here
+
 /-- Applying commands does not run a consensus transition. The cluster
 component of each application history is a reachable consensus state. -/
 theorem Application.Reached.cluster_reached {voters app} (reached : Application.Reached voters app) :

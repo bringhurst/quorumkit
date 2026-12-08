@@ -128,7 +128,9 @@ private theorem submit_step {voters} {machine : Machine α} {before after id pee
     (taken : State.step voters machine before (.submit id peer) = some after) :
     ∃ operation proposal, before.requests id = some ⟨operation, .invoked⟩ ∧
       before.app.step voters (.raft (.propose peer operation.command)) = some after.app ∧
-      after.app.cluster.proposals.head? = some proposal ∧ after.requests id = some ⟨operation, .submitted proposal⟩ := by
+      after.app.cluster.proposals.head? = some proposal ∧
+      after.requests id = some ⟨operation, .submitted proposal⟩ ∧
+      after.nextId = before.nextId ∧ ∀ other, other ≠ id → after.requests other = before.requests other := by
   simp only [State.step] at taken
   cases lookedUp : before.requests id with
   | none => simp [lookedUp] at taken
@@ -145,7 +147,9 @@ private theorem submit_step {voters} {machine : Machine α} {before after id pee
         | some write =>
           simp [lookedUp, proposed, stored] at taken
           subst after
-          exact ⟨operation, write, rfl, proposed, stored, by simp [State.setRequest]⟩
+          refine ⟨operation, write, rfl, proposed, stored, by simp [State.setRequest], rfl, ?_⟩
+          intro other different
+          simp [State.setRequest, different]
 
 private theorem respond_step {voters} {machine : Machine α} {before after id}
     (taken : State.step voters machine before (.respond id) = some after) :
@@ -205,7 +209,7 @@ theorem step_application {voters} {machine : Machine α} {before after action}
     subst after
     exact Or.inl rfl
   | submit id peer =>
-    obtain ⟨_, _, _, proposed, _, _⟩ := submit_step taken
+    obtain ⟨_, _, _, proposed, _, _, _, _⟩ := submit_step taken
     exact Or.inr ⟨_, proposed⟩
   | respond id =>
     obtain ⟨_, _, _, _, _, rfl⟩ := respond_step taken
@@ -230,7 +234,7 @@ theorem submission_source {voters} {machine : Machine α} {before after id peer}
       after.requests id = some ⟨operation, .submitted proposal⟩ ∧
       proposal.entry.command = operation.command ∧ proposal ∉ before.app.cluster.proposals ∧
       after.app.cluster.proposals = proposal :: before.app.cluster.proposals := by
-  obtain ⟨operation, proposal, invoked, proposed, head, submitted⟩ := submit_step taken
+  obtain ⟨operation, proposal, invoked, proposed, head, submitted, _, _⟩ := submit_step taken
   have raft := (Application.raft_step proposed).1
   let cluster := before.app.cluster
   let node := cluster.nodes peer
@@ -257,5 +261,41 @@ theorem submission_source {voters} {machine : Machine α} {before after id peer}
       omega
     · rw [same, ← exactProposal]
       rfl
+
+/-- Describe the request slot after a step. A call to Raft does not
+change the slots. Every client action changes just one slot. -/
+theorem request_slot {voters} {machine : Machine α} {before after action}
+    (taken : State.step voters machine before action = some after) (id : Nat) :
+    match action with
+    | .drive _ => after.nextId = before.nextId ∧ after.requests id = before.requests id
+    | .invoke operation =>
+      after.nextId = before.nextId + 1 ∧
+        after.requests id = (if id = before.nextId then some ⟨operation, .invoked⟩ else before.requests id)
+    | .submit written _ => after.nextId = before.nextId ∧ (id ≠ written → after.requests id = before.requests id)
+    | .respond answered =>
+      after.nextId = before.nextId ∧
+        (if id = answered then ∃ operation, after.requests id = some ⟨operation, .answered⟩
+         else after.requests id = before.requests id) := by
+  cases action with
+  | drive action =>
+    by_cases allowed : driveAllowed action = true
+    · cases stepped : before.app.step voters action with
+      | none => simp [State.step, allowed, stepped] at taken
+      | some app =>
+        simp [State.step, allowed, stepped] at taken
+        subst after
+        exact ⟨rfl, rfl⟩
+    · simp [State.step, allowed] at taken
+  | invoke operation =>
+    simp [State.step] at taken
+    subst after
+    exact ⟨rfl, rfl⟩
+  | submit written peer =>
+    obtain ⟨_, _, _, _, _, _, counter, others⟩ := submit_step taken
+    exact ⟨counter, others id⟩
+  | respond answered =>
+    obtain ⟨operation, _, _, _, _, rfl⟩ := respond_step taken
+    refine ⟨rfl, ?_⟩
+    by_cases same : id = answered <;> simp [State.setRequest, same]
 
 end QuorumKit.ClusterHistory.Client
