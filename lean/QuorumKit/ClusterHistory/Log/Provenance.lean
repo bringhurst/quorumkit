@@ -381,13 +381,21 @@ private theorem accepted_batch_from_send {voters atSend before append prev count
 
 /-- The receiver now has the prefix through the last index in a batch
 from this send. The sender's disk may have changed since the send. -/
+theorem StorageReached.accepted_append_matches_sent_log {voters atSend before append prev count edit}
+    (reached : StorageReached voters atSend) (later : StorageContinues voters atSend before)
+    (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
+    (planned : ((before.nodes append.recipient).planReceive append).2 = some edit) :
+    (atSend.nodes append.sender).entries.take append.through <+:
+      ((before.nodes append.recipient).receiveAppend append).entries :=
+  (accepted_batch_from_send reached later made planned).covered
+
 theorem accepted_append_matches_sent_log {voters atSend before append prev count edit}
     (reached : Reached voters atSend) (later : Continues voters atSend before)
     (made : (atSend.nodes append.sender).makeAppend append.sender append.recipient prev count = some append)
     (planned : ((before.nodes append.recipient).planReceive append).2 = some edit) :
     (atSend.nodes append.sender).entries.take append.through <+:
       ((before.nodes append.recipient).receiveAppend append).entries :=
-  (accepted_batch_from_send reached.with_storage later.with_storage made planned).covered
+  reached.with_storage.accepted_append_matches_sent_log later.with_storage made planned
 
 /-- An append from a compatible log leaves the common prefix in place.
 Use the sender log at the original send even if its disk now differs.

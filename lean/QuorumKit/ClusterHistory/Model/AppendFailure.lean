@@ -217,6 +217,22 @@ theorem failed_append_clears_matches {node stopped : Node} {append : Append} {di
     obtain ⟨_, _, rfl⟩ := failed_suffix failed
     rfl
 
+theorem failed_append_forgets_commit {node stopped : Node} {append : Append} {disk : AppendDisk}
+    (failed : node.afterFailedAppend append disk = some stopped) : stopped.committed = 0 := by
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ rfl
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ rfl
+  | cut kept =>
+    obtain ⟨_, rfl⟩ := failed_cut failed
+    rfl
+  | suffix written =>
+    obtain ⟨_, _, rfl⟩ := failed_suffix failed
+    rfl
+
 theorem failAppend_result {cluster after slot disk} (taken : failAppend cluster slot disk = some after) :
     ∃ append stopped, cluster.network[slot]? = some (.append append) ∧
       (cluster.nodes append.recipient).online = true ∧

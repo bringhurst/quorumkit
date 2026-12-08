@@ -6,8 +6,9 @@ import QuorumKit.ClusterHistory.Commit
 A follower can learn a commit only through the part of a leader's log it
 just matched. The advertised index was known at send time. Trace that
 knowledge to the recorded leader commit, and check the same commands at
-the receiving disk. A restart can forget the index and learn it again
-from an old request that still passes the append checks.
+the receiving disk. A crash or interrupted append clears the known index.
+After restart a follower can learn it again from an old request that
+still passes the append checks.
 -/
 
 namespace QuorumKit.ClusterHistory
@@ -31,7 +32,7 @@ private theorem CommittedPrefix.carry {commits index entries nextCommits nextInd
 
 /-- An append advertises a commit from the log it used at send time. -/
 private def Advertised (voters : List Peer) (cluster : Cluster) (append : Append) : Prop :=
-  ∃ sent, Reached voters sent ∧ Continues voters sent cluster ∧
+  ∃ sent, StorageReached voters sent ∧ StorageContinues voters sent cluster ∧
     (∃ prev count, (sent.nodes append.sender).makeAppend append.sender append.recipient prev count = some append) ∧
     CommittedPrefix cluster.commits append.request.leaderCommit (sent.nodes append.sender).entries
 
@@ -66,7 +67,7 @@ private theorem learn_commit {voters before append} (known : KnowsCommits voters
       obtain ⟨sent, reached, path, ⟨prev, count, made⟩, announced⟩ := known.network append queued
       obtain ⟨record, member, fits, covered⟩ := announced (Nat.lt_of_lt_of_le positive (Nat.min_le_left _ _))
       have within := Nat.le_trans (Nat.min_le_left append.request.leaderCommit append.through) fits
-      have through := accepted_append_matches_sent_log reached path made accepted
+      have through := reached.accepted_append_matches_sent_log path made accepted
       have source := List.prefix_iff_eq_take.mp ((List.take_prefix_take_left
         (Nat.min_le_left append.request.leaderCommit append.through)).trans covered)
       rw [List.length_take_of_le within] at source
@@ -75,7 +76,7 @@ private theorem learn_commit {voters before append} (known : KnowsCommits voters
         (Nat.max_eq_left (Nat.le_of_not_gt advances))
       exact (known.disk append.recipient).carry (List.Subset.refl _) same samePrefix
 
-private theorem knows_step {voters before after action} (reached : Reached voters before)
+private theorem knows_step {voters before after action} (reached : StorageReached voters before)
     (known : KnowsCommits voters before) (taken : step voters before action = some after) : KnowsCommits voters after := by
   have facts := step_facts taken
   have sub := step_preserves_commit_history facts
@@ -144,15 +145,28 @@ private theorem knows_step {voters before after action} (reached : Reached voter
   | restart peer => exact ⟨keep_update known.disk (known.disk peer), carry⟩
   | unchanged => exact ⟨known.disk, carry⟩
 
+private theorem knows_failed_append {voters before after slot disk} (known : KnowsCommits voters before)
+    (taken : failAppend before slot disk = some after) : KnowsCommits voters after := by
+  obtain ⟨append, stopped, _, _, failed, rfl⟩ := failAppend_result taken
+  refine ⟨keep_update known.disk (by simp [CommittedPrefix, failed_append_forgets_commit failed]), ?_⟩
+  intro packet member
+  obtain ⟨sent, earlier, path, made, announced⟩ := known.network packet member
+  exact ⟨sent, earlier, .appendFailure path slot disk taken, made, announced⟩
+
 /-- Every positive commit index names an initial part of a recorded
 leader commit, and the same commands are on the replica's disk. -/
-theorem node_commit_has_prefix {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+theorem StorageReached.node_commit_has_prefix {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :
     CommittedPrefix cluster.commits (cluster.nodes peer).committed (cluster.nodes peer).entries := by
   have allKnown : KnowsCommits voters cluster := by
     clear peer
     induction reached with
     | initial => exact ⟨by simp [CommittedPrefix], by simp⟩
     | next prior _ taken ih => exact knows_step prior ih taken
+    | appendFailure _ _ _ taken ih => exact knows_failed_append ih taken
   exact allKnown.disk peer
+
+theorem node_commit_has_prefix {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    CommittedPrefix cluster.commits (cluster.nodes peer).committed (cluster.nodes peer).entries :=
+  reached.with_storage.node_commit_has_prefix peer
 
 end QuorumKit.ClusterHistory
