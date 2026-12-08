@@ -64,8 +64,8 @@ void CheckHistorySearch() {
 
 class Cluster {
  public:
-  Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut)
-      : trace_(trace), random_(seed), seed_(seed), interrupt_cut_(interrupt_cut) {
+  Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut, bool pipeline)
+      : trace_(trace), random_(seed), seed_(seed), interrupt_cut_(interrupt_cut), pipeline_(pipeline) {
     auto path = (std::filesystem::temp_directory_path() / "quorumkit-sim.XXXXXX").string();
     Check(mkdtemp(path.data()) != nullptr, "create simulation directory");
     root_ = std::move(path);
@@ -184,6 +184,10 @@ class Cluster {
 
     const auto concurrent_read = ClientRead(leader);
     const auto concurrent_write = ClientWrite(leader, 2);
+    if (pipeline_) {
+      Check(saw_overlap_, "appends did not overlap during client calls");
+    }
+
     Until([&] { return history_.Completed(concurrent_write) && history_.Completed(concurrent_read); });
 
     isolated_ = leader;
@@ -582,6 +586,7 @@ class Cluster {
          .election_jitter_ms = 100,
          .heartbeat_ms = 20,
          .seed = seed_,
+         .max_entries_per_append = pipeline_ ? 1u : raft::DriverOptions{}.max_entries_per_append,
          .start_snapshot_reader =
              [this](const raft::PublishedSnapshot& snapshot, raft::SnapshotExport& out) {
                std::error_code ec;
@@ -597,7 +602,8 @@ class Cluster {
              },
          .voter_catchup_timeout_ms = 300,
          .snapshot_address = kSnapshotAddress,
-         .authorize_snapshot_source = [](auto, auto, auto address) { return address == kSnapshotAddress; }},
+         .authorize_snapshot_source = [](auto, auto, auto address) { return address == kSnapshotAddress; },
+         .max_append_flights = pipeline_ ? 3u : 1u},
         now_,
         [this, i](uint64_t index, const raft::StoredLogRecord& entry) {
           auto& node = nodes_[i];
@@ -678,6 +684,12 @@ class Cluster {
       }
 
       const auto view = View(i);
+      if (pipeline_ && !saw_overlap_ &&
+          std::ranges::any_of(view.replication, [](const auto& peer) { return peer.append_entries > 1; })) {
+        saw_overlap_ = true;
+        Trace(i, "overlapping appends");
+      }
+
       auto& node = nodes_[i];
       if (node.configuration_index != view.configuration_index) {
         node.configuration_index = view.configuration_index;
@@ -1017,6 +1029,8 @@ class Cluster {
   std::minstd_rand random_;
   uint32_t seed_;
   bool interrupt_cut_;
+  bool pipeline_;
+  bool saw_overlap_ = false;
   std::optional<SegmentCut> cut_;
   raft::TimeMs now_ = 0;
   uint64_t rpc_id_ = 0;
@@ -1031,6 +1045,7 @@ class Cluster {
 int main(int argc, char** argv) {
   uint32_t seed = 1;
   bool print_trace = false;
+  bool pipeline = false;
   constexpr std::array<std::string_view, 4> modes{"--faults", "--cut", "--snapshot", "--clients"};
   std::string_view mode;
   bool have_seed = false;
@@ -1041,6 +1056,11 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    if (arg == "--pipeline" && !pipeline) {
+      pipeline = true;
+      continue;
+    }
+
     if (mode.empty() && std::ranges::find(modes, arg) != modes.end()) {
       mode = arg;
       continue;
@@ -1048,18 +1068,20 @@ int main(int argc, char** argv) {
 
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot | --clients] [--trace]\n";
+      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot | --clients]"
+                   " [--pipeline] [--trace]\n";
       return 2;
     }
 
     have_seed = true;
   }
 
-  const auto replay = std::to_string(seed) + (mode.empty() ? "" : " " + std::string(mode));
+  const auto replay =
+      std::to_string(seed) + (mode.empty() ? "" : " " + std::string(mode)) + (pipeline ? " --pipeline" : "");
   std::vector<std::string> trace;
   int run = 1;
   const auto simulate = [&] {
-    Cluster cluster(seed, trace, mode == "--cut");
+    Cluster cluster(seed, trace, mode == "--cut", pipeline);
     if (mode == "--faults") {
       cluster.RunFaults();
     } else if (mode == "--snapshot") {

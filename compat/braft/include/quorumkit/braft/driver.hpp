@@ -40,6 +40,9 @@ struct DriverOptions {
   // Check the reader address before accepting an incoming snapshot offer.
   // With no policy, the address must match the sender's braft endpoint.
   AuthorizeSnapshotSource authorize_snapshot_source{};
+
+  // Limit outstanding data appends per follower. The Node shim uses one.
+  std::size_t max_append_flights = 1;
 };
 
 struct RequestToken {

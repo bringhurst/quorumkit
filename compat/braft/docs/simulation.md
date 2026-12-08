@@ -65,6 +65,11 @@ write with no reply to take effect. This check covers the recorded
 histories with no-op barriers. It does not cover fresh-quorum reads or
 leases.
 
+Add `--pipeline` to run with up to three outstanding appends to each
+follower and one entry per batch. The client scenario checks that two
+appends actually overlap. The same seed reproduces the schedule when
+replayed with the flag. The nightly runs cover both settings.
+
 The simulator uses the same driver and disk codecs as the live adapter.
 It runs without a network listener. The scripted run checks repair of a
 partial record header. Disk fixtures also check a cut between segment
