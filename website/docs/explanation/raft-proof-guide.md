@@ -78,6 +78,13 @@ quorum check. `record_supported` traces counted votes back to grants
 for either stable or joint voters. `same_candidate` uses the grant from
 one common voter. The election proof must still find that voter.
 
+[ReplicaBallot.lean][replica-ballot] connects the grant history to
+`receiveVoteReply`. If the host pairs a positive reply with the voter's
+grant to that candidate in that term, the result counts only recorded
+votes. The ballot keeps the voters from the start of the campaign even
+after the replica becomes leader. Later membership entries change the
+voters for commit.
+
 `grant_follows_comparison` identifies the candidate's log at campaign
 start and the voter's log when it writes the vote. The grant means the
 candidate had a newer last term or at least as many entries in the case
@@ -775,6 +782,7 @@ them as a source for a rule.
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
 [vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean
 [grants]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/Grants.lean
+[replica-ballot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReplicaBallot.lean
 [write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Leadership.lean
 [write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/WriteIndexes.lean
 [merge-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/MergePrefix.lean
