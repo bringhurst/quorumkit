@@ -52,6 +52,13 @@ theorem latest_index {base log membership} (found : latest base log = some membe
         subst membership
         simp
 
+theorem recover_index_le (snapshot : Membership) (log : List (Option Configuration)) :
+    (recover snapshot log).index ≤ snapshot.index + log.length := by
+  unfold recover
+  cases found : latest snapshot.index log with
+  | none => simp
+  | some membership => simpa using (latest_index found).2
+
 /-- With a surviving suffix, take its last configuration or fall back
 through the remaining prefix to the snapshot. -/
 theorem recover_append (snapshot : Membership) (earlier later : List (Option Configuration)) :
@@ -106,13 +113,7 @@ theorem recover_compacted (snapshot : Membership) (log : List (Option Configurat
     have same : recover snapshot log = recover snapshot (log.take applied) := by simpa [later] using splitLog
     have inside : (recover snapshot log).index ≤ snapshot.index + applied := by
       rw [same]
-      unfold recover
-      cases found : latest snapshot.index (log.take applied) with
-      | none => simp
-      | some membership =>
-        have upper := (latest_index found).2
-        rw [List.length_take, Nat.min_eq_left fits] at upper
-        simpa using upper
+      simpa only [List.length_take, Nat.min_eq_left fits] using recover_index_le snapshot (log.take applied)
     simp only [inside, ite_true]
     simp [recover, later]
   | some membership =>

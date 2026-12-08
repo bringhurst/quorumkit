@@ -746,8 +746,11 @@ example : ∃ voter : UInt64, [1, 4].contains voter = true ∧ [4, 5, 7, 8].cont
 
 /-- One replica has a snapshot of the joint entry and the final entry
 in its log. The other has a snapshot of the final entry and a newer
-joint entry in its log. Both majorities need the final entry's voters. -/
-example : ∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].contains voter = true := by
+joint entry in its log. Both majorities need the final entry's voters.
+The two cuts at the first image also intersect if the final write is lost. -/
+example :
+    (∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].contains voter = true) ∧
+    (∃ voter : UInt64, [4, 5].contains voter = true ∧ [1, 2, 5, 6].contains voter = true) := by
   let old := Configuration.stable [1, 2, 3]
   let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
   let stable := Configuration.stable [4, 5, 6]
@@ -764,15 +767,21 @@ example : ∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].cont
   have pending : MembershipLog.LeaderLog initialMembership [some joint, some stable] 1 :=
     .configuration (leader := finalLeader) (next := finalWritten) (limit := maxTerm) (change := .finish)
       before rfl rfl rfl rfl rfl
-  have after : MembershipLog.LeaderLog initialMembership [some joint, some stable] 2 := .start _
+  have reopened : MembershipLog.LeaderLog ⟨1, joint⟩ [some stable] 0 :=
+    pending.reopen (applied := 1) (keep := 2) (by decide) (by decide)
+  have lost : MembershipLog.LeaderLog ⟨1, joint⟩ [] 0 :=
+    pending.reopen (applied := 1) (keep := 1) (by decide) (by decide)
+  have restored : MembershipLog.LeaderLog initialMembership [some joint, some stable] 2 :=
+    pending.commit (by decide) (by decide)
   let jointWritten : ReplicaState :=
     { leader with hard := ⟨2, some 4, 2, 3⟩, leaderMembership := some ⟨3, next⟩ }
   have changed : MembershipLog.LeaderLog initialMembership [some joint, some stable, some next] 2 :=
     .configuration (leader := leader) (next := jointWritten) (limit := maxTerm) (change := .start [7, 8, 9])
-      after rfl rfl rfl rfl rfl
-  exact pending.compacted_cut_quorums_intersect (through := 2) (cutA := 2) (cutB := 3) (imageA := 1) (imageB := 2)
+      restored rfl rfl rfl rfl rfl
+  exact ⟨pending.compacted_cut_quorums_intersect (through := 2) (cutA := 2) (cutB := 3) (imageA := 1) (imageB := 2)
     changed rfl (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    [4, 5].contains [5, 6, 7, 8].contains rfl rfl
+    [4, 5].contains [5, 6, 7, 8].contains rfl rfl,
+    reopened.recovered_quorums_intersect lost rfl 1 0 [4, 5].contains [1, 2, 5, 6].contains rfl rfl⟩
 
 /-- The native result commits a joint entry after a snapshot. The model
 advances one slot. A campaign from the snapshot's voters still needs a

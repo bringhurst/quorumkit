@@ -10,25 +10,40 @@ A commit advances the boundary into that suffix. If it crosses the
 configuration, the suffix has only data left. The next configuration
 can be written only after the boundary reaches the end of the log.
 
-These steps follow one leader beginning with a known committed prefix.
-The host identifies commit advances and encodes the log slots. The
-model does not decide which prefix a new leader can start with.
+Start with a known committed prefix. An image can replace part of
+that prefix. Reopen can start from a shorter log if it still covers the
+commit boundary. The host identifies commit advances and encodes the log
+slots. The model does not choose the source log of a new leader.
 -/
 
 namespace QuorumKit.ClusterHistory.MembershipLog
 
 /-- The commit boundary counts slots after the snapshot. -/
-inductive LeaderLog (snapshot : Membership) : List (Option Configuration) → Nat → Prop where
-  | start (log) : LeaderLog snapshot log log.length
-  | data {log committed} : LeaderLog snapshot log committed → LeaderLog snapshot (log ++ [none]) committed
-  | configuration {log committed leader next limit change nextVoters} : LeaderLog snapshot log committed →
+inductive LeaderLog : Membership → List (Option Configuration) → Nat → Prop where
+  | start {snapshot} (log) : LeaderLog snapshot log log.length
+  | data {snapshot log committed} : LeaderLog snapshot log committed → LeaderLog snapshot (log ++ [none]) committed
+  | configuration {snapshot log committed leader next limit change nextVoters} : LeaderLog snapshot log committed →
       activeMembership leader = some (recover snapshot log) →
       leader.hard.lastLogIndex.toNat = snapshot.index + log.length → committed = log.length →
       appendMembership leader leader.hard.lastLogIndex limit change = some next →
       activeMembership next = some (⟨snapshot.index + log.length + 1, nextVoters⟩ : Membership) →
       LeaderLog snapshot (log ++ [some nextVoters]) committed
-  | commit {log committed through} : LeaderLog snapshot log committed → committed ≤ through →
+  | commit {snapshot log committed through} : LeaderLog snapshot log committed → committed ≤ through →
       through ≤ log.length → LeaderLog snapshot log through
+  | cut {snapshot log committed keep} : LeaderLog snapshot log committed → committed ≤ keep →
+      LeaderLog snapshot (log.take keep) committed
+  | compact {snapshot log committed applied} : LeaderLog snapshot log committed → applied ≤ committed →
+      LeaderLog (snapshotAt snapshot log applied) (log.drop applied) (committed - applied)
+
+/-- A surviving cut can start from a snapshot of the committed prefix.
+This uses the source log's commit boundary, not the reopened copy's
+knowledge of the commit index. -/
+theorem LeaderLog.reopen {snapshot log committed} (source : LeaderLog snapshot log committed)
+    {applied keep : Nat} (covered : applied ≤ committed) (survives : committed ≤ keep) :
+    LeaderLog (snapshotAt snapshot log applied) ((log.drop applied).take (keep - applied)) (committed - applied) := by
+  have before := Nat.le_trans covered survives
+  have recovered := (source.cut survives).compact covered
+  simpa only [snapshotAt, List.take_take, Nat.min_eq_left before, List.drop_take] using recovered
 
 /-- After the commit boundary there may be one configuration. Record its
 plan at the index where the leader appended it. -/
@@ -39,12 +54,8 @@ inductive Pending (snapshot : Membership) (shared : List (Option Configuration))
 
 private theorem recover_data (snapshot : Membership) (log : List (Option Configuration)) (count : Nat) :
     recover snapshot (log ++ List.replicate count none) = recover snapshot log := by
-  have kept : (recover snapshot log).index ≤ snapshot.index + log.length := by
-    unfold recover
-    cases found : latest snapshot.index log with
-    | none => simp
-    | some voters => simpa using (latest_index found).2
-  simpa using recover_without_scan (written := List.replicate count none) (Nat.le_refl _) kept (by simp)
+  simpa using recover_without_scan (written := List.replicate count none) (Nat.le_refl _)
+    (recover_index_le snapshot log) (by simp)
 
 private theorem Pending.appendData {snapshot shared tail} (pending : Pending snapshot shared tail) :
     Pending snapshot shared (tail ++ [none]) := by
@@ -85,16 +96,72 @@ private theorem Pending.advance {snapshot shared tail} (pending : Pending snapsh
       rw [List.drop_append, List.drop_of_length_le through, List.nil_append, List.drop_replicate]
       exact .data _
 
+private theorem Pending.take {snapshot shared tail} (pending : Pending snapshot shared tail) (count : Nat) :
+    Pending snapshot shared (tail.take count) := by
+  cases pending with
+  | data n =>
+    rw [List.take_replicate]
+    exact .data _
+  | planned plan =>
+    by_cases before : count ≤ plan.before
+    · have fits : count ≤ (List.replicate plan.before (none : Option Configuration)).length := by simpa using before
+      rw [List.append_assoc, List.take_append_of_le_length fits, List.take_replicate]
+      exact .data _
+    · have through : (List.replicate plan.before (none : Option Configuration) ++ [some plan.next.configuration]).length ≤ count := by
+        simp
+        omega
+      rw [List.take_append, List.take_of_length_le through, List.take_replicate, List.length_append,
+        List.length_replicate, List.length_singleton]
+      exact .planned ({ plan with after := min (count - (plan.before + 1)) plan.after })
+
+private theorem Pending.compact {snapshot shared tail} (pending : Pending snapshot shared tail)
+    {applied : Nat} (covers : applied ≤ shared.length) :
+    Pending (snapshotAt snapshot shared applied) (shared.drop applied) tail := by
+  cases pending with
+  | data count => exact .data count
+  | planned plan =>
+    let image := snapshotAt snapshot shared applied
+    let edge := image.index + (shared.drop applied).length
+    have sameEnd : edge = snapshot.index + shared.length := by
+      simp only [edge, image, snapshotAt, List.length_drop]
+      omega
+    have sameConfig : (recover image (shared.drop applied)).configuration = (recover snapshot shared).configuration :=
+      recover_compacted_configuration snapshot shared applied covers
+    have prior := planMembership_waits_for_commit _ _ _ _ _ plan.planned
+
+    -- The image may move the fallback index above the old one. The
+    -- covered prefix still ends before the pending entry.
+    have ready : (recover image (shared.drop applied)).index ≤ max plan.committed edge ∧
+        max plan.committed edge < edge + plan.before + 1 := by
+      refine ⟨Nat.le_trans (recover_index_le _ _) (Nat.le_max_right _ _), ?_⟩
+      rw [sameEnd]
+      omega
+    refine .planned {
+      before := plan.before
+      after := plan.after
+      committed := max plan.committed edge
+      change := plan.change
+      next := plan.next
+      planned := ?_
+    }
+    change planMembership (recover image (shared.drop applied)) (max plan.committed edge)
+      (edge + plan.before + 1) plan.change = some plan.next
+    unfold planMembership
+    rw [ite_eq_left ready, sameConfig, sameEnd]
+    have original := plan.planned
+    unfold planMembership at original
+    rwa [ite_eq_left prior] at original
+
 /-- The suffix above a leader's commit boundary consists of data and at
 most one legal configuration update from the committed prefix. -/
 theorem LeaderLog.pending {snapshot log committed} (reached : LeaderLog snapshot log committed) :
     ∃ shared tail, log = shared ++ tail ∧ shared.length = committed ∧ Pending snapshot shared tail := by
   induction reached with
   | start log => exact ⟨log, [], by simp, rfl, .data 0⟩
-  | @data log committed _ ih =>
+  | @data snapshot log committed _ ih =>
     obtain ⟨shared, tail, splitLog, length, pending⟩ := ih
     exact ⟨shared, tail ++ [none], by simp [splitLog, List.append_assoc], length, pending.appendData⟩
-  | @configuration log committed leader next limit change voters _ active tip drained appended nextActive _ =>
+  | @configuration snapshot log committed leader next limit change voters _ active tip drained appended nextActive _ =>
     obtain ⟨current, updated, currentActive, updatedActive, index, planned⟩ :=
       appendMembership_has_plan leader next leader.hard.lastLogIndex limit change appended
     rw [active] at currentActive
@@ -104,7 +171,7 @@ theorem LeaderLog.pending {snapshot log committed} (reached : LeaderLog snapshot
     rw [tip] at planned
     let plan : PlannedSuffix snapshot log := ⟨0, 0, snapshot.index + log.length, change, _, by simpa using planned⟩
     exact ⟨log, [some voters], rfl, drained.symm, by simpa [plan] using Pending.planned plan⟩
-  | @commit log committed through _ forward fits ih =>
+  | @commit snapshot log committed through _ forward fits ih =>
     obtain ⟨shared, tail, splitLog, length, pending⟩ := ih
     have available : through - committed ≤ tail.length := by
       rw [splitLog, List.length_append, length] at fits
@@ -114,6 +181,14 @@ theorem LeaderLog.pending {snapshot log committed} (reached : LeaderLog snapshot
     · rw [List.append_assoc, List.take_append_drop, splitLog]
     · rw [List.length_append, List.length_take, Nat.min_eq_left available, length]
       omega
+  | @cut snapshot log committed keep _ preserves ih =>
+    obtain ⟨shared, tail, rfl, rfl, pending⟩ := ih
+    rw [List.take_append, List.take_of_length_le preserves]
+    exact ⟨shared, tail.take (keep - shared.length), rfl, rfl, pending.take _⟩
+  | @compact snapshot log committed applied _ covers ih =>
+    obtain ⟨shared, tail, rfl, rfl, pending⟩ := ih
+    rw [List.drop_append_of_le_length covers, snapshotAt, List.take_append_of_le_length covers]
+    exact ⟨shared.drop applied, tail, rfl, List.length_drop, pending.compact covers⟩
 
 /-- A follower can recover any cut after the committed prefix. Its
 campaign still needs a majority of the prefix's transition side. -/

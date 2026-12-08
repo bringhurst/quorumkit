@@ -437,7 +437,11 @@ commit boundary of a leader log that starts from a committed prefix.
 `LeaderLog.pending` shows why the suffix above that boundary can contain
 at most one planned change. The leader drains its log before adding
 another configuration. As commits advance, the proof moves the boundary
-past data and configuration entries. `LeaderLog.recovered_quorums_intersect`
+past data and configuration entries. `LeaderLog.reopen` carries this
+invariant through a snapshot and a shorter surviving log. The image must
+come from the committed prefix, and the cut must keep that prefix. The
+boundary comes from the source log. Reopen does not set the replica's
+commit index to that boundary. `LeaderLog.recovered_quorums_intersect`
 finds a shared voter for two surviving cuts when the commit boundaries
 select the same configuration. Under the same premise,
 `LeaderLog.commit_intersects_recovered_election` finds a voter that
