@@ -99,9 +99,11 @@ to the candidate that made the request.
 [VoteFlights.lean][vote-flights] models the vote request kept with an
 outbound ticket. A completion removes its ticket and cannot use it a
 second time. `receive_ticketed_grant` connects that request to the
-synced grant. The host must carry the ticket with the matching RPC and
-use requests issued by the current candidate. Pre-votes do not make
-durable grants.
+synced grant. `CampaignWrite.voteFlights` queues one request for each
+remote voter in the recovered ballot. `receive_first_campaign_grant`
+traces the first remote vote through this queue and the synced grant.
+The host must carry each ticket with the matching RPC. Pre-votes do not
+make durable grants.
 
 `grant_follows_comparison` identifies the candidate's log at campaign
 start and the voter's log when it writes the vote. The grant means the
