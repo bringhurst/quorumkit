@@ -73,6 +73,11 @@ uses the grant that the two majority quorums share. The winner history
 lets the theorem compare elections even after the replicas have moved
 on to other campaigns.
 
+[Grants.lean][grants] separates the disk vote and reply history from the
+quorum check. `record_supported` traces counted votes back to grants
+for either stable or joint voters. `same_candidate` uses the grant from
+one common voter. The election proof must still find that voter.
+
 `grant_follows_comparison` identifies the candidate's log at campaign
 start and the voter's log when it writes the vote. The grant means the
 candidate had a newer last term or at least as many entries in the case
@@ -769,6 +774,7 @@ them as a source for a rule.
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
 [vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean
+[grants]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/Grants.lean
 [write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Leadership.lean
 [write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/WriteIndexes.lean
 [merge-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/MergePrefix.lean
