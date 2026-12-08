@@ -1,7 +1,4 @@
 #include <braft/cli.h>
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-#include <braft/route_table.h>
-#endif
 #include <brpc/channel.h>
 #include <brpc/closure_guard.h>
 #include <brpc/controller.h>
@@ -140,20 +137,7 @@ void CheckCliServices() {
     assert(braft::cli::reset_peer("visible", peer, {}, cli).error_code() == EINVAL);
     assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == EACCES);
 
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-    braft::PeerId cached;
-    assert(braft::rtb::update_configuration("visible", peer.to_string()) == 0);
-    assert(braft::rtb::select_leader("visible", &cached) == 1);
-    assert(braft::rtb::refresh_leader("visible", 2000).error_code() == EACCES);
-    assert(braft::rtb::select_leader("visible", &cached) == 1);
-#endif
-
     permit_cli->store(true);
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-    assert(braft::rtb::refresh_leader("visible", 2000).ok());
-    assert(braft::rtb::select_leader("visible", &cached) == 0 && cached == peer);
-    assert(braft::rtb::remove_group("visible") == 0);
-#endif
     assert(braft::cli::change_peers("visible", voters, voters, cli).ok());
     assert(braft::cli::reset_peer("visible", peer, voters, cli).error_code() == EOPNOTSUPP);
     assert(braft::cli::reset_peer("hidden", peer, voters, cli).error_code() == ENOENT);
@@ -264,31 +248,6 @@ void RejectInvalidLeaderId() {
   assert(braft::cli::transfer_leader("peers", voters, seed, options).error_code() == EPROTO);
 }
 
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-void RejectStaleRouteRefresh() {
-  std::error_code ec;
-  auto endpoint = compat::RpcEndpoint::Listen(
-      "127.0.0.1:0", 2, [](auto, const auto&) { return false; }, ec, [](auto, const auto&) { return true; });
-  assert(endpoint && !ec);
-
-  const braft::PeerId seed(endpoint->Address() + ":7");
-  const braft::PeerId replacement(endpoint->Address() + ":8");
-  auto route = endpoint->Register(
-      "peers", seed.to_string(), [](auto, auto, auto) { assert(false); }, ec,
-      [&] {
-        const braft::Configuration voters(std::vector{replacement});
-        assert(braft::rtb::update_configuration("peers", voters) == 0);
-        return seed.to_string();
-      });
-  assert(route && !ec);
-  assert(braft::rtb::update_configuration("peers", seed.to_string()) == 0);
-  assert(braft::rtb::refresh_leader("peers", 2000).error_code() == EAGAIN);
-  braft::PeerId cached;
-  assert(braft::rtb::select_leader("peers", &cached) == 1);
-  assert(braft::rtb::remove_group("peers") == 0);
-}
-#endif
-
 int StockCall(int argc, char** argv) {
   assert(argc == 5 || argc == 6);
   const std::string_view command = argv[1];
@@ -364,7 +323,4 @@ int main(int argc, char** argv) {
   CheckCliServices();
   DoNotRetryReset();
   RejectInvalidLeaderId();
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-  RejectStaleRouteRefresh();
-#endif
 }

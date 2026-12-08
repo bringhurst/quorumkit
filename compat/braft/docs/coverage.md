@@ -118,19 +118,13 @@ requests. Use this operation to recover from lost quorum only after fencing
 the old quorum. A lost reply leaves the outcome unknown. Check the target
 before retrying.
 
-With `braft/route_table.h`, the shim builds `braft::rtb`. It caches the last
-known leader for each configured group. `refresh_leader` queries the
-configured voters through the CLI service.
-Changing or removing the configuration prevents a pending lookup from
-updating the cache. A cached leader is a routing hint.
-
 An installation built with `QUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON` exposes
 `find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)`. Keep the
 braft headers used to build the shim on the include search path, or set
 `QUORUMKIT_STOCK_BRAFT_INCLUDE` to their include directory. The package
 checks `raft.h`, `cli.h`, `configuration.h`, and `storage.h` against the
-build headers. It also checks `route_table.h` and `snapshot_throttle.h` when
-it uses them. The rest of the braft headers, brpc, and protobuf must also match the build.
+build headers. It checks `snapshot_throttle.h` when the build uses it.
+Use the same versions of the other braft headers, brpc, and protobuf.
 
 With `file_system_adaptor.h`, the shim links the POSIX file and directory
 helpers, including `braft::default_file_system()`. Its file sync uses the

@@ -221,12 +221,6 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     endif()
   endif()
 
-  if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/route_table.h")
-    list(APPEND header_names route_table.h)
-    target_sources(quorumkit_braft_cpp_node PRIVATE legacy/route_table.cpp)
-    target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_ROUTE_TABLE=1)
-  endif()
-
   target_include_directories(quorumkit_braft_cpp_node PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_cpp_node
     PUBLIC quorumkit_braft_cpp_services quorumkit_braft_state_machine

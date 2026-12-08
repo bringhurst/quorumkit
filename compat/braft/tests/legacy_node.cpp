@@ -5,9 +5,6 @@
 #ifdef QUORUMKIT_BRAFT_FILE_COPIER
 #include <braft/remote_file_copier.h>
 #endif
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-#include <braft/route_table.h>
-#endif
 #include <braft/storage.h>
 #include <brpc/server.h>
 #include <butil/fd_guard.h>
@@ -339,33 +336,6 @@ void ParseConfiguration() {
     assert(voters.parse_from("127.0.0.1:5001:4:1") == -1);
   }
 }
-
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-void UpdateRoutes() {
-  namespace rtb = braft::rtb;
-  braft::PeerId leader;
-  assert(rtb::select_leader("cache", &leader) == -1);
-  assert(rtb::refresh_leader("cache", 100).error_code() == ENOENT);
-  assert(rtb::update_configuration("cache", "") == -1);
-  const braft::PeerId first("127.0.0.1:5000:0");
-  const braft::PeerId second("127.0.0.1:5001:5");
-  assert(rtb::update_configuration("cache", first.to_string()) == 0);
-  assert(rtb::select_leader("cache", &leader) == 1);
-  assert(rtb::update_leader("cache", first.to_string()) == 0);
-  assert(rtb::select_leader("cache", &leader) == 0 && leader == first);
-
-  assert(rtb::update_configuration("cache", braft::Configuration(std::vector{first, second})) == 0);
-  assert(rtb::select_leader("cache", &leader) == 0 && leader == first);
-  assert(rtb::update_configuration("cache", braft::Configuration(std::vector{second})) == 0);
-  assert(rtb::select_leader("cache", &leader) == 1);
-  assert(rtb::update_leader("cache", second) == 0);
-  assert(rtb::select_leader("cache", &leader) == 0 && leader == second);
-  assert(rtb::update_leader("cache", std::string{}) == 0);
-  assert(rtb::select_leader("cache", &leader) == 1);
-  assert(rtb::remove_group("cache") == 0);
-  assert(rtb::select_leader("cache", &leader) == -1);
-}
-#endif
 
 void ExpireCatchupForOfflinePeer() {
   DataDirectory directory;
@@ -2897,9 +2867,6 @@ int main(int argc, char** argv) {
   CreateMixedMetadata();
 #endif
   ParseConfiguration<braft::PeerId>();
-#ifdef QUORUMKIT_BRAFT_ROUTE_TABLE
-  UpdateRoutes();
-#endif
   ExpireCatchupForOfflinePeer();
   ChangeAndTransfer();
 #ifdef QUORUMKIT_BRAFT_GC
