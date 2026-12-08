@@ -277,6 +277,30 @@ std::error_code PrepareRoot(const FollowerOptions& options, const StorageDirecto
   return SyncDirectory(parent.Get());
 }
 
+std::error_code InitializeSharedMetadata(const std::filesystem::path& flat, MergedHardState& merged) {
+  // The braft factories initialize missing pairs at term one. Leave
+  // existing pairs alone, including a zero term that bootstrap must see.
+  const HardState initial{.term = 1, .voted_for = std::nullopt};
+  std::optional<HardState> state;
+  if (!flat.empty()) {
+    if (auto ec = ReadHardStateFile(flat, state)) {
+      return ec;
+    }
+
+    if (!state) {
+      if (auto ec = SaveHardState(flat, initial)) {
+        return ec;
+      }
+    }
+  }
+
+  if (auto ec = merged.Read(state)) {
+    return ec;
+  }
+
+  return state ? std::error_code{} : merged.Save(initial);
+}
+
 std::error_code ReconcileMetadata(const std::filesystem::path& directory, MergedHardState& merged) {
   std::optional<HardState> flat;
   if (auto ec = ReadHardStateFile(directory, flat)) {
@@ -463,7 +487,7 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
 }
 
 std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
-                                     std::error_code& ec) {
+                                     std::error_code& ec, SharedMetadataStart start) {
   const bool mixed = !paths.merged_raft_meta.empty();
   if (mixed && !options.merged_meta_key) {
     ec = std::make_error_code(std::errc::invalid_argument);
@@ -506,6 +530,17 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
       ec = std::make_error_code(std::errc::io_error);
     }
     return {};
+  }
+
+  if (merged && start == SharedMetadataStart::kBootstrap) {
+    if (log->FirstIndex() != 1 || log->LastIndex() != 0) {
+      ec = std::make_error_code(std::errc::directory_not_empty);
+      return {};
+    }
+
+    if ((ec = InitializeSharedMetadata(flat, *merged))) {
+      return {};
+    }
   }
 
   if (mixed && (ec = ReconcileMetadata(flat, *merged))) {

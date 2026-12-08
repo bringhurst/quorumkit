@@ -307,9 +307,16 @@ removal. Other QuorumKit nodes can keep using their own rows.
 
 `braft::bootstrap` prepares an empty replica with an initial voter list.
 It accepts local log, term and vote, and snapshot URIs. When the custom
-log adapter is built, it also accepts a registered `log_uri`. Create the
-local term and vote and snapshot directories first. The custom log must
-start at index one with no entries.
+log adapter is built, it also accepts a registered `log_uri`. The custom
+log must start at index one with no entries. Create and sync any separate
+storage directories before bootstrap.
+
+With shared metadata enabled, bootstrap accepts `local-merged://` and
+`local-mixed://`. It uses the `_0` row, like stock braft. A missing pair
+starts at term one with no vote. An existing zero pair is advanced to
+term one and bootstrap returns `-1` without adding a log entry. Retry
+on the same empty log. Nonzero terms and votes survive and the initial
+configuration uses the current term. Other rows stay in place.
 
 With a nonzero `last_log_index` bootstrap calls the snapshot save callback
 for the application state at that index. It needs the snapshot bridge for

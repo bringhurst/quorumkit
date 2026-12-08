@@ -1644,6 +1644,69 @@ void BootstrapRegisteredMetadata(int64_t snapshot_index) {
   assert(log->Term(index) == 6 && log->Type(index) == quorumkit::braft::EntryType::kConfiguration);
 }
 
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+void BootstrapSharedMetadata() {
+  const braft::PeerId peer("127.0.0.1:8401:7");
+  for (bool mixed : {false, true}) {
+    for (const auto seed_term : {std::optional<int64_t>{}, std::optional<int64_t>{0}, std::optional<int64_t>{6}}) {
+      DataDirectory directory;
+      const auto log_path = directory.Path() / "log";
+      const auto flat = directory.Path() / "raft_meta";
+      const auto db = directory.Path() / "merged";
+      std::filesystem::create_directory(log_path);
+      std::filesystem::create_directory(flat);
+      std::filesystem::create_directory(db);
+
+      const auto merged_uri = "local-merged://" + db.string();
+      const auto uri =
+          mixed ? "local-mixed://merged_path=" + db.string() + "&&single_path=" + flat.string() : merged_uri;
+      {
+        std::unique_ptr<braft::RaftMetaStorage> metadata(braft::RaftMetaStorage::create(merged_uri));
+        assert(metadata && metadata->init().ok());
+        assert(metadata->set_term_and_votedfor(8, peer, "other_7").ok());
+      }
+
+      if (seed_term) {
+        std::unique_ptr<braft::RaftMetaStorage> metadata(braft::RaftMetaStorage::create(uri));
+        assert(metadata && metadata->init().ok());
+        assert(metadata->set_term_and_votedfor(*seed_term, peer, "_0").ok());
+      }
+
+      App seed;
+      auto options = OptionsForBootstrap(directory.Path(), peer, seed, 0);
+      options.raft_meta_uri = uri;
+      if (seed_term == 0) {
+        assert(braft::bootstrap(options) == -1 && seed.closed == 0);
+        std::error_code error;
+        auto empty = quorumkit::braft::SegmentLog::Open(log_path, {}, error);
+        assert(empty && !error && empty->FirstIndex() == 1 && empty->LastIndex() == 0);
+      }
+
+      assert(braft::bootstrap(options) == 0 && seed.closed == 1);
+      const int64_t initial_term = seed_term == 6 ? 6 : 1;
+      const auto vote = seed_term == 6 ? peer : braft::PeerId{};
+      std::unique_ptr<braft::RaftMetaStorage> reopened(braft::RaftMetaStorage::create(merged_uri));
+      assert(reopened && reopened->init().ok());
+      int64_t term = -1;
+      braft::PeerId voted_for;
+      assert(reopened->get_term_and_votedfor(&term, &voted_for, "_0").ok() && term == initial_term &&
+             voted_for == vote);
+      assert(reopened->get_term_and_votedfor(&term, &voted_for, "other_7").ok() && term == 8 && voted_for == peer);
+      if (mixed) {
+        quorumkit::braft::HardState state;
+        assert(!quorumkit::braft::LoadHardState(flat, state) && state.term == initial_term);
+        assert(state.voted_for == (vote.is_empty() ? std::nullopt : std::optional{vote.to_string()}));
+      }
+
+      std::error_code error;
+      auto log = quorumkit::braft::SegmentLog::Open(log_path, {}, error);
+      assert(log && !error && log->FirstIndex() == 1 && log->LastIndex() == 1);
+      assert(log->Term(1) == initial_term && log->Type(1) == quorumkit::braft::EntryType::kConfiguration);
+    }
+  }
+}
+#endif
+
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
 void FailBootstrapSnapshot() {
   DataDirectory directory;
@@ -2236,9 +2299,20 @@ void CatchUpFromSnapshot() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc == 5 && std::string_view(argv[1]) == "bootstrap-fixture") {
+#ifdef QUORUMKIT_BRAFT_MERGED_META
+  if (argc == 2 && std::string_view(argv[1]) == "bootstrap-shared-meta") {
+    BootstrapSharedMetadata();
+    return 0;
+  }
+#endif
+
+  if ((argc == 5 || argc == 6) && std::string_view(argv[1]) == "bootstrap-fixture") {
     App seed({"checkpoint"});
-    const auto options = OptionsForBootstrap(argv[2], braft::PeerId(argv[3]), seed, std::stoll(argv[4]));
+    auto options = OptionsForBootstrap(argv[2], braft::PeerId(argv[3]), seed, std::stoll(argv[4]));
+    if (argc == 6) {
+      options.raft_meta_uri = argv[5];
+    }
+
     return braft::bootstrap(options) == 0 ? 0 : 1;
   }
 
@@ -2312,6 +2386,7 @@ int main(int argc, char** argv) {
   OpenRegisteredMetadata();
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   OpenMergedMetadata();
+  BootstrapSharedMetadata();
 #ifdef QUORUMKIT_BRAFT_GC
   RemoveMergedMetadata(false);
   RemoveMergedMetadata(true);
