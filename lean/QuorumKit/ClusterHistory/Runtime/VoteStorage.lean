@@ -240,10 +240,10 @@ theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠
           split <;> rfl
     | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
 
-/-- Only grant replies can be added by the voter. -/
-theorem deliverVote_packet_source {cluster after slot write packet}
-    (taken : deliverVote cluster slot write = some after) (notGrant : ∀ grant, packet ≠ .grant grant)
-    (queued : packet ∈ after.network) : packet ∈ cluster.network := by
+/-- The voter leaves the queue alone or adds one grant. -/
+theorem deliverVote_network {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) :
+    after.network = cluster.network ∨ ∃ grant, after.network = .grant grant :: cluster.network := by
   by_cases synced : write = .written
   · subst write
     cases selected : cluster.network[slot]? with
@@ -253,10 +253,21 @@ theorem deliverVote_packet_source {cluster after slot write packet}
       | request voter vote =>
         cases online : (cluster.nodes voter).online <;> simp [deliverVote, selected, online] at taken
         subst after
-        simp only [Cluster.handleRequest] at queued
-        split at queued <;> simpa [Cluster.sendGrant, Cluster.update, notGrant] using queued
+        unfold Cluster.handleRequest
+        dsimp only
+        split
+        · exact Or.inr ⟨_, rfl⟩
+        · exact Or.inl rfl
       | _ => simp [deliverVote, selected] at taken
-  · rwa [failed_vote_sends_nothing synced taken] at queued
+  · exact Or.inl (failed_vote_sends_nothing synced taken)
+
+/-- Only grant replies can be added by the voter. -/
+theorem deliverVote_packet_source {cluster after slot write packet}
+    (taken : deliverVote cluster slot write = some after) (notGrant : ∀ grant, packet ≠ .grant grant)
+    (queued : packet ∈ after.network) : packet ∈ cluster.network := by
+  rcases deliverVote_network taken with same | ⟨grant, sent⟩
+  · rwa [same] at queued
+  · simpa [sent, notGrant grant] using queued
 
 theorem deliverVote_request_source {cluster after slot write peer request}
     (taken : deliverVote cluster slot write = some after)

@@ -945,17 +945,44 @@ theorem Reached.same_candidate_on_side {rules : Rules} {run : Run} (reached : Re
   exact GrantHistory.same_candidate reached.grant_ledger.consistent firstGrants secondGrants term voter a b
 
 
-/-- No event besides a campaign start can put a request on the wire. -/
-private theorem previous_request {rules : Rules} {before after : Run} {event : Event} {voter request}
-    (notStart : ∀ peer write, event ≠ .start peer write)
-    (taken : step rules before event = some after)
-    (queued : Message.request voter request ∈ after.cluster.network) :
-    Message.request voter request ∈ before.cluster.network := by
+private theorem Run.start_packet_source {run after : Run} {rules : Rules} {peer write packet}
+    (taken : run.start rules peer write = some after) (queued : packet ∈ after.cluster.network) :
+    packet ∈ run.cluster.network ∨ ∃ voter request, packet = .request voter request := by
+  cases online : (run.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at taken
+  | true =>
+    cases saved : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at taken
+    | some result =>
+      cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after <;>
+        rcases List.mem_append.mp queued with new | old
+      all_goals first | exact Or.inl old | (obtain ⟨flight, _, rfl⟩ := List.mem_map.mp new; exact Or.inr ⟨_, _, rfl⟩)
+
+/-- A new vote request comes from a campaign start. A new grant comes
+from request delivery. Only a send can add an append packet. -/
+private theorem vote_packet_source {rules : Rules} {before after : Run} {event : Event} {packet : Message}
+    (isVote : (∃ voter request, packet = .request voter request) ∨ (∃ grant, packet = .grant grant))
+    (taken : step rules before event = some after) (queued : packet ∈ after.cluster.network) :
+    packet ∈ before.cluster.network ∨
+      (∃ peer write voter request, event = .start peer write ∧ packet = .request voter request) ∨
+      (∃ slot write grant, event = .request slot write ∧ packet = .grant grant ∧
+        after.cluster.network = .grant grant :: before.cluster.network) := by
   cases event <;> simp only [step] at taken
-  case start => exact (notStart _ _ rfl).elim
-  case request =>
+  case start peer write =>
+    rcases Run.start_packet_source taken queued with old | ⟨voter, request, isRequest⟩
+    · exact Or.inl old
+    · exact Or.inr (Or.inl ⟨peer, write, voter, request, rfl, isRequest⟩)
+  case request slot write =>
     obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
-    exact deliverVote_request_source delivered queued
+    rcases deliverVote_network delivered with same | ⟨grant, sent⟩
+    · left
+      rwa [same] at queued
+    · rw [sent] at queued
+      rcases List.mem_cons.mp queued with rfl | old
+      · exact Or.inr (Or.inr ⟨slot, write, grant, rfl, rfl, sent⟩)
+      · exact Or.inl old
+  all_goals left
   case reply =>
     obtain ⟨_, _, rfl⟩ := Run.reply_result taken
     exact queued
@@ -977,7 +1004,7 @@ private theorem previous_request {rules : Rules} {before after : Run} {event : E
       cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
       simp [Run.send, role, packet] at taken
     rw [← taken.2] at queued
-    simpa using queued
+    rcases isVote with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> simpa using queued
   case append slot =>
     obtain ⟨cluster, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
     cases packet : before.cluster.network[slot]? with
@@ -989,7 +1016,7 @@ private theorem previous_request {rules : Rules} {before after : Run} {event : E
           simp [ClusterHistory.step, packet, online] at delivered
         subst cluster
         simp only [Cluster.handleAppend] at queued
-        split at queued <;> simpa using queued
+        split at queued <;> rcases isVote with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> simpa using queued
       | _ => simp [ClusterHistory.step, packet] at delivered
   case failAppend =>
     obtain ⟨cluster, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
@@ -1045,11 +1072,13 @@ theorem Reached.request_trace {rules : Rules} {run : Run} (reached : Reached rul
     by_cases old : Message.request voter request ∈ before.cluster.network
     · obtain ⟨beforeStart, launched, reachedStart, later, started, new, sent⟩ := ih old
       exact ⟨beforeStart, launched, reachedStart, Continues.next later event taken, started, new, sent⟩
-    · have start : ∃ peer write, event = .start peer write := Classical.byContradiction fun none =>
-        old (previous_request (fun peer write same => none ⟨peer, write, same⟩) taken queued)
-      obtain ⟨peer, write, rfl⟩ := start
-      obtain ⟨rfl, identity, _⟩ := Run.started_request_source taken queued old
-      exact ⟨before, after, prior, .here, identity ▸ taken, old, queued⟩
+    · rcases vote_packet_source (Or.inl ⟨voter, request, rfl⟩) taken queued with earlier | start | grant
+      · exact (old earlier).elim
+      · obtain ⟨peer, write, _, _, rfl, _⟩ := start
+        obtain ⟨rfl, identity, _⟩ := Run.started_request_source taken queued old
+        exact ⟨before, after, prior, .here, identity ▸ taken, old, queued⟩
+      · obtain ⟨_, _, _, _, impossible, _⟩ := grant
+        cases impossible
 
 /-- A new remote grant compares the voter's disk tip at delivery with
 the candidate's disk tip at its synced campaign start. The two disks
@@ -1184,24 +1213,15 @@ private theorem disk_tip_of_same_log {after before : Node} (tip : before.HasDisk
   simp only [Node.diskLog, Prod.mk.injEq] at same
   exact ⟨by simpa only [same.1, same.2.2] using tip.index, by simpa only [same.1, same.2.1] using tip.term⟩
 
-private theorem Run.start_append_source {run after : Run} {rules : Rules} {peer write append}
-    (taken : run.start rules peer write = some after) (queued : Message.append append ∈ after.cluster.network) :
-    Message.append append ∈ run.cluster.network := by
-  cases online : (run.cluster.nodes peer).online with
-  | false => simp [Run.start, online] at taken
-  | true =>
-    cases saved : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
-        peer maxTerm write with
-    | none => simp [Run.start, online, saved] at taken
-    | some result =>
-      cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after <;> simpa using queued
-
 private theorem step_keeps_log_tips {rules : Rules} {before after : Run} {event : Event}
     (tips : LogTips before.cluster) (taken : step rules before event = some after) : LogTips after.cluster := by
   cases event
   case start =>
-    exact ⟨fun id => disk_tip_of_same_log (tips.disk id) (Run.start_keeps_disk_log taken id),
-      fun append queued => tips.queued append (Run.start_append_source taken queued)⟩
+    refine ⟨fun id => disk_tip_of_same_log (tips.disk id) (Run.start_keeps_disk_log taken id), ?_⟩
+    intro append queued
+    rcases Run.start_packet_source taken queued with old | ⟨_, _, impossible⟩
+    · exact tips.queued append old
+    · cases impossible
   case request =>
     obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
     exact ⟨fun id => disk_tip_of_same_log (tips.disk id) (deliverVote_keeps_disk_log delivered id),
@@ -1291,5 +1311,42 @@ theorem Reached.new_grant_compares_records {rules : Rules} {voting after : Run}
     reached.new_grant_compares_campaign_tip delivered sent
   exact ⟨starting, launched, prior, later, started, term,
     (logIsCurrent_compares_records (prior.disk_tip grant.candidate) (reached.disk_tip grant.voter) tipTerm tipIndex).mp current⟩
+
+/-- Trace a queued grant to the request delivery that synced it. A grant
+can stay in flight after the voter or candidate changes its log. -/
+theorem Reached.grant_trace {rules : Rules} {run : Run} (reached : Reached rules run)
+    {grant : Grant} (queued : Message.grant grant ∈ run.cluster.network) :
+    ∃ voting delivered slot, Reached rules voting ∧ Continues rules delivered run ∧
+      step rules voting (.request slot .written) = some delivered ∧
+      delivered.cluster.network = .grant grant :: voting.cluster.network := by
+  induction reached with
+  | initial => simp at queued
+  | next prior event taken ih =>
+    rcases vote_packet_source (Or.inr ⟨grant, rfl⟩) taken queued with old | start | new
+    · obtain ⟨voting, delivered, slot, reached, later, voted, sent⟩ := ih old
+      exact ⟨voting, delivered, slot, reached, .next later event taken, voted, sent⟩
+    · obtain ⟨_, _, _, _, _, impossible⟩ := start
+      cases impossible
+    · obtain ⟨slot, write, sentGrant, rfl, same, sent⟩ := new
+      cases Message.grant.inj same
+      have synced : write = .written := by
+        obtain ⟨_, delivered, eq⟩ := Run.request_result taken
+        exact (delivered_grant_was_synced delivered ((congrArg (·.cluster.network) eq).symm.trans sent)).1
+      exact ⟨_, _, slot, prior, .here, synced ▸ taken, sent⟩
+
+/-- A grant still on the wire certifies the two logs compared before
+that grant was sent. Those logs can differ from the current disks. -/
+theorem Reached.queued_grant_compares_records {rules : Rules} {run : Run} (reached : Reached rules run)
+    {grant : Grant} (queued : Message.grant grant ∈ run.cluster.network) :
+    ∃ starting launched voting delivered slot, Reached rules starting ∧ Reached rules voting ∧
+      Continues rules launched voting ∧ Continues rules delivered run ∧
+      step rules starting (.start grant.candidate .written) = some launched ∧
+      (launched.cluster.nodes grant.candidate).hard.term = grant.term ∧
+      step rules voting (.request slot .written) = some delivered ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
+  obtain ⟨voting, delivered, slot, prior, later, voted, sent⟩ := reached.grant_trace queued
+  obtain ⟨starting, launched, startReached, heard, started, term, compared⟩ :=
+    prior.new_grant_compares_records voted sent
+  exact ⟨starting, launched, voting, delivered, slot, startReached, prior, heard, later, started, term, voted, compared⟩
 
 end QuorumKit.ClusterHistory.Changing

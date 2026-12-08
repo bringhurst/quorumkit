@@ -147,8 +147,10 @@ run, including delayed appends, interrupted suffix writes, and reopen.
 `Changing.Reached.new_grant_compares_records` uses this property to show
 that a voter grants only if the candidate's campaign log is at least as
 current as the voter's log at delivery. The comparison uses the last
-record's term first, then the length. These results cover the changing
-voter model before adding snapshot cuts.
+record's term first, then the length. `Changing.Reached.grant_trace`
+finds the synced delivery for a queued grant. A delayed reply still
+refers to the two logs that were compared at delivery. These results
+cover the changing voter model before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
