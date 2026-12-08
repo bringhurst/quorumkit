@@ -98,12 +98,12 @@ using FileMetadata = std::map<std::string, ::braft::LocalFileMeta, std::less<>>;
 
 struct AdaptorImage {
   AdaptorImage(std::shared_ptr<::braft::SnapshotReader> reader, ::braft::FileSystemAdaptor* fs, FileMetadata meta)
-      : snapshot(std::move(reader)), files(fs, snapshot->get_path()), metadata(std::move(meta)) {}
+      : snapshot(std::move(reader)), metadata(std::move(meta)), files(fs, snapshot->get_path()) {}
 
-  // Close the file and the adaptor's view before releasing the image.
+  // The adaptor can use the metadata until its file closes.
   std::shared_ptr<::braft::SnapshotReader> snapshot;
+  FileMetadata metadata;
   AdaptorFiles files;
-  const FileMetadata metadata;
 };
 
 std::error_code ExportAdaptorImage(std::shared_ptr<::braft::SnapshotReader> reader, ::braft::FileSystemAdaptor* fs,
@@ -148,9 +148,8 @@ std::error_code ExportAdaptorImage(std::shared_ptr<::braft::SnapshotReader> read
           return Status(ENOENT);
         }
 
-        file.read_some = [image, name = it->first, meta = it->second](auto offset, auto out, auto& size,
-                                                                      auto& eof) mutable {
-          return image->files.Read(name, meta, offset, out, size, eof);
+        file.read_some = [image, name = it->first, meta = &it->second](auto offset, auto out, auto& size, auto& eof) {
+          return image->files.Read(name, *meta, offset, out, size, eof);
         };
         return std::error_code{};
       },
