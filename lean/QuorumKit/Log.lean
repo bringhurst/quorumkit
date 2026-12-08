@@ -174,6 +174,19 @@ theorem mergeAfter_covers_terms {Entry : Type} (termOf : Entry → UInt64)
     rw [List.drop_left' atCut]
     exact mergeSuffix_covers_terms termOf mergedSuffix
 
+/-- A successful splice does not change any entry before the cut. -/
+theorem mergeAfter_keeps_previous {Entry : Type} (termOf : Entry → UInt64)
+    {cut committed : Nat} {localEntries incoming merged : List Entry}
+    (ok : mergeAfter termOf cut committed localEntries incoming = some merged) :
+    merged.take cut = localEntries.take cut := by
+  simp only [mergeAfter] at ok
+  split at ok
+  · contradiction
+  · rename_i fits
+    obtain ⟨suffix, _, rfl⟩ := Option.map_eq_some_iff.mp ok
+    have atCut : (localEntries.take cut).length = cut := by simp [Nat.min_eq_left (Nat.le_of_not_gt fits)]
+    exact List.take_left' atCut
+
 /-- Each installed entry comes from the old log at its original index or
 from the request at the index after the matched prefix. Adding the prefix
 back does not change the index the leader assigned to an entry. -/

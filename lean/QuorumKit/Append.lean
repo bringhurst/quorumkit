@@ -54,6 +54,20 @@ private theorem termAt_getElem?_terms {Entry : Type} (termOf : Entry → UInt64)
     have pastBase : index ≠ log.baseIndex := by omega
     simp [termAt, Nat.not_lt_of_ge within, pastBase, diff]
 
+/-- Extending the entries leaves each term already visible in the log unchanged. -/
+theorem termAt_of_prefix {Entry : Type} (termOf : Entry → UInt64)
+    {log : LogView Entry} {entries : List Entry} {index : Nat} {term : UInt64}
+    (known : termAt termOf log index = some term) (grew : log.entries <+: entries) :
+    termAt termOf { log with entries } index = some term := by
+  by_cases before : index < log.baseIndex
+  · simp [termAt, before] at known
+  by_cases atBase : index = log.baseIndex
+  · simpa [termAt, atBase] using known
+  simp only [termAt, before, atBase, ite_false, Option.map_eq_some_iff] at known ⊢
+  obtain ⟨entry, present, rfl⟩ := known
+  obtain ⟨within, equal⟩ := List.getElem?_eq_some_iff.mp present
+  exact ⟨entry, (List.prefix_iff_getElem?.mp grew _ within).trans (congrArg some equal), rfl⟩
+
 /-- Update the log for a request from a leader in the current term. Count only
 entries that this request matched when advancing the follower's commit index. -/
 def appendLog {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
@@ -78,6 +92,75 @@ theorem appendLog_covers_terms {Entry : Type} (termOf : Entry → UInt64)
   · simp [appendLog, matched] at ok
     obtain ⟨entries, merged, rfl⟩ := ok
     exact mergeAfter_covers_terms termOf merged
+  · simp [appendLog, matched] at ok
+
+/-- For a heartbeat the matched index is the previous index. For a
+nonempty batch it is the index of its last entry. -/
+def AppendRequest.endTerm {Entry : Type} (termOf : Entry → UInt64) (request : AppendRequest Entry) : UInt64 :=
+  (request.entries.map termOf).getLastD request.prevTerm
+
+/-- A log with the previous term and the batch has the request's term at
+its end. Only the terms are needed for this comparison. -/
+theorem termAt_append_end {Entry : Type} (termOf : Entry → UInt64)
+    {log : LogView Entry} {request : AppendRequest Entry}
+    (previous : termAt termOf log request.prevIndex = some request.prevTerm)
+    (batch : request.entries.map termOf <+: (log.entries.drop (request.prevIndex - log.baseIndex)).map termOf) :
+    termAt termOf log (request.prevIndex + request.entries.length) = some (request.endTerm termOf) := by
+  have base : log.baseIndex ≤ request.prevIndex := by
+    by_cases before : request.prevIndex < log.baseIndex
+    · simp [termAt, before] at previous
+    · exact Nat.le_of_not_gt before
+
+  cases entries : request.entries with
+  | nil => simpa [entries, AppendRequest.endTerm] using previous
+  | cons entry rest =>
+    have pastBase : log.baseIndex < request.prevIndex + (entry :: rest).length := by simp; omega
+    let cut := request.prevIndex - log.baseIndex
+    have offset : request.prevIndex + (entry :: rest).length - log.baseIndex - 1 = cut + rest.length := by
+      simp only [cut, List.length_cons]
+      omega
+    have within : rest.length < (request.entries.map termOf).length := by simp [entries]
+    have copied := List.prefix_iff_getElem?.mp batch rest.length within
+    rw [List.map_drop, List.getElem?_drop] at copied
+    have last : (request.entries.map termOf)[rest.length] = request.endTerm termOf := by
+      simp only [AppendRequest.endTerm, List.getLastD_eq_getLast?, List.getLast?_eq_getElem?,
+        show (request.entries.map termOf).length - 1 = rest.length by simp [entries],
+        List.getElem?_eq_getElem within, Option.getD_some]
+    rw [termAt, ite_eq_right (Nat.not_lt.mpr (Nat.le_of_lt pastBase)), ite_eq_right (Nat.ne_of_gt pastBase),
+      offset, ← List.getElem?_map, copied, last]
+
+/-- A successful splice keeps the term at the checked boundary. -/
+theorem appendLog_keeps_previous_term {Entry : Type} (termOf : Entry → UInt64)
+    {log next : LogView Entry} {request : AppendRequest Entry}
+    (ok : appendLog termOf log request = some next) :
+    termAt termOf next request.prevIndex = some request.prevTerm := by
+  by_cases matched : termAt termOf log request.prevIndex = some request.prevTerm
+  · simp [appendLog, matched] at ok
+    obtain ⟨entries, merged, rfl⟩ := ok
+    have kept := mergeAfter_keeps_previous termOf merged
+    by_cases before : request.prevIndex < log.baseIndex
+    · simp [termAt, before] at matched
+    by_cases atBase : request.prevIndex = log.baseIndex
+    · simpa [termAt, atBase] using matched
+    let offset := request.prevIndex - log.baseIndex - 1
+    have within : offset < request.prevIndex - log.baseIndex := by dsimp [offset]; omega
+    have same := congrArg (fun records : List Entry => records[offset]?) kept
+    simp only [List.getElem?_take_of_lt within] at same
+    simpa [termAt, before, atBase, ← same, offset] using matched
+  · simp [appendLog, matched] at ok
+
+/-- An accepted request matches the term at its last index, including
+when it is a heartbeat with no new entries. -/
+theorem appendLog_covers_end_term {Entry : Type} (termOf : Entry → UInt64)
+    {log next : LogView Entry} {request : AppendRequest Entry}
+    (ok : appendLog termOf log request = some next) :
+    termAt termOf next (request.prevIndex + request.entries.length) = some (request.endTerm termOf) := by
+  by_cases matched : termAt termOf log request.prevIndex = some request.prevTerm
+  · have previous := appendLog_keeps_previous_term termOf ok
+    have batch := (appendLog_covers_terms termOf ok).2
+    simp [appendLog, matched] at ok
+    obtain ⟨entries, _, rfl⟩ := ok
+    exact termAt_append_end termOf previous batch
   · simp [appendLog, matched] at ok
 
 /-- The matched prefix and the protected part of the suffix keep their

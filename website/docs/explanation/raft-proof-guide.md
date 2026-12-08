@@ -195,8 +195,9 @@ updated match index to the end of the batch and a follower write in the
 same term. The follower can have crashed or changed its log since then.
 `Changing.Reached.counted_append_covers_both_logs` finds the records in
 that batch on the leader at counting time and its terms on the follower
-at write time. Matching terms alone do not establish that the commands
-agree.
+at write time. It also gives the same term at the last matched index on
+both logs. For a heartbeat this is the previous index from the request.
+Proving that the commands agree still needs log matching.
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
 and the entry in the leader's term at the end of that prefix. The leader
 counts scores under the latest configuration on disk, which can differ
