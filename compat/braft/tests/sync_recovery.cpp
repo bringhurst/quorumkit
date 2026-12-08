@@ -1,6 +1,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
@@ -68,6 +69,44 @@ void SyncLogBeforeReopen() {
   log = compat::SegmentLog::Open(directory, {}, ec);
   assert(log && !ec && log->LastIndex() == 1);
 
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
+void ResetLogAfterIncompleteRemoval() {
+  const auto directory = TempDirectory();
+  const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec);
+
+  const std::array records{compat::LogRecord{1, compat::EntryType::kData, "old"},
+                           compat::LogRecord{2, compat::EntryType::kData, "new"}};
+  assert(!log->ReplaceSuffix(0, records));
+  const auto old = directory / "log_00000000000000000001_00000000000000000001";
+  const auto saved = directory / "saved";
+  assert(std::filesystem::copy_file(old, saved));
+  assert(!log->CompactPrefix(2));
+  std::filesystem::rename(saved, old);
+  log.reset();
+
+  log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && log->FirstIndex() == 2 && log->LastIndex() == 2);
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
+  assert(log->Reset(1) == std::errc::io_error);
+  assert(!log->Term(2));
+  log.reset();
+
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+  log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && log->FirstIndex() == 2 && log->LastIndex() == 1);
+  assert(std::filesystem::exists(old));
+  assert(!log->Reset(1));
+  assert(!std::filesystem::exists(old));
+  log.reset();
+
+  log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 0);
   log.reset();
   std::filesystem::remove_all(directory);
 }
@@ -206,6 +245,7 @@ void SyncSharedVoteBeforeReopen() {
 int main() {
   ReleaseDirectoryLock();
   SyncLogBeforeReopen();
+  ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   SyncSnapshotBeforeRecovery();
 #ifdef QUORUMKIT_BRAFT_MERGED_META

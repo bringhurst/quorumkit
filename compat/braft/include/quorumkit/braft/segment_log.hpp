@@ -50,6 +50,10 @@ class SegmentLog final {
   // The caller has already synced a snapshot through first_index - 1.
   [[nodiscard]] std::error_code CompactPrefix(int64_t first_index);
 
+  // Discard the log and set the first index for subsequent writes.
+  // Use only after saving a snapshot or when clearing a decommissioned log.
+  [[nodiscard]] std::error_code Reset(int64_t first_index);
+
  private:
   struct Impl;
   explicit SegmentLog(std::unique_ptr<Impl> impl);
