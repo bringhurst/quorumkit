@@ -119,4 +119,17 @@ int LocalSnapshotMetaTable::load_from_iobuf_as_remote(const butil::IOBuf& buffer
   return 0;
 }
 
+std::string LocalSnapshot::get_path() { return {}; }
+
+void LocalSnapshot::list_files(std::vector<std::string>* files) { _meta_table.list_files(files); }
+
+int LocalSnapshot::get_file_meta(const std::string& filename, google::protobuf::Message* file_meta) {
+  auto* metadata = dynamic_cast<LocalFileMeta*>(file_meta);
+  if (file_meta && !metadata) {
+    return -1;
+  }
+
+  return _meta_table.get_file_meta(filename, metadata);
+}
+
 }  // namespace braft
