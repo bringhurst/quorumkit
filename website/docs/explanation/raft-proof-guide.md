@@ -552,6 +552,12 @@ already advanced. Interrupted retries can leave a shorter old log. The
 proof assumes durable publication and a verified image. It does not
 verify image bytes or model restoration in the host.
 
+[SnapshotVoters.lean][snapshot-voters] scans the suffix selected by
+reopen. A conflicting old configuration can still be on disk after a
+crash. The scan uses the verified image's voters in that case. When the
+image matches the log and names the voters from its prefix, compaction
+keeps the same active configuration. The fallback index can move forward.
+
 ## End-to-end proof work
 
 [`VoteStorage.lean`][vote-storage] models a regular vote at the return
@@ -793,3 +799,4 @@ them as a source for a rule.
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean
 [snapshot-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotRecovery.lean
+[snapshot-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotVoters.lean

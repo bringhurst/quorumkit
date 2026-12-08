@@ -11,6 +11,7 @@ import QuorumKit.ClusterHistory.Runtime.AppendFlights
 import QuorumKit.ClusterHistory.Runtime.AppendWindow
 import QuorumKit.ClusterHistory.Runtime.DeferredAppend
 import QuorumKit.ClusterHistory.Runtime.SnapshotRecovery
+import QuorumKit.ClusterHistory.Runtime.SnapshotVoters
 import QuorumKit.ClusterHistory.ObservationOrder
 import QuorumKit.ClusterHistory.ReadContacts
 import QuorumKit.ClusterHistory.Runtime.ReadQuorum
