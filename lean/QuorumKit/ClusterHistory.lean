@@ -14,6 +14,7 @@ import QuorumKit.ClusterHistory.Runtime.SnapshotRecovery
 import QuorumKit.ClusterHistory.ObservationOrder
 import QuorumKit.ClusterHistory.ReadContacts
 import QuorumKit.ClusterHistory.Runtime.ReadFlightScores
+import QuorumKit.ClusterHistory.Runtime.MembershipLog
 import QuorumKit.ClusterHistory.CommitPoint
 import QuorumKit.ClusterHistory.ReadIndex
 import QuorumKit.ClusterHistory.Client
