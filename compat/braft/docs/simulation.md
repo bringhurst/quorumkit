@@ -30,6 +30,15 @@ A failure prints the seed and recent events. Run the same seed with
 `--trace` for the full trace. It records each request and reply by RPC
 number, with the chosen delay and any drop or timeout.
 
+Use `./build/quorumkit_driver_simulation 42 --faults --trace` to replay a
+fault schedule. This runs a separate scenario. Requests and replies can
+be lost, delayed, or duplicated independently. The network can isolate
+one replica, split into two groups, or block individual directions. The
+seed chooses when to stop and reopen replicas around elections, writes,
+and a voter change. Each run heals the network and checks that a new
+write reaches the current voters. CI runs the configured seeds on each
+change and a larger set each night.
+
 The simulator uses the same driver and disk codecs as the live adapter. It
 runs without a network listener. It checks recovery from a partial record
 header. A disk fixture also reopens after snapshot publication and before

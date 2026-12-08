@@ -73,9 +73,11 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_link_libraries(quorumkit_driver_simulation PRIVATE quorumkit_braft_follower)
   set_target_properties(quorumkit_driver_simulation PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
-  foreach(seed 1 7 21 42 100 1729)
+  foreach(seed 1 2 7 21 42 100 1729)
     add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
-    set_tests_properties(quorumkit-simulation-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
+    add_test(NAME quorumkit-simulation-faults-${seed} COMMAND quorumkit_driver_simulation ${seed} --faults)
+    set_tests_properties(quorumkit-simulation-${seed} quorumkit-simulation-faults-${seed}
+      PROPERTIES LABELS simulation TIMEOUT 20)
   endforeach()
 
   add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
