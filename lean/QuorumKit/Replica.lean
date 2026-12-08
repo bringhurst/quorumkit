@@ -83,6 +83,21 @@ def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :
       state
   | _ => state
 
+/-- A vote reply can end a campaign without changing the log tip. -/
+theorem receiveVoteReply_keeps_log_tip (state : ReplicaState) (reply : VoteReply) :
+    (receiveVoteReply state reply).hard.lastLogIndex = state.hard.lastLogIndex ∧
+      (receiveVoteReply state reply).hard.lastLogTerm = state.hard.lastLogTerm := by
+  cases role : state.role with
+  | follower | leader _ _ _ => simp [receiveVoteReply, role]
+  | candidate _ _ =>
+    simp only [receiveVoteReply, role]
+    split
+    · split
+      · rename_i higher
+        simp [observeTerm, higher]
+      · simp
+    · simp
+
 /-- The campaign and the configuration used when it started. A later
 membership entry can change the leader's active voters. -/
 def Role.ballot : Role → Option (Configuration × Campaign)

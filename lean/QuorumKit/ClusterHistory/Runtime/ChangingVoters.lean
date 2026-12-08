@@ -1076,4 +1076,45 @@ theorem Reached.new_grant_compares_campaign_tip {rules : Rules} {voting after : 
   exact ⟨starting, launched, request, prior, continued, started, synced, selected, owner, term,
     selfTerm.symm.trans term, selfVote, lastTerm, lastIndex, current⟩
 
+private theorem Run.start_keeps_disk_log {rules : Rules} {before after : Run} {peer write}
+    (started : before.start rules peer write = some after) (id : Peer) :
+    (after.cluster.nodes id).diskLog = (before.cluster.nodes id).diskLog := by
+  cases online : (before.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at started
+  | true =>
+    cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at started
+    | some result =>
+      obtain ⟨index, term⟩ := writeCampaign_keeps_tip saved
+      cases running : result.live with
+      | none =>
+        simp [Run.start, online, saved, running] at started
+        subst after
+        by_cases same : id = peer <;> simp [Cluster.update, Node.afterCrash, Node.diskLog, same, index, term]
+      | some live =>
+        obtain ⟨synced, _, _, _, _, _, durable, _⟩ := writeCampaign_supports saved running
+        subst write
+        simp [Run.start, online, saved, running] at started
+        subst after
+        by_cases same : id = peer <;> simp [Run.saveBallot, Cluster.update, Node.diskLog, same, durable, index, term]
+
+/-- Campaign steps write or count votes without changing any replica's
+records or log tip. The same is true for a failed write that stops its
+replica. -/
+theorem step_vote_keeps_disk_log {rules : Rules} {before after : Run} {event : Event}
+    (vote : match event with | .start .. | .request .. | .reply .. => True | _ => False)
+    (taken : step rules before event = some after) (peer : Peer) :
+    (after.cluster.nodes peer).diskLog = (before.cluster.nodes peer).diskLog := by
+  cases event <;> simp at vote
+  case start => exact Run.start_keeps_disk_log taken peer
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    exact deliverVote_keeps_disk_log delivered peer
+  case reply =>
+    obtain ⟨grant, _, rfl⟩ := Run.reply_result taken
+    obtain ⟨index, term⟩ := receiveVoteReply_keeps_log_tip (before.replica rules grant.candidate)
+      ⟨grant.voter, grant.term, grant.term, true⟩
+    by_cases same : peer = grant.candidate <;> simp [Run.saveBallot, Cluster.update, Node.diskLog, same, index, term]
+
 end QuorumKit.ClusterHistory.Changing

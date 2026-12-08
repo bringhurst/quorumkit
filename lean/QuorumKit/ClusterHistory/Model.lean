@@ -146,6 +146,10 @@ def commandLog (entries : List Entry) : LogView Entry :=
 
 def Node.log (node : Node) : LogView Entry := { commandLog node.entries with committed := node.committed }
 
+/-- The log records and the tip used to compare logs during an election. -/
+def Node.diskLog (node : Node) : List Entry × UInt64 × UInt64 :=
+  (node.entries, node.hard.lastLogTerm, node.hard.lastLogIndex)
+
 /-- Only a campaign with a quorum can order a new command. Each leader
 assigns its own term to the command and writes it at the next index. -/
 def Node.propose (node : Node) (voters : List Peer) (command : Nat) : Option Node := do
