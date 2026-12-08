@@ -132,4 +132,23 @@ theorem StorageReached.committedEntries_extend {voters cluster} (reached : Stora
   · rw [same]
     exact reached.commit_prefix_of_entries (kept member)
 
+private theorem commit_entry_origin {voters cluster} (reached : StorageReached voters cluster)
+    {record : CommitRecord} (member : record ∈ cluster.commits) {offset : Nat} {entry : Entry}
+    (present : record.entries[offset]? = some entry) : Issued cluster.proposals offset entry := by
+  obtain ⟨before, prior, path, commit⟩ := reached.committed_prefix_has_quorum record member
+  have fits := (List.getElem?_eq_some_iff.mp present).choose
+  rw [commit.chosen, List.length_take] at fits
+  rw [commit.chosen, List.getElem?_take_of_lt (Nat.lt_min.mp fits).1] at present
+  obtain ⟨write, wrote, index, command⟩ := prior.replica_entry_was_proposed record.leader offset entry present
+  exact ⟨write, path.proposal_stays_in_history wrote, index, command⟩
+
+/-- Every slot in the cluster sequence comes from an original proposal.
+This includes entries that were first committed under a later leader. -/
+theorem StorageReached.committed_entry_was_proposed {voters cluster} (reached : StorageReached voters cluster)
+    {offset : Nat} {entry : Entry} (present : (committedEntries cluster.commits)[offset]? = some entry) :
+    Issued cluster.proposals offset entry := by
+  rcases committedEntries_source cluster.commits with empty | ⟨record, member, same⟩
+  · simp [empty] at present
+  · exact commit_entry_origin reached member (same ▸ present)
+
 end QuorumKit.ClusterHistory
