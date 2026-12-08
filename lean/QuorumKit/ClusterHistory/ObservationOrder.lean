@@ -45,6 +45,16 @@ theorem StorageContinues.new_proposal_after_invocation {voters invocation respon
     (later.proposal_stays_in_history member) wrote ((congrArg Entry.term command).trans term) offset
   exact fresh (equal ▸ member)
 
+/-- The entry already applied at an offset also occurs at that offset in
+the cluster's committed sequence. -/
+theorem Application.Reached.applied_entry_is_committed {voters app}
+    (reached : Application.Reached voters app) {peer : Peer} {offset : Nat} {entry : Entry}
+    (applied : (app.appliedEntries peer)[offset]? = some entry) :
+    (committedEntries app.cluster.commits)[offset]? = some entry := by
+  have inside := (List.getElem?_eq_some_iff.mp applied).choose
+  obtain ⟨_, same⟩ := reached.applied_prefix peer
+  rwa [← same, List.getElem?_append_left inside]
+
 /-- An observation through a new proposal is past the commit length at
 invocation. Its applied index can also cover later concurrent commands. -/
 theorem Application.Reached.observation_after_invocation {voters invocation response}
@@ -55,10 +65,7 @@ theorem Application.Reached.observation_after_invocation {voters invocation resp
     (applied : (response.appliedEntries peer)[write.prior.length]? = some entry) :
     (committedEntries invocation.commits).length < response.applied peer := by
   have inside := (List.getElem?_eq_some_iff.mp applied).choose
-  have present : (committedEntries response.cluster.commits)[write.prior.length]? = some entry := by
-    obtain ⟨_, same⟩ := atResponse.applied_prefix peer
-    rwa [← same, List.getElem?_append_left inside]
-
+  have present := atResponse.applied_entry_is_committed applied
   exact Nat.lt_of_le_of_lt (later.new_proposal_after_invocation atInvocation fresh wrote term present) inside
 
 /-- An observation after another one uses a longer applied prefix if it
