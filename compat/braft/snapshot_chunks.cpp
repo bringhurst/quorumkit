@@ -45,7 +45,7 @@ std::error_code SnapshotChunks::ReadOnce(const std::string& name, uint64_t offse
   request.set_filename(name);
   request.set_offset(static_cast<int64_t>(offset));
   request.set_count(static_cast<int64_t>(count));
-  request.set_read_partly(true);
+  request.set_read_partly(read_partly_);
 
   RpcPacket call;
   if (!request.SerializeToString(&call.body)) {

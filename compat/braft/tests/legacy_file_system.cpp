@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -27,6 +28,10 @@
 #include <gflags/gflags.h>
 
 #include "quorumkit/braft/file_pieces.hpp"
+#endif
+
+#ifdef QUORUMKIT_BRAFT_FILE_COPIER
+#include <braft/remote_file_copier.h>
 #endif
 
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
@@ -292,6 +297,89 @@ void ServeRegisteredFile() {
 }
 #endif
 
+#if defined(QUORUMKIT_BRAFT_FILE_COPIER) && defined(QUORUMKIT_BRAFT_FILE_SERVICE)
+class CopySource final : public braft::FileReader {
+ public:
+  explicit CopySource(std::shared_future<void> release) : release_(std::move(release)) {}
+
+  int read_file(butil::IOBuf* data, const std::string& name, off_t offset, size_t count, bool partly, size_t* size,
+                bool* eof) const override {
+    assert(count == 4 && partly);
+    if (name == "blocked") {
+      entered.set_value();
+      release_.wait();
+      return EIO;
+    }
+
+    assert((name == "image" || name == "retry") && (offset == 0 || offset == 4));
+    if (offset == 0) {
+      if (name == "retry" && retries_++ == 0) {
+        return EIO;
+      }
+
+      assert(data->append("a") == 0);
+    }
+
+    *size = offset == 0 ? 4 : 2;
+    *eof = offset == 4;
+    return 0;
+  }
+
+  const std::string& path() const override { return path_; }
+  mutable std::promise<void> entered;
+
+ private:
+  const std::string path_ = "image";
+  std::shared_future<void> release_;
+  mutable std::atomic<int> retries_{0};
+};
+
+void CopySparseFile(const std::string& directory) {
+  std::promise<void> release;
+  scoped_refptr<CopySource> source = new CopySource(release.get_future().share());
+  auto entered = source->entered.get_future();
+  int64_t reader_id = 0;
+  assert(braft::file_service_add(source.get(), &reader_id) == 0);
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_byte_count_per_rpc", "4").empty());
+
+  brpc::Server server;
+  assert(server.AddService(braft::file_service(), brpc::SERVER_DOESNT_OWN_SERVICE) == 0);
+  brpc::ServerOptions server_options;
+  server_options.has_builtin_services = false;
+  assert(server.Start("127.0.0.1:0", &server_options) == 0);
+
+  braft::RemoteFileCopier copier;
+  const std::string uri =
+      std::string("remote://") + butil::endpoint2str(server.listen_address()).c_str() + "/" + std::to_string(reader_id);
+  assert(copier.init("remote://bad", nullptr, nullptr) == -1);
+  assert(copier.init(uri, nullptr, nullptr) == 0);
+
+  const std::string want("a\0\0\0\0\0", 6);
+  butil::IOBuf data;
+  braft::CopyOptions options;
+  options.retry_interval_ms = 1;
+  options.max_retry = 1;
+  assert(copier.copy_to_iobuf("retry", &data, &options) == 0 && data.to_string() == want);
+  const auto output = directory + "/copy";
+  assert(copier.copy_to_file("image", output, nullptr) == 0);
+  std::ifstream copied(output, std::ios::binary);
+  assert((std::string{std::istreambuf_iterator<char>(copied), {}} == want));
+
+  auto session = copier.start_to_copy_to_iobuf("blocked", &data, nullptr);
+  assert(session && entered.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  session->cancel();
+  session->join();
+  session->cancel();
+  assert(data.empty() && session->status().error_code() == ECANCELED);
+  release.set_value();
+
+  assert(braft::file_service_remove(reader_id) == 0);
+  server.Stop(0);
+  server.Join();
+  assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_max_byte_count_per_rpc", "131072").empty());
+}
+#endif
+
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
 class TrackingFileSystem final : public braft::PosixFileSystemAdaptor {
  public:
@@ -452,6 +540,9 @@ int main() {
   assert(std::string_view(reader->name()) == "state" && !reader->next());
   reader.reset();
 
+#if defined(QUORUMKIT_BRAFT_FILE_COPIER) && defined(QUORUMKIT_BRAFT_FILE_SERVICE)
+  CopySparseFile(directory);
+#endif
 #ifdef QUORUMKIT_BRAFT_PROTOBUF_FILE
   RoundTripProtobufFile(directory);
 #endif

@@ -13,8 +13,8 @@ class SnapshotChunks final {
   using Write = std::function<std::error_code(FilePiece)>;
 
   SnapshotChunks(int64_t reader_id, const SnapshotDownloadOptions& options, const StagedSnapshot::Fetch& fetch,
-                 const StagedSnapshot::WaitForRetry& retry)
-      : reader_id_(reader_id), options_(options), fetch_(fetch), retry_(retry) {}
+                 const StagedSnapshot::WaitForRetry& retry, bool read_partly = true)
+      : reader_id_(reader_id), options_(options), fetch_(fetch), retry_(retry), read_partly_(read_partly) {}
 
   [[nodiscard]] std::error_code ReadManifest(SnapshotManifest& manifest) const;
   [[nodiscard]] std::error_code ReadFile(const std::string& name, uint64_t limit, const Write& write,
@@ -34,6 +34,7 @@ class SnapshotChunks final {
   const SnapshotDownloadOptions& options_;
   const StagedSnapshot::Fetch& fetch_;
   const StagedSnapshot::WaitForRetry& retry_;
+  bool read_partly_;
 };
 
 }  // namespace quorumkit::braft::detail
