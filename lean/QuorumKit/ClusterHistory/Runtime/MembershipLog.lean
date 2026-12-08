@@ -137,4 +137,19 @@ theorem recover_compacted_configuration (snapshot : Membership) (log : List (Opt
   · simp only [kept, ite_true, recover_take fits kept]
   · simp only [kept, ite_false]
 
+/-- The image uses the voters through the compacted prefix and names
+its last slot, even when that slot is a data entry. -/
+def snapshotAt (base : Membership) (log : List (Option Configuration)) (applied : Nat) : Membership :=
+  ⟨base.index + applied, (recover base (log.take applied)).configuration⟩
+
+/-- Compaction before a cut does not change its voters. The cut counts
+from the old base and the physical suffix starts after `applied`. -/
+theorem recover_compacted_cut_configuration (base : Membership) (log : List (Option Configuration))
+    {applied cut : Nat} (before : applied ≤ cut) (inside : cut ≤ log.length) :
+    (recover (snapshotAt base log applied) ((log.drop applied).take (cut - applied))).configuration =
+      (recover base (log.take cut)).configuration := by
+  have fits : applied ≤ (log.take cut).length := by simpa [List.length_take, Nat.min_eq_left inside] using before
+  have preserved := recover_compacted_configuration base (log.take cut) applied fits
+  simpa only [snapshotAt, List.take_take, Nat.min_eq_left before, List.drop_take] using preserved
+
 end QuorumKit.ClusterHistory.MembershipLog

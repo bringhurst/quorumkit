@@ -744,9 +744,9 @@ example : ∃ voter : UInt64, [1, 4].contains voter = true ∧ [4, 5, 7, 8].cont
   exact MembershipLog.LeaderLog.recovered_quorums_intersect wroteNext.data wroteNext.data rfl 0 2
     [1, 4].contains [4, 5, 7, 8].contains rfl rfl
 
-/-- One replica has yet to learn that the final entry committed. Both
-copies still have that entry. The newer joint configuration needs a
-majority of the voters named by the final entry. -/
+/-- One replica has a snapshot of the joint entry and the final entry
+in its log. The other has a snapshot of the final entry and a newer
+joint entry in its log. Both majorities need the final entry's voters. -/
 example : ∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].contains voter = true := by
   let old := Configuration.stable [1, 2, 3]
   let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
@@ -770,8 +770,8 @@ example : ∃ voter : UInt64, [4, 5].contains voter = true ∧ [5, 6, 7, 8].cont
   have changed : MembershipLog.LeaderLog initialMembership [some joint, some stable, some next] 2 :=
     .configuration (leader := leader) (next := jointWritten) (limit := maxTerm) (change := .start [7, 8, 9])
       after rfl rfl rfl rfl rfl
-  exact pending.shared_cut_quorums_intersect (through := 2) (cutA := 2) (cutB := 3) changed rfl
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact pending.compacted_cut_quorums_intersect (through := 2) (cutA := 2) (cutB := 3) (imageA := 1) (imageB := 2)
+    changed rfl (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     [4, 5].contains [5, 6, 7, 8].contains rfl rfl
 
 /-- A leader commits the joint configuration. The candidate uses the

@@ -1,3 +1,4 @@
+import QuorumKit.ClusterHistory.Model.Grants
 import QuorumKit.ClusterHistory.Runtime.MembershipDrain
 import QuorumKit.ClusterHistory.Runtime.MembershipStorage
 
@@ -45,6 +46,46 @@ theorem LeaderLog.shared_cut_quorums_intersect {snapshot logA logB committedA co
   rw [← shared] at sideB
   obtain ⟨voter, _, matched, counted⟩ := quorums_intersect_on _ _ _ _ _ sideA sideB quorumA quorumB
   exact ⟨voter, matched, counted⟩
+
+/-- Each disk may compact to a different snapshot before reopening.
+Compare the resulting quorums through the common logical prefix. The
+snapshots must use the voters from their own covered prefixes. -/
+theorem LeaderLog.compacted_cut_quorums_intersect {base logA logB committedA committedB through cutA cutB imageA imageB}
+    (a : LeaderLog base logA committedA) (b : LeaderLog base logB committedB)
+    (shared : logA.take through = logB.take through)
+    (afterA : committedA ≤ through) (afterB : committedB ≤ through)
+    (keptA : through ≤ cutA) (keptB : through ≤ cutB)
+    (coveredA : imageA ≤ cutA) (coveredB : imageB ≤ cutB)
+    (fitsA : cutA ≤ logA.length) (fitsB : cutB ≤ logB.length)
+    (votesA votesB : UInt64 → Bool)
+    (quorumA : hasQuorum (recover (snapshotAt base logA imageA) ((logA.drop imageA).take (cutA - imageA))).configuration
+      votesA = true)
+    (quorumB : hasQuorum (recover (snapshotAt base logB imageB) ((logB.drop imageB).take (cutB - imageB))).configuration
+      votesB = true) :
+    ∃ voter, votesA voter = true ∧ votesB voter = true := by
+  rw [recover_compacted_cut_configuration base logA coveredA fitsA] at quorumA
+  rw [recover_compacted_cut_configuration base logB coveredB fitsB] at quorumB
+  exact a.shared_cut_quorums_intersect b shared afterA afterB (Nat.le_trans keptA fitsA) (Nat.le_trans keptB fitsB)
+    keptA keptB votesA votesB quorumA quorumB
+
+/-- The shared voter cannot grant two candidates a vote in one term.
+This uses durable grants from the campaigns, irrespective of where the
+snapshots end. The common logical prefix is still a premise. -/
+theorem LeaderLog.compacted_campaigns_same_candidate {base logA logB committedA committedB through cutA cutB imageA imageB}
+    (a : LeaderLog base logA committedA) (b : LeaderLog base logB committedB)
+    (shared : logA.take through = logB.take through)
+    (afterA : committedA ≤ through) (afterB : committedB ≤ through)
+    (keptA : through ≤ cutA) (keptB : through ≤ cutB)
+    (coveredA : imageA ≤ cutA) (coveredB : imageB ≤ cutB)
+    (fitsA : cutA ≤ logA.length) (fitsB : cutB ≤ logB.length)
+    {grants : List Grant} (consistent : GrantHistory.Consistent grants) {x y : Campaign}
+    (first : GrantHistory.Supported grants x) (second : GrantHistory.Supported grants y) (term : x.term = y.term)
+    (wonA : elected (recover (snapshotAt base logA imageA) ((logA.drop imageA).take (cutA - imageA))).configuration x = true)
+    (wonB : elected (recover (snapshotAt base logB imageB) ((logB.drop imageB).take (cutB - imageB))).configuration y = true) :
+    x.candidate = y.candidate := by
+  obtain ⟨voter, voteA, voteB⟩ := a.compacted_cut_quorums_intersect b shared afterA afterB keptA keptB coveredA coveredB
+    fitsA fitsB x.votes.contains y.votes.contains wonA wonB
+  exact GrantHistory.same_candidate consistent first second term voter voteA voteB
 
 /-- The common entry must be on each surviving disk. A shared entry
 below either commit boundary does not give this quorum comparison. -/
