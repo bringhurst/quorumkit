@@ -904,6 +904,10 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   void FinishStop() {
+    if (callbacks.before_close) {
+      callbacks.before_close();
+    }
+
     driver.reset();
     options.driver.snapshot_backend.reset();
     directory_locks.clear();
