@@ -625,4 +625,18 @@ example :
     let boundary := MembershipLog.recover initialMembership (changeLog.take 3)
     MembershipLog.recover ⟨3, boundary.configuration⟩ (changeLog.drop 3) = ⟨4, .stable [2, 3, 4]⟩ := rfl
 
+/-- The stable sets share no voters. Both disks select the joint list
+through index three. Only one can recover the final configuration. -/
+example :
+    let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+    let decode := fun (entry : Entry) =>
+      if entry.command == 1 then some joint
+      else if entry.command == 2 then some (.stable [4, 5, 6]) else none
+    let log : List Entry := [⟨1, 0⟩, ⟨1, 1⟩, ⟨2, 0⟩, ⟨2, 2⟩]
+    let truncated := log.take 3
+    (MembershipLog.through decode initialMembership log 3,
+      MembershipLog.through decode initialMembership truncated 3,
+      MembershipLog.through decode initialMembership log 4) =
+      (⟨2, joint⟩, ⟨2, joint⟩, ⟨4, .stable [4, 5, 6]⟩) := rfl
+
 end QuorumKit.ClusterHistory

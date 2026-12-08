@@ -376,6 +376,14 @@ the edit keeps that entry and appends no configuration. After compaction,
 `recover_compacted_configuration` shows that the applied snapshot and
 surviving suffix yield the same voter list as the original log.
 
+[MembershipStorage.lean][membership-storage] compares the voters through
+a given log index. Replicas with the same term at that index select the
+same voters there when they use the same initial list and decode the
+same entries. An interrupted append preserves the voters through the
+old commit index. A snapshot can replace the earlier part of that
+prefix when its voters come from the log at the snapshot index. The
+history still uses fixed voters for elections.
+
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
 replicas. It also needs to show that later leaders carry committed entries
@@ -727,6 +735,7 @@ them as a source for a rule.
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipLog.lean
+[membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipStorage.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean

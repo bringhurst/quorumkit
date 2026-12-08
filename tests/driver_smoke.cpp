@@ -1561,7 +1561,7 @@ void RecoverAfterPartialFollowerRepair(std::size_t written) {
 }
 
 void RecoverVotersAfterInterruptedFinalAppend(bool final_survives) {
-  const VoterConfiguration joint{.peers = {"b", "c", "d"}, .old_peers = {"a", "b", "c"}};
+  const VoterConfiguration joint{.peers = {"d", "e", "f"}, .old_peers = {"a", "b", "c"}};
   Disk disk;
   disk.term_vote.term = 1;
   disk.log = {{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
@@ -1582,7 +1582,7 @@ void RecoverVotersAfterInterruptedFinalAppend(bool final_survives) {
   auto driver = open(0);
   assert(driver && !ec);
 
-  const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+  const protocol::AppendHeader append{.route = {.group = "g", .from = "d", .to = "a"},
                                       .term = 2,
                                       .previous = {.term = 1, .index = 2},
                                       .leader_commit = 4};
