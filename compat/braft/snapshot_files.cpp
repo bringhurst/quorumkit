@@ -101,18 +101,20 @@ std::error_code ReadChunk(const SnapshotFiles::OpenPayload& open, const wire::Ge
     return ec;
   }
 
-  if (!file.read || file.size > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+  constexpr auto max_length = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+  if (static_cast<bool>(file.read) == static_cast<bool>(file.read_some) || file.size > max_length) {
     return std::make_error_code(std::errc::io_error);
   }
 
   const auto offset = static_cast<uint64_t>(request.offset());
-  if (offset >= file.size) {
+  const auto length = file.read ? file.size : max_length;
+  if (offset >= length) {
     bytes.clear();
     eof = true;
     return {};
   }
 
-  const auto remaining = file.size - offset;
+  const auto remaining = length - offset;
   const auto count = std::min(remaining, static_cast<uint64_t>(request.count()));
   if (count > options.max_chunk_bytes && !request.read_partly()) {
     return std::make_error_code(std::errc::message_size);
@@ -127,11 +129,23 @@ std::error_code ReadChunk(const SnapshotFiles::OpenPayload& open, const wire::Ge
 
   bytes.resize(allowed);
   budget.Consume(allowed);
-  if (auto read_error = file.read(offset, bytes)) {
-    return read_error;
+  if (file.read) {
+    eof = allowed == remaining;
+    return file.read(offset, bytes);
   }
 
-  eof = allowed == remaining;
+  std::size_t read = 0;
+  eof = false;
+  if (auto ec = file.read_some(offset, bytes, read, eof)) {
+    return ec;
+  }
+
+  if (read > allowed || (!eof && (read == 0 || read == remaining))) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  budget.Consume(read);
+  bytes.resize(read);
   return {};
 }
 

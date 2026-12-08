@@ -228,8 +228,10 @@ directory locks. A receiver can finish loading an image it already
 published.
 
 To serve an image outside the local file store, open `SnapshotFiles`
-with its manifest and a file opener. The opener gives the file size
-and a function that reads one byte range. It runs on transport workers.
+with its manifest and a file opener. The opener runs on transport workers.
+It can give a file size and a function that fills one byte range. A stream
+with no known size can report the bytes read and the end of the file
+through `Payload::read_some`. A retry can read the same offset again.
 Keep the image available for the reader's lifetime. The reader serves
 only files named in the manifest and applies the same chunk and byte
 limits as a local reader. A snapshot backend can pass the same arguments
