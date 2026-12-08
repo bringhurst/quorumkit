@@ -15,16 +15,59 @@
 #include "../../../tests/memory_storage.hpp"
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
+#include "../snapshot_chunks.hpp"
 #include "../snapshot_payload.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "snapshot_transfer.pb.h"
 
 namespace {
 
 namespace compat = quorumkit::braft;
+
+void ReadSparsePayload() {
+  const compat::SnapshotDownloadOptions options{.chunk_bytes = 4};
+  int calls = 0;
+  const compat::StagedSnapshot::Fetch fetch = [&](const auto& request, auto& response) {
+    quorumkit::compat::wire::GetFileRequest message;
+    assert(message.ParseFromString(request.body) && message.reader_id() == 7 && message.filename() == "payload" &&
+           message.count() == 4);
+    assert(message.offset() == (calls < 2 ? 0 : 4));
+    if (calls++ == 0) {
+      return std::make_error_code(std::errc::resource_unavailable_try_again);
+    }
+
+    quorumkit::compat::wire::GetFileResponse reply;
+    reply.set_read_size(4);
+    reply.set_eof(message.offset() == 4);
+    assert(reply.SerializeToString(&response.body));
+    if (message.offset() == 0) {
+      assert(!compat::EncodeFilePiece({2, "x"}, response.attachment));
+    }
+
+    return std::error_code{};
+  };
+  const compat::StagedSnapshot::WaitForRetry retry = [&](auto) {
+    assert(calls == 1);
+    return std::error_code{};
+  };
+  const compat::detail::SnapshotChunks stream(7, options, fetch, retry);
+  unsigned pieces = 0;
+  const auto write = [&](auto piece) {
+    assert(piece.offset == 2 && piece.data == "x");
+    ++pieces;
+    return std::error_code{};
+  };
+
+  uint64_t size = 0;
+  assert(!stream.ReadFile("payload", 8, write, size) && size == 8 && calls == 3 && pieces == 1);
+  calls = 0;
+  pieces = 0;
+  assert(stream.ReadFile("payload", 7, write, size) == std::errc::file_too_large && calls == 3 && pieces == 1);
+}
 
 void OpenExternalLog() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-external-log.XXXXXX").string();
@@ -681,6 +724,7 @@ void PruneOnlySupersededSnapshots() {
 }  // namespace
 
 int main() {
+  ReadSparsePayload();
   OpenExternalLog();
   UseExternalSnapshots();
   MatchSnapshotReaderToPeerEndpoint();
