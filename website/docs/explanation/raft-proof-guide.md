@@ -402,6 +402,17 @@ show that both successful campaigns in a term name the same candidate.
 same prefix. If both would start a change, each still needs the old
 majority. If both would finish a change, each needs the new majority.
 
+[MembershipDrain.lean][membership-drain] follows the configuration and
+commit boundary of a leader log that starts from a committed prefix.
+`LeaderLog.pending` shows why the suffix above that boundary can contain
+at most one planned change. The leader drains its log before adding
+another configuration. As commits advance, the proof moves the boundary
+past data and configuration entries. `LeaderLog.recovered_quorums_intersect`
+finds a shared voter for two surviving cuts when the commit boundaries
+select the same configuration. The model takes the commit advances from
+the host and does not establish that arbitrary leaders have that common
+configuration.
+
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
 replicas. It also needs to show that later leaders carry committed entries
@@ -765,6 +776,7 @@ them as a source for a rule.
 [membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipLog.lean
 [membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipStorage.lean
 [membership-campaign]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipCampaign.lean
+[membership-drain]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipDrain.lean
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
