@@ -21,6 +21,7 @@
 #include "ip_address.hpp"
 #include "peer_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "rpc_call.hpp"
 #include "segment_storage.hpp"
 #include "snapshot_client.hpp"
 #include "snapshot_payload.hpp"
@@ -505,9 +506,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     downloading = false;
     if (stop_pending) {
       stage.reset();
-      if (!pruning) {
-        FinishStop();
-      }
+      MaybeFinishStop();
       return;
     }
 
@@ -516,6 +515,41 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     const auto ec = driver->CompleteSnapshotInstall(Now(), id, stage.get(), callbacks.load, response);
     reply(ec, std::move(response));
     AfterEvent();
+  }
+
+  void QueueReply(RequestToken token, std::error_code ec, RpcPacket reply, TimeMs sent = 0) {
+    token.snapshot_reader.reset();
+    (void)Enqueue(
+        [token = std::move(token), ec, reply = std::move(reply), sent](Impl& state) mutable {
+          (void)state.driver->Complete(Now(), token, ec ? std::nullopt : std::optional{std::move(reply)}, sent);
+        },
+        true);
+  }
+
+  void SendSnapshot(std::shared_ptr<brpc::Channel> channel, OutboundRequest request, std::shared_ptr<const void> slot) {
+    const auto number = request.token.replication_id;
+    const auto id = detail::StartRpc(
+        *channel, RpcMethod::kInstallSnapshot, request.packet,
+        [weak = weak_from_this(), channel, token = std::move(request.token), slot = std::move(slot)](
+            auto ec, auto reply) mutable {
+          slot.reset();
+          token.snapshot_reader.reset();
+          if (auto self = weak.lock()) {
+            self->worker.Post([weak, token = std::move(token), ec, reply = std::move(reply)]() mutable {
+              if (auto state = weak.lock()) {
+                state->snapshot_sends.erase(token.replication_id);
+                if (state->stop_pending) {
+                  state->MaybeFinishStop();
+                } else {
+                  state->QueueReply(std::move(token), ec, std::move(reply));
+                }
+              }
+            });
+          }
+        });
+    if (id) {
+      snapshot_sends.emplace(number, *id);
+    }
   }
 
   void Send(OutboundRequest request) {
@@ -537,36 +571,32 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       }
     }
 
-    const auto complete = [weak = weak_from_this(), token = std::move(request.token)](std::error_code ec,
-                                                                                      RpcPacket reply, TimeMs sent) {
-      if (auto self = weak.lock()) {
-        (void)self->Enqueue(
-            [token, ec, reply = std::move(reply), sent](Impl& state) mutable {
-              (void)state.driver->Complete(Now(), token, ec ? std::nullopt : std::optional{std::move(reply)}, sent);
-            },
-            true);
-      }
-    };
     if (existing == channels.end()) {
-      complete(std::make_error_code(std::errc::host_unreachable), {}, 0);
+      QueueReply(std::move(request.token), std::make_error_code(std::errc::host_unreachable), {});
       return;
     }
 
-    std::shared_ptr<const void> slot;
-    if (method == RpcMethod::kInstallSnapshot && options.admit_snapshot) {
-      slot = options.admit_snapshot(SnapshotDirection::kSend);
-      if (!slot) {
-        complete(std::make_error_code(std::errc::device_or_resource_busy), {}, 0);
-        return;
+    const auto channel = existing->second;
+    if (method == RpcMethod::kInstallSnapshot) {
+      std::shared_ptr<const void> slot;
+      if (options.admit_snapshot) {
+        slot = options.admit_snapshot(SnapshotDirection::kSend);
+        if (!slot) {
+          QueueReply(std::move(request.token), std::make_error_code(std::errc::device_or_resource_busy), {});
+          return;
+        }
       }
+
+      SendSnapshot(channel, std::move(request), std::move(slot));
+      return;
     }
 
-    const auto channel = existing->second;
     const auto sent = method == RpcMethod::kAppendEntries ? static_cast<TimeMs>(butil::monotonic_time_ms()) : 0;
     SendRpc(*channel, method, std::move(request.packet),
-            [channel, complete, slot = std::move(slot), sent](auto ec, auto reply) mutable {
-              slot.reset();
-              complete(ec, std::move(reply), sent);
+            [weak = weak_from_this(), channel, token = std::move(request.token), sent](auto ec, auto reply) mutable {
+              if (auto self = weak.lock()) {
+                self->QueueReply(std::move(token), ec, std::move(reply), sent);
+              }
             });
   }
 
@@ -592,9 +622,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   void FinishPrune(uint64_t index, std::error_code error) {
     pruning = false;
     if (stop_pending) {
-      if (!downloading) {
-        FinishStop();
-      }
+      MaybeFinishStop();
       return;
     }
 
@@ -853,12 +881,20 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         self->route.reset();
         self->download_reply = {};
         self->download_stop.request_stop();
-        self->FinishVoterChange(Canceled());
-        if (!self->downloading && !self->pruning) {
-          self->FinishStop();
+        for (const auto& [_, id] : self->snapshot_sends) {
+          brpc::StartCancel(id);
         }
+
+        self->FinishVoterChange(Canceled());
+        self->MaybeFinishStop();
       }
     });
+  }
+
+  void MaybeFinishStop() {
+    if (stop_pending && driver && !downloading && !pruning && snapshot_sends.empty()) {
+      FinishStop();
+    }
   }
 
   void FinishStop() {
@@ -907,6 +943,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::optional<VoterChange> voter_change;
   RpcEndpoint::Lease route;
   std::map<std::pair<std::string, int>, std::shared_ptr<brpc::Channel>> channels;
+  std::map<uint64_t, brpc::CallId> snapshot_sends;
   RpcReply download_reply;
   std::stop_source download_stop;
   std::optional<TimeMs> timer;

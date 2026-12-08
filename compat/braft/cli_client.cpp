@@ -2,9 +2,9 @@
 
 #include <utility>
 
-#include "blocking_rpc.hpp"
 #include "cli.pb.h"
 #include "peer_lists.hpp"
+#include "rpc_call.hpp"
 
 namespace quorumkit::braft {
 namespace {

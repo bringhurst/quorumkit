@@ -2424,7 +2424,11 @@ void ReadLegacyConfigurationRecords() {
 }
 #endif
 
-void CatchUpFromSnapshot(bool registered) {
+enum class SnapshotCatchUp { kLocal, kRegistered, kStopSender };
+
+void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
+  const bool registered = scenario != SnapshotCatchUp::kLocal;
+  const bool stop_sender = scenario == SnapshotCatchUp::kStopSender;
   DataDirectory leader_directory;
   DataDirectory learner_directory;
   Server leader_server;
@@ -2441,7 +2445,10 @@ void CatchUpFromSnapshot(bool registered) {
   static SnapshotDisk disk;
   static const TestSnapshotStorage extension(disk);
   if (registered) {
-    braft::snapshot_storage_extension()->RegisterOrDie("catchup-snapshot", &extension);
+    [[maybe_unused]] static const bool installed = [] {
+      braft::snapshot_storage_extension()->RegisterOrDie("catchup-snapshot", &extension);
+      return true;
+    }();
   }
 
   auto options = leader_directory.Options(leader_app);
@@ -2469,12 +2476,20 @@ void CatchUpFromSnapshot(bool registered) {
   assert(saved.Result() == 0);
   assert(Submit(leader, "suffix") == 0);
 
+  std::promise<void> restoring;
+  auto entered = restoring.get_future();
+  std::promise<void> finish_restore;
+  auto release = finish_restore.get_future();
   learner_app.on_restore = [&] {
     braft::NodeStatus status;
     leader.get_status(&status);
     assert(status.stable_followers.empty() && status.unstable_followers.size() == 1);
     const auto& replication = status.unstable_followers.at(learner_server.peer());
     assert(replication.valid && replication.installing_snapshot && replication.flying_append_entries_size == 0);
+    if (stop_sender) {
+      restoring.set_value();
+      assert(release.wait_for(kWait) == std::future_status::ready);
+    }
   };
 
   options = learner_directory.Options(learner_app);
@@ -2494,6 +2509,21 @@ void CatchUpFromSnapshot(bool registered) {
 
   Done added;
   leader.add_peer(learner_server.peer(), &added);
+  if (stop_sender) {
+    assert(registered_sender && entered.wait_for(kWait) == std::future_status::ready);
+    leader.shutdown(nullptr);
+    leader.join();
+    std::unique_ptr<braft::SnapshotStorage> reopened(braft::SnapshotStorage::create(leader_directory.SnapshotUri()));
+    assert(reopened);
+    const auto opened = reopened->init();
+    finish_restore.set_value();
+    learner.shutdown(nullptr);
+    learner.join();
+    assert(opened == 0 && "snapshot reader still owns the stopped sender's store");
+    assert(added.Result() == braft::ENODESHUTDOWN);
+    return;
+  }
+
   const auto error = added.Result();
   if (error != 0) {
     braft::NodeStatus primary;
@@ -2540,6 +2570,11 @@ int main(int argc, char** argv) {
   }
 
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  if (argc == 2 && std::string_view(argv[1]) == "stop-snapshot-sender") {
+    CatchUpFromSnapshot(SnapshotCatchUp::kStopSender);
+    return 0;
+  }
+
   if (argc == 6 && std::string_view(argv[1]) == "round-trip-snapshot-fixture") {
     Server server;
     braft::LocalSnapshotStorage storage(argv[2]);
@@ -2634,7 +2669,10 @@ int main(int argc, char** argv) {
   BootstrapRegisteredLog(0);
   BootstrapRegisteredLog(42);
 #endif
-  CatchUpFromSnapshot(false);
-  CatchUpFromSnapshot(true);
+  CatchUpFromSnapshot(SnapshotCatchUp::kLocal);
+  CatchUpFromSnapshot(SnapshotCatchUp::kRegistered);
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  CatchUpFromSnapshot(SnapshotCatchUp::kStopSender);
+#endif
 #endif
 }

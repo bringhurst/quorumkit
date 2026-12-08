@@ -222,6 +222,10 @@ recovery. The backend also
 captures local images and opens readers for outgoing offers. Leave the
 local capture, load, reader, and prune callbacks unset in this mode. The
 backend owns publication, file locking, reader lifetimes, and cleanup.
+Stopping a live replica cancels its outgoing snapshot calls. Join waits
+for their readers to close before releasing the backend and the local
+directory locks. A receiver can finish loading an image it already
+published.
 
 Set `LiveReplica::Options::snapshot_read_limit` to share a byte budget
 across snapshot readers. A reader asks the budget before reading a file
