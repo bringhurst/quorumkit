@@ -282,7 +282,10 @@ commit through the returned index, within the invocation interval.
 `responses_in_real_time` compares two replies on a client path. If the
 first reply arrived before the second call, the first index is strictly
 smaller. An overlapping read and write can share an index. The read then
-sees that write.
+sees that write. `completed_replies` checks every recorded reply against
+one final commit sequence. Each write names its own command. Each read
+uses the value of that sequence through its observed index. A later
+crash or replay does not change either result.
 
 These steps refine the fixed voter application model. Building the
 sequential history with unanswered writes and relating the client steps

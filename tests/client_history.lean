@@ -52,9 +52,19 @@ example : (runClients (replacedRead ++ [.respond 1])).isNone = true := by decide
 
 /-- A fresh read starts after the new leader's write has answered. It
 waits for a later index and returns the value from that leader's prefix. -/
-example : (runClients (replacedRead ++ [.invoke .read, .submit 3 2] ++
-    ([.sendAppend 2 1 2 1, .append 0, .appendReply 0, .advanceCommit 2] : List Action).map
-      (fun action => .drive (.raft action)) ++ [.drive (.apply 2), .respond 3])).map
-    Client.State.replies = some [⟨3, 3, .value 37⟩, ⟨2, 2, .written⟩, ⟨0, 1, .written⟩] := by decide
+private def readAfterFailover : List Client.Action := replacedRead ++ [.invoke .read, .submit 3 2] ++
+  ([.sendAppend 2 1 2 1, .append 0, .appendReply 0, .advanceCommit 2] : List Action).map
+    (fun action => .drive (.raft action)) ++ [.drive (.apply 2), .respond 3]
+
+example : (runClients readAfterFailover).map Client.State.replies =
+    some [⟨3, 3, .value 37⟩, ⟨2, 2, .written⟩, ⟨0, 1, .written⟩] := by decide
+
+/-- Losing the applied sequence does not change earlier replies. The
+committed prefix still gives the read's value. -/
+example : (runClients (readAfterFailover ++ [.drive (.raft (.crash 2))])).map (fun state =>
+    let reply := state.replies.head?
+    let entries := committedEntries state.app.cluster.commits
+    (state.app.applied 2, reply, entries.foldl register.apply register.initial)) =
+    some (0, some ⟨3, 3, .value 37⟩, 37) := by decide
 
 end QuorumKit.ClusterHistory

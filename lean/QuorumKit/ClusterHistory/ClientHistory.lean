@@ -187,6 +187,30 @@ theorem response_origin_from {voters} {machine : Machine α} {first before after
   obtain ⟨invocation, earlier, began, command, fresh, wrote⟩ := request_origin reached later freshId _ assigned
   exact ⟨invocation, operation, write, entry, earlier, began, command, fresh, wrote, applied, term, reply⟩
 
+/-- The reply agrees with the sequential application through its index.
+A write names its command. A read sees the whole prefix at that index. -/
+def Reply.agreesWith (reply : Reply α) (machine : Machine α) (entries : List Entry) (operation : Operation) : Prop :=
+  match operation with
+  | .write value => reply.result = .written ∧ (entries[reply.index - 1]?).map Entry.command = some (value + 1)
+  | .read => reply.result = .value ((entries.take reply.index).foldl machine.apply machine.initial)
+
+/-- A longer committed log gives the same result at the reply's index. -/
+theorem Reply.agreesWith_extend {reply : Reply α} {machine : Machine α} {entries extended operation}
+    (agrees : reply.agreesWith machine entries operation) (covers : reply.index ≤ entries.length)
+    (longer : entries <+: extended) : reply.agreesWith machine extended operation := by
+  obtain ⟨suffix, rfl⟩ := longer
+  cases operation with
+  | write value =>
+    have slot : reply.index - 1 < entries.length := by
+      have present := agrees.2
+      cases found : entries[reply.index - 1]? with
+      | none => simp [found] at present
+      | some entry => exact (List.getElem?_eq_some_iff.mp found).choose
+    exact ⟨agrees.1, by rw [List.getElem?_append_left slot]; exact agrees.2⟩
+  | read =>
+    unfold agreesWith at agrees ⊢
+    rwa [List.take_append_of_le_length covers]
+
 /-- An executable reply step has a commit point in its invocation
 interval. A write's command is at its returned index. A read's value is the
 machine state at its returned index in that commit. -/
@@ -195,11 +219,9 @@ theorem response_commit_point {voters} {machine : Machine α} {first before afte
     (freshId : first.nextId ≤ id) (taken : before.step voters machine (.respond id) = some after) :
     ∃ invocation operation reply left right, Continues voters machine first invocation ∧
       InvokedAt voters machine invocation before id operation ∧
-      after.replies = reply :: before.replies ∧
+      reply.id = id ∧ after.replies = reply :: before.replies ∧
       CommitPoint voters invocation.app.cluster left right before.app.cluster reply.index ∧
-      match operation with
-      | .write value => ((committedEntries right.commits)[reply.index - 1]?).map Entry.command = some (value + 1)
-      | .read => reply.result = .value (((committedEntries right.commits).take reply.index).foldl machine.apply machine.initial) := by
+      reply.agreesWith machine (committedEntries right.commits) operation := by
   obtain ⟨invocation, operation, write, entry, earlier, began, command, fresh, wrote, applied, term, reply⟩ :=
     response_origin_from reached later freshId taken
   have incoming := began.reached.application_reached.cluster_reached
@@ -208,13 +230,13 @@ theorem response_commit_point {voters} {machine : Machine α} {first before afte
   cases operation with
   | write value =>
     obtain ⟨left, right, point, committed⟩ := observed.write_commit_point incoming path write.leader fresh wrote term applied
-    refine ⟨invocation, .write value, _, left, right, earlier, began, reply, point, ?_⟩
+    refine ⟨invocation, .write value, _, left, right, earlier, began, rfl, reply, point, rfl, ?_⟩
     change ((committedEntries right.commits)[write.prior.length + 1 - 1]?).map Entry.command = some (value + 1)
     simpa [committed, Operation.command] using command
   | read =>
     obtain ⟨left, right, point, result⟩ := observed.observation_commit_point incoming path write.leader machine.initial
       machine.apply fresh wrote term applied
-    exact ⟨invocation, .read, _, left, right, earlier, began, reply, point, congrArg Result.value result⟩
+    exact ⟨invocation, .read, _, left, right, earlier, began, rfl, reply, point, congrArg Result.value result⟩
 
 /-- A reply's index falls between the committed lengths at invocation
 and response. The lower bound also holds at any earlier state in the
@@ -225,7 +247,7 @@ theorem response_index {voters} {machine : Machine α} {first before after id}
     ∃ reply, after.replies = reply :: before.replies ∧
       (committedEntries first.app.cluster.commits).length < reply.index ∧
       reply.index ≤ (committedEntries after.app.cluster.commits).length := by
-  obtain ⟨invocation, _, reply, _, _, earlier, began, added, point, _⟩ := response_commit_point reached later freshId taken
+  obtain ⟨invocation, _, reply, _, _, earlier, began, _, added, point, _⟩ := response_commit_point reached later freshId taken
   have atFirst := reached.application_reached.cluster_reached
   have toCommit := earlier.cluster_continues.trans point.incoming
   have low := (toCommit.committed_entries_grow atFirst).length_le
@@ -246,5 +268,57 @@ theorem responses_in_real_time {voters} {machine : Machine α} {a b c d call fir
   obtain ⟨right, secondReply, past, _⟩ := response_index (.next first _ answer)
     (between.trans invoked.continues) unallocated nextAnswer
   exact ⟨left, right, firstReply, secondReply, Nat.lt_of_le_of_lt covered past⟩
+
+/-- The response's call and reply are both on a path to the final state.
+Its meaning is unchanged when later commits extend the log. -/
+def Completed (voters : List Peer) (machine : Machine α) (last : State α)
+    (operation : Operation) (reply : Reply α) : Prop :=
+  (0 < reply.index ∧ reply.index ≤ (committedEntries last.app.cluster.commits).length) ∧
+  reply.agreesWith machine (committedEntries last.app.cluster.commits) operation ∧
+  ∃ invocation before after, InvokedAt voters machine invocation before reply.id operation ∧
+    before.step voters machine (.respond reply.id) = some after ∧
+    after.replies = reply :: before.replies ∧ Continues voters machine after last
+
+private theorem Completed.follow {voters} {machine : Machine α} {first last operation reply}
+    (answered : Completed voters machine first operation reply) (firstReached : Reached voters machine first)
+    (later : Continues voters machine first last) : Completed voters machine last operation reply := by
+  obtain ⟨⟨positive, covered⟩, agrees, call, before, after, began, taken, added, path⟩ := answered
+  have grows := later.cluster_continues.committed_entries_grow firstReached.application_reached.cluster_reached
+  exact ⟨⟨positive, Nat.le_trans covered grows.length_le⟩, Reply.agreesWith_extend agrees covered grows,
+    call, before, after, began, taken, added, path.trans later⟩
+
+private theorem response_completed {voters} {machine : Machine α} {before after : State α} {id}
+    (reached : Reached voters machine before) (taken : before.step voters machine (.respond id) = some after) :
+    ∃ operation reply, after.replies = reply :: before.replies ∧ Completed voters machine after operation reply := by
+  obtain ⟨call, operation, reply, left, right, _, began, slot, added, point, agrees⟩ :=
+    response_commit_point .initial reached.from_initial (Nat.zero_le id) taken
+  have grows := point.entries_prefix began.reached.application_reached.cluster_reached
+  rw [← response_keeps_application taken] at grows
+  refine ⟨operation, reply, added, ⟨Nat.zero_lt_of_lt point.pending, Nat.le_trans point.covered grows.length_le⟩,
+    Reply.agreesWith_extend agrees point.covered grows, call, before, after, ?_, ?_, added, .here⟩
+  · rwa [slot]
+  · rwa [slot]
+
+/-- Every reply in a client history matches the final commit sequence.
+This includes replies given before a crash or an interrupted append. -/
+theorem Reached.completed_replies {voters} {machine : Machine α} {last}
+    (reached : Reached voters machine last) {reply} (member : reply ∈ last.replies) :
+    ∃ operation, Completed voters machine last operation reply := by
+  induction reached with
+  | initial => simp at member
+  | @next before after prior action taken ih =>
+    have later : Continues voters machine before after := .next .here action taken
+    have previous (old : reply ∈ before.replies) : ∃ operation, Completed voters machine after operation reply := by
+      obtain ⟨operation, completed⟩ := ih old
+      exact ⟨operation, completed.follow prior later⟩
+    have same := step_replies taken
+    cases action with
+    | drive _ | invoke _ | submit _ _ => exact previous (same ▸ member)
+    | respond id =>
+      obtain ⟨operation, newReply, added, completed⟩ := response_completed prior taken
+      rw [added, List.mem_cons] at member
+      rcases member with rfl | earlier
+      · exact ⟨operation, completed⟩
+      · exact previous earlier
 
 end QuorumKit.ClusterHistory.Client
