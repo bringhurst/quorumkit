@@ -445,9 +445,17 @@ match and the log tip stays put. When it discards the suffix,
 `installSnapshot_replaces_tip` shows that the snapshot position becomes
 the new log tip.
 
+[SnapshotPrefix.lean][snapshot-prefix] connects the term check to command
+identity. If an image contains a committed prefix, the matching term at
+its last index identifies the same commands on the receiver. Replaying
+the kept suffix from the image's applied value gives the value of the
+original log. The proof can follow the image from capture through writes
+and restarts in the fixed voter history.
+
 The host reports the term at the local boundary, publishes the snapshot,
-and then removes old log records. These lemmas do not verify the snapshot
-contents or prove crash recovery and application restore.
+and then removes old log records. It must write and load the image that
+represents that applied state. Publication, compaction, and reopen still
+need a proof together.
 
 ## End-to-end proof work
 
@@ -677,3 +685,4 @@ them as a source for a rule.
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
+[snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean
