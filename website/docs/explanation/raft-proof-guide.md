@@ -279,10 +279,14 @@ requests in the history. [Client history][client-history] follows a reply
 back to its invocation. The submitted proposal was absent at invocation.
 `response_commit_point` uses that fact to place each reply at its first
 commit through the returned index, within the invocation interval.
+`responses_in_real_time` compares two replies on a client path. If the
+first reply arrived before the second call, the first index is strictly
+smaller. An overlapping read and write can share an index. The read then
+sees that write.
 
-These steps refine the fixed voter application model. Ordering a whole
-history of replies and relating the client steps to the native host
-still need separate proofs.
+These steps refine the fixed voter application model. Building the
+sequential history with unanswered writes and relating the client steps
+to the native host still need separate proofs.
 
 ### Follow a voter change
 
