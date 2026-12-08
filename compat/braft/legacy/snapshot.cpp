@@ -8,6 +8,7 @@
 #endif
 #include <brpc/channel.h>
 #include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -224,37 +225,43 @@ class Reader final : public ::braft::SnapshotReader {
 };
 
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
-// The stock reader layout has no room for a directory pin or an export.
-struct SnapshotReaders {
-  std::mutex mutex;
-  std::map<const ::braft::SnapshotReader*, std::shared_ptr<Reader>> readers;
+// Stock objects keep their layout. The backing objects own the stage,
+// directory pin and export.
+template <typename Base, typename Backing>
+class SnapshotHandles {
+ public:
+  void Add(const Base* key, std::unique_ptr<Backing> backing) {
+    std::scoped_lock lock(mutex_);
+    handles_.emplace(key, std::move(backing));
+  }
+
+  std::shared_ptr<Backing> Find(const Base* key) {
+    std::scoped_lock lock(mutex_);
+    const auto found = handles_.find(key);
+    return found != handles_.end() ? found->second : nullptr;
+  }
+
+  void Remove(const Base* key) {
+    typename decltype(handles_)::node_type closing;
+    {
+      std::scoped_lock lock(mutex_);
+      closing = handles_.extract(key);
+    }
+  }
+
+ private:
+  std::mutex mutex_;
+  std::map<const Base*, std::shared_ptr<Backing>> handles_;
 };
 
-SnapshotReaders& Readers() {
-  static auto* const readers = new SnapshotReaders;
+SnapshotHandles<::braft::SnapshotReader, Reader>& Readers() {
+  static auto* const readers = new SnapshotHandles<::braft::SnapshotReader, Reader>;
   return *readers;
 }
 
-void KeepReader(const ::braft::SnapshotReader* key, std::unique_ptr<Reader> reader) {
-  auto& registry = Readers();
-  std::scoped_lock lock(registry.mutex);
-  registry.readers.emplace(key, std::move(reader));
-}
-
-std::shared_ptr<Reader> FindReader(const ::braft::SnapshotReader* key) {
-  auto& registry = Readers();
-  std::scoped_lock lock(registry.mutex);
-  const auto found = registry.readers.find(key);
-  return found != registry.readers.end() ? found->second : nullptr;
-}
-
-void ReleaseReader(const ::braft::SnapshotReader* key) {
-  auto& registry = Readers();
-  decltype(registry.readers)::node_type closing;
-  {
-    std::scoped_lock lock(registry.mutex);
-    closing = registry.readers.extract(key);
-  }
+SnapshotHandles<::braft::SnapshotWriter, Writer>& Writers() {
+  static auto* const writers = new SnapshotHandles<::braft::SnapshotWriter, Writer>;
+  return *writers;
 }
 #endif
 
@@ -264,7 +271,7 @@ LocalSnapshots* ReaderOwner(::braft::SnapshotReader* reader) {
   }
 
 #ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
-  if (const auto local = FindReader(reader)) {
+  if (const auto local = Readers().Find(reader)) {
     return local->Owner();
   }
 #endif
@@ -325,7 +332,9 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
     return 0;
   }
 
-  ::braft::SnapshotWriter* create() override {
+  ::braft::SnapshotWriter* create() override { return CreateWriter().release(); }
+
+  std::unique_ptr<Writer> CreateWriter() {
     std::scoped_lock lock(mutex_);
     if (const int error = Ready()) {
       errno = error;
@@ -339,30 +348,34 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
       return nullptr;
     }
 
-    return new Writer(this, std::move(stage));
+    return std::make_unique<Writer>(this, std::move(stage));
   }
 
   int close(::braft::SnapshotWriter* writer) override {
-    std::scoped_lock lock(mutex_);
     auto* local = dynamic_cast<Writer*>(writer);
     if (!local || local->Owner() != this) {
       return EINVAL;
     }
 
-    std::unique_ptr<Writer> closed(local);
+    const std::unique_ptr<Writer> closing(local);
+    return CloseWriter(*closing);
+  }
+
+  int CloseWriter(Writer& writer) {
+    std::scoped_lock lock(mutex_);
     if (const int error = Ready()) {
       return error;
     }
 
-    if (!closed->ok()) {
-      return closed->error_code();
+    if (!writer.ok()) {
+      return writer.error_code();
     }
 
-    if (auto ec = closed->Seal()) {
+    if (auto ec = writer.Seal()) {
       return ec.value();
     }
 
-    return Publish(closed->Stage()).value();
+    return Publish(writer.Stage()).value();
   }
 
   ::braft::SnapshotReader* open() override { return OpenAt({}); }
@@ -859,40 +872,94 @@ namespace {
 
 namespace legacy = quorumkit::braft::legacy;
 
+constexpr char kSnapshotMetadata[] = "/__raft_snapshot_meta";
+
 }  // namespace
+
+LocalSnapshotWriter::LocalSnapshotWriter(const std::string& path, FileSystemAdaptor* fs) : _path(path), _fs(fs) {}
+
+LocalSnapshotWriter::~LocalSnapshotWriter() { legacy::Writers().Remove(this); }
+
+int LocalSnapshotWriter::init() { return legacy::Writers().Find(this) ? 0 : EINVAL; }
+
+int64_t LocalSnapshotWriter::snapshot_index() {
+  return _meta_table.has_meta() ? _meta_table.meta().last_included_index() : 0;
+}
+
+int LocalSnapshotWriter::save_meta(const SnapshotMeta& meta) {
+  if (!meta.IsInitialized()) {
+    return -1;
+  }
+
+  _meta_table.set_meta(meta);
+  return 0;
+}
+
+int LocalSnapshotWriter::add_file(const std::string& name, const google::protobuf::Message* metadata) {
+  static const LocalFileMeta empty;
+  const auto* local = metadata ? dynamic_cast<const LocalFileMeta*>(metadata) : &empty;
+  if (!local || (local->has_source() && local->source() != FILE_SOURCE_LOCAL) || name == "__raft_snapshot_meta" ||
+      name == "__raft_snapshot_meta.tmp") {
+    return -1;
+  }
+
+  return _meta_table.add_file(name, *local);
+}
+
+int LocalSnapshotWriter::remove_file(const std::string& name) { return _meta_table.remove_file(name); }
+
+void LocalSnapshotWriter::list_files(std::vector<std::string>* files) { _meta_table.list_files(files); }
+
+int LocalSnapshotWriter::get_file_meta(const std::string& name, google::protobuf::Message* meta) {
+  auto* local = dynamic_cast<LocalFileMeta*>(meta);
+  return !meta || local ? _meta_table.get_file_meta(name, local) : -1;
+}
+
+int LocalSnapshotWriter::sync() {
+  if (!ok()) {
+    return -1;
+  }
+
+  const int result = _meta_table.save_to_file(_fs.get(), _path + kSnapshotMetadata);
+  if (result != 0) {
+    set_error(EIO, "Cannot sync snapshot metadata");
+  }
+
+  return result;
+}
 
 LocalSnapshotReader::LocalSnapshotReader(const std::string& path, butil::EndPoint addr, FileSystemAdaptor* fs,
                                          SnapshotThrottle* throttle)
     : _path(path), _addr(addr), _reader_id(0), _fs(fs), _snapshot_throttle(throttle) {}
 
-LocalSnapshotReader::~LocalSnapshotReader() { legacy::ReleaseReader(this); }
+LocalSnapshotReader::~LocalSnapshotReader() { legacy::Readers().Remove(this); }
 
-int LocalSnapshotReader::init() { return legacy::FindReader(this) ? 0 : EINVAL; }
+int LocalSnapshotReader::init() { return legacy::Readers().Find(this) ? 0 : EINVAL; }
 
 int64_t LocalSnapshotReader::snapshot_index() {
-  const auto reader = legacy::FindReader(this);
+  const auto reader = legacy::Readers().Find(this);
   return reader ? reader->Manifest().index : 0;
 }
 
 int LocalSnapshotReader::load_meta(SnapshotMeta* meta) {
-  const auto reader = legacy::FindReader(this);
+  const auto reader = legacy::Readers().Find(this);
   return reader && meta ? reader->load_meta(meta) : -1;
 }
 
 std::string LocalSnapshotReader::generate_uri_for_copy() {
-  const auto reader = legacy::FindReader(this);
+  const auto reader = legacy::Readers().Find(this);
   return reader ? reader->generate_uri_for_copy() : std::string{};
 }
 
 void LocalSnapshotReader::list_files(std::vector<std::string>* files) {
-  if (const auto reader = legacy::FindReader(this); reader && files) {
+  if (const auto reader = legacy::Readers().Find(this); reader && files) {
     reader->list_files(files);
     std::ranges::sort(*files);
   }
 }
 
 int LocalSnapshotReader::get_file_meta(const std::string& filename, google::protobuf::Message* meta) {
-  const auto reader = legacy::FindReader(this);
+  const auto reader = legacy::Readers().Find(this);
   return reader ? reader->get_file_meta(filename, meta) : -1;
 }
 
@@ -911,19 +978,56 @@ int LocalSnapshotStorage::init() {
 
   return store->Init([](std::unique_ptr<legacy::Reader> reader) -> SnapshotReader* {
     std::unique_ptr<SnapshotReader> stock(new LocalSnapshotReader(reader->get_path(), {}, nullptr, nullptr));
-    legacy::KeepReader(stock.get(), std::move(reader));
+    legacy::Readers().Add(stock.get(), std::move(reader));
     return stock.release();
   });
 }
 
 SnapshotWriter* LocalSnapshotStorage::create() {
   auto* store = legacy::Backing(this, _path);
-  return store ? store->create() : nullptr;
+  auto writer = store ? store->CreateWriter() : nullptr;
+  if (!writer) {
+    return nullptr;
+  }
+
+  std::unique_ptr<SnapshotWriter> stock(new LocalSnapshotWriter(writer->get_path(), default_file_system()));
+  legacy::Writers().Add(stock.get(), std::move(writer));
+  return stock.release();
 }
 
 int LocalSnapshotStorage::close(SnapshotWriter* writer) {
   auto* store = legacy::Backing(this, _path);
-  return store ? store->close(writer) : EINVAL;
+  const auto local = legacy::Writers().Find(writer);
+  if (!store || !local || local->Owner() != store) {
+    return EINVAL;
+  }
+
+  const std::unique_ptr<SnapshotWriter> closing(writer);
+  if (!closing->ok()) {
+    return closing->error_code();
+  }
+
+  auto& table = static_cast<LocalSnapshotWriter&>(*closing)._meta_table;
+  if (!table.has_meta() || local->save_meta(table.meta()) != 0) {
+    return EINVAL;
+  }
+
+  std::vector<std::string> files;
+  table.list_files(&files);
+  for (const auto& name : files) {
+    LocalFileMeta meta;
+    if (table.get_file_meta(name, &meta) != 0 || local->add_file(name, &meta) != 0) {
+      return EINVAL;
+    }
+  }
+
+  // Seal checks every payload and writes a fresh manifest. Drop any
+  // metadata written by sync() before running that check.
+  if (unlink((closing->get_path() + kSnapshotMetadata).c_str()) != 0 && errno != ENOENT) {
+    return errno;
+  }
+
+  return store->CloseWriter(*local);
 }
 
 SnapshotReader* LocalSnapshotStorage::open() {

@@ -1118,6 +1118,12 @@ void CreateLocalSnapshots() {
   const auto write = [](braft::SnapshotStorage& storage, int64_t index, std::string_view payload) {
     auto* writer = storage.create();
     assert(writer);
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+    auto* local = dynamic_cast<braft::LocalSnapshotWriter*>(writer);
+    assert(local && local->init() == 0 && local->snapshot_index() == 0);
+    assert(local->file_system() == braft::default_file_system());
+#endif
+
     const auto directory = std::filesystem::path(writer->get_path());
     std::filesystem::create_directory(directory / "nested");
     std::ofstream(directory / "nested/state") << payload;
@@ -1134,6 +1140,16 @@ void CreateLocalSnapshots() {
     meta.add_peers("127.0.0.1:8500:7");
     meta.add_old_peers("127.0.0.1:8501:7");
     assert(writer->save_meta(meta) == 0);
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+    assert(local->snapshot_index() == index && local->sync() == 0);
+    braft::LocalSnapshotMetaTable saved;
+    assert(saved.load_from_file(local->file_system(), (directory / "__raft_snapshot_meta").string()) == 0);
+    assert(saved.has_meta() && saved.meta().last_included_index() == index);
+    assert(saved.get_file_meta("nested/state", &file) == 0 && file.user_meta() == "application meta");
+    assert(writer->remove_file("nested/state") == 0 && writer->get_file_meta("nested/state", nullptr) != 0);
+    assert(writer->add_file("nested/state", &file) == 0);
+#endif
+
     assert(storage.close(writer) == 0);
   };
 
@@ -1166,15 +1182,26 @@ void CreateLocalSnapshots() {
   write(*store, 5, "second");
   read(*old, 4, "first");
 
-  auto* incomplete = store->create();
-  assert(incomplete);
-  const auto incomplete_path = incomplete->get_path();
-  assert(store->close(incomplete) != 0);
-  assert(!std::filesystem::exists(incomplete_path));
-
   auto busy = create();
   assert(busy && busy->init() != 0);
   assert(busy->close(old) == EINVAL);
+
+  auto* incomplete = store->create();
+  assert(incomplete);
+  const auto incomplete_path = incomplete->get_path();
+  assert(busy->close(incomplete) == EINVAL && std::filesystem::exists(incomplete_path));
+  assert(store->close(incomplete) != 0);
+  assert(!std::filesystem::exists(incomplete_path));
+
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  auto* failed = dynamic_cast<braft::LocalSnapshotWriter*>(store->create());
+  assert(failed);
+  const auto failed_path = std::filesystem::path(failed->get_path());
+  assert(std::filesystem::create_directory(failed_path / "__raft_snapshot_meta.tmp"));
+  assert(failed->sync() != 0 && failed->error_code() == EIO);
+  assert(store->close(failed) == EIO && !std::filesystem::exists(failed_path));
+#endif
+
   assert(!braft::SnapshotStorage::destroy(uri).ok());
   assert(store->close(old) == 0 && !std::filesystem::exists(old_path));
   store.reset();
