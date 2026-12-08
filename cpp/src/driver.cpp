@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <new>
 #include <set>
 #include <utility>
 
@@ -29,7 +30,50 @@ std::set<std::string> Voters(const VoterConfiguration& configuration) {
   return peers;
 }
 
+std::vector<LogEntryView> EntryViews(std::span<const LogEntry> entries) {
+  std::vector<LogEntryView> views;
+  views.reserve(entries.size());
+  for (const auto& entry : entries) {
+    views.push_back({entry.term, entry.kind, entry.data, entry.voters.peers, entry.voters.old_peers});
+  }
+
+  return views;
+}
+
+std::error_code AppendPending() { return std::make_error_code(std::errc::operation_in_progress); }
+
 }  // namespace
+
+AppendWrite::Completion::Completion(std::shared_ptr<const Ticket> ticket, std::error_code error)
+    : ticket_(std::move(ticket)), error_(error) {}
+
+AppendWrite::Completion AppendWrite::Run() && {
+  auto run = std::exchange(run_, {});
+  if (!run) {
+    return {std::exchange(ticket_, {}), std::make_error_code(std::errc::invalid_argument)};
+  }
+
+  std::error_code ec;
+  try {
+    ec = run();
+  } catch (const std::bad_alloc&) {
+    ec = std::make_error_code(std::errc::not_enough_memory);
+  }
+
+  return {std::exchange(ticket_, {}), ec};
+}
+
+AppendWrite::Completion AppendWrite::Cancel() && {
+  run_ = {};
+  return {std::exchange(ticket_, {}), std::make_error_code(std::errc::operation_canceled)};
+}
+
+struct Driver::PendingAppend {
+  std::shared_ptr<const AppendWrite::Ticket> ticket;
+  Status before;
+  protocol::AppendHeader header;
+  detail::ReplicaState::PreparedAppend plan;
+};
 
 Driver::Driver(std::unique_ptr<detail::ReplicaState> replica, std::string self, DriverOptions options, TimeMs now,
                uint64_t applied, Apply apply, FollowingChanged following_changed)
@@ -107,9 +151,11 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
                                             position.index, std::move(apply), startup.following_changed));
 }
 
+std::error_code Driver::StoreReady() const { return pending_append_ ? AppendPending() : stop_error_; }
+
 std::error_code Driver::GetStatus(Status& status) const {
-  if (stop_error_) {
-    return stop_error_;
+  if (auto ec = StoreReady()) {
+    return ec;
   }
 
   return replica_->GetStatus(status);
@@ -166,8 +212,8 @@ std::optional<TimeMs> Driver::NextDeadline() const {
 uint64_t Driver::AppliedIndex() const { return applied_; }
 
 std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
-  if (stop_error_) {
-    return stop_error_;
+  if (auto ec = StoreReady()) {
+    return ec;
   }
 
   if (index == 0) {
@@ -200,7 +246,9 @@ std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedDat
   return {};
 }
 
-std::vector<OutboundRequest> Driver::TakeRequests() { return std::exchange(outgoing_, {}); }
+std::vector<OutboundRequest> Driver::TakeRequests() {
+  return pending_append_ ? std::vector<OutboundRequest>{} : std::exchange(outgoing_, {});
+}
 
 void Driver::ResetElection() {
   random_state_ += 0x9e3779b97f4a7c15ULL;
@@ -230,6 +278,10 @@ void Driver::ResetVoterCatchup() {
 }
 
 std::error_code Driver::AdvanceClock(TimeMs now) {
+  if (pending_append_) {
+    return AppendPending();
+  }
+
   if (now < now_) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -625,6 +677,57 @@ std::error_code Driver::ReceiveAppend(TimeMs now, const protocol::AppendHeader& 
   return {};
 }
 
+std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest request, AppendWrite& write) {
+  if (write.ticket_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  std::error_code ec;
+  auto plan = replica_->PrepareReceiveAppend(request.header, EntryViews(request.entries), ec);
+  if (!plan) {
+    return EndEvent(before, ec);
+  }
+
+  AppendWrite job;
+  job.ticket_ = std::make_shared<const AppendWrite::Ticket>();
+  job.run_ = [store = replica_->PinStorage(), writes = plan->writes, entries = std::move(request.entries)] {
+    return writes.Run(*store, EntryViews(entries));
+  };
+  pending_append_ =
+      std::make_unique<PendingAppend>(PendingAppend{job.ticket_, before, std::move(request.header), std::move(*plan)});
+  write = std::move(job);
+  return {};
+}
+
+std::error_code Driver::CompleteAppend(TimeMs now, const AppendWrite::Completion& completion,
+                                       protocol::AppendResponse& reply) {
+  if (!pending_append_ || pending_append_->ticket != completion.ticket_ || now < now_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  auto pending = std::move(pending_append_);
+  now_ = now;
+  protocol::AppendResponse response;
+  bool contact = false;
+  const auto result =
+      replica_->FinishReceiveAppend(pending->header, std::move(pending->plan), completion.error_, response, contact);
+  if (contact) {
+    vote_wait_started_ = now;
+  }
+
+  if (auto ec = EndEvent(pending->before, result, contact)) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
 std::error_code Driver::ReceiveTransfer(TimeMs now, const protocol::TransferRequest& request,
                                         protocol::TransferResponse& reply) {
   Status before;
@@ -839,8 +942,8 @@ std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, s
 }
 
 std::error_code Driver::SetReadOnly(bool read_only) {
-  if (stop_error_) {
-    return stop_error_;
+  if (auto ec = StoreReady()) {
+    return ec;
   }
 
   return replica_->SetReadOnly(read_only);

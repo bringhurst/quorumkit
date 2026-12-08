@@ -434,12 +434,16 @@ state without changing its live handle. It saves term and vote before
 writing the log suffix. It installs the new handle after the required
 writes finish. An error stops the follower and leaves the reply unset.
 
-The public storage API is synchronous. An async driver would hand
-immutable write work to the host
-and process completions on the same serialized driver. While that work is
-pending, it must defer other protocol changes, apply, and read results.
-The host must drain old I/O before reopening the store. Ignoring a stale
-completion cannot undo a write made by an old worker.
+`Driver::PrepareAppend` hands the host a job that owns the write plan and
+request bytes. It runs the existing storage calls in order. The driver
+keeps the next Lean state on its own thread and waits for the matching
+completion before it can apply or reply. Other driver events and reads
+wait. The host must drain old I/O before reopening the store. Ignoring
+a stale completion cannot undo a write made by an old worker.
+
+The Lean model proves the prepare and completion rules. It assumes the
+host follows that I/O contract. It does not prove C++ object lifetime,
+thread handoff, or the behavior of a storage implementation.
 
 1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive

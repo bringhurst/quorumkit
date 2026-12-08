@@ -1,4 +1,5 @@
 #include <cassert>
+#include <future>
 #include <utility>
 
 #include "memory_storage.hpp"
@@ -1069,7 +1070,7 @@ void RecoverAfterPartialFollowerRepair(std::size_t written) {
   assert(applied == std::vector<std::string>{"committed"});
 
   constexpr LogEntryView replacement[] = {{.term = 2, .kind = EntryKind::kData, .data = "new"},
-                                           {.term = 2, .kind = EntryKind::kData, .data = "next"}};
+                                          {.term = 2, .kind = EntryKind::kData, .data = "next"}};
   append.leader_commit = 3;
   disk.fail_suffix_after = written;
   reply = {.term = 99, .success = false, .last_index = 0};
@@ -1085,6 +1086,112 @@ void RecoverAfterPartialFollowerRepair(std::size_t written) {
   assert(driver && !ec && applied.empty());
   assert(!driver->ReceiveAppend(5, append, replacement, reply) && reply.success);
   assert((applied == std::vector<std::string>{"committed", "new", "next"}));
+}
+
+void CompleteFollowerWriteOffThread() {
+  Disk disk;
+  disk.term_vote = {.term = 1, .voted_for = "b"};
+  disk.fail_suffix_after = 1;
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t index, const LogEntry& entry) {
+    assert(index == applied.size() + 1);
+    applied.push_back(entry.data);
+    return std::error_code{};
+  };
+
+  std::error_code ec;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now, apply, ec);
+  };
+  auto driver = open(0);
+  assert(driver && !ec);
+
+  const protocol::AppendRequest request{
+      .header = {.route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {}, .leader_commit = 2},
+      .entries = {{.term = 2, .kind = EntryKind::kData, .data = "first", .voters = {}},
+                  {.term = 2, .kind = EntryKind::kData, .data = "second", .voters = {}}}};
+  AppendWrite write;
+  assert(!driver->PrepareAppend(1, request, write));
+  assert(disk.term_vote.term == 1 && disk.log.empty() && applied.empty());
+
+  std::promise<void> entered;
+  std::promise<void> resume;
+  auto resumed = resume.get_future();
+  disk.before_replace = [&] {
+    assert(disk.term_vote.term == 2 && !disk.term_vote.voted_for);
+    entered.set_value();
+    resumed.wait();
+  };
+  auto io = std::async(std::launch::async, [job = std::move(write)]() mutable { return std::move(job).Run(); });
+  entered.get_future().wait();
+  const auto pending = std::errc::operation_in_progress;
+  protocol::AppendResponse reply{.term = 99, .success = false, .last_index = 0};
+  std::optional<AppliedData> data;
+  assert(driver->Tick(400) == pending && driver->TakeRequests().empty() && !driver->NextDeadline());
+  assert(driver->PrepareAppend(400, request, write) == pending);
+  assert(driver->ReceiveAppend(400, request.header, {}, reply) == pending);
+  assert(driver->ReadAppliedData(1, data) == pending && driver->SetReadOnly(true) == pending);
+  assert(driver->CheckReadBarrier({.term = 2, .index = 1}) == pending);
+  assert(applied.empty() && reply.term == 99);
+  resume.set_value();
+  const auto failed = io.get();
+
+  assert(driver->Tick(400) == pending && applied.empty());
+  assert(driver->CompleteAppend(2, failed, reply) == std::errc::io_error);
+  assert(reply.term == 99 && applied.empty() && disk.log.size() == 1 && disk.log.front().data == "first");
+  assert(driver->Tick(3) == std::errc::io_error);
+  driver.reset();
+
+  disk.before_replace = {};
+  disk.fail_suffix_after.reset();
+  driver = open(4);
+  assert(driver && !ec && !driver->PrepareAppend(5, request, write));
+  assert(driver->CompleteAppend(400, failed, reply) == std::errc::invalid_argument);
+  const auto done = std::move(write).Run();
+  assert(disk.log.size() == 2 && applied.empty());
+  assert(!driver->CompleteAppend(6, done, reply) && reply.success && reply.last_index == 2);
+  assert((applied == std::vector<std::string>{"first", "second"}));
+  assert(driver->CompleteAppend(7, done, reply) == std::errc::invalid_argument);
+
+  auto canceled = request;
+  canceled.header.term = 3;
+  assert(!driver->PrepareAppend(7, std::move(canceled), write));
+  const auto canceled_io = std::move(write).Cancel();
+  assert(driver->CompleteAppend(8, canceled_io, reply) == std::errc::operation_canceled);
+  assert(disk.term_vote.term == 2 && applied.size() == 2 && reply.term == 2);
+}
+
+void PinStoreWhileWriting() {
+  Disk disk;
+  bool closed = false;
+  disk.on_close = [&] { closed = true; };
+  std::promise<void> entered;
+  std::promise<void> resume;
+  auto resumed = resume.get_future();
+  disk.before_replace = [&] {
+    entered.set_value();
+    resumed.wait();
+  };
+
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  AppendWrite write;
+  assert(!driver->PrepareAppend(
+      1,
+      {.header = {.route = {.group = "g", .from = "b", .to = "a"}, .term = 1, .previous = {}, .leader_commit = 0},
+       .entries = {{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}}}},
+      write));
+  auto io = std::async(std::launch::async, [job = std::move(write)]() mutable { return std::move(job).Run(); });
+  entered.get_future().wait();
+  driver.reset();
+  assert(!closed);
+  resume.set_value();
+  (void)io.get();
+  assert(closed && disk.log.size() == 1);
 }
 
 void BatchDataToTarget() {
@@ -1313,6 +1420,8 @@ int main() {
   quorumkit::RecoverAfterFollowerWriteFailure(true);
   quorumkit::RecoverAfterPartialFollowerRepair(0);
   quorumkit::RecoverAfterPartialFollowerRepair(1);
+  quorumkit::CompleteFollowerWriteOffThread();
+  quorumkit::PinStoreWhileWriting();
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
   quorumkit::CheckVoterChangeBudget();
