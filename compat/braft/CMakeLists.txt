@@ -204,6 +204,13 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_system.cpp)
     target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_SYSTEM=1)
 
+    if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/file_reader.h" AND
+       EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/macros.h")
+      list(APPEND header_names file_reader.h macros.h)
+      target_sources(quorumkit_braft_cpp_node PRIVATE legacy/file_reader.cpp)
+      target_compile_definitions(quorumkit_braft_cpp_node PUBLIC QUORUMKIT_BRAFT_FILE_READER=1)
+    endif()
+
     if(EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/protobuf_file.h")
       list(APPEND header_names protobuf_file.h)
       target_sources(quorumkit_braft_cpp_node PRIVATE legacy/protobuf_file.cpp)

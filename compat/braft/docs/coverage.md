@@ -137,6 +137,13 @@ The shim uses its usual local storage path and rejects custom adaptors.
 The package also links the buffered sequential read and write base classes
 for callers that use those helpers directly.
 
+With `file_reader.h` and `macros.h`, the shim also links
+`braft::LocalDirReader`. It opens a snapshot through its filesystem
+adaptor and reads one file at a time. Finish one file before switching
+to another. A read that overlaps an active read returns `EAGAIN`.
+The reader closes the current file and snapshot when it is destroyed.
+This class reads files for callers. It does not register a wire reader.
+
 With `protobuf_file.h`, callers can use `braft::ProtoBufFile` with the default
 or a custom file adaptor. The file stores a four-byte big-endian length and
 a serialized protobuf message. A synced POSIX save syncs the file and its
