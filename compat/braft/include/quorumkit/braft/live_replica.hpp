@@ -46,6 +46,9 @@ class LiveRuntime final {
 
   [[nodiscard]] std::string Address() const;
   [[nodiscard]] bool CliEnabled() const;
+  [[nodiscard]] std::error_code ExportSnapshot(const PublishedSnapshot& snapshot, std::string_view address,
+                                               SnapshotExport& offer,
+                                               std::shared_ptr<const SnapshotRateLimit> rate_limit = {});
 
  private:
   friend class LiveReplica;

@@ -227,8 +227,16 @@ credit at the throttle's retry interval. The throttle flag for snapshot
 installs also controls the byte budget here. Standalone callers manage
 the number of concurrent copies.
 
-The factory uses POSIX storage. Serving through `generate_uri_for_copy`
-and custom filesystems are still unsupported.
+With `snapshot.h` and the file service schemas, `local://` returns a
+`braft::LocalSnapshotStorage`. To serve a snapshot, register the server
+with `braft::add_service` or `AttachNodeServices`. Set its address with
+`set_server_addr` before opening the reader. The reader's
+`generate_uri_for_copy` registers a file reader on that service. Close
+the snapshot reader to remove its URI. Keep the service running while
+copies use the URI. The file RPC uses the server's authorization policy.
+
+The factory uses POSIX storage. Custom filesystems and manifest-only
+witness copies are unsupported.
 
 `braft::RaftMetaStorage::create` and `destroy` also accept `local://`.
 Create and sync the parent directory before opening the store. `init`

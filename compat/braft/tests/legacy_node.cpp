@@ -39,6 +39,9 @@
 #include <braft/local_file_meta.pb.h>
 #include <braft/raft.pb.h>
 #include <braft/snapshot_throttle.h>
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+#include <braft/snapshot.h>
+#endif
 
 #include "quorumkit/braft/rpc.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
@@ -1019,13 +1022,43 @@ void CreateLocalSnapshots() {
   store.reset();
 
   assert(busy->init() == 0);
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  Server serving;
+  auto* local = dynamic_cast<braft::LocalSnapshotStorage*>(busy.get());
+  assert(local);
+  local->set_server_addr(serving.peer().addr);
+#endif
+
   auto* latest = busy->open();
   assert(latest);
   read(*latest, 5, "second");
   std::error_code ec;
   auto files = quorumkit::braft::SnapshotFiles::Open(latest->get_path(), {.reader_id = -15}, ec);
   assert(files && !ec);
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  const auto offered = latest->generate_uri_for_copy();
+  assert(!offered.empty() && latest->generate_uri_for_copy() == offered);
+  braft::LocalSnapshotStorage sink((data.Path() / "served").string());
+  assert(sink.init() == 0);
+  const auto refuse_manifest_only = [&]<class Storage>(Storage& storage) {
+    if constexpr (requires { storage.set_copy_file(false); }) {
+      storage.set_copy_file(false);
+      assert(!storage.copy_from(offered) && errno == EOPNOTSUPP);
+      storage.set_copy_file(true);
+    }
+  };
+  refuse_manifest_only(sink);
+
+  auto* transferred = sink.copy_from(offered);
+  assert(transferred);
+  read(*transferred, 5, "second");
+  assert(sink.close(transferred) == 0);
+#endif
+
   assert(busy->close(latest) == 0);
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+  assert(!sink.copy_from(offered) && errno == ENOENT);
+#endif
   busy.reset();
 
   std::atomic<bool> retry_next{true};
