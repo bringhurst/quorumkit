@@ -445,7 +445,11 @@ shows that the result stays within the term window passed by the host
 and has the same value as the core decision. `LeaderLog.advance_native`
 moves the boundary by subtracting the snapshot index from that result.
 The host must pass the terms after the current boundary and the match
-indexes it collected for that leader.
+indexes it collected for that leader. When a match score agrees with
+the storage history, `native_commit_match_is_durable` follows it to a
+write on that voter's disk. `StorageMatch.shared_vote` follows the same
+prefix up to the voter's grant in a later campaign. Those log and vote
+histories still use fixed voters.
 
 [MembershipOverlap.lean][membership-overlap] uses an entry that both
 logs keep at or beyond their commit boundaries. `matching_logs_quorums_intersect`
