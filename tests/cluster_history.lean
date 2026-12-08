@@ -836,4 +836,29 @@ example : (fromRecoveredJoint .written).map (fun result =>
 example : fromRecoveredJoint .lost = some (2, none) := rfl
 example : fromRecoveredJoint .survived = some (3, none) := rfl
 
+private def lastJointVote : Cluster := {
+  network := [.request 5 ⟨2, 1, 0, 0⟩]
+  grants := [⟨1, 2, 1⟩, ⟨2, 2, 1⟩, ⟨4, 2, 1⟩] }
+
+/-- The new side's vote reaches disk before its reply completes the joint
+ballot. The same request with a failed write publishes no new grant. -/
+example :
+    let after := (deliverVote lastJointVote 0 .written).getD {}
+    GrantHistory.Supported after.grants ⟨1, 2, [5, 1, 2, 4]⟩ ∧
+      (deliverVote lastJointVote 0 .survived).map Cluster.network = some lastJointVote.network := by
+  dsimp only
+  let configuration := Configuration.joint [1, 2, 3] [4, 5, 6]
+  let state : ReplicaState := { hard := ⟨2, some 1, 0, 0⟩, role := .candidate configuration ⟨1, 2, [1, 2, 4]⟩ }
+  refine ⟨GrantHistory.receive_published_grant (cluster := lastJointVote) (slot := 0) (write := .written)
+    (grant := ⟨5, 2, 1⟩) state rfl rfl ?_ ?_ (configuration := configuration) rfl, rfl⟩
+  · intro configuration campaign ballot
+    simp [state, Role.ballot] at ballot
+    rw [← ballot.2]
+    intro voter member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl <;> simp [lastJointVote]
+  · intro configuration campaign active
+    simp [state] at active
+    rw [← active.2]
+
 end QuorumKit.ClusterHistory

@@ -1,4 +1,5 @@
 import QuorumKit.ClusterHistory.Model.Grants
+import QuorumKit.ClusterHistory.Runtime.VoteStorage
 
 /-!
 # Count votes on the replica ballot
@@ -39,5 +40,26 @@ theorem receive_reply_supported {grants : List Grant} (state : ReplicaState) (re
       · exact paired oldConfiguration old active accepted.1 accepted.2.1 accepted.2.2.1
       · exact prior voter earlier
     · exact prior
+
+/-- Deliver a grant that the storage model put on the network. The
+transport routes it back to the candidate that requested the vote. -/
+theorem receive_published_grant {cluster after slot write grant} (state : ReplicaState)
+    (taken : deliverVote cluster slot write = some after)
+    (sent : after.network = .grant grant :: cluster.network)
+    (before : ∀ configuration campaign, state.role.ballot = some (configuration, campaign) →
+      Supported cluster.grants campaign)
+    (owner : ∀ configuration campaign, state.role = .candidate configuration campaign →
+      campaign.candidate = grant.candidate)
+    {configuration campaign}
+    (ballot : (receiveVoteReply state ⟨grant.voter, grant.term, grant.term, true⟩).role.ballot =
+      some (configuration, campaign)) : Supported after.grants campaign := by
+  obtain ⟨_, _, recorded, _, _⟩ := delivered_grant_was_synced taken sent
+  rw [recorded]
+  apply receive_reply_supported state _ _ _ ballot
+  · intro voters active same
+    exact supported_cons grant (before voters active same)
+  · intro voters active started term _ _
+    cases grant
+    simp_all [owner voters active started]
 
 end QuorumKit.ClusterHistory.GrantHistory

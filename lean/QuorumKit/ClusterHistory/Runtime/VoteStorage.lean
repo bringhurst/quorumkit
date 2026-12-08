@@ -133,4 +133,47 @@ theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠
           split <;> rfl
     | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
 
+/-- A new network grant came from the selected request. The voter has
+synced the term and candidate and the history records the same grant.
+No choice of election quorum is needed. -/
+theorem delivered_grant_was_synced {cluster after slot write grant}
+    (taken : deliverVote cluster slot write = some after)
+    (sent : after.network = .grant grant :: cluster.network) :
+    write = .written ∧
+      (∃ request, cluster.network[slot]? = some (.request grant.voter request) ∧
+        request.term = grant.term ∧ request.candidate = grant.candidate) ∧
+      after.grants = grant :: cluster.grants ∧
+      (after.nodes grant.voter).hard.term = grant.term ∧
+      (after.nodes grant.voter).hard.votedFor = some grant.candidate := by
+  have grew : after.network ≠ cluster.network := by
+    intro unchanged
+    have lengths := congrArg List.length (sent.symm.trans unchanged)
+    simp at lengths
+  have synced : write = .written := by
+    by_cases success : write = .written
+    · exact success
+    · exact (grew (failed_vote_sends_nothing success taken)).elim
+  subst write
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        simp [deliverVote, queued, online] at taken
+        subst after
+        cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 with
+        | false => exact (grew (by simp [Cluster.handleRequest, granted, Cluster.update])).elim
+        | true =>
+          have same : (⟨voter, request.term, request.candidate⟩ : Grant) = grant := by
+            simpa [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update] using sent
+          subst grant
+          have recorded := step_grant_records_vote (cluster.nodes voter).hard request granted
+          refine ⟨rfl, ⟨request, rfl, rfl, rfl⟩, ?_, ?_⟩
+          · simp [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update]
+          · simpa [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update] using recorded
+
 end QuorumKit.ClusterHistory
