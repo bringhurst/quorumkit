@@ -391,6 +391,9 @@ one after it. `one_entry_cut_quorums_intersect` finds a common voter in
 the two quorums, even when the old and new stable lists are disjoint.
 `one_entry_cut_same_candidate` uses the durable vote for that voter to
 show that both successful campaigns in a term name the same candidate.
+`competing_plan_same_candidate` compares two different plans from the
+same prefix. If both would start a change, each still needs the old
+majority. If both would finish a change, each needs the new majority.
 
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
