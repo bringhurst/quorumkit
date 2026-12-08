@@ -5,8 +5,10 @@
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "../segment_storage.hpp"
@@ -15,6 +17,7 @@
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
+#include "quorumkit/braft/snapshot_rpc.hpp"
 
 namespace {
 
@@ -284,6 +287,114 @@ void SyncSnapshotBeforeRecovery() {
   std::filesystem::remove_all(directory);
 }
 
+void RecoverAfterInterruptedSnapshotCut(std::size_t old_length) {
+  const auto directory = TempDirectory();
+  const auto metadata = directory / "raft_meta";
+  const auto log_path = directory / "log";
+  const auto snapshots = directory / "snapshot";
+  for (const auto& path : {metadata, log_path, snapshots}) {
+    std::filesystem::create_directory(path);
+  }
+
+  const std::string local = "127.0.0.1:5000:0";
+  const std::string leader = "127.0.0.1:5001:0";
+  const compat::FollowerOptions options{.data_directory = directory,
+                                        .group_id = "g",
+                                        .local_peer = local,
+                                        .snapshot_voters = {.peers = {local, leader}, .old_peers = {}},
+                                        .log_options = {.segment_bytes = 1}};
+  std::error_code ec;
+  assert(!compat::SaveHardState(metadata, {.term = 1, .voted_for = local}));
+  {
+    auto log = compat::SegmentLog::Open(log_path, options.log_options, ec);
+    const std::vector<compat::LogRecord> old(old_length, {1, compat::EntryType::kData, "old"});
+    assert(log && !ec && !log->ReplaceSuffix(0, old));
+  }
+
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t index, const compat::StoredLogRecord& record) {
+    assert(index == 3);
+    applied.push_back(record.payload);
+    return std::error_code{};
+  };
+  const auto load = [&](const auto& path, const auto& manifest) {
+    assert(manifest.index == 2 && manifest.term == 2);
+    std::ifstream file(path / "state");
+    std::string value;
+    assert(file >> value);
+    applied.push_back(std::move(value));
+    return std::error_code{};
+  };
+
+  auto driver = compat::Driver::Open(options, {}, 0, apply, ec);
+  assert(driver && !ec);
+  const compat::SnapshotManifest manifest{
+      .index = 2, .term = 2, .peers = {local, leader}, .old_peers = {}, .files = {}};
+  compat::RpcPacket request, response;
+  assert(!compat::EncodeInstallSnapshot({.group_id = "g",
+                                         .server_id = leader,
+                                         .peer_id = local,
+                                         .term = 2,
+                                         .snapshot = manifest,
+                                         .uri = "remote://127.0.0.1:5001/1"},
+                                        request));
+  std::optional<compat::SnapshotDownloadTask> task;
+  assert(!driver->BeginSnapshotInstall(1, request, task, response) && task);
+  auto stage = compat::StagedSnapshot::CaptureLocal(
+      task->storage, manifest,
+      [](const auto& path, auto& files) {
+        std::ofstream file(path / "state");
+        file << "checkpoint";
+        file.close();
+        assert(file);
+        files.push_back({.name = "state", .user_meta = {}, .source = {}, .checksum = {}});
+        return std::error_code{};
+      },
+      ec);
+  assert(stage && !ec);
+
+  // The image is durable. Removing the last old segment fails after unlink.
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", log_path.c_str(), 1) == 0);
+  assert(driver->CompleteSnapshotInstall(2, task->id, stage.get(), load, response) == std::errc::io_error);
+  assert(stage->Published() && response.body.empty() && applied.empty());
+  assert(driver->Tick(3));
+  stage.reset();
+  driver.reset();
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+
+  {
+    auto log = compat::SegmentLog::Open(log_path, options.log_options, ec);
+    assert(log && !ec && log->FirstIndex() == 1 && std::cmp_equal(log->LastIndex(), old_length - 1));
+  }
+
+  // Reopen repairs either a conflicting boundary or a log shorter than the image.
+  const compat::Driver::StartupCallbacks startup{.prepare = {}, .load = load};
+  driver = compat::Driver::Open(options, {}, 4, apply, ec, &startup);
+  assert(driver && !ec && driver->AppliedIndex() == 2 && applied == std::vector<std::string>{"checkpoint"});
+  quorumkit::Status status;
+  assert(!driver->GetStatus(status) && status.hard_state.term == 2 && status.last_log.index == 2 &&
+         status.last_log.term == 2);
+
+  const compat::AppendEntriesRequest append{
+      .group_id = "g",
+      .server_id = leader,
+      .peer_id = local,
+      .term = 2,
+      .prev_log_term = 2,
+      .prev_log_index = 2,
+      .committed_index = 3,
+      .entries = {{.term = 2, .type = compat::EntryType::kData, .data = "replacement", .peers = {}, .old_peers = {}}}};
+  assert(!compat::EncodeAppendEntries(append, request.body, request.attachment));
+  assert(!driver->Receive(5, compat::RpcMethod::kAppendEntries, request, response));
+  compat::AppendEntriesResponse reply;
+  assert(!compat::DecodeAppendResponse(response.body, reply) && reply.success);
+  const std::vector<std::string> expected{"checkpoint", "replacement"};
+  assert(applied == expected);
+
+  driver.reset();
+  std::filesystem::remove_all(directory);
+}
+
 #ifdef QUORUMKIT_BRAFT_MERGED_META
 void SyncSharedVoteBeforeReopen() {
   const auto directory = TempDirectory();
@@ -339,6 +450,8 @@ int main() {
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   SyncSnapshotBeforeRecovery();
+  RecoverAfterInterruptedSnapshotCut(2);
+  RecoverAfterInterruptedSnapshotCut(3);
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   SyncSharedVoteBeforeReopen();
 #endif

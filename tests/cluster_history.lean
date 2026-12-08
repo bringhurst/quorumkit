@@ -523,6 +523,17 @@ example : (runApplication (withReadMarker ++ [.raft (.sendAppend 2 3 2 1), .raft
       (app.applied 2, app.machineState 2 0 fun value entry =>
         if entry.command == 0 then value else value * 1000 + entry.command)) = some (3, 101202) := by decide
 
+private def oldSnapshotLog : SnapshotRecovery.Disk :=
+  ⟨3, [{ term := 1, command := 41 }, { term := 1, command := 51 }, { term := 1, command := 61 }]⟩
+
+example : oldSnapshotLog.recoverSuffix 5 1 true = some [{ term := 1, command := 61 }] := by decide
+example : oldSnapshotLog.recoverSuffix 5 2 false = none := by decide
+example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 2 }).recoverSuffix 5 2 true =
+    some [] := by decide
+example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 1 }).recoverSuffix 5 2 true =
+    some [] := by decide
+example : (⟨5, []⟩ : SnapshotRecovery.Disk).recoverSuffix 5 2 true = some [] := by decide
+
 /-- The append conflicts with the last local entry above a snapshot.
 Even if none of the replacement is written, the cut keeps the entry
 already committed after the snapshot. -/

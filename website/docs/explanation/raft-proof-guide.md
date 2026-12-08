@@ -452,10 +452,13 @@ the kept suffix from the image's applied value gives the value of the
 original log. The proof can follow the image from capture through writes
 and restarts in the fixed voter history.
 
-The host reports the term at the local boundary, publishes the snapshot,
-and then removes old log records. It must write and load the image that
-represents that applied state. Publication, compaction, and reopen still
-need a proof together.
+The host publishes the image before it edits the log. If the local term
+differs from the one in the image, it removes the old log from the end.
+[SnapshotRecovery.lean][snapshot-recovery] shows that the same suffix is
+visible after reopen when removal stops partway or the first index has
+already advanced. Interrupted retries can leave a shorter old log. The
+proof assumes durable publication and a verified image. It does not
+verify image bytes or model restoration in the host.
 
 ## End-to-end proof work
 
@@ -686,3 +689,4 @@ them as a source for a rule.
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean
+[snapshot-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotRecovery.lean
