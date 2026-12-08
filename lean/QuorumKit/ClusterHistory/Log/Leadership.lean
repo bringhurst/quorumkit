@@ -159,14 +159,18 @@ private theorem authorized_step {voters before after} (known : Authorized voters
   | crash _ => exact authorized_update known (by simp [Current, Node.afterCrash])
   | restart peer => exact authorized_update known (known.live peer)
 
-private theorem reached_authorized {voters cluster} (reached : Reached voters cluster) : Authorized voters cluster := by
+private theorem reached_authorized {voters cluster} (reached : StorageReached voters cluster) : Authorized voters cluster := by
   induction reached with
   | initial => exact ⟨by simp [Current], by simp⟩
   | next _ _ taken ih => exact authorized_step ih (step_facts taken)
+  | appendFailure _ _ _ taken ih =>
+    obtain ⟨_, _, _, _, failed, rfl⟩ := failAppend_result taken
+    exact authorized_update ih (by simp [Current, failed_append_ends_campaign failed])
 
 /-- An active campaign uses the local peer and term. Its win is part of
 this history before the replica starts acting as leader. -/
-theorem active_campaign_identity {voters cluster} (reached : Reached voters cluster) (peer : Peer) (campaign : Campaign)
+theorem StorageReached.active_campaign_identity {voters cluster} (reached : StorageReached voters cluster)
+    (peer : Peer) (campaign : Campaign)
     (active : (cluster.nodes peer).campaign = some campaign) :
     campaign.candidate = peer ∧ campaign.term = (cluster.nodes peer).hard.term ∧
       (elected (.stable voters) campaign = true → campaign ∈ cluster.winners) :=
@@ -174,19 +178,34 @@ theorem active_campaign_identity {voters cluster} (reached : Reached voters clus
 
 /-- Each proposal has a winning campaign for the replica and term that
 wrote it, even if the replica stopped leading after the write. -/
-theorem proposal_has_elected_writer {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.proposal_has_elected_writer {voters cluster} (reached : StorageReached voters cluster)
     (write : Proposal) (member : write ∈ cluster.proposals) : ElectedWriter cluster.winners write :=
   (reached_authorized reached).writes write member
 
 /-- In any one term, all original writes come from the same replica. A
 replica that copies an entry during append handling is not its writer. -/
-theorem proposals_same_term_same_writer {voters cluster} (reached : Reached voters cluster)
+theorem StorageReached.proposals_same_term_same_writer {voters cluster} (reached : StorageReached voters cluster)
     (a b : Proposal) (first : a ∈ cluster.proposals) (second : b ∈ cluster.proposals)
     (sameTerm : a.entry.term = b.entry.term) : a.leader = b.leader := by
-  obtain ⟨leaderA, wonA, termA, ownerA⟩ := proposal_has_elected_writer reached a first
-  obtain ⟨leaderB, wonB, termB, ownerB⟩ := proposal_has_elected_writer reached b second
-  have same := election_safety reached leaderA leaderB wonA wonB (termA.trans (sameTerm.trans termB.symm))
+  obtain ⟨leaderA, wonA, termA, ownerA⟩ := reached.proposal_has_elected_writer a first
+  obtain ⟨leaderB, wonB, termB, ownerB⟩ := reached.proposal_has_elected_writer b second
+  have same := reached.election_safety leaderA leaderB wonA wonB (termA.trans (sameTerm.trans termB.symm))
   exact ownerA.symm.trans (same.trans ownerB)
+
+theorem active_campaign_identity {voters cluster} (reached : Reached voters cluster) (peer : Peer) (campaign : Campaign)
+    (active : (cluster.nodes peer).campaign = some campaign) :
+    campaign.candidate = peer ∧ campaign.term = (cluster.nodes peer).hard.term ∧
+      (elected (.stable voters) campaign = true → campaign ∈ cluster.winners) :=
+  reached.with_storage.active_campaign_identity peer campaign active
+
+theorem proposal_has_elected_writer {voters cluster} (reached : Reached voters cluster)
+    (write : Proposal) (member : write ∈ cluster.proposals) : ElectedWriter cluster.winners write :=
+  reached.with_storage.proposal_has_elected_writer write member
+
+theorem proposals_same_term_same_writer {voters cluster} (reached : Reached voters cluster)
+    (a b : Proposal) (first : a ∈ cluster.proposals) (second : b ∈ cluster.proposals)
+    (sameTerm : a.entry.term = b.entry.term) : a.leader = b.leader :=
+  reached.with_storage.proposals_same_term_same_writer a b first second sameTerm
 
 /-- Losing a campaign never removes its win from the history. -/
 theorem winner_stays_in_history {voters before after} (later : Continues voters before after)
