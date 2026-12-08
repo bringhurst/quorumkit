@@ -209,6 +209,24 @@ theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠
           split <;> rfl
     | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
 
+/-- A voter can add a grant. It cannot add a vote request. -/
+theorem deliverVote_request_source {cluster after slot write peer request}
+    (taken : deliverVote cluster slot write = some after)
+    (queued : Message.request peer request ∈ after.network) : Message.request peer request ∈ cluster.network := by
+  by_cases synced : write = .written
+  · subst write
+    cases selected : cluster.network[slot]? with
+    | none => simp [deliverVote, selected] at taken
+    | some message =>
+      cases message with
+      | request voter vote =>
+        cases online : (cluster.nodes voter).online <;> simp [deliverVote, selected, online] at taken
+        subst after
+        simp only [Cluster.handleRequest] at queued
+        split at queued <;> simpa [Cluster.sendGrant, Cluster.update] using queued
+      | _ => simp [deliverVote, selected] at taken
+  · rwa [failed_vote_sends_nothing synced taken] at queued
+
 /-- A new network grant came from the selected request. The voter has
 compared the request with its disk tip and synced the term and vote.
 The history records the same grant. -/

@@ -944,4 +944,111 @@ theorem Reached.same_candidate_on_side {rules : Rules} {run : Run} (reached : Re
     (first.campaign.votes.contains ·) (second.campaign.votes.contains ·) firstSide secondSide firstQuorum secondQuorum
   exact GrantHistory.same_candidate reached.grant_ledger.consistent firstGrants secondGrants term voter a b
 
+
+/-- No event besides a campaign start can put a request on the wire. -/
+private theorem previous_request {rules : Rules} {before after : Run} {event : Event} {voter request}
+    (notStart : ∀ peer write, event ≠ .start peer write)
+    (taken : step rules before event = some after)
+    (queued : Message.request voter request ∈ after.cluster.network) :
+    Message.request voter request ∈ before.cluster.network := by
+  cases event <;> simp only [step] at taken
+  case start => exact (notStart _ _ rfl).elim
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    exact deliverVote_request_source delivered queued
+  case reply =>
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact queued
+  case propose peer command =>
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [Run.propose, admitted, assigned] at taken
+    subst after
+    exact queued
+  case configure peer command change =>
+    cases plan : before.planConfiguration rules peer command change <;> simp [Run.configure, plan] at taken
+    subst after
+    exact queued
+  case failConfigure peer command change survives =>
+    cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
+      simp [Run.configure, plan] at taken <;> subst after <;> exact queued
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [Run.send, role, packet] at taken
+    rw [← taken.2] at queued
+    simpa using queued
+  case append slot =>
+    obtain ⟨cluster, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [ClusterHistory.step, packet] at delivered
+    | some message =>
+      cases message with
+      | append append =>
+        cases online : (before.cluster.nodes append.recipient).online <;>
+          simp [ClusterHistory.step, packet, online] at delivered
+        subst cluster
+        simp only [Cluster.handleAppend] at queued
+        split at queued <;> simpa using queued
+      | _ => simp [ClusterHistory.step, packet] at delivered
+  case failAppend =>
+    obtain ⟨cluster, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
+    obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result failed
+    exact queued
+  case count slot =>
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [Run.count, packet] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [Run.count, packet, role] at taken
+        rw [← taken.2] at queued
+        exact queued
+      | _ => simp [Run.count, packet] at taken
+  case commit peer =>
+    cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
+    obtain ⟨_, rfl⟩ := taken
+    split at queued <;> split at queued <;> exact queued
+  case drop =>
+    cases Option.some.inj taken
+    exact List.mem_of_mem_eraseIdx queued
+  case crash =>
+    cases Option.some.inj taken
+    exact queued
+  case restart =>
+    obtain ⟨cluster, reopened, rfl⟩ := Option.map_eq_some_iff.mp taken
+    simp only [ClusterHistory.step] at reopened
+    split at reopened
+    · contradiction
+    · cases Option.some.inj reopened
+      exact queued
+
+/-- A segment of a changing-voter run, in execution order. -/
+inductive Continues (rules : Rules) (earlier : Run) : Run → Prop where
+  | here : Continues rules earlier earlier
+  | next {before after : Run} (prior : Continues rules earlier before) (event : Event)
+      (taken : step rules before event = some after) : Continues rules earlier after
+
+/-- Follow any queued vote request back to the synced campaign that
+put it in the queue. Later delivery, loss, and restart steps cannot
+substitute a different log tip for this request. -/
+theorem Reached.request_trace {rules : Rules} {run : Run} (reached : Reached rules run)
+    {voter : Peer} {request : VoteRequest} (queued : Message.request voter request ∈ run.cluster.network) :
+    ∃ before launched, Reached rules before ∧ Continues rules launched run ∧
+      step rules before (.start request.candidate .written) = some launched ∧
+      Message.request voter request ∉ before.cluster.network ∧
+      Message.request voter request ∈ launched.cluster.network := by
+  induction reached with
+  | initial => simp at queued
+  | next prior event taken ih =>
+    rename_i before after
+    by_cases old : Message.request voter request ∈ before.cluster.network
+    · obtain ⟨beforeStart, launched, reachedStart, later, started, new, sent⟩ := ih old
+      exact ⟨beforeStart, launched, reachedStart, Continues.next later event taken, started, new, sent⟩
+    · have start : ∃ peer write, event = .start peer write := Classical.byContradiction fun none =>
+        old (previous_request (fun peer write same => none ⟨peer, write, same⟩) taken queued)
+      obtain ⟨peer, write, rfl⟩ := start
+      obtain ⟨rfl, identity, _⟩ := Run.started_request_source taken queued old
+      exact ⟨before, after, prior, .here, identity ▸ taken, old, queued⟩
+
 end QuorumKit.ClusterHistory.Changing
