@@ -315,21 +315,31 @@ private theorem source_covers_index {append entries} (source : BatchSource appen
 /-- The receiver writes the prefix identified by a matching boundary and
 batch. This formulation lets a caller name the sender's log from an
 actual send event, as long as it is still part of the sender's disk log. -/
-theorem accepted_append_matches_source {voters cluster append edit entries} (reached : Reached voters cluster)
+theorem StorageReached.accepted_append_matches_source {voters cluster append edit entries}
+    (reached : StorageReached voters cluster)
     (sentPrefix : entries <+: (cluster.nodes append.sender).entries)
     (boundary : termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm)
     (batch : ∃ count, append.request.entries = (entries.drop append.request.prevIndex).take count)
     (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
     append.through ≤ entries.length ∧
       entries.take append.through = ((cluster.handleAppend append).nodes append.recipient).entries.take append.through := by
-  have traced := reached_traced reached.with_storage
+  have traced := reached_traced reached
   have source : BatchSource append entries := ⟨boundary, batch⟩
   have through := source_covers_index source
-  have covered := (accepted_prefix reached.with_storage (traced.disk _) (traces_of_prefix (traced.disk _) sentPrefix)
+  have covered := (accepted_prefix reached (traced.disk _) (traces_of_prefix (traced.disk _) sentPrefix)
     source planned).covered
   have exactPrefix := List.prefix_iff_eq_take.mp covered
   rw [List.length_take_of_le through] at exactPrefix
   exact ⟨through, by simpa [Cluster.handleAppend, Cluster.update] using exactPrefix⟩
+
+theorem accepted_append_matches_source {voters cluster append edit entries} (reached : Reached voters cluster)
+    (sentPrefix : entries <+: (cluster.nodes append.sender).entries)
+    (boundary : termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm)
+    (batch : ∃ count, append.request.entries = (entries.drop append.request.prevIndex).take count)
+    (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
+    append.through ≤ entries.length ∧
+      entries.take append.through = ((cluster.handleAppend append).nodes append.recipient).entries.take append.through :=
+  reached.with_storage.accepted_append_matches_source sentPrefix boundary batch planned
 
 /-- A successful reply covers the exact prefix in the sender's log at
 send time. A heartbeat covers the prefix through its previous index.

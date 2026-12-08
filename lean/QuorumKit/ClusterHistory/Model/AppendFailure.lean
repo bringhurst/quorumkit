@@ -79,6 +79,36 @@ theorem Reached.with_storage {voters cluster} (reached : Reached voters cluster)
   | initial => exact .initial
   | next _ action taken ih => exact .next ih action taken
 
+/-- The steps between two points in a history that can interrupt an
+append. Past events can be traced across failures without inventing
+successful deliveries. -/
+inductive StorageContinues (voters : List Peer) (earlier : Cluster) : Cluster → Prop where
+  | here : StorageContinues voters earlier earlier
+  | next {before after : Cluster} (prior : StorageContinues voters earlier before) (action : Action)
+      (taken : step voters before action = some after) : StorageContinues voters earlier after
+  | appendFailure {before after : Cluster} (prior : StorageContinues voters earlier before) (slot : Nat)
+      (disk : AppendDisk) (taken : failAppend before slot disk = some after) : StorageContinues voters earlier after
+
+theorem Continues.with_storage {voters before after} (later : Continues voters before after) :
+    StorageContinues voters before after := by
+  induction later with
+  | here => exact .here
+  | next _ action taken ih => exact .next ih action taken
+
+theorem StorageContinues.trans {voters a b c} (first : StorageContinues voters a b)
+    (second : StorageContinues voters b c) : StorageContinues voters a c := by
+  induction second with
+  | here => exact first
+  | next _ action taken ih => exact .next ih action taken
+  | appendFailure _ slot disk taken ih => exact .appendFailure ih slot disk taken
+
+theorem StorageContinues.reached {voters before after} (later : StorageContinues voters before after)
+    (earlier : StorageReached voters before) : StorageReached voters after := by
+  induction later with
+  | here => exact earlier
+  | next _ action taken ih => exact .next ih action taken
+  | appendFailure _ slot disk taken ih => exact .appendFailure ih slot disk taken
+
 theorem failed_cut {node stopped : Node} {append : Append} {kept : Nat}
     (failed : node.afterFailedAppend append (.cut kept) = some stopped) :
     (∃ edit, (node.planReceive append).2 = some edit ∧ edit.log.keep < kept) ∧
