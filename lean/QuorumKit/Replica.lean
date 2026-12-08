@@ -253,28 +253,40 @@ private theorem activeMembership_afterLocal (state entry : ReplicaState) (maxInd
     rw [role] at sameRole
     simp [activeMembership, sameRole]
 
-/-- A successful append changes the active quorum using exactly the
-configuration from the membership plan. -/
+/-- A successful append uses the planned configuration at the next log
+position. The disk record must carry those voters at that position. -/
+theorem appendMembership_has_plan (state next : ReplicaState) (committed maxIndex : UInt64)
+    (change : MembershipChange) (appended : appendMembership state committed maxIndex change = some next) :
+    ∃ current updated, activeMembership state = some current ∧ activeMembership next = some updated ∧
+      updated.index = state.hard.lastLogIndex.toNat + 1 ∧
+      planMembership current committed.toNat updated.index change = some updated := by
+  have ready := appendMembership_drains_log state next committed maxIndex change appended
+  rw [appendMembership, ite_eq_left ready] at appended
+  cases before : activeMembership state with
+  | none => simp [before] at appended
+  | some current =>
+    cases assigned : appendLocal state maxIndex with
+    | none => simp [before, assigned] at appended
+    | some entry =>
+      cases planned : planMembership current committed.toNat entry.hard.lastLogIndex.toNat change with
+      | none => simp [before, assigned, planned] at appended
+      | some updated =>
+        simp [before, assigned, planned] at appended
+        subst next
+
+        have index := planMembership_index planned
+        exact ⟨current, updated, rfl, activeMembership_afterLocal state entry maxIndex current updated before assigned,
+          index.trans (appendLocal_extends state entry maxIndex assigned).1, by simpa only [index] using planned⟩
+
 theorem appendMembership_shares_side (state next : ReplicaState) (committed maxIndex : UInt64)
     (change : MembershipChange) (current updated : Membership)
     (appended : appendMembership state committed maxIndex change = some next)
     (before : activeMembership state = some current) (after : activeMembership next = some updated) :
     ∃ voters, current.configuration.HasSide voters ∧ updated.configuration.HasSide voters := by
-  have ready := appendMembership_drains_log state next committed maxIndex change appended
-  rw [appendMembership, ite_eq_left ready] at appended
-  cases assigned : appendLocal state maxIndex with
-  | none => simp [before, assigned] at appended
-  | some entry =>
-    cases planned : planMembership current committed.toNat entry.hard.lastLogIndex.toNat change with
-    | none => simp [before, assigned, planned] at appended
-    | some membership =>
-      simp [before, assigned, planned] at appended
-      subst next
-
-      have active := activeMembership_afterLocal state entry maxIndex current membership before assigned
-      rw [active] at after
-      cases Option.some.inj after
-      exact planMembership_shares_side _ _ _ _ _ planned
+  obtain ⟨old, new, source, target, _, planned⟩ := appendMembership_has_plan state next committed maxIndex change appended
+  cases Option.some.inj (before.symm.trans source)
+  cases Option.some.inj (after.symm.trans target)
+  exact planMembership_shares_side _ _ _ _ _ planned
 
 theorem appendMembership_quorums_intersect (state next : ReplicaState) (committed maxIndex : UInt64)
     (change : MembershipChange) (current updated : Membership)

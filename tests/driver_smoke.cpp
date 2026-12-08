@@ -1835,6 +1835,66 @@ void CheckVoterChangeBudget() {
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
 }
 
+void RecoverAfterMembershipWriteFailure(bool final_entry, bool record_survives) {
+  Disk disk;
+  std::error_code ec;
+  std::vector<uint64_t> applied;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(
+        Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [&](uint64_t index, const LogEntry&) {
+          applied.push_back(index);
+          return std::error_code{};
+        },
+        ec);
+  };
+  auto driver = open(0);
+  assert(driver && !ec && !driver->Tick(40));
+  assert(!driver->ChangeVoters(41, 1, {"b"}));
+  const auto reply = [&](TimeMs now, bool success, uint64_t last) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b");
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    if (success) {
+      assert(append.header.previous.index + append.entries.size() == last);
+    }
+
+    const Reply response = protocol::AppendResponse{.term = 1, .success = success, .last_index = last};
+    return driver->Complete(now, requests.front().token, &response);
+  };
+
+  assert(!reply(41, false, 0) && !driver->Tick(51));
+  if (final_entry) {
+    assert(!reply(51, true, 1));
+    assert(disk.log.size() == 2 && !driver->Tick(61));
+  }
+
+  disk.fail_suffix = !record_survives;
+  disk.fail_suffix_sync = record_survives;
+  const TimeMs now = final_entry ? 61 : 51;
+  assert(reply(now, true, final_entry ? 2 : 1) == std::errc::io_error);
+  assert(driver->Tick(now + 1) == std::errc::io_error && driver->TakeRequests().empty());
+  assert(applied == std::vector<uint64_t>{1});
+  driver.reset();
+
+  disk.fail_suffix = false;
+  disk.fail_suffix_sync = false;
+  applied.clear();
+  driver = open(now + 2);
+  assert(driver && !ec && applied.empty());
+
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.role == Role::kFollower);
+  const bool has_joint = final_entry || record_survives;
+  const bool has_final = final_entry && record_survives;
+  const uint64_t last = has_final ? 3 : has_joint ? 2 : 1;
+  assert(view.last_log.index == last && disk.log.size() == last);
+  assert(view.configuration_index == (has_joint ? last : 0));
+  assert(view.voters.peers == std::vector<std::string>{has_joint ? "b" : "a"});
+  assert(view.voters.old_peers ==
+         (has_joint && !has_final ? std::vector<std::string>{"a"} : std::vector<std::string>{}));
+}
+
 void RecoverAfterProposalWriteFailure(bool record_survives) {
   Disk disk;
   std::error_code ec;
@@ -1960,6 +2020,10 @@ int main() {
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
   quorumkit::CheckVoterChangeBudget();
+  for (const bool final_entry : {false, true}) {
+    quorumkit::RecoverAfterMembershipWriteFailure(final_entry, false);
+    quorumkit::RecoverAfterMembershipWriteFailure(final_entry, true);
+  }
   quorumkit::RecoverAfterProposalWriteFailure(false);
   quorumkit::RecoverAfterProposalWriteFailure(true);
   quorumkit::AppendedBeforeApplyFailure();

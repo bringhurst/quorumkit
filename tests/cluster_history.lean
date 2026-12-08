@@ -683,4 +683,18 @@ example :
   exact MembershipLog.competing_plan_quorums_intersect first second 1 2
     [1, 2, 4, 5].contains [2, 3, 7, 8].contains rfl rfl
 
+/-- A leader from the old side has committed the joint entry. It stops
+when the final append returns an error, even if the record survived. -/
+private def finalWrite (result : MembershipLog.MembershipWrite) : Option (Bool × Membership) := do
+  let joint := Configuration.joint [1, 2, 3] [4, 5, 6]
+  let campaign : Campaign := ⟨1, 3, [1, 2, 4, 5]⟩
+  let leader : ReplicaState :=
+    { hard := ⟨3, some 1, 3, 2⟩, role := .leader joint campaign rfl, leaderMembership := some ⟨2, joint⟩ }
+  let output ← MembershipLog.writeMembership leader [none, some joint] 2 maxTerm .finish result
+  some (output.live.isSome, MembershipLog.recover initialMembership output.slots)
+
+example : finalWrite (.failed false) = some (false, ⟨2, .joint [1, 2, 3] [4, 5, 6]⟩) := rfl
+example : finalWrite (.failed true) = some (false, ⟨3, .stable [4, 5, 6]⟩) := rfl
+example : finalWrite .synced = some (true, ⟨3, .stable [4, 5, 6]⟩) := rfl
+
 end QuorumKit.ClusterHistory
