@@ -1,6 +1,7 @@
 #ifndef QUORUMKIT_BRAFT_FILE_HPP
 #define QUORUMKIT_BRAFT_FILE_HPP
 
+#include <sys/file.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -19,6 +20,12 @@ class File {
   explicit File(int fd) : fd_{fd} {}
 
   ~File() {
+    if (lock_owner_ != 0 && lock_owner_ == getpid()) {
+      // Closing a descriptor need not drop the last reference to the file.
+      while (flock(fd_, LOCK_UN) < 0 && errno == EINTR) {
+      }
+    }
+
     if (fd_ >= 0) {
       close(fd_);
     }
@@ -27,18 +34,29 @@ class File {
   File(const File&) = delete;
   File& operator=(const File&) = delete;
 
-  File(File&& other) noexcept : fd_{std::exchange(other.fd_, -1)} {}
+  File(File&& other) noexcept : fd_{std::exchange(other.fd_, -1)}, lock_owner_{std::exchange(other.lock_owner_, 0)} {}
 
   File& operator=(File&& other) noexcept {
     File next{std::move(other)};
     std::swap(fd_, next.fd_);
+    std::swap(lock_owner_, next.lock_owner_);
     return *this;
   }
 
   int Get() const { return fd_; }
 
+  [[nodiscard]] int Lock(int flags) {
+    const int result = flock(fd_, flags);
+    if (result == 0) {
+      lock_owner_ = getpid();
+    }
+
+    return result;
+  }
+
  private:
   int fd_;
+  pid_t lock_owner_ = 0;
 };
 
 inline std::error_code SysError() { return {errno, std::generic_category()}; }

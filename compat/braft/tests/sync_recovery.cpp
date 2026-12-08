@@ -1,3 +1,4 @@
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cassert>
@@ -5,7 +6,9 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <vector>
 
+#include "../segment_storage.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
@@ -19,6 +22,33 @@ std::filesystem::path TempDirectory() {
   auto path = (std::filesystem::temp_directory_path() / "quorumkit-reopen-sync.XXXXXX").string();
   assert(mkdtemp(path.data()) != nullptr);
   return path;
+}
+
+void ReleaseDirectoryLock() {
+  const auto directory = TempDirectory();
+  std::vector<compat::detail::File> locks;
+  assert(!compat::detail::LockDirectory(directory, locks));
+
+  // Closing the child's copy cannot release its parent's lock.
+  const pid_t child = fork();
+  assert(child >= 0);
+  if (child == 0) {
+    locks.clear();
+    _exit(0);
+  }
+
+  int status = 0;
+  assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+  // Keep a reference to the open file after its owner closes the store.
+  const compat::detail::File pinned(dup(locks.front().Get()));
+  assert(pinned.Get() >= 0);
+  assert(compat::detail::LockDirectory(directory, locks) == std::errc::resource_unavailable_try_again);
+  locks.clear();
+
+  assert(!compat::detail::LockDirectory(directory, locks));
+  locks.clear();
+  std::filesystem::remove_all(directory);
 }
 
 void SyncLogBeforeReopen() {
@@ -174,6 +204,7 @@ void SyncSharedVoteBeforeReopen() {
 }  // namespace
 
 int main() {
+  ReleaseDirectoryLock();
   SyncLogBeforeReopen();
   SyncVoteBeforeReopen();
   SyncSnapshotBeforeRecovery();

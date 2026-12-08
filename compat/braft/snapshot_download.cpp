@@ -167,7 +167,7 @@ class LocalSnapshotFiles final {
     }
 
     detail::File directory(open(latest->directory.c_str(), kReadDirectory));
-    if (directory.Get() < 0 || flock(directory.Get(), LOCK_SH | LOCK_NB) != 0) {
+    if (directory.Get() < 0 || directory.Lock(LOCK_SH | LOCK_NB) != 0) {
       return;
     }
 

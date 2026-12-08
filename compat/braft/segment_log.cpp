@@ -454,7 +454,7 @@ std::unique_ptr<SegmentLog> SegmentLog::Open(const std::filesystem::path& direct
   }
 
   auto impl = std::make_unique<Impl>(directory, options);
-  if (impl->directory.Get() < 0 || flock(impl->directory.Get(), LOCK_EX | LOCK_NB) < 0) {
+  if (impl->directory.Get() < 0 || impl->directory.Lock(LOCK_EX | LOCK_NB) < 0) {
     ec = SysError();
     return nullptr;
   }
