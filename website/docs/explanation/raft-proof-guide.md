@@ -343,8 +343,11 @@ the vote rule to the Lean function used by the native export.
 before the log write. A call can stop with the old disk, the new term
 and old log, or the cut and some complete replacement records. A call
 that leaves the disk alone maps to a crash. A surviving term write on
-a log mismatch maps to rejection followed by a crash. The failed call
-adds no acknowledgment to the queue and forgets its commit index.
+a log mismatch maps to rejection followed by a crash. A fully surviving
+append maps to an append followed by dropping the acknowledgment and
+crashing the receiver. This includes a heartbeat whose only write was
+the term. The failed call adds no acknowledgment to the queue and
+forgets its commit index.
 
 `failed_append_keeps_commit` preserves the entries the replica knew
 were committed. `failed_suffix_disk_tip` checks the tip used for the
@@ -353,8 +356,9 @@ to its original index by comparing the partial disk to the full edit.
 `failed_same_term_append_keeps_proposal` also protects a prefix from
 replays in the term that wrote it. The cut leaves the common entries in
 place even if the follower has not learned a commit. These results cover
-one failed append from a fixed voter history. The partial edit need not
-be an ordinary cluster step.
+one failed append from a fixed voter history. Following a partially
+written suffix through later elections still needs a cluster model
+that admits such writes.
 
 [`AppendWindow.lean`][append-window] connects the native append export
 with the full log view. The driver can leave out entries through the
