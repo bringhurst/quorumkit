@@ -178,14 +178,15 @@ theorem failed_vote_sends_nothing {cluster after slot write} (failed : write ≠
     | grant _ | append _ | acknowledged _ => simp [deliverVote, queued] at taken
 
 /-- A new network grant came from the selected request. The voter has
-synced the term and candidate and the history records the same grant.
-No choice of election quorum is needed. -/
+compared the request with its disk tip and synced the term and vote.
+The history records the same grant. -/
 theorem delivered_grant_was_synced {cluster after slot write grant}
     (taken : deliverVote cluster slot write = some after)
     (sent : after.network = .grant grant :: cluster.network) :
     write = .written ∧
       (∃ request, cluster.network[slot]? = some (.request grant.voter request) ∧
-        request.term = grant.term ∧ request.candidate = grant.candidate) ∧
+        request.term = grant.term ∧ request.candidate = grant.candidate ∧
+        logIsCurrent (cluster.nodes grant.voter).hard request) ∧
       after.grants = grant :: cluster.grants ∧
       (after.nodes grant.voter).hard.term = grant.term ∧
       (after.nodes grant.voter).hard.votedFor = some grant.candidate := by
@@ -216,7 +217,8 @@ theorem delivered_grant_was_synced {cluster after slot write grant}
             simpa [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update] using sent
           subst grant
           have recorded := step_grant_records_vote (cluster.nodes voter).hard request granted
-          refine ⟨rfl, ⟨request, rfl, rfl, rfl⟩, ?_, ?_⟩
+          have current := (step_grant_needs_current_term_and_log (cluster.nodes voter).hard request granted).2
+          refine ⟨rfl, ⟨request, rfl, rfl, rfl, current⟩, ?_, ?_⟩
           · simp [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update]
           · simpa [Cluster.handleRequest, granted, Cluster.sendGrant, Cluster.update] using recorded
 

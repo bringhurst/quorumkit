@@ -152,7 +152,7 @@ theorem GrantHistory.receive_ticketed_grant {cluster after slot write grant orig
     (ballot : (receiveVoteReply state ⟨token.voter, token.term, grant.term, true⟩).role.ballot =
       some (configuration, campaign)) : Supported after.grants campaign := by
   obtain ⟨member, same, _⟩ := consumeVote_matches consumed
-  obtain ⟨_, ⟨message, atSlot, term, candidate⟩, _, _, _⟩ := delivered_grant_was_synced taken sent
+  obtain ⟨_, ⟨message, atSlot, term, candidate, _⟩, _, _, _⟩ := delivered_grant_was_synced taken sent
   obtain ⟨voter, rfl⟩ := Message.request.inj (Option.some.inj (request.symm.trans atSlot))
   rw [VoteFlight.request] at term candidate
   dsimp at term candidate
