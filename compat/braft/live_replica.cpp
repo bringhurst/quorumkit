@@ -351,12 +351,15 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     const auto paths = detail::StoragePaths(options.replica);
+    const bool backend = bool(options.driver.snapshot_backend);
     if (!paths.snapshot.empty() && !options.driver.start_snapshot_reader && address.empty()) {
       return Invalid();
     }
 
-    if (paths.snapshot.empty() && (callbacks.load || callbacks.capture || options.prune_snapshots ||
-                                   options.snapshot_interval_ms != 0 || options.driver.start_snapshot_reader)) {
+    if ((paths.snapshot.empty() && (backend || callbacks.load || callbacks.capture || options.prune_snapshots ||
+                                    options.snapshot_interval_ms != 0 || options.driver.start_snapshot_reader)) ||
+        (backend &&
+         (callbacks.load || callbacks.capture || options.prune_snapshots || options.driver.start_snapshot_reader))) {
       return Invalid();
     }
 
@@ -376,7 +379,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         return ec;
       }
 
-      if (!options.driver.start_snapshot_reader) {
+      if (!backend && !options.driver.start_snapshot_reader) {
         options.driver.start_snapshot_reader = [this, address](const auto& snapshot, auto& reader) {
           return endpoint.Export(snapshot, address, reader, options.snapshot_read_limit);
         };
@@ -402,7 +405,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     directory_locks = std::move(storage_locks);
     driver = std::move(opened);
     route = std::move(registration);
-    if (options.snapshot_interval_ms != 0 && callbacks.capture) {
+    if (options.snapshot_interval_ms != 0 && (callbacks.capture || backend)) {
       snapshot_due = Now() + options.snapshot_interval_ms;
     }
 
@@ -438,7 +441,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return;
     }
 
-    if (!callbacks.load) {
+    if (!callbacks.load && !options.driver.snapshot_backend) {
       reply(std::make_error_code(std::errc::not_supported), {});
       return;
     }
@@ -798,7 +801,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   std::error_code SaveSnapshot(TimeMs now) {
-    if (!callbacks.capture) {
+    if (!callbacks.capture && !options.driver.snapshot_backend) {
       return Invalid();
     }
 
@@ -860,6 +863,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   void FinishStop() {
     driver.reset();
+    options.driver.snapshot_backend.reset();
     directory_locks.clear();
 
     std::unique_lock lock(ingress);
