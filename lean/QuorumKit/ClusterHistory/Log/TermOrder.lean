@@ -17,9 +17,15 @@ structure OrderedTerms (term : UInt64) (entries : List Entry) : Prop where
   ordered : (0 :: entries.map Entry.term).Pairwise (· ≤ ·)
   past : ∀ entry ∈ entries, entry.term ≤ term
 
-private theorem OrderedTerms.raise {old next entries} (terms : OrderedTerms old entries) (later : old ≤ next) :
+theorem OrderedTerms.raise {old next entries} (terms : OrderedTerms old entries) (later : old ≤ next) :
     OrderedTerms next entries :=
   ⟨terms.ordered, fun entry member => UInt64.le_trans (terms.past entry member) later⟩
+
+/-- Losing the tail does not change the order or add newer terms. -/
+theorem OrderedTerms.of_prefix {term shorter longer} (terms : OrderedTerms term longer) (kept : shorter <+: longer) :
+    OrderedTerms term shorter :=
+  ⟨terms.ordered.sublist (.cons_cons _ (kept.map Entry.term).sublist),
+    fun entry member => terms.past entry (kept.subset member)⟩
 
 private theorem propose_terms {node next : Node} {voters command}
     (terms : OrderedTerms node.hard.term node.entries) (written : node.propose voters command = some next) :
