@@ -62,4 +62,51 @@ theorem receive_published_grant {cluster after slot write grant} (state : Replic
     cases grant
     simp_all [owner voters active started]
 
+/-- A reply with a higher term may end a campaign. A reply in the
+current term leaves the durable vote in place. -/
+theorem receive_reply_preserves_vote (state : ReplicaState) (reply : VoteReply) :
+    state.hard.term ≤ (receiveVoteReply state reply).hard.term ∧
+      (state.hard.term = (receiveVoteReply state reply).hard.term →
+        state.hard.votedFor = (receiveVoteReply state reply).hard.votedFor) := by
+  cases role : state.role with
+  | follower | leader _ _ _ => simp [receiveVoteReply, role]
+  | candidate _ _ =>
+    simp only [receiveVoteReply, role]
+    split
+    · split
+      · rename_i higher
+        refine ⟨observeTerm_monotone state reply.term, ?_⟩
+        intro same
+        simp [observeTerm, higher] at same
+        exact (UInt64.ne_of_lt higher same).elim
+      · simp
+    · simp
+
+/-- A reply in this model comes from a grant selected from the network.
+The live ballot belongs to its destination. An older reply can stay
+queued, and the core checks its term when it would count the vote. -/
+theorem count_selected_grant {grants : List Grant} (state : ReplicaState) (grant : Grant)
+    (selected : grant ∈ grants)
+    (before : ∀ configuration campaign, state.role.ballot = some (configuration, campaign) →
+      campaign.candidate = grant.candidate ∧ Supported grants campaign)
+    {configuration campaign}
+    (ballot : (receiveVoteReply state ⟨grant.voter, grant.term, grant.term, true⟩).role.ballot =
+      some (configuration, campaign)) :
+    campaign.candidate = grant.candidate ∧ Supported grants campaign := by
+  refine ⟨?_, receive_reply_supported state _ (fun voters c h => (before voters c h).2) ?_ ballot⟩
+  · rcases receiveVoteReply_ballot state ⟨grant.voter, grant.term, grant.term, true⟩ with
+      same | gone | ⟨voters, c, role, counted⟩
+    · exact (before configuration campaign (same.symm.trans ballot)).1
+    · rw [gone] at ballot
+      contradiction
+    · have old := (before voters c (by simp [role, Role.ballot])).1
+      have identity := (recordGrant_keeps_candidate_term voters c ⟨grant.voter, grant.term, grant.term, true⟩).1
+      rw [counted] at ballot
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj ballot)
+      exact identity.trans old
+  · intro voters c role term _ _
+    have owner := (before voters c (by simp [role, Role.ballot])).1
+    cases grant
+    simpa [owner, ← term] using selected
+
 end QuorumKit.ClusterHistory.GrantHistory
