@@ -1087,6 +1087,25 @@ private def firstHandoff : List Event :=
     (win.campaign.candidate, win.campaign.term, win.configuration)) =
     some [(2, 3, .stable [2]), (1, 1, .stable [1])]
 
+-- A failed write does not add a reply. After a successful replay the
+-- leader can count the reply even if the follower has since stopped.
+private def queuedFinalReply : List Event :=
+  firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1),
+    .restart 2, .append 0, .crash 2]
+
+#guard (play (queuedFinalReply ++ [.count 0])).map (fun run =>
+  ((run.cluster.nodes 2).online, (run.cluster.nodes 1).matchIndex 2)) = some (false, 3)
+
+example {run after : Run} (played : play queuedFinalReply = some run)
+    (counted : step rules run (.count 0) = some after) :
+    ∃ append written, run.cluster.network[0]? = some (.acknowledged append) ∧
+      Reached rules written ∧ Continues rules written run ∧
+      (written.cluster.nodes append.recipient).hard.term = (run.cluster.nodes append.sender).hard.term ∧
+      append.through ≤ (after.cluster.nodes append.sender).matchIndex append.recipient := by
+  obtain ⟨append, written, selected, reached, later, term, score⟩ :=
+    (play_reaches _ .initial played).counted_append_follows_write counted
+  exact ⟨append, written, selected, reached, later, term, score ▸ Nat.le_max_right _ _⟩
+
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
 private def secondHandoff : List Event :=
