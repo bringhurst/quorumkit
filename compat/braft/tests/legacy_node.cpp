@@ -1800,6 +1800,62 @@ void BootstrapRegisteredSnapshot() {
   app.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
 }
 
+void SkipSnapshotsBelowMinimumGap() {
+  GFLAGS_NAMESPACE::FlagSaver flags;
+  DataDirectory directory;
+  Server server;
+  const auto snapshots = directory.Path() / "snapshot";
+  const auto options_for = [&](App& app) {
+    auto options = directory.Options(app);
+    options.initial_conf.add_peer(server.peer());
+    options.snapshot_uri = directory.SnapshotUri();
+    options.snapshot_interval_s = 0;
+    return options;
+  };
+  const auto capture = [](braft::Node& node) {
+    Done saved;
+    node.snapshot(&saved);
+    assert(saved.Result() == 0);
+  };
+  const auto index = [&]() -> int64_t {
+    std::optional<quorumkit::braft::PublishedSnapshot> latest;
+    assert(!quorumkit::braft::LoadLatestSnapshot(snapshots, latest));
+    return latest ? latest->manifest.index : 0;
+  };
+
+  {
+    App app;
+    braft::Node node("snapshot-gap", server.peer());
+    assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_do_snapshot_min_index_gap", "0").empty());
+    assert(node.init(options_for(app)) == EINVAL);
+    assert(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_do_snapshot_min_index_gap", "3").empty());
+    assert(node.init(options_for(app)) == 0);
+    app.WaitForLeader();
+    assert(Submit(node, "one") == 0);
+    capture(node);
+    assert(index() == 0);
+
+    assert(Submit(node, "two") == 0);
+    capture(node);
+    assert(index() == 3);
+    assert(Submit(node, "three") == 0);
+    capture(node);
+    assert(index() == 3);
+    node.shutdown(nullptr);
+    node.join();
+  }
+
+  App app;
+  braft::Node node("snapshot-gap", server.peer());
+  assert(node.init(options_for(app)) == 0);
+  app.WaitForLeader();
+  capture(node);
+  assert(index() == 3);
+  assert(Submit(node, "four") == 0);
+  capture(node);
+  assert(index() == 6);
+}
+
 void CaptureAndReopen(bool separate) {
   DataDirectory directory;
   DataDirectory snapshots;
@@ -2508,6 +2564,7 @@ int main(int argc, char** argv) {
   BootstrapRegisteredSnapshot();
   CaptureAndReopen(false);
   CaptureAndReopen(true);
+  SkipSnapshotsBelowMinimumGap();
   LimitSnapshotThroughput();
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
   ReadLegacyConfigurationRecords();

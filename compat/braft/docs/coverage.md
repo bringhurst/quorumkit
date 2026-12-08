@@ -153,6 +153,11 @@ running the save closure. The replica worker waits for that closure before
 it can apply more entries or stop. A save callback must not wait for other
 work on the same replica.
 
+The Node reads `raft_do_snapshot_min_index_gap` on open. Manual and
+periodic capture use the gap between the applied index and the latest
+snapshot index. A manual call returns success without invoking the save
+callback when the gap is smaller than the flag. The default is one.
+
 With `snapshot.h`, `protobuf_file.h`, and the matching storage and file
 service schemas, the shim also links `braft::LocalSnapshotMetaTable`.
 The table syncs local saves and uses the stock unframed protobuf format

@@ -87,6 +87,10 @@ class LiveReplica final {
 
     // The runtime also needs a CLI authorization policy.
     bool accept_cli = true;
+
+    // Manual and periodic capture need this many entries beyond the last
+    // snapshot. Below the threshold, a manual request returns success.
+    uint64_t snapshot_min_index_gap = 1;
   };
 
   struct Callbacks {

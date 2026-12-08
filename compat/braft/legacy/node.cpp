@@ -39,6 +39,7 @@ namespace braft {
 DEFINE_int32(raft_election_heartbeat_factor, 10, "Raft election to heartbeat interval factor");
 DEFINE_int32(raft_max_election_delay_ms, 1000, "Maximum Raft election jitter in milliseconds");
 DEFINE_bool(raft_enable_leader_lease, false, "Leader leases are not supported by the Node shim");
+DEFINE_int32(raft_do_snapshot_min_index_gap, 1, "Minimum number of newly applied entries before saving a snapshot");
 
 namespace {
 
@@ -196,7 +197,8 @@ class NodeImpl final {
 #endif
 
     const auto snapshot_ms = static_cast<uint64_t>(std::max(0, options.snapshot_interval_s)) * 1000;
-    if (snapshots && snapshot_ms > std::numeric_limits<uint32_t>::max()) {
+    const auto snapshot_gap = FLAGS_raft_do_snapshot_min_index_gap;
+    if (snapshots && (snapshot_ms > std::numeric_limits<uint32_t>::max() || snapshot_gap <= 0)) {
       return EINVAL;
     }
 
@@ -285,12 +287,14 @@ class NodeImpl final {
     }
 #endif
 
-    auto live = compat::LiveReplica::Options{.replica = std::move(storage),
-                                             .driver = std::move(timing),
-                                             .download = {.reuse_local_files = options.filter_before_copy_remote},
-                                             .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
-                                             .prune_snapshots = snapshots,
-                                             .accept_cli = !options.disable_cli};
+    auto live =
+        compat::LiveReplica::Options{.replica = std::move(storage),
+                                     .driver = std::move(timing),
+                                     .download = {.reuse_local_files = options.filter_before_copy_remote},
+                                     .snapshot_interval_ms = snapshots ? static_cast<uint32_t>(snapshot_ms) : 0,
+                                     .prune_snapshots = snapshots,
+                                     .accept_cli = !options.disable_cli,
+                                     .snapshot_min_index_gap = snapshots ? static_cast<uint64_t>(snapshot_gap) : 1};
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
     if (snapshots && options.snapshot_throttle) {
       compat::legacy::SetSnapshotThrottle(*options.snapshot_throttle, live);
