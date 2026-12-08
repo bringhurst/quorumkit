@@ -145,9 +145,9 @@ class ReplicaState final {
 
   struct PendingReplication {
     uint64_t id;
+    uint64_t previous = 0;
     uint64_t last;
     bool snapshot = false;
-    bool heartbeat = false;
     std::optional<LeaseContact> lease_contact{};
   };
 

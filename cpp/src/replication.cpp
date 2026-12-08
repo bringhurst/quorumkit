@@ -115,7 +115,7 @@ std::vector<PeerReplication> ReplicaState::ReplicationView() const {
   peers.reserve(progress_.size());
   for (const auto& [peer, progress] : progress_) {
     const auto& pending = progress.pending;
-    const auto entries = pending && !pending->snapshot ? pending->last - (progress.next - 1) : 0;
+    const auto entries = pending && !pending->snapshot ? pending->last - pending->previous : 0;
     peers.push_back({.peer = peer,
                      .next_index = progress.next,
                      .append_entries = entries,
@@ -530,8 +530,8 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
   }
 
   const auto last = previous + request.entries.size();
-  auto& pending = progress.pending.emplace(
-      PendingReplication{.id = ++replication_id_, .last = last, .heartbeat = request.entries.empty()});
+  auto& pending =
+      progress.pending.emplace(PendingReplication{.id = ++replication_id_, .previous = previous, .last = last});
   if (lease_send_time && !ChangingVoters() && last >= configuration_index_) {
     pending.lease_contact = LeaseContact{.sent = *lease_send_time, .configuration = configuration_index_};
   }
@@ -595,7 +595,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   if (response->success) {
-    if (sent.heartbeat && response->read_only) {
+    if (sent.last == sent.previous && response->read_only) {
       if (!*response->read_only) {
         progress.read_only_from.reset();
       } else if (!progress.read_only_from) {
@@ -616,8 +616,8 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   const auto follower_next = response->last_index ? *response->last_index + 1 : 0;
-  const auto conflict_next = ConflictNext(*response, progress.next - 1, options_.snapshot, terms_);
-  const auto next = quorumkit_append_retry_index(progress.next, progress.matched, follower_next, conflict_next);
+  const auto conflict_next = ConflictNext(*response, sent.previous, options_.snapshot, terms_);
+  const auto next = quorumkit_append_retry_index(sent.previous + 1, progress.matched, follower_next, conflict_next);
   if (next == 0) {
     failed_ = true;
     return CorruptLog();

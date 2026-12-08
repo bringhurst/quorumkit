@@ -670,6 +670,56 @@ void ReportReplicationErrors() {
   assert(!driver->Complete(101, append, &appended, 950) && progress_is(0, 950));
 }
 
+void CountOnlyTheSentAppendPrefix() {
+  Disk disk;
+  std::vector<std::string> applied;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [&](uint64_t, const LogEntry& entry) {
+        if (entry.kind == EntryKind::kData) {
+          applied.push_back(entry.data);
+        }
+        return std::error_code{};
+      },
+      ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto take = [&](RequestKind kind) {
+    auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.kind == kind);
+    return std::move(requests.front());
+  };
+  const Reply pre_vote = protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}};
+  const Reply vote = protocol::VoteResponse{.term = 1, .granted = true, .previous_term = {}};
+  assert(!driver->Complete(40, take(RequestKind::kPreVote).token, &pre_vote));
+  assert(!driver->Complete(40, take(RequestKind::kVote).token, &vote));
+
+  // The follower reports a longer tip. Only the sent prefix can count.
+  const Reply success = protocol::AppendResponse{.term = 1, .success = true, .last_index = 100};
+  assert(!driver->Complete(40, take(RequestKind::kAppend).token, &success));
+  LogPosition first, second;
+  assert(!driver->Submit(41, 1, "first", first));
+  const auto sent = take(RequestKind::kAppend);
+  assert(!driver->Submit(42, 1, "second", second) && driver->TakeRequests().empty());
+  assert(!driver->Complete(43, sent.token, &success));
+  assert(driver->AppliedIndex() == first.index && applied == std::vector<std::string>{"first"});
+
+  assert(!driver->Tick(52));
+  const auto later = take(RequestKind::kAppend);
+  const auto& append = std::get<protocol::AppendRequest>(later.request);
+  assert(append.header.previous.index == first.index && append.header.previous.term == first.term);
+  assert(append.entries.size() == 1 && append.entries.front().data == "second");
+
+  const Reply rejected = protocol::AppendResponse{.term = 1, .success = false, .last_index = 0};
+  assert(!driver->Complete(52, sent.token, &rejected));
+  assert(!driver->Complete(52, sent.token, &success));
+  assert(driver->AppliedIndex() == first.index);
+
+  assert(!driver->Complete(53, later.token, &success));
+  assert(driver->AppliedIndex() == second.index && (applied == std::vector<std::string>{"first", "second"}));
+}
+
 void ReadOnlyFollowers() {
   Disk disk;
   std::error_code ec;
@@ -1607,6 +1657,7 @@ int main() {
   quorumkit::IgnoreAppendReplyFromClosedDriver();
   quorumkit::RejectReadQuorumFromAnotherDriver();
   quorumkit::ReportReplicationErrors();
+  quorumkit::CountOnlyTheSentAppendPrefix();
   quorumkit::CaptureUpdatesSnapshotPosition();
   quorumkit::ReadWithinLeaderLease();
   quorumkit::ResumeAfterTransferRefusal();
