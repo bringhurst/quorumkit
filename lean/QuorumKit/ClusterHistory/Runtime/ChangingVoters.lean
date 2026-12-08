@@ -230,6 +230,45 @@ theorem Run.start_keeps_ledger {run after : Run} {rules : Rules} {peer : Peer} {
         · rfl
         · rfl
 
+/-- A campaign that wins on its self vote records the voters and log
+it read before advancing the term. No failed write records a winner. -/
+theorem Run.started_win_source {run after : Run} {rules : Rules} {peer : Peer} {write : VoteWrite} {win : Win}
+    (ledger : GrantHistory.Ledger run.cluster) (started : run.start rules peer write = some after)
+    (recorded : win ∈ after.wins) (new : win ∉ run.wins) :
+    write = .written ∧ win.configuration = (rules.membership (run.cluster.nodes peer)).configuration ∧
+      win.campaign.candidate = peer ∧ win.entries = (run.cluster.nodes peer).entries ∧
+      elected win.configuration win.campaign = true ∧ GrantHistory.Supported after.cluster.grants win.campaign := by
+  have nextLedger := Run.start_keeps_ledger ledger started
+  cases online : (run.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at started
+  | true =>
+    simp only [Run.start, online, Bool.not_true, Bool.false_eq_true, ite_false] at started
+    cases taken : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [taken] at started
+    | some result =>
+      cases live : result.live with
+      | none =>
+        simp [taken, live] at started
+        subst after
+        exact (new recorded).elim
+      | some state =>
+        obtain ⟨synced, campaign, ballot, _, _, _, _, _⟩ := writeCampaign_supports taken live
+        subst write
+        simp [taken, live] at started
+        subst after
+        cases role : state.role with
+        | follower => exact (new (by simpa [Run.saveBallot, role] using recorded)).elim
+        | candidate _ _ => exact (new (by simpa [Run.saveBallot, role] using recorded)).elim
+        | leader configuration winner won =>
+          simp [Run.saveBallot, role] at recorded
+          rcases recorded with rfl | old
+          · simp only [role, Role.ballot, Option.some.injEq, Prod.mk.injEq] at ballot
+            obtain ⟨owner, known⟩ := nextLedger.campaigns peer winner (by
+              simp [Run.saveBallot, Cluster.update, role, Role.ballot])
+            exact ⟨rfl, ballot.1, owner, rfl, won, known⟩
+          · exact (new old).elim
+
 private def Run.request (run : Run) (rules : Rules) (slot : Nat) (write : VoteWrite) : Option Run := do
   let .request voter request ← run.cluster.network[slot]? | none
   let configuration := (rules.membership (run.cluster.nodes voter)).configuration
@@ -328,6 +367,35 @@ theorem Run.reply_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat}
       simp [ballot] at active
       subst counted
       exact Run.selected_grant ledger queued ballot
+
+/-- A reply that wins a campaign uses the ballot's starting voters.
+The winner carries the candidate's log at the time it counts the vote. -/
+theorem Run.reply_win_source {run after : Run} {rules : Rules} {slot : Nat} {win : Win}
+    (ledger : GrantHistory.Ledger run.cluster) (taken : run.reply rules slot = some after)
+    (recorded : win ∈ after.wins) (new : win ∉ run.wins) :
+    ∃ grant, run.cluster.network[slot]? = some (.grant grant) ∧
+      win.configuration = run.startingVoters grant.candidate ∧ win.campaign.candidate = grant.candidate ∧
+      win.entries = (run.cluster.nodes grant.candidate).entries ∧ elected win.configuration win.campaign = true ∧
+      GrantHistory.Supported after.cluster.grants win.campaign := by
+  obtain ⟨grant, queued, rfl⟩ := Run.reply_result taken
+  let state := run.replica rules grant.candidate
+  let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
+  change win ∈ (run.saveBallot grant.candidate (run.cluster.nodes grant.candidate) (receiveVoteReply state reply)).wins
+    at recorded
+  cases role : (receiveVoteReply state reply).role with
+  | follower => exact (new (by simpa [Run.saveBallot, role] using recorded)).elim
+  | candidate _ _ => exact (new (by simpa [Run.saveBallot, role] using recorded)).elim
+  | leader configuration campaign won =>
+    simp [Run.saveBallot, role] at recorded
+    rcases recorded with rfl | old
+    · have ballot : (receiveVoteReply state reply).role.ballot = some (configuration, campaign) := by
+        simp [role, Role.ballot]
+      obtain ⟨prior, source⟩ := GrantHistory.receive_reply_keeps_voters state reply ballot
+      rw [Run.replica_ballot] at source
+      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp source
+      obtain ⟨owner, known⟩ := Run.selected_grant ledger queued ballot
+      exact ⟨grant, queued, (congrArg Prod.fst same).symm, owner, rfl, won, known⟩
+    · exact (new old).elim
 
 private def Run.writeLocal (run : Run) (peer : Peer) (command : Nat) (next : ReplicaState) : Run :=
   let node := run.cluster.nodes peer
