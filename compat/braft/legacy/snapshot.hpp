@@ -13,6 +13,8 @@ namespace quorumkit::braft::legacy {
 
 [[nodiscard]] std::error_code SaveSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,
                                            std::vector<SnapshotFile>& files);
+[[nodiscard]] std::error_code SaveSnapshot(::braft::StateMachine& machine, ::braft::SnapshotWriter& writer,
+                                           const SnapshotManifest& manifest);
 [[nodiscard]] std::error_code LoadSnapshot(::braft::StateMachine& machine, const std::filesystem::path& directory,
                                            const SnapshotManifest& manifest);
 
