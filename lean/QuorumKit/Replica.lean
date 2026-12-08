@@ -83,6 +83,31 @@ def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :
       state
   | _ => state
 
+/-- A candidate without a quorum can win only by adding the reply's
+vote in its own term. -/
+theorem receiveVoteReply_winning_vote {state : ReplicaState} {reply : VoteReply} {configuration newVoters : Configuration}
+    {campaign electedCampaign : Campaign} {quorum : elected newVoters electedCampaign = true}
+    (active : state.role = .candidate configuration campaign) (waiting : elected configuration campaign ≠ true)
+    (won : (receiveVoteReply state reply).role = .leader newVoters electedCampaign quorum) :
+    reply.term = electedCampaign.term ∧ reply.peer ∈ electedCampaign.votes := by
+  simp only [receiveVoteReply, active] at won
+  split at won
+  · split at won
+    · rename_i higher
+      simp [observeTerm, higher] at won
+    · unfold campaignRole at won
+      split at won
+      · rename_i successful
+        obtain ⟨_, same⟩ := Role.leader.inj won
+        subst electedCampaign
+        unfold recordGrant at successful ⊢
+        split at successful <;> rename_i accepted
+        · rw [ite_eq_left accepted]
+          exact ⟨accepted.2.1, List.mem_cons_self⟩
+        · exact (waiting successful).elim
+      · contradiction
+  · simp [active] at won
+
 /-- A vote reply can end a campaign without changing the log tip. -/
 theorem receiveVoteReply_keeps_log_tip (state : ReplicaState) (reply : VoteReply) :
     (receiveVoteReply state reply).hard.lastLogIndex = state.hard.lastLogIndex ∧
