@@ -304,9 +304,14 @@ at that index before the reads that observed it. `execute_schedule` runs
 all these calls together and returns the recorded read values. The schedule
 includes writes that committed without a reply.
 
-These steps refine the fixed voter application model. Matching each
-scheduled call to its request ID and relating client steps to the native
-host still need separate proofs.
+`schedule_owner` names the request for each call. `scheduled_invocation`
+traces the call to its invocation. `reply_in_schedule` finds a call with
+the recorded result for every reply. `schedule_nodup` and
+`schedule_owner_injective` ensure each request runs at most once.
+
+These steps refine the fixed voter application model. Ordering the whole
+schedule by client real time and relating client steps to the native host
+still need separate proofs.
 
 ### Follow a voter change
 
