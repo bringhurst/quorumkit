@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 
 namespace {
@@ -39,7 +40,8 @@ void Check(std::error_code ec, const char* what) {
 
 class Cluster {
  public:
-  Cluster(uint32_t seed, std::vector<std::string>& trace) : trace_(trace), random_(seed), seed_(seed) {
+  Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut)
+      : trace_(trace), random_(seed), seed_(seed), interrupt_cut_(interrupt_cut) {
     auto path = (std::filesystem::temp_directory_path() / "quorumkit-sim.XXXXXX").string();
     Check(mkdtemp(path.data()) != nullptr, "create simulation directory");
     root_ = std::move(path);
@@ -88,6 +90,11 @@ class Cluster {
     isolated_ = *first;
     Trace(*first, "isolate");
     Submit(*first, "uncommitted");
+    if (interrupt_cut_) {
+      Submit(*first, "uncommitted tail");
+      cut_ = SegmentCut{*first, View(*first).status.last_log, epoch.committed};
+    }
+
     // Let the isolated leader time out with the conflicting suffix on disk.
     Until([&] { return !View(*first).leader_ready; });
     Stop(*first);
@@ -104,7 +111,9 @@ class Cluster {
     Open(*first, initial);
     Check(std::filesystem::file_size(segment) == clean_size, "recovery did not trim the torn header");
     Until([&] { return Applied("after", *first); });
-    Check(Applied("before", *first) && !Applied("uncommitted", *first), "restart did not repair the suffix");
+    Check(!cut_, "the conflicting append did not interrupt the cut");
+    Check(Applied("before", *first) && !Applied("uncommitted", *first) && !Applied("uncommitted tail", *first),
+          "restart did not repair the suffix");
 
     constexpr std::size_t learner = 3;
     Open(learner, {});
@@ -164,6 +173,12 @@ class Cluster {
   }
 
  private:
+  struct SegmentCut {
+    std::size_t follower;
+    quorumkit::LogPosition old_tip;
+    uint64_t committed;
+  };
+
   struct Node {
     uint64_t generation = 0;
     uint64_t applied_index = 0;
@@ -375,7 +390,8 @@ class Cluster {
         {.data_directory = path,
          .group_id = "main",
          .local_peer = peers_[i],
-         .snapshot_voters = {.peers = std::move(voters), .old_peers = {}}},
+         .snapshot_voters = {.peers = std::move(voters), .old_peers = {}},
+         .log_options = interrupt_cut_ ? raft::SegmentLog::Options{.segment_bytes = 1} : raft::SegmentLog::Options{}},
         {.election_timeout_ms = 120,
          .election_jitter_ms = 100,
          .heartbeat_ms = 20,
@@ -524,6 +540,49 @@ class Cluster {
     }
   }
 
+  bool InterruptCut(std::size_t follower, const raft::OutboundRequest& request) {
+    if (!cut_ || follower != cut_->follower || request.token.method != raft::RpcMethod::kAppendEntries) {
+      return false;
+    }
+
+    raft::AppendEntriesRequest append;
+    Check(raft::DecodeAppendEntries(request.packet.body, request.packet.attachment, append), "decode append for cut");
+    const auto committed = static_cast<int64_t>(cut_->committed);
+    const auto old_term = static_cast<int64_t>(cut_->old_tip.term);
+    if (append.term <= old_term || append.prev_log_index > committed) {
+      return false;
+    }
+
+    const auto conflict = static_cast<std::size_t>(committed - append.prev_log_index);
+    if (conflict >= append.entries.size() || append.entries[conflict].term <= old_term) {
+      return false;
+    }
+
+    const auto applied = nodes_[follower].applied_index;
+    const auto voters = View(follower).voters.peers;
+    const auto log = root_ / peers_[follower] / "log";
+    Check(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", log.c_str(), 1) == 0, "arm directory sync failure");
+    raft::RpcPacket reply;
+    const auto ec = nodes_[follower].driver->Receive(now_, request.token.method, request.packet, reply);
+    Check(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0, "clear directory sync failure");
+    Check(ec == std::errc::io_error, "directory sync failure did not stop append");
+    Check(reply.body.empty() && reply.attachment.empty(), "failed append sent a reply");
+    Check(nodes_[follower].applied_index == applied, "failed append applied entries");
+    Check(static_cast<bool>(nodes_[follower].driver->Receive(now_, request.token.method, request.packet, reply)),
+          "failed replica accepted an append before reopen");
+
+    Trace(follower, "interrupt cut after unlink");
+    Stop(follower);
+    Open(follower, voters);
+    const auto recovered = View(follower).status.last_log;
+    Check(recovered.index == cut_->old_tip.index - 1 && recovered.index > cut_->committed &&
+              recovered.term == cut_->old_tip.term,
+          "the interrupted cut did not leave the expected old prefix");
+    Trace(follower, "reopen with old log through " + std::to_string(recovered.index));
+    cut_.reset();
+    return true;
+  }
+
   void Send(std::size_t i) {
     ObserveReplicas();
     for (auto& request : nodes_[i].driver->TakeRequests()) {
@@ -555,8 +614,13 @@ class Cluster {
           return;
         }
 
-        raft::RpcPacket reply;
         Trace(j, "deliver request " + id);
+        if (InterruptCut(j, request)) {
+          events_.emplace(now_ + 25, lost);
+          return;
+        }
+
+        raft::RpcPacket reply;
         Check(target.driver->Receive(now_, request.token.method, request.packet, reply), "deliver RPC");
         Send(j);
         const bool slow =
@@ -622,6 +686,8 @@ class Cluster {
   std::vector<std::string>& trace_;
   std::minstd_rand random_;
   uint32_t seed_;
+  bool interrupt_cut_;
+  std::optional<SegmentCut> cut_;
   raft::TimeMs now_ = 0;
   uint64_t rpc_id_ = 0;
   std::filesystem::path root_;
@@ -633,6 +699,7 @@ int main(int argc, char** argv) {
   uint32_t seed = 1;
   bool print_trace = false;
   bool faults = false;
+  bool interrupt_cut = false;
   bool have_seed = false;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg(argv[i]);
@@ -641,24 +708,30 @@ int main(int argc, char** argv) {
       continue;
     }
 
-    if (arg == "--faults" && !faults) {
+    if (arg == "--faults" && !faults && !interrupt_cut) {
       faults = true;
+      continue;
+    }
+
+    if (arg == "--cut" && !interrupt_cut && !faults) {
+      interrupt_cut = true;
       continue;
     }
 
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults] [--trace]\n";
+      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut] [--trace]\n";
       return 2;
     }
 
     have_seed = true;
   }
 
+  const auto mode = faults ? " --faults" : interrupt_cut ? " --cut" : "";
   std::vector<std::string> trace;
   int run = 1;
   const auto simulate = [&] {
-    Cluster cluster(seed, trace);
+    Cluster cluster(seed, trace, interrupt_cut);
     if (faults) {
       cluster.RunFaults();
     } else {
@@ -671,14 +744,14 @@ int main(int argc, char** argv) {
     ++run;
     simulate();
     Check(first == trace, "same seed produced different traces");
-    std::cout << "Seed " << seed << (faults ? " --faults: " : ": ") << trace.size() << " trace events\n";
+    std::cout << "Seed " << seed << mode << ": " << trace.size() << " trace events\n";
     if (print_trace) {
       for (const auto& entry : trace) {
         std::cout << entry << '\n';
       }
     }
   } catch (const std::exception& error) {
-    std::cerr << "Seed " << seed << (faults ? " --faults" : "") << " run " << run << ": " << error.what() << '\n';
+    std::cerr << "Seed " << seed << mode << " run " << run << ": " << error.what() << '\n';
     constexpr std::size_t kRecentEvents = 80;
     const auto start = print_trace || trace.size() <= kRecentEvents ? 0 : trace.size() - kRecentEvents;
     std::cerr << "Events " << start << ".." << trace.size() << '\n';
