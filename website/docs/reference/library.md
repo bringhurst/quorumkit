@@ -25,8 +25,8 @@ storage, monotonic clock, transport, and application.
 | `ScheduleCampaign` | Change a follower's timing and schedule one pre-vote. |
 | `SetReadOnly` | Pause new data proposals on this replica. |
 
-A peer's `last_append_send_ms` describes the request that received the latest
-current-term append reply. `Complete` uses the queue time by default. A
+A peer's `last_append_send_ms` is the newest send time among appends with
+current-term replies. `Complete` uses the queue time by default. A
 transport can pass the actual send time for reporting. Use one clock for all
 reported send times. The driver uses its own event clock for Raft timers.
 
@@ -36,6 +36,14 @@ chosen size. A single entry may bring the batch past that size.
 an append batch. `ChangeVoters` checks that the joint and final records
 fit before starting learner catch-up. Keep the cap large enough for
 entries already on disk when reopening a replica.
+
+Set `max_append_flights` to allow more than one outstanding data append
+per follower. The default is one. Each completion still names its own
+request. A success advances the match through the last index in that
+request. On a gap, wait for outstanding calls to finish and probe from
+the last known match. The transport must complete lost calls with a
+failure so probing can resume. Heartbeats and snapshot installs run
+alone on each follower's stream.
 
 Set `voter_catchup_margin` to allow a confirmed learner to lag that many
 entries before it joins the voter list. All added voters must match at

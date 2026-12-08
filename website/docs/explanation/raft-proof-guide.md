@@ -173,7 +173,11 @@ proves that it covers the exact prefix counted for the request.
 `complete_keeps_durable_match` carries that fact through out-of-order
 successes. Rejections keep both scores. A new generation ignores the
 old tickets, including when a replica reopens in the same term. The C++
-driver still sends one append at a time to each follower.
+driver can opt into overlapping data appends. It keeps their send ranges
+until completion and keeps speculative send positions out of quorum
+counts. The proof models reply scoring and assumes the host pairs each
+completion with its original request. The send scheduler is outside the
+proof.
 
 `planAppend_preserves_term_order` carries the result to the truncation and
 append counts used for storage. `stepAppend_preserves_term_order` applies

@@ -216,7 +216,7 @@ std::error_code ReplicaState::BuildSnapshot(std::string_view peer, protocol::Sna
   }
 
   auto& progress = remote->second;
-  if (progress.pending) {
+  if (progress.snapshot || !progress.appends.empty()) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
@@ -228,14 +228,13 @@ std::error_code ReplicaState::BuildSnapshot(std::string_view peer, protocol::Sna
              .term = durable_.term,
              .snapshot = {.position = options_.snapshot, .voters = options_.snapshot_voters}};
   id = ++replication_id_;
-  progress.pending = {.id = id, .last = options_.snapshot.index, .snapshot = true};
+  progress.snapshot = {.id = id, .last = options_.snapshot.index};
   return {};
 }
 
 bool ReplicaState::HasPendingSnapshot(std::string_view peer, uint64_t id) const {
   const auto remote = progress_.find(peer);
-  return remote != progress_.end() && remote->second.pending && remote->second.pending->snapshot &&
-         remote->second.pending->id == id;
+  return remote != progress_.end() && remote->second.snapshot && remote->second.snapshot->id == id;
 }
 
 std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t id,
@@ -254,8 +253,8 @@ std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t i
   }
 
   auto& progress = progress_.find(peer)->second;
-  const auto installed = progress.pending->last;
-  progress.pending.reset();
+  const auto installed = progress.snapshot->last;
+  progress.snapshot.reset();
   if (!response) {
     progress.RecordError();
     return {};
@@ -283,6 +282,7 @@ std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t i
     progress.confirmed = true;
     progress.matched = installed;
     progress.next = installed + 1;
+    progress.probing = false;
     return AdvanceCommit(status);
   }
 
