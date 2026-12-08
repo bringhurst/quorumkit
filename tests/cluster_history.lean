@@ -477,6 +477,19 @@ example : (runApplication applyBeforeCut).map (fun app => orderedValue app 1) = 
 
 example : (runApplication replayAfterCut).map (fun app => orderedValue app 1) = some 101202 := by decide
 
+/-- The leader samples index two for a read. A follower can apply through
+that index after the fresh heartbeat, then apply a newer write before
+serving. The client can observe either prefix. -/
+private def readContact : List Application.Action :=
+  committedPrefix.map .raft ++ [.raft (.sendAppend 2 3 2 0), .raft (.append 0), .raft (.appendReply 0)]
+
+example : (runApplication (readContact ++ [.apply 3, .apply 3])).map (fun app =>
+    ((app.cluster.nodes 2).committed, app.applied 3, orderedValue app 3)) = some (2, 2, 101202) := by decide
+
+example : (runApplication (readContact ++ [.raft (.propose 2 303), .raft (.sendAppend 2 3 2 1), .raft (.append 0),
+    .raft (.appendReply 0), .raft (.advanceCommit 2), .raft (.sendAppend 2 3 3 0), .raft (.append 0),
+    .apply 3, .apply 3, .apply 3])).map (fun app => (app.applied 3, orderedValue app 3)) = some (3, 101202303) := by decide
+
 /-- Command zero is a no-op for this machine. Its offset is at the old
 commit length. Applying it increases the observed index without changing
 what the machine returns. -/

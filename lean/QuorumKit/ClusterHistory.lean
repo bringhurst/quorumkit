@@ -11,6 +11,7 @@ import QuorumKit.ClusterHistory.Runtime.DeferredAppend
 import QuorumKit.ClusterHistory.ObservationOrder
 import QuorumKit.ClusterHistory.ReadContacts
 import QuorumKit.ClusterHistory.CommitPoint
+import QuorumKit.ClusterHistory.ReadIndex
 import QuorumKit.ClusterHistory.Client
 import QuorumKit.ClusterHistory.ClientHistory
 import QuorumKit.ClusterHistory.ClientOwnership
