@@ -205,6 +205,10 @@ not count toward the byte budget. `braft::ThroughputSnapshotThrottle`
 shares credit by time slice and caps concurrent follower downloads.
 `raft_minimal_throttle_threshold_mb` sets a throughput floor in MiB per
 second. `raft_max_install_snapshot_tasks_num` sets the follower task limit.
+A registered store receives the throttle through `set_snapshot_throttle`
+before `init()`. A store that serves its own copy URI can use the same
+byte budget on its file service. Implement this hook when using the
+throttle with a registered store.
 
 With local storage, set `NodeOptions::filter_before_copy_remote` to reuse
 files from the latest published snapshot. The downloader links a regular file when both manifests

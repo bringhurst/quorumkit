@@ -20,9 +20,14 @@ using LoadImage = std::function<std::error_code(::braft::SnapshotReader&)>;
 using ExportImage =
     std::function<std::error_code(const SnapshotManifest&, SnapshotFiles::OpenPayload, SnapshotExport&)>;
 
+struct SnapshotBackendOptions {
+  ::braft::FileSystemAdaptor* file_system = nullptr;
+  ::braft::SnapshotThrottle* throttle = nullptr;
+  ExportImage export_image{};
+};
+
 [[nodiscard]] std::shared_ptr<SnapshotBackend> MakeSnapshotBackend(SnapshotExtension extension, SaveImage save,
-                                                                   LoadImage load, ::braft::FileSystemAdaptor* fs,
-                                                                   ExportImage export_image);
+                                                                   LoadImage load, SnapshotBackendOptions options);
 
 [[nodiscard]] ::braft::SnapshotStorage* CreateLocalSnapshotStorage(const std::filesystem::path& path);
 [[nodiscard]] butil::Status DestroyLocalSnapshotStorage(const std::filesystem::path& path);
