@@ -78,12 +78,13 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
     add_test(NAME quorumkit-simulation-faults-${seed} COMMAND quorumkit_driver_simulation ${seed} --faults)
     add_test(NAME quorumkit-simulation-snapshot-${seed} COMMAND quorumkit_driver_simulation ${seed} --snapshot)
     add_test(NAME quorumkit-simulation-clients-${seed} COMMAND quorumkit_driver_simulation ${seed} --clients)
+    add_test(NAME quorumkit-simulation-disjoint-${seed} COMMAND quorumkit_driver_simulation ${seed} --disjoint)
     set_tests_properties(quorumkit-simulation-${seed} quorumkit-simulation-faults-${seed}
       quorumkit-simulation-snapshot-${seed} quorumkit-simulation-clients-${seed}
-      PROPERTIES LABELS simulation TIMEOUT 20)
+      quorumkit-simulation-disjoint-${seed} PROPERTIES LABELS simulation TIMEOUT 20)
   endforeach()
 
-  foreach(mode faults snapshot clients)
+  foreach(mode faults snapshot clients disjoint)
     add_test(NAME quorumkit-simulation-pipeline-${mode}
       COMMAND quorumkit_driver_simulation 42 --${mode} --pipeline)
     set_tests_properties(quorumkit-simulation-pipeline-${mode} PROPERTIES LABELS simulation TIMEOUT 20)

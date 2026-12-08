@@ -64,8 +64,15 @@ void CheckHistorySearch() {
 
 class Cluster {
  public:
-  Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut, bool pipeline)
-      : trace_(trace), random_(seed), seed_(seed), interrupt_cut_(interrupt_cut), pipeline_(pipeline) {
+  Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut, bool pipeline, bool disjoint)
+      : peers_(disjoint ? std::vector<std::string>{"a", "b", "c", "d", "e", "f"}
+                        : std::vector<std::string>{"a", "b", "c", "d"}),
+        nodes_(peers_.size()),
+        trace_(trace),
+        random_(seed),
+        seed_(seed),
+        interrupt_cut_(interrupt_cut),
+        pipeline_(pipeline) {
     auto path = (std::filesystem::temp_directory_path() / "quorumkit-sim.XXXXXX").string();
     Check(mkdtemp(path.data()) != nullptr, "create simulation directory");
     root_ = std::move(path);
@@ -167,6 +174,88 @@ class Cluster {
     Submit(learner, "after transfer");
     Until([&] { return Applied("after transfer", *second); });
     RecoverJointChange(learner, initial);
+  }
+
+  void RunDisjointVoterHandoff() {
+    const auto split = peers_.begin() + 3;
+    const std::vector<std::string> initial(peers_.begin(), split);
+    const std::vector<std::string> target(split, peers_.end());
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Open(i, initial);
+    }
+
+    const auto original = WaitForWriter();
+    Submit(original, "old quorum");
+    Until([&] { return Applied("old quorum", 0) && Applied("old quorum", 1) && Applied("old quorum", 2); });
+    for (std::size_t i = initial.size(); i < nodes_.size(); ++i) {
+      Open(i, {});
+    }
+
+    const auto before = View(original);
+    Check(nodes_[original].driver->ChangeVoters(now_, before.status.hard_state.term, target), "replace all voters");
+    Send(original);
+    const auto joint_index = before.status.last_log.index + 1;
+    Until([&] {
+      const auto view = View(original);
+      return view.committed == joint_index && view.configuration_index == joint_index + 1;
+    });
+
+    Trace(original, "crash before the final configuration reaches the new voters");
+    Stop(original);
+    Until([&] {
+      for (std::size_t i = initial.size(); i < nodes_.size(); ++i) {
+        const auto view = View(i);
+        if (view.voters.peers != target || !view.voters.old_peers.empty() || view.applied < view.configuration_index) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    // The old side can no longer form a quorum, even if every old voter
+    // returns and a removed node has not seen the final configuration.
+    const auto prior_leaders = leaders_;
+    for (std::size_t i = 0; i < nodes_.size(); ++i) {
+      for (std::size_t j = 0; j < nodes_.size(); ++j) {
+        disconnected_[i][j] = (i < initial.size()) != (j < initial.size());
+      }
+    }
+
+    Trace(original, "separate the old and new stable voters");
+    Open(original, initial);
+    const auto recovered = View(original);
+    Check(recovered.voters.peers == target && recovered.voters.old_peers.empty() &&
+              recovered.configuration_index == joint_index + 1,
+          "the old leader did not recover the final configuration");
+
+    const auto successor = WaitForWriter();
+    Check(successor >= initial.size() && View(successor).status.hard_state.term > before.status.hard_state.term,
+          "the new voters did not elect a leader");
+    Submit(successor, "new quorum");
+    Until([&] {
+      for (std::size_t i = initial.size(); i < nodes_.size(); ++i) {
+        if (!Applied("new quorum", i)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    Advance(600);
+    for (const auto& [term, leader] : leaders_) {
+      Check(leader >= initial.size() || prior_leaders.contains(term), "the removed voters elected a leader");
+    }
+
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Check(View(i).status.role != QUORUMKIT_LEADER, "a removed voter stayed leader");
+      Check(!Applied("new quorum", i), "a removed voter applied a command across the partition");
+    }
+
+    for (std::size_t i = initial.size(); i < nodes_.size(); ++i) {
+      Check(Applied("old quorum", i), "the new voters lost a committed command");
+    }
   }
 
   void RunClientHistory() {
@@ -1015,13 +1104,13 @@ class Cluster {
     trace_.push_back(std::to_string(now_) + " " + peers_[i] + " " + event);
   }
 
-  const std::array<std::string, 4> peers_{"a", "b", "c", "d"};
-  std::array<Node, 4> nodes_;
+  const std::vector<std::string> peers_;
+  std::vector<Node> nodes_;
   std::map<uint64_t, raft::StoredLogRecord> committed_;
   std::map<uint64_t, std::size_t> leaders_;
   std::multimap<raft::TimeMs, std::function<void()>> events_;
   std::optional<std::size_t> isolated_;
-  std::array<std::array<bool, 4>, 4> disconnected_{};
+  std::array<std::array<bool, 6>, 6> disconnected_{};
   bool network_faults_ = false;
   std::optional<std::pair<std::size_t, uint64_t>> slow_replies_;
   std::vector<std::string>& trace_;
@@ -1046,7 +1135,7 @@ int main(int argc, char** argv) {
   uint32_t seed = 1;
   bool print_trace = false;
   bool pipeline = false;
-  constexpr std::array<std::string_view, 4> modes{"--faults", "--cut", "--snapshot", "--clients"};
+  constexpr std::array<std::string_view, 5> modes{"--faults", "--cut", "--snapshot", "--clients", "--disjoint"};
   std::string_view mode;
   bool have_seed = false;
   for (int i = 1; i < argc; ++i) {
@@ -1068,7 +1157,7 @@ int main(int argc, char** argv) {
 
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot | --clients]"
+      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--faults | --cut | --snapshot | --clients | --disjoint]"
                    " [--pipeline] [--trace]\n";
       return 2;
     }
@@ -1081,13 +1170,15 @@ int main(int argc, char** argv) {
   std::vector<std::string> trace;
   int run = 1;
   const auto simulate = [&] {
-    Cluster cluster(seed, trace, mode == "--cut", pipeline);
+    Cluster cluster(seed, trace, mode == "--cut", pipeline, mode == "--disjoint");
     if (mode == "--faults") {
       cluster.RunFaults();
     } else if (mode == "--snapshot") {
       cluster.RunSnapshotCatchUp();
     } else if (mode == "--clients") {
       cluster.RunClientHistory();
+    } else if (mode == "--disjoint") {
+      cluster.RunDisjointVoterHandoff();
     } else {
       cluster.Run();
     }
