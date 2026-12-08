@@ -24,6 +24,18 @@ private def writeApplied : List Client.Action := submittedWrite ++
 
 example : (runClients (writeApplied ++ [.respond 0])).isNone = true := by decide
 
+/-- Both an unanswered write and a completed write keep the same owner
+when the replica loses its applied state. -/
+private def committedOwner (state : Client.State Nat) : Option Nat × List Nat × Nat :=
+  ((state.proposalFor 0).map (fun proposal => proposal.entry.command),
+    (committedEntries state.app.cluster.commits).map Entry.command, state.replies.length)
+
+example : (runClients (writeApplied.dropLast ++ [.drive (.raft (.crash 1))])).map committedOwner =
+    some (some 32, [32], 0) := by decide
+
+example : (runClients (writeApplied ++ [.drive (.raft (.crash 1))])).map committedOwner =
+    some (some 32, [32], 1) := by decide
+
 private def pendingRead : List Client.Action := writeApplied ++ [.invoke .read, .submit 1 1]
 
 example : (runClients (pendingRead ++ [.respond 1])).isNone = true := by decide

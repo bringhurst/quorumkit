@@ -84,6 +84,12 @@ private theorem Reached.request_id_lt {voters} {machine : Machine α} {state}
         rw [ite_eq_right same] at unchanged
         exact ih (unchanged ▸ assigned)
 
+theorem Reached.next_slot_unused {voters} {machine : Machine α} {state}
+    (reached : Reached voters machine state) : state.requests state.nextId = none := by
+  cases assigned : state.requests state.nextId with
+  | none => rfl
+  | some request => exact False.elim (Nat.lt_irrefl _ (reached.request_id_lt assigned))
+
 /-- `invocation` is the state just before the call. The call creates `id`
 and the path ends before the response. -/
 structure InvokedAt (voters : List Peer) (machine : Machine α)
@@ -109,22 +115,20 @@ private def Origin (voters : List Peer) (machine : Machine α) (first state : St
   match request.phase with
   | .invoked => ∃ invocation, Continues voters machine first invocation ∧
       InvokedAt voters machine invocation state id request.operation
-  | .submitted write => ∃ invocation, Continues voters machine first invocation ∧
+  | .submitted write | .answered write => ∃ invocation, Continues voters machine first invocation ∧
       InvokedAt voters machine invocation state id request.operation ∧
       write.entry.command = request.operation.command ∧
       write ∉ invocation.app.cluster.proposals ∧ write ∈ state.app.cluster.proposals
-  | .answered => True
 
 private theorem Origin.follow {voters} {machine : Machine α} {first before after id request}
     (origin : Origin voters machine first before id request) (later : Continues voters machine before after) :
     Origin voters machine first after id request := by
   obtain ⟨operation, phase⟩ := request
   cases phase with
-  | answered => trivial
   | invoked =>
     obtain ⟨invocation, prior, path⟩ := origin
     exact ⟨invocation, prior, path.follow later⟩
-  | submitted write =>
+  | submitted write | answered write =>
     obtain ⟨invocation, prior, path, command, fresh, wrote⟩ := origin
     exact ⟨invocation, prior, path.follow later, command, fresh, later.cluster_continues.proposal_stays_in_history wrote⟩
 
@@ -165,12 +169,31 @@ private theorem request_origin {voters} {machine : Machine α} {first state}
       by_cases same : id = answered
       · have changed := slot.2
         rw [ite_eq_left same] at changed
-        obtain ⟨operation, reply⟩ := changed
-        cases Option.some.inj (assigned.symm.trans reply)
-        trivial
+        obtain ⟨operation, write, submitted, answered⟩ := changed
+        cases Option.some.inj (assigned.symm.trans answered)
+        exact (ih ⟨operation, .submitted write⟩ submitted).follow path
       · have unchanged := slot.2
         rw [ite_eq_right same] at unchanged
         exact (ih request (unchanged ▸ assigned)).follow path
+
+/-- A proposal in a request slot comes from that request's invocation.
+The slot still names it after the request answers. -/
+theorem Reached.proposal_invoked {voters} {machine : Machine α} {last id write}
+    (reached : Reached voters machine last) (assigned : last.proposalFor id = some write) :
+    ∃ invocation operation, InvokedAt voters machine invocation last id operation ∧
+      write.entry.command = operation.command ∧ write ∉ invocation.app.cluster.proposals := by
+  cases lookup : last.requests id with
+  | none => simp [State.proposalFor, lookup] at assigned
+  | some request =>
+    obtain ⟨operation, phase⟩ := request
+    have origin := request_origin .initial reached.from_initial (Nat.zero_le id) _ lookup
+    cases phase with
+    | invoked => simp [State.proposalFor, lookup, Phase.proposal] at assigned
+    | submitted proposal | answered proposal =>
+      simp [State.proposalFor, lookup, Phase.proposal] at assigned
+      subst write
+      obtain ⟨invocation, _, began, command, fresh, _⟩ := origin
+      exact ⟨invocation, operation, began, command, fresh⟩
 
 /-- A response checks the proposal written for a preceding invocation.
 When the request slot was unused at `first`, the invocation occurs on

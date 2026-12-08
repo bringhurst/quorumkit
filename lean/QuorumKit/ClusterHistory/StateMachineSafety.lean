@@ -30,7 +30,7 @@ theorem Application.raft_step {voters before after action}
     refine ⟨rfl, rfl, ?_⟩
     cases action <;> rfl
 
-private theorem Application.failed_append_step {voters before after slot disk}
+theorem Application.failed_append_step {voters before after slot disk}
     (taken : Application.step voters before (.appendFailure slot disk) = some after) :
     failAppend before.cluster slot disk = some after.cluster ∧ after.history = before.history ∧
       after.cluster.commits = before.cluster.commits ∧
@@ -50,7 +50,7 @@ private theorem Application.failed_append_step {voters before after slot disk}
         obtain ⟨_, _, _, _, _, rfl⟩ := failAppend_result failed
         exact ⟨rfl, rfl, rfl, append.recipient, rfl⟩
 
-private theorem Application.apply_source {voters before after peer}
+theorem Application.apply_source {voters before after peer}
     (taken : Application.step voters before (.apply peer) = some after) :
     ∃ entry, before.applied peer < (before.cluster.nodes peer).committed ∧
       (before.cluster.nodes peer).entries[before.applied peer]? = some entry ∧

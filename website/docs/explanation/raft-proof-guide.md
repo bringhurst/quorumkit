@@ -287,6 +287,12 @@ one final commit sequence. Each write names its own command. Each read
 uses the value of that sequence through its observed index. A later
 crash or replay does not change either result.
 
+`committed_owner` finds the one request slot for each committed entry.
+The slot still names the proposal after a reply. An unanswered write
+that commits also has a slot. `proposal_invoked` connects that slot to
+its invocation and command. A retry is a separate invocation in this
+model.
+
 These steps refine the fixed voter application model. Building the
 sequential history with unanswered writes and relating the client steps
 to the native host still need separate proofs.
