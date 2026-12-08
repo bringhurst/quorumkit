@@ -91,7 +91,7 @@ std::error_code EncodeEntry(LogEntryView entry, std::size_t max_bytes, std::stri
 
 class LegacyLog final : public LogStorage {
  public:
-  LegacyLog(std::unique_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes)
+  LegacyLog(std::shared_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes)
       : log_(std::move(log)), max_bytes_(max_entry_bytes) {}
 
   [[nodiscard]] std::error_code Open() {
@@ -241,13 +241,13 @@ class LegacyLog final : public LogStorage {
   }
 
   ::braft::ConfigurationManager configurations_;
-  std::unique_ptr<::braft::LogStorage> log_;
+  std::shared_ptr<::braft::LogStorage> log_;
   std::size_t max_bytes_;
 };
 
 }  // namespace
 
-std::unique_ptr<LogStorage> OpenLegacyLog(std::unique_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes,
+std::unique_ptr<LogStorage> OpenLegacyLog(std::shared_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes,
                                           std::error_code& ec) {
   auto opened = std::make_unique<LegacyLog>(std::move(log), max_entry_bytes);
   ec = opened->Open();
@@ -260,7 +260,7 @@ std::unique_ptr<LogStorage> OpenLegacyLog(std::unique_ptr<::braft::LogStorage> l
 
 std::unique_ptr<LogStorage> OpenLegacyLog(const LogStorageExtension& extension, std::size_t max_entry_bytes,
                                           std::error_code& ec) {
-  std::unique_ptr<::braft::LogStorage> instance(extension.type->new_instance(extension.parameter));
+  std::shared_ptr<::braft::LogStorage> instance(extension.type->new_instance(extension.parameter));
   return OpenLegacyLog(std::move(instance), max_entry_bytes, ec);
 }
 

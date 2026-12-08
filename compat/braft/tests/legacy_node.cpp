@@ -2188,6 +2188,39 @@ void OpenLegacyLogStorage(bool registered) {
 #endif
 }
 
+void UseCallerOwnedLog() {
+  DataDirectory directory;
+  std::filesystem::create_directory(directory.Path() / "raft_meta");
+  Server server;
+  LegacyLogDisk disk;
+  TestLogStorage store(disk);
+  const auto options = [&](App& app) {
+    auto result = directory.Options(app);
+    result.initial_conf.add_peer(server.peer());
+    result.log_storage = &store;
+    result.node_owns_log_storage = false;
+    return result;
+  };
+
+  disk.first = 0;
+  {
+    App app;
+    braft::Node node("borrowed-log", server.peer());
+    assert(node.init(options(app)) == EILSEQ);
+  }
+  assert(disk.closes == 0);
+  disk.first = 1;
+
+  {
+    App app;
+    braft::Node node("borrowed-log", server.peer());
+    assert(node.init(options(app)) == 0);
+    (void)app.WaitForLeader();
+    assert(Submit(node, "caller owned") == 0);
+  }
+  assert(disk.closes == 0 && store.last_log_index() > 0);
+}
+
 void BootstrapRegisteredLog(int64_t snapshot_index) {
   DataDirectory directory;
   Server server;
@@ -2458,6 +2491,7 @@ int main(int argc, char** argv) {
   CreateRegisteredLog();
   OpenLegacyLogStorage(false);
   OpenLegacyLogStorage(true);
+  UseCallerOwnedLog();
   BootstrapRegisteredLog(0);
   BootstrapRegisteredLog(42);
 #endif
