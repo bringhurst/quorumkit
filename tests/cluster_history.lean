@@ -1107,6 +1107,16 @@ example {run after : Run} (played : play queuedFinalReply = some run)
     (play_reaches _ .initial played).counted_append_follows_write counted
   exact ⟨append, written, selected, reached, later, term, fits, score ▸ Nat.le_max_right _ _⟩
 
+example {run after : Run} (played : play queuedFinalReply = some run)
+    (counted : step rules run (.count 0) = some after) :
+    ∃ (append : Append) (written : Run), run.cluster.network[0]? = some (.acknowledged append) ∧
+      append.request.entries <+: (run.cluster.nodes append.sender).entries.drop append.request.prevIndex ∧
+      append.request.entries.map Entry.term <+:
+        ((written.cluster.nodes append.recipient).entries.drop append.request.prevIndex).map Entry.term := by
+  obtain ⟨append, written, selected, _, _, sender, follower, _⟩ :=
+    (play_reaches _ .initial played).counted_append_covers_both_logs counted
+  exact ⟨append, written, selected, sender, follower⟩
+
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
 private def secondHandoff : List Event :=

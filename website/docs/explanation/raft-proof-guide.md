@@ -179,7 +179,10 @@ A failed write can leave records on disk without adding a reply.
 `Changing.Reached.counted_append_follows_write` relates the leader's
 updated match index to the end of the batch and a follower write in the
 same term. The follower can have crashed or changed its log since then.
-Matching terms alone do not establish that the commands agree.
+`Changing.Reached.counted_append_covers_both_logs` finds the records in
+that batch on the leader at counting time and its terms on the follower
+at write time. Matching terms alone do not establish that the commands
+agree.
 `Changing.Reached.winner_start` finds the synced start of a recorded
 winner. The winner's voters and records come from that start. Counting
 votes can change the ballot's tally, and a disk edit that would change
