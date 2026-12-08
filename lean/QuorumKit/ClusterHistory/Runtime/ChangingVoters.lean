@@ -360,9 +360,10 @@ private def Run.reply (run : Run) (rules : Rules) (slot : Nat) : Option Run := d
       some (run.saveBallot grant.candidate node next)
     | _ => none
 
-private theorem Run.reply_result {run after : Run} {rules : Rules} {slot : Nat}
+private theorem Run.reply_transition {run after : Run} {rules : Rules} {slot : Nat}
     (taken : run.reply rules slot = some after) :
-    ∃ grant, run.cluster.network[slot]? = some (.grant grant) ∧
+    ∃ grant configuration campaign, run.cluster.network[slot]? = some (.grant grant) ∧
+      (run.replica rules grant.candidate).role = .candidate configuration campaign ∧
       after = run.saveBallot grant.candidate (run.cluster.nodes grant.candidate)
         (receiveVoteReply (run.replica rules grant.candidate) ⟨grant.voter, grant.term, grant.term, true⟩) := by
   cases packet : run.cluster.network[slot]? with
@@ -376,9 +377,30 @@ private theorem Run.reply_result {run after : Run} {rules : Rules} {slot : Nat}
       | true =>
         cases role : (run.replica rules grant.candidate).role with
         | follower | leader _ _ _ => simp [Run.reply, packet, online, role] at taken
-        | candidate _ _ =>
+        | candidate configuration campaign =>
           simp [Run.reply, packet, online, role] at taken
-          exact ⟨grant, rfl, taken.symm⟩
+          exact ⟨grant, configuration, campaign, rfl, role, taken.symm⟩
+
+private theorem Run.reply_result {run after : Run} {rules : Rules} {slot : Nat}
+    (taken : run.reply rules slot = some after) :
+    ∃ grant, run.cluster.network[slot]? = some (.grant grant) ∧
+      after = run.saveBallot grant.candidate (run.cluster.nodes grant.candidate)
+        (receiveVoteReply (run.replica rules grant.candidate) ⟨grant.voter, grant.term, grant.term, true⟩) := by
+  obtain ⟨grant, _, _, selected, _, saved⟩ := Run.reply_transition taken
+  exact ⟨grant, selected, saved⟩
+
+private theorem Run.candidate_waiting {run : Run} {rules : Rules} {peer configuration campaign}
+    (role : (run.replica rules peer).role = .candidate configuration campaign) :
+    elected configuration campaign ≠ true := by
+  unfold Run.replica at role
+  dsimp only at role
+  split at role
+  · contradiction
+  · split at role
+    · contradiction
+    · rename_i _ waiting
+      obtain ⟨rfl, rfl⟩ := Role.candidate.inj role
+      exact waiting
 
 private theorem Run.selected_grant {run : Run} {rules : Rules} {slot : Nat} {grant : Grant}
     (ledger : GrantHistory.Ledger run.cluster) (packet : run.cluster.network[slot]? = some (.grant grant))
@@ -425,9 +447,10 @@ theorem Run.reply_win_source {run after : Run} {rules : Rules} {slot : Nat} {win
     (recorded : win ∈ after.wins) (new : win ∉ run.wins) :
     ∃ grant, run.cluster.network[slot]? = some (.grant grant) ∧
       win.configuration = run.startingVoters grant.candidate ∧ win.campaign.candidate = grant.candidate ∧
-      win.entries = (run.cluster.nodes grant.candidate).entries ∧ elected win.configuration win.campaign = true ∧
+      win.entries = (run.cluster.nodes grant.candidate).entries ∧ grant.term = win.campaign.term ∧
+      grant.voter ∈ win.campaign.votes ∧ elected win.configuration win.campaign = true ∧
       GrantHistory.Supported after.cluster.grants win.campaign := by
-  obtain ⟨grant, queued, rfl⟩ := Run.reply_result taken
+  obtain ⟨grant, _, _, queued, active, rfl⟩ := Run.reply_transition taken
   let state := run.replica rules grant.candidate
   let reply : VoteReply := ⟨grant.voter, grant.term, grant.term, true⟩
   change win ∈ (run.saveBallot grant.candidate (run.cluster.nodes grant.candidate) (receiveVoteReply state reply)).wins
@@ -444,7 +467,8 @@ theorem Run.reply_win_source {run after : Run} {rules : Rules} {slot : Nat} {win
       rw [Run.replica_ballot] at source
       obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp source
       obtain ⟨owner, known⟩ := Run.selected_grant ledger queued ballot
-      exact ⟨grant, queued, (congrArg Prod.fst same).symm, owner, rfl, won, known⟩
+      obtain ⟨term, voter⟩ := receiveVoteReply_winning_vote active (Run.candidate_waiting active) role
+      exact ⟨grant, queued, (congrArg Prod.fst same).symm, owner, rfl, term, voter, won, known⟩
     · exact (new old).elim
 
 private def Run.writeLocal (run : Run) (peer : Peer) (command : Nat) (next : ReplicaState) : Run :=
@@ -921,7 +945,7 @@ theorem Reached.winning_quorum {rules : Rules} {run : Run} (reached : Reached ru
       by_cases old : win ∈ before.wins
       · obtain ⟨_, _, rfl⟩ := Run.reply_result taken
         exact keep (fun _ member => member) old
-      · obtain ⟨_, _, _, _, _, quorum, supported⟩ := Run.reply_win_source prior.grant_ledger taken recorded old
+      · obtain ⟨_, _, _, _, _, _, _, quorum, supported⟩ := Run.reply_win_source prior.grant_ledger taken recorded old
         exact ⟨quorum, supported⟩
     by_cases request : ∃ slot write, event = .request slot write
     · obtain ⟨slot, write, rfl⟩ := request
@@ -1348,5 +1372,23 @@ theorem Reached.queued_grant_compares_records {rules : Rules} {run : Run} (reach
   obtain ⟨starting, launched, startReached, heard, started, term, compared⟩ :=
     prior.new_grant_compares_records voted sent
   exact ⟨starting, launched, voting, delivered, slot, startReached, prior, heard, later, started, term, voted, compared⟩
+
+/-- A new win on a reply uses a grant for that winner and term. The
+reply leads back to the logs used before the voter granted it. -/
+theorem Reached.reply_win_compares_records {rules : Rules} {run after : Run} (reached : Reached rules run)
+    {slot : Nat} {win : Win} (taken : step rules run (.reply slot) = some after)
+    (recorded : win ∈ after.wins) (new : win ∉ run.wins) :
+    ∃ grant starting launched voting delivered, run.cluster.network[slot]? = some (.grant grant) ∧
+      grant.candidate = win.campaign.candidate ∧ grant.term = win.campaign.term ∧ grant.voter ∈ win.campaign.votes ∧
+      Reached rules starting ∧ Reached rules voting ∧ Continues rules launched voting ∧ Continues rules delivered run ∧
+      step rules starting (.start grant.candidate .written) = some launched ∧
+      (launched.cluster.nodes grant.candidate).hard.term = win.campaign.term ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
+  obtain ⟨grant, queued, _, candidate, _, term, vote, _, _⟩ :=
+    Run.reply_win_source reached.grant_ledger taken recorded new
+  obtain ⟨starting, launched, voting, delivered, _, prior, heard, toVote, toReply, started, campaignTerm, _, compared⟩ :=
+    reached.queued_grant_compares_records (List.mem_of_getElem? queued)
+  exact ⟨grant, starting, launched, voting, delivered, queued, candidate.symm, term, vote, prior, heard, toVote,
+    toReply, started, campaignTerm.trans term, compared⟩
 
 end QuorumKit.ClusterHistory.Changing

@@ -1061,7 +1061,13 @@ example {run : Run} (played : play grantSurvives = some run)
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written, .reply 0])).isNone
 
 #guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>
-    run.wins.map (·.configuration)) = some [.joint [1] [2], .stable [1]]
+    run.wins.map fun win => (win.configuration, win.campaign.term, win.campaign.votes)) =
+    some [(.joint [1] [2], 2, [1, 2]), (.stable [1], 1, [1])]
+
+-- The grant is still queued when the candidate restarts its campaign.
+-- Counting it cannot elect the candidate in the new term.
+#guard (play (jointCampaign ++ [.request 0 .written, .start 2 .written, .reply 1])).map (fun run =>
+    run.wins.map (·.campaign.term)) = some [1]
 
 /-- The final record survives a failed append. Reopen sees its new
 voters. The old leader needs a successful replay before it can commit. -/
