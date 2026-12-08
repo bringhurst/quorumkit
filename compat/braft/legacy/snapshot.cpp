@@ -770,6 +770,10 @@ std::error_code SaveSnapshot(::braft::StateMachine& machine, ::braft::SnapshotWr
     return error;
   }
 
+  return SaveSnapshotMetadata(writer, manifest);
+}
+
+std::error_code SaveSnapshotMetadata(::braft::SnapshotWriter& writer, const SnapshotManifest& manifest) {
   ::braft::SnapshotMeta meta;
   meta.set_last_included_index(manifest.index);
   meta.set_last_included_term(manifest.term);

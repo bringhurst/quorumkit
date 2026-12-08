@@ -371,7 +371,6 @@ StorageDirectories StoragePaths(const FollowerOptions& options) {
 }
 
 std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirectory missing, ExternalStorage external) {
-  const bool allow_missing = missing == MissingDirectory::kAllow;
   const std::array directories{&paths.log, &paths.raft_meta, &paths.snapshot, &paths.merged_raft_meta};
   std::array<std::filesystem::path, directories.size()> canonical;
   std::array<bool, directories.size()> present{};
@@ -388,6 +387,8 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirect
 
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(path, ec);
+    const bool allow_missing = missing == MissingDirectory::kAllow ||
+                               (missing == MissingDirectory::kAllowSnapshot && &path == &paths.snapshot);
     const bool absent = allow_missing && status.type() == std::filesystem::file_type::not_found;
     if (ec && !absent) {
       return ec;
@@ -425,7 +426,8 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirect
 
       for (auto ancestor = other;; ancestor = ancestor.parent_path()) {
         std::error_code ec;
-        const bool compare_identity = present[i] && (!allow_missing || std::filesystem::exists(ancestor, ec));
+        const bool compare_identity =
+            present[i] && (missing == MissingDirectory::kReject || std::filesystem::exists(ancestor, ec));
         if (path == ancestor || (compare_identity && std::filesystem::equivalent(path, ancestor, ec))) {
           return std::make_error_code(std::errc::invalid_argument);
         }
@@ -444,7 +446,8 @@ std::error_code CheckStoragePaths(const StorageDirectories& paths, MissingDirect
   return {};
 }
 
-std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths) {
+std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const StorageDirectories& paths,
+                                         MissingDirectory missing) {
   if (options.open_log && (!options.storage_directories || !paths.log.empty())) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -455,14 +458,15 @@ std::error_code CheckReplicaStoragePaths(const FollowerOptions& options, const S
   }
 
   return options.storage_directories
-             ? CheckStoragePaths(paths, MissingDirectory::kReject,
+             ? CheckStoragePaths(paths, missing,
                                  {.log = bool(options.open_log), .hard_state = bool(options.open_hard_state)})
              : std::error_code{};
 }
 
 std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
-                               std::vector<File>& locks) {
-  if (auto ec = CheckReplicaStoragePaths(options, paths)) {
+                               std::vector<File>& locks, bool create_snapshot) {
+  const auto missing = create_snapshot ? MissingDirectory::kAllowSnapshot : MissingDirectory::kReject;
+  if (auto ec = CheckReplicaStoragePaths(options, paths, missing)) {
     return ec;
   }
 
@@ -482,8 +486,20 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
     }
   }
 
+  if (paths.snapshot.empty()) {
+    return {};
+  }
+
+  if (create_snapshot && options.storage_directories) {
+    std::error_code ec;
+    std::filesystem::create_directory(paths.snapshot, ec);
+    if (ec) {
+      return ec;
+    }
+  }
+
   // The log and merged metadata acquire their locks when opened.
-  return paths.snapshot.empty() ? std::error_code{} : LockDirectory(paths.snapshot, locks);
+  return LockDirectory(paths.snapshot, locks);
 }
 
 std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
