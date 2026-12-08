@@ -1560,6 +1560,55 @@ void RecoverAfterPartialFollowerRepair(std::size_t written) {
   assert((applied == std::vector<std::string>{"committed", "new", "next"}));
 }
 
+void RecoverVotersAfterInterruptedFinalAppend(bool final_survives) {
+  const VoterConfiguration joint{.peers = {"b", "c", "d"}, .old_peers = {"a", "b", "c"}};
+  Disk disk;
+  disk.term_vote.term = 1;
+  disk.log = {{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 1, .kind = EntryKind::kConfiguration, .data = {}, .voters = joint},
+              {.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}}};
+
+  std::error_code ec;
+  std::vector<uint64_t> applied;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(
+        Config({"a", "b", "c"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [&](uint64_t index, const LogEntry&) {
+          applied.push_back(index);
+          return std::error_code{};
+        },
+        ec);
+  };
+  auto driver = open(0);
+  assert(driver && !ec);
+
+  const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                      .term = 2,
+                                      .previous = {.term = 1, .index = 2},
+                                      .leader_commit = 4};
+  const LogEntryView entries[] = {{.term = 2, .kind = EntryKind::kNoOp},
+                                  {.term = 2, .kind = EntryKind::kConfiguration, .voters = joint.peers}};
+  disk.fail_suffix_after = final_survives ? 2 : 1;
+  protocol::AppendResponse reply{.term = 99, .success = false, .last_index = 0};
+  assert(driver->ReceiveAppend(1, append, entries, reply) == std::errc::io_error);
+  assert(reply.term == 99 && !reply.success && applied.empty());
+  assert(driver->Tick(2) == std::errc::io_error && driver->TakeRequests().empty());
+  driver.reset();
+
+  disk.fail_suffix_after.reset();
+  driver = open(3);
+  assert(driver && !ec && applied.empty());
+  ReplicaView view;
+  assert(!driver->GetView(view));
+  assert(view.voters.peers == joint.peers && view.configuration_index == (final_survives ? 4 : 2));
+  assert(view.voters.old_peers == (final_survives ? std::vector<std::string>{} : joint.old_peers));
+
+  assert(!driver->ReceiveAppend(4, append, entries, reply) && reply.success);
+  assert(!driver->GetView(view) && view.configuration_index == 4 && !view.changing_voters);
+  assert(view.voters.peers == joint.peers && view.voters.old_peers.empty());
+  assert((applied == std::vector<uint64_t>{1, 2, 3, 4}));
+}
+
 void CompleteFollowerWriteOffThread() {
   Disk disk;
   disk.term_vote = {.term = 1, .voted_for = "b"};
@@ -1904,6 +1953,8 @@ int main() {
   quorumkit::RecoverAfterFollowerWriteFailure(true);
   quorumkit::RecoverAfterPartialFollowerRepair(0);
   quorumkit::RecoverAfterPartialFollowerRepair(1);
+  quorumkit::RecoverVotersAfterInterruptedFinalAppend(false);
+  quorumkit::RecoverVotersAfterInterruptedFinalAppend(true);
   quorumkit::CompleteFollowerWriteOffThread();
   quorumkit::PinStoreWhileWriting();
   quorumkit::BatchDataToTarget();

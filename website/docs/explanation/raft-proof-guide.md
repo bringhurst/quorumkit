@@ -369,6 +369,13 @@ that requires a majority of the same list. The match identifies the
 voter's log at the time of replication. The lemma does not establish
 what was in that log when it voted.
 
+[MembershipLog.lean][membership-log] models the scan of decoded entries.
+`recover_take` keeps the voters after a cut that leaves their configuration
+entry on disk. `recover_without_scan` covers the cached configuration when
+the edit keeps that entry and appends no configuration. After compaction,
+`recover_compacted_configuration` shows that the applied snapshot and
+surviving suffix yield the same voter list as the original log.
+
 The membership lemmas describe local transitions. A cluster proof needs
 to show which configurations can hold authority at the same time across
 replicas. It also needs to show that later leaders carry committed entries
@@ -719,6 +726,7 @@ them as a source for a rule.
 [fresh-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshOrder.lean
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
+[membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipLog.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
 [snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean

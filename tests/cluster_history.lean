@@ -610,4 +610,19 @@ example :
     let (done, accepted) := ignored.complete current (some 3)
     (old.number, current.number, stale.isNone, accepted.map Append.through, done.matched) = (1, 1, true, some 9, 9) := by decide
 
+private def initialMembership : Membership := ⟨0, .stable [1, 2, 3]⟩
+
+private def changeLog : List (Option Configuration) :=
+  [none, some (.joint [1, 2, 3] [2, 3, 4]), none, some (.stable [2, 3, 4])]
+
+/-- A crash before the final record reaches disk reopens with both voter
+lists, even if the leader had already sent the final configuration. -/
+example : MembershipLog.recover initialMembership (changeLog.take 3) = ⟨2, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl
+
+/-- Compact the joint entry into an image. A surviving final entry still
+wins the scan at its original index. -/
+example :
+    let boundary := MembershipLog.recover initialMembership (changeLog.take 3)
+    MembershipLog.recover ⟨3, boundary.configuration⟩ (changeLog.drop 3) = ⟨4, .stable [2, 3, 4]⟩ := rfl
+
 end QuorumKit.ClusterHistory
