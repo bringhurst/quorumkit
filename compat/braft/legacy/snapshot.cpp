@@ -27,6 +27,7 @@
 #include "log_flags.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "snapshot_throttle.hpp"
 
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
 #include <braft/file_system_adaptor.h>
@@ -312,7 +313,11 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
     return 0;
   }
 
-  int set_snapshot_throttle(::braft::SnapshotThrottle* throttle) override { return throttle ? EOPNOTSUPP : 0; }
+  int set_snapshot_throttle(::braft::SnapshotThrottle* throttle) override {
+    std::scoped_lock lock(mutex_);
+    throttle_ = throttle;
+    return 0;
+  }
 
   int set_file_system_adaptor(::braft::FileSystemAdaptor* fs) override {
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
@@ -437,6 +442,7 @@ class LocalSnapshots final : public ::braft::SnapshotStorage {
   fs::path path_;
   std::mutex mutex_;
   std::vector<detail::File> locks_;
+  scoped_refptr<::braft::SnapshotThrottle> throttle_;
   bool reuse_files_ = false;
   bool failed_ = false;
 };
@@ -452,7 +458,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
     }
   }
 
-  std::error_code Start(const RemoteSnapshotReader& source, bool reuse_files) {
+  std::error_code Start(const RemoteSnapshotReader& source, SnapshotDownloadOptions download) {
     butil::EndPoint endpoint;
     if (detail::EndpointPrefix(source.address) != source.address ||
         butil::str2endpoint(source.address.c_str(), &endpoint) != 0 || endpoint.port <= 0) {
@@ -469,7 +475,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
     }
 
     try {
-      worker_ = std::thread([this, id = source.reader_id, reuse_files] { Copy(id, reuse_files); });
+      worker_ = std::thread([this, id = source.reader_id, download = std::move(download)] { Copy(id, download); });
     } catch (const std::system_error& error) {
       return error.code();
     }
@@ -498,17 +504,19 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
  private:
   static constexpr auto kTimeout = std::chrono::milliseconds(10000);
 
-  void Copy(int64_t id, bool reuse_files) {
+  void Copy(int64_t id, const SnapshotDownloadOptions& download) {
     const auto stop = stop_.get_token();
     const auto fetch = [&](const RpcPacket& request, RpcPacket& response) {
       return detail::FetchSnapshotChunk(channel_, request, response, stop);
     };
     const auto retry = [&](auto elapsed) {
-      return detail::WaitForSnapshotRetry(elapsed, kTimeout, std::chrono::milliseconds(100), stop);
+      const auto& limit = download.rate_limit;
+      const auto delay = limit && limit->retry_delay ? limit->retry_delay() : std::chrono::milliseconds(100);
+      return detail::WaitForSnapshotRetry(elapsed, kTimeout, delay, stop);
     };
 
     std::error_code ec;
-    auto stage = StagedSnapshot::Download(storage_.path_, id, {.reuse_local_files = reuse_files}, fetch, ec, retry);
+    auto stage = StagedSnapshot::Download(storage_.path_, id, download, fetch, ec, retry);
     if (stage) {
       ec = storage_.FinishCopy(*stage, stop, reader_);
     }
@@ -544,7 +552,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
 }
 
 ::braft::SnapshotCopier* LocalSnapshots::start_to_copy_from(const std::string& uri) {
-  bool reuse_files;
+  SnapshotDownloadOptions options;
   {
     std::scoped_lock lock(mutex_);
     if (const int error = Ready()) {
@@ -552,7 +560,8 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
       return nullptr;
     }
 
-    reuse_files = reuse_files_;
+    options.reuse_local_files = reuse_files_;
+    options.rate_limit = MakeSnapshotRateLimit(throttle_);
   }
 
   RemoteSnapshotReader source;
@@ -562,7 +571,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
   }
 
   auto copier = std::make_unique<Copier>(*this);
-  if (auto ec = copier->Start(source, reuse_files)) {
+  if (auto ec = copier->Start(source, std::move(options))) {
     errno = ec.value();
     return nullptr;
   }

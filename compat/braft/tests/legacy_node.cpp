@@ -920,6 +920,36 @@ class TestSnapshotStorage final : public braft::SnapshotStorage {
 };
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+class TestThrottle final : public braft::SnapshotThrottle {
+ public:
+  explicit TestThrottle(bool sender) : sender_(sender) {}
+
+  size_t throttled_by_throughput(int64_t bytes) override {
+    return ++reservations == 1 ? 0 : static_cast<size_t>(std::min<int64_t>(bytes, 13));
+  }
+
+  bool add_one_more_task(bool sender) override {
+    assert(sender == sender_);
+    if (++attempts == 1) {
+      return false;
+    }
+
+    ++active;
+    return true;
+  }
+
+  void finish_one_task(bool sender) override { assert(sender == sender_ && active.fetch_sub(1) > 0); }
+
+  int64_t get_retry_interval_ms() override { return 5; }
+
+  std::atomic<int> attempts = 0;
+  std::atomic<int> active = 0;
+  std::atomic<int> reservations = 0;
+
+ private:
+  bool sender_;
+};
+
 void CreateLocalSnapshots() {
   DataDirectory data;
   const auto path = data.Path() / "snapshot";
@@ -1029,6 +1059,8 @@ void CreateLocalSnapshots() {
   const auto copy_uri = "local://" + (data.Path() / "copy").string();
   std::unique_ptr<braft::SnapshotStorage> copy(braft::SnapshotStorage::create(copy_uri));
   assert(copy && copy->init() == 0);
+  scoped_refptr<TestThrottle> throttle(new TestThrottle(false));
+  assert(copy->set_snapshot_throttle(throttle.get()) == 0);
   for (int attempt = 0; attempt < 2; ++attempt) {
     auto* copied = copy->copy_from(remote);
     assert(copied);
@@ -1036,6 +1068,8 @@ void CreateLocalSnapshots() {
     assert(copy->close(copied) == 0);
   }
 
+  assert(throttle->reservations >= 3 && throttle->attempts == 0);
+  assert(copy->set_snapshot_throttle(nullptr) == 0);
   assert(!copy->start_to_copy_from("file:///tmp/snapshot") && errno == EINVAL);
   write(*copy, 6, "newer");
   assert(!copy->copy_from(remote) && errno == ESTALE);
@@ -1698,36 +1732,6 @@ void LimitSnapshotThroughput() {
   assert(throttle->add_one_more_task(false));
   throttle->finish_one_task(false);
 }
-
-class TestThrottle final : public braft::SnapshotThrottle {
- public:
-  explicit TestThrottle(bool sender) : sender_(sender) {}
-
-  size_t throttled_by_throughput(int64_t bytes) override {
-    return ++reservations == 1 ? 0 : static_cast<size_t>(std::min<int64_t>(bytes, 13));
-  }
-
-  bool add_one_more_task(bool sender) override {
-    assert(sender == sender_);
-    if (++attempts == 1) {
-      return false;
-    }
-
-    ++active;
-    return true;
-  }
-
-  void finish_one_task(bool sender) override { assert(sender == sender_ && active.fetch_sub(1) > 0); }
-
-  int64_t get_retry_interval_ms() override { return 5; }
-
-  std::atomic<int> attempts = 0;
-  std::atomic<int> active = 0;
-  std::atomic<int> reservations = 0;
-
- private:
-  bool sender_;
-};
 
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
 struct LegacyLogDisk {
