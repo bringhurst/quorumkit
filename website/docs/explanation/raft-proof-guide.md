@@ -294,9 +294,14 @@ its invocation and command. `reply_slots` gives each reply its answered
 slot and shows that no slot produces two replies. A retry is a separate
 invocation in this model.
 
-These steps refine the fixed voter application model. Building the
-sequential history with unanswered writes and relating the client steps
-to the native host still need separate proofs.
+The [sequential machine][sequential-client] runs writes and reads with no
+replicas. `execute_writes` runs the writes from a committed prefix in log
+order and gives the same value as apply. `sequential_read` places one read
+after those writes and gives the same answer as the recorded reply.
+
+These steps refine the fixed voter application model. Building one
+sequential history for all calls and relating the client steps to the
+native host still need separate proofs.
 
 ### Follow a voter change
 
@@ -596,6 +601,7 @@ them as a source for a rule.
 [commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
 [client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
 [client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientHistory.lean
+[sequential-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/SequentialClient.lean
 [state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
