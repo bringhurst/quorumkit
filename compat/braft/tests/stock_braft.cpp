@@ -738,6 +738,81 @@ void LimitServedSnapshotBytes() {
   Require(calls == 3 && returned == 2, "limit only file payloads");
 }
 
+void ServeExternalSnapshot() {
+  std::atomic<bool> allow = false;
+  std::atomic<unsigned> opens = 0;
+  std::error_code ec;
+  auto runtime = compat::LiveRuntime::Start(
+      {.listen = "127.0.0.1:0",
+       .authorize = [&](auto method, const auto&) { return allow && method == compat::RpcMethod::kGetFile; }},
+      ec);
+  Check(ec, "listen for caller-owned snapshot reads");
+
+  const compat::SnapshotManifest manifest{.index = 4,
+                                          .term = 2,
+                                          .peers = {"127.0.0.1:8001:0"},
+                                          .old_peers = {},
+                                          .files = {{.name = "state", .user_meta = {}, .source = {}, .checksum = {}}}};
+  auto data = std::make_shared<const std::string>("state");
+  std::weak_ptr<const std::string> pinned = data;
+  compat::SnapshotExport offer;
+  const auto address = runtime->Address();
+  Check(runtime->ExportSnapshot(
+            manifest,
+            [data, &opens](auto name, auto& file) {
+              if (name != "state") {
+                return std::make_error_code(std::errc::no_such_file_or_directory);
+              }
+
+              ++opens;
+              file = {.size = data->size(), .read = [data](auto offset, auto out) {
+                        std::ranges::copy(std::string_view(*data).substr(offset, out.size()), out.begin());
+                        return std::error_code{};
+                      }};
+              return std::error_code{};
+            },
+            address, offer),
+        "export caller-owned snapshot files");
+  data.reset();
+  Require(!pinned.expired(), "keep the caller's image while advertised");
+  compat::RemoteSnapshotReader source;
+  Check(compat::ParseSnapshotUri(offer.uri, source), "parse caller-owned reader URI");
+
+  brpc::ChannelOptions options;
+  options.protocol = "baidu_std";
+  options.max_retry = 0;
+  options.timeout_ms = 1000;
+  brpc::Channel channel;
+  Require(channel.Init(address.c_str(), &options) == 0, "connect to the caller-owned reader");
+  const auto get = [&](const char* filename, compat::RpcPacket& response) {
+    braft::GetFileRequest request;
+    request.set_reader_id(source.reader_id);
+    request.set_filename(filename);
+    request.set_offset(0);
+    request.set_count(8);
+    return compat::detail::CallRpc(channel, compat::RpcMethod::kGetFile,
+                                   {.body = request.SerializeAsString(), .attachment = {}}, response);
+  };
+
+  compat::RpcPacket response;
+  Require(get("state", response) == std::errc::permission_denied && opens == 0,
+          "check access policy before opening a file");
+  allow = true;
+  Check(get("state", response), "read a caller-owned file");
+  braft::GetFileResponse decoded;
+  Require(decoded.ParseFromString(response.body) && decoded.read_size() == 5 && decoded.eof() && opens == 1,
+          "report the caller-owned read size");
+  std::vector<compat::FilePiece> pieces;
+  Check(compat::DecodeFilePieces(response.attachment, 0, 5, pieces), "decode caller-owned contents");
+  Require(pieces.size() == 1 && pieces[0].data == "state", "preserve caller-owned bytes");
+
+  offer.reader.reset();
+  Require(get("state", response) == std::errc::no_such_file_or_directory && opens == 1,
+          "stop new reads after closing the offer");
+  runtime.reset();
+  Require(pinned.expired(), "release the caller's image");
+}
+
 enum class SnapshotDownload {
   kRetry,
   kExpire,
@@ -2571,6 +2646,7 @@ int main(int argc, char** argv) {
       ConflictHintWireField();
       TransferReleaseWireField();
       LimitServedSnapshotBytes();
+      ServeExternalSnapshot();
       AttachListener();
       AuthenticateRaftAndSnapshot();
       ReserveRouteBeforePrepare();
