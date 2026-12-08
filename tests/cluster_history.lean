@@ -114,6 +114,17 @@ example : (do
     let reopened ← step voters stopped (.restart 1)
     step voters reopened (.append 0)).map repairDisk = some (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
 
+/-- The next attempt also stops at the cut. Restart still sees the first
+replacement. Replaying the same request can add the missing record. -/
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    let reopened ← step voters stopped (.restart 1)
+    let stoppedAgain ← failAppend reopened 0 (.suffix 0)
+    let reopenedAgain ← step voters stoppedAgain (.restart 1)
+    let delivered ← step voters reopenedAgain (.append 0)
+    some (repairDisk reopenedAgain, repairDisk delivered)) =
+    some ((2, 2, 1, [⟨2, 202⟩]), (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩])) := by decide
+
 /-- One restarts with the first replacement and votes for two, whose
 log has both entries. The old append arrives after the vote. -/
 example : (do

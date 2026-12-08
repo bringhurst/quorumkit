@@ -351,21 +351,23 @@ forgets its commit index.
 
 [`AppendStorage.lean`][append-storage] relates the recovered disk to
 the successful append. `failed_append_keeps_commit` preserves the
-entries the replica knew were committed. `failed_append_recovers_log` shows that every recovered
-log has terms in order and that its tip names the last surviving entry.
-The stored term is at least as high as every term in the log. These rules
-let a voter compare logs by their tips. `failed_suffix_was_proposed` traces
-each surviving command to its original index by comparing the partial
-disk to the full edit.
-`failed_same_term_append_keeps_proposal` also protects a prefix from
-replays in the term that wrote it. The cut leaves the common entries in
-place even if the follower has not learned a commit. These log results
-cover one failed append from a fixed voter history.
+entries the replica knew were committed. `failed_suffix_was_proposed`
+traces each surviving command to its original index by comparing the
+partial disk to the full edit. `failed_same_term_append_keeps_proposal`
+also protects a prefix from replays in the term that wrote it. The cut
+leaves the common entries in place even if the follower has not learned
+a commit. These prefix and provenance results cover one failed append
+from a fixed voter history.
 
 `StorageReached` allows repeated interrupted appends followed by restart
 and ordinary cluster steps. `StorageReached.election_safety` proves that
 elections in the same term still choose one candidate. The failed step
 keeps the old vote or moves to a later term. It adds no grant to the queue.
+`StorageReached.disk_tip` and `StorageReached.disk_terms` show that the tip
+names the last surviving entry and the terms stay in order throughout the
+history. The stored term is at least as high as every term in the log.
+These rules let a voter compare logs by their tips.
+
 The proofs of log matching, leader completeness, and apply agreement
 still use the history without interrupted suffix writes.
 
