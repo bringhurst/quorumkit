@@ -47,6 +47,13 @@ sends no reply and must reopen. The next append repairs the surviving
 old suffix. The replica applies the committed entries and skips both
 uncommitted writes.
 
+Run `./build/quorumkit_driver_simulation 42 --snapshot --trace` to replace
+a voter through snapshot catch-up. The first leader stops after the
+learner stages its files. The successor offers a newer snapshot. The
+learner rejects the old completion while the newer install is pending.
+It publishes and restores the newer snapshot, joins the voter set, then
+reopens and applies another write.
+
 The simulator uses the same driver and disk codecs as the live adapter.
 It runs without a network listener. The scripted run checks repair of a
 partial record header. Disk fixtures also check a cut between segment
