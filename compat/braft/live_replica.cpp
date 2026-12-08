@@ -402,7 +402,6 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     directory_locks = std::move(storage_locks);
     driver = std::move(opened);
     route = std::move(registration);
-    saved_through = driver->AppliedIndex();
     if (options.snapshot_interval_ms != 0 && callbacks.capture) {
       snapshot_due = Now() + options.snapshot_interval_ms;
     }
@@ -512,10 +511,6 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     RpcPacket response;
     auto reply = std::exchange(download_reply, {});
     const auto ec = driver->CompleteSnapshotInstall(Now(), id, stage.get(), callbacks.load, response);
-    if (stage && stage->Published()) {
-      saved_through = static_cast<uint64_t>(stage->Manifest().index);
-    }
-
     reply(ec, std::move(response));
     AfterEvent();
   }
@@ -812,16 +807,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       return ec;
     }
 
-    if (view.applied == view.snapshot.index) {
+    if (view.applied - view.snapshot.index < options.snapshot_min_index_gap) {
       return {};
     }
 
-    if (auto ec = driver->SaveSnapshot(now, callbacks.capture)) {
-      return ec;
-    }
-
-    saved_through = view.applied;
-    return {};
+    return driver->SaveSnapshot(now, callbacks.capture);
   }
 
   void Tick() {
@@ -829,9 +819,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     (void)driver->Tick(now);
     if (snapshot_due && now >= *snapshot_due) {
       snapshot_due = now + options.snapshot_interval_ms;
-      if (driver->AppliedIndex() > saved_through) {
-        (void)SaveSnapshot(now);
-      }
+      (void)SaveSnapshot(now);
     }
 
     AfterEvent();
@@ -919,7 +907,6 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::stop_source download_stop;
   std::optional<TimeMs> timer;
   std::optional<TimeMs> snapshot_due;
-  uint64_t saved_through = 0;
   uint64_t prune_through = 0;
   bool downloading = false;
   bool pruning = false;
@@ -934,7 +921,8 @@ LiveReplica::~LiveReplica() { Join(); }
 std::unique_ptr<LiveReplica> LiveReplica::Open(std::shared_ptr<LiveRuntime> runtime, Options options,
                                                Callbacks callbacks, std::error_code& ec) {
   if (!runtime || !callbacks.apply || options.max_queued == 0 || options.max_queued_rpc_bytes == 0 ||
-      options.rpc_timeout_ms <= 0 || options.install_timeout_ms < options.rpc_timeout_ms) {
+      options.rpc_timeout_ms <= 0 || options.install_timeout_ms < options.rpc_timeout_ms ||
+      options.snapshot_min_index_gap == 0) {
     ec = Invalid();
     return {};
   }
