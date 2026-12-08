@@ -27,16 +27,14 @@ theorem OrderedTerms.of_prefix {term shorter longer} (terms : OrderedTerms term 
   ⟨terms.ordered.sublist (.cons_cons _ (kept.map Entry.term).sublist),
     fun entry member => terms.past entry (kept.subset member)⟩
 
-private theorem propose_terms {node next : Node} {voters command}
-    (terms : OrderedTerms node.hard.term node.entries) (written : node.propose voters command = some next) :
-    OrderedTerms next.hard.term next.entries := by
-  obtain ⟨entries, term, _, _⟩ := Node.propose_writes_command written
-  rw [entries, term]
+/-- A new record in the local term follows every earlier record. -/
+theorem OrderedTerms.snoc {term entries} (terms : OrderedTerms term entries) (command : Nat) :
+    OrderedTerms term (entries ++ [⟨term, command⟩]) := by
   refine ⟨?_, ?_⟩
   · simp only [List.map_append, List.map_cons, List.map_nil, ← List.cons_append]
     refine List.pairwise_append.mpr ⟨terms.ordered, by simp, ?_⟩
     intro older member newest atEnd
-    have same : newest = node.hard.term := by simpa using atEnd
+    have same : newest = term := by simpa using atEnd
     subst newest
     rcases List.mem_cons.mp member with rfl | fromLog
     · exact UInt64.zero_le
@@ -45,9 +43,16 @@ private theorem propose_terms {node next : Node} {voters command}
   · intro entry member
     rcases List.mem_append.mp member with older | new
     · exact terms.past entry older
-    · have same : entry = ⟨node.hard.term, command⟩ := by simpa using new
+    · have same : entry = ⟨term, command⟩ := by simpa using new
       subst entry
       exact UInt64.le_refl _
+
+private theorem propose_terms {node next : Node} {voters command}
+    (terms : OrderedTerms node.hard.term node.entries) (written : node.propose voters command = some next) :
+    OrderedTerms next.hard.term next.entries := by
+  obtain ⟨entries, term, _, _⟩ := Node.propose_writes_command written
+  rw [entries, term]
+  exact terms.snoc command
 
 /-- The request's previous term and its batch form one ordered slice.
 The terms and the upper limit come from the sender at send time. -/
@@ -116,11 +121,11 @@ private theorem failed_append_terms {node stopped : Node} {append : Append} {dis
     obtain ⟨_, _, rfl⟩ := failed_suffix failed
     exact (receive_terms terms incoming).of_prefix kept
 
-private structure Terms (cluster : Cluster) : Prop where
+structure Terms (cluster : Cluster) : Prop where
   disks : ∀ peer, OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries
   queued : ∀ append, Message.append append ∈ cluster.network → BatchTerms append
 
-private theorem terms_update {cluster peer node} (terms : Terms cluster)
+theorem Terms.update {cluster peer node} (terms : Terms cluster)
     (changed : OrderedTerms node.hard.term node.entries) : Terms (cluster.update peer node) := by
   refine ⟨?_, terms.queued⟩
   intro id
@@ -128,13 +133,23 @@ private theorem terms_update {cluster peer node} (terms : Terms cluster)
   · simpa [Cluster.update, same] using changed
   · simpa [Cluster.update, same] using terms.disks id
 
-private theorem terms_step {voters before after} (terms : Terms before) (taken : StepFacts voters before after) :
+theorem Terms.sent {cluster sender recipient prev count append} (terms : Terms cluster)
+    (made : (cluster.nodes sender).makeAppend sender recipient prev count = some append) :
+    Terms { cluster with network := .append append :: cluster.network } := by
+  refine ⟨terms.disks, ?_⟩
+  intro packet queued
+  rcases List.mem_cons.mp queued with equal | old
+  · cases Message.append.inj equal
+    exact send_terms (terms.disks sender) made
+  · exact terms.queued packet old
+
+theorem Terms.step {voters before after} (terms : Terms before) (taken : StepFacts voters before after) :
     Terms after := by
   cases taken with
   | start peer hard campaign started =>
     have raised := (startElection_raises_term _ _ _ _ _ _ started).1
-    have updated := terms_update (peer := peer) (node := { before.nodes peer with
-      hard, campaign := some campaign, matchIndex := fun _ => 0 }) terms
+    have updated := terms.update (peer := peer) (node := { before.nodes peer with
+      hard, campaign := some campaign, matchIndex := fun _ => 0 })
       ((terms.disks peer).raise (UInt64.le_of_lt raised))
     refine ⟨?_, ?_⟩
     · intro id
@@ -151,7 +166,7 @@ private theorem terms_step {voters before after} (terms : Terms before) (taken :
     let campaign := if hard.term = node.hard.term then node.campaign else none
     let matchIndex := if campaign.isSome then node.matchIndex else fun _ => 0
     let saved := before.update peer { node with hard, campaign, matchIndex }
-    have updated : Terms saved := terms_update terms ((terms.disks peer).raise (step_term_monotone _ _))
+    have updated : Terms saved := terms.update ((terms.disks peer).raise (step_term_monotone _ _))
     change Terms (if (QuorumKit.step node.hard request).2 then
       saved.sendGrant ⟨peer, request.term, request.candidate⟩ else saved)
     split
@@ -159,43 +174,37 @@ private theorem terms_step {voters before after} (terms : Terms before) (taken :
     · exact updated
   | grant grant campaign _ _ _ =>
     let c := recordGrant (.stable voters) campaign ⟨grant.voter, grant.term, grant.term, true⟩
-    have updated := terms_update (peer := grant.candidate)
-      (node := { before.nodes grant.candidate with campaign := some c }) terms (terms.disks grant.candidate)
+    have updated := terms.update (peer := grant.candidate)
+      (node := { before.nodes grant.candidate with campaign := some c }) (terms.disks grant.candidate)
     exact ⟨updated.disks, updated.queued⟩
   | propose peer _ _ written =>
-    have updated := terms_update (peer := peer) terms (propose_terms (terms.disks peer) written)
+    have updated := terms.update (peer := peer) (propose_terms (terms.disks peer) written)
     exact ⟨updated.disks, updated.queued⟩
-  | send sender _ _ _ _ _ _ _ made =>
-    refine ⟨terms.disks, ?_⟩
-    intro append queued
-    rcases List.mem_cons.mp queued with eq | old
-    · cases Message.append.inj eq
-      exact send_terms (terms.disks sender) made
-    · exact terms.queued append old
+  | send _ _ _ _ _ _ _ _ made => exact terms.sent made
   | receive append queued =>
-    have updated := terms_update (peer := append.recipient) terms
+    have updated := terms.update (peer := append.recipient)
       (receive_terms (terms.disks append.recipient) (terms.queued append queued))
     refine ⟨updated.disks, ?_⟩
     intro packet member
     unfold Cluster.handleAppend at member
     dsimp only at member
     split at member <;> exact terms.queued packet (by simpa using member)
-  | matchReply append _ _ => exact terms_update terms (terms.disks append.sender)
+  | matchReply append _ _ => exact terms.update (terms.disks append.sender)
   | commit peer index _ _ =>
-    have updated := terms_update (peer := peer) (node := { before.nodes peer with committed := index }) terms
+    have updated := terms.update (peer := peer) (node := { before.nodes peer with committed := index })
       (terms.disks peer)
     exact ⟨updated.disks, updated.queued⟩
   | drop slot => exact ⟨terms.disks, fun append queued => terms.queued append
       ((List.eraseIdx_sublist before.network slot).subset queued)⟩
-  | crash peer => exact terms_update terms (terms.disks peer)
-  | restart peer => exact terms_update terms (terms.disks peer)
+  | crash peer => exact terms.update (terms.disks peer)
+  | restart peer => exact terms.update (terms.disks peer)
   | unchanged => exact terms
 
-private theorem terms_failed_append {before after slot disk} (terms : Terms before)
+theorem Terms.failed_append {before after slot disk} (terms : Terms before)
     (taken : failAppend before slot disk = some after) : Terms after := by
   obtain ⟨append, stopped, queued, _, failed, rfl⟩ := failAppend_result taken
   have incoming := terms.queued append (List.mem_of_getElem? queued)
-  exact terms_update terms (failed_append_terms (terms.disks append.recipient) incoming failed)
+  exact terms.update (failed_append_terms (terms.disks append.recipient) incoming failed)
 
 /-- Each reachable log is ordered and contains only terms the replica
 has reached. This includes disks recovered after interrupted appends. -/
@@ -204,8 +213,8 @@ theorem StorageReached.disk_terms {voters cluster} (reached : StorageReached vot
   have sound : Terms cluster := by
     induction reached with
     | initial => exact ⟨fun _ => ⟨by simp, by simp⟩, by simp⟩
-    | next _ _ taken ih => exact terms_step ih (step_facts taken)
-    | appendFailure _ _ _ taken ih => exact terms_failed_append ih taken
+    | next _ _ taken ih => exact ih.step (step_facts taken)
+    | appendFailure _ _ _ taken ih => exact ih.failed_append taken
   exact sound.disks peer
 
 theorem disk_terms {voters cluster} (reached : Reached voters cluster) (peer : Peer) :

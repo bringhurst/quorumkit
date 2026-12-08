@@ -1108,6 +1108,10 @@ example {run : Run} (played : play secondHandoff = some run) (peer : Peer) :
     (run.cluster.nodes peer).HasDiskTip :=
   (play_reaches secondHandoff .initial played).disk_tip peer
 
+example {run : Run} (played : play secondHandoff = some run) (peer : Peer) :
+    OrderedTerms (run.cluster.nodes peer).hard.term (run.cluster.nodes peer).entries :=
+  (play_reaches secondHandoff .initial played).disk_terms peer
+
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 

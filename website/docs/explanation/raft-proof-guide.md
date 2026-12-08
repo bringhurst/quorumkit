@@ -160,8 +160,12 @@ first campaign's term. `Changing.Reached.request_has_self_vote` and
 requests and replies. The candidate's disk still records the self vote
 in that term or has advanced past it. `Changing.Reached.ballots_at_term`
 shows that every live ballot still uses the term on its own disk. Log
-writes, replication, loss and reopen preserve this rule. These results
-cover the changing voter model before adding snapshot cuts.
+writes, replication, loss and reopen preserve this rule.
+`Changing.Reached.disk_terms` shows that terms are ordered on disk and
+that a replica has reached every term it stores. With the synced term
+increase at campaign start, `Changing.Reached.request_uses_earlier_records`
+shows why the log named by a vote request contains only earlier terms.
+These results cover the changing voter model before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.

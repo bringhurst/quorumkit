@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Log.Tips
+import QuorumKit.ClusterHistory.Log.TermOrder
 import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.VoteFlights
 
@@ -1695,5 +1695,185 @@ theorem Reached.ballots_at_term {rules : Rules} {run : Run} (reached : Reached r
   induction reached with
   | initial => simp [Run.BallotsAtTerm]
   | next _ _ taken ih => exact step_keeps_ballots_at_term ih taken
+
+private theorem Run.start_term_monotone {rules : Rules} {before after : Run} {peer write}
+    (taken : before.start rules peer write = some after) (id : Peer) :
+    (before.cluster.nodes id).hard.term ≤ (after.cluster.nodes id).hard.term := by
+  cases online : (before.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at taken
+  | true =>
+    cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at taken
+    | some result =>
+      have durable : (before.cluster.nodes peer).hard.term ≤ result.durable.term := by
+        have disk := writeCampaign_disk saved
+        cases write
+        · simpa only [Run.replica_hard] using UInt64.le_of_lt disk.1
+        · rw [disk, Run.replica_hard]
+          exact UInt64.le_refl _
+        · simpa only [Run.replica_hard] using UInt64.le_of_lt disk.1
+      cases running : result.live with
+      | none =>
+        simp [Run.start, online, saved, running] at taken
+        subst after
+        by_cases same : id = peer <;> simp [Cluster.update, same, durable]
+      | some live =>
+        obtain ⟨synced, _, _, _, _, _, hard, _⟩ := writeCampaign_supports saved running
+        subst write
+        simp [Run.start, online, saved, running] at taken
+        subst after
+        by_cases same : id = peer <;> simp [Run.saveBallot, Cluster.update, same, hard, durable]
+
+private theorem ordered_of_same_records {before after : Node}
+    (known : OrderedTerms before.hard.term before.entries) (same : after.diskLog = before.diskLog)
+    (term : before.hard.term ≤ after.hard.term) : OrderedTerms after.hard.term after.entries := by
+  have entries : after.entries = before.entries := congrArg Prod.fst same
+  rw [entries]
+  exact known.raise term
+
+private theorem Run.writeLocal_keeps_terms {before : Run} {peer command next}
+    (terms : Terms before.cluster) (same : next.hard.term = (before.cluster.nodes peer).hard.term) :
+    Terms (before.writeLocal peer command next).cluster := by
+  let node := before.cluster.nodes peer
+  let written : Node := { node with hard := next.hard, entries := node.entries ++ [⟨node.hard.term, command⟩] }
+  have ordered : OrderedTerms written.hard.term written.entries := by
+    change OrderedTerms next.hard.term (node.entries ++ [⟨node.hard.term, command⟩])
+    rw [same]
+    exact (terms.disks peer).snoc command
+  have updated := terms.update (peer := peer) ordered
+  exact ⟨updated.disks, updated.queued⟩
+
+private theorem Run.stop_keeps_terms {before : Run} (terms : Terms before.cluster) (peer : Peer) :
+    Terms (before.stop peer).cluster := terms.update (terms.disks peer)
+
+private theorem Run.configure_keeps_terms {rules : Rules} {before after : Run} {peer command change result}
+    (terms : Terms before.cluster) (taken : before.configure rules peer command change result = some after) :
+    Terms after.cluster := by
+  cases plan : before.planConfiguration rules peer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    have term := (appendMembership_preserves_vote (Run.configurationPlan plan).1).1
+    have written := Run.writeLocal_keeps_terms (peer := peer) (command := command) (next := next) terms
+      (by simpa only [Run.replica_hard] using term)
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      exact taken ▸ written
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · exact Run.stop_keeps_terms terms peer
+      · exact Run.stop_keeps_terms written peer
+
+private theorem Run.commit_keeps_terms {rules : Rules} {before after : Run} {peer}
+    (terms : Terms before.cluster) (taken : before.commit rules peer = some after) : Terms after.cluster := by
+  unfold Run.commit at taken
+  dsimp only at taken
+  split at taken
+  · split at taken
+    · contradiction
+    · cases Option.some.inj taken
+      generalize commitAsLeader (before.replica rules peer) ((before.cluster.nodes peer).commitMatches peer)
+        (before.cluster.nodes peer).committed (before.cluster.nodes peer).indexedTerms = index
+      let committed := if (before.cluster.nodes peer).committed < index then before.cluster.recordCommit peer index else before.cluster
+      have saved : Terms committed := by
+        unfold committed
+        split
+        · have updated := terms.update (peer := peer) (node := { before.cluster.nodes peer with committed := index })
+            (terms.disks peer)
+          exact ⟨updated.disks, updated.queued⟩
+        · exact terms
+      change Terms (match (membershipCommitted (before.replica rules peer) index).role with
+        | .follower => committed.update peer { committed.nodes peer with campaign := none, matchIndex := fun _ => 0 }
+        | _ => committed)
+      split
+      · exact saved.update (node := { committed.nodes peer with campaign := none, matchIndex := fun _ => 0 }) (saved.disks peer)
+      · exact saved
+  · contradiction
+
+private theorem step_keeps_terms {rules : Rules} {before after : Run} {event : Event}
+    (terms : Terms before.cluster) (taken : step rules before event = some after) : Terms after.cluster := by
+  cases event
+  case start =>
+    refine ⟨fun id => ordered_of_same_records (terms.disks id) (Run.start_keeps_disk_log taken id)
+      (Run.start_term_monotone taken id), ?_⟩
+    intro append queued
+    rcases Run.start_packet_source taken queued with old | ⟨_, _, impossible⟩
+    · exact terms.queued append old
+    · cases impossible
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    exact ⟨fun id => ordered_of_same_records (terms.disks id) (deliverVote_keeps_disk_log delivered id)
+      (deliverVote_term_monotone delivered id),
+      fun append queued => terms.queued append (deliverVote_packet_source delivered (by simp) queued)⟩
+  case reply =>
+    have disk := step_vote_keeps_disk_log trivial taken
+    obtain ⟨grant, _, rfl⟩ := Run.reply_result taken
+    refine ⟨fun id => ordered_of_same_records (terms.disks id) (disk id) ?_, terms.queued⟩
+    by_cases same : id = grant.candidate
+    · subst id
+      simpa [Run.saveBallot, Cluster.update] using receiveVoteReply_term_monotone
+        (before.replica rules grant.candidate) ⟨grant.voter, grant.term, grant.term, true⟩
+    · simp [Run.saveBallot, Cluster.update, same]
+  case propose peer command =>
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [step, Run.propose, admitted, assigned] at taken
+    subst after
+    apply Run.writeLocal_keeps_terms terms
+    simpa only [Run.replica_hard] using (appendLocal_extends _ _ _ assigned).2.2.1
+  case configure | failConfigure =>
+    simp only [step] at taken
+    exact Run.configure_keeps_terms terms taken
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [step, Run.send, role, packet] at taken
+    obtain ⟨_, rfl⟩ := taken
+    exact terms.sent packet
+  case count slot =>
+    simp only [step] at taken
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [Run.count, packet] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [Run.count, packet, role] at taken
+        obtain ⟨_, rfl⟩ := taken
+        exact terms.update (terms.disks append.sender)
+      | _ => simp [Run.count, packet] at taken
+  case commit => exact Run.commit_keeps_terms terms taken
+  case append | restart =>
+    obtain ⟨_, delivered, rfl⟩ := Option.map_eq_some_iff.mp taken
+    exact terms.step (step_facts delivered)
+  case drop slot => exact (Option.some.inj taken) ▸ terms.step (StepFacts.drop (voters := []) slot)
+  case crash peer => exact (Option.some.inj taken) ▸ terms.step (StepFacts.crash (voters := []) peer)
+  case failAppend =>
+    obtain ⟨_, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
+    exact terms.failed_append failed
+
+/-- Each durable log has terms in ascending order. Its newest record
+cannot have a term greater than the replica's durable term. -/
+theorem Reached.disk_terms {rules : Rules} {run : Run} (reached : Reached rules run) (peer : Peer) :
+    OrderedTerms (run.cluster.nodes peer).hard.term (run.cluster.nodes peer).entries := by
+  have terms : Terms run.cluster := by
+    induction reached with
+    | initial => exact ⟨fun _ => ⟨by simp, by simp⟩, by simp⟩
+    | next _ _ taken ih => exact step_keeps_terms ih taken
+  exact terms.disks peer
+
+/-- A candidate carries only earlier records into its campaign. The
+same holds for a delayed vote request traced to that campaign's start. -/
+theorem Reached.request_uses_earlier_records {rules : Rules} {run : Run} (reached : Reached rules run)
+    {voter : Peer} {request : VoteRequest} (queued : Message.request voter request ∈ run.cluster.network) :
+    ∃ before launched, Reached rules before ∧ Continues rules launched run ∧
+      step rules before (.start request.candidate .written) = some launched ∧
+      Message.request voter request ∉ before.cluster.network ∧ Message.request voter request ∈ launched.cluster.network ∧
+      ∀ entry ∈ (before.cluster.nodes request.candidate).entries, entry.term < request.term := by
+  obtain ⟨before, launched, prior, later, started, new, sent⟩ := reached.request_trace queued
+  obtain ⟨_, _, _, _, term, _⟩ := Run.started_request_source started sent new
+  have raised := (Run.synced_start_raises_term started).1
+  exact ⟨before, launched, prior, later, started, new, sent, fun entry member =>
+    UInt64.lt_of_le_of_lt ((prior.disk_terms request.candidate).past entry member) (term ▸ raised)⟩
 
 end QuorumKit.ClusterHistory.Changing

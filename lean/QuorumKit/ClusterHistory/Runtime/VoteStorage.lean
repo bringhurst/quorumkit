@@ -197,6 +197,37 @@ private theorem request_keeps_active_campaign (cluster : Cluster) (voter : Peer)
   · cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
       simpa [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, same] using active
 
+/-- A required write can fail after advancing the term on disk. No
+vote delivery moves the durable term back. -/
+theorem deliverVote_term_monotone {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) (peer : Peer) :
+    (cluster.nodes peer).hard.term ≤ (after.nodes peer).hard.term := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        have raised := step_term_monotone (cluster.nodes voter).hard request
+        cases write with
+        | written =>
+          simp [deliverVote, queued, online] at taken
+          subst after
+          cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases same : peer = voter <;>
+            simp [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, same, raised]
+        | lost =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          by_cases same : peer = voter <;> simp [Cluster.update, Node.afterCrash, same]
+        | survived =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases same : peer = voter <;>
+            simp [stopAfterVote, Cluster.update, Node.afterCrash, granted, same, raised]
+    | _ => simp [deliverVote, queued] at taken
+
 /-- Vote delivery can leave a ballot active only if its disk term did
 not change. A write failure stops the voter and ends its ballot. -/
 theorem deliverVote_keeps_active_campaign {cluster after slot write}
