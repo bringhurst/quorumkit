@@ -14,7 +14,9 @@ have applied through the same index compute the same deterministic state.
 
 namespace QuorumKit.ClusterHistory
 
-private theorem Application.raft_step {voters before after action}
+/-- A Raft action runs the cluster step without adding an apply record.
+Among Raft actions, only a crash clears the local applied sequence. -/
+theorem Application.raft_step {voters before after action}
     (taken : Application.step voters before (.raft action) = some after) :
     ClusterHistory.step voters before.cluster action = some after.cluster ∧ after.history = before.history ∧
       after.appliedEntries = (match action with

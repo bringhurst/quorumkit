@@ -1,0 +1,53 @@
+import QuorumKit.ClusterHistory
+
+namespace QuorumKit.ClusterHistory
+
+private def register : Client.Machine Nat := { initial := 0, write := fun _ value => value }
+
+private def runClients (actions : List Client.Action) : Option (Client.State Nat) :=
+  actions.foldlM (Client.State.step [1, 2, 3] register) {}
+
+private def electedLeader : List Client.Action :=
+  [.drive (.raft (.timeout 1)), .drive (.raft (.request 0)), .drive (.raft (.reply 0))]
+
+example : (runClients (electedLeader ++ [.drive (.raft (.propose 1 31))])).isNone = true := by decide
+
+private def submittedWrite : List Client.Action := electedLeader ++ [.invoke (.write 31), .submit 0 1]
+
+example : (runClients (submittedWrite ++ [.submit 0 1])).isNone = true := by decide
+
+example : (runClients (submittedWrite ++ [.respond 0])).isNone = true := by decide
+
+private def writeApplied : List Client.Action := submittedWrite ++
+  ([.sendAppend 1 2 0 1, .append 0, .appendReply 0, .advanceCommit 1] : List Action).map
+    (fun action => .drive (.raft action)) ++ [.drive (.apply 1), .respond 0]
+
+example : (runClients (writeApplied ++ [.respond 0])).isNone = true := by decide
+
+private def pendingRead : List Client.Action := writeApplied ++ [.invoke .read, .submit 1 1]
+
+example : (runClients (pendingRead ++ [.respond 1])).isNone = true := by decide
+
+/-- The read's no-op and a concurrent write commit together. The read
+observes the later write because it has already applied locally. -/
+example : (runClients (pendingRead ++ [.invoke (.write 37), .submit 2 1] ++
+    ([.sendAppend 1 2 1 2, .append 0, .appendReply 0, .advanceCommit 1] : List Action).map
+      (fun action => .drive (.raft action)) ++ [.drive (.apply 1), .drive (.apply 1), .respond 1, .respond 2])).map
+      Client.State.replies = some [⟨2, 3, .written⟩, ⟨1, 3, .value 37⟩, ⟨0, 1, .written⟩] := by decide
+
+/-- A new leader replaces the read's uncommitted no-op. The old server
+replays through the same index with a different term. The old read cannot
+return that value as a response. -/
+private def replacedRead : List Client.Action := pendingRead ++
+  ([.crash 1, .timeout 2, .request 1, .reply 0] : List Action).map (fun action => .drive (.raft action)) ++
+  [.invoke (.write 37), .submit 2 2] ++
+  ([.restart 1, .sendAppend 2 1 1 1, .append 0, .appendReply 0, .advanceCommit 2,
+    .sendAppend 2 1 2 0, .append 0] : List Action).map (fun action => .drive (.raft action)) ++
+  [.drive (.apply 1), .drive (.apply 1), .drive (.apply 2), .drive (.apply 2), .respond 2]
+
+example : (runClients replacedRead).map (fun state => (state.app.applied 1, state.replies)) =
+    some (2, [⟨2, 2, .written⟩, ⟨0, 1, .written⟩]) := by decide
+
+example : (runClients (replacedRead ++ [.respond 1])).isNone = true := by decide
+
+end QuorumKit.ClusterHistory
