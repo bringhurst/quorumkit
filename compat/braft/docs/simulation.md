@@ -21,13 +21,21 @@ the joint record. A follower recovers the joint configuration from disk.
 The surviving voters elect a leader, finish the change, and commit a write.
 
 The seed controls election jitter and network delay. The simulator runs the
-scenario twice and checks that both runs produce the same event trace.
+scenario twice and checks that both runs produce the same event trace. It
+checks that each term has only one leader, including leaders that have not
+become ready to take writes. A partition can leave leaders in different
+terms at the same time.
+
+A failure prints the seed and recent events. Run the same seed with
+`--trace` for the full trace. It records each request and reply by RPC
+number, with the chosen delay and any drop or timeout.
 
 The simulator uses the same driver and disk codecs as the live adapter. It
 runs without a network listener. It checks recovery from a partial record
 header. A disk fixture also reopens after snapshot publication and before
-the log edit. It checks both a matching and a conflicting suffix. These
-cases do not model which writes survive a power loss.
+the log edit. It checks both a matching and a conflicting suffix. Another
+fixture stops a cut between segment removals and replays the append after
+reopen. These cases do not model which writes survive a power loss.
 
 Run `ctest --test-dir build -L simulation` to run the configured seeds. See
 [Build](./index.md#build) for the other test commands.

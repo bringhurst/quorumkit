@@ -39,7 +39,7 @@ void Check(std::error_code ec, const char* what) {
 
 class Cluster {
  public:
-  explicit Cluster(uint32_t seed) : random_(seed), seed_(seed) {
+  Cluster(uint32_t seed, std::vector<std::string>& trace) : trace_(trace), random_(seed), seed_(seed) {
     auto path = (std::filesystem::temp_directory_path() / "quorumkit-sim.XXXXXX").string();
     Check(mkdtemp(path.data()) != nullptr, "create simulation directory");
     root_ = std::move(path);
@@ -54,7 +54,7 @@ class Cluster {
     std::filesystem::remove_all(root_, ignored);
   }
 
-  std::vector<std::string> Run() {
+  void Run() {
     const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
     for (std::size_t i = 0; i < initial.size(); ++i) {
       Open(i, initial);
@@ -86,6 +86,7 @@ class Cluster {
           "expired catch-up changed the configuration");
 
     isolated_ = *first;
+    Trace(*first, "isolate");
     Submit(*first, "uncommitted");
     // Let the isolated leader time out with the conflicting suffix on disk.
     Until([&] { return !View(*first).leader_ready; });
@@ -99,6 +100,7 @@ class Cluster {
     Until([&] { return Applied("after", *second); });
 
     isolated_.reset();
+    Trace(*first, "heal");
     Open(*first, initial);
     Check(std::filesystem::file_size(segment) == clean_size, "recovery did not trim the torn header");
     Until([&] { return Applied("after", *first); });
@@ -130,7 +132,6 @@ class Cluster {
     Submit(learner, "after transfer");
     Until([&] { return Applied("after transfer", *second); });
     RecoverJointChange(learner, initial);
-    return trace_;
   }
 
  private:
@@ -250,7 +251,8 @@ class Cluster {
         },
         ec);
     Check(ec, "open replica");
-    Trace(i, "open");
+    Trace(i, "open generation " + std::to_string(node.generation));
+    CheckLeaders();
   }
 
   void Stop(std::size_t i) {
@@ -292,12 +294,39 @@ class Cluster {
     return view;
   }
 
+  void CheckLeaders() {
+    for (std::size_t i = 0; i < nodes_.size(); ++i) {
+      if (!nodes_[i].driver) {
+        continue;
+      }
+
+      const auto status = View(i).status;
+      if (status.role != QUORUMKIT_LEADER) {
+        continue;
+      }
+
+      const auto term = status.hard_state.term;
+      const auto [owner, inserted] = leaders_.try_emplace(term, i);
+      if (inserted || owner->second != i) {
+        Trace(i, "leader term " + std::to_string(term));
+      }
+
+      Check(owner->second == i, "two leaders in the same term");
+    }
+  }
+
   std::optional<std::size_t> Leader() const {
     std::optional<std::size_t> leader;
+    uint64_t term = 0;
     for (std::size_t i = 0; i < nodes_.size(); ++i) {
-      if (nodes_[i].driver && View(i).leader_ready) {
-        Check(!leader, "two ready leaders in the connected cluster");
+      if (!nodes_[i].driver) {
+        continue;
+      }
+
+      const auto view = View(i);
+      if (view.leader_ready && view.status.hard_state.term > term) {
         leader = i;
+        term = view.status.hard_state.term;
       }
     }
 
@@ -314,35 +343,51 @@ class Cluster {
   bool Connected(std::size_t a, std::size_t b) const { return (isolated_ == a) == (isolated_ == b); }
 
   void Send(std::size_t i) {
+    CheckLeaders();
     for (auto& request : nodes_[i].driver->TakeRequests()) {
       const auto target = std::ranges::find(peers_, request.token.peer);
       Check(target != peers_.end(), "unknown destination");
       const auto j = static_cast<std::size_t>(target - peers_.begin());
       const auto generation = nodes_[j].generation;
-      const auto complete = [this, i, generation = nodes_[i].generation, token = request.token](auto reply) {
+      const auto id = std::to_string(++rpc_id_);
+      const auto delay = Delay();
+      Trace(i, "send " + id + " method " + std::to_string(static_cast<int>(request.token.method)) + " term " +
+                   std::to_string(request.token.term) + " to " + peers_[j] + " delay " + std::to_string(delay));
+      const auto complete = [this, i, id, generation = nodes_[i].generation, token = request.token](auto reply) {
         auto& sender = nodes_[i];
-        if (sender.driver && sender.generation == generation) {
-          Check(sender.driver->Complete(now_, token, std::move(reply)), "complete RPC");
-          Send(i);
+        if (!sender.driver || sender.generation != generation) {
+          Trace(i, "discard reply " + id + " sender stopped or reopened");
+          return;
         }
+
+        Trace(i, (reply ? "deliver reply " : "timeout ") + id);
+        Check(sender.driver->Complete(now_, token, std::move(reply)), "complete RPC");
+        Send(i);
       };
 
-      events_.emplace(now_ + Delay(), [this, i, j, generation, request = std::move(request), complete] {
+      events_.emplace(now_ + delay, [this, i, j, id, generation, request = std::move(request), complete] {
         auto& target = nodes_[j];
         if (!target.driver || target.generation != generation || !Connected(i, j)) {
+          Trace(j, "drop request " + id + (Connected(i, j) ? " target stopped or reopened" : " partition"));
           events_.emplace(now_ + 25, [complete] { complete(std::optional<raft::RpcPacket>{}); });
           return;
         }
 
         raft::RpcPacket reply;
+        Trace(j, "deliver request " + id);
         Check(target.driver->Receive(now_, request.token.method, request.packet, reply), "deliver RPC");
-        Trace(j, "receive " + std::to_string(static_cast<int>(request.token.method)) + " from " + std::to_string(i));
         Send(j);
         const bool slow =
             slow_replies_ && slow_replies_->first == j && View(j).status.last_log.index >= slow_replies_->second;
-        const auto delay = Delay() + (slow ? 500 : 0);
-        events_.emplace(now_ + delay, [this, i, j, complete, reply = std::move(reply)] {
-          complete(Connected(i, j) ? std::optional{reply} : std::nullopt);
+        const auto reply_delay = Delay() + (slow ? 500 : 0);
+        Trace(j, "send reply " + id + " delay " + std::to_string(reply_delay));
+        events_.emplace(now_ + reply_delay, [this, i, j, id, complete, reply = std::move(reply)] {
+          if (!Connected(i, j)) {
+            Trace(i, "drop reply " + id + " partition");
+            complete(std::optional<raft::RpcPacket>{});
+          } else {
+            complete(std::optional{reply});
+          }
         });
       });
     }
@@ -384,13 +429,15 @@ class Cluster {
   const std::array<std::string, 4> peers_{"a", "b", "c", "d"};
   std::array<Node, 4> nodes_;
   std::map<uint64_t, raft::StoredLogRecord> committed_;
+  std::map<uint64_t, std::size_t> leaders_;
   std::multimap<raft::TimeMs, std::function<void()>> events_;
   std::optional<std::size_t> isolated_;
   std::optional<std::pair<std::size_t, uint64_t>> slow_replies_;
-  std::vector<std::string> trace_;
+  std::vector<std::string>& trace_;
   std::minstd_rand random_;
   uint32_t seed_;
   raft::TimeMs now_ = 0;
+  uint64_t rpc_id_ = 0;
   std::filesystem::path root_;
 };
 
@@ -398,24 +445,47 @@ class Cluster {
 
 int main(int argc, char** argv) {
   uint32_t seed = 1;
-  if (argc == 2) {
-    const std::string_view arg(argv[1]);
+  bool print_trace = false;
+  bool have_seed = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg(argv[i]);
+    if (arg == "--trace" && !print_trace) {
+      print_trace = true;
+      continue;
+    }
+
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
-    if (result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
-      std::cerr << "Expected an unsigned seed\n";
+    if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
+      std::cerr << "Usage: quorumkit_driver_simulation [seed] [--trace]\n";
       return 2;
     }
-  } else if (argc != 1) {
-    std::cerr << "Usage: quorumkit_driver_simulation [seed]\n";
-    return 2;
+
+    have_seed = true;
   }
 
+  std::vector<std::string> trace;
+  int run = 1;
   try {
-    const auto first = Cluster(seed).Run();
-    Check(first == Cluster(seed).Run(), "same seed produced different traces");
-    std::cout << "Seed " << seed << ": " << first.size() << " trace events\n";
+    Cluster(seed, trace).Run();
+    const auto first = std::exchange(trace, {});
+    ++run;
+    Cluster(seed, trace).Run();
+    Check(first == trace, "same seed produced different traces");
+    std::cout << "Seed " << seed << ": " << trace.size() << " trace events\n";
+    if (print_trace) {
+      for (const auto& entry : trace) {
+        std::cout << entry << '\n';
+      }
+    }
   } catch (const std::exception& error) {
-    std::cerr << "Seed " << seed << ": " << error.what() << '\n';
+    std::cerr << "Seed " << seed << " run " << run << ": " << error.what() << '\n';
+    constexpr std::size_t kRecentEvents = 80;
+    const auto start = print_trace || trace.size() <= kRecentEvents ? 0 : trace.size() - kRecentEvents;
+    std::cerr << "Events " << start << ".." << trace.size() << '\n';
+    for (std::size_t i = start; i < trace.size(); ++i) {
+      std::cerr << trace[i] << '\n';
+    }
+
     return 1;
   }
 }
