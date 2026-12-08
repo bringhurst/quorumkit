@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../segment_storage.hpp"
+#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
@@ -70,6 +71,94 @@ void SyncLogBeforeReopen() {
   assert(log && !ec && log->LastIndex() == 1);
 
   log.reset();
+  std::filesystem::remove_all(directory);
+}
+
+void RecoverAfterInterruptedSegmentCut() {
+  const auto directory = TempDirectory();
+  const auto log_path = directory / "log";
+  const auto metadata = directory / "raft_meta";
+  for (const auto& path : {log_path, metadata, directory / "snapshot"}) {
+    std::filesystem::create_directory(path);
+  }
+
+  const std::string local = "127.0.0.1:5000:0";
+  const std::string old_leader = "127.0.0.1:5001:0";
+  const std::string leader = "127.0.0.1:5002:0";
+  const compat::FollowerOptions options{.data_directory = directory,
+                                        .group_id = "g",
+                                        .local_peer = local,
+                                        .snapshot_voters = {.peers = {local, old_leader, leader}, .old_peers = {}},
+                                        .log_options = {.segment_bytes = 1}};
+  std::error_code ec;
+  assert(!compat::SaveHardState(metadata, {.term = 1, .voted_for = old_leader}));
+  {
+    auto log = compat::SegmentLog::Open(log_path, options.log_options, ec);
+    const std::array records{compat::LogRecord{1, compat::EntryType::kData, "kept"},
+                             compat::LogRecord{1, compat::EntryType::kData, "old second"},
+                             compat::LogRecord{1, compat::EntryType::kData, "old third"}};
+    assert(log && !ec && !log->ReplaceSuffix(0, records));
+  }
+
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t, const compat::StoredLogRecord& record) {
+    applied.push_back(record.payload);
+    return std::error_code{};
+  };
+  auto driver = compat::Driver::Open(options, {}, 0, apply, ec);
+  assert(driver && !ec);
+  compat::AppendEntriesRequest append{.group_id = "g",
+                                      .server_id = old_leader,
+                                      .peer_id = local,
+                                      .term = 1,
+                                      .prev_log_term = 1,
+                                      .prev_log_index = 1,
+                                      .committed_index = 1,
+                                      .entries = {}};
+  compat::RpcPacket request, response;
+  assert(!compat::EncodeAppendEntries(append, request.body, request.attachment));
+  assert(!driver->Receive(1, compat::RpcMethod::kAppendEntries, request, response));
+  assert(applied == std::vector<std::string>{"kept"});
+
+  // The sync after unlinking the third segment fails. The planned cut is
+  // at one, so the second segment has not been removed yet.
+  append.term = 2;
+  append.server_id = leader;
+  append.committed_index = 2;
+  append.entries.push_back(
+      {.term = 2, .type = compat::EntryType::kData, .data = "replacement", .peers = {}, .old_peers = {}});
+  assert(!compat::EncodeAppendEntries(append, request.body, request.attachment));
+  response = {};
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", log_path.c_str(), 1) == 0);
+  assert(driver->Receive(2, compat::RpcMethod::kAppendEntries, request, response) == std::errc::io_error);
+  assert(response.body.empty() && response.attachment.empty());
+  assert(applied == std::vector<std::string>{"kept"});
+  assert(driver->Receive(3, compat::RpcMethod::kAppendEntries, request, response));
+  driver.reset();
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+
+  compat::HardState hard;
+  assert(!compat::LoadHardState(metadata, hard) && hard.term == 2 && !hard.voted_for);
+  {
+    auto log = compat::SegmentLog::Open(log_path, options.log_options, ec);
+    assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 2);
+    compat::StoredLogRecord record;
+    assert(!log->Read(1, record) && record.term == 1 && record.payload == "kept");
+    assert(!log->Read(2, record) && record.term == 1 && record.payload == "old second");
+  }
+
+  applied.clear();
+  driver = compat::Driver::Open(options, {}, 4, apply, ec);
+  assert(driver && !ec && applied.empty());
+  quorumkit::Status status;
+  assert(!driver->GetStatus(status) && status.last_log.index == 2 && status.last_log.term == 1);
+  assert(!driver->Receive(5, compat::RpcMethod::kAppendEntries, request, response));
+  compat::AppendEntriesResponse reply;
+  assert(!compat::DecodeAppendResponse(response.body, reply) && reply.success);
+  const std::vector<std::string> expected{"kept", "replacement"};
+  assert(applied == expected);
+
+  driver.reset();
   std::filesystem::remove_all(directory);
 }
 
@@ -245,6 +334,7 @@ void SyncSharedVoteBeforeReopen() {
 int main() {
   ReleaseDirectoryLock();
   SyncLogBeforeReopen();
+  RecoverAfterInterruptedSegmentCut();
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   SyncSnapshotBeforeRecovery();
