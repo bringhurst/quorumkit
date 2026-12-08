@@ -838,25 +838,34 @@ private def lastJointVote : Cluster := {
   network := [.request 5 ⟨2, 1, 0, 0⟩]
   grants := [⟨1, 2, 1⟩, ⟨2, 2, 1⟩, ⟨4, 2, 1⟩] }
 
-/-- The new side's vote reaches disk before its reply completes the joint
-ballot. The same request with a failed write publishes no new grant. -/
+/-- The new side's synced vote completes the joint ballot. The ticket
+cannot be used again or delivered by a different driver. A failed
+write publishes no new grant. -/
 example :
     let after := (deliverVote lastJointVote 0 .written).getD {}
+    let flight : VoteFlight := ⟨⟨1, 9, 5, 2⟩, 1, 0, 0⟩
     GrantHistory.Supported after.grants ⟨1, 2, [5, 1, 2, 4]⟩ ∧
+      consumeVote 1 2 [] flight.ticket = none ∧
+      consumeVote 2 2 [flight] flight.ticket = none ∧
       (deliverVote lastJointVote 0 .survived).map Cluster.network = some lastJointVote.network := by
   dsimp only
   let configuration := Configuration.joint [1, 2, 3] [4, 5, 6]
   let state : ReplicaState := { hard := ⟨2, some 1, 0, 0⟩, role := .candidate configuration ⟨1, 2, [1, 2, 4]⟩ }
-  refine ⟨GrantHistory.receive_published_grant (cluster := lastJointVote) (slot := 0) (write := .written)
-    (grant := ⟨5, 2, 1⟩) state rfl rfl ?_ ?_ (configuration := configuration) rfl, rfl⟩
+  let flight : VoteFlight := ⟨⟨1, 9, 5, 2⟩, 1, 0, 0⟩
+  have consumed : consumeVote 1 2 [flight] flight.ticket = some (flight, []) := rfl
+  refine ⟨?_, consumeVote_no_replay consumed, rfl, rfl⟩
+  apply GrantHistory.receive_ticketed_grant (cluster := lastJointVote) (slot := 0) (write := .written)
+    (grant := ⟨5, 2, 1⟩) state consumed ?_ rfl rfl rfl ?_ (configuration := configuration) rfl
+  · intro sent member configuration campaign active
+    have same : sent = flight := List.mem_singleton.mp member
+    subst sent
+    simp [state] at active
+    rw [← active.2]
   · intro configuration campaign ballot
     simp [state, Role.ballot] at ballot
     rw [← ballot.2]
     intro voter member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl <;> simp [lastJointVote]
-  · intro configuration campaign active
-    simp [state] at active
-    rw [← active.2]
 
 end QuorumKit.ClusterHistory
