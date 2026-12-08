@@ -7,6 +7,28 @@ private def voters : List Peer := [1, 2, 3]
 private def run (actions : List Action) : Option Cluster :=
   actions.foldlM (step voters) {}
 
+/-- A heartbeat sent in the read interval can count after its recipient
+restarts. The successful reply still comes from this send. -/
+example :
+    let arrived := (run [.timeout 1, .request 0, .reply 0]).getD {}
+    let sent := (step voters arrived (.sendAppend 1 2 0 0)).getD {}
+    let crashed := (step voters sent (.crash 2)).getD {}
+    let reopened := (step voters crashed (.restart 2)).getD {}
+    let written := (step voters reopened (.append 0)).getD {}
+    let checked := (step voters written (.appendReply 0)).getD {}
+    FreshAppendContact voters arrived checked 1 2 1 := by
+  dsimp only
+  let arrived := (run [.timeout 1, .request 0, .reply 0]).getD {}
+  let append : Append := ⟨1, 2, 1, { prevIndex := 0, prevTerm := 0, entries := [], leaderCommit := 0 }⟩
+  let sent := (step voters arrived (.sendAppend 1 2 0 0)).getD {}
+  let crashed := (step voters sent (.crash 2)).getD {}
+  let reopened := (step voters crashed (.restart 2)).getD {}
+  let written := (step voters reopened (.append 0)).getD {}
+  have restart : StorageContinues voters sent reopened :=
+    .next (.next .here (.crash 2) (show _ = some crashed from rfl)) (.restart 2) rfl
+  exact ⟨append, sent, written, rfl, rfl, rfl, ⟨arrived, 0, 0, .here, rfl, rfl⟩,
+    ⟨reopened, 0, restart, rfl, rfl, rfl, rfl⟩, ⟨written, _, 0, .here, rfl, rfl, rfl, .here⟩⟩
+
 private def winners (cluster : Cluster) : List (Peer × UInt64) :=
   cluster.winners.map fun c => (c.candidate, c.term)
 

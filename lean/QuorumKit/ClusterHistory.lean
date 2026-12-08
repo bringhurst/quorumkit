@@ -9,6 +9,7 @@ import QuorumKit.ClusterHistory.Runtime.AppendStorage
 import QuorumKit.ClusterHistory.Runtime.AppendWindow
 import QuorumKit.ClusterHistory.Runtime.DeferredAppend
 import QuorumKit.ClusterHistory.ObservationOrder
+import QuorumKit.ClusterHistory.ReadContacts
 import QuorumKit.ClusterHistory.CommitPoint
 import QuorumKit.ClusterHistory.Client
 import QuorumKit.ClusterHistory.ClientHistory
