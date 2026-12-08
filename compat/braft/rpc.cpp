@@ -15,10 +15,10 @@
 #include <utility>
 
 #include "append_entries.pb.h"
+#include "blocking_rpc.hpp"
 #include "cli.pb.h"
 #include "ip_address.hpp"
 #include "request_vote.pb.h"
-#include "snapshot_client.hpp"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
 
@@ -337,8 +337,8 @@ void SendRpc(brpc::Channel& channel, RpcMethod method, RpcPacket packet, RpcRepl
   (void)DispatchRpc(channel, method, packet, std::move(reply));
 }
 
-std::error_code detail::FetchSnapshotChunk(brpc::Channel& channel, const RpcPacket& request, RpcPacket& response,
-                                           std::stop_token stop) {
+std::error_code detail::CallRpc(brpc::Channel& channel, RpcMethod method, const RpcPacket& request, RpcPacket& response,
+                                std::stop_token stop) {
   const auto canceled = std::make_error_code(std::errc::operation_canceled);
   if (stop.stop_requested()) {
     return canceled;
@@ -346,7 +346,7 @@ std::error_code detail::FetchSnapshotChunk(brpc::Channel& channel, const RpcPack
 
   auto done = std::make_shared<std::promise<std::error_code>>();
   auto completed = done->get_future();
-  const auto id = DispatchRpc(channel, RpcMethod::kGetFile, request, [&response, done](auto error, auto packet) {
+  const auto id = DispatchRpc(channel, method, request, [&response, done](auto error, auto packet) {
     response = std::move(packet);
     done->set_value(error);
   });
@@ -356,6 +356,12 @@ std::error_code detail::FetchSnapshotChunk(brpc::Channel& channel, const RpcPack
     }
   });
   const auto ec = completed.get();
+
+  // The callback wakes the caller before destroying the call's messages.
+  if (id) {
+    brpc::Join(*id);
+  }
+
   return stop.stop_requested() ? canceled : ec;
 }
 

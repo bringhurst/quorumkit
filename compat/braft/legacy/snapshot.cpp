@@ -542,7 +542,7 @@ class LocalSnapshots::Copier final : public ::braft::SnapshotCopier {
   void Copy(int64_t id, const SnapshotDownloadOptions& download) {
     const auto stop = stop_.get_token();
     const auto fetch = [&](const RpcPacket& request, RpcPacket& response) {
-      return detail::FetchSnapshotChunk(channel_, request, response, stop);
+      return detail::CallRpc(channel_, RpcMethod::kGetFile, request, response, stop);
     };
     const auto retry = [&](auto elapsed) {
       const auto& limit = download.rate_limit;

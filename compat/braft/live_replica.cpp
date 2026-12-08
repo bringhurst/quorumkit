@@ -476,7 +476,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
       std::shared_ptr<StagedSnapshot> stage;
       if (channel) {
         const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
-          return detail::FetchSnapshotChunk(*channel, request, response, stop);
+          return detail::CallRpc(*channel, RpcMethod::kGetFile, request, response, stop);
         };
         const StagedSnapshot::WaitForRetry retry = [&](auto elapsed) {
           const auto& rate = limits.rate_limit;

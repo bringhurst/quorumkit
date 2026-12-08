@@ -1,12 +1,10 @@
 #include "quorumkit/braft/cli_client.hpp"
 
-#include <future>
-#include <memory>
 #include <utility>
 
+#include "blocking_rpc.hpp"
 #include "cli.pb.h"
 #include "peer_lists.hpp"
-#include "quorumkit/braft/rpc.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -26,13 +24,8 @@ std::error_code Call(brpc::Channel& channel, const std::string& group, const std
     return Invalid();
   }
 
-  using Result = std::pair<std::error_code, RpcPacket>;
-  auto done = std::make_shared<std::promise<Result>>();
-  auto completed = done->get_future();
-  SendRpc(channel, method, std::move(packet),
-          [done](auto error, auto reply) { done->set_value({error, std::move(reply)}); });
-  auto [error, reply] = completed.get();
-  if (error) {
+  RpcPacket reply;
+  if (auto error = detail::CallRpc(channel, method, packet, reply)) {
     return error;
   }
 
