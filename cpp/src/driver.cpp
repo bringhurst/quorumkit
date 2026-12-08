@@ -12,6 +12,7 @@ namespace quorumkit {
 namespace detail {
 
 struct RequestOrigin {};
+struct VoteTicket {};
 
 }  // namespace detail
 namespace {
@@ -365,6 +366,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     transfer_.reset();
     catchup_deadline_.reset();
     outgoing_.clear();
+    pending_votes_.clear();
     return stop_error_;
   }
 
@@ -386,6 +388,10 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 
   if (after.role != QUORUMKIT_FOLLOWER) {
     campaign_deadline_.reset();
+  }
+
+  if (after.role != QUORUMKIT_CANDIDATE && after.pre_vote_term == 0) {
+    pending_votes_.clear();
   }
 
   ObserveFollowing(after);
@@ -444,6 +450,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
 }
 
 std::error_code Driver::QueueVotes(bool pre_vote) {
+  pending_votes_.clear();
   for (const auto& peer : Voters(replica_->LatestVoters())) {
     if (peer == self_) {
       continue;
@@ -455,11 +462,14 @@ std::error_code Driver::QueueVotes(bool pre_vote) {
       return ec;
     }
 
+    auto ticket = std::make_shared<const detail::VoteTicket>();
+    pending_votes_.emplace(peer, ticket);
     outgoing_.push_back({.token = {.peer = peer,
                                    .kind = pre_vote ? RequestKind::kPreVote : RequestKind::kVote,
                                    .term = request.term,
                                    .round = round,
-                                   .queued_at = now_},
+                                   .queued_at = now_,
+                                   .vote_ticket = std::move(ticket)},
                          .request = std::move(request)});
   }
 
@@ -821,8 +831,18 @@ bool Driver::ExpectsReply(const RequestToken& token, TimeMs now, const Status& s
 
   switch (token.kind) {
     case RequestKind::kPreVote:
-    case RequestKind::kVote:
-      return true;
+    case RequestKind::kVote: {
+      const auto pending = pending_votes_.find(token.peer);
+      if (pending == pending_votes_.end() || token.vote_ticket != pending->second) {
+        return false;
+      }
+
+      if (token.kind == RequestKind::kPreVote) {
+        return status.pre_vote_term != 0 && status.pre_vote_term == token.term && status.pre_vote_round == token.round;
+      }
+
+      return status.role == QUORUMKIT_CANDIDATE && status.hard_state.term == token.term;
+    }
     case RequestKind::kAppend:
       return status.role == QUORUMKIT_LEADER && replica_->HasPendingAppend(token.peer, token.id);
     case RequestKind::kSnapshot:
@@ -862,6 +882,7 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
   switch (token.kind) {
     case RequestKind::kPreVote:
     case RequestKind::kVote:
+      pending_votes_.erase(token.peer);
       if (const auto* response = reply ? std::get_if<protocol::VoteResponse>(reply) : nullptr) {
         Status after;
         const auto round = token.kind == RequestKind::kPreVote ? std::optional{token.round} : std::nullopt;

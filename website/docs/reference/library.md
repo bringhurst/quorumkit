@@ -64,7 +64,9 @@ Resolve those IDs to network addresses in the transport. A replica can
 move to a new address or use several addresses without changing the voter
 list. Deliver the reply with the original request token, even when the
 transport chooses a different address for the next request. A reopened
-driver ignores tokens issued by the closed driver.
+driver ignores tokens issued by the closed driver. Each pre-vote and
+vote request has a ticket for one peer in the current campaign. The
+first completion consumes it, including a transport failure.
 
 `voter_holdoff_ms` delays votes, pre-votes, and local campaigns after open
 or contact from a leader. This includes campaigns requested by a transfer.

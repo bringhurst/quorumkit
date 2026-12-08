@@ -63,6 +63,7 @@ struct RequestToken {
   TimeMs queued_at = 0;
   std::shared_ptr<const void> snapshot_reader{};
   std::shared_ptr<const quorumkit::detail::RequestOrigin> origin{};
+  std::shared_ptr<const quorumkit::detail::VoteTicket> vote_ticket{};
 };
 
 struct OutboundRequest {
