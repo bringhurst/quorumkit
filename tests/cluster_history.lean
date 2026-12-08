@@ -697,4 +697,30 @@ example : finalWrite (.failed false) = some (false, ⟨2, .joint [1, 2, 3] [4, 5
 example : finalWrite (.failed true) = some (false, ⟨3, .stable [4, 5, 6]⟩) := rfl
 example : finalWrite .synced = some (true, ⟨3, .stable [4, 5, 6]⟩) := rfl
 
+/-- The commit moves past data before the next joint entry. A follower
+that has only the previous stable configuration and one that has the
+joint entry still need a common voter. -/
+example : ∃ voter : UInt64, [1, 4].contains voter = true ∧ [4, 5, 7, 8].contains voter = true := by
+  let old := Configuration.stable [1, 2, 3]
+  let joint := Configuration.joint [1, 2, 3] [1, 4, 5]
+  let stable := Configuration.stable [1, 4, 5]
+  let changed := Configuration.joint [1, 4, 5] [7, 8, 9]
+  let first : ReplicaState :=
+    { hard := ⟨1, some 1, 0, 0⟩, role := .leader old ⟨1, 1, [1, 2]⟩ rfl }
+  let second : ReplicaState :=
+    { hard := ⟨1, some 1, 1, 1⟩, role := first.role, leaderMembership := some ⟨1, joint⟩ }
+  let third : ReplicaState :=
+    { hard := ⟨1, some 1, 1, 3⟩, role := first.role, leaderMembership := some ⟨2, stable⟩ }
+  have started : MembershipLog.LeaderLog initialMembership [] 0 := .start []
+  have wroteJoint : MembershipLog.LeaderLog initialMembership [some joint] 0 :=
+    .configuration (leader := first) (limit := maxTerm) (change := .start [1, 4, 5]) started rfl rfl rfl rfl rfl
+  have completedJoint := wroteJoint.commit (through := 1) (by decide) (by decide)
+  have wroteFinal : MembershipLog.LeaderLog initialMembership [some joint, some stable] 1 :=
+    .configuration (leader := second) (limit := maxTerm) (change := .finish) completedJoint rfl rfl rfl rfl rfl
+  have committed := wroteFinal.data.commit (through := 3) (by decide) (by decide)
+  have wroteNext : MembershipLog.LeaderLog initialMembership [some joint, some stable, none, some changed] 3 :=
+    .configuration (leader := third) (limit := maxTerm) (change := .start [7, 8, 9]) committed rfl rfl rfl rfl rfl
+  exact MembershipLog.LeaderLog.recovered_quorums_intersect wroteNext.data wroteNext.data rfl 0 2
+    [1, 4].contains [4, 5, 7, 8].contains rfl rfl
+
 end QuorumKit.ClusterHistory
