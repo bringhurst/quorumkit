@@ -371,18 +371,16 @@ std::error_code ParseSnapshotUri(std::string_view uri, RemoteSnapshotReader& rea
   return {};
 }
 
-StagedSnapshot::StagedSnapshot(std::filesystem::path directory, SnapshotManifest manifest)
-    : directory_(std::move(directory)), manifest_(std::move(manifest)) {}
+StagedSnapshot::StagedSnapshot(std::filesystem::path directory) : directory_(std::move(directory)) {}
 
 StagedSnapshot::~StagedSnapshot() {
-  if (!published_) {
+  if (!Published()) {
     std::error_code ignored;
     std::filesystem::remove_all(directory_, ignored);
   }
 }
 
-std::unique_ptr<StagedSnapshot> StagedSnapshot::Create(const std::filesystem::path& storage, SnapshotManifest manifest,
-                                                       std::error_code& ec) {
+std::unique_ptr<StagedSnapshot> StagedSnapshot::BeginLocal(const std::filesystem::path& storage, std::error_code& ec) {
   const detail::File parent(open(storage.c_str(), kReadDirectory));
   if (parent.Get() < 0) {
     ec = detail::SysError();
@@ -396,7 +394,31 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Create(const std::filesystem::pa
   }
 
   ec.clear();
-  return std::unique_ptr<StagedSnapshot>(new StagedSnapshot(std::move(directory), std::move(manifest)));
+  return std::unique_ptr<StagedSnapshot>(new StagedSnapshot(std::move(directory)));
+}
+
+std::error_code StagedSnapshot::SealLocal(SnapshotManifest manifest) {
+  if (state_ != State::kWriting) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  state_ = State::kFailed;
+  std::set<std::filesystem::path> directories{directory_};
+  if (auto ec = SyncCapturedFiles(directory_, manifest, directories)) {
+    return ec;
+  }
+
+  if (auto ec = SaveSnapshotManifest(directory_, manifest)) {
+    return ec;
+  }
+
+  if (auto ec = SyncDirectories(directories)) {
+    return ec;
+  }
+
+  manifest_ = std::move(manifest);
+  state_ = State::kReady;
+  return {};
 }
 
 std::unique_ptr<StagedSnapshot> StagedSnapshot::CaptureLocal(const std::filesystem::path& storage,
@@ -407,22 +429,12 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::CaptureLocal(const std::filesyst
     return {};
   }
 
-  auto stage = Create(storage, std::move(metadata), ec);
-  if (!stage || (ec = capture(stage->directory_, stage->manifest_.files))) {
+  auto stage = BeginLocal(storage, ec);
+  if (!stage || (ec = capture(stage->directory_, metadata.files)) || (ec = stage->SealLocal(std::move(metadata)))) {
     return {};
   }
 
-  std::set<std::filesystem::path> directories{stage->directory_};
-  ec = SyncCapturedFiles(stage->directory_, stage->manifest_, directories);
-  if (!ec) {
-    ec = SaveSnapshotManifest(stage->directory_, stage->manifest_);
-  }
-
-  if (!ec) {
-    ec = SyncDirectories(directories);
-  }
-
-  return ec ? nullptr : std::move(stage);
+  return stage;
 }
 
 std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::path& storage,
@@ -442,11 +454,12 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
     return {};
   }
 
-  auto stage = Create(storage, std::move(manifest), ec);
+  auto stage = BeginLocal(storage, ec);
   if (!stage) {
     return {};
   }
 
+  stage->manifest_ = std::move(manifest);
   LocalSnapshotFiles local_files;
   if (options.reuse_local_files) {
     local_files.Open(storage);
@@ -480,11 +493,16 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
     ec = SyncDirectories(directories);
   }
 
-  return ec ? nullptr : std::move(stage);
+  if (ec) {
+    return {};
+  }
+
+  stage->state_ = State::kReady;
+  return stage;
 }
 
 std::error_code StagedSnapshot::Publish() {
-  if (published_) {
+  if (state_ != State::kReady) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
@@ -511,7 +529,7 @@ std::error_code StagedSnapshot::Publish() {
   }
 
   directory_ = std::move(published_path);
-  published_ = true;
+  state_ = State::kPublished;
   return detail::SyncDirectory(parent.Get());
 }
 

@@ -53,6 +53,12 @@ class StagedSnapshot final {
                                                                     SnapshotManifest metadata, const Capture& capture,
                                                                     std::error_code& ec);
 
+  // Open a private directory for a writer that supplies its manifest later.
+  // Close all payload files before sealing. Discard the stage on error.
+  [[nodiscard]] static std::unique_ptr<StagedSnapshot> BeginLocal(const std::filesystem::path& storage,
+                                                                  std::error_code& ec);
+  [[nodiscard]] std::error_code SealLocal(SnapshotManifest manifest);
+
   // Only the position and voter lists in expected are used.
   [[nodiscard]] static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage,
                                                                 const SnapshotManifest& expected, int64_t reader_id,
@@ -65,7 +71,7 @@ class StagedSnapshot final {
 
   [[nodiscard]] const std::filesystem::path& Directory() const { return directory_; }
   [[nodiscard]] const SnapshotManifest& Manifest() const { return manifest_; }
-  [[nodiscard]] bool Published() const { return published_; }
+  [[nodiscard]] bool Published() const { return state_ == State::kPublished; }
 
   // Call on the replica's thread after checking that the install is still
   // current. Only one owner may publish snapshots in a storage directory.
@@ -73,13 +79,13 @@ class StagedSnapshot final {
   [[nodiscard]] std::error_code Publish();
 
  private:
-  StagedSnapshot(std::filesystem::path directory, SnapshotManifest manifest);
-  static std::unique_ptr<StagedSnapshot> Create(const std::filesystem::path& storage, SnapshotManifest manifest,
-                                                std::error_code& ec);
+  enum class State { kWriting, kFailed, kReady, kPublished };
+
+  explicit StagedSnapshot(std::filesystem::path directory);
 
   std::filesystem::path directory_;
-  SnapshotManifest manifest_;
-  bool published_ = false;
+  SnapshotManifest manifest_{};
+  State state_ = State::kWriting;
 };
 
 }  // namespace quorumkit::braft
