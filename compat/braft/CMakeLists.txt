@@ -298,7 +298,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       VERBATIM
     )
     target_sources(quorumkit_braft_cpp_node PRIVATE
-      legacy/snapshot.cpp legacy/registered_snapshot.cpp legacy/snapshot_throttle.cpp
+      legacy/snapshot.cpp legacy/registered_snapshot.cpp legacy/snapshot_adaptor.cpp legacy/snapshot_throttle.cpp
       ${legacy_proto_sources} ${legacy_proto_headers})
     target_include_directories(quorumkit_braft_cpp_node PUBLIC
       $<BUILD_INTERFACE:${legacy_proto_output}>
