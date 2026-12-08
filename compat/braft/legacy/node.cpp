@@ -9,12 +9,12 @@
 #include <mutex>
 #include <utility>
 
-#include "../configuration_record.hpp"
 #include "../peer_endpoint.hpp"
 #include "log_flags.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
 #include "peer_id.hpp"
+#include "quorumkit/braft/configuration_record.hpp"
 #include "quorumkit/braft/election_timing.hpp"
 #include "quorumkit/braft/node_startup.hpp"
 #include "services.hpp"
@@ -630,7 +630,7 @@ class NodeImpl final {
 
     if (entry.type == compat::EntryType::kConfiguration) {
       quorumkit::VoterConfiguration voters;
-      if (auto error = compat::detail::DecodeConfiguration(entry.payload, voters)) {
+      if (auto error = compat::DecodeConfiguration(entry.payload, voters)) {
         return error;
       }
 

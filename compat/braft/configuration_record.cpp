@@ -6,7 +6,7 @@
 #include "peer_lists.hpp"
 #include "storage_meta.pb.h"
 
-namespace quorumkit::braft::detail {
+namespace quorumkit::braft {
 
 std::error_code DecodeConfiguration(std::string_view bytes, VoterConfiguration& voters) {
   compat::wire::ConfigurationMeta message;
@@ -17,7 +17,7 @@ std::error_code DecodeConfiguration(std::string_view bytes, VoterConfiguration& 
 
   VoterConfiguration decoded{.peers = {message.peers().begin(), message.peers().end()},
                              .old_peers = {message.old_peers().begin(), message.old_peers().end()}};
-  if (decoded.peers.empty() || !ValidPeers(decoded.peers) || !ValidPeers(decoded.old_peers)) {
+  if (decoded.peers.empty() || !detail::ValidPeers(decoded.peers) || !detail::ValidPeers(decoded.old_peers)) {
     return std::make_error_code(std::errc::illegal_byte_sequence);
   }
 
@@ -25,8 +25,9 @@ std::error_code DecodeConfiguration(std::string_view bytes, VoterConfiguration& 
   return {};
 }
 
-std::error_code EncodeConfiguration(std::span<const std::string> voters, std::span<const std::string> old_voters,
-                                    std::size_t max_bytes, std::string& bytes) {
+std::error_code detail::EncodeConfiguration(std::span<const std::string> voters,
+                                            std::span<const std::string> old_voters, std::size_t max_bytes,
+                                            std::string& bytes) {
   compat::wire::ConfigurationMeta message;
   for (const auto& peer : voters) {
     message.add_peers(peer);
@@ -48,4 +49,4 @@ std::error_code EncodeConfiguration(std::span<const std::string> voters, std::sp
   return {};
 }
 
-}  // namespace quorumkit::braft::detail
+}  // namespace quorumkit::braft
