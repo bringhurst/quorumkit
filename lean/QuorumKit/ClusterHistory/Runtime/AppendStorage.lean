@@ -24,15 +24,6 @@ theorem receiveAppend_projects (state : ReplicaState) (node : Node) (append : Ap
   · simp [receiveAppend, Node.planReceive, stepAppend, hard, stale]
   · simp [receiveAppend, Node.planReceive, hard, stale]
 
-/-- Once the log cut reaches disk, the disk contains a prefix of the full
-edit. The vote comparison uses its new tip after reopening. -/
-theorem failed_suffix_prefix {node stopped : Node} {append : Append} {written : Nat}
-    (failed : node.afterFailedAppend append (.suffix written) = some stopped) :
-    stopped.entries <+: (node.receiveAppend append).entries := by
-  obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
-  simpa [Node.interruptedEdit, Node.receiveAppend, planned] using
-    edit.log.partial_write_prefix node.entries append.request.entries written
-
 /-- The write can stop straight after the cut. The old committed prefix
 stays on disk even though the replica forgets its commit index. -/
 theorem failed_append_keeps_commit {node stopped : Node} {append : Append} {disk : AppendDisk}
@@ -98,15 +89,6 @@ theorem failed_same_term_append_keeps_proposal {voters before append stopped dis
     same_term_send_comparable_proposal reached queued write member sameTerm
   exact failed_append_keeps_shared_prefix made localHas compatible failed
 
-/-- The surviving log tip comes from the actual new prefix. The sender's
-log size bounds the full edit when a replacement was written. -/
-theorem failed_suffix_disk_tip {node stopped : Node} {append : Append} {written : Nat}
-    (failed : node.afterFailedAppend append (.suffix written) = some stopped)
-    (fits : (node.receiveAppend append).entries.length < 2 ^ 64) : stopped.HasDiskTip := by
-  have shorter := (failed_suffix_prefix failed).length_le
-  obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
-  exact ⟨UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt shorter fits), rfl⟩
-
 private theorem append_delivered {voters cluster append} {slot : Nat} (reached : Reached voters cluster)
     (queued : cluster.network[slot]? = some (.append append)) (online : (cluster.nodes append.recipient).online = true) :
     Reached voters (cluster.handleAppend append) :=
@@ -116,34 +98,14 @@ private theorem append_delivered {voters cluster append} {slot : Nat} (reached :
 correct last index and term for its next vote comparison. A partial edit
 uses the tip of the surviving prefix, not the tip of the original batch. -/
 theorem failed_append_recovers_log {voters cluster append stopped disk} {slot : Nat}
-    (reached : Reached voters cluster) (queued : cluster.network[slot]? = some (.append append))
+    (reached : StorageReached voters cluster) (queued : cluster.network[slot]? = some (.append append))
     (online : (cluster.nodes append.recipient).online = true)
     (failed : (cluster.nodes append.recipient).afterFailedAppend append disk = some stopped) :
     stopped.HasDiskTip ∧ OrderedTerms stopped.hard.term stopped.entries := by
-  have tip := disk_tip reached append.recipient
-  have terms := disk_terms reached append.recipient
-  have raised := (failed_append_preserves_vote failed).1
-  cases disk with
-  | unchanged =>
-    simp [Node.afterFailedAppend] at failed
-    exact failed.2 ▸ ⟨tip, terms⟩
-  | termAndVote =>
-    simp [Node.afterFailedAppend] at failed
-    rw [← failed.2] at raised ⊢
-    exact ⟨⟨tip.index, tip.term⟩, terms.raise raised⟩
-  | suffix written =>
-    have delivered := append_delivered reached queued online
-    have fullTip : ((cluster.nodes append.recipient).receiveAppend append).HasDiskTip := by
-      simpa [Cluster.handleAppend, Cluster.update] using disk_tip delivered append.recipient
-    have fullTerms : OrderedTerms ((cluster.nodes append.recipient).receiveAppend append).hard.term
-        ((cluster.nodes append.recipient).receiveAppend append).entries := by
-      simpa [Cluster.handleAppend, Cluster.update] using disk_terms delivered append.recipient
-    have fits : ((cluster.nodes append.recipient).receiveAppend append).entries.length < 2 ^ 64 :=
-      fullTip.index ▸ UInt64.toNat_lt _
-    have kept := failed_suffix_prefix failed
-    refine ⟨failed_suffix_disk_tip failed fits, ?_⟩
-    obtain ⟨_, _, rfl⟩ := failed_suffix failed
-    exact fullTerms.of_prefix kept
+  let after := cluster.update append.recipient stopped
+  have taken : failAppend cluster slot disk = some after := by simp [failAppend, queued, online, failed, after]
+  have later := reached.appendFailure slot disk taken
+  simpa [after, Cluster.update] using And.intro (later.disk_tip append.recipient) (later.disk_terms append.recipient)
 
 private theorem interruptedEdit_full {node : Node} {append : Append} {edit : AppendEdit}
     (planned : (node.planReceive append).2 = some edit) (tip : (node.receiveAppend append).HasDiskTip) :

@@ -97,6 +97,23 @@ private theorem receive_terms {node : Node} {append : Append}
       exact UInt64.le_trans (terms.past entry (List.mem_of_getElem? older)) current
     · exact incoming.past entry (List.mem_of_getElem? received)
 
+private theorem failed_append_terms {node stopped : Node} {append : Append} {disk : AppendDisk}
+    (terms : OrderedTerms node.hard.term node.entries) (incoming : BatchTerms append)
+    (failed : node.afterFailedAppend append disk = some stopped) : OrderedTerms stopped.hard.term stopped.entries := by
+  have raised := (failed_append_preserves_vote failed).1
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ terms
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    rw [← failed.2] at raised ⊢
+    exact terms.raise raised
+  | suffix written =>
+    have kept := failed_suffix_prefix failed
+    obtain ⟨_, _, rfl⟩ := failed_suffix failed
+    exact (receive_terms terms incoming).of_prefix kept
+
 private structure Terms (cluster : Cluster) : Prop where
   disks : ∀ peer, OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries
   queued : ∀ append, Message.append append ∈ cluster.network → BatchTerms append
@@ -172,27 +189,37 @@ private theorem terms_step {voters before after} (terms : Terms before) (taken :
   | restart peer => exact terms_update terms (terms.disks peer)
   | unchanged => exact terms
 
+private theorem terms_failed_append {before after slot disk} (terms : Terms before)
+    (taken : failAppend before slot disk = some after) : Terms after := by
+  obtain ⟨append, stopped, queued, _, failed, rfl⟩ := failAppend_result taken
+  have incoming := terms.queued append (List.mem_of_getElem? queued)
+  exact terms_update terms (failed_append_terms (terms.disks append.recipient) incoming failed)
+
 /-- Each reachable log is ordered and contains only terms the replica
-has reached. A crash and restart do not change either claim. -/
-theorem disk_terms {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+has reached. This includes disks recovered after interrupted appends. -/
+theorem StorageReached.disk_terms {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :
     OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries := by
   have sound : Terms cluster := by
     induction reached with
     | initial => exact ⟨fun _ => ⟨by simp, by simp⟩, by simp⟩
     | next _ _ taken ih => exact terms_step ih (step_facts taken)
+    | appendFailure _ _ _ taken ih => exact terms_failed_append ih taken
   exact sound.disks peer
 
+theorem disk_terms {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries := reached.with_storage.disk_terms peer
+
 /-- The tip term is at least as new as the term of any command on disk. -/
-theorem entry_term_le_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer)
+theorem StorageReached.entry_term_le_tip {voters cluster} (reached : StorageReached voters cluster) (peer : Peer)
     {entry : Entry} (stored : entry ∈ (cluster.nodes peer).entries) : entry.term ≤ (cluster.nodes peer).hard.lastLogTerm := by
   let terms := (cluster.nodes peer).entries.map Entry.term
   have listed : entry.term ∈ terms := List.mem_map_of_mem stored
   obtain ⟨index, within, atIndex⟩ := List.mem_iff_getElem.mp listed
   have nonempty : terms ≠ [] := List.ne_nil_of_mem listed
   have atLast : terms.length - 1 < terms.length := by omega
-  have ordered := (List.pairwise_cons.mp (disk_terms reached peer).ordered).2
+  have ordered := (List.pairwise_cons.mp (reached.disk_terms peer).ordered).2
   have last : terms[terms.length - 1] = (cluster.nodes peer).hard.lastLogTerm := by
-    rw [(disk_tip reached peer).term, List.getElem_length_sub_one_eq_getLast atLast]
+    rw [(reached.disk_tip peer).term, List.getElem_length_sub_one_eq_getLast atLast]
     simp [terms, List.getLast?_eq_some_getLast nonempty]
   by_cases tip : index = terms.length - 1
   · subst index
@@ -203,10 +230,10 @@ theorem entry_term_le_tip {voters cluster} (reached : Reached voters cluster) (p
     simpa only [atIndex, last] using le
 
 /-- A term on disk never leads the durable term. The empty log uses zero. -/
-theorem tip_term_le_term {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+theorem StorageReached.tip_term_le_term {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :
     (cluster.nodes peer).hard.lastLogTerm ≤ (cluster.nodes peer).hard.term := by
   let node := cluster.nodes peer
-  rw [(disk_tip reached peer).term]
+  rw [(reached.disk_tip peer).term]
   change (node.entries.map Entry.term).getLastD 0 ≤ node.hard.term
   by_cases empty : node.entries = []
   · simp [empty, UInt64.zero_le]
@@ -214,6 +241,14 @@ theorem tip_term_le_term {voters cluster} (reached : Reached voters cluster) (pe
     have tip : (node.entries.map Entry.term).getLastD 0 = (node.entries.getLast empty).term := by
       simp [List.getLast?_eq_some_getLast empty]
     rw [tip]
-    exact (disk_terms reached peer).past _ present
+    exact (reached.disk_terms peer).past _ present
+
+theorem entry_term_le_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer)
+    {entry : Entry} (stored : entry ∈ (cluster.nodes peer).entries) : entry.term ≤ (cluster.nodes peer).hard.lastLogTerm :=
+  reached.with_storage.entry_term_le_tip peer stored
+
+theorem tip_term_le_term {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    (cluster.nodes peer).hard.lastLogTerm ≤ (cluster.nodes peer).hard.term :=
+  reached.with_storage.tip_term_le_term peer
 
 end QuorumKit.ClusterHistory

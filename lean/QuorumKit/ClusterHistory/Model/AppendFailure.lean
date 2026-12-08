@@ -77,6 +77,15 @@ theorem failed_suffix {node stopped : Node} {append : Append} {written : Nat}
     simp [Node.afterFailedAppend, planned] at failed
     exact ⟨edit, rfl, failed.2.symm⟩
 
+/-- Once the cut reaches disk, the surviving entries are a prefix of the
+full edit. Use the full edit for comparison without sending a reply. -/
+theorem failed_suffix_prefix {node stopped : Node} {append : Append} {written : Nat}
+    (failed : node.afterFailedAppend append (.suffix written) = some stopped) :
+    stopped.entries <+: (node.receiveAppend append).entries := by
+  obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
+  simpa [Node.interruptedEdit, Node.receiveAppend, planned] using
+    edit.log.partial_write_prefix node.entries append.request.entries written
+
 /-- The first write raises the term or leaves it alone. It never clears
 or replaces a vote within its term, even if later writes fail. -/
 theorem failed_append_preserves_vote {node stopped : Node} {append : Append} {disk : AppendDisk}

@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Model.LogTransitions
+import QuorumKit.ClusterHistory.Model.AppendFailure
 import QuorumKit.ClusterHistory.Model.StepFacts
 
 /-!
@@ -92,6 +92,30 @@ private theorem append_tip {node : Node} {append : Append} (tip : node.HasDiskTi
       · rw [last]
         simp only [Node.receiveAppend, Node.planReceive, stepAppend, ite_eq_right stale, planned, ite_eq_right added]
         rfl
+
+/-- The partial edit's length fits because the full edit fits. Rebuild
+both tip fields from the records that survived. -/
+theorem failed_suffix_disk_tip {node stopped : Node} {append : Append} {written : Nat}
+    (failed : node.afterFailedAppend append (.suffix written) = some stopped)
+    (fits : (node.receiveAppend append).entries.length < 2 ^ 64) : stopped.HasDiskTip := by
+  have shorter := (failed_suffix_prefix failed).length_le
+  obtain ⟨_, _, rfl⟩ := failed_suffix failed
+  exact ⟨UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt shorter fits), rfl⟩
+
+theorem failed_append_tip {node stopped : Node} {append : Append} {disk : AppendDisk}
+    (tip : node.HasDiskTip) (fits : append.through < 2 ^ 64)
+    (failed : node.afterFailedAppend append disk = some stopped) : stopped.HasDiskTip := by
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ tip
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    rw [← failed.2]
+    exact ⟨tip.index, tip.term⟩
+  | suffix written =>
+    have full := append_tip tip fits
+    exact failed_suffix_disk_tip failed (full.index ▸ UInt64.toNat_lt _)
 
 private theorem append_through_le_length {node : Node} {sender recipient prev count append}
     (sent : node.makeAppend sender recipient prev count = some append) : append.through ≤ node.entries.length := by
@@ -187,14 +211,24 @@ private theorem tips_step {voters before after} (tips : Tips before) (taken : St
   | restart peer => exact tips_update tips (tips.disk peer)
   | unchanged => exact tips
 
-/-- The tip used to vote describes the actual last entry on disk at every
-point in a run, including after a crash or a suffix replacement. -/
-theorem disk_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+private theorem tips_failed_append {before after slot disk} (tips : Tips before)
+    (taken : failAppend before slot disk = some after) : Tips after := by
+  obtain ⟨append, stopped, queued, _, failed, rfl⟩ := failAppend_result taken
+  have fits := tips.queued append (List.mem_of_getElem? queued)
+  exact tips_update tips (failed_append_tip (tips.disk append.recipient) fits failed)
+
+/-- The tip used to vote describes the last entry on disk at every point
+in the history, including after interrupted suffix writes and replays. -/
+theorem StorageReached.disk_tip {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :
     (cluster.nodes peer).HasDiskTip := by
   have tips : Tips cluster := by
     induction reached with
     | initial => exact ⟨fun _ => ⟨rfl, rfl⟩, by simp⟩
     | next _ _ taken ih => exact tips_step ih (step_facts taken)
+    | appendFailure _ _ _ taken ih => exact tips_failed_append ih taken
   exact tips.disk peer
+
+theorem disk_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
+    (cluster.nodes peer).HasDiskTip := reached.with_storage.disk_tip peer
 
 end QuorumKit.ClusterHistory
