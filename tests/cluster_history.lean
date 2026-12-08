@@ -1013,6 +1013,8 @@ private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 ×
 
 #guard queuedVote jointCampaign = some (1, 2, 2, 1, 2)
 #guard (queuedVote (firstJoint ++ [.crash 1, .restart 1, .start 2 .survived])).isNone
+#guard queuedVote (jointCampaign ++ [.drop 1, .crash 2, .restart 2]) = some (1, 2, 2, 1, 2)
+#guard (queuedVote (jointCampaign ++ [.drop 0])).isNone
 
 #guard (play (jointCampaign ++ [.request 0 .survived, .reply 0])).isNone
 
