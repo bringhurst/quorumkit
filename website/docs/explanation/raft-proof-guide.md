@@ -158,8 +158,10 @@ must start in a higher term. Crashes and voter changes cannot reuse the
 first campaign's term. `Changing.Reached.request_has_self_vote` and
 `Changing.Reached.grant_has_self_vote` carry this link through queued
 requests and replies. The candidate's disk still records the self vote
-in that term or has advanced past it. These results cover the changing
-voter model before adding snapshot cuts.
+in that term or has advanced past it. `Changing.Reached.ballots_at_term`
+shows that every live ballot still uses the term on its own disk. Log
+writes, replication, loss and reopen preserve this rule. These results
+cover the changing voter model before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.

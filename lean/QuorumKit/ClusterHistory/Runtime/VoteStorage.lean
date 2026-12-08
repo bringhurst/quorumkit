@@ -184,6 +184,51 @@ theorem deliverVote_keeps_disk_log {cluster after slot write}
             simp [stopAfterVote, Cluster.update, Node.afterCrash, granted, same, Node.diskLog, index, term]
     | _ => simp [deliverVote, queued] at taken
 
+private theorem request_keeps_active_campaign (cluster : Cluster) (voter : Peer) (request : VoteRequest)
+    (peer : Peer) {campaign : Campaign} (active : ((cluster.handleRequest voter request).nodes peer).campaign = some campaign) :
+    (cluster.nodes peer).campaign = some campaign ∧
+      ((cluster.handleRequest voter request).nodes peer).hard.term = (cluster.nodes peer).hard.term := by
+  by_cases same : peer = voter
+  · subst peer
+    by_cases term : (QuorumKit.step (cluster.nodes voter).hard request).1.term = (cluster.nodes voter).hard.term
+    all_goals cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
+      simp [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, term] at active ⊢
+    all_goals exact active
+  · cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;>
+      simpa [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, same] using active
+
+/-- Vote delivery can leave a ballot active only if its disk term did
+not change. A write failure stops the voter and ends its ballot. -/
+theorem deliverVote_keeps_active_campaign {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) {peer : Peer} {campaign : Campaign}
+    (active : (after.nodes peer).campaign = some campaign) :
+    (cluster.nodes peer).campaign = some campaign ∧ (after.nodes peer).hard.term = (cluster.nodes peer).hard.term := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        cases write with
+        | written =>
+          simp [deliverVote, queued, online] at taken
+          subst after
+          exact request_keeps_active_campaign cluster voter request peer active
+        | lost =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2] at active ⊢
+          by_cases same : peer = voter <;> simp [Cluster.update, Node.afterCrash, same] at active ⊢
+          exact active
+        | survived =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2] at active ⊢
+          cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases same : peer = voter <;>
+            simp [stopAfterVote, granted, Cluster.update, Node.afterCrash, same] at active ⊢
+          all_goals exact active
+    | _ => simp [deliverVote, queued] at taken
+
 /-- A vote delivery can add a disk grant. It never removes an earlier one. -/
 theorem deliverVote_keeps_grants {cluster after slot write}
     (taken : deliverVote cluster slot write = some after) : cluster.grants ⊆ after.grants := by
