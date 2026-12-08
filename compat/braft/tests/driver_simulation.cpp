@@ -256,6 +256,8 @@ class Cluster {
     for (std::size_t i = initial.size(); i < nodes_.size(); ++i) {
       Check(Applied("old quorum", i), "the new voters lost a committed command");
     }
+
+    ReturnToOldVoters(WaitForWriter(), initial);
   }
 
   void RunCompetingVoterChanges() {
@@ -487,6 +489,59 @@ class Cluster {
     std::map<uint64_t, ClientProposal> writes;
     std::map<History::Id, quorumkit::LogPosition> reads;
   };
+
+  void ReturnToOldVoters(std::size_t leader, const std::vector<std::string>& initial) {
+    CaptureSnapshot(leader);
+    const auto checkpoint = View(leader).snapshot.index;
+    const auto term = View(leader).status.hard_state.term;
+    disconnected_ = {};
+    Trace(leader, "heal and add the original voters back");
+    Check(nodes_[leader].driver->ChangeVoters(now_, term, initial), "restore the original voter set");
+    Send(leader);
+    Until([&] {
+      for (std::size_t i = 0; i < initial.size(); ++i) {
+        const auto view = View(i);
+        if (view.voters.peers != initial || !view.voters.old_peers.empty() || view.configuration_index <= checkpoint ||
+            view.applied < view.configuration_index) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Check(View(i).snapshot.index == checkpoint && nodes_[i].restores == 1 && Applied("new quorum", i),
+            "returning voter missed the snapshot");
+    }
+
+    for (std::size_t i = 0; i < nodes_.size(); ++i) {
+      Stop(i);
+    }
+
+    // A snapshot has the middle voter set. The final entry in the
+    // suffix must restore the original voters when they reopen.
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+      Open(i, {});
+      const auto view = View(i);
+      Check(view.snapshot.index == checkpoint && view.voters.peers == initial && view.voters.old_peers.empty() &&
+                nodes_[i].restores == 2 && Applied("old quorum", i) && Applied("new quorum", i),
+            "reopen did not recover the latest voters and the snapshot data");
+    }
+
+    const auto reopened = WaitForWriter();
+    Check(View(reopened).status.hard_state.term > term, "reopened voters did not establish a new term");
+    Submit(reopened, "returning quorum");
+    Until([&] {
+      for (std::size_t i = 0; i < initial.size(); ++i) {
+        if (!Applied("returning quorum", i)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
 
   void Partition() {
     const auto shape = random_() % 4;

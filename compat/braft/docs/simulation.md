@@ -71,6 +71,9 @@ configuration and before its final configuration reaches the new voters.
 The surviving voters finish the change. The crashed leader reopens on
 the old side of a partition. The new voters elect a leader on their own
 and apply a new write after the write from the old configuration.
+That leader takes a snapshot and changes back to the original voters.
+They catch up from the snapshot, reopen with the final configuration
+from the suffix, and write in a new term without the middle voters.
 
 Run `./build/quorumkit_driver_simulation 42 --competing --trace` to start
 one voter change on an isolated leader. After the leader crashes, the
