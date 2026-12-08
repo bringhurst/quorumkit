@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Model.AppendFailure
+import QuorumKit.ClusterHistory.Log.Tips
 import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.VoteFlights
 
@@ -1075,6 +1075,68 @@ theorem Reached.new_grant_compares_campaign_tip {rules : Rules} {voting after : 
   simp only [owner] at started selfTerm selfVote lastTerm lastIndex
   exact ⟨starting, launched, request, prior, continued, started, synced, selected, owner, term,
     selfTerm.symm.trans term, selfVote, lastTerm, lastIndex, current⟩
+
+private theorem Run.writeLocal_disk_tip {run : Run} {writer : Peer} {command : Nat} {next : ReplicaState}
+    (tips : ∀ peer, (run.cluster.nodes peer).HasDiskTip)
+    (index : next.hard.lastLogIndex.toNat = (run.cluster.nodes writer).hard.lastLogIndex.toNat + 1)
+    (term : next.hard.lastLogTerm = (run.cluster.nodes writer).hard.term) (peer : Peer) :
+    ((run.writeLocal writer command next).cluster.nodes peer).HasDiskTip := by
+  by_cases same : peer = writer
+  · subst peer
+    have tip := tips writer
+    exact ⟨by simpa [Run.writeLocal, Cluster.recordProposal, Cluster.update, tip.index] using index,
+      by simpa [Run.writeLocal, Cluster.recordProposal, Cluster.update, List.getLastD_concat] using term⟩
+  · simpa [Run.writeLocal, Cluster.recordProposal, Cluster.update, same] using tips peer
+
+private theorem Run.propose_keeps_disk_tip {run after : Run} {rules : Rules} {writer : Peer} {command : Nat}
+    (tips : ∀ peer, (run.cluster.nodes peer).HasDiskTip)
+    (taken : run.propose rules writer command = some after) (peer : Peer) :
+    (after.cluster.nodes peer).HasDiskTip := by
+  cases admitted : run.admitProposal rules writer command with
+  | none => simp [Run.propose, admitted] at taken
+  | some _ =>
+    cases assigned : appendLocal (run.replica rules writer) maxTerm with
+    | none => simp [Run.propose, admitted, assigned] at taken
+    | some next =>
+      simp [Run.propose, admitted, assigned] at taken
+      subst after
+      obtain ⟨index, term, _, _, _⟩ := appendLocal_extends _ _ _ assigned
+      exact Run.writeLocal_disk_tip tips (by simpa using index) (by simpa using term) peer
+
+/-- One configuration record moves the disk tip forward by one entry.
+A failed write leaves the tip at the last record that survives. -/
+theorem Run.configure_keeps_disk_tip {run after : Run} {rules : Rules} {writer : Peer} {command : Nat}
+    {change : MembershipChange} {result : MembershipLog.MembershipWrite}
+    (tips : ∀ peer, (run.cluster.nodes peer).HasDiskTip)
+    (taken : run.configure rules writer command change result = some after) (peer : Peer) :
+    (after.cluster.nodes peer).HasDiskTip := by
+  cases plan : run.planConfiguration rules writer command change with
+  | none => simp [Run.configure, plan] at taken
+  | some next =>
+    obtain ⟨appended, _, _⟩ := Run.configurationPlan plan
+    obtain ⟨index, term, _, _⟩ := appendMembership_extends_log appended
+    have written := Run.writeLocal_disk_tip (command := command) tips (by simpa using index) (by simpa using term)
+    cases result with
+    | synced =>
+      simp [Run.configure, plan] at taken
+      subst after
+      exact written peer
+    | failed survives =>
+      cases survives <;> simp [Run.configure, plan] at taken <;> subst after
+      · by_cases same : peer = writer <;> simpa [Run.stop, Cluster.update, Node.afterCrash, same] using tips peer
+      · by_cases same : peer = writer <;> simpa [Run.stop, Cluster.update, Node.afterCrash, same] using written peer
+
+/-- Local entries and configuration records keep the tip that a later
+campaign will compare with its voters' logs. -/
+theorem step_local_write_keeps_disk_tip {rules : Rules} {before after : Run} {event : Event}
+    (write : match event with | .propose .. | .configure .. | .failConfigure .. => True | _ => False)
+    (tips : ∀ peer, (before.cluster.nodes peer).HasDiskTip)
+    (taken : step rules before event = some after) (peer : Peer) :
+    (after.cluster.nodes peer).HasDiskTip := by
+  cases event <;> simp at write <;> simp only [step] at taken
+  case propose => exact Run.propose_keeps_disk_tip tips taken peer
+  case configure => exact Run.configure_keeps_disk_tip tips taken peer
+  case failConfigure => exact Run.configure_keeps_disk_tip tips taken peer
 
 private theorem Run.start_keeps_disk_log {rules : Rules} {before after : Run} {peer write}
     (started : before.start rules peer write = some after) (id : Peer) :

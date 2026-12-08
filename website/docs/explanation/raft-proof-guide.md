@@ -139,6 +139,9 @@ request carries the first tip even if the candidate's log has changed.
 `Changing.step_vote_keeps_disk_log` shows that starting a campaign,
 writing a vote, and counting a reply leave the log records and their
 tip in place. The same holds when a vote write fails and stops a replica.
+`Changing.step_local_write_keeps_disk_tip` covers new log records. The
+tip advances for a proposal or configuration record that reaches disk.
+On a failed configuration write it points to the last surviving record.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.

@@ -1019,6 +1019,10 @@ private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 ×
 private def diskLogAt (peer : Peer) (events : List Event) :=
   (play events).map fun run => (run.cluster.nodes peer).diskLog
 
+#guard diskLogAt 1 learnerReady = some ([⟨1, 100⟩], 1, 1)
+#guard diskLogAt 1 (learnerReady ++ [.failConfigure 1 101 (.start [2]) false, .restart 1]) = diskLogAt 1 learnerReady
+#guard diskLogAt 1 (learnerReady ++ [.failConfigure 1 101 (.start [2]) true, .restart 1]) = some ([⟨1, 100⟩, ⟨1, 101⟩], 1, 2)
+
 #guard diskLogAt 2 (firstJoint ++ [.start 2 .survived, .restart 2]) = diskLogAt 2 firstJoint
 #guard diskLogAt 1 (jointCampaign ++ [.request 0 .survived, .restart 1]) = diskLogAt 1 jointCampaign
 #guard diskLogAt 2 (jointCampaign ++ [.request 0 .written, .reply 0]) = diskLogAt 2 jointCampaign
