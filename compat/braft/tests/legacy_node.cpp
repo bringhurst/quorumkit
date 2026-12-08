@@ -1138,6 +1138,11 @@ void CreateLocalSnapshots() {
   };
 
   const auto read = [](braft::SnapshotReader& reader, int64_t index, std::string_view expected) {
+#ifdef QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE
+    auto* local = dynamic_cast<braft::LocalSnapshotReader*>(&reader);
+    assert(local && local->init() == 0 && local->snapshot_index() == index);
+#endif
+
     braft::SnapshotMeta meta;
     assert(reader.load_meta(&meta) == 0 && meta.last_included_index() == index && meta.last_included_term() == 2);
     assert(meta.peers_size() == 1 && meta.peers(0) == "127.0.0.1:8500:7");
@@ -1169,6 +1174,7 @@ void CreateLocalSnapshots() {
 
   auto busy = create();
   assert(busy && busy->init() != 0);
+  assert(busy->close(old) == EINVAL);
   assert(!braft::SnapshotStorage::destroy(uri).ok());
   assert(store->close(old) == 0 && !std::filesystem::exists(old_path));
   store.reset();
@@ -1246,12 +1252,19 @@ void CreateLocalSnapshots() {
   assert(copy && copy->init() == 0);
   scoped_refptr<TestThrottle> throttle(new TestThrottle(false));
   assert(copy->set_snapshot_throttle(throttle.get()) == 0);
-  for (int attempt = 0; attempt < 2; ++attempt) {
-    auto* copied = copy->copy_from(remote);
-    assert(copied);
-    read(*copied, 5, "second");
-    assert(copy->close(copied) == 0);
-  }
+  auto* copied = copy->copy_from(remote);
+  assert(copied);
+  read(*copied, 5, "second");
+  assert(copy->close(copied) == 0);
+
+  auto* copier = copy->start_to_copy_from(remote);
+  assert(copier);
+  copier->join();
+  assert(copier->ok());
+  copied = copier->get_reader();
+  assert(copied && copy->close(copier) == 0);
+  read(*copied, 5, "second");
+  assert(copy->close(copied) == 0);
 
   assert(throttle->reservations >= 3 && throttle->attempts == 0);
   assert(copy->set_snapshot_throttle(nullptr) == 0);
