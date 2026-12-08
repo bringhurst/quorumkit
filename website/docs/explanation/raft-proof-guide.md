@@ -252,8 +252,15 @@ at invocation. Repeated payloads can have different positions.
 waits for a new proposal. If the second invocation follows the first
 observation, its applied index must be greater. The proposal can be a
 no-op for a read. The host still has to append after invocation, wait for
-that entry, and return the value from the observed prefix. This theorem
-does not model the client reply path or establish linearizability.
+that entry, and return the value from the observed prefix.
+
+[Commit points][commit-point] identify the leader step that first covers
+an index. `write_commit_point` finds that step for an applied proposal
+made after invocation. `observation_commit_point` finds it for the applied
+index a read observed. The value at that index is the same at the commit
+step and at response. One step can commit both an older write and the read's
+no-op. The order within that step follows the log positions. These results
+do not yet model the client reply path or establish linearizability.
 
 ### Follow a voter change
 
@@ -550,6 +557,7 @@ them as a source for a rule.
 [leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LeaderCompleteness.lean
 [application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
 [observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
+[commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
 [state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean

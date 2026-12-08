@@ -335,8 +335,13 @@ example : (run oldTermMatch).map (fun c => (c.nodes 2).matchIndex 3) = some 1 :=
 
 example : (run oldTermMatch).map (fun c => c.commits.length) = some 0 := by decide
 
-private def committedPrefix : List Action :=
-  oldTermMatch ++ [.propose 2 202, .sendAppend 2 3 1 1, .append 0, .appendReply 0, .advanceCommit 2]
+private def beforeCommitPoint : List Action :=
+  oldTermMatch ++ [.propose 2 202, .sendAppend 2 3 1 1, .append 0, .appendReply 0]
+
+example : (run beforeCommitPoint).map (fun c => (entriesAt 3 c, committedEntries c.commits)) =
+    some ([⟨1, 101⟩, ⟨2, 202⟩], []) := by decide
+
+private def committedPrefix : List Action := beforeCommitPoint ++ [.advanceCommit 2]
 
 example : (run committedPrefix).map (fun c => c.commits.map fun record => (record.term, record.index, record.entries)) =
     some [(2, 2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
