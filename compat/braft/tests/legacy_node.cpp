@@ -1683,6 +1683,71 @@ class TestLogStorage final : public braft::LogStorage {
   LegacyLogDisk& disk_;
 };
 
+void CreateLocalLog() {
+  DataDirectory data;
+  const auto path = data.Path() / "nested" / "log";
+  const auto uri = "local://" + path.string();
+  const auto create = [&] { return std::unique_ptr<braft::LogStorage>(braft::LogStorage::create(uri)); };
+  auto store = create();
+  assert(store && !std::filesystem::exists(path));
+  braft::ConfigurationManager history;
+  assert(store->init(&history) == 0);
+  assert(store->first_log_index() == 1 && store->last_log_index() == 0);
+  assert(!store->get_entry(1) && store->get_term(1) == 0);
+
+  const braft::PeerId first("127.0.0.1:8210:7");
+  const braft::PeerId second("127.0.0.1:8211:7");
+  scoped_refptr<braft::LogEntry> joint = new braft::LogEntry;
+  joint->type = braft::ENTRY_TYPE_CONFIGURATION;
+  joint->id = {1, 1};
+  joint->peers = new std::vector<braft::PeerId>{first};
+  joint->old_peers = new std::vector<braft::PeerId>{second};
+
+  scoped_refptr<braft::LogEntry> command = new braft::LogEntry;
+  command->type = braft::ENTRY_TYPE_DATA;
+  command->id = {2, 2};
+  assert(command->data.append("command") == 0);
+
+  braft::IOMetric time;
+  assert(store->append_entries({joint.get(), command.get()}, &time) == 2);
+  assert(store->get_term(1) == 1 && store->get_term(2) == 2);
+  auto* persisted = store->get_entry(2);
+  assert(persisted && persisted->type == braft::ENTRY_TYPE_DATA && persisted->data.to_string() == "command");
+  persisted->Release();
+
+  auto busy = create();
+  braft::ConfigurationManager recovered;
+  assert(busy && busy->init(&recovered) != 0);
+  assert(!braft::LogStorage::destroy(uri).ok());
+  store.reset();
+
+  assert(busy->init(&recovered) == 0);
+  braft::ConfigurationEntry configuration;
+  recovered.get(2, &configuration);
+  assert(configuration.id.index == 1 && configuration.conf.contains(first) && configuration.old_conf.contains(second));
+  assert(busy->truncate_suffix(1) == 0);
+  assert(!busy->get_entry(2) && busy->get_term(2) == 0);
+
+  scoped_refptr<braft::LogEntry> noop = new braft::LogEntry;
+  noop->type = braft::ENTRY_TYPE_NO_OP;
+  noop->id = {2, 3};
+  assert(busy->append_entry(noop.get()) == 0);
+  assert(busy->truncate_prefix(2) == 0 && busy->first_log_index() == 2);
+  assert(!busy->get_entry(1) && busy->get_term(2) == 3);
+  assert(busy->reset(1) == 0);
+  busy.reset();
+
+  store = create();
+  braft::ConfigurationManager empty;
+  assert(store && store->init(&empty) == 0);
+  assert(store->first_log_index() == 1 && store->last_log_index() == 0);
+  assert(empty.last_configuration().empty());
+  store.reset();
+  assert(braft::LogStorage::destroy(uri).ok());
+  assert(!std::filesystem::exists(path));
+  assert(braft::LogStorage::destroy(uri).ok());
+}
+
 void CreateRegisteredLog() {
   static LegacyLogDisk disk;
   static const TestLogStorage extension(disk);
@@ -2040,6 +2105,7 @@ int main(int argc, char** argv) {
   LimitSnapshotThroughput();
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
   ReadLegacyConfigurationRecords();
+  CreateLocalLog();
   CreateRegisteredLog();
   OpenLegacyLogStorage(false);
   OpenLegacyLogStorage(true);

@@ -617,4 +617,37 @@ std::error_code SegmentLog::CompactPrefix(int64_t first_index) {
   return {};
 }
 
+std::error_code SegmentLog::Reset(int64_t first_index) {
+  if (impl_->failed) {
+    return std::make_error_code(std::errc::state_not_recoverable);
+  }
+
+  if (first_index < 1) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  impl_->failed = true;
+  std::vector<Segment> files;
+  if (auto ec = ListSegments(impl_->path, files)) {
+    return ec;
+  }
+
+  // Recovery skips segments below the old first index. Remove those too
+  // before moving the first index back into that range.
+  for (auto it = files.rbegin(); it != files.rend(); ++it) {
+    if (auto ec = impl_->Remove(*it)) {
+      return ec;
+    }
+  }
+
+  if (auto ec = SaveFirstLogIndex(impl_->path, first_index)) {
+    return ec;
+  }
+
+  impl_->segments.clear();
+  impl_->first = first_index;
+  impl_->failed = false;
+  return {};
+}
+
 }  // namespace quorumkit::braft
