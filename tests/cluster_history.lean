@@ -1063,6 +1063,20 @@ example {run : Run} (played : play grantSurvives = some run)
     (play_reaches _ .initial played).queued_grant_compares_records queued
   exact ⟨starting, voting, prior, delivered, compared⟩
 
+private def interruptedRemoteVote : List Event :=
+  jointCampaign ++ [.request 0 .survived, .drop 0, .restart 1]
+
+#guard (play interruptedRemoteVote).map (fun run =>
+    run.cluster.grants.take 1 |>.map fun grant => (grant.voter, grant.term, grant.candidate)) = some [(1, 2, 2)]
+
+example {run : Run} (played : play interruptedRemoteVote = some run)
+    (recorded : (⟨1, 2, 2⟩ : Grant) ∈ run.cluster.grants) :
+    ∃ starting voting, Reached rules starting ∧ Reached rules voting ∧
+      LogAtLeastAsCurrent (starting.cluster.nodes 2).entries (voting.cluster.nodes 1).entries := by
+  obtain ⟨starting, _, voting, _, _, _, prior, delivered, _, _, _, _, _, _, compared⟩ :=
+    (play_reaches _ .initial played).remote_grant_compares_records recorded (by decide)
+  exact ⟨starting, voting, prior, delivered, compared⟩
+
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written, .reply 0])).isNone
 
 #guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>
