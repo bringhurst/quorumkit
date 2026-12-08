@@ -63,7 +63,7 @@ private theorem observation_id {reply : Reply α} {observation : ReadObservation
   subst observation
   rfl
 
-private theorem Reached.observation_source {voters} {machine : Machine α} {state observation}
+theorem Reached.observation_source {voters} {machine : Machine α} {state observation}
     (reached : Reached voters machine state) (member : Scheduled.read observation ∈ state.schedule) :
     ∃ reply ∈ state.replies, ∃ write, reply.observation = some observation ∧ ReplySlot state reply .read write := by
   obtain ⟨selected, _, _⟩ := read_mem_scheduleFrom.mp member

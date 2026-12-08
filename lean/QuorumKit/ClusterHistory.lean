@@ -14,7 +14,7 @@ import QuorumKit.ClusterHistory.Client
 import QuorumKit.ClusterHistory.ClientHistory
 import QuorumKit.ClusterHistory.ClientOwnership
 import QuorumKit.ClusterHistory.SequentialClient
-import QuorumKit.ClusterHistory.ScheduleOwnership
+import QuorumKit.ClusterHistory.ClientLinearizability
 
 /-!
 # Cluster history proofs

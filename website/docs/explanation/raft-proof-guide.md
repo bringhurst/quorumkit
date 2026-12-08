@@ -316,9 +316,14 @@ traces the call to its invocation. `reply_in_schedule` finds a call with
 the recorded result for every reply. `schedule_nodup` and
 `schedule_owner_injective` ensure each request runs at most once.
 
-These steps refine the fixed voter application model. Ordering the whole
-schedule by client real time and relating client steps to the native host
-still need separate proofs.
+`Reached.linearizable` gives one sequential run for the whole client
+history. A reply sent before a later invocation precedes that call in
+this run. The real-time argument also covers an unanswered write that
+committed. Uncommitted writes and unanswered reads can be omitted.
+
+The theorem covers the fixed voter model with crashes and interrupted
+appends. It models a pure state machine and one submission per request.
+Relating the client steps to the native host still needs a proof.
 
 ### Follow a voter change
 

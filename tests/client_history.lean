@@ -103,4 +103,28 @@ example : (runClients twoReadsSeePendingWrite).map (fun state =>
     register.executeAll register.initial (state.schedule.map Client.Scheduled.call)) =
     some (37, [.written, .written, .value 37, .value 37]) := by decide
 
+private def pendingAfterRead : List Client.Action := readAfterFailover ++ [.invoke (.write 41), .submit 4 2] ++
+  ([.sendAppend 2 1 3 1, .append 0, .appendReply 0, .advanceCommit 2] : List Action).map
+    (fun action => .drive (.raft action))
+
+example : (runClients pendingAfterRead).map Client.State.schedule =
+    some [.write 1 31, .write 2 37, .read ⟨3, 3, 37⟩, .write 4 41] := by decide
+
+private theorem run_reached (actions : List Client.Action) {start last : Client.State Nat}
+    (reached : Client.Reached [1, 2, 3] register start)
+    (run : actions.foldlM (Client.State.step [1, 2, 3] register) start = some last) :
+    Client.Reached [1, 2, 3] register last := by
+  induction actions generalizing start with
+  | nil =>
+    simp at run
+    exact run ▸ reached
+  | cons action rest ih =>
+    cases taken : start.step [1, 2, 3] register action with
+    | none => simp [List.foldlM_cons, taken] at run
+    | some next => exact ih (.next reached _ taken) (by simpa [List.foldlM_cons, taken] using run)
+
+example {state} (run : runClients pendingAfterRead = some state) :
+    ∃ calls, Client.Linearization [1, 2, 3] register state calls :=
+  ⟨_, (run_reached pendingAfterRead .initial run).linearizable⟩
+
 end QuorumKit.ClusterHistory
