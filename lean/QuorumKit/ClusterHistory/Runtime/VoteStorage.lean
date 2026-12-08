@@ -41,6 +41,28 @@ def deliverVote (cluster : Cluster) (slot : Nat) (write : VoteWrite) : Option Cl
     | .lost => if changed then some (cluster.update voter node.afterCrash) else none
     | .survived => if changed then some (stopAfterVote cluster voter request) else none
 
+theorem deliverVote_keeps_commits {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) : after.commits = cluster.commits := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      by_cases online : (cluster.nodes voter).online = true
+      · cases write <;> simp [deliverVote, queued, online] at taken
+        · rw [← taken]
+          unfold Cluster.handleRequest
+          dsimp only
+          split <;> rfl
+        · rw [← taken.2]
+          rfl
+        · rw [← taken.2]
+          unfold stopAfterVote
+          dsimp only
+          split <;> rfl
+      · simp [deliverVote, queued, online] at taken
+    | _ => simp [deliverVote, queued] at taken
+
 /-- The `receiveVote` used by the native export computes the same term,
 vote, and grant as the serialized storage model. The native role can
 also change. -/
