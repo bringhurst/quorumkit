@@ -77,16 +77,33 @@ jobs:
           auto-config: false
           use-mathlib-cache: false
           use-github-cache: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Identify the Lean build
+        id: lean-build
+        run: |
+          version=$(lean --version)
+          [[ $version =~ commit\ ([0-9a-f]{40}), ]]
+          printf 'release=%s\nimage=%s-%s\n' "${BASH_REMATCH[1]}" "$ImageOS" "$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: lean-cache
+        with:
+          path: |
+            ${{ runner.temp }}/lean-system-allocator/bin
+            ${{ runner.temp }}/lean-system-allocator/include
+            ${{ runner.temp }}/lean-system-allocator/lib/lean
+            ${{ runner.temp }}/lean-system-allocator/share/lean
+          key: lean-system-allocator-${{ runner.arch }}-${{ steps.lean-build.outputs.image }}-${{ steps.lean-build.outputs.release }}-${{ hashFiles('.github/workflows/native.yml') }}
+      - if: steps.lean-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: leanprover/lean4
-          ref: 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9 # v4.36.0
+          ref: ${{ steps.lean-build.outputs.release }}
           path: lean-source
           persist-credentials: false
       - run: |
           sudo apt-get update
           sudo apt-get install -y clang libgmp-dev libuv1-dev
       - name: Build Lean with the system allocator
+        if: steps.lean-cache.outputs.cache-hit != 'true'
         run: |
           release=$(lean --print-prefix)
           build="$RUNNER_TEMP/lean-system-allocator"
@@ -95,5 +112,13 @@ jobs:
             -DCADICAL="$release/bin/cadical" -DCADICAL_LIB="$release/lib/lean/libcadical.a" \
             -DLEANTAR="$release/bin/leantar"
           cmake --build "$build" --parallel 4 --target lean lake
+      - name: Select the rebuilt toolchain
+        run: |
+          build="$RUNNER_TEMP/lean-system-allocator"
+          export PATH="$build/bin:$PATH"
+          test "$(lean --print-prefix)" = "$build"
+          test "$(lake env lean --print-prefix)" = "$build"
+          test -f "$build/include/lean/config.h"
+          [[ $(<"$build/include/lean/config.h") != *'#define LEAN_MIMALLOC'* ]]
           printf '%s\n' "$build/bin" >> "$GITHUB_PATH"
       - run: ./test-thread-sanitizer.sh
