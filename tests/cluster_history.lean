@@ -895,6 +895,31 @@ example : (fromRecoveredJoint .written).map (fun result =>
 example : fromRecoveredJoint .lost = some (2, none) := rfl
 example : fromRecoveredJoint .survived = some (3, none) := rfl
 
+private def recoveredBallot (write : VoteWrite) : Option CampaignWrite :=
+  let state : ReplicaState := { hard := ⟨2, some 1, 2, 3⟩, role := .follower }
+  let joint := Configuration.joint [1, 2, 3] [1, 4, 5]
+  writeCampaign state initialMembership [none, some joint, none] 4 maxTerm write
+
+/-- The two sides share voter one. There is one request for it, and no
+requests for the candidate or from a start that returned a write error. -/
+example : (recoveredBallot .written).map (fun r => (r.voteFlights 7 9).map (·.ticket.voter)) = some [1, 2, 3, 5] := by decide
+example : (recoveredBallot .lost).map (fun r => (r.voteFlights 7 9).length) = some 0 := rfl
+example : (recoveredBallot .survived).map (fun r => (r.voteFlights 7 9).length) = some 0 := rfl
+
+private def firstJointVote : Cluster := { network := [.request 1 ⟨3, 4, 2, 3⟩], grants := [⟨4, 3, 4⟩] }
+
+example : GrantHistory.Supported ((deliverVote firstJointVote 0 .written).getD {}).grants ⟨4, 3, [1, 4]⟩ := by
+  let result := (recoveredBallot .written).getD ⟨⟨0, none, 0, 0⟩, none⟩
+  let live : ReplicaState := { hard := ⟨3, some 4, 2, 3⟩, role := .candidate (.joint [1, 2, 3] [1, 4, 5]) ⟨4, 3, [4]⟩ }
+  let flight : VoteFlight := ⟨⟨7, 9, 1, 3⟩, 4, 2, 3⟩
+  exact GrantHistory.receive_first_campaign_grant (result := result) (live := live) (flight := flight)
+    (origin := 7) (token := flight.ticket) (name := 9) (rest := (result.voteFlights 7 9).drop 1)
+    (cluster := firstJointVote) (slot := 0) (write := .written) (grant := ⟨1, 3, 4⟩)
+    (configuration := .joint [1, 2, 3] [1, 4, 5])
+    (state := { hard := ⟨2, some 1, 2, 3⟩, role := .follower }) (snapshot := initialMembership)
+    (entries := [none, some (.joint [1, 2, 3] [1, 4, 5]), none]) (self := 4) (limit := maxTerm)
+    rfl rfl List.mem_cons_self rfl rfl rfl rfl rfl
+
 private def lastJointVote : Cluster := {
   network := [.request 5 ⟨2, 1, 0, 0⟩]
   grants := [⟨1, 2, 1⟩, ⟨2, 2, 1⟩, ⟨4, 2, 1⟩] }
