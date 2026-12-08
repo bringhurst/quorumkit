@@ -14,13 +14,18 @@
 #include "file.hpp"
 #include "quorumkit/braft/log_metadata.hpp"
 #include "record_format.hpp"
+#include "segment_records.hpp"
 
 namespace quorumkit::braft {
 namespace {
 
+using detail::ClosedSegmentName;
 using detail::Corruption;
 using detail::File;
-using detail::ReadAt;
+using detail::OpenSegmentName;
+using detail::ReadSegmentRecord;
+using detail::ReadSegmentSize;
+using detail::RecordLocation;
 using detail::SysError;
 
 constexpr int64_t kMaxIndex = std::numeric_limits<int64_t>::max();
@@ -28,12 +33,6 @@ constexpr std::string_view kClosedPrefix = "log_";
 constexpr std::string_view kOpenPrefix = "log_inprogress_";
 constexpr std::size_t kIndexWidth = 20;
 constexpr int kOpenFlags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
-
-struct RecordLocation {
-  off_t offset;
-  int64_t term;
-  EntryType type;
-};
 
 struct Segment {
   std::string name;
@@ -48,12 +47,6 @@ struct Segment {
 std::string IndexName(int64_t index) {
   const auto number = std::to_string(index);
   return std::string(kIndexWidth - number.size(), '0') + number;
-}
-
-std::string OpenName(int64_t first) { return std::string{kOpenPrefix} + IndexName(first); }
-
-std::string ClosedName(int64_t first, int64_t last) {
-  return std::string{kClosedPrefix} + IndexName(first) + "_" + IndexName(last);
 }
 
 bool ParseIndex(std::string_view digits, int64_t& index) {
@@ -106,7 +99,17 @@ std::error_code ListSegments(const std::filesystem::path& directory, std::vector
   return ec;
 }
 
-std::error_code FileSize(int fd, off_t& size) {
+}  // namespace
+
+namespace detail {
+
+std::string OpenSegmentName(int64_t first) { return std::string{kOpenPrefix} + IndexName(first); }
+
+std::string ClosedSegmentName(int64_t first, int64_t last) {
+  return std::string{kClosedPrefix} + IndexName(first) + "_" + IndexName(last);
+}
+
+std::error_code ReadSegmentSize(int fd, off_t& size) {
   struct stat info{};
   if (fstat(fd, &info) < 0) {
     return SysError();
@@ -120,7 +123,8 @@ std::error_code FileSize(int fd, off_t& size) {
   return {};
 }
 
-std::error_code ReadRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset, StoredLogRecord& record) {
+std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
+                                  StoredLogRecord& record) {
   if (bytes - offset < static_cast<off_t>(detail::kRecordHeaderSize)) {
     return std::make_error_code(std::errc::no_message);
   }
@@ -159,47 +163,59 @@ std::error_code ReadRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off
   return {};
 }
 
-std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segment) {
-  File file{openat(dir, segment.name.c_str(), kOpenFlags | (segment.closed_last ? O_RDONLY : O_RDWR))};
-  if (file.Get() < 0) {
-    return SysError();
-  }
-
-  off_t bytes = 0;
-  if (auto ec = FileSize(file.Get(), bytes)) {
+std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
+                                   std::size_t max_entry_bytes, std::vector<RecordLocation>& records, off_t& bytes) {
+  off_t size = 0;
+  if (auto ec = ReadSegmentSize(fd, size)) {
     return ec;
   }
 
+  auto last = first - 1;
   StoredLogRecord record;
   off_t offset = 0;
-  while (offset < bytes) {
+  while (offset < size) {
     const auto start = offset;
-    if (auto ec = ReadRecord(file.Get(), bytes, max_entry_bytes, offset, record)) {
+    if (auto ec = ReadSegmentRecord(fd, size, max_entry_bytes, offset, record)) {
       if (ec != std::errc::no_message) {
         return ec;
       }
 
-      if (segment.closed_last) {
+      if (closed_last) {
         return Corruption();
       }
 
       break;
     }
 
-    if (segment.Last() == kMaxIndex || (segment.closed_last && segment.Last() == *segment.closed_last) ||
-        (!segment.records.empty() && segment.records.back().term > record.term)) {
+    if (last == kMaxIndex || (closed_last && last == *closed_last) ||
+        (!records.empty() && records.back().term > record.term)) {
       return Corruption();
     }
 
-    segment.records.push_back({.offset = start, .term = record.term, .type = record.type});
+    records.push_back({.offset = start, .term = record.term, .type = record.type});
+    ++last;
   }
 
-  if (segment.closed_last && *segment.closed_last != segment.Last()) {
+  if (closed_last && *closed_last != last) {
     return Corruption();
   }
 
-  segment.bytes = offset;
+  bytes = offset;
   return {};
+}
+
+}  // namespace detail
+
+namespace {
+
+std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segment) {
+  File file{openat(dir, segment.name.c_str(), kOpenFlags | (segment.closed_last ? O_RDONLY : O_RDWR))};
+  if (file.Get() < 0) {
+    return SysError();
+  }
+
+  return detail::ScanSegmentRecords(file.Get(), segment.first, segment.closed_last, max_entry_bytes, segment.records,
+                                    segment.bytes);
 }
 
 std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_bytes) {
@@ -209,7 +225,7 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
   }
 
   off_t bytes = 0;
-  if (auto ec = FileSize(file.Get(), bytes)) {
+  if (auto ec = ReadSegmentSize(file.Get(), bytes)) {
     return ec;
   }
 
@@ -356,7 +372,7 @@ struct SegmentLog::Impl {
     }
 
     if (segment.closed_last) {
-      if (auto ec = Rename(segment, OpenName(segment.first), std::nullopt)) {
+      if (auto ec = Rename(segment, OpenSegmentName(segment.first), std::nullopt)) {
         return ec;
       }
     }
@@ -382,7 +398,7 @@ struct SegmentLog::Impl {
       if (!segments.empty() && !segments.back().closed_last && SegmentFull(segments.back())) {
         auto& segment = segments.back();
         const auto end = segment.Last();
-        if (auto ec = Rename(segment, ClosedName(segment.first, end), end)) {
+        if (auto ec = Rename(segment, ClosedSegmentName(segment.first, end), end)) {
           return ec;
         }
       }
@@ -391,7 +407,7 @@ struct SegmentLog::Impl {
       if (create) {
         Segment segment;
         segment.first = Last() + 1;
-        segment.name = OpenName(segment.first);
+        segment.name = OpenSegmentName(segment.first);
         segments.push_back(std::move(segment));
       }
 
@@ -538,7 +554,7 @@ std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
   const auto& location = segment->records[index - segment->first];
   auto offset = location.offset;
   StoredLogRecord data;
-  if (auto ec = ReadRecord(file.Get(), segment->bytes, impl_->options.max_entry_bytes, offset, data)) {
+  if (auto ec = ReadSegmentRecord(file.Get(), segment->bytes, impl_->options.max_entry_bytes, offset, data)) {
     return ec;
   }
 

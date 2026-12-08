@@ -1,5 +1,6 @@
+#include "log_entry.hpp"
+
 #include <braft/configuration_manager.h>
-#include <braft/log_entry.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -133,3 +134,31 @@ const ConfigurationEntry& ConfigurationManager::last_configuration() const {
 }
 
 }  // namespace braft
+
+namespace quorumkit::braft::legacy {
+
+int DecodeEntry(const StoredLogRecord& record, int64_t index, scoped_refptr<::braft::LogEntry>& entry) {
+  entry = new ::braft::LogEntry;
+  entry->id = {index, record.term};
+  switch (record.type) {
+    case EntryType::kNoOp:
+      entry->type = ::braft::ENTRY_TYPE_NO_OP;
+      return 0;
+    case EntryType::kData:
+      entry->type = ::braft::ENTRY_TYPE_DATA;
+      return entry->data.append(record.payload) == 0 ? 0 : ENOMEM;
+    case EntryType::kConfiguration: {
+      entry->type = ::braft::ENTRY_TYPE_CONFIGURATION;
+      butil::IOBuf configuration;
+      if (configuration.append(record.payload) != 0) {
+        return ENOMEM;
+      }
+
+      return ::braft::parse_configuration_meta(configuration, entry.get()).error_code();
+    }
+  }
+
+  return EILSEQ;
+}
+
+}  // namespace quorumkit::braft::legacy
