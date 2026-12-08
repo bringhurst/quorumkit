@@ -1,5 +1,4 @@
-import QuorumKit.ClusterHistory.Runtime.MembershipLog
-import QuorumKit.Replica
+import QuorumKit.ClusterHistory.Runtime.MembershipDrain
 
 /-!
 # Writing a leader's configuration entry
@@ -65,5 +64,35 @@ theorem writeMembership_recovery {leader next : ReplicaState} {committed maxInde
     · exact ⟨updated, ⟨slots, none⟩, active, by simp [writeMembership, appended, active], rfl, rfl⟩
     · exact ⟨updated, ⟨slots ++ [some updated.configuration], none⟩, active,
         by simp [writeMembership, appended, active], rfl, recovered⟩
+
+/-- The configuration write can change the recovered voters without
+moving the commit boundary. If a failed write leaves its record, it
+is the one pending change. The log certificate does not make the old
+leader live again. -/
+theorem writeMembership_keeps_boundary {snapshot slots boundary leader next committed limit change result output}
+    (source : LeaderLog snapshot slots boundary)
+    (active : activeMembership leader = some (recover snapshot slots))
+    (tip : leader.hard.lastLogIndex.toNat = snapshot.index + slots.length)
+    (atCommit : committed.toNat = snapshot.index + boundary)
+    (appended : appendMembership leader committed limit change = some next)
+    (written : writeMembership leader slots committed limit change result = some output) :
+    LeaderLog snapshot output.slots boundary := by
+  obtain ⟨_, planned, _, selected, index, _⟩ := appendMembership_has_plan _ _ _ _ _ appended
+  have drained := appendMembership_drains_log _ _ _ _ _ appended
+  have atEnd := congrArg UInt64.toNat drained
+  rw [atCommit, tip] at atEnd
+  have nextActive : activeMembership next = some ⟨snapshot.index + slots.length + 1, planned.configuration⟩ := by
+    have position : planned.index = snapshot.index + slots.length + 1 := index.trans (by rw [tip])
+    simpa only [← position] using selected
+  have survives := LeaderLog.configuration source active tip (by omega) (drained ▸ appended) nextActive
+  cases result with
+  | synced =>
+    simp [writeMembership, appended, selected] at written
+    subst output
+    exact survives
+  | failed kept =>
+    cases kept <;> simp [writeMembership, appended, selected] at written <;> subst output
+    · exact source
+    · exact survives
 
 end QuorumKit.ClusterHistory.MembershipLog
