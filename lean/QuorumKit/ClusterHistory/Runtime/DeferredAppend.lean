@@ -39,6 +39,8 @@ structure PendingAppend where
 inductive AppendCompletion where
   | synced
   | failed (disk : AppendDisk)
+  /-- The host canceled the job before it started any writes. -/
+  | canceled
 
 structure AppendReceiver where
   node : Node
@@ -68,6 +70,8 @@ def AppendReceiver.complete (receiver : AppendReceiver) (ticket : Nat) (completi
     | .failed disk => do
       let stopped ← receiver.node.afterFailedAppend packet disk
       some ({ receiver with node := stopped, pending := none }, none)
+    | .canceled =>
+      some ({ receiver with node := receiver.node.afterCrash, pending := none }, none)
 
 /-- Reopen after I/O has stopped. Keep the ticket sequence so late
 callbacks from before reopen cannot complete a new write. -/
@@ -122,6 +126,54 @@ theorem complete_failed_refines {receiver next : AppendReceiver} {current : Pend
     simp [AppendReceiver.complete, pending, failed] at done
     obtain ⟨rfl, rfl⟩ := done
     exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- Project the receiver and its reply back into the cluster. The packet
+in the pending job identifies the destination of the edit. -/
+def AppendReceiver.finishIn (receiver : AppendReceiver) (cluster : Cluster) (ticket : Nat)
+    (completion : AppendCompletion) : Option Cluster := do
+  let current ← receiver.pending
+  let (next, reply) ← receiver.complete ticket completion
+  let updated := cluster.update current.packet.recipient next.node
+  some { updated with network := reply.toList ++ cluster.network }
+
+/-- A matching completion accounts for one cluster step. The receiver
+has not changed while the host was writing. The request can have moved
+to a different network slot. A canceled job takes the crash step with
+no disk changes and no reply. -/
+theorem finish_in_refines {voters : List Peer} {cluster after : Cluster} {receiver : AppendReceiver}
+    {current : PendingAppend} {slot ticket : Nat} {completion : AppendCompletion}
+    (pending : receiver.pending = some current)
+    (frozen : receiver.node = cluster.nodes current.packet.recipient)
+    (online : receiver.node.online = true)
+    (queued : cluster.network[slot]? = some (.append current.packet))
+    (finished : receiver.finishIn cluster ticket completion = some after) : StorageContinues voters cluster after := by
+  by_cases same : current.ticket = ticket
+  · subst ticket
+    have running : (cluster.nodes current.packet.recipient).online = true := frozen ▸ online
+    cases completion with
+    | synced =>
+      simp [AppendReceiver.finishIn, AppendReceiver.complete, pending, frozen] at finished
+      subst after
+      apply StorageContinues.next .here (.append slot)
+      cases planned : ((cluster.nodes current.packet.recipient).planReceive current.packet).2 <;>
+        simp [step, queued, running, Cluster.handleAppend, planned]
+    | failed disk =>
+      cases written : receiver.node.afterFailedAppend current.packet disk with
+      | none => simp [AppendReceiver.finishIn, AppendReceiver.complete, pending, written] at finished
+      | some stopped =>
+        simp [AppendReceiver.finishIn, AppendReceiver.complete, pending, written] at finished
+        subst after
+        exact .appendFailure .here slot disk (by simp [failAppend, queued, ← frozen, online, written, Cluster.update])
+    | canceled =>
+      simp [AppendReceiver.finishIn, AppendReceiver.complete, pending, frozen] at finished
+      subst after
+      exact .next .here (.crash current.packet.recipient) rfl
+  · simp [AppendReceiver.finishIn, AppendReceiver.complete, pending, same] at finished
+
+theorem finish_in_ignores_old_ticket {receiver : AppendReceiver} {current : PendingAppend} {ticket : Nat}
+    (pending : receiver.pending = some current) (old : current.ticket ≠ ticket) (cluster : Cluster)
+    (completion : AppendCompletion) : receiver.finishIn cluster ticket completion = none := by
+  simp [AppendReceiver.finishIn, pending, complete_ignores_old_ticket pending old]
 
 theorem reopen_waits_for_completion {receiver : AppendReceiver} {current : PendingAppend}
     (pending : receiver.pending = some current) : receiver.reopen = none := by

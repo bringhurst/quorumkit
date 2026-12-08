@@ -148,7 +148,16 @@ private def deferredRepair : Option Bool := do
   let staged := decide (pending.node.entries = [⟨1, 101⟩]) && (pending.prepare packet).isNone
   let stopped := decide (failed.node.entries = [⟨2, 202⟩]) && reply.isNone
   let recovered := decide (written.node.entries = [⟨2, 202⟩, ⟨2, 303⟩]) && accepted.isSome
-  some (staged && stopped && recovered && (retry.complete 0 .synced).isNone)
+
+  let torn ← pending.finishIn before 0 (.failed (.suffix 1))
+  let reopenedCluster ← step voters torn (.restart 1)
+  let repaired ← retry.finishIn reopenedCluster 1 .synced
+  let canceled ← pending.finishIn before 0 .canceled
+  let matching := (retry.finishIn reopenedCluster 0 .synced).isNone &&
+    decide ((repaired.nodes 1).entries = written.node.entries) && repaired.network.length == before.network.length + 1
+  let unchanged := !((canceled.nodes 1).online) && decide ((canceled.nodes 1).entries = receiver.node.entries) &&
+    canceled.network.length == before.network.length
+  some (staged && stopped && recovered && matching && unchanged)
 
 example : deferredRepair = some true := by decide
 
