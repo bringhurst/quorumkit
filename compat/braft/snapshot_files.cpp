@@ -69,10 +69,14 @@ std::error_code ReadFileSize(int fd, off_t& size) {
   return {};
 }
 
-std::error_code ReadChunk(int root, const wire::GetFileRequest& request, const SnapshotFiles::Options& options,
-                          std::string& bytes, bool& eof) {
+bool ValidOptions(const SnapshotFiles::Options& options) {
+  return options.reader_id != 0 && options.max_chunk_bytes != 0 &&
+         options.max_chunk_bytes <= std::numeric_limits<int32_t>::max();
+}
+
+std::error_code OpenPosixPayload(int root, std::string_view name, SnapshotFiles::Payload& payload) {
   std::error_code ec;
-  const auto file = OpenSnapshotFile(root, request.filename(), ec);
+  auto file = OpenSnapshotFile(root, name, ec);
   if (ec) {
     return ec;
   }
@@ -82,13 +86,33 @@ std::error_code ReadChunk(int root, const wire::GetFileRequest& request, const S
     return error;
   }
 
-  if (request.offset() >= size) {
+  payload = {
+      .size = static_cast<uint64_t>(size),
+      .read = [handle = std::make_shared<detail::File>(std::move(file))](uint64_t offset, std::span<char> bytes) {
+        return detail::ReadAt(handle->Get(), static_cast<off_t>(offset), bytes);
+      }};
+  return {};
+}
+
+std::error_code ReadChunk(const SnapshotFiles::OpenPayload& open, const wire::GetFileRequest& request,
+                          const SnapshotFiles::Options& options, std::string& bytes, bool& eof) {
+  SnapshotFiles::Payload file;
+  if (auto ec = open(request.filename(), file)) {
+    return ec;
+  }
+
+  if (!file.read || file.size > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  const auto offset = static_cast<uint64_t>(request.offset());
+  if (offset >= file.size) {
     bytes.clear();
     eof = true;
     return {};
   }
 
-  const auto remaining = static_cast<uint64_t>(size - request.offset());
+  const auto remaining = file.size - offset;
   const auto count = std::min(remaining, static_cast<uint64_t>(request.count()));
   if (count > options.max_chunk_bytes && !request.read_partly()) {
     return std::make_error_code(std::errc::message_size);
@@ -103,7 +127,7 @@ std::error_code ReadChunk(int root, const wire::GetFileRequest& request, const S
 
   bytes.resize(allowed);
   budget.Consume(allowed);
-  if (auto read_error = detail::ReadAt(file.Get(), static_cast<off_t>(request.offset()), bytes)) {
+  if (auto read_error = file.read(offset, bytes)) {
     return read_error;
   }
 
@@ -232,11 +256,8 @@ std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t act
 }
 
 struct SnapshotFiles::Impl {
-  Impl(const std::filesystem::path& path, Options opts)
-      : directory(open(path.c_str(), kReadFlags | O_DIRECTORY)), options(opts) {}
-
-  detail::File directory;
   Options options;
+  OpenPayload open;
   std::string remote_manifest;
   std::set<std::string, std::less<>> files;
 };
@@ -246,31 +267,43 @@ SnapshotFiles::~SnapshotFiles() = default;
 
 std::unique_ptr<SnapshotFiles> SnapshotFiles::Open(const std::filesystem::path& directory, Options options,
                                                    std::error_code& ec) {
-  if (options.reader_id == 0 || options.max_chunk_bytes == 0 ||
-      options.max_chunk_bytes > std::numeric_limits<int32_t>::max()) {
+  if (!ValidOptions(options)) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return nullptr;
   }
 
-  auto impl = std::make_unique<Impl>(directory, options);
-  if (impl->directory.Get() < 0 || impl->directory.Lock(LOCK_SH | LOCK_NB) != 0) {
+  auto root = std::make_shared<detail::File>(open(directory.c_str(), kReadFlags | O_DIRECTORY));
+  if (root->Get() < 0 || root->Lock(LOCK_SH | LOCK_NB) != 0) {
     ec = detail::SysError();
     return nullptr;
   }
 
   SnapshotManifest manifest;
-  ec = LoadSnapshotManifest(directory, manifest);
-  if (ec) {
+  if ((ec = LoadSnapshotManifest(directory, manifest))) {
     return nullptr;
   }
 
-  ec = EncodeRemoteSnapshotManifest(manifest, impl->remote_manifest);
-  if (ec) {
+  return Open(
+      manifest, [root = std::move(root)](auto name, auto& file) { return OpenPosixPayload(root->Get(), name, file); },
+      std::move(options), ec);
+}
+
+std::unique_ptr<SnapshotFiles> SnapshotFiles::Open(const SnapshotManifest& manifest, OpenPayload open, Options options,
+                                                   std::error_code& ec) {
+  if (!ValidOptions(options) || !open) {
+    ec = std::make_error_code(std::errc::invalid_argument);
     return nullptr;
   }
 
-  for (auto& file : manifest.files) {
-    impl->files.insert(std::move(file.name));
+  auto impl = std::make_unique<Impl>();
+  if ((ec = EncodeRemoteSnapshotManifest(manifest, impl->remote_manifest))) {
+    return nullptr;
+  }
+
+  impl->options = std::move(options);
+  impl->open = std::move(open);
+  for (const auto& file : manifest.files) {
+    impl->files.insert(file.name);
   }
 
   return std::unique_ptr<SnapshotFiles>{new SnapshotFiles(std::move(impl))};
@@ -302,7 +335,7 @@ std::error_code SnapshotFiles::GetFile(const RpcPacket& request, RpcPacket& resp
       return std::make_error_code(std::errc::operation_not_permitted);
     }
 
-    if (auto ec = ReadChunk(impl_->directory.Get(), message, impl_->options, bytes, eof)) {
+    if (auto ec = ReadChunk(impl_->open, message, impl_->options, bytes, eof)) {
       return ec;
     }
 
