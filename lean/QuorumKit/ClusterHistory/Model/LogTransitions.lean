@@ -148,6 +148,12 @@ theorem Node.receiveAppend_covers_terms {node : Node} {append : Append} {edit : 
   simp only [List.length_map, List.length_drop] at length
   exact ⟨by unfold Append.through; omega, terms⟩
 
+theorem Node.receiveAppend_end_term {node : Node} {append : Append} {edit : AppendEdit}
+    (accepted : (node.planReceive append).2 = some edit) :
+    termAt Entry.term (node.receiveAppend append).log append.through = some (append.request.endTerm Entry.term) := by
+  simpa [Append.through, termAt, Node.log, commandLog] using
+    appendLog_covers_end_term Entry.term (Node.receiveAppend_merges_entries accepted)
+
 /-- A follower keeps its known committed prefix. It can learn a new
 commit only through the index the batch matched. -/
 theorem Node.receiveAppend_committed {node : Node} {append : Append} {edit : AppendEdit}
@@ -188,6 +194,14 @@ theorem Node.makeAppend_source {node : Node} {sender recipient : Peer} {prev cou
     simp [Node.makeAppend, boundary] at sent
     subst append
     exact ⟨rfl, rfl, rfl, boundary, rfl⟩
+
+theorem Node.makeAppend_end_term {node : Node} {sender recipient : Peer} {prev count : Nat} {append : Append}
+    (sent : node.makeAppend sender recipient prev count = some append) :
+    termAt Entry.term node.log append.through = some (append.request.endTerm Entry.term) := by
+  obtain ⟨_, _, _, previous, batch⟩ := Node.makeAppend_source sent
+  apply termAt_append_end Entry.term previous
+  rw [batch, List.map_take]
+  simpa [Node.log, commandLog] using List.take_prefix count ((node.entries.drop append.request.prevIndex).map Entry.term)
 
 /-- A packet gets its entries from the sender's disk at send time. Its
 first entry follows `prev`, so a list offset in the packet adds to `prev`

@@ -589,6 +589,14 @@ example : (planAppend id
     { prevIndex := 4, prevTerm := 2, entries := [2, 4], leaderCommit := 6 }).map
     (fun edit => ([2, 3].take edit.log.keep, edit.log.skip)) = some ([2], 1) := by decide
 
+-- An empty request can match the checkpoint itself below the latest entry.
+example :
+    let log : LogView UInt64 := { baseIndex := 4, baseTerm := 2, committed := 5, entries := [2, 3] }
+    termAt id log 4 = some 2 := by
+  intro log
+  exact appendLog_covers_end_term id (log := log)
+    (request := { prevIndex := 4, prevTerm := 2, entries := [], leaderCommit := 4 }) rfl
+
 private def followerAtSeven : ReplicaState := Native.create 3 true 2 3 7
 
 /-- Window after index six. The follower replaces entry seven and adds
@@ -1145,6 +1153,28 @@ example {run after : Run} (played : play queuedFinalReply = some run)
   obtain ⟨append, written, selected, _, _, sender, follower, _⟩ :=
     (play_reaches _ .initial played).counted_append_covers_both_logs counted
   exact ⟨append, written, selected, sender, follower⟩
+
+-- The final entry survived the failed write. Send a heartbeat at that
+-- index after reopen and stop the receiver before counting its reply.
+private def queuedFinalHeartbeat : List Event :=
+  interruptedFinalAppend ++ [.drop 0, .send 1 2 3 0, .append 0, .crash 2]
+
+#guard (play queuedFinalHeartbeat).bind (fun run => do
+    let .acknowledged append ← run.cluster.network[0]? | none
+    some (append.through, append.request.entries, append.request.endTerm Entry.term)) = some (3, [], 1)
+
+#guard (play (queuedFinalHeartbeat ++ [.count 0])).map (fun run =>
+    ((run.cluster.nodes 2).online, (run.cluster.nodes 1).matchIndex 2)) = some (false, 3)
+
+example {run after : Run} (played : play queuedFinalHeartbeat = some run)
+    (counted : step rules run (.count 0) = some after) :
+    ∃ (append : Append) (written : Run), run.cluster.network[0]? = some (.acknowledged append) ∧
+      termAt Entry.term (run.cluster.nodes append.sender).log append.through = some (append.request.endTerm Entry.term) ∧
+      termAt Entry.term (written.cluster.nodes append.recipient).log append.through =
+        some (append.request.endTerm Entry.term) := by
+  obtain ⟨append, written, selected, _, _, _, _, _, _, _, sender, receiver⟩ :=
+    (play_reaches _ .initial played).counted_append_covers_both_logs counted
+  exact ⟨append, written, selected, sender, receiver⟩
 
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
