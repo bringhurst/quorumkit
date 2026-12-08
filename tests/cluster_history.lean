@@ -450,6 +450,20 @@ example : (runApplication applyBeforeCut).map (fun app => orderedValue app 1) = 
 
 example : (runApplication replayAfterCut).map (fun app => orderedValue app 1) = some 101202 := by decide
 
+/-- Command zero is a no-op for this machine. Its offset is at the old
+commit length. Applying it increases the observed index without changing
+what the machine returns. -/
+private def beforeReadMarker : List Application.Action := notified.map .raft ++ [.apply 2, .apply 2]
+
+private def withReadMarker : List Application.Action := beforeReadMarker ++ [.raft (.propose 2 0)]
+
+example : (runApplication (withReadMarker ++ [.apply 2])).isNone = true := by decide
+
+example : (runApplication (withReadMarker ++ [.raft (.sendAppend 2 3 2 1), .raft (.append 0),
+    .raft (.appendReply 0), .raft (.advanceCommit 2), .apply 2])).map (fun app =>
+      (app.applied 2, app.machineState 2 0 fun value entry =>
+        if entry.command == 0 then value else value * 1000 + entry.command)) = some (3, 101202) := by decide
+
 /-- The append conflicts with the last local entry above a snapshot.
 Even if none of the replacement is written, the cut keeps the entry
 already committed after the snapshot. -/

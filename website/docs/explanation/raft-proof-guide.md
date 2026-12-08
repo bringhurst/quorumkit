@@ -239,8 +239,21 @@ running a deterministic transition from the common initial state through
 that prefix. At the same applied index the values agree.
 
 This is the fixed voter model with interrupted appends and no snapshots.
-Client response timing, external side effects, and application storage
-need separate proofs.
+External side effects and application storage need separate proofs.
+
+### Order two observations
+
+[Observation order][observation-order] follows an entry from a committed
+prefix back to its original proposal. Each proposal has a term and index.
+A proposal made after invocation can commit only past the commit length
+at invocation. Repeated payloads can have different positions.
+
+`observations_in_real_time` compares an observation with a later one that
+waits for a new proposal. If the second invocation follows the first
+observation, its applied index must be greater. The proposal can be a
+no-op for a read. The host still has to append after invocation, wait for
+that entry, and return the value from the observed prefix. This theorem
+does not model the client reply path or establish linearizability.
 
 ### Follow a voter change
 
@@ -536,6 +549,7 @@ them as a source for a rule.
 [cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Commit.lean
 [leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LeaderCompleteness.lean
 [application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
+[observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
 [state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
 [step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
 [log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean

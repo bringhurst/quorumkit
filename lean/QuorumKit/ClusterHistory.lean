@@ -8,6 +8,7 @@ import QuorumKit.ClusterHistory.Runtime.VoteStorage
 import QuorumKit.ClusterHistory.Runtime.AppendStorage
 import QuorumKit.ClusterHistory.Runtime.AppendWindow
 import QuorumKit.ClusterHistory.Runtime.DeferredAppend
+import QuorumKit.ClusterHistory.ObservationOrder
 
 /-!
 # Cluster history proofs
