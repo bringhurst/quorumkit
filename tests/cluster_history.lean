@@ -1112,6 +1112,14 @@ example {run : Run} (played : play secondHandoff = some run) (peer : Peer) :
     OrderedTerms (run.cluster.nodes peer).hard.term (run.cluster.nodes peer).entries :=
   (play_reaches secondHandoff .initial played).disk_terms peer
 
+example {run : Run} (played : play secondHandoff = some run) {append : Append}
+    (queued : Message.append append ∈ run.cluster.network) :
+    ∃ voters campaign, append.sender = campaign.candidate ∧ append.term = campaign.term ∧
+      elected voters campaign = true ∧ GrantHistory.Supported run.cluster.grants campaign := by
+  obtain ⟨_, _, voters, campaign, _, _, _, leader, term, quorum, votes⟩ :=
+    (play_reaches secondHandoff .initial played).queued_append_has_leader queued
+  exact ⟨voters, campaign, leader, term, quorum, votes⟩
+
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 

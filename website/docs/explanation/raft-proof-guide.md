@@ -165,7 +165,10 @@ writes, replication, loss and reopen preserve this rule.
 that a replica has reached every term it stores. With the synced term
 increase at campaign start, `Changing.Reached.request_uses_earlier_records`
 shows why the log named by a vote request contains only earlier terms.
-These results cover the changing voter model before adding snapshot cuts.
+`Changing.Reached.queued_append_has_leader` follows an append back to the
+log and winning ballot at send time. The vote ledger still supports
+that ballot after loss, replay or a change of leaders. These results
+cover the changing voter model before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
