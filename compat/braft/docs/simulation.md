@@ -39,12 +39,19 @@ and a voter change. Each run heals the network and checks that a new
 write reaches the current voters. CI runs the configured seeds on each
 change and a larger set each night.
 
-The simulator uses the same driver and disk codecs as the live adapter. It
-runs without a network listener. It checks recovery from a partial record
-header. A disk fixture also reopens after snapshot publication and before
-the log edit. It checks both a matching and a conflicting suffix. Another
-fixture stops a cut between segment removals and replays the append after
-reopen. These cases do not model which writes survive a power loss.
+Run `ctest --test-dir build -R '^quorumkit-simulation-interrupted-cut$' -V`
+on Linux or macOS. This variant writes the isolated leader's conflicting
+suffix to two segments. The successor sends an append across the healed
+network. A sync fails after the first segment is removed. The replica
+sends no reply and must reopen. The next append repairs the surviving
+old suffix. The replica applies the committed entries and skips both
+uncommitted writes.
+
+The simulator uses the same driver and disk codecs as the live adapter.
+It runs without a network listener. The scripted run checks repair of a
+partial record header. Disk fixtures also check a cut between segment
+removals and reopen between snapshot publication and log editing. These
+cases do not model which writes survive a power loss.
 
 Run `ctest --test-dir build -L simulation` to run the configured seeds. See
 [Build](./index.md#build) for the other test commands.
