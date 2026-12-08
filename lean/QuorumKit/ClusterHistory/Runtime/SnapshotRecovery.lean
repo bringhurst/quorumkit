@@ -1,0 +1,99 @@
+import QuorumKit.ClusterHistory.Model
+
+/-!
+# Reopen after publishing a snapshot
+
+The image is published before the log changes. If the term at its last
+index differs from the log, the driver removes the old log from the end.
+A crash during removal can leave any prefix of that log. Compaction
+publishes the new first index before removing files below it. Reopen
+looks only at entries at or above the published first index.
+
+This model describes the log when it is opened after a crash. It assumes
+publication made the image durable before any log edit. The caller checks
+the image and the log separately. This model does not check their bytes.
+-/
+
+namespace QuorumKit.ClusterHistory.SnapshotRecovery
+
+/-- `base + 1` is the first index visible to the reader. -/
+structure Disk where
+  base : Nat
+  entries : List Entry
+  deriving DecidableEq
+
+def Disk.termAt (disk : Disk) (index : Nat) : Option UInt64 :=
+  if disk.base < index then disk.entries[index - disk.base - 1]?.map Entry.term else none
+
+def Disk.suffix (disk : Disk) (index : Nat) : List Entry :=
+  disk.entries.drop (index - disk.base)
+
+/-- Suffix chosen by an install that runs to completion. -/
+def Disk.installedSuffix (disk : Disk) (index : Nat) (term : UInt64) : List Entry :=
+  if disk.termAt index = some term then disk.suffix index else []
+
+/-- What can survive a crash after publication and before serving from the
+image. Compaction changes the view of the log when its first index is saved.
+If removing obsolete files stops after that, those files are already hidden. -/
+inductive Published (disk : Disk) (index : Nat) (term : UInt64) : Disk → Prop where
+  | unchanged : Published disk index term disk
+  | cut (mismatch : disk.termAt index ≠ some term) (kept : Nat) :
+      Published disk index term { disk with entries := disk.entries.take kept }
+  | compacted : Published disk index term ⟨index, disk.installedSuffix index term⟩
+
+/-- The snapshot part of `RecoverLog`. Disagreeing terms or a log that ends
+before the snapshot need a verified image before fixing the disk. A matching
+boundary can leave the covered entries in place. The returned suffix hides
+those entries and starts at the first index after the image. -/
+def Disk.recoverSuffix (disk : Disk) (index : Nat) (term : UInt64) (verified : Bool) : Option (List Entry) :=
+  if index < disk.base then none
+  else if disk.base = index ∨ disk.termAt index = some term then some (disk.suffix index)
+  else if verified then some [] else none
+
+private theorem Disk.cut_mismatches {disk : Disk} {index kept : Nat} {term : UInt64}
+    (mismatch : disk.termAt index ≠ some term) :
+    ({ disk with entries := disk.entries.take kept } : Disk).termAt index ≠ some term := by
+  by_cases above : disk.base < index
+  · by_cases past : index - disk.base - 1 < kept
+    · simpa [Disk.termAt, above, List.getElem?_take_of_lt past] using mismatch
+    · have absent : (disk.entries.take kept)[index - disk.base - 1]? = none := by
+        rw [List.getElem?_eq_none_iff, List.length_take]
+        omega
+      simp [Disk.termAt, above, absent]
+  · simp [Disk.termAt, above]
+
+/-- A failed reopen can leave the conflicting log shorter again. Each
+retry still leaves a prefix of the log from before publication. -/
+theorem Published.cut_again {disk before : Disk} {index : Nat} {term : UInt64}
+    (prior : Published disk index term before) (beforeImage : before.base < index)
+    (mismatch : before.termAt index ≠ some term) (kept : Nat) :
+    Published disk index term { before with entries := before.entries.take kept } := by
+  cases prior with
+  | unchanged => exact .cut mismatch kept
+  | cut oldMismatch firstCut =>
+      simpa only [List.take_take] using Published.cut oldMismatch (min kept firstCut)
+  | compacted => exact (Nat.lt_irrefl index beforeImage).elim
+
+/-- Reopen after any surviving cut makes the same suffix visible as a full
+install. This includes a shorter log that no longer reaches the image. -/
+theorem Published.recover {disk after : Disk} {index : Nat} {term : UInt64}
+    (crashed : Published disk index term after) (advances : disk.base < index) :
+    after.recoverSuffix index term true = some (disk.installedSuffix index term) := by
+  cases crashed with
+  | unchanged =>
+      by_cases same : disk.termAt index = some term <;>
+        simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances),
+          Nat.ne_of_lt advances, same]
+  | cut mismatch kept =>
+      have cut := Disk.cut_mismatches (kept := kept) mismatch
+      simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances),
+        Nat.ne_of_lt advances, mismatch, cut]
+  | compacted => simp [Disk.recoverSuffix, Disk.suffix]
+
+/-- Reopen cannot adopt an unverified image to repair a disagreeing log. -/
+theorem Disk.cannot_repair_without_image {disk : Disk} {index : Nat} {term : UInt64}
+    (advances : disk.base < index) (mismatch : disk.termAt index ≠ some term) :
+    disk.recoverSuffix index term false = none := by
+  simp [Disk.recoverSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances), Nat.ne_of_lt advances, mismatch]
+
+end QuorumKit.ClusterHistory.SnapshotRecovery
