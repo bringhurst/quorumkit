@@ -1080,6 +1080,69 @@ inductive Continues (rules : Rules) (earlier : Run) : Run → Prop where
   | next {before after : Run} (prior : Continues rules earlier before) (event : Event)
       (taken : step rules before event = some after) : Continues rules earlier after
 
+private theorem step_grants_subset {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after) : before.cluster.grants ⊆ after.cluster.grants := by
+  by_cases start : ∃ peer write, event = .start peer write
+  · obtain ⟨peer, write, rfl⟩ := start
+    exact Run.start_keeps_grants taken
+  by_cases request : ∃ slot write, event = .request slot write
+  · obtain ⟨slot, write, rfl⟩ := request
+    exact (Run.request_history taken).1
+  by_cases reply : ∃ slot, event = .reply slot
+  · obtain ⟨slot, rfl⟩ := reply
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact List.Subset.refl _
+  obtain ⟨same, _⟩ := step_other_history taken (fun p w h => start ⟨p, w, h⟩)
+    (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)
+  exact same ▸ List.Subset.refl _
+
+/-- A history segment never removes a vote from the durable vote ledger. -/
+theorem Continues.grants_subset {rules : Rules} {before after : Run} (later : Continues rules before after) :
+    before.cluster.grants ⊆ after.cluster.grants := by
+  induction later with
+  | here => exact List.Subset.refl _
+  | next _ _ taken known => exact fun _ member => step_grants_subset taken (known member)
+
+/-- Starting a campaign writes a later term and records its self vote.
+This includes a campaign that immediately has its whole quorum. -/
+theorem Run.synced_start_raises_term {rules : Rules} {before after : Run} {peer : Peer}
+    (started : before.start rules peer .written = some after) :
+    (before.cluster.nodes peer).hard.term < (after.cluster.nodes peer).hard.term ∧
+      (⟨peer, (after.cluster.nodes peer).hard.term, peer⟩ : Grant) ∈ after.cluster.grants := by
+  cases online : (before.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at started
+  | true =>
+    cases saved : writeCampaign (before.replica rules peer) rules.base (rules.slots (before.cluster.nodes peer))
+        peer maxTerm .written with
+    | none => simp [Run.start, online, saved] at started
+    | some result =>
+      obtain ⟨term, _⟩ := writeCampaign_disk saved
+      cases running : result.live with
+      | none =>
+        simp [Run.start, online, saved, running] at started
+        subst after
+        simpa [Cluster.update] using term
+      | some live =>
+        obtain ⟨_, _, _, _, _, _, durable, _⟩ := writeCampaign_supports saved running
+        simp [Run.start, online, saved, running] at started
+        subst after
+        simpa [Run.saveBallot, Cluster.update, durable] using term
+
+/-- The same replica cannot start two campaigns in one term, including
+when it lost packets, restarted, or changed voters between starts. -/
+theorem Continues.later_start_raises_term {rules : Rules} {first before after next : Run} {peer : Peer}
+    (started : step rules first (.start peer .written) = some before)
+    (later : Continues rules before after) (reached : Reached rules after)
+    (restarted : step rules after (.start peer .written) = some next) :
+    (before.cluster.nodes peer).hard.term < (next.cluster.nodes peer).hard.term := by
+  obtain ⟨_, saved⟩ := Run.synced_start_raises_term started
+  have held := reached.grant_ledger.durable _ (later.grants_subset saved)
+  have lower : (before.cluster.nodes peer).hard.term ≤ (after.cluster.nodes peer).hard.term := by
+    rcases held with earlier | ⟨same, _⟩
+    · exact UInt64.le_of_lt earlier
+    · exact UInt64.le_of_eq same
+  exact UInt64.lt_of_le_of_lt lower (Run.synced_start_raises_term restarted).1
+
 /-- Follow any queued vote request back to the synced campaign that
 put it in the queue. Later delivery, loss, and restart steps cannot
 substitute a different log tip for this request. -/

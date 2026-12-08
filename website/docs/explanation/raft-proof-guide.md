@@ -152,8 +152,11 @@ finds the synced delivery for a queued grant. A delayed reply still
 refers to the two logs that were compared at delivery.
 `Changing.Reached.reply_win_compares_records` follows the reply that
 completes a quorum back to those two logs. The last voter joins the
-winning ballot in its term. These results cover the changing voter
-model before adding snapshot cuts.
+winning ballot in its term. `Changing.Continues.later_start_raises_term`
+uses the recorded self vote to show that a later campaign by that replica
+must start in a higher term. Crashes and voter changes cannot reuse the
+first campaign's term. These results cover the changing voter model
+before adding snapshot cuts.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
