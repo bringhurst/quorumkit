@@ -396,6 +396,21 @@ same edit. The term, vote, role, commit decision, and tip also agree.
 The C++ caller still has to pass the right view and store the result
 before releasing a reply.
 
+[`DeferredAppend.lean`][deferred-append] models a possible async append
+path. Prepare computes the write plan without changing the replica or
+sending a reply. One ticket owns the pending write. The plan writes term
+and vote together before replacing the suffix. A matching completion maps
+to the normal append on success, or to a stopped replica with the failed
+write's disk outcome. Reopen keeps the ticket sequence. A late completion
+cannot finish another request.
+
+This is a model for follower append only. The public storage API is still
+synchronous. An async driver would hand immutable write work to the host
+and process completions on the same serialized driver. While that work is
+pending, it must defer other protocol changes, apply, and read results.
+The host must drain old I/O before reopening the store. Ignoring a stale
+completion cannot undo a write made by an old worker.
+
 1. Connect runtime executions to model steps. Each successful append
    reply must name the prefix the store made durable. A vote must survive
    a crash before the replica can vote again in that term. One approach is
@@ -467,6 +482,7 @@ them as a source for a rule.
 [vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
 [append-failure]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/AppendFailure.lean
 [append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendStorage.lean
+[deferred-append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/DeferredAppend.lean
 [append-window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendWindow.lean
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
 [election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
