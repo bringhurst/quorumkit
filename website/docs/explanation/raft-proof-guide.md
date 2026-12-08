@@ -299,9 +299,14 @@ replicas. `execute_writes` runs the writes from a committed prefix in log
 order and gives the same value as apply. `sequential_read` places one read
 after those writes and gives the same answer as the recorded reply.
 
-These steps refine the fixed voter application model. Building one
-sequential history for all calls and relating the client steps to the
-native host still need separate proofs.
+`State.schedule` visits each committed index in order. It puts the write
+at that index before the reads that observed it. `execute_schedule` runs
+all these calls together and returns the recorded read values. The schedule
+includes writes that committed without a reply.
+
+These steps refine the fixed voter application model. Matching each
+scheduled call to its request ID and relating client steps to the native
+host still need separate proofs.
 
 ### Follow a voter change
 
