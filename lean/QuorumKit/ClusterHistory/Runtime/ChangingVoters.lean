@@ -269,6 +269,51 @@ theorem Run.started_win_source {run after : Run} {rules : Rules} {peer : Peer} {
             exact ⟨rfl, ballot.1, owner, rfl, won, known⟩
           · exact (new old).elim
 
+/-- A new request leaves a synced campaign for a remote voter in its
+recovered configuration. It names the candidate's disk tip before
+that campaign changed the term. -/
+theorem Run.started_request_source {run after : Run} {rules : Rules} {peer voter : Peer} {write : VoteWrite}
+    {request : VoteRequest} (started : run.start rules peer write = some after)
+    (queued : Message.request voter request ∈ after.cluster.network)
+    (new : Message.request voter request ∉ run.cluster.network) :
+    write = .written ∧ request.candidate = peer ∧ voter ≠ peer ∧
+      isVoter (rules.membership (run.cluster.nodes peer)).configuration voter = true ∧
+      request.term = (after.cluster.nodes peer).hard.term ∧ (after.cluster.nodes peer).hard.votedFor = some peer ∧
+      request.lastLogTerm = (run.cluster.nodes peer).hard.lastLogTerm ∧
+      request.lastLogIndex = (run.cluster.nodes peer).hard.lastLogIndex ∧
+      (after.cluster.nodes peer).entries = (run.cluster.nodes peer).entries := by
+  cases online : (run.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at started
+  | true =>
+    cases saved : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at started
+    | some result =>
+      cases running : result.live with
+      | none =>
+        simp [Run.start, online, saved, running, CampaignWrite.voteFlights] at started
+        subst after
+        exact (new queued).elim
+      | some live =>
+        simp [Run.start, online, saved, running] at started
+        subst after
+        rcases List.mem_append.mp queued with sent | old
+        · obtain ⟨flight, issued, message⟩ := List.mem_map.mp sent
+          obtain ⟨rfl, rfl⟩ := Message.request.inj message
+          obtain ⟨synced, campaign, role, target, remote, _, named⟩ := result.voteFlight_source saved running issued
+          obtain ⟨_, original, ballot, term, vote, _, hard, identity⟩ := writeCampaign_supports saved running
+          rw [role, Role.ballot] at ballot
+          have same := (Prod.mk.inj (Option.some.inj ballot)).2
+          subst original
+          obtain ⟨tipIndex, tipTerm⟩ := writeCampaign_keeps_tip saved
+          refine ⟨synced, (congrArg VoteRequest.candidate named).trans identity, identity ▸ remote, target, ?_, ?_,
+            (congrArg VoteRequest.lastLogTerm named).trans (by simpa using tipTerm),
+            (congrArg VoteRequest.lastLogIndex named).trans (by simpa using tipIndex), ?_⟩
+          · simpa [Run.saveBallot, Cluster.update, hard, term] using congrArg VoteRequest.term named
+          · simpa [Run.saveBallot, Cluster.update, hard] using vote
+          · simp [Run.saveBallot, Cluster.update]
+        · exact (new old).elim
+
 private def Run.request (run : Run) (rules : Rules) (slot : Nat) (write : VoteWrite) : Option Run := do
   let .request voter request ← run.cluster.network[slot]? | none
   let configuration := (rules.membership (run.cluster.nodes voter)).configuration

@@ -1006,6 +1006,14 @@ private def firstJoint : List Event :=
 
 private def jointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1, .start 2 .written]
 
+private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 × UInt64 × UInt64) := do
+  let run ← play events
+  let .request voter request ← run.cluster.network[0]? | none
+  some (voter, request.candidate, request.term, request.lastLogTerm, request.lastLogIndex)
+
+#guard queuedVote jointCampaign = some (1, 2, 2, 1, 2)
+#guard (queuedVote (firstJoint ++ [.crash 1, .restart 1, .start 2 .survived])).isNone
+
 #guard (play (jointCampaign ++ [.request 0 .survived, .reply 0])).isNone
 
 #guard (play (jointCampaign ++ [.request 0 .written, .reply 0])).map (fun run =>

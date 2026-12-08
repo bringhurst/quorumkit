@@ -118,8 +118,8 @@ can leave the old term or the new term and vote. Neither result can
 start a campaign or act as leader.
 
 `delivered_grant_was_synced` ties each new vote message to the request
-that selected the term and candidate on disk. A failed write adds no
-message. `receive_published_grant` counts a message from this storage
+that selected the term and candidate on disk. The request must pass the
+log tip comparison at the voter. A failed write adds no message. `receive_published_grant` counts a message from this storage
 model in the replica ballot. The transport still has to route it back
 to the candidate that made the request.
 
@@ -127,8 +127,11 @@ to the candidate that made the request.
 outbound ticket. A completion removes its ticket and cannot use it a
 second time. `receive_ticketed_grant` connects that request to the
 synced grant. `CampaignWrite.voteFlights` queues one request for each
-remote voter in the recovered ballot. `receive_first_campaign_grant`
-traces the first remote vote through this queue and the synced grant.
+remote voter in the recovered ballot. `Run.started_request_source`
+shows that a new request in the changing-voter model carries the log
+tip from before the self vote. The vote changes the term and leaves
+the log intact. `receive_first_campaign_grant` traces the first remote
+vote through this queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not
 make durable grants.
 
