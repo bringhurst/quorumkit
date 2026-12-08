@@ -232,7 +232,8 @@ class Driver final {
                                          TimeMs transport_send_ms);
 
   // Return a reply or a download ID. Stage the payload off-thread and
-  // complete the install with the ID. Pass no stage if the download fails.
+  // complete the install with the same ID. Driver reopen never reuses a
+  // download ID in this process. Pass no stage if the download fails.
   [[nodiscard]] std::error_code BeginSnapshotInstall(TimeMs now, protocol::SnapshotRequest request,
                                                      const std::function<std::error_code()>& prepare,
                                                      SnapshotAdmission& admission);

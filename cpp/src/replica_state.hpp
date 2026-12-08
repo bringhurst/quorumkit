@@ -200,7 +200,6 @@ class ReplicaState final {
   std::map<std::string, Progress, std::less<>> progress_;
   std::optional<std::vector<std::string>> catching_up_;
   uint64_t replication_id_ = 0;
-  uint64_t snapshot_id_ = 0;
   std::optional<PendingSnapshot> pending_snapshot_;
   uint64_t heard_leader_term_ = 0;
   std::string heard_leader_;

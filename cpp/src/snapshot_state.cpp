@@ -1,3 +1,4 @@
+#include <atomic>
 #include <limits>
 #include <utility>
 
@@ -10,6 +11,19 @@ namespace {
 constexpr auto kMaxPosition = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
+
+std::optional<uint64_t> NextDownloadId() {
+  // Downloads can finish after the driver that admitted them has closed.
+  static std::atomic<uint64_t> last{0};
+  auto current = last.load(std::memory_order_relaxed);
+  while (current != std::numeric_limits<uint64_t>::max()) {
+    if (last.compare_exchange_weak(current, current + 1, std::memory_order_relaxed)) {
+      return current + 1;
+    }
+  }
+
+  return std::nullopt;
+}
 
 }  // namespace
 
@@ -56,7 +70,8 @@ std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
     return {};
   }
 
-  if (snapshot_id_ == std::numeric_limits<uint64_t>::max()) {
+  const auto download = NextDownloadId();
+  if (!download) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
@@ -64,8 +79,8 @@ std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
     return ec;
   }
 
-  result.download_id = ++snapshot_id_;
-  pending_snapshot_ = PendingSnapshot{.id = snapshot_id_, .term = term, .expected = std::move(request.snapshot)};
+  result.download_id = download;
+  pending_snapshot_ = PendingSnapshot{.id = *download, .term = term, .expected = std::move(request.snapshot)};
   return {};
 }
 

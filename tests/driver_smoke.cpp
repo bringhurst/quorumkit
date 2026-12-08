@@ -591,6 +591,59 @@ void IgnoreAppendReplyFromClosedDriver() {
   assert(!driver->GetView(view) && view.leader_ready && view.committed == 2);
 }
 
+void IgnoreSnapshotDownloadFromClosedDriver() {
+  Disk disk;
+  const auto open = [&](TimeMs now) {
+    std::error_code ec;
+    auto driver = Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+    assert(driver && !ec);
+    return driver;
+  };
+
+  const protocol::SnapshotRequest offer{
+      .route = {.group = "g", .from = "b", .to = "a"},
+      .term = 2,
+      .snapshot = {.position = {.term = 2, .index = 3}, .voters = Config().initial_voters}};
+  const auto begin = [&](Driver& driver, TimeMs now) {
+    SnapshotAdmission admission;
+    assert(!driver.BeginSnapshotInstall(now, offer, [] { return std::error_code{}; }, admission));
+    return std::get<uint64_t>(admission);
+  };
+
+  auto driver = open(0);
+  const auto old = begin(*driver, 1);
+  driver.reset();
+  driver = open(2);
+  const auto current = begin(*driver, 3);
+
+  protocol::SnapshotResponse reply;
+  assert(!driver->CompleteSnapshotInstall(4, old, nullptr, reply) && !reply.success);
+
+  bool published = false;
+  bool loaded = false;
+  const StagedInstall stage{.verify =
+                                [&](const auto& expected) {
+                                  assert(expected.position.index == 3 && expected.position.term == 2);
+                                  assert(expected.voters.peers == offer.snapshot.voters.peers);
+                                  return std::error_code{};
+                                },
+                            .actions = {.publish =
+                                            [&] {
+                                              published = true;
+                                              return std::error_code{};
+                                            },
+                                        .load =
+                                            [&] {
+                                              assert(published);
+                                              loaded = true;
+                                              return std::error_code{};
+                                            }}};
+  assert(!driver->CompleteSnapshotInstall(5, current, &stage, reply) && reply.success);
+  assert(published && loaded && driver->AppliedIndex() == 3);
+}
+
 void RejectReadQuorumFromAnotherDriver() {
   Disk first;
   Disk second;
@@ -1655,6 +1708,7 @@ int main() {
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kOutOfRange, true);
   quorumkit::IgnorePreVoteFromClosedDriver();
   quorumkit::IgnoreAppendReplyFromClosedDriver();
+  quorumkit::IgnoreSnapshotDownloadFromClosedDriver();
   quorumkit::RejectReadQuorumFromAnotherDriver();
   quorumkit::ReportReplicationErrors();
   quorumkit::CountOnlyTheSentAppendPrefix();
