@@ -153,6 +153,37 @@ theorem GrantHistory.Ledger.deliverVote {cluster after slot write} (sound : Gran
           exact taken.2 ▸ surviving_vote_ledger sound voter request
     | grant _ | append _ | acknowledged _ => simp [ClusterHistory.deliverVote, queued] at taken
 
+/-- A vote can change the hard term and vote with no change to the
+records or their tip. A stopped voter has the same log after failure. -/
+theorem deliverVote_keeps_disk_log {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) (peer : Peer) :
+    (after.nodes peer).diskLog = (cluster.nodes peer).diskLog := by
+  cases queued : cluster.network[slot]? with
+  | none => simp [deliverVote, queued] at taken
+  | some message =>
+    cases message with
+    | request voter request =>
+      cases online : (cluster.nodes voter).online with
+      | false => simp [deliverVote, queued, online] at taken
+      | true =>
+        have ⟨index, term⟩ := step_keeps_log_tip (cluster.nodes voter).hard request
+        cases write with
+        | written =>
+          simp [deliverVote, queued, online] at taken
+          subst after
+          cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases same : peer = voter <;>
+            simp [Cluster.handleRequest, Cluster.sendGrant, Cluster.update, granted, same, Node.diskLog, index, term]
+        | lost =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          by_cases same : peer = voter <;> simp [Cluster.update, Node.afterCrash, same, Node.diskLog]
+        | survived =>
+          simp [deliverVote, queued, online] at taken
+          rw [← taken.2]
+          cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases same : peer = voter <;>
+            simp [stopAfterVote, Cluster.update, Node.afterCrash, granted, same, Node.diskLog, index, term]
+    | _ => simp [deliverVote, queued] at taken
+
 /-- A vote delivery can add a disk grant. It never removes an earlier one. -/
 theorem deliverVote_keeps_grants {cluster after slot write}
     (taken : deliverVote cluster slot write = some after) : cluster.grants ⊆ after.grants := by

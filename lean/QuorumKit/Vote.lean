@@ -50,6 +50,13 @@ def step (state : State) (request : VoteRequest) : State × Bool :=
     let nextVote := if granted then some request.candidate else vote
     ({ state with term := request.term, votedFor := nextVote }, granted)
 
+/-- A term and vote write leaves both parts of the log tip in place. -/
+theorem step_keeps_log_tip (state : State) (request : VoteRequest) :
+    (step state request).1.lastLogIndex = state.lastLogIndex ∧
+      (step state request).1.lastLogTerm = state.lastLogTerm := by
+  unfold step
+  split <;> exact ⟨rfl, rfl⟩
+
 theorem step_term_monotone (state : State) (request : VoteRequest) :
     state.term ≤ (step state request).1.term := by
   unfold step

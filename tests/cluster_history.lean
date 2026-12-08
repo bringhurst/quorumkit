@@ -1016,6 +1016,13 @@ private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 ×
 #guard queuedVote (jointCampaign ++ [.drop 1, .crash 2, .restart 2]) = some (1, 2, 2, 1, 2)
 #guard (queuedVote (jointCampaign ++ [.drop 0])).isNone
 
+private def diskLogAt (peer : Peer) (events : List Event) :=
+  (play events).map fun run => (run.cluster.nodes peer).diskLog
+
+#guard diskLogAt 2 (firstJoint ++ [.start 2 .survived, .restart 2]) = diskLogAt 2 firstJoint
+#guard diskLogAt 1 (jointCampaign ++ [.request 0 .survived, .restart 1]) = diskLogAt 1 jointCampaign
+#guard diskLogAt 2 (jointCampaign ++ [.request 0 .written, .reply 0]) = diskLogAt 2 jointCampaign
+
 #guard (play (jointCampaign ++ [.request 0 .survived, .reply 0])).isNone
 
 -- The voter can answer a request after its candidate stops. It compares

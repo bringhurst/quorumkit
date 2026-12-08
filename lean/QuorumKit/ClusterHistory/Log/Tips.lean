@@ -148,12 +148,6 @@ private theorem tips_update {cluster peer node} (tips : Tips cluster) (tip : nod
   · simpa [Cluster.update, same] using tip
   · simpa [Cluster.update, same] using tips.disk id
 
-private theorem vote_keeps_tip (state : State) (request : VoteRequest) :
-    (QuorumKit.step state request).1.lastLogIndex = state.lastLogIndex ∧
-    (QuorumKit.step state request).1.lastLogTerm = state.lastLogTerm := by
-  unfold QuorumKit.step
-  split <;> exact ⟨rfl, rfl⟩
-
 private theorem tips_step {voters before after} (tips : Tips before) (taken : StepFacts voters before after) :
     Tips after := by
   cases taken with
@@ -172,7 +166,7 @@ private theorem tips_step {voters before after} (tips : Tips before) (taken : St
         cases eq
       · exact tips.queued append old
   | vote peer request _ =>
-    have ⟨index, term⟩ := vote_keeps_tip (before.nodes peer).hard request
+    have ⟨index, term⟩ := step_keeps_log_tip (before.nodes peer).hard request
     unfold Cluster.handleRequest
     dsimp only
     split
