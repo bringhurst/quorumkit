@@ -88,6 +88,11 @@ from the queue on the candidate's original ballot. A replay can count
 only a grant that the ledger already knows. `Run.start_keeps_ledger`
 records a self vote if the new term and vote reach disk. A failed write
 ends the local ballot and sends no requests, even if the pair survives.
+`Changing.Reached.grant_ledger` carries these facts through every step of
+the changing-voter model. Appends and membership writes can change the
+log seen by a later election. They cannot let a replica vote twice in the
+same term. The ledger shows where a ballot's votes came from. Comparing
+two winning ballots still requires a shared voter.
 
 [ReplicaBallot.lean][replica-ballot] connects the grant history to
 `receiveVoteReply`. If the host pairs a positive reply with the voter's

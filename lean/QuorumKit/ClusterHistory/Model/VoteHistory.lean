@@ -58,6 +58,18 @@ theorem update {cluster peer node} (sound : Ledger cluster)
       exact campaign c (by simpa [Cluster.update] using active)
     · exact sound.campaigns id c (by simpa [Cluster.update, atPeer] using active)
 
+/-- A log or progress update can clear a ballot without changing the
+term and vote that back earlier grants. -/
+theorem update_without_vote {cluster peer node} (sound : Ledger cluster)
+    (term : node.hard.term = (cluster.nodes peer).hard.term)
+    (vote : node.hard.votedFor = (cluster.nodes peer).hard.votedFor)
+    (keeps : ∀ c, node.campaign = some c → (cluster.nodes peer).campaign = some c) :
+    Ledger (cluster.update peer node) := by
+  apply sound.update
+  · intro g member same
+    simpa only [Holds, term, vote, same] using sound.durable g member
+  · exact fun c active => sound.campaigns peer c (keeps c active)
+
 /-- Adding a grant needs a matching disk vote. Existing references to the
 history still work because the old grants are all in the longer list. -/
 theorem record {cluster g} (sound : Ledger cluster)

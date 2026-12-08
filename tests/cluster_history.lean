@@ -974,6 +974,19 @@ private def ship (sender recipient : Peer) (previous count : Nat) : List Event :
 
 private def play (events : List Event) : Option Run := events.foldlM (step rules) {}
 
+private theorem play_reaches (events : List Event) {before after : Run}
+    (reached : Reached rules before) (played : events.foldlM (step rules) before = some after) : Reached rules after := by
+  induction events generalizing before with
+  | nil =>
+    cases Option.some.inj played
+    exact reached
+  | cons event rest ih =>
+    cases taken : step rules before event with
+    | none => simp [List.foldlM_cons, taken] at played
+    | some next =>
+      apply ih (.next reached event taken)
+      simpa [List.foldlM_cons, taken] using played
+
 private def learnerReady : List Event :=
   [.start 1 .written, .propose 1 100, .commit 1] ++ ship 1 2 0 1
 
@@ -1019,6 +1032,14 @@ private def secondHandoff : List Event :=
 #guard (play secondHandoff).map (fun run => (run.wins.map fun win =>
     (win.campaign.candidate, win.configuration), (run.cluster.nodes 3).committed)) =
     some ([(3, .stable [3]), (2, .stable [2]), (1, .stable [1])], 8)
+
+-- The middle voter's first self vote survives the failed write. The
+-- ledger accounts for it even though that ballot never ran.
+#guard (play secondHandoff).map (fun run => run.cluster.grants.map fun grant => (grant.voter, grant.term)) =
+  some [(3, 4), (2, 3), (2, 2), (1, 1)]
+
+example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
+  (play_reaches secondHandoff .initial played).grant_ledger
 
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
