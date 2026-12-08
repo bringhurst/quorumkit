@@ -1091,11 +1091,27 @@ example {run : Run} (played : play interruptedRemoteVote = some run)
 #guard (play (jointCampaign ++ [.drop 0, .crash 2, .restart 2, .start 2 .written])).map (fun run =>
     ((run.cluster.nodes 2).hard.term, run.cluster.grants.take 2 |>.map Grant.term)) = some (3, [3, 2])
 
+private def interruptedFinalAppend : List Event :=
+  firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1), .restart 2]
+
+#guard diskLogAt 2 interruptedFinalAppend = some ([⟨1, 100⟩, ⟨1, 101⟩, ⟨1, 102⟩], 1, 3)
+
+example {run : Run} (played : play interruptedFinalAppend = some run)
+    (present : (run.cluster.nodes 2).entries[2]? = some ⟨1, 102⟩) :
+    Issued run.cluster.proposals 2 ⟨1, 102⟩ :=
+  (play_reaches _ .initial played).disk_entry_origin present
+
+example {run : Run} (played : play (interruptedFinalAppend ++ [.crash 1]) = some run)
+    {append : Append} (queued : run.cluster.network[0]? = some (.append append))
+    (index : append.request.prevIndex = 2) (present : append.request.entries[0]? = some ⟨1, 102⟩) :
+    Issued run.cluster.proposals 2 ⟨1, 102⟩ := by
+  have origin := (play_reaches _ .initial played).queued_entry_origin (List.mem_of_getElem? queued) present
+  simpa [index] using origin
+
 /-- The final record survives a failed append. Reopen sees its new
 voters. The old leader needs a successful replay before it can commit. -/
 private def firstHandoff : List Event :=
-  firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1),
-    .restart 2, .append 0, .count 0, .commit 1, .start 2 .survived, .restart 2, .start 2 .written]
+  interruptedFinalAppend ++ [.append 0, .count 0, .commit 1, .start 2 .survived, .restart 2, .start 2 .written]
 
 #guard (play firstHandoff).map (fun run => run.wins.map fun win =>
     (win.campaign.candidate, win.campaign.term, win.configuration)) =
@@ -1104,8 +1120,7 @@ private def firstHandoff : List Event :=
 -- A failed write does not add a reply. After a successful replay the
 -- leader can count the reply even if the follower has since stopped.
 private def queuedFinalReply : List Event :=
-  firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1),
-    .restart 2, .append 0, .crash 2]
+  interruptedFinalAppend ++ [.append 0, .crash 2]
 
 #guard (play (queuedFinalReply ++ [.count 0])).map (fun run =>
   ((run.cluster.nodes 2).online, (run.cluster.nodes 1).matchIndex 2)) = some (false, 3)
