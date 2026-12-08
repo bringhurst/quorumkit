@@ -190,7 +190,7 @@ theorem receiveVoteReply_ballot_round {state : ReplicaState} {reply : VoteReply}
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (active.symm.trans counted))
     exact ⟨prior, by simp [role, Role.ballot], (recordGrant_keeps_candidate_term _ _ _).2⟩
 
-private theorem receiveVoteReply_hard_with_ballot {state : ReplicaState} {reply : VoteReply} {configuration campaign}
+theorem receiveVoteReply_hard_with_ballot {state : ReplicaState} {reply : VoteReply} {configuration campaign}
     (active : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
     (receiveVoteReply state reply).hard = state.hard := by
   cases role : state.role with

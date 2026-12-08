@@ -1176,6 +1176,29 @@ example {run after : Run} (played : play queuedFinalHeartbeat = some run)
     (play_reaches _ .initial played).counted_append_covers_both_logs counted
   exact ⟨append, written, selected, sender, receiver⟩
 
+-- Keep the score at index 3 after dropping its reply. A heartbeat at
+-- index 2 cannot replace it, and a later local append does not move it.
+private def carriedFinalScore : List Event :=
+  queuedFinalHeartbeat ++ [.count 0, .drop 0, .drop 0, .restart 2] ++
+    ship 1 2 2 0 ++ [.drop 0, .drop 0, .propose 1 100]
+
+#guard (play carriedFinalScore).map (fun run =>
+    ((run.cluster.nodes 1).entries.length, (run.cluster.nodes 1).matchIndex 2,
+      run.cluster.network.any fun packet => match packet with
+        | .acknowledged append => append.through == 3
+        | _ => false)) = some (4, 3, false)
+
+example {run : Run} (played : play carriedFinalScore = some run)
+    {campaign : Campaign} (active : (run.cluster.nodes 1).campaign = some campaign)
+    (score : (run.cluster.nodes 1).matchIndex 2 = 3) :
+    ∃ written, Reached rules written ∧
+      termAt Entry.term (written.cluster.nodes 2).log 3 = termAt Entry.term (run.cluster.nodes 1).log 3 := by
+  have positive : 0 < (run.cluster.nodes 1).matchIndex 2 := score.symm ▸ (by decide : 0 < 3)
+  obtain ⟨_, _, written, _, append, _, _, saved, _, _, _, _, _, last, leader, voter⟩ :=
+    (play_reaches _ .initial played).match_score_follows_reply 1 2 active positive
+  rw [last, score] at leader voter
+  exact ⟨written, saved, voter.trans leader.symm⟩
+
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
 private def secondHandoff : List Event :=

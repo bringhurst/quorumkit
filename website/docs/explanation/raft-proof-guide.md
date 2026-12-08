@@ -197,7 +197,12 @@ same term. The follower can have crashed or changed its log since then.
 that batch on the leader at counting time and its terms on the follower
 at write time. It also gives the same term at the last matched index on
 both logs. For a heartbeat this is the previous index from the request.
-Proving that the commands agree still needs log matching.
+`Changing.Reached.match_score_follows_reply` traces a live ballot's
+positive score to the reply that set it. Dropping the reply, counting
+an older index, or extending the leader's log leaves that match in
+place. The term at the score's index still agrees with the follower's
+log at acceptance. Proving that the commands agree still needs log
+matching.
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
 and the entry in the leader's term at the end of that prefix. The leader
 counts scores under the latest configuration on disk, which can differ
