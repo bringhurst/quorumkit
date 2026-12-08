@@ -53,7 +53,7 @@ theorem Reached.from_initial {voters} {machine : Machine α} {last} (reached : R
   | initial => exact .here
   | next _ action taken ih => exact .next ih action taken
 
-private theorem Reached.request_id_lt {voters} {machine : Machine α} {state}
+theorem Reached.request_id_lt {voters} {machine : Machine α} {state}
     (reached : Reached voters machine state) {id request} (assigned : state.requests id = some request) :
     id < state.nextId := by
   induction reached generalizing request with

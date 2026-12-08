@@ -421,10 +421,16 @@ that invocation after later writes and restarts.
 [FreshSchedule.lean][fresh-schedule] replays the committed writes with
 those reads. The run includes unanswered writes that committed. Each
 call has one owner. Reads can share an index and the run places them in
-invocation order at that index. These proofs use fixed voters and a
-pure state machine. The whole-history ordering across response and
-invocation steps still needs a proof, as does the link to the native
-read round and apply steps.
+invocation order at that index.
+
+[FreshOrder.lean][fresh-order] proves `Fresh.Reached.linearizable`. A
+write invoked after another call's reply commits at a later index. A
+fresh read can use the same index. If the earlier reply came from a
+write, the run puts that write first. If it came from a read, the newer
+invocation ID orders the reads. The proof gives one sequential run for
+the fixed voter client model and its pure state machine. Serving fresh
+reads from a follower still needs a link to the native request pairing,
+quorum check, apply, and response steps.
 
 [Lease.lean][lease] gives one timing obligation. `lease_delays_election`
 shows that a competing election cannot win while a contact quorum still
@@ -701,6 +707,7 @@ them as a source for a rule.
 [read-index]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ReadIndex.lean
 [fresh-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshClient.lean
 [fresh-schedule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshSchedule.lean
+[fresh-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshOrder.lean
 [lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean

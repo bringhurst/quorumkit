@@ -23,6 +23,7 @@ import QuorumKit.ClusterHistory.ClientLinearizability
 import QuorumKit.ClusterHistory.FreshReadReply
 import QuorumKit.ClusterHistory.FreshClient
 import QuorumKit.ClusterHistory.FreshSchedule
+import QuorumKit.ClusterHistory.FreshOrder
 
 /-!
 # Cluster history proofs

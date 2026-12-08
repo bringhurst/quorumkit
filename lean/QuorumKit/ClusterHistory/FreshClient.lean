@@ -29,15 +29,13 @@ def WritePath (state : Client.State α) : Action → Prop
   | .invoke .read => False
   | .submit id _ | .respond id => ∃ value phase, state.requests id = some ⟨.write value, phase⟩
 
-inductive Reached (voters : List Peer) (machine : Machine α) : State α → Prop where
-  | initial : Reached voters machine {}
-  | writeStep {before : State α} {after : Client.State α} (prior : Reached voters machine before) (action : Action)
+inductive Step (voters : List Peer) (machine : Machine α) (before : State α) : State α → Prop where
+  | writeStep {after : Client.State α} (action : Action)
       (writePath : WritePath before.client action) (taken : before.client.step voters machine action = some after) :
-      Reached voters machine { before with client := after }
-  | invokeRead {before : State α} {after : Client.State α} (prior : Reached voters machine before)
-      (taken : before.client.step voters machine (.invoke .read) = some after) :
-      Reached voters machine { before with client := after, calls := before.client :: before.calls }
-  | replyRead {before : State α} (prior : Reached voters machine before) {call : Client.State α}
+      Step voters machine before { before with client := after }
+  | invokeRead {after : Client.State α} (taken : before.client.step voters machine (.invoke .read) = some after) :
+      Step voters machine before { before with client := after, calls := before.client :: before.calls }
+  | replyRead {call : Client.State α}
       (invoked : call ∈ before.calls) (pending : ∀ reply ∈ before.replies, reply.id ≠ call.nextId)
       {arrived checked : Cluster} (leader peer : Peer)
       (forward : StorageContinues voters call.app.cluster arrived)
@@ -45,28 +43,37 @@ inductive Reached (voters : List Peer) (machine : Machine α) : State α → Pro
       (serve : StorageContinues voters checked before.client.app.cluster)
       (round : FreshReadRound voters arrived checked leader)
       (applied : (arrived.nodes leader).committed ≤ before.client.app.applied peer) :
-      Reached voters machine { before with
+      Step voters machine before { before with
         replies := replyFromReplica before.client.app machine peer call.nextId :: before.replies }
+
+inductive Reached (voters : List Peer) (machine : Machine α) : State α → Prop where
+  | initial : Reached voters machine {}
+  | next {before after} (prior : Reached voters machine before) (taken : Step voters machine before after) :
+      Reached voters machine after
 
 /-- A fresh read leaves the executable write and apply path unchanged. -/
 theorem Reached.client_reached {voters} {machine : Machine α} {state : State α}
     (reached : Reached voters machine state) : Client.Reached voters machine state.client := by
   induction reached with
   | initial => exact .initial
-  | writeStep _ action _ taken ih => exact .next ih action taken
-  | invokeRead _ taken ih => exact .next ih (.invoke .read) taken
-  | replyRead _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | next _ step ih =>
+      cases step with
+      | writeStep action _ taken => exact .next ih action taken
+      | invokeRead taken => exact .next ih (.invoke .read) taken
+      | replyRead => exact ih
 
 theorem Reached.call_reached {voters} {machine : Machine α} {state : State α}
     (reached : Reached voters machine state) {call : Client.State α} (member : call ∈ state.calls) :
     Client.Reached voters machine call := by
   induction reached with
   | initial => simp at member
-  | writeStep _ _ _ _ ih | replyRead _ _ _ _ _ _ _ _ _ _ ih => exact ih member
-  | invokeRead prior _ ih =>
-      rcases List.mem_cons.mp member with rfl | older
-      · exact prior.client_reached
-      · exact ih older
+  | next prior step ih =>
+      cases step with
+      | writeStep | replyRead => exact ih member
+      | invokeRead _ =>
+          rcases List.mem_cons.mp member with rfl | older
+          · exact prior.client_reached
+          · exact ih older
 
 private theorem keep_read_slot {voters} {machine : Machine α} {before after : Client.State α} {id action}
     (taken : before.step voters machine action = some after) (allowed : WritePath before action)
@@ -96,18 +103,20 @@ theorem Reached.call_slot {voters} {machine : Machine α} {state : State α}
     call.nextId < state.client.nextId ∧ state.client.requests call.nextId = some ⟨.read, .invoked⟩ := by
   induction reached with
   | initial => simp at invoked
-  | writeStep _ action allowed taken ih =>
-      have path := Client.Continues.next .here action taken
-      obtain ⟨older, read⟩ := ih invoked
-      exact ⟨Nat.lt_of_lt_of_le older path.nextId_le, keep_read_slot taken allowed older read⟩
-  | invokeRead _ taken ih =>
-      have slot := Client.request_slot taken call.nextId
-      rcases List.mem_cons.mp invoked with rfl | older
-      · simp [slot.1, slot.2]
-      · obtain ⟨aged, read⟩ := ih older
-        refine ⟨?_, by simpa [Nat.ne_of_lt aged, read] using slot.2⟩
-        simpa [slot.1] using Nat.lt_trans aged (Nat.lt_succ_self _)
-  | replyRead _ _ _ _ _ _ _ _ _ _ ih => exact ih invoked
+  | next _ step ih =>
+      cases step with
+      | writeStep action allowed taken =>
+          have path := Client.Continues.next .here action taken
+          obtain ⟨older, read⟩ := ih invoked
+          exact ⟨Nat.lt_of_lt_of_le older path.nextId_le, keep_read_slot taken allowed older read⟩
+      | invokeRead taken =>
+          have slot := Client.request_slot taken call.nextId
+          rcases List.mem_cons.mp invoked with rfl | older
+          · simp [slot.1, slot.2]
+          · obtain ⟨aged, read⟩ := ih older
+            refine ⟨?_, by simpa [Nat.ne_of_lt aged, read] using slot.2⟩
+            simpa [slot.1] using Nat.lt_trans aged (Nat.lt_succ_self _)
+      | replyRead => exact ih invoked
 
 /-- The counter gives each fresh invocation a different ID, even before
 any read returns. -/
@@ -115,20 +124,24 @@ theorem Reached.read_calls_once {voters} {machine : Machine α} {state : State �
     (reached : Reached voters machine state) : (state.calls.map Client.State.nextId).Nodup := by
   induction reached with
   | initial => simp
-  | writeStep _ _ _ _ ih | replyRead _ _ _ _ _ _ _ _ _ _ ih => exact ih
-  | invokeRead prior _ ih =>
-      simp only [List.map_cons, List.nodup_cons, List.mem_map]
-      exact ⟨fun ⟨call, member, same⟩ => (Nat.ne_of_lt (prior.call_slot member).1) same, ih⟩
+  | next prior step ih =>
+      cases step with
+      | writeStep | replyRead => exact ih
+      | invokeRead _ =>
+          simp only [List.map_cons, List.nodup_cons, List.mem_map]
+          exact ⟨fun ⟨call, member, same⟩ => (Nat.ne_of_lt (prior.call_slot member).1) same, ih⟩
 
 /-- A read ID can appear at most once in the response history. -/
 theorem Reached.read_replies_once {voters} {machine : Machine α} {state : State α}
     (reached : Reached voters machine state) : (state.replies.map Reply.id).Nodup := by
   induction reached with
   | initial => simp
-  | writeStep _ _ _ _ ih | invokeRead _ _ ih => exact ih
-  | replyRead _ _ pending _ _ _ _ _ _ _ ih =>
-      simp only [List.map_cons, List.nodup_cons, List.mem_map]
-      exact ⟨fun ⟨reply, member, same⟩ => pending reply member same, ih⟩
+  | next _ step ih =>
+      cases step with
+      | writeStep | invokeRead => exact ih
+      | replyRead _ pending _ _ _ _ _ _ _ =>
+          simp only [List.map_cons, List.nodup_cons, List.mem_map]
+          exact ⟨fun ⟨reply, member, same⟩ => pending reply member same, ih⟩
 
 /-- Each read names its invocation and the applied prefix it observed.
 Later writes can grow the committed log without changing that prefix. -/
@@ -139,25 +152,27 @@ theorem Reached.read_reply_agrees {voters} {machine : Machine α} {state : State
       reply.agreesWith machine (committedEntries state.client.app.cluster.commits) .read := by
   induction reached with
   | initial => simp at member
-  | writeStep prior action _ taken ih =>
-      obtain ⟨call, positive, fits, agrees⟩ := ih member
-      have path := Client.Continues.next .here action taken
-      have longer := path.cluster_continues.committed_entries_grow prior.client_reached.application_reached.cluster_reached
-      exact ⟨call, positive, Nat.le_trans fits longer.length_le, Reply.agreesWith_extend agrees fits longer⟩
-  | invokeRead prior taken ih =>
-      obtain ⟨⟨call, invoked, id, covers⟩, positive, fits, agrees⟩ := ih member
-      have path := Client.Continues.next .here (.invoke .read) taken
-      have longer := path.cluster_continues.committed_entries_grow prior.client_reached.application_reached.cluster_reached
-      exact ⟨⟨call, List.mem_cons_of_mem _ invoked, id, covers⟩, positive, Nat.le_trans fits longer.length_le,
-        Reply.agreesWith_extend agrees fits longer⟩
-  | replyRead prior invoked _ leader peer forward confirm serve round applied ih =>
-      rcases List.mem_cons.mp member with rfl | older
-      · have call := (prior.call_reached invoked).application_reached.cluster_reached
-        have response := prior.client_reached.application_reached
-        obtain ⟨positive, covers, _⟩ := fresh_read_response round call response forward confirm serve peer applied machine _
-        obtain ⟨fits, agrees⟩ := replica_reply_agrees response .here machine peer _
-        exact ⟨⟨_, invoked, rfl, covers⟩, positive, fits, agrees⟩
-      · exact ih older
+  | next prior step ih =>
+      have before := prior.client_reached.application_reached
+      cases step with
+      | writeStep action _ taken =>
+          obtain ⟨call, positive, fits, agrees⟩ := ih member
+          have path := Client.Continues.next .here action taken
+          have longer := path.cluster_continues.committed_entries_grow before.cluster_reached
+          exact ⟨call, positive, Nat.le_trans fits longer.length_le, Reply.agreesWith_extend agrees fits longer⟩
+      | invokeRead taken =>
+          obtain ⟨⟨call, invoked, id, covers⟩, positive, fits, agrees⟩ := ih member
+          have path := Client.Continues.next .here (.invoke .read) taken
+          have longer := path.cluster_continues.committed_entries_grow before.cluster_reached
+          exact ⟨⟨call, List.mem_cons_of_mem _ invoked, id, covers⟩, positive, Nat.le_trans fits longer.length_le,
+            Reply.agreesWith_extend agrees fits longer⟩
+      | replyRead invoked _ leader peer forward confirm serve round applied =>
+          rcases List.mem_cons.mp member with rfl | older
+          · have call := (prior.call_reached invoked).application_reached.cluster_reached
+            obtain ⟨positive, covers, _⟩ := fresh_read_response round call before forward confirm serve peer applied machine _
+            obtain ⟨fits, agrees⟩ := replica_reply_agrees before .here machine peer _
+            exact ⟨⟨_, invoked, rfl, covers⟩, positive, fits, agrees⟩
+          · exact ih older
 
 /-- A fresh reply and a write reply cannot use the same request ID. -/
 theorem Reached.read_reply_differs_from_write {voters} {machine : Machine α} {state : State α}

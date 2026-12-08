@@ -40,21 +40,23 @@ theorem Reached.write_replies {voters} {machine : Machine α} {state : State α}
     {reply : Reply α} (recorded : reply ∈ state.client.replies) : reply.result = .written := by
   induction reached with
   | initial => simp at recorded
-  | invokeRead _ taken ih => exact ih (step_replies taken ▸ recorded)
-  | replyRead _ _ _ _ _ _ _ _ _ _ ih => exact ih recorded
-  | writeStep _ action allowed taken ih =>
-      cases action with
-      | drive _ | invoke _ | submit _ _ => exact ih (step_replies taken ▸ recorded)
-      | respond id =>
-          obtain ⟨operation, proposal, entry, submitted, _, _, _, added⟩ := response_source taken
-          rw [added] at recorded
-          rcases List.mem_cons.mp recorded with rfl | older
-          · obtain ⟨value, phase, slot⟩ := allowed
-            have write := congrArg Request.operation (Option.some.inj (submitted.symm.trans slot))
-            change operation = .write value at write
-            subst operation
-            rfl
-          · exact ih older
+  | next _ step ih =>
+      cases step with
+      | invokeRead taken => exact ih (step_replies taken ▸ recorded)
+      | replyRead => exact ih recorded
+      | writeStep action allowed taken =>
+          cases action with
+          | drive _ | invoke _ | submit _ _ => exact ih (step_replies taken ▸ recorded)
+          | respond id =>
+              obtain ⟨operation, proposal, entry, submitted, _, _, _, added⟩ := response_source taken
+              rw [added] at recorded
+              rcases List.mem_cons.mp recorded with rfl | older
+              · obtain ⟨value, phase, slot⟩ := allowed
+                have write := congrArg Request.operation (Option.some.inj (submitted.symm.trans slot))
+                change operation = .write value at write
+                subst operation
+                rfl
+              · exact ih older
 
 /-- Every response appears in the sequential run with its original ID,
 index and value. A write that did not answer still enters at its log slot. -/
@@ -78,7 +80,7 @@ theorem Reached.reply_in_schedule {voters} {machine : Machine α} {state : State
     | write index value =>
         exact ⟨.write index value, write_mem_scheduleFrom.mpr (write_mem_scheduleFrom.mp member), owns, position, answer⟩
 
-private theorem write_in_client_schedule {state : State α} {index value}
+theorem write_in_client_schedule {state : State α} {index value}
     (member : .write index value ∈ state.schedule) : .write index value ∈ state.client.schedule :=
   write_mem_scheduleFrom.mpr (write_mem_scheduleFrom.mp member)
 

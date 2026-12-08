@@ -11,9 +11,12 @@ private def readCalled : Client.Fresh.State Nat :=
   { client := (writeCalled.step [1, 2, 3] register (.invoke .read)).getD {}, calls := [writeCalled] }
 
 private theorem readCalled_reached : Client.Fresh.Reached [1, 2, 3] register readCalled :=
-  .invokeRead (.writeStep .initial (.invoke (.write 31)) trivial rfl) rfl
+  .next (.next .initial (.writeStep (.invoke (.write 31)) trivial rfl)) (.invokeRead rfl)
 
 example : readCalled.client.nextId = 2 ∧ writeCalled.nextId = 1 := by decide
+
+example : ∃ calls, Client.Fresh.Linearization [1, 2, 3] register readCalled calls :=
+  ⟨_, readCalled_reached.linearizable⟩
 
 example : ¬ Client.Fresh.WritePath readCalled.client (.submit 1 1) := by
   have slot := (readCalled_reached.call_slot (call := writeCalled) (by simp [readCalled])).2
