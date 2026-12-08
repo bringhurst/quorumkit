@@ -672,4 +672,15 @@ example :
     [none, some (.joint [1, 2, 3] [4, 5, 6])] 1 1 2 1 3 .finish ⟨4, .stable [4, 5, 6]⟩
     rfl [1, 2, 4, 5].contains [5, 6].contains rfl rfl
 
+/-- The old majority is the only side in common. The two uncommitted
+plans name different voters and occupy different indexes. -/
+example :
+    ∃ voter : UInt64, [1, 2, 4, 5].contains voter = true ∧ [2, 3, 7, 8].contains voter = true := by
+  let first : MembershipLog.PlannedSuffix initialMembership [] :=
+    ⟨0, 1, 0, .start [4, 5, 6], ⟨1, .joint [1, 2, 3] [4, 5, 6]⟩, rfl⟩
+  let second : MembershipLog.PlannedSuffix initialMembership [] :=
+    ⟨1, 0, 0, .start [7, 8, 9], ⟨2, .joint [1, 2, 3] [7, 8, 9]⟩, rfl⟩
+  exact MembershipLog.competing_plan_quorums_intersect first second 1 2
+    [1, 2, 4, 5].contains [2, 3, 7, 8].contains rfl rfl
+
 end QuorumKit.ClusterHistory

@@ -79,10 +79,23 @@ theorem planMembership_finishes_committed_joint (current next : Membership) (com
     subst next
     exact ⟨oldVoters, newVoters, rfl, rfl, ready.1⟩
 
-/-- One voter list still needs a majority after either membership step. -/
-theorem planMembership_shares_side (current next : Membership) (committed nextIndex : Nat)
+/-- Starting a change still needs the current voters. Finishing a change
+still needs the new side of the joint configuration. -/
+def Configuration.transitionSide : Configuration → List UInt64
+  | .stable voters => voters
+  | .joint _ voters => voters
+
+theorem Configuration.has_transition_side (configuration : Configuration) :
+    configuration.HasSide configuration.transitionSide := by
+  cases configuration
+  · rfl
+  · exact Or.inr rfl
+
+/-- Every legal plan from the same configuration needs a majority of
+this side, including plans proposing different new lists. -/
+theorem planMembership_keeps_transition_side (current next : Membership) (committed nextIndex : Nat)
     (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next) :
-    ∃ voters, current.configuration.HasSide voters ∧ next.configuration.HasSide voters := by
+    next.configuration.HasSide current.configuration.transitionSide := by
   have ready := planMembership_waits_for_commit current next committed nextIndex change planned
   cases configuration : current.configuration with
   | stable oldVoters =>
@@ -91,7 +104,7 @@ theorem planMembership_shares_side (current next : Membership) (committed nextIn
       by_cases valid : newVoters ≠ [] ∧ newVoters.Nodup
       · simp [planMembership, ready, configuration, valid] at planned
         subst next
-        exact ⟨oldVoters, rfl, Or.inl rfl⟩
+        exact Or.inl rfl
       · simp [planMembership, ready, configuration, valid] at planned
     | finish => simp [planMembership, ready, configuration] at planned
   | joint _ newVoters =>
@@ -100,7 +113,14 @@ theorem planMembership_shares_side (current next : Membership) (committed nextIn
     | finish =>
       simp [planMembership, ready, configuration] at planned
       subst next
-      exact ⟨newVoters, Or.inr rfl, rfl⟩
+      rfl
+
+/-- One voter list still needs a majority after either membership step. -/
+theorem planMembership_shares_side (current next : Membership) (committed nextIndex : Nat)
+    (change : MembershipChange) (planned : planMembership current committed nextIndex change = some next) :
+    ∃ voters, current.configuration.HasSide voters ∧ next.configuration.HasSide voters :=
+  ⟨current.configuration.transitionSide, current.configuration.has_transition_side,
+    planMembership_keeps_transition_side current next committed nextIndex change planned⟩
 
 /-- The two steps share a majority on the side that stays the same. This
 compares adjacent configurations, one successful plan at a time. -/
