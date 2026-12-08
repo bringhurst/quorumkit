@@ -421,13 +421,17 @@ same edit. The term, vote, role, commit decision, and tip also agree.
 The C++ caller still has to pass the right view and store the result
 before releasing a reply.
 
-[`DeferredAppend.lean`][deferred-append] models a possible async append
-path. Prepare computes the write plan without changing the replica or
-sending a reply. One ticket owns the pending write. The plan writes term
-and vote together before replacing the suffix. A matching completion maps
-to the normal append on success, or to a stopped replica with the failed
-write's disk outcome. Reopen keeps the ticket sequence. A late completion
-cannot finish another request.
+[`DeferredAppend.lean`][deferred-append] models async follower append.
+Prepare computes the write plan without changing the replica or sending
+a reply. One ticket owns the pending write. The plan writes term and vote
+together before replacing the suffix. Reopen keeps the ticket sequence.
+A late completion cannot finish another request.
+
+`finish_in_refines` connects a matching completion to the cluster history.
+The receiver stays unchanged while the job is pending. The request still
+has a copy in the modeled network. A synced job takes the normal receive
+step. A failed job takes the interrupted write step. Canceling before any
+writes takes the crash step with no new disk state.
 
 The native follower uses `quorumkit_prepare_append` to compute a new Lean
 state without changing its live handle. It saves term and vote before
