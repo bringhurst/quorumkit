@@ -4,12 +4,13 @@ import QuorumKit.ClusterHistory.Model.LogTransitions
 # Interrupted append delivery
 
 The receiver writes a higher term and clears its old vote before
-changing the log. An interrupted call can leave the old disk, the new
-term alone, or a truncated log with part of the replacement. A stopped
-replica clears its campaign, matches, and commit index. It sends no reply.
+changing the log. The store removes the old suffix from the end before
+writing replacement entries. A failed cut can leave a shorter prefix of
+the old log that still extends past the planned cut. Once the cut is on
+disk, only complete replacement records count toward the recovered tip.
 
-The suffix case assumes storage returns complete records at the planned
-cut. The vote comparison after restart uses the tip of the surviving log.
+A stopped replica clears its campaign, matches, and commit index. It sends
+no reply. After restart, votes use the tip of the surviving log.
 -/
 
 namespace QuorumKit.ClusterHistory
@@ -17,15 +18,20 @@ namespace QuorumKit.ClusterHistory
 inductive AppendDisk where
   | unchanged
   | termAndVote
+  /-- This many old entries survived before the store reached the cut. -/
+  | cut (kept : Nat)
   /-- The cut and this many complete replacement records survived. -/
   | suffix (written : Nat)
 
-def Node.interruptedEdit (node : Node) (append : Append) (edit : AppendEdit) (written : Nat) : Node :=
-  let entries := node.entries.take edit.log.keep ++ (append.request.entries.drop edit.log.skip).take written
+def Node.afterLogWriteFailure (node : Node) (append : Append) (entries : List Entry) : Node :=
   let hard := { (node.planReceive append).1 with
     lastLogTerm := (entries.map Entry.term).getLastD 0
     lastLogIndex := UInt64.ofNat entries.length }
   { node.afterCrash with hard, entries }
+
+def Node.interruptedEdit (node : Node) (append : Append) (edit : AppendEdit) (written : Nat) : Node :=
+  node.afterLogWriteFailure append
+    (node.entries.take edit.log.keep ++ (append.request.entries.drop edit.log.skip).take written)
 
 def Node.afterFailedAppend (node : Node) (append : Append) (disk : AppendDisk) : Option Node :=
   let (hard, plan) := node.planReceive append
@@ -38,6 +44,11 @@ def Node.afterFailedAppend (node : Node) (append : Append) (disk : AppendDisk) :
   | .termAndVote =>
     if changed then
       some { node.afterCrash with hard := { node.hard with term := hard.term, votedFor := hard.votedFor } }
+    else none
+  | .cut kept => do
+    let edit ← plan
+    if edit.log.keep < kept ∧ kept < node.entries.length then
+      some (node.afterLogWriteFailure append (node.entries.take kept))
     else none
   | .suffix written => do
     let edit ← plan
@@ -68,6 +79,22 @@ theorem Reached.with_storage {voters cluster} (reached : Reached voters cluster)
   | initial => exact .initial
   | next _ action taken ih => exact .next ih action taken
 
+theorem failed_cut {node stopped : Node} {append : Append} {kept : Nat}
+    (failed : node.afterFailedAppend append (.cut kept) = some stopped) :
+    (∃ edit, (node.planReceive append).2 = some edit ∧ edit.log.keep < kept) ∧
+      stopped = node.afterLogWriteFailure append (node.entries.take kept) := by
+  cases planned : (node.planReceive append).2 with
+  | none => simp [Node.afterFailedAppend, planned] at failed
+  | some edit =>
+    simp [Node.afterFailedAppend, planned] at failed
+    exact ⟨⟨edit, rfl, failed.1.1⟩, failed.2.symm⟩
+
+/-- During the cut, recovery sees only entries from the old log. -/
+theorem failed_cut_prefix {node stopped : Node} {append : Append} {kept : Nat}
+    (failed : node.afterFailedAppend append (.cut kept) = some stopped) : stopped.entries <+: node.entries := by
+  obtain ⟨_, rfl⟩ := failed_cut failed
+  exact List.take_prefix ..
+
 theorem failed_suffix {node stopped : Node} {append : Append} {written : Nat}
     (failed : node.afterFailedAppend append (.suffix written) = some stopped) :
     ∃ edit, (node.planReceive append).2 = some edit ∧ stopped = node.interruptedEdit append edit written := by
@@ -83,7 +110,7 @@ theorem failed_suffix_prefix {node stopped : Node} {append : Append} {written : 
     (failed : node.afterFailedAppend append (.suffix written) = some stopped) :
     stopped.entries <+: (node.receiveAppend append).entries := by
   obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
-  simpa [Node.interruptedEdit, Node.receiveAppend, planned] using
+  simpa [Node.interruptedEdit, Node.afterLogWriteFailure, Node.receiveAppend, planned] using
     edit.log.partial_write_prefix node.entries append.request.entries written
 
 /-- The first write raises the term or leaves it alone. It never clears
@@ -99,6 +126,9 @@ theorem failed_append_preserves_vote {node stopped : Node} {append : Append} {di
   | termAndVote =>
     simp [Node.afterFailedAppend] at failed
     exact failed.2 ▸ node.receiveAppend_preserves_vote append
+  | cut kept =>
+    obtain ⟨_, rfl⟩ := failed_cut failed
+    exact node.receiveAppend_preserves_vote append
   | suffix written =>
     obtain ⟨_, _, rfl⟩ := failed_suffix failed
     exact node.receiveAppend_preserves_vote append
@@ -113,6 +143,9 @@ theorem failed_append_ends_campaign {node stopped : Node} {append : Append} {dis
   | termAndVote =>
     simp [Node.afterFailedAppend] at failed
     rw [← failed.2]
+    rfl
+  | cut kept =>
+    obtain ⟨_, rfl⟩ := failed_cut failed
     rfl
   | suffix written =>
     obtain ⟨_, _, rfl⟩ := failed_suffix failed

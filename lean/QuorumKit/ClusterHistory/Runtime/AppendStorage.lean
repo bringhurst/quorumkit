@@ -7,7 +7,7 @@ import QuorumKit.ClusterHistory.Replication.PrefixPreservation
 
 A recovered edit preserves committed entries and rebuilds the disk tip
 from the surviving log. Some failures reduce to steps in the cluster
-model without storage faults. The partial suffix case requires the
+model without storage faults. A partial cut or replacement requires the
 interrupted append step and its own history arguments.
 -/
 
@@ -36,9 +36,17 @@ theorem failed_append_keeps_commit {node stopped : Node} {append : Append} {disk
   | termAndVote =>
     simp [Node.afterFailedAppend] at failed
     exact failed.2 ▸ List.take_prefix ..
+  | cut kept =>
+    obtain ⟨⟨edit, planned, short⟩, rfl⟩ := failed_cut failed
+    have keep := planAppend_keeps_committed_on_disk Entry.term node.log append.request edit
+      (node.planReceive_edit planned)
+    simp only [Node.log, commandLog, Nat.sub_zero] at keep
+    have saved := List.take_prefix_take_left (l := node.entries) (Nat.le_trans keep (Nat.le_of_lt short))
+    rw [← List.take_take, List.take_length] at saved
+    exact saved
   | suffix written =>
     obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
-    simpa [Node.interruptedEdit, Node.log, commandLog] using
+    simpa [Node.interruptedEdit, Node.afterLogWriteFailure, Node.log, commandLog] using
       planAppend_partial_write_keeps_committed Entry.term node.log append.request edit (node.planReceive_edit planned)
         written
 
@@ -57,15 +65,8 @@ theorem failed_append_keeps_shared_prefix {node sender stopped : Node} {append :
     (made : sender.makeAppend senderId recipient prev count = some append)
     (localHas : common <+: node.entries) (senderHas : common <+: sender.entries ∨ sender.entries <+: common)
     (failed : node.afterFailedAppend append disk = some stopped) : common <+: stopped.entries := by
-  cases disk with
-  | unchanged =>
-    simp [Node.afterFailedAppend] at failed
-    exact failed.2 ▸ localHas
-  | termAndVote =>
-    simp [Node.afterFailedAppend] at failed
-    exact failed.2 ▸ localHas
-  | suffix written =>
-    obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
+  have kept {edit} (planned : (node.planReceive append).2 = some edit) :
+      common <+: node.entries.take edit.log.keep := by
     obtain ⟨_, _, _, _, batch⟩ := Node.makeAppend_source made
     have shared : common.drop append.request.prevIndex <+: append.request.entries ∨
         append.request.entries <+: common.drop append.request.prevIndex := by
@@ -73,9 +74,21 @@ theorem failed_append_keeps_shared_prefix {node sender stopped : Node} {append :
       rcases senderHas with longer | shorter
       · exact List.prefix_or_prefix_of_prefix (drop_prefix longer _) (List.take_prefix _ _)
       · exact Or.inr ((List.take_prefix _ _).trans (drop_prefix shorter _))
-    have kept := planAppend_keeps_comparable_on_disk Entry.term node.log append.request localHas
+    exact planAppend_keeps_comparable_on_disk Entry.term node.log append.request localHas
       (by simpa [Node.log, commandLog] using shared) (node.planReceive_edit planned)
-    exact List.prefix_append_of_prefix kept
+  cases disk with
+  | unchanged =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ localHas
+  | termAndVote =>
+    simp [Node.afterFailedAppend] at failed
+    exact failed.2 ▸ localHas
+  | cut count =>
+    obtain ⟨⟨edit, planned, short⟩, rfl⟩ := failed_cut failed
+    exact (kept planned).trans (List.take_prefix_take_left (Nat.le_of_lt short))
+  | suffix written =>
+    obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
+    exact List.prefix_append_of_prefix (kept planned)
 
 /-- A failed same-term replay preserves an earlier proposal even when
 it reaches the cut and writes none of the replacement batch. -/
@@ -114,7 +127,8 @@ private theorem interruptedEdit_full {node : Node} {append : Append} {edit : App
   let recovered := node.interruptedEdit append edit (append.request.entries.drop edit.log.skip).length
   let complete := node.receiveAppend append
   have entries : recovered.entries = complete.entries := by
-    simp only [recovered, complete, Node.interruptedEdit, Node.receiveAppend, LogEdit.apply, planned, List.take_length]
+    simp only [recovered, complete, Node.interruptedEdit, Node.afterLogWriteFailure, Node.receiveAppend, LogEdit.apply, planned,
+      List.take_length]
   have index : UInt64.ofNat complete.entries.length = complete.hard.lastLogIndex := by
     simpa using congrArg UInt64.ofNat tip.index.symm
   change { node.afterCrash with entries := recovered.entries, hard := { complete.hard with
@@ -161,6 +175,9 @@ theorem failed_append_stops {cluster after slot disk append} (queued : cluster.n
   | termAndVote =>
     simp [Node.afterFailedAppend] at result
     rw [← result.2]
+    exact ⟨rfl, rfl⟩
+  | cut kept =>
+    obtain ⟨_, rfl⟩ := failed_cut result
     exact ⟨rfl, rfl⟩
   | suffix written =>
     obtain ⟨_, _, rfl⟩ := failed_suffix result

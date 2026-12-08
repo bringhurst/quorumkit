@@ -113,6 +113,10 @@ theorem failed_append_tip {node stopped : Node} {append : Append} {disk : Append
     simp [Node.afterFailedAppend] at failed
     rw [← failed.2]
     exact ⟨tip.index, tip.term⟩
+  | cut kept =>
+    have shorter := (failed_cut_prefix failed).length_le
+    obtain ⟨_, rfl⟩ := failed_cut failed
+    exact ⟨UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt shorter (tip.index ▸ UInt64.toNat_lt _)), rfl⟩
   | suffix written =>
     have full := append_tip tip fits
     exact failed_suffix_disk_tip failed (full.index ▸ UInt64.toNat_lt _)
