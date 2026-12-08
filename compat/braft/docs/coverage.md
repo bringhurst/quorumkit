@@ -362,10 +362,17 @@ registered store separate from this directory and from the other stores.
 For a live node, report an empty store by setting `errno` to `ENODATA`
 when `open` returns no reader. Return only durable and complete images.
 The shim downloads an incoming snapshot with its normal source checks.
-It copies the verified files into a private POSIX writer directory and
+It copies the verified files into the store's private writer directory and
 registers them with `braft::LocalFileMeta`. The store syncs the image,
 metadata, and directory changes on close. The shim then reconciles the
 log and loads the image through the store's own reader.
+
+For a registered store with a custom `snapshot_file_system_adaptor`, use
+headers with `braft::FileSystemAdaptor`. The store must implement
+`set_file_system_adaptor` and accept the adaptor before `init`. The shim
+opens each destination through the adaptor and passes the file metadata.
+It writes, syncs, and closes the files before closing the writer. The
+separate download directory still uses POSIX.
 
 For outgoing offers, the reader returns a `remote://` URI at the node's
 Raft address and serves the manifest and files there. The registered
