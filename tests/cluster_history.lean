@@ -1067,6 +1067,10 @@ private def secondHandoff : List Event :=
 #guard (play secondHandoff).map (fun run => run.cluster.grants.map fun grant => (grant.voter, grant.term)) =
   some [(3, 4), (2, 3), (2, 2), (1, 1)]
 
+example {run : Run} (played : play secondHandoff = some run) (peer : Peer) :
+    (run.cluster.nodes peer).HasDiskTip :=
+  (play_reaches secondHandoff .initial played).disk_tip peer
+
 example {run : Run} (played : play secondHandoff = some run) : GrantHistory.Ledger run.cluster :=
   (play_reaches secondHandoff .initial played).grant_ledger
 

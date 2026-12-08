@@ -121,7 +121,7 @@ theorem failed_append_tip {node stopped : Node} {append : Append} {disk : Append
     have full := append_tip tip fits
     exact failed_suffix_disk_tip failed (full.index ▸ UInt64.toNat_lt _)
 
-private theorem append_through_le_length {node : Node} {sender recipient prev count append}
+theorem append_through_le_length {node : Node} {sender recipient prev count append}
     (sent : node.makeAppend sender recipient prev count = some append) : append.through ≤ node.entries.length := by
   obtain ⟨_, _, _, boundary, batch⟩ := Node.makeAppend_source sent
   have within : append.request.prevIndex ≤ node.entries.length := by
@@ -136,20 +136,22 @@ private theorem append_through_le_length {node : Node} {sender recipient prev co
 
 /-- Track disk tips and the index limit of packets in flight together.
 The receiver may use a packet after the sender has lost its old log. -/
-private structure Tips (cluster : Cluster) : Prop where
+structure LogTips (cluster : Cluster) : Prop where
   disk : ∀ peer, (cluster.nodes peer).HasDiskTip
   queued : ∀ append, Message.append append ∈ cluster.network → append.through < 2 ^ 64
 
-private theorem tips_update {cluster peer node} (tips : Tips cluster) (tip : node.HasDiskTip) :
-    Tips (cluster.update peer node) := by
+theorem LogTips.initial : LogTips ({} : Cluster) := ⟨fun _ => ⟨rfl, rfl⟩, by simp⟩
+
+private theorem tips_update {cluster peer node} (tips : LogTips cluster) (tip : node.HasDiskTip) :
+    LogTips (cluster.update peer node) := by
   refine ⟨?_, tips.queued⟩
   intro id
   by_cases same : id = peer
   · simpa [Cluster.update, same] using tip
   · simpa [Cluster.update, same] using tips.disk id
 
-private theorem tips_step {voters before after} (tips : Tips before) (taken : StepFacts voters before after) :
-    Tips after := by
+theorem LogTips.step {voters before after} (tips : LogTips before) (taken : StepFacts voters before after) :
+    LogTips after := by
   cases taken with
   | start peer hard campaign started =>
     have ⟨index, term⟩ := startElection_keeps_tip started
@@ -209,8 +211,8 @@ private theorem tips_step {voters before after} (tips : Tips before) (taken : St
   | restart peer => exact tips_update tips (tips.disk peer)
   | unchanged => exact tips
 
-private theorem tips_failed_append {before after slot disk} (tips : Tips before)
-    (taken : failAppend before slot disk = some after) : Tips after := by
+theorem LogTips.failed_append {before after slot disk} (tips : LogTips before)
+    (taken : failAppend before slot disk = some after) : LogTips after := by
   obtain ⟨append, stopped, queued, _, failed, rfl⟩ := failAppend_result taken
   have fits := tips.queued append (List.mem_of_getElem? queued)
   exact tips_update tips (failed_append_tip (tips.disk append.recipient) fits failed)
@@ -219,11 +221,11 @@ private theorem tips_failed_append {before after slot disk} (tips : Tips before)
 in the history, including after interrupted suffix writes and replays. -/
 theorem StorageReached.disk_tip {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :
     (cluster.nodes peer).HasDiskTip := by
-  have tips : Tips cluster := by
+  have tips : LogTips cluster := by
     induction reached with
-    | initial => exact ⟨fun _ => ⟨rfl, rfl⟩, by simp⟩
-    | next _ _ taken ih => exact tips_step ih (step_facts taken)
-    | appendFailure _ _ _ taken ih => exact tips_failed_append ih taken
+    | initial => exact LogTips.initial
+    | next _ _ taken ih => exact ih.step (step_facts taken)
+    | appendFailure _ _ _ taken ih => exact ih.failed_append taken
   exact tips.disk peer
 
 theorem disk_tip {voters cluster} (reached : Reached voters cluster) (peer : Peer) :

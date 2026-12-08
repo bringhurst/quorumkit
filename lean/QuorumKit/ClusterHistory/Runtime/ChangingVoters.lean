@@ -1179,4 +1179,102 @@ theorem step_vote_keeps_disk_log {rules : Rules} {before after : Run} {event : E
       ⟨grant.voter, grant.term, grant.term, true⟩
     by_cases same : peer = grant.candidate <;> simp [Run.saveBallot, Cluster.update, Node.diskLog, same, index, term]
 
+private theorem disk_tip_of_same_log {after before : Node} (tip : before.HasDiskTip)
+    (same : after.diskLog = before.diskLog) : after.HasDiskTip := by
+  simp only [Node.diskLog, Prod.mk.injEq] at same
+  exact ⟨by simpa only [same.1, same.2.2] using tip.index, by simpa only [same.1, same.2.1] using tip.term⟩
+
+private theorem Run.start_append_source {run after : Run} {rules : Rules} {peer write append}
+    (taken : run.start rules peer write = some after) (queued : Message.append append ∈ after.cluster.network) :
+    Message.append append ∈ run.cluster.network := by
+  cases online : (run.cluster.nodes peer).online with
+  | false => simp [Run.start, online] at taken
+  | true =>
+    cases saved : writeCampaign (run.replica rules peer) rules.base (rules.slots (run.cluster.nodes peer))
+        peer maxTerm write with
+    | none => simp [Run.start, online, saved] at taken
+    | some result =>
+      cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after <;> simpa using queued
+
+private theorem step_keeps_log_tips {rules : Rules} {before after : Run} {event : Event}
+    (tips : LogTips before.cluster) (taken : step rules before event = some after) : LogTips after.cluster := by
+  cases event
+  case start =>
+    exact ⟨fun id => disk_tip_of_same_log (tips.disk id) (Run.start_keeps_disk_log taken id),
+      fun append queued => tips.queued append (Run.start_append_source taken queued)⟩
+  case request =>
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    exact ⟨fun id => disk_tip_of_same_log (tips.disk id) (deliverVote_keeps_disk_log delivered id),
+      fun append queued => tips.queued append (deliverVote_packet_source delivered (by simp) queued)⟩
+  case reply =>
+    have disk := step_vote_keeps_disk_log trivial taken
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact ⟨fun id => disk_tip_of_same_log (tips.disk id) (disk id), tips.queued⟩
+  case propose peer command =>
+    have disk := Run.propose_keeps_disk_tip tips.disk taken
+    cases admitted : before.admitProposal rules peer command <;>
+      cases assigned : appendLocal (before.replica rules peer) maxTerm <;>
+      simp [step, Run.propose, admitted, assigned] at taken
+    subst after
+    exact ⟨disk, tips.queued⟩
+  case configure peer command change =>
+    have disk := step_local_write_keeps_disk_tip trivial tips.disk taken
+    cases plan : before.planConfiguration rules peer command change <;> simp [step, Run.configure, plan] at taken
+    subst after
+    exact ⟨disk, tips.queued⟩
+  case failConfigure peer command change survives =>
+    have disk := step_local_write_keeps_disk_tip trivial tips.disk taken
+    cases plan : before.planConfiguration rules peer command change <;> cases survives <;>
+      simp [step, Run.configure, plan] at taken <;> subst after <;> exact ⟨disk, tips.queued⟩
+  case send peer recipient prev count =>
+    cases role : (before.replica rules peer).role <;>
+      cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
+      simp [step, Run.send, role, packet] at taken
+    obtain ⟨_, rfl⟩ := taken
+    refine ⟨tips.disk, ?_⟩
+    intro append queued
+    rcases List.mem_cons.mp queued with new | old
+    · cases Message.append.inj new
+      exact Nat.lt_of_le_of_lt (append_through_le_length packet) ((tips.disk peer).index ▸ UInt64.toNat_lt _)
+    · exact tips.queued append old
+  case count slot =>
+    cases packet : before.cluster.network[slot]? with
+    | none => simp [step, Run.count, packet] at taken
+    | some message =>
+      cases message with
+      | acknowledged append =>
+        cases role : (before.replica rules append.sender).role <;> simp [step, Run.count, packet, role] at taken
+        obtain ⟨_, rfl⟩ := taken
+        refine ⟨?_, tips.queued⟩
+        intro id
+        by_cases same : id = append.sender <;> simpa [Cluster.update, Node.recordMatch, same] using tips.disk id
+      | _ => simp [step, Run.count, packet] at taken
+  case commit peer =>
+    cases role : (before.replica rules peer).role <;> simp [step, Run.commit, role] at taken
+    obtain ⟨_, rfl⟩ := taken
+    split <;> split <;> refine ⟨?_, tips.queued⟩ <;> intro id <;> by_cases same : id = peer <;>
+      simpa [Cluster.recordCommit, Cluster.update, same] using tips.disk id
+  case append | restart =>
+    obtain ⟨_, advanced, rfl⟩ := Option.map_eq_some_iff.mp taken
+    exact tips.step (step_facts advanced)
+  case drop slot =>
+    cases Option.some.inj taken
+    exact tips.step (.drop (voters := []) slot)
+  case crash peer =>
+    cases Option.some.inj taken
+    exact tips.step (.crash (voters := []) peer)
+  case failAppend =>
+    obtain ⟨_, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
+    exact tips.failed_append failed
+
+/-- The index and term used in a campaign are those of the last disk
+record. This remains true through replay, partial writes, and restart. -/
+theorem Reached.disk_tip {rules : Rules} {run : Run} (reached : Reached rules run) (peer : Peer) :
+    (run.cluster.nodes peer).HasDiskTip := by
+  have tips : LogTips run.cluster := by
+    induction reached with
+    | initial => exact LogTips.initial
+    | next _ _ taken ih => exact step_keeps_log_tips ih taken
+  exact tips.disk peer
+
 end QuorumKit.ClusterHistory.Changing
