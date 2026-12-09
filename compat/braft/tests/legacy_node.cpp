@@ -2974,6 +2974,11 @@ int main(int argc, char** argv) {
 #endif
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  if (argc == 2 && std::string_view(argv[1]) == "snapshot-catchup-local") {
+    CatchUpFromSnapshot(SnapshotCatchUp::kLocal);
+    return 0;
+  }
+
   if (argc == 4 && std::string_view(argv[1]) == "copy-snapshot-fixture") {
     std::unique_ptr<braft::SnapshotStorage> storage(braft::SnapshotStorage::create(argv[2]));
     assert(storage && storage->init() == 0);
