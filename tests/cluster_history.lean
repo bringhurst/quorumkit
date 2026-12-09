@@ -537,7 +537,6 @@ example : (runApplication (withReadMarker ++ [.raft (.sendAppend 2 3 2 1), .raft
 private def oldSnapshotLog : SnapshotRecovery.Disk :=
   ⟨3, [{ term := 1, command := 41 }, { term := 1, command := 51 }, { term := 1, command := 61 }]⟩
 
-example : oldSnapshotLog.recoverSuffix 5 1 true = some [{ term := 1, command := 61 }] := by decide
 example : oldSnapshotLog.recoverSuffix 5 2 false = none := by decide
 example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 2 }).recoverSuffix 5 2 true =
     some [] := by decide
@@ -551,7 +550,14 @@ example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 1 }).rec
   let state : ReplicaState := { hard := ⟨2, some 1, 1, 6⟩, role := .follower }
   have planned : installSnapshot state 5 6 1 (oldSnapshotLog.termAt 6) = some (state, false) := rfl
   have published := SnapshotRecovery.Published.install_cut (disk := oldSnapshotLog) rfl planned 1
-  exact published.recover (by decide)
+  exact published.recover_native_install (keep := false) (state := state) (committed := 5) rfl rfl (by decide)
+
+/-- An image below the last local entry can keep the suffix. A crash
+before the first index moves must reopen with those same records. -/
+example : oldSnapshotLog.recoverSuffix 5 1 true = some [{ term := 1, command := 61 }] := by
+  let state : ReplicaState := { hard := ⟨2, some 1, 1, 6⟩, role := .follower }
+  exact SnapshotRecovery.Published.recover_native_install (keep := true) (state := state)
+    (disk := oldSnapshotLog) (index := 5) (committed := 4) (term := 1) rfl rfl (by decide) .unchanged
 
 private def jointImage : Membership := ⟨5, .joint [1, 2, 3] [4, 5, 6]⟩
 

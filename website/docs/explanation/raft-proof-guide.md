@@ -881,8 +881,11 @@ no entries beyond the image. The second case includes a match at the
 local tip. [SnapshotRecovery.lean][snapshot-recovery] shows that reopen
 selects the same suffix if removal stops partway or the first index has
 already advanced. Interrupted retries can leave a shorter old log. The
-proof assumes durable publication and a verified image. Image bytes
-and host restoration are outside this model.
+proof assumes durable publication and a verified image.
+`Published.recover_native_install` takes the keep or discard result from
+the Lean export called by C. It shows that reopen finds the same suffix
+as a completed install. Image bytes and host restoration are outside
+this model.
 
 [SnapshotVoters.lean][snapshot-voters] scans the suffix selected by
 reopen. A conflicting old configuration can still be on disk after a
