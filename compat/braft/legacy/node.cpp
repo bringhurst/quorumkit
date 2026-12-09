@@ -282,21 +282,21 @@ class NodeImpl final {
             CallbackScope callback;
             return compat::legacy::SaveSnapshot(*machine_, writer, manifest);
           },
-          [this](auto& reader) {
-            CallbackScope callback;
-            EndLeadership({EPERM, "Node is restoring a snapshot"});
-            const int status = machine_->on_snapshot_load(&reader);
-            return status < 0 ? std::make_error_code(std::errc::io_error)
-                              : std::error_code(status, std::generic_category());
+          [this](auto& reader, const auto& metadata) {
+            return RestoreSnapshot(static_cast<int64_t>(metadata.position.index), metadata.voters.peers,
+                                   metadata.voters.old_peers.empty(), [&] {
+                                     const int status = machine_->on_snapshot_load(&reader);
+                                     return status < 0 ? std::make_error_code(std::errc::io_error)
+                                                       : std::error_code(status, std::generic_category());
+                                   });
           },
           {.file_system = snapshot_fs,
            .throttle = options.snapshot_throttle ? options.snapshot_throttle->get() : nullptr,
            .export_image = std::move(export_image)});
     } else if (snapshots) {
       callbacks.load = [this](const auto& directory, const auto& manifest) {
-        CallbackScope callback;
-        EndLeadership({EPERM, "Node is restoring a snapshot"});
-        return compat::legacy::LoadSnapshot(*machine_, directory, manifest);
+        return RestoreSnapshot(manifest.index, manifest.peers, manifest.old_peers.empty(),
+                               [&] { return compat::legacy::LoadSnapshot(*machine_, directory, manifest); });
       };
       callbacks.capture = [this](const auto& directory, auto& files) {
         CallbackScope callback;
@@ -623,6 +623,28 @@ class NodeImpl final {
     uint64_t term;
     Closure* done;
   };
+
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  template <typename Load>
+  std::error_code RestoreSnapshot(int64_t index, std::span<const std::string> peers, bool stable, Load load) {
+    std::vector<PeerId> voters;
+    if (stable && !DecodeVoters(peers, voters)) {
+      return std::make_error_code(std::errc::illegal_byte_sequence);
+    }
+
+    CallbackScope callback;
+    EndLeadership({EPERM, "Node is restoring a snapshot"});
+    if (auto error = load()) {
+      return error;
+    }
+
+    if (stable) {
+      machine_->on_configuration_committed(Configuration(voters), index);
+    }
+
+    return {};
+  }
+#endif
 
   std::error_code ApplyEntry(uint64_t index, const compat::StoredLogRecord& entry) {
     CallbackScope callback;
