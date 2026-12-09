@@ -5206,4 +5206,33 @@ theorem Reached.disk_commits_agree {rules : Rules} {run : Run} (reached : Reache
   · have shared := take_eq_of_common_prefix (Nat.le_trans right yFits) intoA (List.prefix_refl _)
     exact take_eq_of_common_prefix (by simp [List.length_take_of_le (Nat.le_trans right yFits)]) (shared ▸ atA) atB
 
+/-- A commit can name a prefix after the writer's disk no longer has
+it. Compare the disk at the commit step with the receiver's disk now. -/
+theorem Reached.commit_matches_disk {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) (peer : Peer) :
+    TermPrefixesAgree record.entries (run.cluster.nodes peer).entries := by
+  obtain ⟨before, _, source, later, committed, choice⟩ := reached.commit_has_quorum recorded
+  have path : Continues rules before run := (Continues.next .here _ committed).trans later
+  have unique := reached.safe_history.unique_writes
+  have origin := (source.prefix_origins (unique.of_subset path.keeps_proposals)).disk record.leader
+  have traced := traces_of_prefix origin (choice.chosen.symm ▸ List.take_prefix record.index _)
+  exact Traces.agree unique (traced.carry path.keeps_proposals) ((reached.prefix_origins unique).disk peer)
+
+/-- If the receiver has learned commit through an index, it agrees with
+any recorded commit that reaches the same index. -/
+theorem Reached.known_commit_matches_record {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) (peer : Peer) {index : Nat}
+    (known : index ≤ (run.cluster.nodes peer).committed) (covered : index ≤ record.entries.length) :
+    (run.cluster.nodes peer).entries.take index = record.entries.take index := by
+  by_cases empty : index = 0
+  · simp [empty]
+  have positive := Nat.pos_of_ne_zero empty
+  obtain ⟨source, chosen, fits, copied⟩ := reached.node_commit_has_prefix reached.safe_history.unique_writes peer
+    (Nat.lt_of_lt_of_le positive known)
+  have disk := take_eq_of_common_prefix (through := index) (by simpa only [List.length_take_of_le fits] using known)
+    copied (List.take_prefix _ _)
+  rcases reached.commit_prefixes_compare chosen recorded with intoRecord | intoSource
+  · exact disk.trans (take_eq_of_common_prefix (Nat.le_trans known fits) (List.prefix_refl _) intoRecord)
+  · exact disk.trans (take_eq_of_common_prefix covered intoSource (List.prefix_refl _))
+
 end QuorumKit.ClusterHistory.Changing
