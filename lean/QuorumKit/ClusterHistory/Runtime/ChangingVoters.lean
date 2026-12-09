@@ -5146,4 +5146,64 @@ theorem Reached.safe_history {rules : Rules} {run : Run} (reached : Reached rule
       exact reached.writes_same_writer_term_index first second (owner a oldA term.symm).symm term index
     · exact known.unique_writes a oldA b oldB term index
 
+private theorem Reached.commit_prefix_in_newer_term {rules : Rules} {run : Run} (reached : Reached rules run)
+    {a b : CommitRecord} (first : a ∈ run.cluster.commits) (second : b ∈ run.cluster.commits)
+    (older : a.term < b.term) : a.entries <+: b.entries := by
+  obtain ⟨_, _, atChoice, later, taken, choice⟩ := reached.commit_has_quorum second
+  obtain ⟨win, won, _, term, starts⟩ := choice.writer_win atChoice
+  have elected := ((Continues.next .here _ taken).trans later).wins_subset won
+  exact (reached.safe_history.leader_complete win elected a first (term.symm ▸ older)).trans starts
+
+/-- The chosen prefixes agree through the shorter one. A newer writer
+starts with the earlier commit. Commits in one term use one writer. -/
+theorem Reached.commit_prefixes_compare {rules : Rules} {run : Run} (reached : Reached rules run)
+    {a b : CommitRecord} (first : a ∈ run.cluster.commits) (second : b ∈ run.cluster.commits) :
+    a.entries <+: b.entries ∨ b.entries <+: a.entries := by
+  by_cases inOrder : a.term ≤ b.term
+  · rcases UInt64.lt_or_eq_of_le inOrder with older | same
+    · exact Or.inl (reached.commit_prefix_in_newer_term first second older)
+    obtain ⟨electionA, wonA, ownerA, roundA⟩ := reached.commit_writer_in_term first
+    obtain ⟨electionB, wonB, ownerB, roundB⟩ := reached.commit_writer_in_term second
+    have leader := reached.safe_history.election_agrees electionA wonA electionB wonB
+      (roundA.trans (same.trans roundB.symm))
+    have writer : a.leader = b.leader := ownerA.symm.trans (leader.trans ownerB)
+
+    obtain ⟨_, _, atA, laterA, tookA, chooseA⟩ := reached.commit_has_quorum first
+    obtain ⟨_, _, atB, laterB, tookB, chooseB⟩ := reached.commit_has_quorum second
+    obtain ⟨write, member, owner, term, chosen⟩ := chooseA.original_write atA
+    have recorded := ((Continues.next .here _ tookA).trans laterA).keeps_proposals member
+    exact chosen ▸ chooseB.compare_own_write atB ((Continues.next .here _ tookB).trans laterB)
+      recorded (owner.trans writer) (term.trans same)
+  · have older : b.term < a.term := UInt64.lt_iff_toNat_lt.mpr
+      (Nat.lt_of_not_ge fun order => inOrder (UInt64.le_iff_toNat_le.mpr order))
+    exact Or.inr (reached.commit_prefix_in_newer_term second first older)
+
+private theorem take_eq_of_common_prefix {entries a b : List Entry} {through : Nat}
+    (fits : through ≤ entries.length) (left : entries <+: a) (right : entries <+: b) : a.take through = b.take through := by
+  have cut {log : List Entry} (has : entries <+: log) : entries.take through = log.take through := by
+    rw [List.prefix_iff_eq_take.mp has, List.take_take, Nat.min_eq_left fits]
+  exact (cut left).symm.trans (cut right)
+
+/-- Two replicas that learned a commit through an index have the same
+prefix through that index. The replicas can have learned it in different
+terms and from different current voter sets. -/
+theorem Reached.disk_commits_agree {rules : Rules} {run : Run} (reached : Reached rules run)
+    (a b : Peer) (through : Nat) (left : through ≤ (run.cluster.nodes a).committed)
+    (right : through ≤ (run.cluster.nodes b).committed) :
+    (run.cluster.nodes a).entries.take through = (run.cluster.nodes b).entries.take through := by
+  by_cases empty : through = 0
+  · simp [empty]
+  have positive := Nat.pos_of_ne_zero empty
+  have unique := reached.safe_history.unique_writes
+  obtain ⟨x, first, xFits, copiedA⟩ := reached.node_commit_has_prefix unique a (Nat.lt_of_lt_of_le positive left)
+  obtain ⟨y, second, yFits, copiedB⟩ := reached.node_commit_has_prefix unique b (Nat.lt_of_lt_of_le positive right)
+
+  have atA := (List.take_prefix_take_left left).trans copiedA
+  have atB := (List.take_prefix_take_left right).trans copiedB
+  rcases reached.commit_prefixes_compare first second with intoB | intoA
+  · have shared := take_eq_of_common_prefix (Nat.le_trans left xFits) (List.prefix_refl _) intoB
+    exact take_eq_of_common_prefix (by simp [List.length_take_of_le (Nat.le_trans left xFits)]) atA (shared.symm ▸ atB)
+  · have shared := take_eq_of_common_prefix (Nat.le_trans right yFits) intoA (List.prefix_refl _)
+    exact take_eq_of_common_prefix (by simp [List.length_take_of_le (Nat.le_trans right yFits)]) (shared ▸ atA) atB
+
 end QuorumKit.ClusterHistory.Changing

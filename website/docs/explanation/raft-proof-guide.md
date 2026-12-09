@@ -343,6 +343,11 @@ the drained logs and a grant at the shared voter force that commit
 into the later winner's starting log. With all earlier commits present,
 two winners in the same term can only name one candidate.
 
+`Changing.Reached.commit_prefixes_compare` shows that the two records
+agree through the shorter commit. `Changing.Reached.disk_commits_agree`
+traces a learned commit index back to those records. Replicas agree
+through the index they both know, including after reopen and replay.
+
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not
