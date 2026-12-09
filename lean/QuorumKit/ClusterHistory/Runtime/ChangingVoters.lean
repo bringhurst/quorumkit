@@ -819,6 +819,22 @@ def step (rules : Rules) (run : Run) : Event → Option Run
   | .crash peer => (ClusterHistory.step [] run.cluster (.crash peer)).map fun cluster => { run with cluster }
   | .restart peer => (ClusterHistory.step [] run.cluster (.restart peer)).map fun cluster => { run with cluster }
 
+/-- A leader can send its full logical prefix through the given index.
+The storage view may represent part of that prefix with a snapshot. -/
+theorem Run.send_prefix {rules : Rules} {run : Run} {sender recipient : Peer} (through : Nat)
+    {voters campaign} {won : elected voters campaign = true}
+    (leading : (run.replica rules sender).role = .leader voters campaign won)
+    (online : (run.cluster.nodes sender).online = true) (other : sender ≠ recipient) :
+    let node := run.cluster.nodes sender
+    let append : Append := { sender, recipient, term := node.hard.term, request := {
+      prevIndex := 0
+      prevTerm := 0
+      entries := node.entries.take through
+      leaderCommit := node.committed } }
+    step rules run (.send sender recipient 0 through) =
+      some { run with cluster := { run.cluster with network := .append append :: run.cluster.network } } := by
+  simp [step, Run.send, leading, online, other, Node.makeAppend, termAt, Node.log, commandLog]
+
 private theorem step_keeps_ledger {rules : Rules} {before after : Run} {event : Event}
     (ledger : GrantHistory.Ledger before.cluster) (taken : step rules before event = some after) :
     GrantHistory.Ledger after.cluster := by

@@ -1778,6 +1778,27 @@ example {run : Run} (played : play sentImage = some run) {record : CommitRecord}
     (Nat.le_refl 8) (show 6 < 8 by decide) beforeImage online current boundary published
   exact ⟨after, continued.reached reached, commit, ack⟩
 
+example {run : Run} (played : play relearnAfterHandoff = some run) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) {voters campaign} {won : elected voters campaign = true}
+    (leading : (run.replica rules 3).role = .leader voters campaign won)
+    (sending : (run.cluster.nodes 3).online = true) (receiving : (run.cluster.nodes 2).online = true)
+    (advertised : 8 ≤ (run.cluster.nodes 3).committed) (beforeImage : (run.cluster.nodes 2).committed ≤ 8)
+    (current : (run.cluster.nodes 2).hard.term ≤ (run.cluster.nodes 3).hard.term)
+    {last : Entry} (boundary : record.entries[7]? = some last) :
+    ∃ after, Reached rules after ∧ (after.cluster.nodes 2).committed = 8 := by
+  have reached := play_reaches relearnAfterHandoff .initial played
+  have published := SnapshotRecovery.Published.unchanged (disk := run.snapshotDisk 2 6)
+    (index := 8) (term := last.term)
+  obtain ⟨after, _, continued, _, _, applied⟩ := reached.install_committed_image recorded leading sending receiving
+    (by decide) (show 6 < 8 by decide) advertised beforeImage current boundary published
+  exact ⟨after, continued.reached reached, applied⟩
+
+private def afterImage : List Event := sentImage ++ [.append 0, .crash 3, .restart 3, .start 3 .written,
+  .propose 3 100, .commit 3, .propose 3 302, .commit 3, .send 3 2 8 2, .append 0]
+
+#guard (play afterImage).map (fun run =>
+    ((run.cluster.nodes 2).entries[9]?.map Entry.command, (run.cluster.nodes 2).committed)) = some (some 302, 10)
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing
