@@ -1152,7 +1152,24 @@ example {voting after : Run} (played : play (jointCampaign ++ [.crash 2]) = some
     (play_reaches _ .initial played).new_grant_compares_records delivered sent
   exact ⟨starting, reached, compared⟩
 
-private def grantSurvives : List Event := jointCampaign ++ [.request 0 .written, .crash 1, .restart 1, .drop 1]
+private def beforeJointReply : List Event := [.crash 1, .restart 1, .drop 1]
+
+#guard (play (jointCampaign ++ [.request 0 .written] ++ beforeJointReply)).bind (fun run => do
+    let .candidate _ campaign := (run.replica rules 2).role | none
+    let grant ← run.cluster.grants.head?
+    some (campaign.term, (run.cluster.nodes 2).entries.map Entry.command, grant.voter, grant.term, grant.candidate)) =
+  some (2, [100, 101], 1, 2, 2)
+
+example {voting voted counting : Run} (played : play jointCampaign = some voting)
+    (cast : step rules voting (.request 0 .written) = some voted)
+    (missing : (⟨1, 2, 2⟩ : Grant) ∉ voting.cluster.grants) (recorded : (⟨1, 2, 2⟩ : Grant) ∈ voted.cluster.grants)
+    (waited : beforeJointReply.foldlM (step rules) voted = some counting) {configuration campaign}
+    (role : (counting.replica rules 2).role = .candidate configuration campaign) (term : 2 = campaign.term) :
+    LogAtLeastAsCurrent (counting.cluster.nodes 2).entries (voting.cluster.nodes 1).entries :=
+  (play_reaches _ .initial played).remote_grant_compares_waiting_log cast missing recorded (by decide)
+    (play_continues _ .here waited) role term
+
+private def grantSurvives : List Event := jointCampaign ++ [.request 0 .written] ++ beforeJointReply
 
 #guard (play grantSurvives).bind (fun run => (run.cluster.network[0]?).map fun
   | .grant grant => (grant.voter, grant.candidate, grant.term)
