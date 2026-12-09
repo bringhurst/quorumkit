@@ -497,6 +497,12 @@ private def Run.admitProposal (run : Run) (rules : Rules) (peer : Peer) (command
       | .joint .. => none
       | .stable _ => if current.index ≤ node.committed then pure () else none
 
+private theorem Run.admitted_proposal_is_not_configuration {run : Run} {rules : Rules} {peer command result}
+    (admitted : run.admitProposal rules peer command = some result) :
+    (rules.decode command).configuration = none := by
+  cases online : (run.cluster.nodes peer).online <;>
+    cases decoded : rules.decode command <;> simp [Run.admitProposal, online, decoded, Command.configuration] at admitted ⊢
+
 private def Run.propose (run : Run) (rules : Rules) (peer : Peer) (command : Nat) : Option Run := do
   run.admitProposal rules peer command
   let next ← appendLocal (run.replica rules peer) maxTerm
@@ -2506,6 +2512,8 @@ private structure LocalWrite (rules : Rules) (before after : Run) (write : Propo
   leader : ∃ voters campaign won, (before.replica rules write.leader).role = .leader voters campaign won
   written : (after.cluster.nodes write.leader).entries = write.prior ++ [write.entry]
   durableTerm : (after.cluster.nodes write.leader).hard.term = write.entry.term
+  planned : (rules.decode write.entry.command).configuration ≠ none →
+    ∃ change next, before.planConfiguration rules write.leader write.entry.command change = some next
   other : ∀ peer, peer ≠ write.leader →
     (after.cluster.nodes peer).entries = (before.cluster.nodes peer).entries
 
@@ -2522,7 +2530,9 @@ private theorem LocalWrite.campaign {rules : Rules} {before after : Run} {write 
 private theorem Run.wrote_local {rules : Rules} (before : Run) (peer : Peer) (command : Nat)
     (next : ReplicaState) (stops : Bool)
     (term : next.hard.term = (before.cluster.nodes peer).hard.term)
-    (leader : ∃ voters campaign won, (before.replica rules peer).role = .leader voters campaign won) :
+    (leader : ∃ voters campaign won, (before.replica rules peer).role = .leader voters campaign won)
+    (planned : (rules.decode command).configuration ≠ none →
+      ∃ change replica, before.planConfiguration rules peer command change = some replica) :
     ∃ write, LocalWrite rules before
       (if stops then (before.writeLocal peer command next).stop peer else before.writeLocal peer command next) write := by
   refine ⟨⟨peer, (before.cluster.nodes peer).entries, ⟨(before.cluster.nodes peer).hard.term, command⟩⟩, ?_⟩
@@ -2530,7 +2540,7 @@ private theorem Run.wrote_local {rules : Rules} (before : Run) (peer : Peer) (co
     exact ⟨rfl, rfl, rfl, leader,
       by simp [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, Node.afterCrash],
       by simpa [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, Node.afterCrash] using term,
-      fun id other => by simp [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, other]⟩
+      planned, fun id other => by simp [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, other]⟩
 
 -- A failed append can leave a prefix of either log. Only a local write
 -- introduces a record that was absent from both disk and the network.
@@ -2558,7 +2568,7 @@ private theorem Run.configuration_write {rules : Rules} {before after : Run} {pe
       cases role : (before.replica rules peer).role <;> simp [activeMembership, role] at active
       exact ⟨_, _, _, rfl⟩
     have written := fun stops => before.wrote_local peer command next stops
-      (by simpa only [Run.replica_hard] using term) leader
+      (by simpa only [Run.replica_hard] using term) leader (fun _ => ⟨change, next, plan⟩)
     cases result with
     | synced =>
       simp [Run.configure, plan] at taken
@@ -2641,6 +2651,7 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
       exact ⟨_, _, _, rfl⟩
     obtain ⟨_, recorded⟩ := before.wrote_local peer command _ false
       (by simpa only [Run.replica_hard] using term) leader
+      (fun configuration => (configuration (Run.admitted_proposal_is_not_configuration admitted)).elim)
     exact .noNewCommits (.localWrite recorded) rfl
   case configure | failConfigure =>
     obtain ⟨disks, commits⟩ := Run.configuration_write taken
@@ -2979,6 +2990,53 @@ theorem Reached.write_has_leader {rules : Rules} {run : Run} (reached : Reached 
         exact ⟨voters, campaign, writer, (prior.ballots_at_term _ _ active).trans written.term.symm, won,
           fun voter counted => step_grants_subset taken (votes voter counted)⟩
       · exact carry old
+
+/-- A configuration record, including one that survives an interrupted
+local write, follows a planned change from a drained log. The commit
+index here is the writer's knowledge at the write. -/
+theorem Reached.configuration_write_drained {rules : Rules} {run : Run} (reached : Reached rules run)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals) {voters : Configuration}
+    (decoded : (rules.decode write.entry.command).configuration = some voters) :
+    ∃ before after event, Reached rules before ∧ step rules before event = some after ∧
+      Continues rules after run ∧ after.cluster.proposals = write :: before.cluster.proposals ∧
+      write.prior = (before.cluster.nodes write.leader).entries ∧
+      write.prior.length ≤ (before.cluster.nodes write.leader).committed ∧
+      ∃ change, planMembership (rules.membership (before.cluster.nodes write.leader))
+        write.prior.length (write.prior.length + 1) change = some ⟨write.prior.length + 1, voters⟩ := by
+  induction reached with
+  | initial => simp at recorded
+  | next prior event taken known =>
+    rename_i before after
+    cases (step_writes taken).proposals with
+    | inl same =>
+      obtain ⟨start, saved, writing, reachedStart, took, later, added, log, drained, planned⟩ := known (same ▸ recorded)
+      exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, drained, planned⟩
+    | inr made =>
+      obtain ⟨added, written⟩ := made
+      rw [written.added] at recorded
+      rcases List.mem_cons.mp recorded with rfl | old
+      · obtain ⟨change, next, planned⟩ := written.planned (by simp [decoded])
+        obtain ⟨appended, expected, expectedActive, expectedVoters⟩ := Run.configurationPlan planned
+        obtain ⟨current, updated, active, target, index, plan⟩ := appendMembership_has_plan _ _ _ _ _ appended
+        have votersEq := Option.some.inj (decoded.symm.trans expectedVoters)
+        have updatedEq := Option.some.inj (expectedActive.symm.trans target)
+        have tip := (prior.disk_tip write.leader).index
+        have drained := congrArg UInt64.toNat (appendMembership_drains_log _ _ _ _ _ appended)
+        rw [Run.replica_hard, tip, ← written.prior] at index drained
+        rw [Run.activeMembership_from_disk active, drained, index, ← updatedEq] at plan
+        have expectedPlan : expected = ⟨write.prior.length + 1, voters⟩ := by
+          have position := (congrArg Membership.index updatedEq).trans index
+          cases expected with
+          | mk offset configuration =>
+            change offset = write.prior.length + 1 at position
+            change voters = configuration at votersEq
+            rw [position, ← votersEq]
+
+        refine ⟨before, after, event, prior, taken, .here, written.added, written.prior, ?_, change, expectedPlan ▸ plan⟩
+        rw [← drained, UInt64.toNat_ofNat']
+        exact Nat.mod_le _ _
+      · obtain ⟨start, saved, writing, reachedStart, took, later, added, log, drained, planned⟩ := known old
+        exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, drained, planned⟩
 
 /-- Find the step that added a recorded commit, the current-term entry
 it chose, and the quorum of scores under the voters on that leader's disk. -/

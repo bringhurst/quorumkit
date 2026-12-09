@@ -178,7 +178,11 @@ A campaign still live in the same term keeps its log through each step.
 cannot write two records at the same index in one term.
 `Changing.Reached.write_has_leader` identifies the ballot that authorized
 each original write. The trace covers configuration records that survive
-a failed sync. `Changing.Reached.disk_entry_origin` and
+a failed sync. `Changing.Reached.configuration_write_drained` finds the
+plan for a configuration entry and the writer's commit index at the
+write. The old log fits within that index. Reopening drops the local
+commit index. The write stays in the history.
+`Changing.Reached.disk_entry_origin` and
 `Changing.Reached.queued_entry_origin` link records on disk and in
 append requests to original writes with the same index, term and command.
 An interrupted append can copy records without sending a reply. A queued
