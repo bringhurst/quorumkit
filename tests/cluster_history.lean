@@ -1672,6 +1672,29 @@ example {run : Run} (played : play relearnAfterHandoff = some run)
     (run.cluster.nodes 2).entries.take 7 = (run.cluster.nodes 3).entries.take 7 :=
   (play_reaches relearnAfterHandoff .initial played).disk_commits_agree 2 3 7 follower leader
 
+private def applyAfterHandoff : List AppliedRun.Action :=
+  relearnAfterHandoff.map .raft ++ [.apply 2, .apply 2, .apply 3, .apply 3, .raft (.crash 2), .raft (.restart 2),
+    .raft (.send 3 2 7 0), .raft (.append 0), .apply 2, .apply 2]
+
+#guard (applyAfterHandoff.foldlM (AppliedRun.step rules) {}).map (fun app =>
+    (app.history.map fun applied => (applied.peer, applied.index, applied.entry.command))) =
+    some [(2, 2, 101), (2, 1, 100), (3, 2, 101), (3, 1, 100), (2, 2, 101), (2, 1, 100)]
+
+private theorem applied_play_reaches {before after : AppliedRun} (events : List AppliedRun.Action)
+    (reached : AppliedRun.Reached rules before) (played : events.foldlM (AppliedRun.step rules) before = some after) :
+    AppliedRun.Reached rules after := by
+  induction events generalizing before with
+  | nil => simp at played; exact played ▸ reached
+  | cons action more ih =>
+    cases taken : before.step rules action with
+    | none => simp [List.foldlM_cons, taken] at played
+    | some next => exact ih (.next reached action taken) (by simpa [List.foldlM_cons, taken] using played)
+
+example {app : AppliedRun} (played : applyAfterHandoff.foldlM (AppliedRun.step rules) {} = some app)
+    {a b : ApplyRecord} (first : a ∈ app.history) (second : b ∈ app.history) (index : a.index = b.index) :
+    a.entry = b.entry :=
+  (applied_play_reaches applyAfterHandoff .initial played).apply_records_agree first second index
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing
