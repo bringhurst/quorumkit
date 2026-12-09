@@ -100,6 +100,33 @@ theorem Reached.data_scheduled {rules : Rules} {last : Run} (reached : Reached r
   · simp [Run.clientLog, command]
   · simp [Rules.clientEntry, data]
 
+/-- A scheduled write has one original proposal, including when the
+caller did not get a reply. The term and offset identify that proposal. -/
+theorem Reached.scheduled_write_origin {rules : Rules} {last : Run} (reached : Reached rules last)
+    {reads : List (ReadObservation α)} {index command : Nat}
+    (scheduled : Scheduled.write index command ∈ scheduleFrom reads 0 (last.clientLog rules)) :
+    ∃ write ∈ last.cluster.proposals, write.prior.length + 1 = index ∧ write.entry.command = command ∧
+      (committedEntries last.cluster.commits)[write.prior.length]? = some write.entry ∧
+      ∀ other ∈ last.cluster.proposals, other.prior.length + 1 = index → other.entry.term = write.entry.term → other = write := by
+  obtain ⟨offset, _, projected, data, atIndex⟩ := Client.write_mem_scheduleFrom.mp scheduled
+  rw [Run.clientLog, List.getElem?_map] at projected
+  cases original : (committedEntries last.cluster.commits)[offset]? with
+  | none => simp [original] at projected
+  | some entry =>
+    simp only [original, Option.map_some] at projected
+    cases (Option.some.inj projected).symm
+    have commandEq : entry.command = command := by
+      cases tag : rules.decode entry.command <;> simp [Rules.clientEntry, tag] at data
+      exact data
+    rcases committedEntries_source last.cluster.commits with empty | ⟨record, logged, same⟩
+    · simp [empty] at original
+    · obtain ⟨write, wrote, position, proposal⟩ := reached.commit_entry_origin logged (same ▸ original)
+      refine ⟨write, wrote, by omega, proposal ▸ commandEq, ?_, ?_⟩
+      · simpa [position, proposal] using original
+      · intro other submitted slot term
+        have sameSlot : other.prior.length = write.prior.length := by omega
+        exact reached.safe_history.unique_writes other submitted write wrote term sameSlot
+
 /-- A new caller's data entry follows the entire commit at invocation.
 This applies when a reply is lost after the proposal commits. -/
 theorem Continues.write_index_after_invocation {rules : Rules} {invoked last : Run}
