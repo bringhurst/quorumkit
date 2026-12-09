@@ -234,9 +234,10 @@ The configuration history is a helper for braft callers. Raft decisions
 use the replica's configuration from the log.
 
 Pass a custom `LogStorage` with `NodeOptions::log_storage` in this build.
-The shim ignores `log_uri` when given a store. Set `node_owns_log_storage`
-to false to keep ownership. Keep the store alive until the Node has shut
-down and joined. You can also register a factory with
+The shim ignores `log_uri` when given a store. It closes an owned store
+before the `Node::shutdown` completion runs. Set `node_owns_log_storage`
+to false to keep ownership. Keep a borrowed store alive until the Node
+has shut down and joined. You can also register a factory with
 `braft::log_storage_extension()` and name it in `log_uri`.
 Keep the registered prototype alive for the life of the process. The shim
 reserves the replica route and locks the metadata and snapshot directories
