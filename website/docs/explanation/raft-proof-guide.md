@@ -907,8 +907,10 @@ image into its committed entries. A single logical append from index
 zero gives the same log and commit index as reopen after publication.
 `Changing.Reached.deliver_snapshot_as_append` takes that step in the
 history once the caller pairs the image with a current queued request.
-Later votes and commits can use the resulting log. No append is sent
-on the wire by this projection.
+`Changing.Reached.install_committed_image` constructs the send and
+receive steps from a leader's current committed prefix. This allows
+later elections and commits to use the reopened log. The steps compare
+logical logs. They send no append on the wire.
 
 ## End-to-end proof work
 

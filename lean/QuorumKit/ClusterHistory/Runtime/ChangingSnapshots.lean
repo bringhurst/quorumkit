@@ -171,4 +171,45 @@ theorem Reached.deliver_snapshot_as_append {rules : Rules} {run : Run} (reached 
   · simpa [after, Cluster.handleAppend, Cluster.update, Node.log] using congrArg LogView.committed log
   · simp [after, Cluster.handleAppend, accepted]
 
+/-- A current leader can send a committed image as a logical append. The
+commit comparison ties the previously captured prefix to the sender's
+log at send time. Reopen then continues the same history at the receiver. -/
+theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {sender recipient : Peer}
+    {voters campaign} {won : elected voters campaign = true}
+    (leading : (run.replica rules sender).role = .leader voters campaign won)
+    (sending : (run.cluster.nodes sender).online = true) (receiving : (run.cluster.nodes recipient).online = true)
+    (other : sender ≠ recipient) {base offset : Nat} (advances : base < offset + 1)
+    (advertised : offset + 1 ≤ (run.cluster.nodes sender).committed)
+    (beforeImage : (run.cluster.nodes recipient).committed ≤ offset + 1)
+    (current : (run.cluster.nodes recipient).hard.term ≤ (run.cluster.nodes sender).hard.term)
+    {last : Entry} (boundary : record.entries[offset]? = some last) {disk : SnapshotRecovery.Disk}
+    (published : SnapshotRecovery.Published (run.snapshotDisk recipient base) (offset + 1) last.term disk) :
+    ∃ after suffix, Continues rules run after ∧
+      disk.recoverSuffix (offset + 1) last.term true = some suffix ∧
+      (after.cluster.nodes recipient).entries = record.entries.take (offset + 1) ++ suffix ∧
+      (after.cluster.nodes recipient).committed = offset + 1 := by
+  let node := run.cluster.nodes sender
+  let append : Append := { sender, recipient, term := node.hard.term, request := {
+    prevIndex := 0
+    prevTerm := 0
+    entries := node.entries.take (offset + 1)
+    leaderCommit := node.committed } }
+  let queued : Run := { run with cluster := { run.cluster with network := .append append :: run.cluster.network } }
+  have sent : step rules run (.send sender recipient 0 (offset + 1)) = some queued :=
+    Run.send_prefix _ leading sending other
+  have flight : Continues rules run queued := .next .here _ sent
+  have length := (List.getElem?_eq_some_iff.mp boundary).1
+  have samePrefix := reached.known_commit_matches_record recorded sender advertised (Nat.succ_le_of_lt length)
+  have request : append.request = {
+    prevIndex := 0
+    prevTerm := 0
+    entries := record.entries.take (offset + 1)
+    leaderCommit := node.committed } := by simp [append, node, samePrefix]
+  obtain ⟨after, suffix, delivered, recovered, entries, committed, _⟩ :=
+    (flight.reached reached).deliver_snapshot_as_append (show record ∈ queued.cluster.commits from recorded)
+      (show queued.cluster.network[0]? = some (.append append) from rfl)
+      request advertised advances beforeImage receiving current boundary published
+  exact ⟨after, suffix, flight.trans delivered, recovered, entries, committed⟩
+
 end QuorumKit.ClusterHistory.Changing
