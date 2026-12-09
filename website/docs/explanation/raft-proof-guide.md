@@ -176,9 +176,13 @@ that ballot after loss, replay or a change of leaders.
 A campaign still live in the same term keeps its log through each step.
 `Changing.Reached.writes_same_writer_term_index` shows that one replica
 cannot write two records at the same index in one term.
-`Changing.Reached.write_has_leader` identifies the ballot that authorized
-each original write. The trace covers configuration records that survive
-a failed sync. `Changing.Reached.configuration_write_drained` finds the
+`Changing.Reached.write_has_winner` traces each original write to
+its recorded win. The log at that win is a prefix of the log before the
+write. `Changing.Reached.writes_unique_in_term` turns agreement between
+winners into one original write per index in that term. The trace covers
+configuration records that survive a failed sync.
+
+`Changing.Reached.configuration_write_drained` finds the
 plan for a configuration entry and the writer's commit index at the
 write. The old log fits within that index. Reopening drops the local
 commit index. The write stays in the history.

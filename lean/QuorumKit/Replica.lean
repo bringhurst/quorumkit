@@ -44,6 +44,16 @@ private def campaignRole (configuration : Configuration) (campaign : Campaign) :
   else
     .candidate configuration campaign
 
+private theorem campaignRole_waits (configuration : Configuration) (campaign : Campaign) :
+    ∀ voters pending, campaignRole configuration campaign = .candidate voters pending →
+      elected voters pending ≠ true := by
+  intro voters pending role
+  unfold campaignRole at role
+  split at role
+  · contradiction
+  · obtain ⟨rfl, rfl⟩ := Role.candidate.inj role
+    assumption
+
 /-- Start a campaign after the host's election timeout and pre-vote checks.
 The host writes the new hard state before sending requests or acting as leader. -/
 def beginCampaign (state : ReplicaState) (configuration : Configuration) (self maxTerm : UInt64) :
@@ -82,6 +92,19 @@ def receiveVoteReply (state : ReplicaState) (reply : VoteReply) : ReplicaState :
     else
       state
   | _ => state
+
+theorem receiveVoteReply_candidate_waits {state : ReplicaState} {reply : VoteReply} {voters : Configuration}
+    {prior : Campaign} (active : state.role = .candidate voters prior) (waiting : elected voters prior ≠ true)
+    {nextVoters : Configuration} {next : Campaign}
+    (role : (receiveVoteReply state reply).role = .candidate nextVoters next) : elected nextVoters next ≠ true := by
+  simp only [receiveVoteReply, active] at role
+  split at role
+  · split at role
+    · rename_i higher
+      simp [observeTerm, higher] at role
+    · exact campaignRole_waits _ _ _ _ role
+  · obtain ⟨rfl, rfl⟩ := Role.candidate.inj (active.symm.trans role)
+    exact waiting
 
 /-- A candidate without a quorum can win only by adding the reply's
 vote in its own term. -/
@@ -155,6 +178,18 @@ theorem beginCampaign_ballot {state next : ReplicaState} {configuration : Config
   · contradiction
   · split at started
     · exact project started
+    · contradiction
+
+theorem beginCampaign_candidate_waits {state next : ReplicaState} {configuration : Configuration} {self limit : UInt64}
+    (started : beginCampaign state configuration self limit = some next)
+    {voters : Configuration} {campaign : Campaign} (role : next.role = .candidate voters campaign) :
+    elected voters campaign ≠ true := by
+  unfold beginCampaign at started
+  split at started
+  · contradiction
+  · split at started
+    · obtain ⟨⟨hard, ballot⟩, _, rfl⟩ := Option.map_eq_some_iff.mp started
+      exact campaignRole_waits configuration ballot voters campaign role
     · contradiction
 
 /-- A reply can leave the old ballot, end it, or count one vote for it.
