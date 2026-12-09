@@ -1805,6 +1805,16 @@ private def afterImage : List Event := sentImage ++ [.append 0, .crash 3, .resta
 #guard (play afterImage).map (fun run =>
     ((run.cluster.nodes 2).entries[9]?.map Entry.command, (run.cluster.nodes 2).committed)) = some (some 302, 10)
 
+example {run : Run} (played : play afterImage = some run) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) (committed : 10 ≤ (run.cluster.nodes 2).committed)
+    (fits : 8 ≤ record.entries.length) :
+    let apply := fun commands (entry : Entry) => entry.command :: commands
+    let image := (record.entries.take 8).foldl apply []
+    let log := (run.cluster.nodes 2).entries.take 10
+    (log.drop 8).foldl apply image = log.foldl apply [] := by
+  dsimp only
+  exact (play_reaches afterImage .initial played).replay_after_image recorded 2 (by decide) committed fits _ _ _ rfl
+
 private def beforeInstall : List AppliedRun.Action := relearnAfterHandoff.map .raft ++ [.apply 2, .apply 2]
 
 example {app : AppliedRun} (played : beforeInstall.foldlM (AppliedRun.step rules) {} = some app)

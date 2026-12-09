@@ -367,8 +367,10 @@ cursor by ordinary ordered apply in the projected Raft history. Each
 slot through that cursor has a logical apply record for the image entry.
 `Changing.AppliedRun.Reached.install_and_replay_image` joins that result
 with publication and recovery. Later apply starts after the image index
-in the same history. The host still has to restore the state associated
-with those entries.
+in the same history. `Changing.Reached.replay_after_image` shows that
+applying the later committed suffix yields the same state as full
+replay when loading restored the state at the image index. The host
+owns the decoder and the deterministic apply function.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
