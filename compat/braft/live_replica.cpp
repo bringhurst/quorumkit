@@ -8,6 +8,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <future>
 #include <map>
@@ -525,11 +527,26 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   void QueueReply(RequestToken token, std::error_code ec, RpcPacket reply, TimeMs sent = 0) {
     token.snapshot_reader.reset();
-    (void)Enqueue(
-        [token = std::move(token), ec, reply = std::move(reply), sent](Impl& state) mutable {
-          (void)state.driver->Complete(Now(), token, ec ? std::nullopt : std::optional{std::move(reply)}, sent);
+    const bool trace = options.replica.group_id == "catchup" && std::getenv("QUORUMKIT_TRACE_CATCHUP") &&
+                       (token.method == RpcMethod::kAppendEntries || token.method == RpcMethod::kInstallSnapshot);
+    const auto arrival = trace ? Now() : 0;
+    const auto number = token.replication_id;
+    const bool queued = Enqueue(
+        [token = std::move(token), ec, reply = std::move(reply), sent, arrival](Impl& state) mutable {
+          const auto now = Now();
+          const auto error =
+              state.driver->Complete(now, token, ec ? std::nullopt : std::optional{std::move(reply)}, sent);
+          if (arrival != 0) {
+            std::fprintf(stderr, "%ju %s transport complete id=%ju arrive=%ju method=%d rpc=%d driver=%d\n",
+                         uintmax_t(now), state.options.replica.local_peer.c_str(), uintmax_t(token.replication_id),
+                         uintmax_t(arrival), static_cast<int>(token.method), ec.value(), error.value());
+          }
         },
         true);
+    if (trace && !queued) {
+      std::fprintf(stderr, "%ju %s drop transport completion id=%ju rpc=%d\n", uintmax_t(arrival),
+                   options.replica.local_peer.c_str(), uintmax_t(number), ec.value());
+    }
   }
 
   void SendSnapshot(std::shared_ptr<brpc::Channel> channel, OutboundRequest request, std::shared_ptr<const void> slot) {

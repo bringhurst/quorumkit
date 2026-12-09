@@ -2,7 +2,7 @@ name: Stock braft interop
 
 on:
   push:
-    branches: [master, bringhurst/trace-snapshot-catchup-deadlines]
+    branches: [master, bringhurst/observe-installed-catchup]
   pull_request:
 
 concurrency:
@@ -81,9 +81,10 @@ jobs:
           cmake -S tests/install -B consumer-build -G Ninja -DTEST_BRAFT_RPC=ON -DTEST_BRAFT_NODE=ON \
             -DCMAKE_PREFIX_PATH="$prefix;$STOCK_PREFIX"
           cmake --build consumer-build --parallel 4
-          QUORUMKIT_TRACE_CATCHUP=1 ctest --test-dir consumer-build --output-on-failure --no-tests=error \
-            -R '^installed_braft_node$' --repeat until-fail:30
+          export QUORUMKIT_TRACE_CATCHUP=1
           ctest --test-dir consumer-build --output-on-failure
+          ctest --test-dir consumer-build --output-on-failure --no-tests=error \
+            -R '^installed_braft_node$' --repeat until-fail:30
       - name: Build the Node shim without source protos
         env:
           STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
