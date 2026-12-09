@@ -88,12 +88,13 @@ index zero. The append is a proof step. No image bytes move this way. -/
 theorem Reached.reopen_snapshot_matches_append {rules : Rules} {run : Run} (reached : Reached rules run)
     {record : CommitRecord} (recorded : record ∈ run.cluster.commits) (peer : Peer) {base offset : Nat}
     (advances : base < offset + 1) (beforeImage : (run.cluster.nodes peer).committed ≤ offset + 1)
+    {advertised : Nat} (covers : offset + 1 ≤ advertised)
     {last : Entry} (boundary : record.entries[offset]? = some last) {after : SnapshotRecovery.Disk}
     (published : SnapshotRecovery.Published (run.snapshotDisk peer base) (offset + 1) last.term after) :
     let node := run.cluster.nodes peer
     let image := record.entries.take (offset + 1)
     ∃ suffix, after.recoverSuffix (offset + 1) last.term true = some suffix ∧
-      appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := image, leaderCommit := offset + 1 } =
+      appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := image, leaderCommit := advertised } =
         some { node.log with entries := image ++ suffix, committed := offset + 1 } := by
   let node := run.cluster.nodes peer
   let image := record.entries.take (offset + 1)
@@ -132,8 +133,42 @@ theorem Reached.reopen_snapshot_matches_append {rules : Rules} {run : Run} (reac
         mergeSuffix_replaces_at_conflict Entry.term commitFits common shared different]
 
   refine ⟨suffix, published.recover advances, ?_⟩
-  change appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := image, leaderCommit := offset + 1 } =
+  change appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := image, leaderCommit := advertised } =
     some { node.log with entries := image ++ suffix, committed := offset + 1 }
-  simp [appendLog, Node.log, commandLog, termAt, mergeAfter, length, Nat.max_eq_right known, appended]
+  simp [appendLog, Node.log, commandLog, termAt, mergeAfter, length, Nat.min_eq_right covers, Nat.max_eq_right known, appended]
+
+/-- An image install represented by a current append in the queue ends
+at a reached state. Later votes and commits can use its expanded log.
+The caller pairs the image with the queued append. -/
+theorem Reached.deliver_snapshot_as_append {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {append : Append} {slot base offset advertised : Nat}
+    (queued : run.cluster.network[slot]? = some (.append append))
+    (whole : append.request = {
+      prevIndex := 0
+      prevTerm := 0
+      entries := record.entries.take (offset + 1)
+      leaderCommit := advertised })
+    (covers : offset + 1 ≤ advertised) (advances : base < offset + 1)
+    (beforeImage : (run.cluster.nodes append.recipient).committed ≤ offset + 1)
+    (online : (run.cluster.nodes append.recipient).online = true)
+    (current : (run.cluster.nodes append.recipient).hard.term ≤ append.term)
+    {last : Entry} (boundary : record.entries[offset]? = some last) {disk : SnapshotRecovery.Disk}
+    (published : SnapshotRecovery.Published (run.snapshotDisk append.recipient base) (offset + 1) last.term disk) :
+    ∃ after suffix, Continues rules run after ∧
+      disk.recoverSuffix (offset + 1) last.term true = some suffix ∧
+      (after.cluster.nodes append.recipient).entries = record.entries.take (offset + 1) ++ suffix ∧
+      (after.cluster.nodes append.recipient).committed = offset + 1 ∧
+      after.cluster.network[0]? = some (.acknowledged append) := by
+  obtain ⟨suffix, recovered, merge⟩ := reached.reopen_snapshot_matches_append recorded append.recipient
+    advances beforeImage covers boundary published
+  rw [← whole] at merge
+  obtain ⟨edit, accepted, log⟩ := Node.receiveAppend_uses_merge current merge
+  let after : Run := { run with cluster := run.cluster.handleAppend append }
+  have taken : step rules run (.append slot) = some after := by
+    simp [step, ClusterHistory.step, queued, online, after]
+  refine ⟨after, suffix, .next .here (.append slot) taken, recovered, ?_, ?_, ?_⟩
+  · simpa [after, Cluster.handleAppend, Cluster.update, Node.log, commandLog] using congrArg LogView.entries log
+  · simpa [after, Cluster.handleAppend, Cluster.update, Node.log] using congrArg LogView.committed log
+  · simp [after, Cluster.handleAppend, accepted]
 
 end QuorumKit.ClusterHistory.Changing

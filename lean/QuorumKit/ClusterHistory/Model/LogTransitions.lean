@@ -134,6 +134,19 @@ theorem Node.receiveAppend_merges_entries {node : Node} {append : Append} {edit 
   rw [← planAppend_applies, Node.planReceive_edit accepted]
   simp [Node.receiveAppend, accepted, Node.log, commandLog]
 
+/-- A successful merge in a current term has a follower edit with the
+same log and commit index. -/
+theorem Node.receiveAppend_uses_merge {node : Node} {append : Append} {next : LogView Entry}
+    (current : node.hard.term ≤ append.term) (merged : appendLog Entry.term node.log append.request = some next) :
+    ∃ edit, (node.planReceive append).2 = some edit ∧ (node.receiveAppend append).log = next := by
+  obtain ⟨edit, planned, log⟩ := Option.map_eq_some_iff.mp
+    ((planAppend_applies Entry.term node.log append.request).trans merged)
+  have accepted : (node.planReceive append).2 = some edit := by
+    rw [Node.planReceive, stepAppend_edit_of_current_term _ _ _ _ current, planAppend_map_terms]
+    exact planned
+  refine ⟨edit, accepted, ?_⟩
+  simpa [Node.log, commandLog, Node.receiveAppend, accepted] using log
+
 /-- After an accepted append, the follower's disk covers the batch's
 terms at the indices named by the sender. A heartbeat still needs the
 matched boundary to be on disk. -/

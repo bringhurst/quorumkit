@@ -905,7 +905,10 @@ keeps the active voters, including a newer configuration above the
 image. `Changing.Reached.reopen_snapshot_matches_append` expands the
 image into its committed entries. A single logical append from index
 zero gives the same log and commit index as reopen after publication.
-This comparison does not send an append on the wire.
+`Changing.Reached.deliver_snapshot_as_append` takes that step in the
+history once the caller pairs the image with a current queued request.
+Later votes and commits can use the resulting log. No append is sent
+on the wire by this projection.
 
 ## End-to-end proof work
 
