@@ -405,6 +405,9 @@ from that applied cursor.
 `Changing.execute_client_schedule` replays observed values and all
 committed writes in one sequence. Barriers and voter entries still take
 log slots. They do not change the application value.
+`Changing.client_schedule_real_time` orders a reply before a later
+invocation. A new write uses a later slot. Reads of the same slot use
+invocation order.
 
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its

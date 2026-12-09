@@ -1937,6 +1937,29 @@ private def lastValue : Client.Machine Nat := { initial := 0, write := fun _ com
     (schedule, lastValue.executeAll lastValue.initial (schedule.map Client.Scheduled.call))) =
     some ([.write 8 301, .read ⟨7, 8, 301⟩], (301, [.written, .value 301]))
 
+#guard (play secondHandoff).map (fun run =>
+    Client.scheduleFrom [⟨9, 8, 301⟩, ⟨7, 8, 301⟩] 0 (run.clientLog rules)) =
+    some ([.write 8 301, .read ⟨7, 8, 301⟩, .read ⟨9, 8, 301⟩] : List (Client.Scheduled Nat))
+
+example {replied invoked last : Run} (played : play (sentImage ++ [.append 0]) = some replied)
+    (before : Continues rules replied invoked) (reads : List (Client.ReadObservation Nat))
+    {left right : Nat}
+    (i : left < (Client.scheduleFrom reads 0 (last.clientLog rules)).length)
+    (j : right < (Client.scheduleFrom reads 0 (last.clientLog rules)).length)
+    {a b : Client.ReadObservation Nat}
+    (earlier : (Client.scheduleFrom reads 0 (last.clientLog rules))[left] = .read a)
+    (later : (Client.scheduleFrom reads 0 (last.clientLog rules))[right] = .read b)
+    (published : a.index ≤ (committedEntries replied.cluster.commits).length)
+    (covers : (committedEntries invoked.cluster.commits).length ≤ b.index)
+    (ids : a.id < b.id) : left < right := by
+  apply (client_schedule_real_time (last := last) (play_reaches _ .initial played) before reads i j)
+  · simpa [earlier, Client.Scheduled.index] using published
+  · rw [later]
+    refine ⟨covers, ?_⟩
+    intro read same
+    rw [earlier] at same
+    exact (Client.Scheduled.read.inj same) ▸ ids
+
 example {run : Run} {app : AppliedRun} (invoked : play firstHandoff = some run)
     (replayed : replayImage.foldlM (AppliedRun.step rules) {} = some app) (continued : Continues rules run app.run)
     (cursor : app.applied 2 = 8) (known : 8 ≤ (app.run.cluster.nodes 2).committed)

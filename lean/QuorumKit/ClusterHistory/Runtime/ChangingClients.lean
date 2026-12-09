@@ -100,4 +100,79 @@ theorem Reached.data_scheduled {rules : Rules} {last : Run} (reached : Reached r
   · simp [Run.clientLog, command]
   · simp [Rules.clientEntry, data]
 
+/-- A new caller's data entry follows the entire commit at invocation.
+This applies when a reply is lost after the proposal commits. -/
+theorem Continues.write_index_after_invocation {rules : Rules} {invoked last : Run}
+    (path : Continues rules invoked last) (reached : Reached rules invoked)
+    {write : Proposal} (fresh : write ∉ invoked.cluster.proposals) (submitted : write ∈ last.cluster.proposals)
+    {record : CommitRecord} (recorded : record ∈ last.cluster.commits)
+    (found : record.entries[write.prior.length]? = some write.entry) :
+    (committedEntries invoked.cluster.commits).length < write.prior.length + 1 := by
+  rcases committedEntries_source invoked.cluster.commits with empty | ⟨prior, earlier, same⟩
+  · simp [empty]
+  · rw [same]
+    exact Nat.lt_succ_of_le (path.new_proposal_after_invocation reached fresh submitted recorded found earlier)
+
+/-- A read point covers the commits at invocation and lies before the reply. -/
+theorem ReadPoint.covers_invocation {rules : Rules} {invoked point response : Run} {index : Nat}
+    (within : ReadPoint rules invoked point response index) (reached : Reached rules invoked) :
+    (committedEntries invoked.cluster.commits).length ≤ index := by
+  rcases within with ⟨_, same⟩ | ⟨_, crossing⟩
+  · exact Nat.le_of_eq same.symm
+  · exact Nat.le_of_lt (Nat.lt_of_le_of_lt (crossing.incoming.committed_entries_grow reached).length_le crossing.pending)
+
+/-- The first reply precedes the second invocation. The second call
+uses the commit at invocation or a later prefix. A write needs a new
+slot. Reads of the same slot use the host's invocation order. -/
+theorem client_schedule_real_time {rules : Rules} {replied invoked last : Run}
+    (reached : Reached rules replied) (before : Continues rules replied invoked)
+    (reads : List (ReadObservation α)) {left right : Nat} :
+    let schedule := scheduleFrom reads 0 (last.clientLog rules)
+    ∀ (i : left < schedule.length) (j : right < schedule.length),
+    schedule[left].index ≤ (committedEntries replied.cluster.commits).length →
+    (match schedule[right] with
+      | .write index _ => (committedEntries invoked.cluster.commits).length < index
+      | .read read => (committedEntries invoked.cluster.commits).length ≤ read.index ∧
+          ∀ earlier, schedule[left] = .read earlier → earlier.id < read.id) → left < right := by
+  dsimp only
+  intro i j published later
+  let schedule := scheduleFrom reads 0 (last.clientLog rules)
+  let a := schedule[left]
+  let b := schedule[right]
+  have grows := (before.committed_entries_grow reached).length_le
+  have fits : a.index ≤ (committedEntries invoked.cluster.commits).length := Nat.le_trans published grows
+  by_cases inOrder : left < right
+  · exact inOrder
+  apply False.elim
+  have noOrder : ¬ (b.index < a.index ∨ b.index = a.index ∧ b.sameIndexOrder a) := by
+    cases next : b with
+    | write index command =>
+      rw [show (scheduleFrom reads 0 (last.clientLog rules))[right] = b from rfl, next] at later
+      have higher := Nat.lt_of_le_of_lt fits later
+      rintro (older | ⟨equal, _⟩)
+      · exact Nat.not_lt_of_ge (Nat.le_of_lt higher) older
+      · exact Nat.ne_of_gt higher equal
+    | read read =>
+      rw [show (scheduleFrom reads 0 (last.clientLog rules))[right] = b from rfl, next] at later
+      rintro (older | ⟨_, tied⟩)
+      · have strictly : read.index < a.index := older
+        omega
+      · cases first : a with
+        | write index command => simp [first, Scheduled.sameIndexOrder] at tied
+        | read earlier =>
+          have ids : earlier.id < read.id := later.2 earlier first
+          have reversed : read.id ≤ earlier.id := by simpa [next, first, Scheduled.sameIndexOrder] using tied
+          omega
+  rcases Nat.eq_or_lt_of_le (Nat.le_of_not_gt inOrder) with same | reversed
+  · subst right
+    cases first : a with
+    | write index command =>
+      rw [show (scheduleFrom reads 0 (last.clientLog rules))[left] = a from rfl, first] at later
+      have indexEq : a.index = index := by simp [first, Scheduled.index]
+      omega
+    | read read =>
+      rw [show (scheduleFrom reads 0 (last.clientLog rules))[left] = a from rfl, first] at later
+      exact Nat.lt_irrefl read.id (later.2 read rfl)
+  · exact noOrder ((Client.schedule_ordered_with_ties reads 0 (last.clientLog rules)).rel_getElem_of_lt j i reversed)
+
 end QuorumKit.ClusterHistory.Changing
