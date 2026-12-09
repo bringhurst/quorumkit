@@ -1029,7 +1029,7 @@ example {run : Run} (played : play interruptedJointWrite = some run)
     ∃ before, Reached rules before ∧ (before.cluster.nodes 1).entries = [⟨1, 100⟩] ∧
       1 ≤ (before.cluster.nodes 1).committed := by
   have decoded : (rules.decode 101).configuration = some (.joint [1] [2]) := rfl
-  obtain ⟨before, _, _, reached, _, _, _, log, _, drained, _⟩ :=
+  obtain ⟨before, _, _, reached, _, _, _, log, _, drained, _, _⟩ :=
     (play_reaches _ .initial played).configuration_write_drained recorded decoded
   exact ⟨before, reached, log.symm, drained⟩
 
@@ -1106,11 +1106,13 @@ example {run : Run} (played : play learnedJointAfterReopen = some run)
 example {run : Run} (played : play interruptedJointWrite = some run)
     (unique : UniqueWrites run.cluster.proposals)
     (recorded : (⟨1, [⟨1, 100⟩], ⟨1, 101⟩⟩ : Proposal) ∈ run.cluster.proposals) :
-    ∃ before, Reached rules before ∧ ∃ record ∈ before.cluster.commits, record.term ≤ 1 ∧ [⟨1, 100⟩] <+: record.entries := by
+    ∃ before, Reached rules before ∧ ∃ record ∈ before.cluster.commits,
+      record.term ≤ 1 ∧ [⟨1, 100⟩] <+: record.entries ∧
+      (record.leader = 1 → record.term = 1 → record.entries = [⟨1, 100⟩]) := by
   have decoded : (rules.decode 101).configuration = some (.joint [1] [2]) := rfl
-  obtain ⟨before, _, _, record, reached, _, _, _, member, term, covers⟩ :=
+  obtain ⟨before, _, _, record, reached, _, _, _, member, drained⟩ :=
     (play_reaches _ .initial played).configuration_write_after_commit unique recorded decoded (by decide)
-  exact ⟨before, reached, record, member, term, covers⟩
+  exact ⟨before, reached, record, member, drained.term, drained.covers, drained.same_writer_term⟩
 
 private def beforeJointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1]
 

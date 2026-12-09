@@ -290,7 +290,10 @@ majority side is still a premise.
 configuration write inside the chosen prefix. The commit that drained
 that write's prior log was already recorded at the commit choice.
 `Changing.CommitChoice.side_after_prior_commits` uses those earlier
-records to pick a majority side at a common prefix.
+records to pick a majority side at a common prefix. If the configuration
+writer made the source commit in its current term, that commit ends at
+the drained log. `Changing.DrainingCommit.same_writer_term` gives the
+exact prefix in this case.
 
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses

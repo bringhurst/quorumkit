@@ -3727,6 +3727,30 @@ theorem Reached.writes_unique_in_term {rules : Rules} {run : Run} (reached : Rea
   have writer := writerA.symm.trans ((agree a wonA b wonB (atA.trans termA) (atB.trans termB)).trans writerB)
   exact reached.writes_same_writer_term_index writtenA writtenB writer (termA.trans termB.symm) index
 
+private theorem Reached.recorded_commit {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
+    ∃ before after, Reached rules before ∧ Continues rules after run ∧
+      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record ∧
+      CommitAtWriter after record := by
+  induction reached with
+  | initial => simp at recorded
+  | next prior event taken ih =>
+    rcases (step_writes taken).commits record recorded with old | ⟨rfl, choice, atWriter⟩
+    · obtain ⟨before, after, source, later, committed, choice, atWriter⟩ := ih old
+      exact ⟨before, after, source, .next later event taken, committed, choice, atWriter⟩
+    · exact ⟨_, _, prior, .here, taken, choice, atWriter⟩
+
+/-- A live ballot still knows what its writer committed in that term. -/
+theorem Reached.own_commit_in_live_campaign {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {campaign : Campaign}
+    (active : (run.cluster.nodes record.leader).campaign = some campaign)
+    (term : (run.cluster.nodes record.leader).hard.term = record.term) :
+    let node := run.cluster.nodes record.leader
+    record.entries <+: node.entries.take node.committed := by
+  obtain ⟨_, _, _, later, _, _, atWriter⟩ := reached.recorded_commit recorded
+  obtain ⟨recordedTerm, _, recordedPrefix⟩ := atWriter
+  exact recordedPrefix ▸ later.commit_prefix_in_campaign record.leader (recordedTerm.trans term.symm) active
+
 /-- A configuration record, including one that survives an interrupted
 local write, follows a planned change from a drained log. The commit
 index here is the writer's knowledge at the write. -/
@@ -3738,6 +3762,7 @@ theorem Reached.configuration_write_drained {rules : Rules} {run : Run} (reached
       write.prior = (before.cluster.nodes write.leader).entries ∧
       write.entry.term = (before.cluster.nodes write.leader).hard.term ∧
       write.prior.length ≤ (before.cluster.nodes write.leader).committed ∧
+      (before.cluster.nodes write.leader).campaign.isSome = true ∧
       ∃ change, planMembership (rules.membership (before.cluster.nodes write.leader))
         write.prior.length (write.prior.length + 1) change = some ⟨write.prior.length + 1, voters⟩ := by
   induction reached with
@@ -3746,8 +3771,9 @@ theorem Reached.configuration_write_drained {rules : Rules} {run : Run} (reached
     rename_i before after
     cases (step_writes taken).proposals with
     | inl same =>
-      obtain ⟨start, saved, writing, reachedStart, took, later, added, log, term, drained, planned⟩ := known (same ▸ recorded)
-      exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, term, drained, planned⟩
+      obtain ⟨start, saved, writing, reachedStart, took, later, added, log, term, drained, active, planned⟩ :=
+        known (same ▸ recorded)
+      exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, term, drained, active, planned⟩
     | inr made =>
       obtain ⟨added, written⟩ := made
       rw [written.added] at recorded
@@ -3769,12 +3795,20 @@ theorem Reached.configuration_write_drained {rules : Rules} {run : Run} (reached
             change voters = configuration at votersEq
             rw [position, ← votersEq]
 
+        obtain ⟨_, campaign, live, _⟩ := written.campaign
         refine ⟨before, after, event, prior, taken, .here, written.added, written.prior, written.term, ?_,
-          change, expectedPlan ▸ plan⟩
+          Option.isSome_iff_exists.mpr ⟨campaign, live⟩, change, expectedPlan ▸ plan⟩
         rw [← drained, UInt64.toNat_ofNat']
         exact Nat.mod_le _ _
-      · obtain ⟨start, saved, writing, reachedStart, took, later, added, log, term, drained, planned⟩ := known old
-        exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, term, drained, planned⟩
+      · obtain ⟨start, saved, writing, reachedStart, took, later, added, log, term, drained, active, planned⟩ := known old
+        exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, term, drained, active, planned⟩
+
+/-- The source commit covers the drained log. A commit by the same
+writer in the same term must be exactly that log. -/
+structure DrainingCommit (write : Proposal) (record : CommitRecord) : Prop where
+  term : record.term ≤ write.entry.term
+  covers : write.prior <+: record.entries
+  same_writer_term : record.leader = write.leader → record.term = write.entry.term → record.entries = write.prior
 
 /-- A configuration with a nonempty prior log follows a leader commit
 of that log. The replica that made the change may have learned the
@@ -3785,8 +3819,8 @@ theorem Reached.configuration_write_after_commit {rules : Rules} {run : Run} (re
     (positive : 0 < write.prior.length) :
     ∃ before after event record, Reached rules before ∧ step rules before event = some after ∧
       Continues rules after run ∧ after.cluster.proposals = write :: before.cluster.proposals ∧
-      record ∈ before.cluster.commits ∧ record.term ≤ write.entry.term ∧ write.prior <+: record.entries := by
-  obtain ⟨before, after, event, prior, taken, later, added, log, term, drained, _⟩ :=
+      record ∈ before.cluster.commits ∧ DrainingCommit write record := by
+  obtain ⟨before, after, event, prior, taken, later, added, log, term, drained, active, _⟩ :=
     reached.configuration_write_drained recorded decoded
   have path := (Continues.next .here event taken).trans later
   obtain ⟨record, member, commitTerm, fits, covered⟩ := prior.learned_commit_term (unique.of_subset path.keeps_proposals)
@@ -3797,8 +3831,18 @@ theorem Reached.configuration_write_after_commit {rules : Rules} {run : Run} (re
   have same := Nat.le_antisymm available drained
   have committed := List.prefix_iff_eq_take.mp covered
   rw [List.length_take_of_le fits, same, List.take_length] at committed
-  exact ⟨before, after, event, record, prior, taken, later, added, member, term.symm ▸ commitTerm,
-    committed ▸ List.take_prefix _ _⟩
+  have includes : write.prior <+: record.entries := committed ▸ List.take_prefix _ _
+  refine ⟨before, after, event, record, prior, taken, later, added, member, term.symm ▸ commitTerm, includes, ?_⟩
+  intro writer sameTerm
+  obtain ⟨campaign, live⟩ := Option.isSome_iff_exists.mp active
+  have owns := prior.own_commit_in_live_campaign member (campaign := campaign) (writer.symm ▸ live)
+    (writer.symm ▸ term.symm.trans sameTerm.symm)
+  have priorLog : (before.cluster.nodes record.leader).entries.take (before.cluster.nodes record.leader).committed =
+      write.prior := by
+    rw [writer, ← log]
+    exact List.take_of_length_le drained
+  have covers : record.entries <+: write.prior := priorLog ▸ owns
+  exact covers.eq_of_length (Nat.le_antisymm covers.length_le includes.length_le)
 
 /-- Voters recovered from a full log are either the initial voters or
 from a configuration write. The prefix before the write is empty or
@@ -3811,7 +3855,7 @@ def VotersFromCommit (rules : Rules) (run : Run) (entries : List Entry) (members
       write.prior ++ [write.entry] <+: entries ∧
       (∃ change, planMembership (rules.membership { entries := write.prior })
         write.prior.length (write.prior.length + 1) change = some membership) ∧
-      (write.prior = [] ∨ ∃ record ∈ run.cluster.commits, record.term ≤ write.entry.term ∧ write.prior <+: record.entries)
+      (write.prior = [] ∨ ∃ record ∈ run.cluster.commits, DrainingCommit write record)
 
 private theorem VotersFromCommit.take {rules : Rules} {run : Run} {entries : List Entry} {membership : Membership}
     (origin : VotersFromCommit rules run entries membership) (keep : Nat) (inside : membership.index ≤ keep) :
@@ -3830,9 +3874,9 @@ private theorem VotersFromCommit.carry {rules : Rules} {before after : Run} {ent
   rcases origin with initial | ⟨write, member, index, decoded, copied, planned, prior⟩
   · exact Or.inl initial
   refine Or.inr ⟨write, path.keeps_proposals member, index, decoded, copied, planned, ?_⟩
-  rcases prior with empty | ⟨record, committed, term, covers⟩
+  rcases prior with empty | ⟨record, committed, drained⟩
   · exact Or.inl empty
-  · exact Or.inr ⟨record, path.keeps_commits committed, term, covers⟩
+  · exact Or.inr ⟨record, path.keeps_commits committed, drained⟩
 
 /-- Trace the latest voters on disk to their write and its prior log.
 This works for a replica that stopped before it learned any commits. -/
@@ -3854,7 +3898,7 @@ theorem Reached.disk_voters_from_commit {rules : Rules} {run : Run} (reached : R
     have same : (⟨write.prior.length + 1, membership.configuration⟩ : Membership) = membership := by
       cases membership
       simp_all
-    obtain ⟨before, _, _, _, _, _, _, original, _, _, change, planned⟩ :=
+    obtain ⟨before, _, _, _, _, _, _, original, _, _, _, change, planned⟩ :=
       reached.configuration_write_drained recorded configuration
     rw [same] at planned
     have plan : planMembership (rules.membership { entries := write.prior })
@@ -3865,16 +3909,16 @@ theorem Reached.disk_voters_from_commit {rules : Rules} {run : Run} (reached : R
     by_cases empty : write.prior = []
     · exact Or.inl empty
     have positive : 0 < write.prior.length := List.length_pos_iff.mpr empty
-    obtain ⟨_, _, event, record, _, taken, later, _, committed, term, covers⟩ :=
+    obtain ⟨_, _, event, record, _, taken, later, _, committed, drained⟩ :=
       reached.configuration_write_after_commit unique recorded configuration positive
-    exact Or.inr ⟨record, ((Continues.next .here event taken).trans later).keeps_commits committed, term, covers⟩
+    exact Or.inr ⟨record, ((Continues.next .here event taken).trans later).keeps_commits committed, drained⟩
 
-/-- If a disk includes a prefix covering the commits through its latest
-configuration term, its voters need one side from that prefix. A newer
-configuration can only be the next change from the end of that prefix. -/
-theorem VotersFromCommit.has_side_after {rules : Rules} {run : Run} {node : Node} {cut : List Entry}
+/-- A configuration beyond the cut needs a majority side from the cut
+if its drained log fits there. Such a write is the next change. -/
+theorem VotersFromCommit.has_side_at_drained_cut {rules : Rules} {run : Run} {node : Node} {cut : List Entry}
     (origin : VotersFromCommit rules run node.entries (rules.membership node)) (shared : cut <+: node.entries)
-    (covers : ∀ entry ∈ node.entries, ∀ record ∈ run.cluster.commits, record.term ≤ entry.term → record.entries <+: cut) :
+    (covers : ∀ write ∈ run.cluster.proposals, write.prior ++ [write.entry] <+: node.entries →
+      ∀ record ∈ run.cluster.commits, DrainingCommit write record → write.prior <+: cut) :
     (rules.membership node).configuration.HasSide (rules.membership { entries := cut }).configuration.transitionSide := by
   by_cases inside : (rules.membership node).index ≤ cut.length
   · have same : rules.membership { entries := cut } = rules.membership node := by
@@ -3884,29 +3928,25 @@ theorem VotersFromCommit.has_side_after {rules : Rules} {run : Run} {node : Node
       simpa [Rules.membership, Rules.slots, ← List.map_take, (List.prefix_iff_eq_take.mp shared).symm] using take
     rw [same]
     exact Configuration.has_transition_side _
-  rcases origin with initial | ⟨write, _, index, _, copied, ⟨change, planned⟩, prior⟩
+  rcases origin with initial | ⟨write, member, index, _, copied, ⟨change, planned⟩, prior⟩
   · exact (inside (by simp [initial, Rules.base])).elim
   have priorShared : write.prior <+: cut := by
-    rcases prior with empty | ⟨record, committed, term, included⟩
+    rcases prior with empty | ⟨record, committed, drained⟩
     · simp [empty]
-    · exact included.trans (covers write.entry (copied.subset (by simp)) record committed term)
+    · exact covers write member copied record committed drained
   have lengths := priorShared.length_le
   have sameLength : write.prior.length = cut.length := by omega
   rw [← priorShared.eq_of_length sameLength]
   exact planMembership_keeps_transition_side _ _ _ _ change planned
 
-private theorem Reached.recorded_commit {rules : Rules} {run : Run} (reached : Reached rules run)
-    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
-    ∃ before after, Reached rules before ∧ Continues rules after run ∧
-      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record ∧
-      CommitAtWriter after record := by
-  induction reached with
-  | initial => simp at recorded
-  | next prior event taken ih =>
-    rcases (step_writes taken).commits record recorded with old | ⟨rfl, choice, atWriter⟩
-    · obtain ⟨before, after, source, later, committed, choice, atWriter⟩ := ih old
-      exact ⟨before, after, source, .next later event taken, committed, choice, atWriter⟩
-    · exact ⟨_, _, prior, .here, taken, choice, atWriter⟩
+/-- If a disk includes a prefix covering the commits through its latest
+configuration term, its voters need one side from that prefix. -/
+theorem VotersFromCommit.has_side_after {rules : Rules} {run : Run} {node : Node} {cut : List Entry}
+    (origin : VotersFromCommit rules run node.entries (rules.membership node)) (shared : cut <+: node.entries)
+    (covers : ∀ entry ∈ node.entries, ∀ record ∈ run.cluster.commits, record.term ≤ entry.term → record.entries <+: cut) :
+    (rules.membership node).configuration.HasSide (rules.membership { entries := cut }).configuration.transitionSide :=
+  origin.has_side_at_drained_cut shared fun write _ copied record committed drained =>
+    drained.covers.trans (covers write.entry (copied.subset (by simp)) record committed drained.term)
 
 /-- Find the step that added a recorded commit, the current-term entry
 it chose, and the quorum of scores under the voters on that leader's disk. -/
@@ -3916,17 +3956,6 @@ theorem Reached.commit_has_quorum {rules : Rules} {run : Run} (reached : Reached
       step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record := by
   obtain ⟨before, after, source, later, committed, choice, _⟩ := reached.recorded_commit recorded
   exact ⟨before, after, source, later, committed, choice⟩
-
-/-- A live ballot still knows what its writer committed in that term. -/
-theorem Reached.own_commit_in_live_campaign {rules : Rules} {run : Run} (reached : Reached rules run)
-    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {campaign : Campaign}
-    (active : (run.cluster.nodes record.leader).campaign = some campaign)
-    (term : (run.cluster.nodes record.leader).hard.term = record.term) :
-    let node := run.cluster.nodes record.leader
-    record.entries <+: node.entries.take node.committed := by
-  obtain ⟨_, _, _, later, _, _, atWriter⟩ := reached.recorded_commit recorded
-  obtain ⟨recordedTerm, _, recordedPrefix⟩ := atWriter
-  exact recordedPrefix ▸ later.commit_prefix_in_campaign record.leader (recordedTerm.trans term.symm) active
 
 /-- A commit ends at a current-term entry written by that leader.
 Find the original local write for the chosen prefix. -/
@@ -3985,7 +4014,7 @@ private theorem CommitChoice.membership_within {rules : Rules} {before : Run} {r
       reached.live_term_entry_is_local record.leader active present term
     have voterRecord : (rules.decode write.entry.command).configuration = some membership.configuration :=
       payload.symm ▸ decoded
-    obtain ⟨start, _, event, _, taken, later, _, _, writtenTerm, drained, _⟩ :=
+    obtain ⟨start, _, event, _, taken, later, _, _, writtenTerm, drained, _, _⟩ :=
       reached.configuration_write_drained member voterRecord
     have run := (Continues.next .here event taken).trans later
     have priorTerm : (start.cluster.nodes record.leader).hard.term = node.hard.term := by
