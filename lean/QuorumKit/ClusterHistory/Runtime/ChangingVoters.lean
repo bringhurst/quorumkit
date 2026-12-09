@@ -4034,6 +4034,62 @@ theorem CommitChoice.original_write {rules : Rules} {before : Run} {record : Com
   refine ⟨write, member, writer, writeTerm, ?_⟩
   exact (List.prefix_iff_eq_take.mp kept).trans (by rw [length, writer, ← choice.chosen])
 
+theorem CommitChoice.entries_in_term {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) :
+    ∀ entry ∈ record.entries, entry.term ≤ record.term := by
+  intro entry present
+  rw [choice.chosen] at present
+  have member := (List.take_prefix record.index (before.cluster.nodes record.leader).entries).subset present
+  exact choice.term ▸ (reached.disk_terms record.leader).past entry member
+
+/-- A commit extends the starting log of the campaign that made it. -/
+theorem CommitChoice.writer_win {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) :
+    ∃ win ∈ before.wins, win.campaign.candidate = record.leader ∧ win.campaign.term = record.term ∧
+      win.entries <+: record.entries := by
+  obtain ⟨write, original, writer, term, chosen⟩ := choice.original_write reached
+  obtain ⟨win, won, leader, round, log⟩ := reached.write_has_winner original
+  exact ⟨win, won, leader.trans writer, round.trans term, chosen ▸ log.trans (List.prefix_append _ _)⟩
+
+/-- An earlier commit by this writer in this term ends before the new
+choice. The live ballot still knows the earlier prefix. -/
+theorem CommitChoice.after_own_commit {rules : Rules} {before : Run} {record prior : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) (member : prior ∈ before.cluster.commits)
+    (writer : prior.leader = record.leader) (term : prior.term = record.term) :
+    prior.entries <+: record.entries ∧ prior.entries.length < record.entries.length := by
+  let node := before.cluster.nodes record.leader
+  obtain ⟨campaign, active, _⟩ := choice.election
+  have owned : prior.entries <+: node.entries.take node.committed := by
+    simpa only [writer, node] using reached.own_commit_in_live_campaign member (campaign := campaign)
+      (writer.symm ▸ active) (writer.symm ▸ choice.term.trans term.symm)
+  obtain ⟨entry, indexed, _⟩ := choice.currentEntry
+  have atEnd := (List.getElem?_eq_some_iff.mp indexed).1
+  have advanced : node.committed < record.index := choice.advanced
+  have fits : record.index ≤ node.entries.length := by
+    change record.index - 1 < node.entries.length at atEnd
+    omega
+  have shorter : prior.entries.length < record.entries.length := by
+    have bound := owned.length_le
+    rw [choice.chosen, List.length_take_of_le fits]
+    rw [List.length_take] at bound
+    exact Nat.lt_of_le_of_lt (Nat.le_trans bound (Nat.min_le_left _ _)) advanced
+  exact ⟨List.prefix_of_prefix_length_le (owned.trans (List.take_prefix _ _))
+    (choice.chosen.symm ▸ List.take_prefix _ _) (Nat.le_of_lt shorter), shorter⟩
+
+/-- A write by this commit's leader in its term is comparable with the
+chosen prefix, even if it occurred after the choice. -/
+theorem CommitChoice.compare_own_write {rules : Rules} {before last : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) (path : Continues rules before last)
+    {write : Proposal} (member : write ∈ last.cluster.proposals) (writer : write.leader = record.leader)
+    (term : write.entry.term = record.term) :
+    write.prior ++ [write.entry] <+: record.entries ∨ record.entries <+: write.prior ++ [write.entry] := by
+  obtain ⟨chosenWrite, original, owner, round, chosen⟩ := choice.original_write reached
+  have final := path.reached reached
+  have stored := path.keeps_proposals original
+  rcases Nat.le_total write.prior.length chosenWrite.prior.length with shorter | longer
+  · exact Or.inl (chosen ▸ final.same_writer_prefix_le member stored (writer.trans owner.symm) (term.trans round.symm) shorter)
+  · exact Or.inr (chosen ▸ final.same_writer_prefix_le stored member (owner.trans writer.symm) (round.trans term.symm) longer)
+
 -- A configuration beyond the chosen index would be in the same term.
 -- Its writer already committed through that index to drain its log.
 private theorem CommitChoice.membership_within {rules : Rules} {before : Run} {record : CommitRecord}
@@ -4762,6 +4818,62 @@ theorem Reached.winner_covers_matched_write {rules : Rules} {voting last : Run}
   · have term := same.trans newTerm.symm
     have before : write.prior.length ≤ other.prior.length := by omega
     exact (reached.write_indexes.ordered write member other written (writer other written term.symm).symm term before).trans full
+
+private theorem Reached.commit_writer_in_term {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (member : record ∈ run.cluster.commits) :
+    ∃ win ∈ run.wins, win.campaign.candidate = record.leader ∧ win.campaign.term = record.term := by
+  obtain ⟨before, _, atChoice, later, taken, choice⟩ := reached.commit_has_quorum member
+  obtain ⟨win, won, leader, term, _⟩ := choice.writer_win atChoice
+  exact ⟨win, ((Continues.next .here _ taken).trans later).wins_subset won, leader, term⟩
+
+/-- A later win that lacks a commit still shares a majority side if it
+has the preceding commits. On the winner's side, a configuration in an
+intervening term would come from a win that already has the commit.
+Changes in the commit term come from its writer. -/
+theorem CommitChoice.common_side_for_later_win {rules : Rules} {before last : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (path : Continues rules before last) (unique : UniqueWrites last.cluster.proposals)
+    {win : Win} (won : win ∈ last.wins) (missing : ¬ record.entries <+: win.entries)
+    (writer : ∀ other ∈ last.wins, other.campaign.term = record.term → other.campaign.candidate = record.leader)
+    (older : ∀ prior ∈ last.cluster.commits, prior.term < record.term → prior.entries <+: record.entries)
+    (earlier : ∀ other ∈ last.wins, record.term < other.campaign.term → other.campaign.term < win.campaign.term →
+      record.entries <+: other.entries)
+    (preceding : ∀ prior ∈ before.cluster.commits,
+      (prior.term < record.term ∨ prior.term = record.term ∧ prior.entries.length < record.entries.length) →
+      prior.entries <+: win.entries) :
+    ∃ side, (rules.membership { entries := record.entries }).configuration.HasSide side ∧ win.configuration.HasSide side := by
+  have final := path.reached reached
+  have left := choice.voters_from_commit reached (unique.of_subset path.keeps_proposals)
+  obtain ⟨voters, right⟩ := final.winner_voters_from_commit unique won
+  rw [voters]
+  apply left.common_side (left := { entries := record.entries }) (right := { entries := win.entries }) right
+  · intro write _ _ copied _ prior member drained
+    have entry : write.entry ∈ record.entries := copied.subset (by simp)
+    have notLater := UInt64.le_trans drained.term (choice.entries_in_term reached write.entry entry)
+    apply drained.covers.trans
+    apply preceding prior member
+    rcases UInt64.lt_or_eq_of_le notLater with old | same
+    · exact Or.inl old
+    have inHistory := path.keeps_commits member
+    obtain ⟨election, elected, owner, round⟩ := final.commit_writer_in_term inHistory
+    have sameWriter := owner.symm.trans (writer election elected (round.trans same))
+    exact Or.inr ⟨same, (choice.after_own_commit reached member sameWriter same).2⟩
+  · intro write known _ copied _ prior committed drained
+    have entry : write.entry ∈ win.entries := copied.subset (by simp)
+    have beforeWin := final.winner_entries_before_term won write.entry entry
+    obtain ⟨election, elected, owner, round, growing⟩ := final.write_has_winner known
+    by_cases newer : record.term < write.entry.term
+    · have covers := earlier election elected (round.symm ▸ newer) (round.symm ▸ beforeWin)
+      exact (missing (covers.trans (growing.trans ((List.prefix_append _ _).trans copied)))).elim
+    have byCommit : write.entry.term ≤ record.term := UInt64.le_iff_toNat_le.mpr
+      (Nat.le_of_not_gt fun greater => newer (UInt64.lt_iff_toNat_lt.mpr greater))
+    rcases UInt64.lt_or_eq_of_le (UInt64.le_trans drained.term byCommit) with old | same
+    · exact drained.covers.trans (older prior committed old)
+    have atTerm := UInt64.le_antisymm byCommit (same ▸ drained.term)
+    have sameWriter := owner.symm.trans (writer election elected (round.trans atTerm))
+    rcases choice.compare_own_write reached path known sameWriter atTerm with into | beyond
+    · exact (List.prefix_append _ _).trans into
+    · exact (missing (beyond.trans copied)).elim
 
 /-- A shared majority side forces a later winner to have the commit.
 Sends from the commit term come from its writer. Later sends keep the
