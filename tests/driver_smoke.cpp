@@ -1786,6 +1786,66 @@ void CompleteFollowerWriteOffThread() {
   assert(disk.term_vote.term == 2 && applied.size() == 2 && reply.term == 2);
 }
 
+void ReopenAfterFollowerApplyFailure(bool defer_write) {
+  Disk disk;
+  const auto error = std::make_error_code(std::errc::io_error);
+  std::vector<std::string> applied;
+  bool fail_apply = true;
+  const auto apply = [&](uint64_t index, const LogEntry& entry) {
+    assert(disk.log.size() == 2 && index == applied.size() + 1);
+    if (index == 2 && fail_apply) {
+      return error;
+    }
+
+    applied.push_back(entry.data);
+    return std::error_code{};
+  };
+  std::error_code ec;
+  const auto open = [&](TimeMs now) {
+    return Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now, apply, ec);
+  };
+  auto driver = open(0);
+  assert(driver && !ec);
+
+  const protocol::AppendRequest request{
+      .header = {.route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {}, .leader_commit = 2},
+      .entries = {{.term = 2, .kind = EntryKind::kData, .data = "first", .voters = {}},
+                  {.term = 2, .kind = EntryKind::kData, .data = "second", .voters = {}}}};
+  protocol::AppendResponse reply{.term = 99, .success = false, .last_index = 87};
+  if (defer_write) {
+    AppendWrite write;
+    assert(!driver->PrepareAppend(1, request, write));
+    const auto written = std::move(write).Run();
+    assert(disk.log.size() == 2 && applied.empty());
+    assert(driver->CompleteAppend(2, written, reply) == error);
+  } else {
+    std::vector<LogEntryView> entries;
+    for (const auto& entry : request.entries) {
+      entries.push_back({.term = entry.term, .kind = entry.kind, .data = entry.data});
+    }
+
+    assert(driver->ReceiveAppend(2, request.header, entries, reply) == error);
+  }
+
+  assert(reply.term == 99 && !reply.success && reply.last_index == 87);
+  assert(applied == std::vector<std::string>{"first"} && driver->AppliedIndex() == 1);
+  std::optional<AppliedData> data;
+  assert(driver->ReadAppliedData(1, data) == error && !data);
+  auto heartbeat = request.header;
+  heartbeat.previous = {.term = 2, .index = 2};
+  assert(driver->ReceiveAppend(3, heartbeat, {}, reply) == error);
+  assert(driver->Tick(4) == error && driver->TakeRequests().empty());
+  driver.reset();
+
+  fail_apply = false;
+  applied.clear();
+  driver = open(5);
+  assert(driver && !ec && driver->AppliedIndex() == 0 && applied.empty());
+  assert(!driver->ReceiveAppend(6, heartbeat, {}, reply));
+  assert(reply.success && reply.term == 2 && reply.last_index == 2);
+  assert((applied == std::vector<std::string>{"first", "second"}) && driver->AppliedIndex() == 2);
+}
+
 void PinStoreWhileWriting() {
   Disk disk;
   bool closed = false;
@@ -2123,6 +2183,8 @@ int main() {
   quorumkit::RecoverVotersAfterInterruptedFinalAppend(false);
   quorumkit::RecoverVotersAfterInterruptedFinalAppend(true);
   quorumkit::CompleteFollowerWriteOffThread();
+  quorumkit::ReopenAfterFollowerApplyFailure(false);
+  quorumkit::ReopenAfterFollowerApplyFailure(true);
   quorumkit::PinStoreWhileWriting();
   quorumkit::BatchDataToTarget();
   quorumkit::RejectOversizedProposal();
