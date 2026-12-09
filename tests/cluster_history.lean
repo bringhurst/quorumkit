@@ -1965,6 +1965,21 @@ private def lastValue : Client.Machine Nat := { initial := 0, write := fun _ com
     (schedule, lastValue.executeAll lastValue.initial (schedule.map Client.Scheduled.call))) =
     some ([.write 8 301, .read ⟨7, 8, 301⟩], (301, [.written, .value 301]))
 
+#guard (play secondHandoff).bind (fun run => do
+    let write ← run.cluster.proposals.head?
+    let entry ← (committedEntries run.cluster.commits)[7]?
+    some (write.prior.length, write.entry.command, decide (write.entry = entry))) = some (7, 301, true)
+
+example {run : Run} (played : play secondHandoff = some run)
+    (scheduled : Client.Scheduled.write 8 301 ∈ Client.scheduleFrom ([] : List (Client.ReadObservation Nat))
+      0 (run.clientLog rules)) :
+    ∃ write ∈ run.cluster.proposals, write.prior.length = 7 ∧ write.entry.command = 301 ∧
+      (committedEntries run.cluster.commits)[7]? = some write.entry := by
+  obtain ⟨write, proposed, index, command, committed, _⟩ :=
+    (play_reaches secondHandoff .initial played).scheduled_write_origin scheduled
+  have offset : write.prior.length = 7 := by omega
+  exact ⟨write, proposed, offset, command, offset ▸ committed⟩
+
 #guard (play secondHandoff).map (fun run =>
     Client.scheduleFrom [⟨9, 8, 301⟩, ⟨7, 8, 301⟩] 0 (run.clientLog rules)) =
     some ([.write 8 301, .read ⟨7, 8, 301⟩, .read ⟨9, 8, 301⟩] : List (Client.Scheduled Nat))
