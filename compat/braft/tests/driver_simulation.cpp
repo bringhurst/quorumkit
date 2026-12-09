@@ -487,7 +487,7 @@ class Cluster {
     std::unique_ptr<raft::Driver> driver;
     std::vector<std::string> applied;
     std::map<uint64_t, ClientProposal> writes;
-    std::map<History::Id, quorumkit::LogPosition> reads;
+    std::map<History::Id, quorumkit::ReadBarrier> reads;
   };
 
   void ReturnToOldVoters(std::size_t leader, const std::vector<std::string>& initial) {
@@ -988,9 +988,9 @@ class Cluster {
   History::Id ClientRead(std::size_t i) {
     const auto id = history_.Read();
     Trace(i, "client read " + std::to_string(id));
-    quorumkit::LogPosition position;
-    Check(nodes_[i].driver->AppendReadBarrier(now_, View(i).status.hard_state.term, position), "append read barrier");
-    nodes_[i].reads.emplace(id, position);
+    quorumkit::ReadBarrier barrier;
+    Check(nodes_[i].driver->AppendReadBarrier(now_, View(i).status.hard_state.term, barrier), "append read barrier");
+    nodes_[i].reads.emplace(id, std::move(barrier));
     Send(i);
     return id;
   }

@@ -90,13 +90,13 @@ operation.
 ## Linearizable reads
 
 Call `AppendReadBarrier` after the read arrives. It appends a no-op using
-normal Raft replication. Keep the position with this read only. A batch of
-reads already waiting when the no-op is appended can share that position.
-After driver events, call `CheckReadBarrier` with the position. Wait for
-another event on `resource_unavailable_try_again`. On success, read the
-application state on the same thread before processing the next event.
+normal Raft replication and returns a `ReadBarrier` for this driver. A
+batch of reads already waiting when the no-op is appended can share the
+barrier. After driver events, call `CheckReadBarrier` with that barrier.
+Wait for another event on `resource_unavailable_try_again`. On success,
+read the application state on the same thread before the next event.
 Stop waiting on a term change, leadership loss, or driver failure. The host
-sets the client deadline. A retry starts with a new barrier.
+sets the client deadline. A retry or reopen needs a new barrier.
 
 The no-op is one log entry. It needs a commit quorum and ordered local apply.
 The read uses no clock lease or new wire message. An application can ignore

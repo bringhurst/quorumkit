@@ -420,11 +420,13 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
   return driver_->Submit(now, expected_term, payload, position, appended);
 }
 
-std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position) {
-  return driver_->AppendReadBarrier(now, expected_term, position);
+std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier) {
+  return driver_->AppendReadBarrier(now, expected_term, barrier);
 }
 
-std::error_code Driver::CheckReadBarrier(LogPosition position) const { return driver_->CheckReadBarrier(position); }
+std::error_code Driver::CheckReadBarrier(const ReadBarrier& barrier) const {
+  return driver_->CheckReadBarrier(barrier);
+}
 
 std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read) {
   return driver_->BeginReadQuorum(now, expected_term, read);
