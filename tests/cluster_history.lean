@@ -1160,8 +1160,10 @@ example {run : Run} (played : play jointWinnerWrite = some run)
 example {run : Run} (played : play jointWinnerWrite = some run)
     {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {win : Win} (elected : win ∈ run.wins)
     (first : record.term = 1) (second : win.campaign.term = 2) (unique : UniqueWrites run.cluster.proposals)
-    (commitSide : (rules.membership { entries := record.entries }).configuration.HasSide [1])
-    (electionSide : ∀ other ∈ run.wins, other.campaign.term = 2 → other.configuration.HasSide [1])
+    (older : ∀ prior ∈ run.cluster.commits, prior.term < record.term → prior.entries <+: record.entries)
+    (preceding : ∀ other ∈ run.wins, other.campaign.term = 2 → ∀ prior ∈ run.cluster.commits,
+      (prior.term < record.term ∨ prior.term = record.term ∧ prior.entries.length < record.entries.length) →
+      prior.entries <+: other.entries)
     (writer : ∀ other ∈ run.wins, other.campaign.term = 1 → other.campaign.candidate = record.leader) :
     record.entries <+: win.entries := by
   obtain ⟨_, _, reached, later, taken, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
@@ -1169,16 +1171,23 @@ example {run : Run} (played : play jointWinnerWrite = some run)
   have laterTerm : record.term < 2 := by
     rw [first]
     decide
-  apply choice.term_covers_prefix_on_sides reached path unique laterTerm _ _ _ win elected second
-  · exact fun other member term => writer other member (term.trans first)
-  · intro other _ older newer
-    rw [first] at older
-    have low := UInt64.lt_iff_toNat_lt.mp older
-    have high := UInt64.lt_iff_toNat_lt.mp newer
+  have onlyWriter : ∀ other ∈ run.wins, other.campaign.term = record.term → other.campaign.candidate = record.leader :=
+    fun other member term => writer other member (term.trans first)
+  have noneBetween : ∀ other : Win, record.term < other.campaign.term → other.campaign.term < 2 → False := by
+    intro other afterCommit beforeWin
+    rw [first] at afterCommit
+    have low := UInt64.lt_iff_toNat_lt.mp afterCommit
+    have high := UInt64.lt_iff_toNat_lt.mp beforeWin
     change 1 < other.campaign.term.toNat at low
     change other.campaign.term.toNat < 2 at high
     omega
-  · exact fun other member term _ => ⟨[1], commitSide, electionSide other member term⟩
+
+  apply choice.term_covers_prefix_on_sides reached path unique laterTerm onlyWriter _ _ win elected second
+  · exact fun other _ olderTerm newerTerm => (noneBetween other olderTerm newerTerm).elim
+  · intro other member term missing
+    apply choice.common_side_for_later_win reached path unique member missing onlyWriter older
+    · exact fun intermediate _ olderTerm newerTerm => (noneBetween intermediate olderTerm (term ▸ newerTerm)).elim
+    · exact fun prior stored order => preceding other member term prior (path.keeps_commits stored) order
 
 example {run : Run} (played : play jointWinnerWrite = some run)
     {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {win : Win} (won : win ∈ run.wins)

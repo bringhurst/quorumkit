@@ -303,6 +303,13 @@ side. `Changing.Reached.same_candidate_with_earlier_commits` uses the
 same cut for elections in one term. Once both winning logs have the
 earlier commits, the shared voter can grant only one candidate.
 
+`Changing.CommitChoice.common_side_for_later_win` checks both drains
+when the later winner lacks the chosen commit. The commit's writer
+already knew any prefix that it committed earlier in the same term.
+An intervening winner must have the chosen commit before it can write
+a later change. These comparisons reduce the shared side to agreement
+in the commit term and coverage of preceding commits.
+
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses
 the same disk log on both sides of the comparison.
