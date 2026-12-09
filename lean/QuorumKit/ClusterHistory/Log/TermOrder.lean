@@ -230,17 +230,17 @@ theorem StorageReached.disk_terms {voters cluster} (reached : StorageReached vot
 theorem disk_terms {voters cluster} (reached : Reached voters cluster) (peer : Peer) :
     OrderedTerms (cluster.nodes peer).hard.term (cluster.nodes peer).entries := reached.with_storage.disk_terms peer
 
-/-- The tip term is at least as new as the term of any command on disk. -/
-theorem StorageReached.entry_term_le_tip {voters cluster} (reached : StorageReached voters cluster) (peer : Peer)
-    {entry : Entry} (stored : entry ∈ (cluster.nodes peer).entries) : entry.term ≤ (cluster.nodes peer).hard.lastLogTerm := by
-  let terms := (cluster.nodes peer).entries.map Entry.term
+/-- The last term is at least as new as the term of any entry on disk. -/
+theorem OrderedTerms.entry_term_le_last {term entries} (order : OrderedTerms term entries)
+    {entry : Entry} (stored : entry ∈ entries) : entry.term ≤ (entries.map Entry.term).getLastD 0 := by
+  let terms := entries.map Entry.term
   have listed : entry.term ∈ terms := List.mem_map_of_mem stored
   obtain ⟨index, within, atIndex⟩ := List.mem_iff_getElem.mp listed
   have nonempty : terms ≠ [] := List.ne_nil_of_mem listed
   have atLast : terms.length - 1 < terms.length := by omega
-  have ordered := (List.pairwise_cons.mp (reached.disk_terms peer).ordered).2
-  have last : terms[terms.length - 1] = (cluster.nodes peer).hard.lastLogTerm := by
-    rw [(reached.disk_tip peer).term, List.getElem_length_sub_one_eq_getLast atLast]
+  have ordered := (List.pairwise_cons.mp order.ordered).2
+  have last : terms[terms.length - 1] = terms.getLastD 0 := by
+    rw [List.getElem_length_sub_one_eq_getLast atLast]
     simp [terms, List.getLast?_eq_some_getLast nonempty]
   by_cases tip : index = terms.length - 1
   · subst index
@@ -249,6 +249,26 @@ theorem StorageReached.entry_term_le_tip {voters cluster} (reached : StorageReac
   · have earlier : index < terms.length - 1 := by omega
     have le := List.Pairwise.rel_getElem_of_lt within atLast ordered earlier
     simpa only [atIndex, last] using le
+
+/-- A fresh candidate needs a newer last term or a log long enough to
+reach the entry in that term. -/
+theorem LogAtLeastAsCurrent.record_floor {candidate voter : List Entry} {term : UInt64} {offset : Nat} {entry : Entry}
+    (compared : LogAtLeastAsCurrent candidate voter) (ordered : OrderedTerms term voter)
+    (present : voter[offset]? = some entry) :
+    entry.term < (candidate.map Entry.term).getLastD 0 ∨
+      (entry.term = (candidate.map Entry.term).getLastD 0 ∧ offset < candidate.length) := by
+  have low := ordered.entry_term_le_last (List.mem_of_getElem? present)
+  rcases compared with newer | ⟨same, length⟩
+  · exact Or.inl (UInt64.lt_of_le_of_lt low newer)
+  · rw [same] at low
+    rcases UInt64.lt_or_eq_of_le low with earlier | equal
+    · exact Or.inl earlier
+    · exact Or.inr ⟨equal, Nat.lt_of_lt_of_le ((List.getElem?_eq_some_iff.mp present).1) length⟩
+
+theorem StorageReached.entry_term_le_tip {voters cluster} (reached : StorageReached voters cluster) (peer : Peer)
+    {entry : Entry} (stored : entry ∈ (cluster.nodes peer).entries) : entry.term ≤ (cluster.nodes peer).hard.lastLogTerm := by
+  rw [(reached.disk_tip peer).term]
+  exact (reached.disk_terms peer).entry_term_le_last stored
 
 /-- A term on disk never leads the durable term. The empty log uses zero. -/
 theorem StorageReached.tip_term_le_term {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :

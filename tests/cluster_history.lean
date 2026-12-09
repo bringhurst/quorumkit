@@ -1199,6 +1199,24 @@ example {voting voted last : Run} {win : Win} (played : play beforeJointCampaign
   (play_reaches _ .initial played).grant_compares_winner cast (play_continues _ .here waited) won counted
     (candidate.symm ▸ missing) (candidate.symm ▸ recorded)
 
+example {voting voted last : Run} {win : Win} (played : play jointCampaign = some voting)
+    (cast : step rules voting (.request 0 .written) = some voted)
+    (waited : (beforeJointReply ++ finishJointCampaign).foldlM (step rules) voted = some last)
+    (won : win ∈ last.wins) (counted : 1 ∈ win.campaign.votes)
+    (missing : (⟨1, win.campaign.term, win.campaign.candidate⟩ : Grant) ∉ voting.cluster.grants)
+    (recorded : (⟨1, win.campaign.term, win.campaign.candidate⟩ : Grant) ∈ voted.cluster.grants)
+    (unique : UniqueWrites last.cluster.proposals) {write : Proposal} (member : write ∈ last.cluster.proposals)
+    (matched : (voting.cluster.nodes 1).entries[write.prior.length]? = some write.entry)
+    (writer : ∀ other ∈ last.cluster.proposals, other.entry.term = write.entry.term → other.leader = write.leader)
+    (intervening : ∀ other ∈ last.cluster.proposals, write.entry.term < other.entry.term →
+      other.entry.term < win.campaign.term → write.prior ++ [write.entry] <+: other.prior) :
+    write.prior ++ [write.entry] <+: win.entries := by
+  have votingReached := play_reaches _ .initial played
+  have path := play_continues _ .here waited
+  have reached := path.reached (Reached.next votingReached _ cast)
+  have fresh := votingReached.grant_compares_winner cast path won counted missing recorded
+  exact reached.winner_covers_matched_write votingReached unique won member fresh matched writer intervening
+
 #guard (play grantSurvives).bind (fun run => (run.cluster.network[0]?).map fun
   | .grant grant => (grant.voter, grant.candidate, grant.term)
   | _ => (0, 0, 0)) = some (1, 2, 2)
