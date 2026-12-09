@@ -295,6 +295,14 @@ writer made the source commit in its current term, that commit ends at
 the drained log. `Changing.DrainingCommit.same_writer_term` gives the
 exact prefix in this case.
 
+`Changing.VotersFromCommit.common_side` compares two logs at their
+longest common prefix. If one log has a configuration write the other
+lacks, the other log must include the prefix that was drained before
+that write. Under this condition both quorums need the same majority
+side. `Changing.Reached.same_candidate_with_earlier_commits` uses the
+same cut for elections in one term. Once both winning logs have the
+earlier commits, the shared voter can grant only one candidate.
+
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses
 the same disk log on both sides of the comparison.
