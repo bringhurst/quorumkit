@@ -245,8 +245,16 @@ its log when it acknowledged the write.
 `Changing.CommitChoice.shared_voter` finds a voter that wrote this
 prefix and later granted a vote to a winner. It needs the commit and
 the later election to require a majority of the same voter list.
-The result orders the copy and the vote. It does not show that the
-voter still had the prefix when it voted.
+
+`Changing.Continues.keeps_prefix_until_grant` carries a disk prefix to
+the actual vote if intervening appends come from compatible logs.
+The voter term limits which requests could have edited the disk.
+A failed self vote or remote vote can write the term and vote without
+changing the log. `Changing.CommitChoice.shared_voter_keeps_prefix`
+uses this result on a voter from both majorities. It needs compatible
+appends from the commit term through the election term while the voter
+has yet to grant. Comparing all of those sends remains part of the
+proof across leaders.
 
 `Changing.Reached.winner_start` finds the synced start of a recorded
 winner. The winner's voters and records come from that start. Counting

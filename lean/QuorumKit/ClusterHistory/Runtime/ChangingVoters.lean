@@ -1462,10 +1462,10 @@ theorem Reached.new_grant_compares_records {rules : Rules} {voting after : Run}
   exact ⟨starting, launched, prior, later, started, term,
     (logIsCurrent_compares_records (prior.disk_tip grant.candidate) (reached.disk_tip grant.voter) tipTerm tipIndex).mp current⟩
 
-private theorem Run.start_grants_are_self_votes {rules : Rules} {before after : Run} {peer write grant}
+private theorem Run.start_grant_on_disk {rules : Rules} {before after : Run} {peer write grant}
     (taken : before.start rules peer write = some after)
     (recorded : grant ∈ after.cluster.grants) (new : grant ∉ before.cluster.grants) :
-    grant.voter = grant.candidate := by
+    grant.voter = grant.candidate ∧ (after.cluster.nodes grant.voter).hard.term = grant.term := by
   cases online : (before.cluster.nodes peer).online with
   | false => simp [Run.start, online] at taken
   | true =>
@@ -1473,12 +1473,42 @@ private theorem Run.start_grants_are_self_votes {rules : Rules} {before after : 
         peer maxTerm write with
     | none => simp [Run.start, online, saved] at taken
     | some result =>
-      cases live : result.live <;> cases write <;>
-        simp [Run.start, online, saved, live] at taken <;> subst after
-      all_goals
-        first
-        | exact (new recorded).elim
-        | exact ((List.mem_cons.mp recorded).resolve_right new) ▸ rfl
+      cases running : result.live with
+      | none =>
+        cases write <;> simp [Run.start, online, saved, running] at taken <;> subst after
+        all_goals
+          first
+          | exact (new recorded).elim
+          | cases (List.mem_cons.mp recorded).resolve_right new
+            exact ⟨rfl, by simp [Cluster.update]⟩
+      | some live =>
+        obtain ⟨rfl, _, _, _, _, _, hard, _⟩ := writeCampaign_supports saved running
+        simp [Run.start, online, saved, running] at taken
+        subst after
+        cases (List.mem_cons.mp recorded).resolve_right new
+        exact ⟨rfl, by simp [Run.saveBallot, Cluster.update, hard]⟩
+
+private theorem vote_step_at_grant {rules : Rules} {before after : Run} {event : Event} {grant : Grant}
+    (taken : step rules before event = some after)
+    (recorded : grant ∈ after.cluster.grants) (missing : grant ∉ before.cluster.grants) :
+    (after.cluster.nodes grant.voter).hard.term = grant.term ∧
+      (after.cluster.nodes grant.voter).entries = (before.cluster.nodes grant.voter).entries := by
+  by_cases start : ∃ peer write, event = .start peer write
+  · obtain ⟨peer, write, rfl⟩ := start
+    exact ⟨(Run.start_grant_on_disk taken recorded missing).2,
+      congrArg Prod.fst (Run.start_keeps_disk_log taken grant.voter)⟩
+  by_cases request : ∃ slot write, event = .request slot write
+  · obtain ⟨slot, write, rfl⟩ := request
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    exact ⟨(deliverVote_new_grant delivered recorded missing).2.1,
+      congrArg Prod.fst (deliverVote_keeps_disk_log delivered grant.voter)⟩
+  by_cases reply : ∃ slot, event = .reply slot
+  · obtain ⟨slot, rfl⟩ := reply
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact (missing recorded).elim
+  have unchanged := (step_other_history taken (fun p w h => start ⟨p, w, h⟩)
+    (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).1
+  exact (missing (unchanged ▸ recorded)).elim
 
 /-- A recorded remote grant came from a request delivery. Its comparison
 survives loss of both packets and a vote write that stopped the voter. -/
@@ -1501,7 +1531,7 @@ theorem Reached.remote_grant_compares_records {rules : Rules} {run : Run} (reach
         started, term, deliveredAt, added, compared⟩
     by_cases start : ∃ peer write, event = .start peer write
     · obtain ⟨peer, write, rfl⟩ := start
-      exact (remote (Run.start_grants_are_self_votes taken recorded old)).elim
+      exact (remote (Run.start_grant_on_disk taken recorded old).1).elim
     by_cases reply : ∃ slot, event = .reply slot
     · obtain ⟨slot, rfl⟩ := reply
       obtain ⟨_, _, rfl⟩ := Run.reply_result taken
@@ -1510,7 +1540,7 @@ theorem Reached.remote_grant_compares_records {rules : Rules} {run : Run} (reach
     · obtain ⟨slot, write, rfl⟩ := request
       obtain ⟨cluster, saved, same⟩ := Run.request_result taken
       have member : grant ∈ cluster.grants := by simpa only [same] using recorded
-      obtain ⟨added, request, selected, term, owner, current⟩ := deliverVote_new_grant saved member old
+      obtain ⟨added, _, request, selected, term, owner, current⟩ := deliverVote_new_grant saved member old
       obtain ⟨starting, launched, atStart, toVote, started, fresh, queued⟩ :=
         prior.request_trace (List.mem_of_getElem? selected)
       obtain ⟨_, _, _, _, selfTerm, _, tipTerm, tipIndex, _⟩ := Run.started_request_source started queued fresh
@@ -2544,6 +2574,42 @@ private theorem Run.wrote_local {rules : Rules} (before : Run) (peer : Peer) (co
       by simpa [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, Node.afterCrash] using term,
       planned, fun id other => by simp [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, other]⟩
 
+private inductive AppendChange (node : Node) (append : Append) : Node → Prop where
+  | received : AppendChange node append (node.receiveAppend append)
+  | interrupted {stopped : Node} {disk : AppendDisk} :
+      node.afterFailedAppend append disk = some stopped → AppendChange node append stopped
+
+private theorem AppendChange.entries_from {before after : Node} {append : Append}
+    (change : AppendChange before append after) :
+    after.entries <+: before.entries ∨ after.entries <+: (before.receiveAppend append).entries := by
+  cases change with
+  | received => exact Or.inr (List.prefix_refl _)
+  | @interrupted stopped disk failed =>
+    cases disk with
+    | unchanged | termAndVote =>
+      simp [Node.afterFailedAppend] at failed
+      exact Or.inl (failed.2 ▸ List.prefix_refl _)
+    | cut => exact Or.inl (failed_cut_prefix failed)
+    | suffix => exact Or.inr (failed_suffix_prefix failed)
+
+private theorem AppendChange.log_unchanged_or_term {before after : Node} {append : Append}
+    (change : AppendChange before append after) : after.entries = before.entries ∨ after.hard.term = append.term := by
+  cases change with
+  | received =>
+    cases planned : (before.planReceive append).2 with
+    | none => exact Or.inl (by simp [Node.receiveAppend, planned])
+    | some _ => exact Or.inr (Node.receiveAppend_accepted_term planned)
+  | interrupted failed => exact failed_append_preserves_log_or_sets_term failed
+
+private theorem AppendChange.keeps_prefix {before after sender : Node} {append : Append}
+    (change : AppendChange before append after) {prev count : Nat} {entries : List Entry}
+    (made : sender.makeAppend append.sender append.recipient prev count = some append)
+    (copied : entries <+: before.entries) (compatible : entries <+: sender.entries ∨ sender.entries <+: entries) :
+    entries <+: after.entries := by
+  cases change with
+  | received => exact Node.receiveAppend_keeps_shared_prefix made copied compatible
+  | interrupted failed => exact failed_append_keeps_shared_prefix made copied compatible failed
+
 -- A failed append can leave a prefix of either log. Only a local write
 -- introduces a record that was absent from both disk and the network.
 private inductive DiskChanges (rules : Rules) (before after : Run) : Prop where
@@ -2553,8 +2619,7 @@ private inductive DiskChanges (rules : Rules) (before after : Run) : Prop where
   | append {append : Append} : after.cluster.proposals = before.cluster.proposals →
       Message.append append ∈ before.cluster.network →
       (∀ peer, peer ≠ append.recipient → (after.cluster.nodes peer).entries = (before.cluster.nodes peer).entries) →
-      (after.cluster.nodes append.recipient).entries <+: (before.cluster.nodes append.recipient).entries ∨
-        (after.cluster.nodes append.recipient).entries <+: ((before.cluster.nodes append.recipient).receiveAppend append).entries →
+      AppendChange (before.cluster.nodes append.recipient) append (after.cluster.nodes append.recipient) →
       DiskChanges rules before after
 
 private def DiskCommits (cluster : Cluster) : Prop :=
@@ -2761,7 +2826,8 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
         refine .noNewCommits (.append rfl (List.mem_of_getElem? selected) ?_ ?_) rfl ?_
         · intro id other
           simp [Cluster.handleAppend, Cluster.update, other]
-        · exact Or.inr (by simp [Cluster.handleAppend, Cluster.update])
+        · simpa [Cluster.handleAppend, Cluster.update] using
+            (@AppendChange.received (before.cluster.nodes append.recipient) append)
         · intro known received
           exact known.update (peer := append.recipient) (received append (List.mem_of_getElem? selected))
       | _ => simp [ClusterHistory.step, selected] at received
@@ -2771,13 +2837,7 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
     refine .noNewCommits (.append rfl (List.mem_of_getElem? selected) ?_ ?_) rfl ?_
     · intro id other
       simp [Cluster.update, other]
-    · simp only [Cluster.update, ite_true]
-      cases disk with
-      | unchanged | termAndVote =>
-        simp [Node.afterFailedAppend] at failed
-        exact Or.inl (by rw [← failed.2]; exact List.prefix_refl _)
-      | cut => exact Or.inl (failed_cut_prefix failed)
-      | suffix => exact Or.inr (failed_suffix_prefix failed)
+    · simpa [Cluster.update] using AppendChange.interrupted failed
     · intro known _
       exact known.update (by simp [CommittedPrefix, failed_append_forgets_commit failed])
   case count slot =>
@@ -2883,7 +2943,7 @@ private theorem EntryOrigins.step {rules : Rules} {before after : Run} {event : 
     | @append append _ queued other kept =>
       by_cases recipient : peer = append.recipient
       · subst peer
-        rcases kept with old | received
+        rcases kept.entries_from with old | received
         · exact disk append.recipient offset entry (entry_from_prefix old present)
         · rcases Node.receiveAppend_entry_source (entry_from_prefix received present) with old | ⟨within, incoming⟩
           · exact disk append.recipient offset entry old
@@ -2965,7 +3025,7 @@ private theorem PrefixOrigins.step {rules : Rules} {before after : Run} {event :
     | @append append _ queued other kept =>
       by_cases recipient : peer = append.recipient
       · subst peer
-        rcases kept with old | received
+        rcases kept.entries_from with old | received
         · exact traces_of_prefix (disk append.recipient) old
         · exact traces_of_prefix ((known.received unique queued).1.carry writes.keeps_proposals) received
       · exact (other peer recipient).symm ▸ disk peer
@@ -3364,6 +3424,104 @@ theorem CommitChoice.shared_voter {rules : Rules} {before last : Run} {record : 
     (earlier.trans path).grant_added absent (supported voter voted)
   exact ⟨voter, member, voted, disk, voting, granted, event, saved, earlier, diskTerm, log,
     arrived, cast, later, missing, present⟩
+
+/-- The request can be made from a log comparable to the prefix. Either
+that log includes the prefix or it ends earlier along the same prefix. -/
+def AppendFitsPrefix (append : Append) (entries : List Entry) : Prop :=
+  ∃ sender : Node, (∃ prev count, sender.makeAppend append.sender append.recipient prev count = some append) ∧
+    (entries <+: sender.entries ∨ sender.entries <+: entries)
+
+/-- A disk keeps a prefix while appends that can change it come from
+compatible logs. Old requests and requests newer than the final disk
+term cannot change that disk along this part of the history. -/
+theorem Continues.keeps_voter_prefix {rules : Rules} {written last : Run}
+    (path : Continues rules written last) (reached : Reached rules written) (voter : Peer) {entries : List Entry}
+    (copied : entries <+: (written.cluster.nodes voter).entries)
+    (compatible : ∀ atDisk, Reached rules atDisk → Continues rules atDisk last → ∀ append,
+      Message.append append ∈ atDisk.cluster.network → append.recipient = voter →
+      (written.cluster.nodes voter).hard.term ≤ append.term → append.term ≤ (last.cluster.nodes voter).hard.term →
+      AppendFitsPrefix append entries) :
+    entries <+: (last.cluster.nodes voter).entries := by
+  induction path with
+  | here => exact copied
+  | @next before after prior event taken known =>
+    have next := Continues.next .here event taken
+    have progress := (step_progress taken voter).term
+    have kept := known fun atDisk priorDisk toBefore append queued recipient lower upper =>
+      compatible atDisk priorDisk (toBefore.trans next) append queued recipient lower (UInt64.le_trans upper progress)
+    cases (step_writes taken).disks with
+    | same _ entries => exact entries voter ▸ kept
+    | @localWrite write written =>
+      by_cases writer : voter = write.leader
+      · subst voter
+        rw [written.written, written.prior]
+        exact kept.trans (List.prefix_append _ _)
+      · exact written.other voter writer ▸ kept
+    | @append append _ queued other changed =>
+      by_cases recipient : append.recipient = voter
+      · rw [← recipient] at kept ⊢
+        rcases changed.log_unchanged_or_term with same | term
+        · exact same ▸ kept
+        have lower := ((prior.trans next).progress voter).term
+        rw [← recipient, term] at lower
+        have upper : append.term ≤ (after.cluster.nodes voter).hard.term := by
+          rw [← recipient, term]
+          exact UInt64.le_refl _
+        obtain ⟨_, ⟨_, _, made⟩, comparable⟩ :=
+          compatible before (prior.reached reached) next append queued recipient (recipient ▸ lower) upper
+        exact changed.keeps_prefix made kept comparable
+      · exact other voter (Ne.symm recipient) ▸ kept
+
+/-- A vote does not write log records. If the prior copies survived
+compatible appends, the prefix is still on disk at the vote. The vote
+term caps the append terms that can affect that disk before the grant. -/
+theorem Continues.keeps_prefix_until_grant {rules : Rules} {written voting voted : Run}
+    (path : Continues rules written voting) (reached : Reached rules written) {event : Event}
+    (cast : step rules voting event = some voted) {grant : Grant}
+    (missing : grant ∉ voting.cluster.grants) (granted : grant ∈ voted.cluster.grants) {entries : List Entry}
+    (copied : entries <+: (written.cluster.nodes grant.voter).entries)
+    (compatible : ∀ atDisk, Reached rules atDisk → Continues rules atDisk voting →
+      grant ∉ atDisk.cluster.grants → ∀ append,
+      Message.append append ∈ atDisk.cluster.network → append.recipient = grant.voter →
+      (written.cluster.nodes grant.voter).hard.term ≤ append.term → append.term ≤ grant.term →
+      AppendFitsPrefix append entries) :
+    entries <+: (voting.cluster.nodes grant.voter).entries ∧ entries <+: (voted.cluster.nodes grant.voter).entries := by
+  obtain ⟨term, unchanged⟩ := vote_step_at_grant cast granted missing
+  have upper := (step_progress cast grant.voter).term
+  rw [term] at upper
+  have kept := path.keeps_voter_prefix reached grant.voter copied (fun atDisk prior toVote append queued recipient low high =>
+    compatible atDisk prior toVote (fun has => missing (toVote.grants_subset has)) append queued recipient low
+      (UInt64.le_trans high upper))
+  exact ⟨kept, unchanged ▸ kept⟩
+
+/-- A shared voter still has the commit prefix when it casts the later
+vote if the appends in between come from compatible logs. This checks
+appends only from the commit term through the vote term and only while
+that voter has yet to grant the vote. -/
+theorem CommitChoice.shared_voter_keeps_prefix {rules : Rules} {before last : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (unique : UniqueWrites before.cluster.proposals) (path : Continues rules before last)
+    {win : Win} (won : win ∈ last.wins) (laterTerm : record.term < win.campaign.term)
+    {side : List Peer} (commitSide : (rules.membership (before.cluster.nodes record.leader)).configuration.HasSide side)
+    (electionSide : win.configuration.HasSide side)
+    (compatible : ∀ atDisk, Reached rules atDisk → Continues rules atDisk last → ∀ append,
+      append.recipient ∈ side → append.recipient ∈ win.campaign.votes →
+      (⟨append.recipient, win.campaign.term, win.campaign.candidate⟩ : Grant) ∉ atDisk.cluster.grants →
+      Message.append append ∈ atDisk.cluster.network → record.term ≤ append.term → append.term ≤ win.campaign.term →
+      AppendFitsPrefix append record.entries) :
+    ∃ voter ∈ side, voter ∈ win.campaign.votes ∧
+      ∃ voting voted event, Reached rules voting ∧ step rules voting event = some voted ∧ Continues rules voted last ∧
+        (⟨voter, win.campaign.term, win.campaign.candidate⟩ : Grant) ∉ voting.cluster.grants ∧
+        (⟨voter, win.campaign.term, win.campaign.candidate⟩ : Grant) ∈ voted.cluster.grants ∧
+        record.entries <+: (voting.cluster.nodes voter).entries ∧ record.entries <+: (voted.cluster.nodes voter).entries := by
+  obtain ⟨voter, member, counted, disk, voting, voted, event, saved, _, diskTerm, copied, arrived, cast, later, missing, granted⟩ :=
+    choice.shared_voter reached unique path won laterTerm commitSide electionSide
+  have toLast := (Continues.next .here event cast).trans later
+  have kept := arrived.keeps_prefix_until_grant saved cast missing granted copied
+    (fun atDisk prior toVote absent append queued recipient lower upper =>
+      compatible atDisk prior (toVote.trans toLast) append (recipient ▸ member) (recipient ▸ counted)
+        (recipient ▸ absent) queued (diskTerm ▸ lower) upper)
+  exact ⟨voter, member, counted, voting, voted, event, arrived.reached saved, cast, later, missing, granted, kept⟩
 
 /-! ## The voters and log that a winner started with -/
 

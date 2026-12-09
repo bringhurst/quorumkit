@@ -1203,6 +1203,29 @@ private def firstHandoff : List Event :=
       (run.cluster.nodes 2).entries.map Entry.command)) =
   some (1, 1, [100, 101, 102], [2], [100, 101, 102])
 
+-- An old leader sends a new command before the recipient's self vote.
+-- The failed append leaves the final configuration on disk. After the
+-- next self vote survives, the old batch arrives in an earlier term.
+private def handoffWithOldReplay : List Event :=
+  interruptedFinalAppend ++ [.propose 1 100, .send 1 2 3 1, .failAppend 0 (.suffix 0), .restart 2,
+    .start 2 .survived, .restart 2, .append 0, .start 2 .written]
+
+#guard (play handoffWithOldReplay).map (fun run =>
+    ((run.cluster.nodes 2).entries, (run.cluster.nodes 2).hard.term,
+      run.cluster.grants.map fun grant => (grant.voter, grant.term), run.wins.head?.map (·.configuration))) =
+  some ([⟨1, 100⟩, ⟨1, 101⟩, ⟨1, 102⟩], 3, [(2, 3), (2, 2), (1, 1)], some (.stable [2]))
+
+example {written voting voted : Run} (played : play interruptedFinalAppend = some written)
+    (path : Continues rules written voting) (cast : step rules voting (.start 2 .survived) = some voted)
+    (missing : (⟨2, 2, 2⟩ : Grant) ∉ voting.cluster.grants) (granted : (⟨2, 2, 2⟩ : Grant) ∈ voted.cluster.grants)
+    {entries : List Entry} (copied : entries <+: (written.cluster.nodes 2).entries)
+    (compatible : ∀ atDisk, Reached rules atDisk → Continues rules atDisk voting →
+      (⟨2, 2, 2⟩ : Grant) ∉ atDisk.cluster.grants → ∀ append,
+      Message.append append ∈ atDisk.cluster.network → append.recipient = 2 →
+      (written.cluster.nodes 2).hard.term ≤ append.term → append.term ≤ 2 → AppendFitsPrefix append entries) :
+    entries <+: (voted.cluster.nodes 2).entries :=
+  (path.keeps_prefix_until_grant (play_reaches _ .initial played) cast missing granted copied compatible).2
+
 -- A failed write does not add a reply. After a successful replay the
 -- leader can count the reply even if the follower has since stopped.
 private def queuedFinalReply : List Event :=
