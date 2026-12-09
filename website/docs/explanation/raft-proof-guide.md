@@ -372,6 +372,11 @@ applying the later committed suffix yields the same state as full
 replay when loading restored the state at the image index. The host
 owns the decoder and the deterministic apply function.
 
+`Changing.Continues.reopen_image_from_queue` uses the matching logical
+append to restore commit at the image index after a stop. The disk
+entries stay the same and the comparison leaves no new reply in the
+queue. Reopen reads the published image from disk.
+
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its
 commit. The host must still bind that proposal to the caller's request.

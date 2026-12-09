@@ -271,6 +271,50 @@ theorem AppliedRun.Reached.install_and_replay_image {rules : Rules} {app : Appli
   exact ⟨after, suffix, replayed, consensus.symm ▸ continued, consensus.symm ▸ commit, applied, recovered,
     consensus.symm ▸ view, covered⟩
 
+/-- A stopped replica can relearn the image index from the matching
+logical append. Reopen keeps the disk entries and uses their prefix
+through the image index as committed. No acknowledgment is counted.
+The append and its reply are steps in the comparison history only. -/
+theorem Continues.reopen_image_from_queue {rules : Rules} {run : Run} {append : Append} {slot : Nat}
+    (queued : run.cluster.network[slot]? = some (.append append))
+    (offline : (run.cluster.nodes append.recipient).online = false)
+    (current : (run.cluster.nodes append.recipient).hard.term = append.term)
+    (start : append.request.prevIndex = 0) (emptyTerm : append.request.prevTerm = 0)
+    (image : append.request.entries <+: (run.cluster.nodes append.recipient).entries)
+    (known : (run.cluster.nodes append.recipient).committed ≤ append.request.entries.length)
+    (advertised : append.request.entries.length ≤ append.request.leaderCommit) :
+    ∃ after, Continues rules run after ∧ after.cluster.network = run.cluster.network ∧
+      (after.cluster.nodes append.recipient).online = true ∧
+      (after.cluster.nodes append.recipient).entries = (run.cluster.nodes append.recipient).entries ∧
+      (after.cluster.nodes append.recipient).committed = append.request.entries.length := by
+  let node := run.cluster.nodes append.recipient
+  let reopened : Node := { node with online := true }
+  let booted : Run := { run with cluster := run.cluster.update append.recipient reopened }
+  have restart : step rules run (.restart append.recipient) = some booted := by
+    simp [step, ClusterHistory.step, offline, booted, reopened, node]
+  have saved : booted.cluster.nodes append.recipient = reopened := by simp [booted, Cluster.update]
+  have merge : appendLog Entry.term reopened.log append.request =
+      some { reopened.log with committed := append.request.entries.length } := by
+    have kept := mergeSuffix_keeps_prefix Entry.term node.committed image
+    simp [appendLog, Node.log, commandLog, termAt, mergeAfter, reopened, node, start, emptyTerm, kept,
+      Nat.min_eq_right advertised, Nat.max_eq_right known]
+  have active : reopened.hard.term ≤ append.term := by
+    rw [show reopened.hard.term = append.term from current]
+    exact UInt64.le_refl _
+  obtain ⟨edit, accepted, log⟩ := Node.receiveAppend_uses_merge active merge
+  let replayed : Run := { booted with cluster := booted.cluster.handleAppend append }
+  have received : step rules booted (.append slot) = some replayed := by
+    simp [step, ClusterHistory.step, show booted.cluster.network[slot]? = _ from queued, saved, reopened, replayed]
+  let after : Run := { replayed with cluster := { replayed.cluster with network := run.cluster.network } }
+  have dropped : step rules replayed (.drop 0) = some after := by
+    simp [step, ClusterHistory.step, replayed, Cluster.handleAppend, accepted, after, booted, Cluster.update]
+  have restored : after.cluster.nodes append.recipient = reopened.receiveAppend append := by
+    simp [after, replayed, Cluster.handleAppend, Cluster.update, saved]
+  refine ⟨after, .next (.next (.next .here _ restart) _ received) _ dropped, rfl, ?_, ?_, ?_⟩
+  · simp [restored, Node.receiveAppend, accepted, reopened]
+  · simpa [restored, Node.log, commandLog, reopened] using congrArg LogView.entries log
+  · simpa [restored, Node.log] using congrArg LogView.committed log
+
 /-- If loading the image restores the state of its committed prefix,
 applying the later committed suffix gives the same state as full
 replay. The host's decoder and apply function are premises. -/
