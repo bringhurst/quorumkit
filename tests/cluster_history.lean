@@ -2067,6 +2067,24 @@ example {app : AppliedRun} (played : replayLeaderImage.foldlM (AppliedRun.step r
     (by rw [owner, slot, applied]; decide) (by rw [owner, slot]; omega) (by simpa [owner, slot] using stored) term
   exact ⟨record, recorded, by simpa [slot] using present⟩
 
+example {call : Run} {app : AppliedRun} (invoked : play firstHandoff = some call)
+    (played : replayLeaderImage.foldlM (AppliedRun.step rules) {} = some app)
+    (interval : Continues rules call app.run) {write : Proposal} (fresh : write ∉ call.cluster.proposals)
+    (submitted : write ∈ app.run.cluster.proposals) (owner : write.leader = 3)
+    (slot : write.prior.length = 7) (applied : app.applied 3 = 8)
+    (committed : 8 ≤ (app.run.cluster.nodes 3).committed) {entry : Entry}
+    (stored : (app.run.cluster.nodes 3).entries[7]? = some entry) (term : entry.term = write.entry.term)
+    (command : write.entry.command = 301) :
+    Client.Scheduled.write 8 301 ∈ Client.scheduleFrom ([] : List (Client.ReadObservation Nat))
+      0 (app.run.clientLog rules) ∧ (committedEntries call.cluster.commits).length < 8 ∧
+      8 ≤ (committedEntries app.run.cluster.commits).length := by
+  have atCall := play_reaches firstHandoff .initial invoked
+  have atReply := applied_play_reaches replayLeaderImage .initial played
+  have result := atReply.completed_write_in_schedule atCall interval .here fresh submitted
+    (by rw [owner, slot, applied]; decide) (by rw [owner, slot]; omega)
+    (by simpa [owner, slot] using stored) term (by rw [command]; rfl) ([] : List (Client.ReadObservation Nat))
+  simpa [slot, command] using result
+
 private def failedAppendApply : List Event := sentImage ++ [.append 0, .drop 0, .crash 2]
 
 #guard (play failedAppendApply).map (fun run =>

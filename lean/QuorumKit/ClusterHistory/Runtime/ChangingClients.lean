@@ -140,6 +140,43 @@ theorem Continues.write_index_after_invocation {rules : Rules} {invoked last : R
   · rw [same]
     exact Nat.lt_succ_of_le (path.new_proposal_after_invocation reached fresh submitted recorded found earlier)
 
+/-- A committed write goes into the final schedule after the prefix at
+invocation. Its slot is covered at the point where it was reported committed. -/
+theorem Continues.committed_write_in_schedule {rules : Rules} {invoked observed last : Run}
+    (atCall : Reached rules invoked) (toCommit : Continues rules invoked observed)
+    (afterCommit : Continues rules observed last) {write : Proposal}
+    (fresh : write ∉ invoked.cluster.proposals) (submitted : write ∈ observed.cluster.proposals)
+    {record : CommitRecord} (logged : record ∈ observed.cluster.commits)
+    (found : record.entries[write.prior.length]? = some write.entry)
+    (data : rules.decode write.entry.command = .data) (reads : List (ReadObservation α)) :
+    let index := write.prior.length + 1
+    Scheduled.write index write.entry.command ∈ scheduleFrom reads 0 (last.clientLog rules) ∧
+      (committedEntries invoked.cluster.commits).length < index ∧
+      index ≤ (committedEntries observed.cluster.commits).length := by
+  have atCommit := toCommit.reached atCall
+  refine ⟨(afterCommit.reached atCommit).data_scheduled reads (afterCommit.keeps_commits logged) found data,
+    toCommit.write_index_after_invocation atCall fresh submitted logged found, ?_⟩
+  have present := (List.getElem?_eq_some_iff.mp found).1
+  exact Nat.le_trans (Nat.succ_le_of_lt present) (atCommit.commit_prefix_of_entries logged).length_le
+
+/-- A successful callback names a data entry applied at the submitting
+replica. Pairing the caller slot with the proposal remains a host rule. -/
+theorem AppliedRun.Reached.completed_write_in_schedule {rules : Rules} {invoked last : Run} {app : AppliedRun}
+    (atCall : Changing.Reached rules invoked) (atReply : Reached rules app)
+    (toReply : Continues rules invoked app.run) (afterReply : Continues rules app.run last)
+    {write : Proposal} (fresh : write ∉ invoked.cluster.proposals) (submitted : write ∈ app.run.cluster.proposals)
+    (applied : write.prior.length < app.applied write.leader)
+    (committed : write.prior.length < (app.run.cluster.nodes write.leader).committed)
+    {entry : Entry} (stored : (app.run.cluster.nodes write.leader).entries[write.prior.length]? = some entry)
+    (term : entry.term = write.entry.term) (data : rules.decode write.entry.command = .data)
+    (reads : List (ReadObservation α)) :
+    let index := write.prior.length + 1
+    Scheduled.write index write.entry.command ∈ scheduleFrom reads 0 (last.clientLog rules) ∧
+      (committedEntries invoked.cluster.commits).length < index ∧
+      index ≤ (committedEntries app.run.cluster.commits).length := by
+  obtain ⟨record, logged, found⟩ := atReply.completed_proposal submitted applied committed stored term
+  exact toReply.committed_write_in_schedule atCall afterReply fresh submitted logged found data reads
+
 /-- A read point covers the commits at invocation and lies before the reply. -/
 theorem ReadPoint.covers_invocation {rules : Rules} {invoked point response : Run} {index : Nat}
     (within : ReadPoint rules invoked point response index) (reached : Reached rules invoked) :

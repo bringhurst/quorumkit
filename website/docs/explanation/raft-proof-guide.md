@@ -415,6 +415,10 @@ log slots. They do not change the application value.
 `Changing.Reached.scheduled_write_origin` finds the original proposal for
 any scheduled write, including one whose caller never heard back. Its term
 and index name a single proposal in the history.
+`Changing.Continues.committed_write_in_schedule` puts the write after the
+invocation prefix. `Changing.AppliedRun.Reached.completed_write_in_schedule`
+uses the applied proposal at a successful callback to place the same write
+in the schedule and show its index is covered at reply time.
 
 `Changing.client_schedule_real_time` orders a reply before a later
 invocation. A new write uses a later slot. Reads of the same slot use
