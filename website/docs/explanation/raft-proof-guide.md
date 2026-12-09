@@ -269,10 +269,16 @@ the actual vote if intervening appends come from compatible logs.
 The voter term limits which requests could have edited the disk.
 A failed self vote or remote vote can write the term and vote without
 changing the log. `Changing.CommitChoice.shared_voter_keeps_prefix`
-uses this result on a voter from both majorities. It needs compatible
-appends from the commit term through the election term while the voter
-has yet to grant. Comparing all of those sends remains part of the
-proof across leaders.
+uses this result on a voter from both majorities. It checks appends
+from the commit term through the election term while the voter has yet
+to grant.
+
+`Changing.CommitChoice.winner_covers_prefix_on_side` traces those sends
+back to their wins. Sends in the commit term come from the original
+writer. Later sends extend logs from wins that already cover the commit.
+In the election term that win must precede the shared vote. Under these
+conditions and original-write uniqueness, the later winner's log has
+the commit. The common majority side is still a premise.
 
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses

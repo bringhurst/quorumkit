@@ -1139,6 +1139,31 @@ example {run : Run} (played : play jointWinnerWrite = some run)
     ∃ win ∈ run.wins, win.campaign.candidate = 2 ∧ win.campaign.term = 2 ∧ win.entries <+: [⟨1, 100⟩, ⟨1, 101⟩] :=
   (play_reaches _ .initial played).write_has_winner recorded
 
+example {run : Run} (played : play jointWinnerWrite = some run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {win : Win} (elected : win ∈ run.wins)
+    (first : record.term = 1) (second : win.campaign.term = 2) (unique : UniqueWrites run.cluster.proposals)
+    (commitSide : (rules.membership { entries := record.entries }).configuration.HasSide [1])
+    (electionSide : win.configuration.HasSide [1])
+    (writer : ∀ other ∈ run.wins, other.campaign.term = 1 → other.campaign.candidate = record.leader)
+    (onlyWin : ∀ other ∈ run.wins, other.campaign.term = 2 → other = win) : record.entries <+: win.entries := by
+  obtain ⟨_, _, reached, later, taken, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
+  have path := (Continues.next .here _ taken).trans later
+  have laterTerm : record.term < win.campaign.term := by
+    rw [first, second]
+    decide
+  apply choice.winner_covers_prefix_on_side reached path unique elected laterTerm commitSide electionSide
+  · exact fun other member term => writer other member (term.trans first)
+  · intro other _ older newer
+    rw [first] at older
+    rw [second] at newer
+    have low := UInt64.lt_iff_toNat_lt.mp older
+    have high := UInt64.lt_iff_toNat_lt.mp newer
+    change 1 < other.campaign.term.toNat at low
+    change other.campaign.term.toNat < 2 at high
+    omega
+  · intro _ _ continued absent other member term
+    exact (absent (onlyWin other (continued.wins_subset member) (term.trans second) ▸ member)).elim
+
 -- The voter can answer a request after its candidate stops. It compares
 -- the tip in the queued request, and the stopped candidate cannot win.
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written])).bind (fun (run : Run) =>

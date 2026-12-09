@@ -2206,7 +2206,7 @@ theorem Continues.wins_subset {rules : Rules} {before after : Run} (path : Conti
   | here => exact List.Subset.refl _
   | next _ _ taken known => exact fun _ member => step_keeps_wins taken (known member)
 
-private theorem Continues.trans {rules : Rules} {before middle after : Run}
+theorem Continues.trans {rules : Rules} {before middle after : Run}
     (first : Continues rules before middle) (second : Continues rules middle after) : Continues rules before after := by
   induction second with
   | here => exact first
@@ -2375,6 +2375,15 @@ private theorem Run.sent_append_source {rules : Rules} {before after : Run} {pee
       obtain ⟨_, rfl⟩ := sent
       exact ⟨append, voters, campaign, won, rfl, rfl, rfl⟩
 
+private theorem Run.leader_ballot_on_disk {rules : Rules} {run : Run} {peer voters campaign won}
+    (leading : (run.replica rules peer).role = .leader voters campaign won) :
+    (run.cluster.nodes peer).campaign = some campaign ∧ run.startingVoters peer = voters := by
+  have ballot : (run.replica rules peer).role.ballot = some (voters, campaign) := by simp [leading, Role.ballot]
+  rw [Run.replica_ballot] at ballot
+  obtain ⟨saved, active, same⟩ := Option.map_eq_some_iff.mp ballot
+  obtain ⟨configuration, rfl⟩ := Prod.mk.inj same
+  exact ⟨active, configuration⟩
+
 /-- A new append uses the leader's ballot, durable term and log at
 send time. The campaign counts only votes found in the durable ledger. -/
 theorem Reached.sent_append_has_leader {rules : Rules} {before after : Run} (reached : Reached rules before)
@@ -2384,11 +2393,7 @@ theorem Reached.sent_append_has_leader {rules : Rules} {before after : Run} (rea
       append.sender = campaign.candidate ∧ append.term = campaign.term ∧ elected voters campaign = true ∧
       GrantHistory.Supported before.cluster.grants campaign := by
   obtain ⟨append, voters, campaign, won, leading, made, queued⟩ := Run.sent_append_source sent
-  have ballot : (before.replica rules peer).role.ballot = some (voters, campaign) := by
-    simp [leading, Role.ballot]
-  have active : (before.cluster.nodes peer).campaign = some campaign := by
-    have projected := congrArg (Option.map Prod.snd) ballot
-    simpa [Run.replica_ballot, Option.map_map, Function.comp_def] using projected
+  obtain ⟨active, _⟩ := Run.leader_ballot_on_disk leading
   obtain ⟨candidate, supports⟩ := reached.grant_ledger.campaigns peer campaign active
   have term := reached.ballots_at_term peer campaign active
   obtain ⟨sender, _, sentTerm, _, _⟩ := Node.makeAppend_source made
@@ -2419,6 +2424,23 @@ theorem Reached.queued_append_has_leader {rules : Rules} {run : Run} (reached : 
       exact ⟨_, _, voters, campaign, prior, .here, ⟨prev, count, by simpa only [id, target] using taken,
         by simpa only [id, target] using made⟩, sender, term, won,
         fun voter vote => step_grants_subset taken (grants voter vote)⟩
+
+/-- Follow a queued append to the recorded win and the disk at send
+time. The send has the winning log as a prefix. -/
+theorem Reached.queued_append_follows_win {rules : Rules} {run : Run} (reached : Reached rules run)
+    {append : Append} (queued : Message.append append ∈ run.cluster.network) :
+    ∃ before win, Reached rules before ∧ Continues rules before run ∧ win ∈ before.wins ∧
+      win.campaign.term = append.term ∧ win.campaign.candidate = append.sender ∧
+      win.entries <+: (before.cluster.nodes append.sender).entries ∧
+      ∃ prev count, (before.cluster.nodes append.sender).makeAppend append.sender append.recipient prev count = some append := by
+  obtain ⟨before, _, _, _, atSend, later, ⟨prev, count, sent, made⟩, _, _, _, _⟩ := reached.queued_append_has_leader queued
+  obtain ⟨_, _, campaign, won, leading, _, _⟩ := Run.sent_append_source sent
+  obtain ⟨active, voters⟩ := Run.leader_ballot_on_disk leading
+  obtain ⟨win, recorded, _, rfl, grows⟩ := atSend.live_winner append.sender active (voters.symm ▸ won)
+  have term := atSend.ballots_at_term append.sender win.campaign active
+  have sender := (atSend.grant_ledger.campaigns append.sender win.campaign active).1
+  exact ⟨before, win, atSend, (Continues.next .here _ sent).trans later, recorded,
+    term.trans (Node.makeAppend_source made).2.2.1.symm, sender, grows, prev, count, made⟩
 
 /-- A queued append still fits its sender's log if the campaign is live
 in the send term. Later commands or configuration entries can extend
@@ -3554,9 +3576,9 @@ theorem Reached.write_prefix_at_live_campaign {rules : Rules} {run : Run} (reach
 /-- A queued append from the same writer in the same term names a log
 comparable to the original write. A message sent before the write names
 an earlier part of the prefix. A send after the write includes it. -/
-theorem Reached.queued_append_compares_writer_prefix {rules : Rules} {run : Run} (reached : Reached rules run)
-    {append : Append} (queued : Message.append append ∈ run.cluster.network)
-    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+theorem Reached.queued_append_compares_writer_prefix_along {rules : Rules} {run last : Run} (reached : Reached rules run)
+    (history : Continues rules run last) {append : Append} (queued : Message.append append ∈ run.cluster.network)
+    {write : Proposal} (recorded : write ∈ last.cluster.proposals)
     (writer : append.sender = write.leader) (term : append.term = write.entry.term) :
     ∃ before, Reached rules before ∧ Continues rules before run ∧
       (∃ prev count, (before.cluster.nodes append.sender).makeAppend append.sender append.recipient prev count = some append) ∧
@@ -3577,12 +3599,22 @@ theorem Reached.queued_append_compares_writer_prefix {rules : Rules} {run : Run}
       cases saved : (before.cluster.nodes append.sender).campaign <;> simp [saved, Role.ballot] at ballot ⊢
     exact atSend.write_prefix_at_live_campaign had (writer ▸ writerTerm.symm) (writer ▸ active)
   · right
-    obtain ⟨atWrite, _, earlier, written⟩ := path.local_write_after had recorded
+    obtain ⟨atWrite, _, earlier, written⟩ := (path.trans history).local_write_after had recorded
     obtain ⟨_, active, live, _⟩ := written.campaign
     have same := written.term.symm.trans (writer ▸ writerTerm).symm
     have grows := ((earlier.progress write.leader).campaign same active live).2
     rw [← written.prior] at grows
     exact writer.symm ▸ grows.trans (List.prefix_append _ _)
+
+theorem Reached.queued_append_compares_writer_prefix {rules : Rules} {run : Run} (reached : Reached rules run)
+    {append : Append} (queued : Message.append append ∈ run.cluster.network)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+    (writer : append.sender = write.leader) (term : append.term = write.entry.term) :
+    ∃ before, Reached rules before ∧ Continues rules before run ∧
+      (∃ prev count, (before.cluster.nodes append.sender).makeAppend append.sender append.recipient prev count = some append) ∧
+      (write.prior ++ [write.entry] <+: (before.cluster.nodes append.sender).entries ∨
+        (before.cluster.nodes append.sender).entries <+: write.prior ++ [write.entry]) :=
+  reached.queued_append_compares_writer_prefix_along .here queued recorded writer term
 
 /-- A replay from the same writer cannot replace a prefix that it wrote
 in this term. The receiver may not know its commit index yet. -/
@@ -4588,6 +4620,66 @@ theorem Reached.winner_covers_matched_write {rules : Rules} {voting last : Run}
   · have term := same.trans newTerm.symm
     have before : write.prior.length ≤ other.prior.length := by omega
     exact (reached.write_indexes.ordered write member other written (writer other written term.symm).symm term before).trans full
+
+/-- A shared majority side forces a later winner to have the commit.
+Sends from the commit term come from its writer. Later sends keep the
+prefix when their wins already have it. A send in the target term can
+only use another win while the shared voter still owes its vote. -/
+theorem CommitChoice.winner_covers_prefix_on_side {rules : Rules} {before last : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (path : Continues rules before last) (unique : UniqueWrites last.cluster.proposals)
+    {win : Win} (won : win ∈ last.wins) (laterTerm : record.term < win.campaign.term)
+    {side : List Peer} (commitSide : (rules.membership { entries := record.entries }).configuration.HasSide side)
+    (electionSide : win.configuration.HasSide side)
+    (writer : ∀ other ∈ last.wins, other.campaign.term = record.term → other.campaign.candidate = record.leader)
+    (earlier : ∀ other ∈ last.wins, record.term < other.campaign.term → other.campaign.term < win.campaign.term →
+      record.entries <+: other.entries)
+    (alreadyWon : ∀ atDisk, Reached rules atDisk → Continues rules atDisk last → win ∉ atDisk.wins →
+      ∀ other ∈ atDisk.wins, other.campaign.term = win.campaign.term → record.entries <+: other.entries) :
+    record.entries <+: win.entries := by
+  have final := path.reached reached
+  obtain ⟨write, original, leader, term, chosen⟩ := choice.original_write reached
+  have member := path.keeps_proposals original
+  have compatible : ∀ atDisk, Reached rules atDisk → Continues rules atDisk last → ∀ append,
+      append.recipient ∈ side → append.recipient ∈ win.campaign.votes →
+      (⟨append.recipient, win.campaign.term, win.campaign.candidate⟩ : Grant) ∉ atDisk.cluster.grants →
+      Message.append append ∈ atDisk.cluster.network → record.term ≤ append.term → append.term ≤ win.campaign.term →
+      AppendFitsPrefix append record.entries := by
+    intro disk atDisk toLast append _ counted missing queued lower upper
+    obtain ⟨sent, other, sentReached, toDisk, elected, otherTerm, sender, log, made⟩ := atDisk.queued_append_follows_win queued
+    have atQueue := toDisk.wins_subset elected
+    have inHistory := toLast.wins_subset atQueue
+    rcases UInt64.lt_or_eq_of_le lower with afterCommit | atCommit
+    · refine ⟨_, made, Or.inl (List.IsPrefix.trans (?_ : record.entries <+: other.entries) log)⟩
+      rcases UInt64.lt_or_eq_of_le upper with beforeWin | sameTerm
+      · exact earlier other inHistory (otherTerm.symm ▸ afterCommit) (otherTerm.symm ▸ beforeWin)
+      · have unavailable : win ∉ disk.wins := fun w => missing ((atDisk.winning_quorum w).2 _ counted)
+        exact alreadyWon disk atDisk toLast unavailable other atQueue (otherTerm.trans sameTerm)
+    · have owner : append.sender = write.leader := sender.symm.trans ((writer other inHistory (otherTerm.trans atCommit.symm)).trans leader.symm)
+      obtain ⟨source, _, _, request, comparable⟩ :=
+        atDisk.queued_append_compares_writer_prefix_along toLast queued member owner (atCommit.symm.trans term.symm)
+      exact ⟨source.cluster.nodes append.sender, request, chosen ▸ comparable⟩
+
+  have diskSide := choice.voters_in_prefix reached ▸ commitSide
+  obtain ⟨voter, _, counted, voting, voted, event, atVote, cast, later, missing, granted, copied, _⟩ :=
+    choice.shared_voter_keeps_prefix reached (unique.of_subset path.keeps_proposals) path won laterTerm
+      diskSide electionSide compatible
+  have compared := atVote.grant_compares_winner cast later won counted missing granted
+  have matched : (voting.cluster.nodes voter).entries[write.prior.length]? = some write.entry := by
+    obtain ⟨suffix, full⟩ := copied
+    rw [← full, ← chosen, List.getElem?_append_left (by simp)]
+    simp
+  have oneWriter : ∀ other ∈ last.cluster.proposals, other.entry.term = write.entry.term → other.leader = write.leader := by
+    intro other known same
+    obtain ⟨election, saved, owner, electionTerm, _⟩ := final.write_has_winner known
+    exact owner.symm.trans ((writer election saved (electionTerm.trans (same.trans term))).trans leader.symm)
+  have intervening : ∀ other ∈ last.cluster.proposals, write.entry.term < other.entry.term →
+      other.entry.term < win.campaign.term → write.prior ++ [write.entry] <+: other.prior := by
+    intro other known afterCommit beforeWin
+    obtain ⟨election, saved, _, electionTerm, grows⟩ := final.write_has_winner known
+    have includes := earlier election saved (electionTerm.symm ▸ term ▸ afterCommit) (electionTerm.symm ▸ beforeWin)
+    exact chosen.symm ▸ includes.trans grows
+  exact chosen ▸ final.winner_covers_matched_write atVote unique won member compared matched oneWriter intervening
 
 /-- Two winners in one term must name the same candidate if their logs
 start with the same prefix covering the commits from earlier terms. -/
