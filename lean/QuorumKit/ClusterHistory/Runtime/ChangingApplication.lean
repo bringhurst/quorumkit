@@ -99,6 +99,28 @@ theorem AppliedRun.Reached.consensus {rules : Rules} {app : AppliedRun} (reached
       obtain ⟨_, _, _, rfl⟩ := AppliedRun.apply_result taken
       exact known
 
+/-- Carry the application through a Raft-only continuation. Its cursor
+can reset on a stop. No new apply is recorded. -/
+theorem AppliedRun.Reached.follow_consensus {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    {run : Run} (continued : Continues rules app.run run) :
+    ∃ after, Reached rules after ∧ after.run = run ∧ after.history = app.history ∧
+      ∀ peer, after.applied peer ≤ app.applied peer := by
+  induction continued with
+  | here => exact ⟨app, reached, rfl, rfl, fun _ => Nat.le_refl _⟩
+  | @next _ result _ event taken followed =>
+    obtain ⟨before, prior, run, history, cursor⟩ := followed
+    let after : AppliedRun := { before with
+      run := result
+      applied := fun peer => if (result.cluster.nodes peer).online then before.applied peer else 0 }
+    have stepped : before.step rules (.raft event) = some after := by
+      simp [AppliedRun.step, run, taken, after]
+    refine ⟨after, .next prior (.raft event) stepped, rfl, history, ?_⟩
+    intro peer
+    change (if _ then before.applied peer else 0) ≤ app.applied peer
+    split
+    · exact cursor peer
+    · exact Nat.zero_le _
+
 private theorem AppliedRun.Reached.replay_count {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
     (peer : Peer) (online : (app.run.cluster.nodes peer).online = true) (count : Nat)
     (ready : app.applied peer + count ≤ (app.run.cluster.nodes peer).committed) :

@@ -1,4 +1,4 @@
-import QuorumKit.ClusterHistory.Runtime.ChangingVoters
+import QuorumKit.ClusterHistory.Runtime.ChangingApplication
 import QuorumKit.ClusterHistory.Runtime.SnapshotVoters
 
 /-!
@@ -166,6 +166,7 @@ theorem Reached.deliver_snapshot_as_append {rules : Rules} {run : Run} (reached 
       disk.recoverSuffix (offset + 1) last.term true = some suffix ∧
       (after.cluster.nodes append.recipient).entries = record.entries.take (offset + 1) ++ suffix ∧
       (after.cluster.nodes append.recipient).committed = offset + 1 ∧
+      (after.cluster.nodes append.recipient).online = true ∧
       after.cluster.network[0]? = some (.acknowledged append) := by
   obtain ⟨suffix, recovered, merge⟩ := reached.reopen_snapshot_matches_append recorded append.recipient
     advances beforeImage covers boundary published
@@ -174,9 +175,10 @@ theorem Reached.deliver_snapshot_as_append {rules : Rules} {run : Run} (reached 
   let after : Run := { run with cluster := run.cluster.handleAppend append }
   have taken : step rules run (.append slot) = some after := by
     simp [step, ClusterHistory.step, queued, online, after]
-  refine ⟨after, suffix, .next .here (.append slot) taken, recovered, ?_, ?_, ?_⟩
+  refine ⟨after, suffix, .next .here (.append slot) taken, recovered, ?_, ?_, ?_, ?_⟩
   · simpa [after, Cluster.handleAppend, Cluster.update, Node.log, commandLog] using congrArg LogView.entries log
   · simpa [after, Cluster.handleAppend, Cluster.update, Node.log] using congrArg LogView.committed log
+  · simpa [after, Cluster.handleAppend, Cluster.update, Node.receiveAppend, accepted] using online
   · simp [after, Cluster.handleAppend, accepted]
 
 /-- A current leader can send a committed image as a logical append. The
@@ -198,6 +200,7 @@ theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : R
       disk.recoverSuffix (offset + 1) last.term true = some suffix ∧
       (after.cluster.nodes recipient).entries = record.entries.take (offset + 1) ++ suffix ∧
       (after.cluster.nodes recipient).committed = offset + 1 ∧
+      (after.cluster.nodes recipient).online = true ∧
       after.snapshotDisk recipient image.index = ⟨offset + 1, suffix⟩ ∧
       (disk.recoverVoters (fun entry => (rules.decode entry.command).configuration) image last.term true).map
         Membership.configuration = some (rules.membership (after.cluster.nodes recipient)).configuration := by
@@ -218,13 +221,13 @@ theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : R
     prevTerm := 0
     entries := record.entries.take (offset + 1)
     leaderCommit := node.committed } := by simp [append, node, samePrefix]
-  obtain ⟨after, suffix, delivered, recovered, entries, committed, _⟩ :=
+  obtain ⟨after, suffix, delivered, recovered, entries, committed, online, _⟩ :=
     (flight.reached reached).deliver_snapshot_as_append (show record ∈ queued.cluster.commits from recorded)
       (show queued.cluster.network[0]? = some (.append append) from rfl)
       request advertised advances beforeImage receiving current boundary published
   let image := record.entries.take (offset + 1)
   have index : (rules.snapshotMembership image).index = offset + 1 := List.length_take_of_le (Nat.succ_le_of_lt length)
-  refine ⟨after, suffix, flight.trans delivered, recovered, entries, committed, ?_, ?_⟩
+  refine ⟨after, suffix, flight.trans delivered, recovered, entries, committed, online, ?_, ?_⟩
   · change after.snapshotDisk recipient (rules.snapshotMembership image).index = _
     change (after.cluster.nodes recipient).entries = image ++ suffix at entries
     rw [Run.snapshotDisk, index, entries, List.drop_left' (List.length_take_of_le (Nat.succ_le_of_lt length))]
@@ -232,5 +235,40 @@ theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : R
     rw [SnapshotRecovery.Disk.recoverVoters, index, recovered]
     exact congrArg some ((rules.recover_snapshot_configuration image suffix).trans
       (congrArg (fun log => (rules.membership { entries := log }).configuration) entries.symm))
+
+/-- Project a published image into the application history. The
+receiver's cursor can move to the image without new host apply calls.
+In the comparison history, replay fills in each slot of that image. -/
+theorem AppliedRun.Reached.install_and_replay_image {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    {record : CommitRecord} (recorded : record ∈ app.run.cluster.commits) {sender recipient : Peer}
+    {voters campaign} {won : elected voters campaign = true}
+    (leading : (app.run.replica rules sender).role = .leader voters campaign won)
+    (sending : (app.run.cluster.nodes sender).online = true) (receiving : (app.run.cluster.nodes recipient).online = true)
+    (other : sender ≠ recipient) {base offset : Nat} (advances : base < offset + 1)
+    (advertised : offset + 1 ≤ (app.run.cluster.nodes sender).committed)
+    (beforeImage : (app.run.cluster.nodes recipient).committed ≤ offset + 1)
+    (cursor : app.applied recipient ≤ offset + 1)
+    (current : (app.run.cluster.nodes recipient).hard.term ≤ (app.run.cluster.nodes sender).hard.term)
+    {last : Entry} (boundary : record.entries[offset]? = some last) {disk : SnapshotRecovery.Disk}
+    (published : SnapshotRecovery.Published (app.run.snapshotDisk recipient base) (offset + 1) last.term disk) :
+    ∃ after suffix, Reached rules after ∧ Continues rules app.run after.run ∧
+      (after.run.cluster.nodes recipient).committed = offset + 1 ∧ after.applied recipient = offset + 1 ∧
+      disk.recoverSuffix (offset + 1) last.term true = some suffix ∧
+      after.run.snapshotDisk recipient (offset + 1) = ⟨offset + 1, suffix⟩ ∧
+      ∀ slot < offset + 1, ∃ entry, record.entries[slot]? = some entry ∧
+        (⟨recipient, slot + 1, entry⟩ : ApplyRecord) ∈ after.history := by
+  obtain ⟨run, suffix, continued, recovered, _, commit, online, view, _⟩ := reached.consensus.install_committed_image
+    recorded leading sending receiving other advances advertised beforeImage current boundary published
+  obtain ⟨before, followed, projected, _, cursors⟩ := reached.follow_consensus continued
+  have fits := Nat.succ_le_of_lt (List.getElem?_eq_some_iff.mp boundary).1
+  obtain ⟨after, replayed, same, applied, covered⟩ := followed.restore_matches_replay recipient (projected.symm ▸ online)
+    (Nat.le_trans (cursors recipient) cursor) (projected.symm ▸ (commit ▸ Nat.le_refl _))
+    (projected.symm ▸ continued.keeps_commits recorded) fits
+  have consensus := same.trans projected
+  have index : (rules.snapshotMembership (record.entries.take (offset + 1))).index = offset + 1 :=
+    List.length_take_of_le fits
+  rw [index] at view
+  exact ⟨after, suffix, replayed, consensus.symm ▸ continued, consensus.symm ▸ commit, applied, recovered,
+    consensus.symm ▸ view, covered⟩
 
 end QuorumKit.ClusterHistory.Changing
