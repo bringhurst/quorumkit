@@ -72,14 +72,6 @@ jobs:
           cmake --build interop-build --parallel 4 --target \
             quorumkit_stock_braft quorumkit_braft_state_machine_test quorumkit_braft_cpp_services_test \
             quorumkit_braft_cpp_node_test quorumkit_braft_file_system_test quorumkit_sync_recovery
-          export QUORUMKIT_TRACE_CATCHUP=1
-          for attempt in $(seq 1 100); do
-            if ! interop-build/compat/braft/quorumkit_braft_cpp_node_test snapshot-catchup-local >catchup.log 2>&1; then
-              echo "Catch-up attempt $attempt failed"
-              tail -100 catchup.log
-              exit 1
-            fi
-          done
           ctest --test-dir interop-build --output-on-failure -L '^interop$'
           ctest --test-dir interop-build --output-on-failure --no-tests=error -R '^quorumkit-sync-recovery$'
 
@@ -89,6 +81,8 @@ jobs:
           cmake -S tests/install -B consumer-build -G Ninja -DTEST_BRAFT_RPC=ON -DTEST_BRAFT_NODE=ON \
             -DCMAKE_PREFIX_PATH="$prefix;$STOCK_PREFIX"
           cmake --build consumer-build --parallel 4
+          QUORUMKIT_TRACE_CATCHUP=1 ctest --test-dir consumer-build --output-on-failure --no-tests=error \
+            -R '^installed_braft_node$' --repeat until-fail:30
           ctest --test-dir consumer-build --output-on-failure
       - name: Build the Node shim without source protos
         env:
