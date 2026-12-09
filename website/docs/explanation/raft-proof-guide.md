@@ -362,6 +362,11 @@ of its acknowledgment, and crash leave the same log on disk. No step
 counts the acknowledgment. The native driver withholds the reply and
 stops. Reopen must rebuild the application before replay.
 
+`Changing.AppliedRun.Reached.restore_matches_replay` reaches an image
+cursor by ordinary ordered apply in the projected Raft history. Each
+slot through that cursor has a logical apply record for the image entry.
+The host still has to restore the state associated with those entries.
+
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not

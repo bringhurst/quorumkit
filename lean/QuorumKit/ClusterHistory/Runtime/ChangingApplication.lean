@@ -99,6 +99,35 @@ theorem AppliedRun.Reached.consensus {rules : Rules} {app : AppliedRun} (reached
       obtain ⟨_, _, _, rfl⟩ := AppliedRun.apply_result taken
       exact known
 
+private theorem AppliedRun.Reached.replay_count {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    (peer : Peer) (online : (app.run.cluster.nodes peer).online = true) (count : Nat)
+    (ready : app.applied peer + count ≤ (app.run.cluster.nodes peer).committed) :
+    ∃ after, Reached rules after ∧ after.run = app.run ∧ after.applied peer = app.applied peer + count := by
+  induction count with
+  | zero => exact ⟨app, reached, rfl, rfl⟩
+  | succ count replayed =>
+    obtain ⟨before, prior, consensus, cursor⟩ := replayed (by omega)
+    have next : before.applied peer < (app.run.cluster.nodes peer).committed := by omega
+    have raft := reached.consensus
+    obtain ⟨record, _, fits, copied⟩ := raft.node_commit_has_prefix raft.safe_history.unique_writes peer (by omega)
+    have logFits := List.IsPrefix.length_le copied
+    rw [List.length_take_of_le fits] at logFits
+    have present : before.applied peer < (app.run.cluster.nodes peer).entries.length := by omega
+    let entry := (app.run.cluster.nodes peer).entries[before.applied peer]
+    have taken : before.step rules (.apply peer) = some (before.record peer entry) := by
+      simp [AppliedRun.step, consensus, online, next, List.getElem?_eq_getElem present, entry]
+    exact ⟨_, .next prior (.apply peer) taken, consensus, by simp [AppliedRun.record, cursor, Nat.add_assoc]⟩
+
+/-- From an online cursor, replay reaches any later known committed
+index without changing the Raft state. Use this replay to compare a
+restored cursor with ordinary apply steps. -/
+theorem AppliedRun.Reached.replay_to {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    (peer : Peer) (online : (app.run.cluster.nodes peer).online = true) {index : Nat}
+    (advances : app.applied peer ≤ index) (committed : index ≤ (app.run.cluster.nodes peer).committed) :
+    ∃ after, Reached rules after ∧ after.run = app.run ∧ after.applied peer = index := by
+  obtain ⟨after, replayed, consensus, cursor⟩ := reached.replay_count peer online (index - app.applied peer) (by omega)
+  exact ⟨after, replayed, consensus, by omega⟩
+
 /-- Each apply event names an entry in a recorded commit. A later crash
 can clear the cursor and a later vote can change the voters. The commit
 and apply records stay in the history. -/
@@ -187,5 +216,23 @@ theorem AppliedRun.Reached.capture_prefix {rules : Rules} {app : AppliedRun} (re
   obtain ⟨entry, applied⟩ := reached.applied_record_at peer covered
   have inside : offset < record.entries.length := Nat.lt_of_lt_of_le covered length
   exact ⟨entry, by simpa using reached.apply_matches_commit applied committed (by simpa using inside), applied⟩
+
+/-- A restored cursor can stand for ordered replay through a committed
+image. The apply records in the comparison history are logical records.
+The host need not issue those callbacks when it loads the image. -/
+theorem AppliedRun.Reached.restore_matches_replay {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    (peer : Peer) (online : (app.run.cluster.nodes peer).online = true) {index : Nat}
+    (advances : app.applied peer ≤ index) (committed : index ≤ (app.run.cluster.nodes peer).committed)
+    {record : CommitRecord} (recorded : record ∈ app.run.cluster.commits) (fits : index ≤ record.entries.length) :
+    ∃ after, Reached rules after ∧ after.run = app.run ∧ after.applied peer = index ∧
+      ∀ offset < index, ∃ entry, record.entries[offset]? = some entry ∧
+        (⟨peer, offset + 1, entry⟩ : ApplyRecord) ∈ after.history := by
+  obtain ⟨after, replayed, consensus, cursor⟩ := reached.replay_to peer online advances committed
+  refine ⟨after, replayed, consensus, cursor, ?_⟩
+  intro offset covered
+  obtain ⟨entry, applied⟩ := replayed.applied_record_at peer (cursor.symm ▸ covered)
+  have atIndex := replayed.apply_matches_commit applied (consensus.symm ▸ recorded)
+    (by simpa using Nat.lt_of_lt_of_le covered fits)
+  exact ⟨entry, by simpa using atIndex, applied⟩
 
 end QuorumKit.ClusterHistory.Changing
