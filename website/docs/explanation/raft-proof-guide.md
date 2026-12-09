@@ -991,6 +991,12 @@ later elections and commits to use the reopened log. The disk view at
 the new base contains the recovered suffix. The recovered voters agree
 with the voters in that logical log. The steps send no append on the wire.
 
+`AppliedRun.Reached.reopen_recaptured_image` starts from a previous
+committed image and the entries applied since that image. It computes
+the next image's state and voters from that part of the physical log.
+Both agree with full replay through the new cursor. Each publication
+cut gives the same suffix and active voters on reopen.
+
 ## End-to-end proof work
 
 [`VoteStorage.lean`][vote-storage] models a regular vote at the return
@@ -1114,11 +1120,11 @@ thread handoff, or the behavior of a storage implementation.
    reply must name the prefix the store made durable. The store must
    remember each granted vote across a crash. The argument covers the
    storage calls, the C boundary, and authenticated peer identity.
-2. Carry snapshot publication through the changing-voter history. The
-   current recovery proof covers one publication. A later election and
-   commit must account for the compacted prefix and the voters restored
-   from it. The application must restore the same state as replay of the
-   committed prefix.
+2. Carry the on-disk image and its suffix through successive open,
+   install, and capture operations. The logical history includes the
+   entries behind each image. The runtime still needs a link from the
+   published files to that history. The application must load the same
+   state as replay of the committed prefix.
 3. Connect client histories to native apply and replies. Include commit
    barriers and fresh-quorum reads. Keep lease timing and voter holdoff
    separate. Prove progress under timing and availability assumptions.
