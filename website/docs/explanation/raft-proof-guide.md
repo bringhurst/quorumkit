@@ -377,6 +377,11 @@ append to restore commit at the image index after a stop. The disk
 entries stay the same and the comparison leaves no new reply in the
 queue. Reopen reads the published image from disk.
 
+`Changing.Continues.new_proposal_after_invocation` puts a new committed
+write past every prefix committed when the caller invoked it.
+`Changing.AppliedRun.Reached.completed_proposal_after_invocation` carries
+that order to the apply cursor at a successful callback.
+
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its
 commit. The host must still bind that proposal to the caller's request.

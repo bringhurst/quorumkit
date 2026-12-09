@@ -256,6 +256,21 @@ theorem AppliedRun.Reached.completed_proposal {rules : Rules} {app : AppliedRun}
   have same : some entry = some actual := by simpa [List.getElem?_take, stored, present] using slot
   exact (reached.applied_proposal submitted observed ((congrArg Entry.term (Option.some.inj same)).symm.trans term)).2
 
+/-- A successful write callback observes a cursor past every commit
+recorded at invocation. The host links the request to a fresh proposal
+and checks the term on disk before returning success. -/
+theorem AppliedRun.Reached.completed_proposal_after_invocation {rules : Rules} {invocation : Run} {app : AppliedRun}
+    (atInvocation : Changing.Reached rules invocation) (reached : Reached rules app)
+    (later : Continues rules invocation app.run) {write : Proposal}
+    (fresh : write ∉ invocation.cluster.proposals) (submitted : write ∈ app.run.cluster.proposals)
+    (applied : write.prior.length < app.applied write.leader)
+    (committed : write.prior.length < (app.run.cluster.nodes write.leader).committed)
+    {entry : Entry} (stored : (app.run.cluster.nodes write.leader).entries[write.prior.length]? = some entry)
+    (term : entry.term = write.entry.term) {prior : CommitRecord} (earlier : prior ∈ invocation.cluster.commits) :
+    prior.entries.length < app.applied write.leader := by
+  obtain ⟨record, recorded, present⟩ := reached.completed_proposal submitted applied committed stored term
+  exact Nat.lt_of_le_of_lt (later.new_proposal_after_invocation atInvocation fresh submitted recorded present earlier) applied
+
 /-- A capture through the current cursor names one committed prefix.
 Every slot in that prefix has an apply record, including after replay. -/
 theorem AppliedRun.Reached.capture_prefix {rules : Rules} {app : AppliedRun} (reached : Reached rules app)

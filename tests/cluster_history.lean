@@ -1576,6 +1576,21 @@ private def secondHandoff : List Event :=
     (win.campaign.candidate, win.configuration), (run.cluster.nodes 3).committed)) =
     some ([(3, .stable [3]), (2, .stable [2]), (1, .stable [1])], 8)
 
+private def afterWriteInvocation : List Event := [.propose 3 302, .commit 3]
+
+#guard (play (secondHandoff ++ afterWriteInvocation)).map (fun run =>
+    ((run.cluster.nodes 3).committed, (run.cluster.nodes 3).entries[8]?.map Entry.command)) = some (9, some 302)
+
+example {invocation response : Run} (invoked : play secondHandoff = some invocation)
+    (responded : afterWriteInvocation.foldlM (step rules) invocation = some response)
+    {write : Proposal} (fresh : write ∉ invocation.cluster.proposals) (submitted : write ∈ response.cluster.proposals)
+    {record prior : CommitRecord} (recorded : record ∈ response.cluster.commits)
+    (committed : record.entries[write.prior.length]? = some write.entry) (earlier : prior ∈ invocation.cluster.commits) :
+    prior.entries.length < write.prior.length + 1 := by
+  have later := play_continues afterWriteInvocation .here responded
+  exact Nat.lt_succ_of_le (later.new_proposal_after_invocation (play_reaches _ .initial invoked)
+    fresh submitted recorded committed earlier)
+
 -- The middle voter's first self vote survives the failed write. The
 -- ledger accounts for it even though that ballot never ran.
 #guard (play secondHandoff).map (fun run => run.cluster.grants.map fun grant => (grant.voter, grant.term)) =
