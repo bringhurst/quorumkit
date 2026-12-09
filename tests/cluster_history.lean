@@ -1103,6 +1103,22 @@ private def diskLogAt (peer : Peer) (events : List Event) :=
 
 #guard (play (jointCampaign ++ [.request 0 .survived, .reply 0])).isNone
 
+-- The vote reply elects the joint candidate. Its write and the log at
+-- election are still in the history after the writer stops and reopens.
+private def jointWinnerWrite : List Event :=
+  jointCampaign ++ [.request 0 .written, .reply 0, .propose 2 100, .crash 2, .restart 2]
+
+#guard (play jointWinnerWrite).bind (fun run => run.wins.head?.map fun win =>
+    (win.campaign.candidate, win.campaign.term, win.entries)) = some (2, 2, [⟨1, 100⟩, ⟨1, 101⟩])
+
+#guard (play jointWinnerWrite).bind (fun run => run.cluster.proposals.head?.map fun write =>
+    (write.leader, write.prior, write.entry)) = some (2, [⟨1, 100⟩, ⟨1, 101⟩], ⟨2, 100⟩)
+
+example {run : Run} (played : play jointWinnerWrite = some run)
+    (recorded : (⟨2, [⟨1, 100⟩, ⟨1, 101⟩], ⟨2, 100⟩⟩ : Proposal) ∈ run.cluster.proposals) :
+    ∃ win ∈ run.wins, win.campaign.candidate = 2 ∧ win.campaign.term = 2 ∧ win.entries <+: [⟨1, 100⟩, ⟨1, 101⟩] :=
+  (play_reaches _ .initial played).write_has_winner recorded
+
 -- The voter can answer a request after its candidate stops. It compares
 -- the tip in the queued request, and the stopped candidate cannot win.
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written])).bind (fun (run : Run) =>

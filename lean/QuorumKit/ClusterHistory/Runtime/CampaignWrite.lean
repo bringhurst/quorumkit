@@ -90,6 +90,16 @@ theorem writeCampaign_keeps_tip {state snapshot slots self limit write result}
     · exact ⟨rfl, rfl⟩
     · exact (beginCampaign_hard_state started).2.2
 
+theorem writeCampaign_candidate_waits {state snapshot slots self limit write result live voters campaign}
+    (taken : writeCampaign state snapshot slots self limit write = some result) (running : result.live = some live)
+    (role : live.role = .candidate voters campaign) : elected voters campaign ≠ true := by
+  unfold writeCampaign at taken
+  cases started : beginCampaign state (MembershipLog.recover snapshot slots).configuration self limit with
+  | none => simp [started] at taken
+  | some next =>
+    cases write <;> simp [started] at taken <;> subst result <;> simp at running
+    exact beginCampaign_candidate_waits started (running.symm ▸ role)
+
 /-- The only vote in the initial ballot is recorded in the durable term
 and vote. This includes a campaign that wins with its first vote. -/
 theorem writeCampaign_supports {state snapshot slots self limit write result live}
