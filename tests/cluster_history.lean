@@ -1143,26 +1143,24 @@ example {run : Run} (played : play jointWinnerWrite = some run)
     {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {win : Win} (elected : win ∈ run.wins)
     (first : record.term = 1) (second : win.campaign.term = 2) (unique : UniqueWrites run.cluster.proposals)
     (commitSide : (rules.membership { entries := record.entries }).configuration.HasSide [1])
-    (electionSide : win.configuration.HasSide [1])
-    (writer : ∀ other ∈ run.wins, other.campaign.term = 1 → other.campaign.candidate = record.leader)
-    (onlyWin : ∀ other ∈ run.wins, other.campaign.term = 2 → other = win) : record.entries <+: win.entries := by
+    (electionSide : ∀ other ∈ run.wins, other.campaign.term = 2 → other.configuration.HasSide [1])
+    (writer : ∀ other ∈ run.wins, other.campaign.term = 1 → other.campaign.candidate = record.leader) :
+    record.entries <+: win.entries := by
   obtain ⟨_, _, reached, later, taken, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
   have path := (Continues.next .here _ taken).trans later
-  have laterTerm : record.term < win.campaign.term := by
-    rw [first, second]
+  have laterTerm : record.term < 2 := by
+    rw [first]
     decide
-  apply choice.winner_covers_prefix_on_side reached path unique elected laterTerm commitSide electionSide
+  apply choice.term_covers_prefix_on_sides reached path unique laterTerm _ _ _ win elected second
   · exact fun other member term => writer other member (term.trans first)
   · intro other _ older newer
     rw [first] at older
-    rw [second] at newer
     have low := UInt64.lt_iff_toNat_lt.mp older
     have high := UInt64.lt_iff_toNat_lt.mp newer
     change 1 < other.campaign.term.toNat at low
     change other.campaign.term.toNat < 2 at high
     omega
-  · intro _ _ continued absent other member term
-    exact (absent (onlyWin other (continued.wins_subset member) (term.trans second) ▸ member)).elim
+  · exact fun other member term _ => ⟨[1], commitSide, electionSide other member term⟩
 
 -- The voter can answer a request after its candidate stops. It compares
 -- the tip in the queued request, and the stopped candidate cannot win.

@@ -103,10 +103,9 @@ private def Run.saveBallot (run : Run) (peer : Peer) (node : Node) (replica : Re
     | _ => run.wins
   { cluster, startingVoters, wins }
 
-private theorem Run.saveBallot_keeps_wins (run : Run) (peer : Peer) (node : Node) (replica : ReplicaState) :
-    run.wins ⊆ (run.saveBallot peer node replica).wins := by
-  intro win older
-  cases role : replica.role <;> simp [Run.saveBallot, role, older]
+private theorem Run.saveBallot_wins_suffix (run : Run) (peer : Peer) (node : Node) (replica : ReplicaState) :
+    run.wins <:+ (run.saveBallot peer node replica).wins := by
+  cases role : replica.role <;> simp [Run.saveBallot, role]
 
 private def WinningLog (run : Run) (peer : Peer) (campaign : Campaign) : Prop :=
   ∃ win ∈ run.wins, win.configuration = run.startingVoters peer ∧ win.campaign = campaign ∧
@@ -141,7 +140,7 @@ private theorem Run.saveBallot_records_wins {run : Run} (known : SavedWins run) 
       subst campaign
       exact ⟨⟨voters, winner, node.entries⟩, by simp [Run.saveBallot, role], by simp [Run.saveBallot, Role.ballot, role],
         rfl, by simp [Run.saveBallot, Cluster.update]⟩
-  · exact known.carry (run.saveBallot_keeps_wins peer node replica) id campaign
+  · exact known.carry (run.saveBallot_wins_suffix peer node replica).subset id campaign
       (by simpa [Run.saveBallot, Cluster.update, same] using active)
       (by simp [Run.saveBallot, same]) (by simp [Run.saveBallot, Cluster.update, same]) electedHere
 
@@ -967,8 +966,8 @@ private theorem step_other_history {rules : Rules} {before after : Run} {event :
     · cases Option.some.inj reopened
       exact unchanged same rfl
 
-private theorem step_keeps_wins {rules : Rules} {before after : Run} {event : Event}
-    (taken : step rules before event = some after) : before.wins ⊆ after.wins := by
+private theorem step_wins_suffix {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after) : before.wins <:+ after.wins := by
   by_cases start : ∃ peer write, event = .start peer write
   · obtain ⟨peer, write, rfl⟩ := start
     simp only [step] at taken
@@ -980,18 +979,22 @@ private theorem step_keeps_wins {rules : Rules} {before after : Run} {event : Ev
       | none => simp [Run.start, online, saved] at taken
       | some result =>
         cases live : result.live <;> simp [Run.start, online, saved, live] at taken <;> subst after
-        · exact List.Subset.refl _
-        · exact before.saveBallot_keeps_wins peer _ _
+        · exact List.suffix_refl _
+        · exact before.saveBallot_wins_suffix peer _ _
   by_cases reply : ∃ slot, event = .reply slot
   · obtain ⟨slot, rfl⟩ := reply
     obtain ⟨_, _, rfl⟩ := Run.reply_result taken
-    exact before.saveBallot_keeps_wins _ _ _
+    exact before.saveBallot_wins_suffix _ _ _
   by_cases request : ∃ slot write, event = .request slot write
   · obtain ⟨slot, write, rfl⟩ := request
-    exact (Run.request_history taken).2.symm ▸ List.Subset.refl _
+    exact (Run.request_history taken).2.symm ▸ List.suffix_refl _
   have unchanged := (step_other_history taken (fun p w h => start ⟨p, w, h⟩)
     (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).2
-  exact unchanged.symm ▸ List.Subset.refl _
+  exact unchanged.symm ▸ List.suffix_refl _
+
+private theorem step_keeps_wins {rules : Rules} {before after : Run} {event : Event}
+    (taken : step rules before event = some after) : before.wins ⊆ after.wins :=
+  (step_wins_suffix taken).subset
 
 inductive Reached (rules : Rules) : Run → Prop where
   | initial : Reached rules {}
@@ -2199,12 +2202,16 @@ theorem Continues.progress {rules : Rules} {before after : Run} (later : Continu
   | here => exact progress_same _
   | next _ _ taken known => exact known.trans (step_progress taken id)
 
-/-- Later steps keep the winners that were already recorded. -/
-theorem Continues.wins_subset {rules : Rules} {before after : Run} (path : Continues rules before after) :
-    before.wins ⊆ after.wins := by
+/-- A new win goes at the head of the ledger. Later steps preserve the
+order of all older wins. -/
+theorem Continues.wins_suffix {rules : Rules} {before after : Run} (path : Continues rules before after) :
+    before.wins <:+ after.wins := by
   induction path with
-  | here => exact List.Subset.refl _
-  | next _ _ taken known => exact fun _ member => step_keeps_wins taken (known member)
+  | here => exact List.suffix_refl _
+  | next _ _ taken known => exact known.trans (step_wins_suffix taken)
+
+theorem Continues.wins_subset {rules : Rules} {before after : Run} (path : Continues rules before after) :
+    before.wins ⊆ after.wins := path.wins_suffix.subset
 
 theorem Continues.trans {rules : Rules} {before middle after : Run}
     (first : Continues rules before middle) (second : Continues rules middle after) : Continues rules before after := by
@@ -4680,6 +4687,57 @@ theorem CommitChoice.winner_covers_prefix_on_side {rules : Rules} {before last :
     have includes := earlier election saved (electionTerm.symm ▸ term ▸ afterCommit) (electionTerm.symm ▸ beforeWin)
     exact chosen.symm ▸ includes.trans grows
   exact chosen ▸ final.winner_covers_matched_write atVote unique won member compared matched oneWriter intervening
+
+private theorem oldest_win_matching {wins : List Win} {test : Win → Prop} (existsWin : ∃ win ∈ wins, test win) :
+    ∃ win ∈ wins, test win ∧ ∀ prior, prior <:+ wins → win ∉ prior → ∀ other ∈ prior, ¬test other := by
+  induction wins with
+  | nil => simp at existsWin
+  | cons latest older ih =>
+    by_cases earlier : ∃ win ∈ older, test win
+    · obtain ⟨win, member, matched, first⟩ := ih earlier
+      refine ⟨win, List.mem_cons_of_mem _ member, matched, ?_⟩
+      intro prior suffix missing other stored
+      rcases List.suffix_cons_iff.mp suffix with rfl | previous
+      · exact (missing (List.mem_cons_of_mem _ member)).elim
+      · exact first prior previous missing other stored
+    · obtain ⟨win, member, matched⟩ := existsWin
+      rcases List.mem_cons.mp member with rfl | olderWin
+      · refine ⟨win, by simp, matched, ?_⟩
+        intro prior suffix missing other stored found
+        rcases List.suffix_cons_iff.mp suffix with rfl | previous
+        · exact missing (by simp)
+        · exact earlier ⟨other, previous.subset stored, found⟩
+      · exact (earlier ⟨win, olderWin, matched⟩).elim
+
+/-- Choose the oldest win in the target term that lacks the commit.
+Every win already recorded when its shared voter grants has the prefix
+if it came from the target term. The commit can be recorded after the
+oldest such win. The shared voter still wrote the prefix before voting. -/
+theorem CommitChoice.term_covers_prefix_on_sides {rules : Rules} {before last : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (path : Continues rules before last) (unique : UniqueWrites last.cluster.proposals)
+    {term : UInt64} (laterTerm : record.term < term)
+    (writer : ∀ other ∈ last.wins, other.campaign.term = record.term → other.campaign.candidate = record.leader)
+    (earlier : ∀ other ∈ last.wins, record.term < other.campaign.term → other.campaign.term < term →
+      record.entries <+: other.entries)
+    (shared : ∀ other ∈ last.wins, other.campaign.term = term → ¬ record.entries <+: other.entries →
+      ∃ side, (rules.membership { entries := record.entries }).configuration.HasSide side ∧ other.configuration.HasSide side) :
+    ∀ win ∈ last.wins, win.campaign.term = term → record.entries <+: win.entries := by
+  intro win won round
+  by_cases covered : record.entries <+: win.entries
+  · exact covered
+  obtain ⟨first, recorded, ⟨atTerm, missing⟩, oldest⟩ := oldest_win_matching
+    (test := fun w => w.campaign.term = term ∧ ¬ record.entries <+: w.entries) ⟨win, won, round, covered⟩
+  obtain ⟨side, commitSide, electionSide⟩ := shared first recorded atTerm missing
+  have prior : ∀ current ∈ last.wins, record.term < current.campaign.term →
+      current.campaign.term < first.campaign.term → record.entries <+: current.entries := by
+    simpa only [atTerm] using earlier
+  have contains := choice.winner_covers_prefix_on_side reached path unique recorded (atTerm ▸ laterTerm)
+    commitSide electionSide writer prior (fun atDisk _ history absent other member same => by
+      by_cases has : record.entries <+: other.entries
+      · exact has
+      · exact (oldest atDisk.wins history.wins_suffix absent other member ⟨same.trans atTerm, has⟩).elim)
+  exact (missing contains).elim
 
 /-- Two winners in one term must name the same candidate if their logs
 start with the same prefix covering the commits from earlier terms. -/
