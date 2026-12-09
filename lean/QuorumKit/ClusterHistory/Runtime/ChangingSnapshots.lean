@@ -68,6 +68,40 @@ private theorem Rules.recover_snapshot_configuration (rules : Rules) (image suff
     Rules.slots, decode]
   cases MembershipLog.latest image.length (suffix.map decode) <;> rfl
 
+/-- A local capture can lag behind the commit. The image comes from
+ordered apply and its term comes from the local log. Every publication
+cut recovers the same physical suffix and the same active voters. -/
+theorem AppliedRun.Reached.reopen_captured_image {rules : Rules} {app : AppliedRun}
+    (reached : Reached rules app) (peer : Peer) {base : Nat} (advances : base < app.applied peer)
+    (known : app.applied peer ≤ (app.run.cluster.nodes peer).committed) {term : UInt64}
+    (saved : (app.run.snapshotDisk peer base).termAt (app.applied peer) = some term) {disk : SnapshotRecovery.Disk}
+    (published : SnapshotRecovery.Published (app.run.snapshotDisk peer base) (app.applied peer) term disk) :
+    let index := app.applied peer
+    let node := app.run.cluster.nodes peer
+    let suffix := (app.run.snapshotDisk peer index).entries
+    ∃ record ∈ app.run.cluster.commits, index ≤ record.entries.length ∧
+      record.entries.take index ++ suffix = node.entries ∧
+      disk.recoverSuffix index term true = some suffix ∧
+      (disk.recoverVoters (fun entry => (rules.decode entry.command).configuration)
+        (rules.snapshotMembership (record.entries.take index)) term true).map Membership.configuration =
+        some (rules.membership node).configuration := by
+  dsimp only
+  obtain ⟨record, recorded, fits, _⟩ := reached.capture_prefix peer (by omega)
+  have same := reached.consensus.known_commit_matches_record recorded peer known fits
+  have rebuild :
+      record.entries.take (app.applied peer) ++ (app.run.cluster.nodes peer).entries.drop (app.applied peer) =
+        (app.run.cluster.nodes peer).entries := by
+    rw [← same, List.take_append_drop]
+  have suffix := published.recover advances
+  rw [SnapshotRecovery.Disk.installedSuffix, ite_eq_left saved,
+    app.run.snapshotDisk_suffix peer (Nat.le_of_lt advances)] at suffix
+  refine ⟨record, recorded, fits, rebuild, suffix, ?_⟩
+  have imageIndex : (rules.snapshotMembership (record.entries.take (app.applied peer))).index = app.applied peer :=
+    List.length_take_of_le fits
+  simp only [SnapshotRecovery.Disk.recoverVoters, imageIndex, suffix, Option.map_some, Option.some.injEq]
+  rw [rules.recover_snapshot_configuration, rebuild]
+  rfl
+
 /-- A matching image keeps the receiver's active voters. The image
 covers any configuration at or below its boundary. Reopen can still
 find a newer configuration in the suffix. -/
