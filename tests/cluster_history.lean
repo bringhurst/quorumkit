@@ -545,6 +545,14 @@ example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 1 }).rec
     some [] := by decide
 example : (⟨5, []⟩ : SnapshotRecovery.Disk).recoverSuffix 5 2 true = some [] := by decide
 
+/-- The image matches the last entry. A crash can still leave only the
+first record of the old suffix before the first index moves. -/
+example : ({ oldSnapshotLog with entries := oldSnapshotLog.entries.take 1 }).recoverSuffix 6 1 true = some [] := by
+  let state : ReplicaState := { hard := ⟨2, some 1, 1, 6⟩, role := .follower }
+  have planned : installSnapshot state 5 6 1 (oldSnapshotLog.termAt 6) = some (state, false) := rfl
+  have published := SnapshotRecovery.Published.install_cut (disk := oldSnapshotLog) rfl planned 1
+  exact published.recover (by decide)
+
 private def jointImage : Membership := ⟨5, .joint [1, 2, 3] [4, 5, 6]⟩
 
 private def decodeSnapshotVoters (entry : Entry) : Option Configuration :=

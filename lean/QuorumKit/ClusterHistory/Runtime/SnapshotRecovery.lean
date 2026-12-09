@@ -1,4 +1,5 @@
 import QuorumKit.ClusterHistory.Model
+import QuorumKit.Snapshot
 
 /-!
 # Reopen after publishing a snapshot
@@ -39,7 +40,19 @@ inductive Published (disk : Disk) (index : Nat) (term : UInt64) : Disk → Prop 
   | unchanged : Published disk index term disk
   | cut (mismatch : disk.termAt index ≠ some term) (kept : Nat) :
       Published disk index term { disk with entries := disk.entries.take kept }
+  | cutAtTip (ends : disk.base + disk.entries.length ≤ index) (kept : Nat) :
+      Published disk index term { disk with entries := disk.entries.take kept }
   | compacted : Published disk index term ⟨index, disk.installedSuffix index term⟩
+
+/-- Publishing an install that discards the log can leave an interrupted
+cut even when the image matches at the last local entry. -/
+theorem Published.install_cut {disk : Disk} {state next : ReplicaState} {committed index term : UInt64}
+    (tip : state.hard.lastLogIndex.toNat = disk.base + disk.entries.length)
+    (planned : installSnapshot state committed index term (disk.termAt index.toNat) = some (next, false)) (kept : Nat) :
+    Published disk index.toNat term { disk with entries := disk.entries.take kept } := by
+  rcases installSnapshot_discard_reason state next committed index term _ planned with ends | mismatch
+  · exact .cutAtTip (tip ▸ UInt64.le_iff_toNat_le.mp ends) kept
+  · exact .cut mismatch kept
 
 /-- The snapshot part of `RecoverLog`. Disagreeing terms or a log that ends
 before the snapshot need a verified image before fixing the disk. A matching
@@ -72,6 +85,8 @@ theorem Published.cut_again {disk before : Disk} {index : Nat} {term : UInt64}
   | unchanged => exact .cut mismatch kept
   | cut oldMismatch firstCut =>
       simpa only [List.take_take] using Published.cut oldMismatch (min kept firstCut)
+  | cutAtTip ends firstCut =>
+      simpa only [List.take_take] using Published.cutAtTip ends (min kept firstCut)
   | compacted => exact (Nat.lt_irrefl index beforeImage).elim
 
 /-- Reopen after any surviving cut makes the same suffix visible as a full
@@ -88,6 +103,15 @@ theorem Published.recover {disk after : Disk} {index : Nat} {term : UInt64}
       have cut := Disk.cut_mismatches (kept := kept) mismatch
       simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances),
         Nat.ne_of_lt advances, mismatch, cut]
+  | cutAtTip ends kept =>
+      have before : disk.suffix index = [] := by
+        apply List.drop_of_length_le
+        omega
+      have after : ({ disk with entries := disk.entries.take kept } : Disk).suffix index = [] := by
+        apply List.drop_of_length_le
+        simp only [List.length_take]
+        omega
+      simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances), before, after]
   | compacted => simp [Disk.recoverSuffix, Disk.suffix]
 
 /-- Reopen cannot adopt an unverified image to repair a disagreeing log. -/

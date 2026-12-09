@@ -82,6 +82,22 @@ theorem installSnapshot_replaces_tip (state next : ReplicaState) (committed inde
     next.hard = { state.hard with lastLogIndex := index, lastLogTerm := term } := by
   simpa using (installSnapshot_outcome state next committed index term boundary false installed).2
 
+/-- The planner discards the suffix only at a mismatching boundary or
+when there are no entries beyond the image. -/
+theorem installSnapshot_discard_reason (state next : ReplicaState) (committed index term : UInt64)
+    (boundary : Option UInt64)
+    (installed : installSnapshot state committed index term boundary = some (next, false)) :
+    state.hard.lastLogIndex ≤ index ∨ boundary ≠ some term := by
+  cases role : state.role with
+  | candidate _ _ | leader _ _ _ => simp [installSnapshot, role] at installed
+  | follower =>
+    by_cases matching : index < state.hard.lastLogIndex
+    · right
+      intro sameTerm
+      simp [installSnapshot, role, matching, sameTerm] at installed
+    · exact Or.inl (UInt64.le_iff_toNat_le.mpr
+        (Nat.le_of_not_gt fun newer => matching (UInt64.lt_iff_toNat_lt.mpr newer)))
+
 theorem installSnapshot_advances_commit (state next : ReplicaState) (committed index term : UInt64)
     (boundary : Option UInt64) (keep : Bool)
     (installed : installSnapshot state committed index term boundary = some (next, keep)) :
