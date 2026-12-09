@@ -1805,6 +1805,16 @@ private def afterImage : List Event := sentImage ++ [.append 0, .crash 3, .resta
 #guard (play afterImage).map (fun run =>
     ((run.cluster.nodes 2).entries[9]?.map Entry.command, (run.cluster.nodes 2).committed)) = some (some 302, 10)
 
+private def failedAppendApply : List Event := sentImage ++ [.append 0, .drop 0, .crash 2]
+
+#guard (play failedAppendApply).map (fun run =>
+    ((run.cluster.nodes 2).online, (run.cluster.nodes 2).committed, (run.cluster.nodes 2).entries[7]?.map Entry.command,
+      run.cluster.network[0]?.any (fun | .append _ => true | _ => false))) = some (false, 0, some 301, true)
+
+#guard (play (failedAppendApply ++ [.restart 2, .send 3 2 8 0, .append 0])).map (fun run =>
+    ((run.cluster.nodes 2).online, (run.cluster.nodes 2).committed, (run.cluster.nodes 2).entries[7]?.map Entry.command)) =
+    some (true, 8, some 301)
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing

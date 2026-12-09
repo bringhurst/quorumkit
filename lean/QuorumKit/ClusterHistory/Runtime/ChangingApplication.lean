@@ -12,6 +12,32 @@ that replay.
 
 namespace QuorumKit.ClusterHistory.Changing
 
+/-- A synced append followed by an apply failure leaves the accepted log
+on disk and stops the replica. Project the event as delivery, immediate
+loss of its acknowledgment, and a crash. The three steps are taken
+without delivering or counting the acknowledgment. -/
+theorem Continues.stop_after_append_apply_failure {rules : Rules} {run : Run} {append : Append} {slot : Nat}
+    (queued : run.cluster.network[slot]? = some (.append append))
+    (online : (run.cluster.nodes append.recipient).online = true)
+    {edit : AppendEdit} (accepted : ((run.cluster.nodes append.recipient).planReceive append).2 = some edit) :
+    let node := run.cluster.nodes append.recipient
+    Continues rules run { run with cluster := run.cluster.update append.recipient (node.receiveAppend append).afterCrash } := by
+  let installed : Run := { run with cluster := run.cluster.handleAppend append }
+  have delivery : step rules run (.append slot) = some installed := by
+    simp [step, ClusterHistory.step, queued, online, installed]
+
+  let appended := (run.cluster.nodes append.recipient).receiveAppend append
+  let muted : Run := { run with cluster := run.cluster.update append.recipient appended }
+  have lost : step rules installed (.drop 0) = some muted := by
+    simp [step, ClusterHistory.step, installed, Cluster.handleAppend, accepted, muted, appended, Cluster.update]
+
+  have stopped : step rules muted (.crash append.recipient) =
+      some { run with cluster := run.cluster.update append.recipient appended.afterCrash } := by
+    simp [step, ClusterHistory.step, muted, Cluster.update]
+    funext peer
+    by_cases same : peer = append.recipient <;> simp [same]
+  exact .next (.next (.next .here (.append slot) delivery) (.drop 0) lost) (.crash append.recipient) stopped
+
 structure AppliedRun where
   run : Run := {}
   applied : Peer → Nat := fun _ => 0
