@@ -1883,6 +1883,24 @@ private def failedAppendApply : List Event := sentImage ++ [.append 0, .drop 0, 
     ((run.cluster.nodes 2).online, (run.cluster.nodes 2).committed, (run.cluster.nodes 2).entries[7]?.map Entry.command)) =
     some (true, 8, some 301)
 
+#guard (play (failedAppendApply ++ [.restart 2, .append 0, .drop 0])).map (fun run =>
+    ((run.cluster.nodes 2).committed, (run.cluster.nodes 2).entries[7]?.map Entry.command,
+      run.cluster.network[0]?.any (fun | .append _ => true | _ => false))) = some (8, some 301, true)
+
+example {run : Run} (played : play failedAppendApply = some run) {append : Append}
+    (queued : run.cluster.network[0]? = some (.append append)) (target : append.recipient = 2)
+    (offline : (run.cluster.nodes 2).online = false) (current : (run.cluster.nodes 2).hard.term = append.term)
+    (start : append.request.prevIndex = 0) (emptyTerm : append.request.prevTerm = 0)
+    (image : append.request.entries <+: (run.cluster.nodes 2).entries) (size : append.request.entries.length = 8)
+    (known : (run.cluster.nodes 2).committed ≤ 8) (advertised : 8 ≤ append.request.leaderCommit) :
+    ∃ after, Reached rules after ∧ after.cluster.network = run.cluster.network ∧
+      (after.cluster.nodes 2).entries = (run.cluster.nodes 2).entries ∧ (after.cluster.nodes 2).committed = 8 := by
+  have reached := play_reaches failedAppendApply .initial played
+  obtain ⟨after, continued, network, _, disk, commit⟩ := Continues.reopen_image_from_queue (rules := rules) queued
+    (target.symm ▸ offline) (target.symm ▸ current) start emptyTerm (target.symm ▸ image)
+    (by rw [target, size]; exact known) (size.symm ▸ advertised)
+  exact ⟨after, continued.reached reached, network, by simpa [target] using disk, by simpa [target, size] using commit⟩
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing
