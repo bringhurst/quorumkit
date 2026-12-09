@@ -2037,11 +2037,21 @@ example {call : Run} {app : AppliedRun} (invoked : play firstHandoff = some call
 #guard (play secondHandoff).bind (fun run => do
     let node := run.cluster.nodes 3
     let membership := rules.membership node
-    let view : ReadQuorum.View := ⟨17, node.hard.term, membership.index, true, false, false, node.committed⟩
+    let index := max 7 membership.index
+    let view : ReadQuorum.View := ⟨17, node.hard.term, index, true, false, false, node.committed⟩
     let fence ← ReadQuorum.begin view node.hard.term 7 node.committed 0
     let check := fun now => ReadQuorum.checkFor membership.configuration 3 now fence (fun _ => flightStream)
-    some (check view, check { view with configuration := membership.index + 1 }, check { view with applied := 7 })) =
-    some (true, false, false)
+    some (membership.index, fence.configuration, check view, check { view with configuration := 8 },
+      check { view with applied := 7 })) = some (6, 7, true, false, false)
+
+example {arrived checked : Run} (path : Continues rules arrived checked) {campaign : Campaign}
+    (active : (checked.cluster.nodes 3).campaign = some campaign)
+    (term : (arrived.cluster.nodes 3).hard.term = (checked.cluster.nodes 3).hard.term)
+    (arrivalIndex : (rules.membership (arrived.cluster.nodes 3)).index = 6)
+    (sampleIndex : (rules.membership (checked.cluster.nodes 3)).index ≤ 7)
+    (tip : 7 ≤ (arrived.cluster.nodes 3).entries.length) (committed : 7 ≤ (arrived.cluster.nodes 3).committed) :
+    rules.membership (arrived.cluster.nodes 3) = rules.membership (checked.cluster.nodes 3) :=
+  path.read_voters_unchanged 3 active term (by rw [arrivalIndex]; decide) sampleIndex tip committed
 
 example {run : Run} (played : play secondHandoff = some run)
     {entry : Entry} (stored : (run.cluster.nodes 3).entries[6]? = some entry)

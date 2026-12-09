@@ -1198,7 +1198,11 @@ void CaptureUpdatesSnapshotPosition() {
 
   ReplicaView view;
   assert(!driver->GetView(view) && view.snapshot.index == 0 && view.snapshot.term == 0 && view.applied == 1);
+  assert(view.configuration_index == 0);
   const LogPosition position{.term = view.term, .index = view.applied};
+
+  ReadQuorum before;
+  assert(!driver->BeginReadQuorum(40, position.term, before) && !driver->CheckReadQuorum(before));
   assert(!driver->SaveSnapshot(41, [&](const SnapshotMetadata& metadata) {
     assert(metadata.position.index == position.index && metadata.position.term == position.term);
     return SnapshotPublication{.error = {}, .published = true};
@@ -1206,6 +1210,11 @@ void CaptureUpdatesSnapshotPosition() {
 
   assert(!driver->GetView(view) && view.snapshot.index == position.index && view.snapshot.term == position.term);
   assert(disk.first == position.index + 1 && disk.log.empty());
+  assert(view.configuration_index == position.index && view.term == position.term);
+  assert(driver->CheckReadQuorum(before) == std::errc::operation_not_permitted);
+
+  ReadQuorum after;
+  assert(!driver->BeginReadQuorum(42, position.term, after) && !driver->CheckReadQuorum(after));
 }
 
 void ElectWithFollower(Driver& leader, Driver& follower, TimeMs now) {
