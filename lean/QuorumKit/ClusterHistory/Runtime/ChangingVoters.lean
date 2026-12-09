@@ -5222,6 +5222,19 @@ theorem Reached.disk_commits_agree {rules : Rules} {run : Run} (reached : Reache
   · have shared := take_eq_of_common_prefix (Nat.le_trans right yFits) intoA (List.prefix_refl _)
     exact take_eq_of_common_prefix (by simp [List.length_take_of_le (Nat.le_trans right yFits)]) (shared ▸ atA) atB
 
+/-- A committed entry comes from a write on the writer's disk when the
+quorum chose it. The proposal stays in the history after a restart. -/
+theorem Reached.commit_entry_origin {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {offset : Nat} {entry : Entry}
+    (present : record.entries[offset]? = some entry) : Issued run.cluster.proposals offset entry := by
+  obtain ⟨before, _, source, later, taken, choice⟩ := reached.commit_has_quorum recorded
+  have path : Continues rules before run := (Continues.next .here _ taken).trans later
+  have inside := (List.getElem?_eq_some_iff.mp present).1
+  rw [choice.chosen, List.length_take] at inside
+  rw [choice.chosen, List.getElem?_take_of_lt (Nat.lt_min.mp inside).1] at present
+  obtain ⟨write, member, index, same⟩ := source.disk_entry_origin present
+  exact ⟨write, path.keeps_proposals member, index, same⟩
+
 /-- A commit can name a prefix after the writer's disk no longer has
 it. Compare the disk at the commit step with the receiver's disk now. -/
 theorem Reached.commit_matches_disk {rules : Rules} {run : Run} (reached : Reached rules run)

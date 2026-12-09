@@ -1855,6 +1855,24 @@ example {app : AppliedRun} (played : installImage.foldlM (AppliedRun.step rules)
   obtain ⟨after, replayed, _, cursor, covered⟩ := reached.restore_matches_replay 2 online advances known recorded fits
   exact ⟨after, replayed, cursor, covered 7 (by decide)⟩
 
+private def replayLeaderImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 3)
+
+#guard (replayLeaderImage.foldlM (AppliedRun.step rules) {}).bind (fun app => do
+    let write ← app.run.cluster.proposals.head?
+    let entry ← (app.run.cluster.nodes 3).entries[7]?
+    some (write.leader, write.prior.length, app.applied 3, decide (entry = write.entry))) = some (3, 7, 8, true)
+
+example {app : AppliedRun} (played : replayLeaderImage.foldlM (AppliedRun.step rules) {} = some app)
+    {write : Proposal} (submitted : write ∈ app.run.cluster.proposals) (owner : write.leader = 3)
+    (slot : write.prior.length = 7) (applied : app.applied 3 = 8)
+    (committed : 8 ≤ (app.run.cluster.nodes 3).committed) {entry : Entry}
+    (stored : (app.run.cluster.nodes 3).entries[7]? = some entry) (term : entry.term = write.entry.term) :
+    ∃ record ∈ app.run.cluster.commits, record.entries[7]? = some write.entry := by
+  have reached := applied_play_reaches replayLeaderImage .initial played
+  obtain ⟨record, recorded, present⟩ := reached.completed_proposal submitted
+    (by rw [owner, slot, applied]; decide) (by rw [owner, slot]; omega) (by simpa [owner, slot] using stored) term
+  exact ⟨record, recorded, by simpa [slot] using present⟩
+
 private def failedAppendApply : List Event := sentImage ++ [.append 0, .drop 0, .crash 2]
 
 #guard (play failedAppendApply).map (fun run =>
