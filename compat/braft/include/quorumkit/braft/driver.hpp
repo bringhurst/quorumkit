@@ -139,8 +139,8 @@ class Driver final {
                                        LogPosition& position, const Appended& appended = {});
   // The catch-up timeout cancels a change only before the joint record.
   // Check the view to learn whether the target configuration committed.
-  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position);
-  [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
+  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier);
+  [[nodiscard]] std::error_code CheckReadBarrier(const ReadBarrier& barrier) const;
   [[nodiscard]] std::error_code BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read);
   [[nodiscard]] std::error_code CheckReadQuorum(const ReadQuorum& read) const;
   [[nodiscard]] std::error_code CheckReadLease(TimeMs now, uint64_t expected_term);

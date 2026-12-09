@@ -143,6 +143,17 @@ struct ReplicaView {
 
 using SnapshotAdmission = std::variant<protocol::SnapshotResponse, uint64_t>;
 
+class ReadBarrier {
+ public:
+  [[nodiscard]] LogPosition Position() const { return position_; }
+
+ private:
+  friend class Driver;
+
+  LogPosition position_{};
+  std::shared_ptr<const detail::RequestOrigin> origin_;
+};
+
 class ReadQuorum {
  public:
   ReadQuorum() = default;
@@ -258,12 +269,12 @@ class Driver final {
   // A term match fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
                                        LogPosition& position, const Appended& appended = {});
-  // Append a no-op after the read arrives. Keep the returned position with the request.
-  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position);
-  // Pass a position returned by AppendReadBarrier on this driver. A pending
-  // barrier returns resource_unavailable_try_again. On success, read the
-  // application state before processing another driver event.
-  [[nodiscard]] std::error_code CheckReadBarrier(LogPosition position) const;
+  // Append a no-op after the read arrives. Keep the barrier with the request.
+  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier);
+  // The barrier belongs to the driver that appended it. A pending barrier
+  // returns resource_unavailable_try_again. On success, read the application
+  // state before processing another driver event.
+  [[nodiscard]] std::error_code CheckReadBarrier(const ReadBarrier& barrier) const;
 
   // Start a round after the read arrives. Replication replies from requests
   // already queued do not count. Keep the token with this read and driver.

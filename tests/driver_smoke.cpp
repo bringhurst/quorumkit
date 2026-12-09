@@ -1023,7 +1023,8 @@ void WaitForReadBarrier() {
       ec);
   assert(driver && !ec);
 
-  LogPosition barrier{};
+  ReadBarrier barrier;
+  assert(driver->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
   assert(driver->AppendReadBarrier(0, 0, barrier) == std::errc::operation_not_permitted);
   assert(!driver->Tick(40));
   for (const auto term : {0u, 1u}) {
@@ -1045,7 +1046,9 @@ void WaitForReadBarrier() {
   LogPosition write;
   assert(!driver->Submit(41, 1, "value", write));
   const auto sent = driver->TakeRequests();
-  assert(!driver->AppendReadBarrier(41, 1, barrier) && barrier.index == write.index + 1 && barrier.term == 1);
+  assert(!driver->AppendReadBarrier(41, 1, barrier));
+  const auto position = barrier.Position();
+  assert(position.index == write.index + 1 && position.term == 1);
   assert(driver->TakeRequests().empty() && data.empty());
   assert(driver->CheckReadBarrier(barrier) == std::errc::resource_unavailable_try_again);
 
@@ -1057,13 +1060,26 @@ void WaitForReadBarrier() {
   assert(requests.size() == 1);
   const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
   assert(append.entries.size() == 1 && append.entries.front().kind == EntryKind::kNoOp);
-  ack(51, requests, barrier.index);
-  assert(!driver->CheckReadBarrier(barrier) && driver->AppliedIndex() == barrier.index);
+  ack(51, requests, position.index);
+  assert(!driver->CheckReadBarrier(barrier) && driver->AppliedIndex() == position.index);
   assert(data == std::vector<std::string>{"value"});
 
+  Disk other_disk;
+  auto other = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(other_disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(other && !ec && !other->Tick(40));
+  assert(!other->Submit(41, 1, "other value", write));
+  ReadBarrier other_barrier;
+  assert(!other->AppendReadBarrier(41, 1, other_barrier) && !other->CheckReadBarrier(other_barrier));
+  assert(other_barrier.Position().term == position.term && other_barrier.Position().index == position.index);
+  assert(other->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
+
   protocol::AppendResponse response;
-  const protocol::AppendHeader later{
-      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = barrier, .leader_commit = barrier.index};
+  const protocol::AppendHeader later{.route = {.group = "g", .from = "b", .to = "a"},
+                                     .term = 2,
+                                     .previous = position,
+                                     .leader_commit = position.index};
   assert(!driver->ReceiveAppend(52, later, {}, response) && response.success);
   assert(driver->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
 }
@@ -1885,7 +1901,7 @@ void CompleteFollowerWriteOffThread() {
   assert(driver->PrepareAppend(400, request, write) == pending);
   assert(driver->ReceiveAppend(400, request.header, {}, reply) == pending);
   assert(driver->ReadAppliedData(1, data) == pending && driver->SetReadOnly(true) == pending);
-  assert(driver->CheckReadBarrier({.term = 2, .index = 1}) == pending);
+  assert(driver->CheckReadBarrier({}) == pending);
   assert(applied.empty() && reply.term == 99);
   resume.set_value();
   const auto failed = io.get();

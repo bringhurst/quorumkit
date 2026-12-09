@@ -1011,16 +1011,29 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
   return AppendProposal(now, expected_term, EntryKind::kData, payload, position, appended);
 }
 
-std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, LogPosition& position) {
-  return AppendProposal(now, expected_term, EntryKind::kNoOp, {}, position, {});
+std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier) {
+  barrier = {};
+  LogPosition position;
+  if (auto ec = AppendProposal(now, expected_term, EntryKind::kNoOp, {}, position, {})) {
+    return ec;
+  }
+
+  barrier.position_ = position;
+  barrier.origin_ = origin_;
+  return {};
 }
 
-std::error_code Driver::CheckReadBarrier(LogPosition position) const {
+std::error_code Driver::CheckReadBarrier(const ReadBarrier& barrier) const {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
 
+  if (barrier.origin_ != origin_) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  const auto position = barrier.position_;
   if (auto ec = CheckLeader(position.term, status)) {
     return ec;
   }
