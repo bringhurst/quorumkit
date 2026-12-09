@@ -56,6 +56,18 @@ the last applied index, even when a configuration entry predates it. -/
 def Rules.snapshotMembership (rules : Rules) (entries : List Entry) : Membership :=
   ⟨entries.length, (rules.membership { entries }).configuration⟩
 
+private theorem Rules.recover_snapshot_configuration (rules : Rules) (image suffix : List Entry) :
+    (MembershipLog.recover (rules.snapshotMembership image)
+      (suffix.map fun entry => (rules.decode entry.command).configuration)).configuration =
+      (rules.membership { entries := image ++ suffix }).configuration := by
+  let decode := fun entry : Entry => (rules.decode entry.command).configuration
+  change (MembershipLog.recover (rules.snapshotMembership image) (suffix.map decode)).configuration =
+    (MembershipLog.recover rules.base ((image ++ suffix).map decode)).configuration
+  rw [List.map_append, MembershipLog.recover_append, List.length_map]
+  simp only [Rules.snapshotMembership, Rules.base, Nat.zero_add, MembershipLog.recover, Rules.membership,
+    Rules.slots, decode]
+  cases MembershipLog.latest image.length (suffix.map decode) <;> rfl
+
 /-- A matching image keeps the receiver's active voters. The image
 covers any configuration at or below its boundary. Reopen can still
 find a newer configuration in the suffix. -/
@@ -75,12 +87,8 @@ theorem Reached.reopen_matching_snapshot_voters {rules : Rules} {run : Run} (rea
   have index : (rules.snapshotMembership image).index = offset + 1 := List.length_take_of_le imageFits
   change (after.recoverVoters decode (rules.snapshotMembership image) last.term true).map Membership.configuration = _
   simp only [SnapshotRecovery.Disk.recoverVoters, index, same, Option.map_some, Option.some.injEq]
-  change (MembershipLog.recover (rules.snapshotMembership image) (suffix.map decode)).configuration =
-    (MembershipLog.recover rules.base ((run.cluster.nodes peer).entries.map decode)).configuration
-  rw [← rebuild matchTerm, List.map_append, MembershipLog.recover_append, List.length_map]
-  simp only [Rules.snapshotMembership, Rules.base, Nat.zero_add, MembershipLog.recover, Rules.membership,
-    Rules.slots, decode]
-  cases MembershipLog.latest image.length (suffix.map decode) <;> rfl
+  exact (rules.recover_snapshot_configuration image suffix).trans
+    (congrArg (fun entries => (rules.membership { entries }).configuration) (rebuild matchTerm))
 
 /-- With the image expanded into entries, reopen gives the same log
 and commit index as accepting the entire image in one append from
@@ -185,10 +193,14 @@ theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : R
     (current : (run.cluster.nodes recipient).hard.term ≤ (run.cluster.nodes sender).hard.term)
     {last : Entry} (boundary : record.entries[offset]? = some last) {disk : SnapshotRecovery.Disk}
     (published : SnapshotRecovery.Published (run.snapshotDisk recipient base) (offset + 1) last.term disk) :
+    let image := rules.snapshotMembership (record.entries.take (offset + 1))
     ∃ after suffix, Continues rules run after ∧
       disk.recoverSuffix (offset + 1) last.term true = some suffix ∧
       (after.cluster.nodes recipient).entries = record.entries.take (offset + 1) ++ suffix ∧
-      (after.cluster.nodes recipient).committed = offset + 1 := by
+      (after.cluster.nodes recipient).committed = offset + 1 ∧
+      after.snapshotDisk recipient image.index = ⟨offset + 1, suffix⟩ ∧
+      (disk.recoverVoters (fun entry => (rules.decode entry.command).configuration) image last.term true).map
+        Membership.configuration = some (rules.membership (after.cluster.nodes recipient)).configuration := by
   let node := run.cluster.nodes sender
   let append : Append := { sender, recipient, term := node.hard.term, request := {
     prevIndex := 0
@@ -210,6 +222,15 @@ theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : R
     (flight.reached reached).deliver_snapshot_as_append (show record ∈ queued.cluster.commits from recorded)
       (show queued.cluster.network[0]? = some (.append append) from rfl)
       request advertised advances beforeImage receiving current boundary published
-  exact ⟨after, suffix, flight.trans delivered, recovered, entries, committed⟩
+  let image := record.entries.take (offset + 1)
+  have index : (rules.snapshotMembership image).index = offset + 1 := List.length_take_of_le (Nat.succ_le_of_lt length)
+  refine ⟨after, suffix, flight.trans delivered, recovered, entries, committed, ?_, ?_⟩
+  · change after.snapshotDisk recipient (rules.snapshotMembership image).index = _
+    change (after.cluster.nodes recipient).entries = image ++ suffix at entries
+    rw [Run.snapshotDisk, index, entries, List.drop_left' (List.length_take_of_le (Nat.succ_le_of_lt length))]
+  · change (disk.recoverVoters _ (rules.snapshotMembership image) last.term true).map Membership.configuration = _
+    rw [SnapshotRecovery.Disk.recoverVoters, index, recovered]
+    exact congrArg some ((rules.recover_snapshot_configuration image suffix).trans
+      (congrArg (fun log => (rules.membership { entries := log }).configuration) entries.symm))
 
 end QuorumKit.ClusterHistory.Changing
