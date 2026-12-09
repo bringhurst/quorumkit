@@ -2088,6 +2088,28 @@ example {run : Run} (played : play secondHandoff = some run)
 
 private def replayLeaderImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 3)
 
+private def noReadFlights (peer : Peer) : AppendFlights := { leader := 3, follower := peer }
+
+example {app : AppliedRun} (played : replayLeaderImage.foldlM (AppliedRun.step rules) {} = some app)
+    {view : ReadQuorum.View} (projected : ReadView rules app.run 3 view) (cursor : view.applied = app.applied 3)
+    (barrier : ∃ entry, (app.run.cluster.nodes 3).entries[6]? = some entry ∧ entry.term = view.term)
+    {fence : ReadQuorum.Fence}
+    (began : ReadQuorum.begin view view.term 7 (app.run.cluster.nodes 3).committed 0 = some fence)
+    (checked : ReadQuorum.checkFor (rules.membership (app.run.cluster.nodes 3)).configuration
+      3 view fence noReadFlights = true) :
+    let index := app.applied 3
+    let replay := ((app.run.cluster.nodes 3).entries.take index).foldl (rules.applyClient lastValue) lastValue.initial
+    let read : Client.ReadObservation Nat := ⟨7, index, replay⟩
+    Client.Scheduled.read read ∈ Client.scheduleFrom [read] 0 (app.run.clientLog rules) := by
+  dsimp only
+  have reached := applied_play_reaches replayLeaderImage .initial played
+  have contacts (peer : Peer) : (noReadFlights peer).ContactsAfter fence.sentThrough (fun _ _ => False)
+      (fun _ packet => FreshAppendTrace rules app.run app.run 3 peer fence.term packet) := by
+    constructor <;> simp [noReadFlights]
+  have observed := checked_local_read reached.consensus reached .here .here 3 projected projected cursor
+    (fun _ => barrier) began checked contacts .here lastValue 7
+  exact observed.scheduled (by simp)
+
 #guard (replayLeaderImage.foldlM (AppliedRun.step rules) {}).bind (fun app => do
     let write ← app.run.cluster.proposals.head?
     let entry ← (app.run.cluster.nodes 3).entries[7]?
