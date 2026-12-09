@@ -1052,6 +1052,24 @@ example {before after : Run} (played : jointSteps.foldlM (step rules) before = s
       (after.cluster.nodes 1).entries.take (after.cluster.nodes 1).committed :=
   (play_continues jointSteps .here played).commit_prefix_in_campaign 1 term active
 
+#guard (play firstJoint).map (fun run => run.cluster.commits.map fun record =>
+    (record.term, record.entries.map Entry.command)) = some [(1, [100, 101]), (1, [100])]
+
+example {run : Run} (played : play firstJoint = some run) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) {campaign : Campaign}
+    (active : (run.cluster.nodes record.leader).campaign = some campaign)
+    (term : (run.cluster.nodes record.leader).hard.term = record.term) :
+    let node := run.cluster.nodes record.leader
+    record.entries <+: node.entries.take node.committed :=
+  (play_reaches _ .initial played).own_commit_in_live_campaign recorded active term
+
+example {run : Run} (played : play firstJoint = some run) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) :
+    ∃ before : Run, ∃ write ∈ before.cluster.proposals, write.leader = record.leader ∧
+      write.entry.term = record.term ∧ write.prior ++ [write.entry] = record.entries := by
+  obtain ⟨before, _, reached, _, _, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
+  exact ⟨before, choice.original_write reached⟩
+
 -- The receiver relearns commit from a heartbeat queued before both
 -- replicas stopped. The sending leader does not need to reopen.
 private def learnedJointAfterReopen : List Event :=

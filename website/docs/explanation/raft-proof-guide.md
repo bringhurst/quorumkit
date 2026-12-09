@@ -242,9 +242,10 @@ recovered from disk and traces its write and prior prefix. The replica
 need not have learned the commit itself.
 
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
-and the entry in the leader's term at the end of that prefix. The leader
-counts scores under the latest configuration on disk, which can differ
-from the voters that elected it. Given original-write uniqueness,
+and the entry in the leader's term at the end of that prefix.
+`Changing.CommitChoice.original_write` finds the local write for that
+entry. The latest configuration on disk decides which scores count.
+Given original-write uniqueness,
 `Changing.Reached.commit_prefix_has_quorum` finds a durable copy of the
 chosen prefix for every voter whose score counted. The leader's own
 copy comes from its log at the advance. A follower's copy comes from
@@ -273,6 +274,8 @@ from older terms only. `Changing.Reached.live_term_entry_is_local`
 finds the local write for an entry in a live ballot's term.
 `Changing.Continues.commit_prefix_in_campaign` shows that a live
 ballot still knows the prefix it had learned earlier in its term.
+`Changing.Reached.own_commit_in_live_campaign` follows the writer's
+commit from the step that recorded it to that ballot.
 
 When two starting logs share a prefix through
 the commits in earlier terms, `Changing.Reached.same_candidate_after_shared_commits`
