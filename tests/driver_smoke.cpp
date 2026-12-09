@@ -1118,12 +1118,31 @@ void WaitForReadQuorum() {
   assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
   assert(driver->BeginReadQuorum(73, 1, read) == std::errc::operation_in_progress);
   assert(!driver->CancelVoterCatchup(74, 1));
+  const auto canceled = driver->TakeRequests();
+  assert(canceled.size() == 2);
+  for (const auto& request : canceled) {
+    ack(74, {request}, true);
+  }
+
+  assert(!driver->CheckReadQuorum(later));
+
+  assert(!driver->ChangeVoters(75, 1, {"a"}));
+  ack(76, driver->TakeRequests(), true);
+  ReplicaView view;
+  assert(!driver->GetView(view));
+  assert(!view.changing_voters && view.term == 1 && view.configuration_index == 3);
+  assert(view.voters.peers == std::vector<std::string>{"a"} && view.applied == 3);
+  assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
+
+  ReadQuorum current;
+  assert(!driver->BeginReadQuorum(77, 1, current) && driver->TakeRequests().empty());
+  assert(!driver->CheckReadQuorum(current));
 
   protocol::AppendResponse response;
   const protocol::AppendHeader new_leader{
-      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {1, 1}, .leader_commit = 1};
-  assert(!driver->ReceiveAppend(75, new_leader, {}, response) && response.success);
-  assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {1, 3}, .leader_commit = 3};
+  assert(!driver->ReceiveAppend(78, new_leader, {}, response) && response.success);
+  assert(driver->CheckReadQuorum(current) == std::errc::operation_not_permitted);
 }
 
 void ReadAppliedData() {
