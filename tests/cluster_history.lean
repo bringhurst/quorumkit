@@ -1863,6 +1863,29 @@ example {app : AppliedRun} (played : beforeInstall.foldlM (AppliedRun.step rules
 
 private def installImage : List AppliedRun.Action := sentImage.map .raft ++ [.raft (.append 0)]
 
+private def partialApply := installImage ++ List.replicate 5 (AppliedRun.Action.apply 2)
+
+#guard (partialApply.foldlM (AppliedRun.step rules) {}).bind (fun app => do
+    let node := app.run.cluster.nodes 2
+    let index := app.applied 2
+    let disk := app.run.snapshotDisk 2 2
+    let term ← disk.termAt index
+    let image := rules.snapshotMembership (node.entries.take index)
+    let recovered ← disk.recoverSuffix index term true
+    let voters ← disk.recoverVoters (fun entry => (rules.decode entry.command).configuration) image term true
+    some (index, node.committed, image.configuration, recovered.map Entry.command, voters.configuration)) =
+    some (5, 8, .joint [2] [3], [104, 100, 301], .stable [3])
+
+example {app : AppliedRun} (played : partialApply.foldlM (AppliedRun.step rules) {} = some app)
+    (cursor : app.applied 2 = 5) (commit : 5 ≤ (app.run.cluster.nodes 2).committed)
+    {term : UInt64} (saved : (app.run.snapshotDisk 2 2).termAt 5 = some term)
+    {disk : SnapshotRecovery.Disk} (published : SnapshotRecovery.Published (app.run.snapshotDisk 2 2) 5 term disk) :
+    disk.recoverSuffix 5 term true = some (app.run.snapshotDisk 2 5).entries := by
+  have reached := applied_play_reaches partialApply .initial played
+  obtain ⟨_, _, _, _, recovered, _⟩ := reached.reopen_captured_image 2 (by rw [cursor]; decide)
+    (cursor.symm ▸ commit) (cursor.symm ▸ saved) (cursor.symm ▸ published)
+  simpa only [cursor] using recovered
+
 private def replayImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 2)
 
 #guard (replayImage.foldlM (AppliedRun.step rules) {}).map (fun app =>
