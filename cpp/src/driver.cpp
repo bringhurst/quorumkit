@@ -1,6 +1,8 @@
 #include "quorumkit/driver.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <new>
 #include <set>
@@ -27,6 +29,8 @@ uint64_t PeerSeed(std::string_view peer, uint64_t seed) {
 
   return hash;
 }
+
+bool Tracing() { return std::getenv("QUORUMKIT_TRACE_CATCHUP") != nullptr; }
 
 bool ValidTiming(uint32_t timeout_ms, uint32_t heartbeat_ms) { return heartbeat_ms != 0 && timeout_ms > heartbeat_ms; }
 
@@ -420,6 +424,10 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
       // A slow snapshot can qualify a learner using a reply to an old send.
       // Give the joint quorum time to answer new appends before checking it.
       quorum_deadline_ = After(now_, options_.election_timeout_ms);
+      if (Tracing()) {
+        std::fprintf(stderr, "%ju %s term=%ju joint=%d deadline=%ju\n", uintmax_t(now_), self_.c_str(),
+                     uintmax_t(after.hard_state.term), entered_joint, uintmax_t(quorum_deadline_));
+      }
     }
 
     quorum_configuration_index_ = configuration;
@@ -507,6 +515,11 @@ std::error_code Driver::QueueAppends() {
         return error;
       }
 
+      if (Tracing()) {
+        std::fprintf(stderr, "%ju %s snapshot %s id=%ju index=%ju\n", uintmax_t(now_), self_.c_str(), peer.c_str(),
+                     uintmax_t(id), uintmax_t(request.snapshot.position.index));
+      }
+
       outgoing_.push_back(
           {.token = {.peer = peer, .kind = RequestKind::kSnapshot, .term = request.term, .id = id, .queued_at = now_},
            .request = std::move(request)});
@@ -520,6 +533,12 @@ std::error_code Driver::QueueAppends() {
         outgoing_.clear();
       }
       return ec;
+    }
+
+    if (Tracing()) {
+      std::fprintf(stderr, "%ju %s append %s id=%ju prev=%ju entries=%zu\n", uintmax_t(now_), self_.c_str(),
+                   peer.c_str(), uintmax_t(batch.id), uintmax_t(batch.request.header.previous.index),
+                   batch.request.entries.size());
     }
 
     outgoing_.push_back({.token = {.peer = peer,
@@ -567,6 +586,14 @@ std::error_code Driver::CheckQuorum() {
   }
 
   quorum_deadline_ = After(now_, options_.heartbeat_ms);
+  if (Tracing()) {
+    std::fprintf(stderr, "%ju %s check quorum with %zu contacts", uintmax_t(now_), self_.c_str(), contacts.size());
+    for (const auto& [peer, sent] : last_contact_) {
+      std::fprintf(stderr, " %s:%ju", peer.c_str(), uintmax_t(sent));
+    }
+    std::fputc('\n', stderr);
+  }
+
   return replica_->CheckLeaderQuorum(contacts);
 }
 
@@ -902,6 +929,12 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
         const auto* response = reply ? std::get_if<protocol::SnapshotResponse>(reply) : nullptr;
         wrong_reply = reply && !response;
         result = replica_->CompleteSnapshot(token.peer, token.id, response, &contact);
+      }
+
+      if (Tracing()) {
+        std::fprintf(stderr, "%ju %s reply %s id=%ju sent=%ju received=%d contact=%d error=%d\n", uintmax_t(now_),
+                     self_.c_str(), token.peer.c_str(), uintmax_t(token.id), uintmax_t(token.queued_at),
+                     reply != nullptr, contact, result.value());
       }
 
       if (!result && contact) {
