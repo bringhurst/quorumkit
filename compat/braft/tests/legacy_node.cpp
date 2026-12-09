@@ -176,6 +176,11 @@ class App : public braft::StateMachine {
     assert(index > 0);
     std::scoped_lock lock(mutex_);
     voters_ = voters.size();
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+    if (snapshot_index_ == index) {
+      voters.list_peers(&restored_voters_);
+    }
+#endif
     ready_.notify_all();
   }
 
@@ -251,14 +256,20 @@ class App : public braft::StateMachine {
       data_.push_back(line);
     }
 
-    voters_ = static_cast<std::size_t>(snapshot.peers_size());
+    snapshot_index_ = snapshot.last_included_index();
     ++restores;
-    return file.eof() ? 0 : EIO;
+    return file.eof() && !fail_restore ? 0 : EIO;
+  }
+
+  std::vector<braft::PeerId> RestoredVoters() {
+    std::scoped_lock lock(mutex_);
+    return restored_voters_;
   }
 
   std::function<void()> on_restore;
   std::atomic<int> restores = 0;
   std::atomic<bool> fail_snapshot = false;
+  bool fail_restore = false;
 #endif
 
   void on_error(const braft::Error& error) override { failed_.set_value({error.type(), error.status().error_code()}); }
@@ -302,6 +313,8 @@ class App : public braft::StateMachine {
   std::promise<std::pair<braft::ErrorType, int>> failed_;
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
   std::jthread snapshot_completion_;
+  int64_t snapshot_index_ = 0;
+  std::vector<braft::PeerId> restored_voters_;
 #endif
 };
 
@@ -2059,6 +2072,7 @@ void BootstrapRegisteredSnapshot() {
   App reopened;
   braft::Node node("bootstrap-snapshot", server.peer());
   assert(node.init(options_for(reopened)) == 0 && reopened.restores == 1);
+  assert(reopened.RestoredVoters() == std::vector{server.peer()});
   reopened.WaitForDataAndVoters({"checkpoint", "new write"}, 1);
 }
 
@@ -2167,9 +2181,18 @@ void CaptureAndReopen(bool separate) {
     assert(Submit(node, "suffix") == 0);
   }
 
+  if (!separate) {
+    App failed;
+    failed.fail_restore = true;
+    braft::Node node("snapshots", server.peer());
+    assert(node.init(make_options(failed)) == EIO);
+    assert(failed.restores == 1 && failed.RestoredVoters().empty());
+  }
+
   App recovered;
   braft::Node node("snapshots", server.peer());
   assert(node.init(make_options(recovered)) == 0 && recovered.restores == 1);
+  assert(recovered.RestoredVoters() == std::vector{server.peer()});
   (void)recovered.WaitForLeader();
   assert(Submit(node, "reopened") == 0);
   recovered.WaitForDataAndVoters({"checkpoint", "suffix", "reopened"}, 1);
@@ -2182,6 +2205,18 @@ void CaptureAndReopen(bool separate) {
   assert(log.log_data().to_string() == "suffix");
   node.shutdown(nullptr);
   node.join();
+
+  if (!separate) {
+    std::optional<quorumkit::braft::PublishedSnapshot> joint;
+    assert(!quorumkit::braft::LoadLatestSnapshot(directory.Path() / "snapshot", joint) && joint);
+    joint->manifest.old_peers = {server.peer().to_string(), "127.0.0.1:1:7"};
+    assert(!quorumkit::braft::SaveSnapshotManifest(joint->directory, joint->manifest));
+
+    App restored;
+    braft::Node joint_node("snapshots", server.peer());
+    assert(joint_node.init(make_options(restored)) == 0);
+    assert(restored.restores == 1 && restored.RestoredVoters().empty());
+  }
 
 #ifdef QUORUMKIT_BRAFT_GC
   const auto snapshot_dir = (separate ? snapshots : directory).Path() / "snapshot";
@@ -2851,6 +2886,7 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   assert(error == 0);
   learner_app.WaitForDataAndVoters({checkpoint, "suffix"}, 2);
   assert(learner_app.restores == 1);
+  assert(learner_app.RestoredVoters() == std::vector{leader_server.peer()});
 #if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_SYSTEM)
   assert(!custom_fs || (custom_fs->opens == 1 && custom_fs->syncs == 1 && custom_fs->closes == 1));
 #endif

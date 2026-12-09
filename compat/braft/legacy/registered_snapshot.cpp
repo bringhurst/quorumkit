@@ -123,7 +123,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
       return ec;
     }
 
-    return load_(*reader);
+    return load_(*reader, expected);
   }
 
   SnapshotPublication Capture(const SnapshotMetadata& expected) override {

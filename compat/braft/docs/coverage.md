@@ -188,6 +188,11 @@ running the save closure. The replica worker waits for that closure before
 it can apply more entries or stop. A save callback must not wait for other
 work on the same replica.
 
+After a successful load, the Node calls `on_configuration_committed`
+with the stable voters and index from the image. This also applies when
+reopening a registered snapshot store. A joint image or a failed load
+does not issue this callback.
+
 The Node reads `raft_do_snapshot_min_index_gap` on open. Manual and
 periodic capture use the gap between the applied index and the latest
 snapshot index. A manual call returns success without invoking the save

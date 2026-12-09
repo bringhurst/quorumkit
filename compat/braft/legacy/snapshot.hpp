@@ -16,7 +16,7 @@ namespace quorumkit::braft::legacy {
 
 using SnapshotExtension = StorageExtension<::braft::SnapshotStorage>;
 using SaveImage = std::function<std::error_code(::braft::SnapshotWriter&, const SnapshotManifest&)>;
-using LoadImage = std::function<std::error_code(::braft::SnapshotReader&)>;
+using LoadImage = std::function<std::error_code(::braft::SnapshotReader&, const SnapshotMetadata&)>;
 using ExportImage =
     std::function<std::error_code(const SnapshotManifest&, SnapshotFiles::OpenPayload, SnapshotExport&)>;
 
