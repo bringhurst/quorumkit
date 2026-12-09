@@ -1640,6 +1640,38 @@ example {run : Run} (played : play jointWinnerWrite = some run) {a b : Win}
     a.campaign.candidate = b.campaign.candidate :=
   (play_reaches jointWinnerWrite .initial played).safe_history.election_agrees a first b second term
 
+-- The final write reaches voter 2 before voter 1 counts its reply.
+-- Voter 2 wins from the new configuration while voter 1 can still commit.
+private def beforeOldCommit : List Event :=
+  firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .append 0, .start 2 .written]
+
+private def winBeforeOldCommit : List Event := beforeOldCommit ++ [.count 0, .commit 1]
+
+#guard (play beforeOldCommit).bind (fun run => do
+    let win ← run.wins.head?
+    let record ← run.cluster.commits.head?
+    some (win.campaign.term, record.term, record.index)) = some (2, 1, 2)
+
+#guard (play winBeforeOldCommit).bind (fun run => do
+    let win ← run.wins.head?
+    let record ← run.cluster.commits.head?
+    some (win.campaign.term, record.term, record.index, win.entries.map Entry.command)) = some (2, 1, 3, [100, 101, 102])
+
+example {run : Run} (played : play winBeforeOldCommit = some run) {win : Win} (won : win ∈ run.wins)
+    {record : CommitRecord} (committed : record ∈ run.cluster.commits) (older : record.term < win.campaign.term) :
+    record.entries <+: win.entries :=
+  (play_reaches winBeforeOldCommit .initial played).safe_history.leader_complete win won record committed older
+
+private def relearnAfterHandoff : List Event := secondHandoff ++ [.restart 2] ++ ship 3 2 6 1
+
+#guard (play relearnAfterHandoff).map (fun run => (((run.cluster.nodes 2).committed, (run.cluster.nodes 3).committed),
+    ((run.cluster.nodes 2).entries.take 7).map Entry.command)) = some ((7, 8), [100, 101, 102, 100, 103, 104, 100])
+
+example {run : Run} (played : play relearnAfterHandoff = some run)
+    (follower : 7 ≤ (run.cluster.nodes 2).committed) (leader : 7 ≤ (run.cluster.nodes 3).committed) :
+    (run.cluster.nodes 2).entries.take 7 = (run.cluster.nodes 3).entries.take 7 :=
+  (play_reaches relearnAfterHandoff .initial played).disk_commits_agree 2 3 7 follower leader
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing
