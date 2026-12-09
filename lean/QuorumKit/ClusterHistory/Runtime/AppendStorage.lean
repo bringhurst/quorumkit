@@ -56,26 +56,41 @@ private theorem drop_prefix {α : Type} {xs ys : List α} (shared : xs <+: ys) (
   rw [List.drop_append]
   exact List.prefix_append _ _
 
-/-- A batch from a sender with a compatible log cannot cut a common
-prefix. It either ends before the prefix ends or matches every entry
-in the overlap. This also protects a prefix whose commit index the
-recipient has not learned. -/
+private theorem append_keeps_shared_cut {node sender : Node} {append : Append} {edit : AppendEdit}
+    {senderId recipient : Peer} {prev count : Nat} {common : List Entry}
+    (made : sender.makeAppend senderId recipient prev count = some append)
+    (localHas : common <+: node.entries) (senderHas : common <+: sender.entries ∨ sender.entries <+: common)
+    (planned : (node.planReceive append).2 = some edit) : common <+: node.entries.take edit.log.keep := by
+  obtain ⟨_, _, _, _, batch⟩ := Node.makeAppend_source made
+  have shared : common.drop append.request.prevIndex <+: append.request.entries ∨
+      append.request.entries <+: common.drop append.request.prevIndex := by
+    rw [batch]
+    rcases senderHas with longer | shorter
+    · exact List.prefix_or_prefix_of_prefix (drop_prefix longer _) (List.take_prefix _ _)
+    · exact Or.inr ((List.take_prefix _ _).trans (drop_prefix shorter _))
+  exact planAppend_keeps_comparable_on_disk Entry.term node.log append.request localHas
+    (by simpa [Node.log, commandLog] using shared) (node.planReceive_edit planned)
+
+/-- A batch from a sender with a compatible log leaves the common
+prefix in place even if the receiver has not learned its commit. -/
+theorem Node.receiveAppend_keeps_shared_prefix {node sender : Node} {append : Append}
+    {senderId recipient : Peer} {prev count : Nat} {common : List Entry}
+    (made : sender.makeAppend senderId recipient prev count = some append)
+    (localHas : common <+: node.entries) (senderHas : common <+: sender.entries ∨ sender.entries <+: common) :
+    common <+: (node.receiveAppend append).entries := by
+  cases planned : (node.planReceive append).2 with
+  | none => simpa [Node.receiveAppend, planned] using localHas
+  | some edit =>
+    have kept := append_keeps_shared_cut made localHas senderHas planned
+    simp only [Node.receiveAppend, planned, LogEdit.apply]
+    exact List.prefix_append_of_prefix kept
+
+/-- An interrupted write also leaves the common prefix in place. -/
 theorem failed_append_keeps_shared_prefix {node sender stopped : Node} {append : Append} {disk : AppendDisk}
     {senderId recipient : Peer} {prev count : Nat} {common : List Entry}
     (made : sender.makeAppend senderId recipient prev count = some append)
     (localHas : common <+: node.entries) (senderHas : common <+: sender.entries ∨ sender.entries <+: common)
     (failed : node.afterFailedAppend append disk = some stopped) : common <+: stopped.entries := by
-  have kept {edit} (planned : (node.planReceive append).2 = some edit) :
-      common <+: node.entries.take edit.log.keep := by
-    obtain ⟨_, _, _, _, batch⟩ := Node.makeAppend_source made
-    have shared : common.drop append.request.prevIndex <+: append.request.entries ∨
-        append.request.entries <+: common.drop append.request.prevIndex := by
-      rw [batch]
-      rcases senderHas with longer | shorter
-      · exact List.prefix_or_prefix_of_prefix (drop_prefix longer _) (List.take_prefix _ _)
-      · exact Or.inr ((List.take_prefix _ _).trans (drop_prefix shorter _))
-    exact planAppend_keeps_comparable_on_disk Entry.term node.log append.request localHas
-      (by simpa [Node.log, commandLog] using shared) (node.planReceive_edit planned)
   cases disk with
   | unchanged =>
     simp [Node.afterFailedAppend] at failed
@@ -85,10 +100,10 @@ theorem failed_append_keeps_shared_prefix {node sender stopped : Node} {append :
     exact failed.2 ▸ localHas
   | cut count =>
     obtain ⟨⟨edit, planned, short⟩, rfl⟩ := failed_cut failed
-    exact (kept planned).trans (List.take_prefix_take_left (Nat.le_of_lt short))
+    exact (append_keeps_shared_cut made localHas senderHas planned).trans (List.take_prefix_take_left (Nat.le_of_lt short))
   | suffix written =>
     obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
-    exact List.prefix_append_of_prefix (kept planned)
+    exact List.prefix_append_of_prefix (append_keeps_shared_cut made localHas senderHas planned)
 
 /-- A failed same-term replay preserves an earlier proposal even when
 it reaches the cut and writes none of the replacement batch. -/

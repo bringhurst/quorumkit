@@ -188,6 +188,15 @@ append requests to original writes with the same index, term and command.
 An interrupted append can copy records without sending a reply. A queued
 request can outlive its sender's ballot. Comparing writes from different
 replicas still needs election safety.
+
+`Changing.Reached.queued_append_compares_writer_prefix` compares a send
+and a write by the same leader in the same term. A send before the write
+names an earlier part of the prefix. A send after it includes the write.
+`Changing.Reached.same_writer_append_keeps_prefix` and
+`Changing.Reached.failed_same_writer_append_keeps_prefix` keep a copy
+on a follower through either kind of replay, including a cut during a
+failed write. These results do not need original-write uniqueness.
+
 `Changing.Reached.queued_append_in_live_log` places the sent batch in
 the current log while the same campaign remains live.
 `Changing.Reached.queued_acknowledgment_follows_write` traces a reply

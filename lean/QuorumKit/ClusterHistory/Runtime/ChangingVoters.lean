@@ -1,6 +1,7 @@
 import QuorumKit.ClusterHistory.Log.TermOrder
 import QuorumKit.ClusterHistory.Log.Provenance
 import QuorumKit.ClusterHistory.Replication.CommitPrefix
+import QuorumKit.ClusterHistory.Runtime.AppendStorage
 import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.VoteFlights
 
@@ -2818,6 +2819,20 @@ private theorem Continues.keeps_proposals {rules : Rules} {before after : Run}
   | here => exact List.Subset.refl _
   | next _ _ taken ih => exact ih.trans (step_writes taken).keeps_proposals
 
+private theorem Continues.local_write_after {rules : Rules} {earlier last : Run} {write : Proposal}
+    (path : Continues rules earlier last) (absent : write ∉ earlier.cluster.proposals)
+    (recorded : write ∈ last.cluster.proposals) :
+    ∃ before after, Continues rules earlier before ∧ LocalWrite rules before after write := by
+  induction path with
+  | here => exact (absent recorded).elim
+  | next prior _ taken known =>
+    rcases (step_writes taken).proposals with same | ⟨_, written⟩
+    · exact known (same ▸ recorded)
+    · rw [written.added] at recorded
+      rcases List.mem_cons.mp recorded with rfl | old
+      · exact ⟨_, _, prior, written⟩
+      · exact known old
+
 /-- Each recorded commit stays in the history as replicas change. -/
 theorem Continues.keeps_commits {rules : Rules} {before after : Run}
     (later : Continues rules before after) : before.cluster.commits ⊆ after.cluster.commits := by
@@ -3063,6 +3078,72 @@ theorem Reached.write_prefix_at_live_campaign {rules : Rules} {run : Run} (reach
     (active : (run.cluster.nodes write.leader).campaign.isSome = true) :
     write.prior ++ [write.entry] <+: (run.cluster.nodes write.leader).entries :=
   (reached.write_indexes.atWriter write recorded).2 term active
+
+/-- A queued append from the same writer in the same term names a log
+comparable to the original write. A message sent before the write names
+an earlier part of the prefix. A send after the write includes it. -/
+theorem Reached.queued_append_compares_writer_prefix {rules : Rules} {run : Run} (reached : Reached rules run)
+    {append : Append} (queued : Message.append append ∈ run.cluster.network)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+    (writer : append.sender = write.leader) (term : append.term = write.entry.term) :
+    ∃ before, Reached rules before ∧ Continues rules before run ∧
+      (∃ prev count, (before.cluster.nodes append.sender).makeAppend append.sender append.recipient prev count = some append) ∧
+      (write.prior ++ [write.entry] <+: (before.cluster.nodes append.sender).entries ∨
+        (before.cluster.nodes append.sender).entries <+: write.prior ++ [write.entry]) := by
+  obtain ⟨before, _, _, _, atSend, later, ⟨prev, count, sent, made⟩, _, _, _, _⟩ :=
+    reached.queued_append_has_leader queued
+  have path := (Continues.next .here _ sent).trans later
+  have writerTerm := (Node.makeAppend_source made).2.2.1.symm.trans term
+  refine ⟨before, atSend, path, ⟨prev, count, made⟩, ?_⟩
+  by_cases had : write ∈ before.cluster.proposals
+  · left
+    rw [writer]
+    have active : (before.cluster.nodes append.sender).campaign.isSome = true := by
+      cases role : (before.replica rules append.sender).role <;> simp [step, Run.send, role] at sent
+      have ballot := congrArg Role.ballot role
+      rw [Run.replica_ballot] at ballot
+      cases saved : (before.cluster.nodes append.sender).campaign <;> simp [saved, Role.ballot] at ballot ⊢
+    exact atSend.write_prefix_at_live_campaign had (writer ▸ writerTerm.symm) (writer ▸ active)
+  · right
+    obtain ⟨atWrite, _, earlier, written⟩ := path.local_write_after had recorded
+    obtain ⟨_, active, live, _⟩ := written.campaign
+    have same := written.term.symm.trans (writer ▸ writerTerm).symm
+    have grows := ((earlier.progress write.leader).campaign same active live).2
+    rw [← written.prior] at grows
+    exact writer.symm ▸ grows.trans (List.prefix_append _ _)
+
+/-- A replay from the same writer cannot replace a prefix that it wrote
+in this term. The receiver may not know its commit index yet. -/
+theorem Reached.same_writer_append_keeps_prefix {rules : Rules} {run after : Run} (reached : Reached rules run)
+    {append : Append} {slot : Nat} (selected : run.cluster.network[slot]? = some (.append append))
+    (taken : step rules run (.append slot) = some after)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+    (writer : append.sender = write.leader) (term : append.term = write.entry.term)
+    (copied : write.prior ++ [write.entry] <+: (run.cluster.nodes append.recipient).entries) :
+    write.prior ++ [write.entry] <+: (after.cluster.nodes append.recipient).entries := by
+  obtain ⟨_, _, _, ⟨_, _, made⟩, comparable⟩ :=
+    reached.queued_append_compares_writer_prefix (List.mem_of_getElem? selected) recorded writer term
+  have kept := Node.receiveAppend_keeps_shared_prefix made copied comparable
+  cases online : (run.cluster.nodes append.recipient).online <;>
+    simp [step, ClusterHistory.step, selected, online] at taken
+  subst after
+  simpa [Cluster.handleAppend, Cluster.update] using kept
+
+/-- The prefix survives a replay that stops after the cut or leaves an
+incomplete replacement suffix. No reply is needed for the argument. -/
+theorem Reached.failed_same_writer_append_keeps_prefix {rules : Rules} {run after : Run} (reached : Reached rules run)
+    {append : Append} {slot : Nat} {disk : AppendDisk} (selected : run.cluster.network[slot]? = some (.append append))
+    (taken : step rules run (.failAppend slot disk) = some after)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+    (writer : append.sender = write.leader) (term : append.term = write.entry.term)
+    (copied : write.prior ++ [write.entry] <+: (run.cluster.nodes append.recipient).entries) :
+    write.prior ++ [write.entry] <+: (after.cluster.nodes append.recipient).entries := by
+  obtain ⟨_, _, _, ⟨_, _, made⟩, comparable⟩ :=
+    reached.queued_append_compares_writer_prefix (List.mem_of_getElem? selected) recorded writer term
+  obtain ⟨_, failed, rfl⟩ := Option.map_eq_some_iff.mp taken
+  obtain ⟨actual, _, queued, _, stopped, rfl⟩ := failAppend_result failed
+  cases Message.append.inj (Option.some.inj (selected.symm.trans queued))
+  simpa [Cluster.update] using failed_append_keeps_shared_prefix made copied comparable stopped
 
 /-- A single writer cannot reuse an index in its term. Uniqueness
 across different writers still needs election safety. -/
