@@ -43,17 +43,25 @@ def begin (view : View) (expectedTerm : UInt64) (barrier commit sentThrough : Na
 
 /-- The worker itself counts as a contact. A peer's match index is not a
 contact score. A response from the wrong driver cannot confirm the read. -/
-def check (voters : List Peer) (leader : Peer) (view : View) (fence : Fence) (streams : Peer → AppendFlights) : Bool :=
+def checkFor (voters : Configuration) (leader : Peer) (view : View) (fence : Fence) (streams : Peer → AppendFlights) : Bool :=
   decide (view.origin = fence.origin ∧ view.term = fence.term ∧ view.configuration = fence.configuration ∧
     view.leader = true ∧ view.transferring = false ∧ view.changingVoters = false ∧ fence.commit ≤ view.applied) &&
-  hasQuorum (.stable voters) (fun peer => decide (peer = leader ∨ fence.sentThrough < (streams peer).lastAck))
+  hasQuorum voters (fun peer => decide (peer = leader ∨ fence.sentThrough < (streams peer).lastAck))
+
+def check (voters : List Peer) (leader : Peer) (view : View) (fence : Fence) (streams : Peer → AppendFlights) : Bool :=
+  checkFor (.stable voters) leader view fence streams
 
 /-- A successful round can only be checked by the same driver, term, and
 configuration. Stepping down or starting a transfer invalidates the check. -/
-theorem check_identity {voters leader view fence streams} (ready : check voters leader view fence streams = true) :
+theorem checkFor_identity {voters leader view fence streams} (ready : checkFor voters leader view fence streams = true) :
     view.origin = fence.origin ∧ view.term = fence.term ∧ view.configuration = fence.configuration ∧
     view.leader = true ∧ view.transferring = false ∧ view.changingVoters = false ∧ fence.commit ≤ view.applied :=
   of_decide_eq_true (Bool.and_eq_true_iff.mp ready).1
+
+theorem check_identity {voters leader view fence streams} (ready : check voters leader view fence streams = true) :
+    view.origin = fence.origin ∧ view.term = fence.term ∧ view.configuration = fence.configuration ∧
+    view.leader = true ∧ view.transferring = false ∧ view.changingVoters = false ∧ fence.commit ≤ view.applied :=
+  checkFor_identity ready
 
 /-- The worker reports leadership only for the current winning campaign.
 The barrier is a position in that term and is applied before reads begin.
