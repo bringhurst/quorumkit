@@ -5018,4 +5018,132 @@ theorem Reached.same_candidate_with_earlier_commits {rules : Rules} {run : Run} 
   exact reached.same_candidate_after_shared_commits unique first second term left right
     (fun record committed older => maximal _ (coversA record committed older) (coversB record committed (term ▸ older)))
 
+private theorem exists_minimal_key {α : Type} (key : α → Nat) (test : α → Prop) (witness : ∃ x, test x) :
+    ∃ x, test x ∧ ∀ y, key y < key x → ¬test y := by
+  obtain ⟨first, found⟩ := witness
+  suffices minimize : ∀ n, (∃ x, key x = n ∧ test x) → ∃ x, test x ∧ ∀ y, key y < key x → ¬test y from
+    minimize (key first) ⟨first, rfl, found⟩
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n smaller =>
+    rintro ⟨x, indexed, yes⟩
+    by_cases prior : ∃ y, key y < n ∧ test y
+    · obtain ⟨y, less, holds⟩ := prior
+      exact smaller (key y) less ⟨y, rfl, holds⟩
+    · exact ⟨x, yes, fun y less holds => prior ⟨y, indexed ▸ less, holds⟩⟩
+
+private def WinCoversEarlier (run : Run) (n : Nat) : Prop :=
+  ∀ win ∈ run.wins, win.campaign.term.toNat = n →
+    ∀ record ∈ run.cluster.commits, record.term < win.campaign.term → record.entries <+: win.entries
+
+private def WinnersAgree (run : Run) (n : Nat) : Prop :=
+  ∀ a ∈ run.wins, ∀ b ∈ run.wins, a.campaign.term.toNat = n → b.campaign.term.toNat = n →
+    a.campaign.candidate = b.campaign.candidate
+
+private theorem Reached.term_safety {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) (n : Nat) : WinCoversEarlier run n ∧ WinnersAgree run n := by
+  induction n using Nat.strongRecOn with
+  | ind n older =>
+    have complete : WinCoversEarlier run n := by
+      intro target elected round record committed beforeWin
+      apply Classical.byContradiction
+      intro missing
+      let bad (prior : CommitRecord) : Prop := prior ∈ run.cluster.commits ∧ prior.term < target.campaign.term ∧
+        ∃ win ∈ run.wins, win.campaign.term.toNat = n ∧ ¬ prior.entries <+: win.entries
+      obtain ⟨leastTerm, badAtTerm, firstTerm⟩ := exists_minimal_key (fun p : CommitRecord => p.term.toNat) bad
+        ⟨record, committed, beforeWin, target, elected, round, missing⟩
+      obtain ⟨least, ⟨⟨stored, earlierWin, win, won, atRound, absent⟩, term⟩, firstIndex⟩ :=
+        exists_minimal_key (fun p : CommitRecord => p.entries.length) (fun p => bad p ∧ p.term = leastTerm.term)
+          ⟨leastTerm, badAtTerm, rfl⟩
+      have low : least.term.toNat < n := round ▸ UInt64.lt_iff_toNat_lt.mp earlierWin
+      obtain ⟨before, _, prior, later, taken, choice⟩ := reached.commit_has_quorum stored
+      have path := (Continues.next .here _ taken).trans later
+      obtain ⟨leader, winning, owner, ballotTerm, initial⟩ := choice.writer_win prior
+      have wonEarlier := path.wins_subset winning
+
+      have writer : ∀ other ∈ run.wins, other.campaign.term = least.term → other.campaign.candidate = least.leader := by
+        intro other member same
+        exact ((older least.term.toNat low).2 other member leader wonEarlier
+          (congrArg UInt64.toNat same) (congrArg UInt64.toNat ballotTerm)).trans owner
+      have already : ∀ p ∈ run.cluster.commits, p.term < least.term → p.entries <+: least.entries := by
+        intro p member beforeLeast
+        exact ((older least.term.toNat low).1 leader wonEarlier (congrArg UInt64.toNat ballotTerm) p member
+          (ballotTerm.symm ▸ beforeLeast)).trans initial
+      have carried : ∀ other ∈ run.wins, least.term < other.campaign.term → other.campaign.term < target.campaign.term →
+          least.entries <+: other.entries := by
+        intro other member afterLeast beforeTarget
+        have lower : other.campaign.term.toNat < n := round ▸ UInt64.lt_iff_toNat_lt.mp beforeTarget
+        exact (older other.campaign.term.toNat lower).1 other member rfl least stored afterLeast
+
+      have completeTerm := choice.term_covers_prefix_on_sides prior path unique earlierWin writer carried
+        (fun other member same missing => by
+          apply choice.common_side_for_later_win prior path unique member missing writer already
+          · intro intermediate known afterLeast beforeOther
+            exact carried intermediate known afterLeast (same ▸ beforeOther)
+          · intro p recorded ordering
+            apply Classical.byContradiction
+            intro notCovered
+            have beforeOther : p.term < target.campaign.term := by
+              rcases ordering with low | ⟨equal, _⟩
+              · exact UInt64.lt_trans low earlierWin
+              · exact equal.symm ▸ earlierWin
+            have failure : bad p := ⟨path.keeps_commits recorded, beforeOther, other, member, round ▸ congrArg UInt64.toNat same,
+              notCovered⟩
+            rcases ordering with priorTerm | ⟨equal, short⟩
+            · exact firstTerm p (term ▸ UInt64.lt_iff_toNat_lt.mp priorTerm) failure
+            · exact firstIndex p short ⟨failure, equal.trans term⟩)
+      exact absent (completeTerm win won (UInt64.toNat_inj.mp (atRound.trans round.symm)))
+
+    refine ⟨complete, ?_⟩
+    intro a first b second termA termB
+    exact reached.same_candidate_with_earlier_commits unique first second (UInt64.toNat_inj.mp (termA.trans termB.symm))
+      (complete a first termA) (complete b second termB)
+
+structure SafeHistory (run : Run) : Prop where
+  unique_writes : UniqueWrites run.cluster.proposals
+  leader_complete : ∀ win ∈ run.wins, ∀ record ∈ run.cluster.commits,
+    record.term < win.campaign.term → record.entries <+: win.entries
+  election_agrees : ∀ a ∈ run.wins, ∀ b ∈ run.wins, a.campaign.term = b.campaign.term →
+    a.campaign.candidate = b.campaign.candidate
+
+private theorem Reached.safety_of_unique_writes {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) : SafeHistory run where
+  unique_writes := unique
+  leader_complete win won := (reached.term_safety unique win.campaign.term.toNat).1 win won rfl
+  election_agrees a wonA b wonB same := (reached.term_safety unique a.campaign.term.toNat).2 a wonA b wonB rfl
+    (congrArg UInt64.toNat same.symm)
+
+/-- The history adds a write only after its writer won. Use election
+agreement just before that write to preserve uniqueness. Then use the
+term argument on the new history, including any new wins and commits. -/
+theorem Reached.safe_history {rules : Rules} {run : Run} (reached : Reached rules run) : SafeHistory run := by
+  induction reached with
+  | initial => exact ⟨by simp [UniqueWrites], by simp, by simp⟩
+  | @next before after prior event taken known =>
+    have reached := Reached.next prior event taken
+    apply reached.safety_of_unique_writes
+    rcases (step_writes taken).proposals with unchanged | ⟨write, written⟩
+    · exact unchanged ▸ known.unique_writes
+    obtain ⟨voters, ballot, elected, leading⟩ := written.leader
+    obtain ⟨active, membership⟩ := Run.leader_ballot_on_disk leading
+    obtain ⟨win, won, _, sameBallot, _⟩ := prior.live_winner write.leader active (membership.symm ▸ elected)
+    have candidate := (prior.grant_ledger.campaigns write.leader ballot active).1
+    have round := (prior.ballots_at_term write.leader ballot active).trans written.term.symm
+    have owner : ∀ other ∈ before.cluster.proposals, write.entry.term = other.entry.term → write.leader = other.leader := by
+      intro other member term
+      obtain ⟨earlier, recorded, earlierOwner, earlierTerm, _⟩ := prior.write_has_winner member
+      have sameTerm := sameBallot ▸ round.trans (term.trans earlierTerm.symm)
+      have writer : win.campaign.candidate = write.leader := sameBallot ▸ candidate
+      exact writer.symm.trans ((known.election_agrees win won earlier recorded sameTerm).trans earlierOwner)
+
+    intro a first b second term index
+    rcases List.mem_cons.mp (written.added ▸ first) with equal | oldA <;>
+      rcases List.mem_cons.mp (written.added ▸ second) with other | oldB
+    · exact equal.trans other.symm
+    · subst a
+      exact reached.writes_same_writer_term_index first second (owner b oldB term) term index
+    · subst b
+      exact reached.writes_same_writer_term_index first second (owner a oldA term.symm).symm term index
+    · exact known.unique_writes a oldA b oldB term index
+
 end QuorumKit.ClusterHistory.Changing
