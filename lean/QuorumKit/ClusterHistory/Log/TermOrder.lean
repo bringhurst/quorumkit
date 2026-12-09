@@ -17,6 +17,16 @@ structure OrderedTerms (term : UInt64) (entries : List Entry) : Prop where
   ordered : (0 :: entries.map Entry.term).Pairwise (· ≤ ·)
   past : ∀ entry ∈ entries, entry.term ≤ term
 
+theorem OrderedTerms.term_le_of_before {term entries} (terms : OrderedTerms term entries)
+    {i j : Nat} {first last : Entry} (earlier : i < j) (a : entries[i]? = some first) (b : entries[j]? = some last) :
+    first.term ≤ last.term := by
+  obtain ⟨iFits, firstAt⟩ := List.getElem?_eq_some_iff.mp a
+  obtain ⟨jFits, lastAt⟩ := List.getElem?_eq_some_iff.mp b
+  have ordered := (List.pairwise_cons.mp terms.ordered).2
+  have le := List.Pairwise.rel_getElem_of_lt (by simpa only [List.length_map] using iFits)
+    (by simpa only [List.length_map] using jFits) ordered earlier
+  simpa only [List.getElem_map, firstAt, lastAt] using le
+
 theorem OrderedTerms.raise {old next entries} (terms : OrderedTerms old entries) (later : old ≤ next) :
     OrderedTerms next entries :=
   ⟨terms.ordered, fun entry member => UInt64.le_trans (terms.past entry member) later⟩

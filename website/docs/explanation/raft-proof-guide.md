@@ -245,6 +245,11 @@ need not have learned the commit itself.
 and the entry in the leader's term at the end of that prefix.
 `Changing.CommitChoice.original_write` finds the local write for that
 entry. The latest configuration on disk decides which scores count.
+`Changing.CommitChoice.voters_in_prefix` shows that this configuration
+is already in the prefix the leader chose to commit. A later
+configuration write would have needed the leader to drain through that
+index first.
+
 Given original-write uniqueness,
 `Changing.Reached.commit_prefix_has_quorum` finds a durable copy of the
 chosen prefix for every voter whose score counted. The leader's own
