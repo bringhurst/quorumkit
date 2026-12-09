@@ -356,6 +356,12 @@ changes. `Changing.AppliedRun.Reached.capture_prefix` finds a committed
 prefix through the current cursor. Every slot in it has an apply record.
 This model stops at the entry passed to apply.
 
+`Changing.Continues.stop_after_append_apply_failure` accounts for a
+synced append whose application then fails. A delivery, immediate loss
+of its acknowledgment, and crash leave the same log on disk. No step
+counts the acknowledgment. The native driver withholds the reply and
+stops. Reopen must rebuild the application before replay.
+
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not
