@@ -52,6 +52,26 @@ target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/inclu
 target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
 add_library(QuorumKit::C ALIAS quorumkit_native)
 
+# The Lean archive is an implementation detail of the C library.
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(abi_file "${CMAKE_CURRENT_SOURCE_DIR}/abi.txt")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${abi_file}")
+  file(STRINGS "${abi_file}" symbols)
+  set(exports "${CMAKE_CURRENT_BINARY_DIR}/quorumkit.exports")
+
+  if(APPLE)
+    string(JOIN "\n_" names ${symbols})
+    file(CONFIGURE OUTPUT "${exports}" CONTENT "_@names@\n" @ONLY)
+    target_link_options(quorumkit_native PRIVATE "LINKER:-exported_symbols_list,${exports}")
+  else()
+    string(JOIN ";\n    " names ${symbols})
+    file(CONFIGURE OUTPUT "${exports}" CONTENT "{\n  global:\n    @names@;\n  local: *;\n};\n" @ONLY)
+    target_link_options(quorumkit_native PRIVATE "LINKER:--version-script,${exports}")
+  endif()
+
+  set_property(TARGET quorumkit_native APPEND PROPERTY LINK_DEPENDS "${exports}")
+endif()
+
 if(QUORUMKIT_INSTALL)
   if(APPLE)
     set_target_properties(quorumkit_native PROPERTIES INSTALL_RPATH "@loader_path")

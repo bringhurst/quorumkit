@@ -10,6 +10,12 @@ set_target_properties(vote_c PROPERTIES C_STANDARD 11)
 target_link_libraries(vote_c PRIVATE QuorumKit::C)
 add_test(NAME vote_c COMMAND vote_c)
 
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
+endif()
+
 foreach(name vote append election snapshot threads)
   add_executable(${name}_cpp ${name}_smoke.cpp)
   target_link_libraries(${name}_cpp PRIVATE QuorumKit::Core Threads::Threads)
