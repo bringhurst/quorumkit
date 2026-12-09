@@ -902,7 +902,10 @@ an actual commit in the changing-voter history. Reopen keeps the prefix
 that the receiver already knew was committed. A matching boundary
 rebuilds the receiver's log using the image and the suffix. It also
 keeps the active voters, including a newer configuration above the
-image. This proof covers one publication and its crash cuts.
+image. `Changing.Reached.reopen_snapshot_matches_append` expands the
+image into its committed entries. A single logical append from index
+zero gives the same log and commit index as reopen after publication.
+This comparison does not send an append on the wire.
 
 ## End-to-end proof work
 
@@ -1024,24 +1027,21 @@ host follows that I/O contract. It does not prove C++ object lifetime,
 thread handoff, or the behavior of a storage implementation.
 
 1. Connect runtime executions to model steps. Each successful append
-   reply must name the prefix the store made durable. A vote must survive
-   a crash before the replica can vote again in that term. One approach is
-   to move these decisions to an executable Lean driver that releases
-   replies after storage completion. Another is to prove that the C++
-   driver implements the model directly. Both need separate arguments
-   for storage, the C boundary, and authenticated peer identity.
-2. Add joint membership and snapshots. Cover a leader change after the
-   joint entry and crashes after snapshot publication before compaction.
-   Show that a restored application state agrees with replay of the
-   committed prefix. Prove client linearizability against a deterministic
-   application, starting with writes and reads through a no-op barrier.
-   Then cover fresh-quorum reads and leases. State the clock and voter
-   holdoff assumptions for leases and prove progress separately under
-   timing and availability assumptions.
+   reply must name the prefix the store made durable. The store must
+   remember each granted vote across a crash. The argument covers the
+   storage calls, the C boundary, and authenticated peer identity.
+2. Carry snapshot publication through the changing-voter history. The
+   current recovery proof covers one publication. A later election and
+   commit must account for the compacted prefix and the voters restored
+   from it. The application must restore the same state as replay of the
+   committed prefix.
+3. Connect client histories to native apply and replies. Include commit
+   barriers and fresh-quorum reads. Keep lease timing and voter holdoff
+   separate. Prove progress under timing and availability assumptions.
 
-The cluster theorems are about reachable histories of the Lean model.
-They do not cover the native driver's disk writes or application state. Simulation can exercise the connection to native
-code. A refinement proof has to cover every allowed runtime execution.
+The cluster theorems cover reachable histories of the Lean model. A
+refinement proof must account for each allowed runtime execution,
+including the driver's disk writes and the application's state.
 
 ## Verification and alternative designs
 

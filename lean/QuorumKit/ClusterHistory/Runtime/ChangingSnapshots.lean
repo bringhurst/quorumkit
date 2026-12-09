@@ -82,4 +82,58 @@ theorem Reached.reopen_matching_snapshot_voters {rules : Rules} {run : Run} (rea
     Rules.slots, decode]
   cases MembershipLog.latest image.length (suffix.map decode) <;> rfl
 
+/-- With the image expanded into entries, reopen gives the same log
+and commit index as accepting the entire image in one append from
+index zero. The append is a proof step. No image bytes move this way. -/
+theorem Reached.reopen_snapshot_matches_append {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) (peer : Peer) {base offset : Nat}
+    (advances : base < offset + 1) (beforeImage : (run.cluster.nodes peer).committed ≤ offset + 1)
+    {last : Entry} (boundary : record.entries[offset]? = some last) {after : SnapshotRecovery.Disk}
+    (published : SnapshotRecovery.Published (run.snapshotDisk peer base) (offset + 1) last.term after) :
+    let node := run.cluster.nodes peer
+    let image := record.entries.take (offset + 1)
+    ∃ suffix, after.recoverSuffix (offset + 1) last.term true = some suffix ∧
+      appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := image, leaderCommit := offset + 1 } =
+        some { node.log with entries := image ++ suffix, committed := offset + 1 } := by
+  let node := run.cluster.nodes peer
+  let image := record.entries.take (offset + 1)
+  have fits := Nat.succ_le_of_lt (List.getElem?_eq_some_iff.mp boundary).1
+  have length : image.length = offset + 1 := List.length_take_of_le fits
+  have lastInImage : image[offset]? = some last := by simpa [image, List.getElem?_take] using boundary
+  have known : node.committed ≤ offset + 1 := beforeImage
+  let suffix := (run.snapshotDisk peer base).installedSuffix (offset + 1) last.term
+  have appended : mergeSuffix Entry.term node.committed node.entries image = some (image ++ suffix) := by
+    by_cases matched : (run.snapshotDisk peer base).termAt (offset + 1) = some last.term
+    · obtain ⟨entry, stored, term⟩ := Option.map_eq_some_iff.mp ((run.snapshotDisk_term peer advances).symm ▸ matched)
+      have same : image = node.entries.take (offset + 1) :=
+        ((reached.commit_matches_disk recorded peer) offset last entry boundary stored term.symm).2
+      have alreadyThere : image <+: node.entries := by
+        rw [same]
+        exact List.take_prefix _ _
+      dsimp only [suffix]
+      rw [mergeSuffix_keeps_prefix Entry.term _ alreadyThere, SnapshotRecovery.Disk.installedSuffix,
+        ite_eq_left matched, run.snapshotDisk_suffix peer (Nat.le_of_lt advances), same, List.take_append_drop]
+    · have different : ¬ image <+: node.entries := by
+        intro present
+        have lastAt := (List.prefix_iff_getElem?.mp present offset (by rw [length]; omega)).trans
+          (congrArg some (List.getElem?_eq_some_iff.mp lastInImage).2)
+        exact matched (by rw [run.snapshotDisk_term peer advances, lastAt]; rfl)
+      have shared : TermsIdentify Entry.term node.entries image := by
+        intro slot localEntry remote stored copied term
+        have original : record.entries[slot]? = some remote := by
+          simp [image, List.getElem?_take] at copied
+          exact copied.2
+        exact ((reached.commit_matches_disk recorded peer) slot remote localEntry original stored term.symm).1.symm
+      have kept := reached.known_commit_matches_record recorded peer (Nat.le_refl _) (Nat.le_trans known fits)
+      have common : node.entries.take node.committed = image.take node.committed := by
+        simpa [image, List.take_take, Nat.min_eq_left known] using kept
+      have commitFits : node.committed ≤ image.length := length.symm ▸ known
+      simp [suffix, SnapshotRecovery.Disk.installedSuffix, matched,
+        mergeSuffix_replaces_at_conflict Entry.term commitFits common shared different]
+
+  refine ⟨suffix, published.recover advances, ?_⟩
+  change appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := image, leaderCommit := offset + 1 } =
+    some { node.log with entries := image ++ suffix, committed := offset + 1 }
+  simp [appendLog, Node.log, commandLog, termAt, mergeAfter, length, Nat.max_eq_right known, appended]
+
 end QuorumKit.ClusterHistory.Changing

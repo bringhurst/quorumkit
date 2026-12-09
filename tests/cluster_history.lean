@@ -1739,17 +1739,22 @@ example {run : Run} (played : play relearnAfterHandoff = some run)
     (mismatch : (run.snapshotDisk 2 6).termAt 8 ≠ some last.term) :
     let disk := run.snapshotDisk 2 6
     let after : SnapshotRecovery.Disk := { disk with entries := disk.entries.take 1 }
+    let node := run.cluster.nodes 2
     after.recoverSuffix 8 last.term true = some [] ∧
-      (record.entries.take 8).take (run.cluster.nodes 2).committed =
-        (run.cluster.nodes 2).entries.take (run.cluster.nodes 2).committed := by
+      (record.entries.take 8).take node.committed = node.entries.take node.committed ∧
+      appendLog Entry.term node.log { prevIndex := 0, prevTerm := 0, entries := record.entries.take 8, leaderCommit := 8 } =
+        some { node.log with committed := 8, entries := record.entries.take 8 } := by
   dsimp only
   have cut := SnapshotRecovery.Published.cut mismatch 1
   have reached := play_reaches relearnAfterHandoff .initial played
   obtain ⟨suffix, recovered, keeps, _⟩ := reached.reopen_snapshot recorded 2 (by decide) advances boundary cut
+  obtain ⟨replayed, sameSuffix, merged⟩ := reached.reopen_snapshot_matches_append recorded 2
+    (by decide) advances boundary cut
+  cases Option.some.inj (sameSuffix.symm.trans recovered)
   have empty := cut.recover (show 6 < 8 by decide)
   rw [SnapshotRecovery.Disk.installedSuffix, ite_eq_right mismatch, recovered] at empty
   cases Option.some.inj empty
-  exact ⟨recovered, by simpa using keeps⟩
+  exact ⟨recovered, by simpa using keeps, by simpa using merged⟩
 
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
