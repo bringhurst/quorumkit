@@ -331,12 +331,17 @@ ballot still knows the prefix it had learned earlier in its term.
 `Changing.Reached.own_commit_in_live_campaign` follows the writer's
 commit from the step that recorded it to that ballot.
 
-When two starting logs share a prefix through
-the commits in earlier terms, `Changing.Reached.same_candidate_after_shared_commits`
-finds a required majority side from that prefix and shows that two wins
-in one term name the same candidate. The shared prefix and original-write
-uniqueness are still premises. These results cover the changing voter
-model before adding snapshot cuts.
+`Changing.Reached.safe_history` proves election safety and leader
+completeness for the changing-voter history. It also proves original
+writes are unique at each term and index. A write uses a winner already
+recorded before that step. Agreement among those winners preserves
+write uniqueness for the new history.
+
+Within that history, the proof checks terms in order. It picks the
+first missing commit by term and prefix length. A quorum side from
+the drained logs and a grant at the shared voter force that commit
+into the later winner's starting log. With all earlier commits present,
+two winners in the same term can only name one candidate.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
@@ -736,10 +741,10 @@ clears the ballot and leaves the network alone. The next campaign
 recovers the surviving log. The model permits replay of queued votes
 and appends. It does not model snapshots or clocks.
 
-A cluster proof still needs to show which configurations can hold
-authority at the same time. It also needs to show that later leaders
-carry committed entries through interrupted changes, restarts, and
-snapshot installs.
+`Changing.Reached.safe_history` covers interrupted changes, replay,
+crash and reopen. Snapshot installs stay in the separate recovery model.
+The theorem does not establish how a changing-voter history relates to
+native I/O, apply callbacks or client observations.
 
 ### Follow a leadership change
 

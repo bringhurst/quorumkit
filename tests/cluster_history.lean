@@ -1630,6 +1630,16 @@ example {run : Run} (played : play secondHandoff = some run) {win : Win} (record
     elected win.configuration win.campaign = true ∧ GrantHistory.Supported run.cluster.grants win.campaign :=
   (play_reaches secondHandoff .initial played).winning_quorum recorded
 
+example {run : Run} (played : play secondHandoff = some run) {win : Win} (won : win ∈ run.wins)
+    {record : CommitRecord} (committed : record ∈ run.cluster.commits) (older : record.term < win.campaign.term) :
+    record.entries <+: win.entries :=
+  (play_reaches secondHandoff .initial played).safe_history.leader_complete win won record committed older
+
+example {run : Run} (played : play jointWinnerWrite = some run) {a b : Win}
+    (first : a ∈ run.wins) (second : b ∈ run.wins) (term : a.campaign.term = b.campaign.term) :
+    a.campaign.candidate = b.campaign.candidate :=
+  (play_reaches jointWinnerWrite .initial played).safe_history.election_agrees a first b second term
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing
