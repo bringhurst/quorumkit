@@ -1180,6 +1180,22 @@ example {run : Run} (played : play jointWinnerWrite = some run)
     omega
   · exact fun other member term _ => ⟨[1], commitSide, electionSide other member term⟩
 
+example {run : Run} (played : play jointWinnerWrite = some run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {win : Win} (won : win ∈ run.wins)
+    (unique : UniqueWrites run.cluster.proposals) (covered : record.entries <+: win.entries)
+    (drains : ∀ write ∈ run.cluster.proposals, (rules.membership { entries := win.entries }).index = write.prior.length + 1 →
+      write.prior ++ [write.entry] <+: win.entries → ¬ write.prior ++ [write.entry] <+: record.entries →
+      ∀ source ∈ run.cluster.commits, DrainingCommit write source → write.prior <+: record.entries) :
+    ∃ side, (rules.membership { entries := record.entries }).configuration.HasSide side ∧ win.configuration.HasSide side := by
+  have final := play_reaches _ .initial played
+  obtain ⟨_, _, reached, later, taken, choice⟩ := final.commit_has_quorum recorded
+  have path := (Continues.next .here _ taken).trans later
+  have left := choice.voters_from_commit reached (unique.of_subset path.keeps_proposals)
+  obtain ⟨voters, right⟩ := final.winner_voters_from_commit unique won
+  rw [voters]
+  exact left.common_side (left := { entries := record.entries }) (right := { entries := win.entries }) right
+    (fun _ _ _ copied missing => (missing (copied.trans covered)).elim) drains
+
 -- The voter can answer a request after its candidate stops. It compares
 -- the tip in the queued request, and the stopped candidate cannot win.
 #guard (play (jointCampaign ++ [.crash 2, .request 0 .written])).bind (fun (run : Run) =>

@@ -3917,7 +3917,8 @@ theorem Reached.disk_voters_from_commit {rules : Rules} {run : Run} (reached : R
 if its drained log fits there. Such a write is the next change. -/
 theorem VotersFromCommit.has_side_at_drained_cut {rules : Rules} {run : Run} {node : Node} {cut : List Entry}
     (origin : VotersFromCommit rules run node.entries (rules.membership node)) (shared : cut <+: node.entries)
-    (covers : ∀ write ∈ run.cluster.proposals, write.prior ++ [write.entry] <+: node.entries →
+    (covers : ∀ write ∈ run.cluster.proposals, (rules.membership node).index = write.prior.length + 1 →
+      write.prior ++ [write.entry] <+: node.entries → cut.length ≤ write.prior.length →
       ∀ record ∈ run.cluster.commits, DrainingCommit write record → write.prior <+: cut) :
     (rules.membership node).configuration.HasSide (rules.membership { entries := cut }).configuration.transitionSide := by
   by_cases inside : (rules.membership node).index ≤ cut.length
@@ -3933,7 +3934,7 @@ theorem VotersFromCommit.has_side_at_drained_cut {rules : Rules} {run : Run} {no
   have priorShared : write.prior <+: cut := by
     rcases prior with empty | ⟨record, committed, drained⟩
     · simp [empty]
-    · exact covers write member copied record committed drained
+    · exact covers write member index copied (by omega) record committed drained
   have lengths := priorShared.length_le
   have sameLength : write.prior.length = cut.length := by omega
   rw [← priorShared.eq_of_length sameLength]
@@ -3945,8 +3946,64 @@ theorem VotersFromCommit.has_side_after {rules : Rules} {run : Run} {node : Node
     (origin : VotersFromCommit rules run node.entries (rules.membership node)) (shared : cut <+: node.entries)
     (covers : ∀ entry ∈ node.entries, ∀ record ∈ run.cluster.commits, record.term ≤ entry.term → record.entries <+: cut) :
     (rules.membership node).configuration.HasSide (rules.membership { entries := cut }).configuration.transitionSide :=
-  origin.has_side_at_drained_cut shared fun write _ copied record committed drained =>
+  origin.has_side_at_drained_cut shared fun write _ _ copied _ record committed drained =>
     drained.covers.trans (covers write.entry (copied.subset (by simp)) record committed drained.term)
+
+private theorem exists_longest_common_prefix (a b : List Entry) :
+    ∃ cut, cut <+: a ∧ cut <+: b ∧ ∀ shared, shared <+: a → shared <+: b → shared <+: cut := by
+  induction a generalizing b with
+  | nil => exact ⟨[], List.nil_prefix, List.nil_prefix, fun _ left _ => left⟩
+  | cons first a ih =>
+    cases b with
+    | nil => exact ⟨[], List.nil_prefix, List.nil_prefix, fun _ _ right => right⟩
+    | cons second b =>
+      by_cases same : first = second
+      · subst second
+        obtain ⟨cut, left, right, maximal⟩ := ih b
+        refine ⟨first :: cut, List.cons_prefix_cons.mpr ⟨rfl, left⟩, List.cons_prefix_cons.mpr ⟨rfl, right⟩, ?_⟩
+        intro shared aHas bHas
+        cases shared with
+        | nil => exact List.nil_prefix
+        | cons head tail =>
+          obtain ⟨rfl, aTail⟩ := List.cons_prefix_cons.mp aHas
+          exact List.cons_prefix_cons.mpr ⟨rfl, maximal tail aTail (List.cons_prefix_cons.mp bHas).2⟩
+      · refine ⟨[], List.nil_prefix, List.nil_prefix, ?_⟩
+        intro shared aHas bHas
+        cases shared with
+        | nil => exact List.nil_prefix
+        | cons head tail =>
+          have left := (List.cons_prefix_cons.mp aHas).1
+          have right := (List.cons_prefix_cons.mp bHas).1
+          exact (same (left.symm.trans right)).elim
+
+/-- If each configuration beyond the common prefix was written after
+draining a log that the other replica also has, the two quorums need
+a majority of the same side. The origins may use different histories. -/
+theorem VotersFromCommit.common_side {rules : Rules} {a b : Run} {left right : Node}
+    (leftOrigin : VotersFromCommit rules a left.entries (rules.membership left))
+    (rightOrigin : VotersFromCommit rules b right.entries (rules.membership right))
+    (leftDrain : ∀ write ∈ a.cluster.proposals, (rules.membership left).index = write.prior.length + 1 →
+      write.prior ++ [write.entry] <+: left.entries → ¬ write.prior ++ [write.entry] <+: right.entries →
+      ∀ record ∈ a.cluster.commits, DrainingCommit write record → write.prior <+: right.entries)
+    (rightDrain : ∀ write ∈ b.cluster.proposals, (rules.membership right).index = write.prior.length + 1 →
+      write.prior ++ [write.entry] <+: right.entries → ¬ write.prior ++ [write.entry] <+: left.entries →
+      ∀ record ∈ b.cluster.commits, DrainingCommit write record → write.prior <+: left.entries) :
+    ∃ side, (rules.membership left).configuration.HasSide side ∧ (rules.membership right).configuration.HasSide side := by
+  obtain ⟨cut, leftHas, rightHas, maximal⟩ := exists_longest_common_prefix left.entries right.entries
+  have outside {write : Proposal} (past : cut.length ≤ write.prior.length)
+      (aHas : write.prior ++ [write.entry] <+: left.entries)
+      (bHas : write.prior ++ [write.entry] <+: right.entries) : False := by
+    have length := (maximal _ aHas bHas).length_le
+    simp only [List.length_append, List.length_singleton] at length
+    omega
+
+  refine ⟨(rules.membership { entries := cut }).configuration.transitionSide, ?_, ?_⟩
+  · refine leftOrigin.has_side_at_drained_cut leftHas fun write member index copied past record committed drained => ?_
+    exact maximal write.prior ((List.prefix_append _ _).trans copied)
+      (leftDrain write member index copied (fun other => outside past copied other) record committed drained)
+  · refine rightOrigin.has_side_at_drained_cut rightHas fun write member index copied past record committed drained => ?_
+    exact maximal write.prior (rightDrain write member index copied (fun other => outside past other copied) record committed drained)
+      ((List.prefix_append _ _).trans copied)
 
 /-- Find the step that added a recorded commit, the current-term entry
 it chose, and the quorum of scores under the voters on that leader's disk. -/
@@ -4836,5 +4893,17 @@ theorem Reached.same_candidate_after_shared_commits {rules : Rules} {run : Run} 
     exact fromB.has_side_after (node := { entries := b.entries }) sharedB
       (fun entry member record committed older =>
         covers record committed (term.symm ▸ UInt64.lt_of_le_of_lt older (reached.winner_entries_before_term second entry member)))
+
+/-- Two winners in one term agree once each has the earlier commits.
+Their logs can end at different indices or contain different suffixes. -/
+theorem Reached.same_candidate_with_earlier_commits {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) {a b : Win} (first : a ∈ run.wins) (second : b ∈ run.wins)
+    (term : a.campaign.term = b.campaign.term)
+    (coversA : ∀ record ∈ run.cluster.commits, record.term < a.campaign.term → record.entries <+: a.entries)
+    (coversB : ∀ record ∈ run.cluster.commits, record.term < b.campaign.term → record.entries <+: b.entries) :
+    a.campaign.candidate = b.campaign.candidate := by
+  obtain ⟨_, left, right, maximal⟩ := exists_longest_common_prefix a.entries b.entries
+  exact reached.same_candidate_after_shared_commits unique first second term left right
+    (fun record committed older => maximal _ (coversA record committed older) (coversB record committed (term ▸ older)))
 
 end QuorumKit.ClusterHistory.Changing
