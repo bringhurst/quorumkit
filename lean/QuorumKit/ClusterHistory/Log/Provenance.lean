@@ -1,5 +1,5 @@
-import QuorumKit.ClusterHistory.Log.MergePrefix
 import QuorumKit.ClusterHistory.Log.WriteIndexes
+import QuorumKit.ClusterHistory.Replication.AppendPrefix
 
 /-!
 # The history of a log prefix
@@ -27,36 +27,26 @@ def PrefixOrigin (proposals : List Proposal) (entries : List Entry) (offset : Na
   ∃ write ∈ proposals, write.prior.length = offset ∧ write.entry = entry ∧
     write.prior ++ [write.entry] = entries.take (offset + 1)
 
-private def Traces (proposals : List Proposal) (entries : List Entry) : Prop :=
+def Traces (proposals : List Proposal) (entries : List Entry) : Prop :=
   ∀ (offset : Nat) entry, entries[offset]? = some entry → PrefixOrigin proposals entries offset entry
-
-private def BatchSource (append : Append) (entries : List Entry) : Prop :=
-  termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm ∧
-    ∃ count, append.request.entries = (entries.drop append.request.prevIndex).take count
-
-private theorem boundary_within {append : Append} {entries : List Entry}
-    (boundary : termAt Entry.term (commandLog entries) append.request.prevIndex = some append.request.prevTerm) :
-    append.request.prevIndex ≤ entries.length := by
-  cases prev : append.request.prevIndex with
-  | zero => simp
-  | succ offset =>
-    simp [prev, termAt, commandLog, Option.map_eq_some_iff] at boundary
-    obtain ⟨_, atIndex, _⟩ := boundary
-    exact Nat.succ_le_of_lt (List.getElem?_eq_some_iff.mp atIndex).choose
 
 private structure Traced (cluster : Cluster) : Prop where
   disk : ∀ peer, Traces cluster.proposals (cluster.nodes peer).entries
   network : ∀ append, Message.append append ∈ cluster.network →
     ∃ entries, Traces cluster.proposals entries ∧ BatchSource append entries
 
-private theorem traces_cons {proposals entries} (added : Proposal) (known : Traces proposals entries) :
-    Traces (added :: proposals) entries := by
+theorem Traces.carry {proposals more entries} (known : Traces proposals entries) (keeps : proposals ⊆ more) :
+    Traces more entries := by
   intro offset entry present
   obtain ⟨write, member, index, command, logPrefix⟩ := known offset entry present
-  exact ⟨write, List.mem_cons_of_mem added member, index, command, logPrefix⟩
+  exact ⟨write, keeps member, index, command, logPrefix⟩
+
+private theorem traces_cons {proposals entries} (added : Proposal) (known : Traces proposals entries) :
+    Traces (added :: proposals) entries :=
+  known.carry (fun _ member => List.mem_cons_of_mem added member)
 
 /-- Taking a prefix preserves the proof for every entry it includes. -/
-private theorem traces_of_prefix {proposals entries shorter} (known : Traces proposals entries)
+theorem traces_of_prefix {proposals entries shorter} (known : Traces proposals entries)
     (initial : shorter <+: entries) : Traces proposals shorter := by
   obtain ⟨suffix, rfl⟩ := initial
   intro offset entry present
@@ -68,47 +58,44 @@ private theorem traces_of_prefix {proposals entries shorter} (known : Traces pro
   rw [List.take_append_of_le_length (by omega : offset + 1 ≤ shorter.length)] at logPrefix
   exact ⟨write, member, index, command, logPrefix⟩
 
+/-- A term and index name one original write. The fixed-voter proof
+uses election safety and each writer's append order. -/
+def UniqueWrites (proposals : List Proposal) : Prop :=
+  ∀ a ∈ proposals, ∀ b ∈ proposals, a.entry.term = b.entry.term → a.prior.length = b.prior.length → a = b
+
+theorem UniqueWrites.of_subset {earlier later : List Proposal} (unique : UniqueWrites later) (keeps : earlier ⊆ later) :
+    UniqueWrites earlier :=
+  fun a first b second => unique a (keeps first) b (keeps second)
+
 /-- When terms match, both entries came from the same write. That write
 records one command and one prefix. This applies to a disk log and a copy
 in flight as well as to two disks. -/
-theorem StorageReached.same_term_same_origin {voters cluster} (reached : StorageReached voters cluster) {a b : List Entry}
-    {offset : Nat} {x y : Entry} (first : PrefixOrigin cluster.proposals a offset x)
-    (second : PrefixOrigin cluster.proposals b offset y) (term : x.term = y.term) :
+theorem PrefixOrigin.agree {proposals a b offset x y} (unique : UniqueWrites proposals)
+    (first : PrefixOrigin proposals a offset x) (second : PrefixOrigin proposals b offset y) (term : x.term = y.term) :
     x = y ∧ a.take (offset + 1) = b.take (offset + 1) := by
   obtain ⟨p, memberP, indexP, entryP, logP⟩ := first
   obtain ⟨q, memberQ, indexQ, entryQ, logQ⟩ := second
-  have same := reached.proposals_same_term_index p q memberP memberQ
+  have same := unique p memberP q memberQ
     (congrArg Entry.term entryP |>.trans (term.trans (congrArg Entry.term entryQ).symm))
     (indexP.trans indexQ.symm)
   subst q
   exact ⟨entryP.symm.trans entryQ, logP.symm.trans logQ⟩
+
+theorem Traces.agree {proposals a b} (unique : UniqueWrites proposals) (first : Traces proposals a)
+    (second : Traces proposals b) : TermPrefixesAgree a b :=
+  fun offset x y xa yb term => (first offset x xa).agree unique (second offset y yb) term
+
+theorem StorageReached.same_term_same_origin {voters cluster} (reached : StorageReached voters cluster) {a b : List Entry}
+    {offset : Nat} {x y : Entry} (first : PrefixOrigin cluster.proposals a offset x)
+    (second : PrefixOrigin cluster.proposals b offset y) (term : x.term = y.term) :
+    x = y ∧ a.take (offset + 1) = b.take (offset + 1) :=
+  first.agree (fun a ha b hb => reached.proposals_same_term_index a b ha hb) second term
 
 theorem same_term_same_origin {voters cluster} (reached : Reached voters cluster) {a b : List Entry}
     {offset : Nat} {x y : Entry} (first : PrefixOrigin cluster.proposals a offset x)
     (second : PrefixOrigin cluster.proposals b offset y) (term : x.term = y.term) :
     x = y ∧ a.take (offset + 1) = b.take (offset + 1) :=
   reached.with_storage.same_term_same_origin first second term
-
-private theorem same_term_same_prefix {voters cluster} (reached : StorageReached voters cluster)
-    {a b : List Entry} (first : Traces cluster.proposals a) (second : Traces cluster.proposals b)
-    {offset : Nat} {x y : Entry} (xa : a[offset]? = some x) (yb : b[offset]? = some y) (term : x.term = y.term) :
-    x = y ∧ a.take (offset + 1) = b.take (offset + 1) :=
-  reached.same_term_same_origin (first offset x xa) (second offset y yb) term
-
-/-- Index zero has no command before the batch. For a positive index,
-look up the element one position earlier in the list and compare its term. -/
-private theorem matched_previous_prefix {voters cluster} (reached : StorageReached voters cluster)
-    {a b : List Entry} (first : Traces cluster.proposals a) (second : Traces cluster.proposals b)
-    (prev : Nat) (term : UInt64)
-    (xa : termAt Entry.term (commandLog a) prev = some term)
-    (yb : termAt Entry.term (commandLog b) prev = some term) : a.take prev = b.take prev := by
-  cases prev with
-  | zero => rfl
-  | succ offset =>
-    simp [termAt, commandLog, Option.map_eq_some_iff] at xa yb
-    obtain ⟨x, xAt, xTerm⟩ := xa
-    obtain ⟨y, yAt, yTerm⟩ := yb
-    exact (same_term_same_prefix reached first second xAt yAt (xTerm.trans yTerm.symm)).2
 
 private theorem traced_update {cluster peer node} (traced : Traced cluster)
     (writes : Traces cluster.proposals node.entries) : Traced (cluster.update peer node) := by
@@ -155,6 +142,22 @@ private theorem traced_vote {cluster voter request} (traced : Traced cluster) :
   · exact ⟨saved.disk, fun append member => saved.network append (by simpa [Cluster.sendGrant] using member)⟩
   · exact saved
 
+theorem Traces.append_write {proposals : List Proposal} (write : Proposal) (known : Traces proposals write.prior) :
+    Traces (write :: proposals) (write.prior ++ [write.entry]) := by
+  intro offset entry present
+  have fits := (List.getElem?_eq_some_iff.mp present).choose
+  rw [List.getElem?_append] at present
+  split at present
+  · rename_i original
+    unfold PrefixOrigin
+    rw [List.take_append_of_le_length (Nat.succ_le_of_lt original)]
+    exact traces_cons write known offset entry present
+  · have index : offset = write.prior.length := by
+      simp at fits
+      omega
+    refine ⟨write, List.mem_cons_self, index.symm, by simpa [index] using present, ?_⟩
+    rw [index, List.take_of_length_le (by simp)]
+
 private theorem traced_propose {cluster peer voters command node} (traced : Traced cluster)
     (written : (cluster.nodes peer).propose voters command = some node) :
     Traced (cluster.recordProposal peer command node) := by
@@ -168,66 +171,20 @@ private theorem traced_propose {cluster peer voters command node} (traced : Trac
     by_cases same : id = peer
     · subst id
       simp only [Cluster.update, ite_true, entries]
-      intro offset entry present
-      have fits := (List.getElem?_eq_some_iff.mp present).choose
-      rw [List.getElem?_append] at present
-      split at present
-      · rename_i original
-        unfold PrefixOrigin
-        rw [List.take_append_of_le_length (Nat.succ_le_of_lt original)]
-        exact traces_cons _ (traced.disk peer) offset entry present
-      · rename_i added
-        have index : offset = (cluster.nodes peer).entries.length := by
-          simp at fits
-          omega
-        have command : (⟨(cluster.nodes peer).hard.term, command⟩ : Entry) = entry := by
-          simpa [index] using present
-        refine ⟨_, List.mem_cons_self, index.symm, command, ?_⟩
-        rw [index, List.take_of_length_le (by simp)]
+      exact (traced.disk peer).append_write _
     · simpa [Cluster.update, same] using traces_cons _ (traced.disk id)
   · intro append member
     obtain ⟨sender, source, batch⟩ := traced.network append member
     exact ⟨sender, traces_cons _ source, batch⟩
 
-private structure AcceptedBatch (old written sender : List Entry) (through : Nat) : Prop where
-  origin : written = old ∨ written <+: sender
-  covered : sender.take through <+: written
-  keeps : ∀ common : List Entry, common <+: old → (common <+: sender ∨ sender <+: common) → common <+: written
-
 private theorem accepted_prefix {voters cluster append edit sender} (reached : StorageReached voters cluster)
     (receiverTrace : Traces cluster.proposals (cluster.nodes append.recipient).entries)
     (senderTrace : Traces cluster.proposals sender) (source : BatchSource append sender)
     (planned : ((cluster.nodes append.recipient).planReceive append).2 = some edit) :
-    let node := cluster.nodes append.recipient
-    let written := (node.receiveAppend append).entries
-    AcceptedBatch node.entries written sender append.through := by
-  let node := cluster.nodes append.recipient
-  obtain ⟨senderPrev, count, batch⟩ := source
-  have merged := Node.receiveAppend_merges_entries planned
-  simp only [appendLog] at merged
-  split at merged
-  · rename_i receiverPrev
-    -- The matched term certifies the prefix before the batch. Term
-    -- matches inside the batch certify each command the merge skips.
-    have common := matched_previous_prefix reached receiverTrace senderTrace
-      append.request.prevIndex append.request.prevTerm receiverPrev senderPrev
-    have shared : TermsIdentify Entry.term node.entries sender :=
-      fun _ _ _ xa yb term => (same_term_same_prefix reached receiverTrace senderTrace xa yb term).1
-    simp only [Option.map_eq_some_iff] at merged
-    obtain ⟨entries, edited, result⟩ := merged
-    change mergeAfter Entry.term append.request.prevIndex node.committed node.entries append.request.entries = some entries at edited
-    rw [batch] at edited
-    have same : entries = (node.receiveAppend append).entries := congrArg LogView.entries result
-    obtain ⟨origin, covered⟩ := mergeAfter_from_one Entry.term _ _ count node.entries sender entries common shared edited
-    refine ⟨same ▸ origin, ?_, ?_⟩
-    · change sender.take append.through <+: (node.receiveAppend append).entries
-      rw [← same]
-      simpa [Append.through, batch] using covered
-    · intro initial localHas senderHas
-      rw [← same]
-      exact mergeAfter_keeps_shared_prefix Entry.term _ _ _ (boundary_within senderPrev) common shared
-        localHas senderHas edited
-  · contradiction
+    AcceptedBatch (cluster.nodes append.recipient).entries
+      ((cluster.nodes append.recipient).receiveAppend append).entries sender append.through :=
+  Node.accepted_batch source (Traces.agree (fun a ha b hb => reached.proposals_same_term_index a b ha hb)
+    receiverTrace senderTrace) planned
 
 private theorem trace_full_edit {voters cluster append} (reached : StorageReached voters cluster)
     (traced : Traced cluster) (sent : Message.append append ∈ cluster.network) :
@@ -305,13 +262,6 @@ private theorem reached_traced {voters cluster} (reached : StorageReached voters
   | next prior _ taken ih => exact traced_step prior ih (step_facts taken)
   | appendFailure prior _ _ taken ih => exact traced_failed_append prior ih taken
 
-private theorem source_covers_index {append entries} (source : BatchSource append entries) :
-    append.through ≤ entries.length := by
-  obtain ⟨boundary, _, batch⟩ := source
-  have fits := boundary_within boundary
-  simp [Append.through, batch, List.length_take]
-  omega
-
 /-- The receiver writes the prefix identified by a matching boundary and
 batch. This formulation lets a caller name the sender's log from an
 actual send event, as long as it is still part of the sender's disk log. -/
@@ -325,7 +275,7 @@ theorem StorageReached.accepted_append_matches_source {voters cluster append edi
       entries.take append.through = ((cluster.handleAppend append).nodes append.recipient).entries.take append.through := by
   have traced := reached_traced reached
   have source : BatchSource append entries := ⟨boundary, batch⟩
-  have through := source_covers_index source
+  have through := source.covers_index
   have covered := (accepted_prefix reached (traced.disk _) (traces_of_prefix (traced.disk _) sentPrefix)
     source planned).covered
   have exactPrefix := List.prefix_iff_eq_take.mp covered
@@ -355,7 +305,7 @@ theorem accepted_append_covers_prefix {voters cluster append edit} (reached : Re
   have traced := reached_traced reached.with_storage
   obtain ⟨entries, senderTrace, source⟩ := traced.network append sent
   have covered := (accepted_prefix reached.with_storage (traced.disk _) senderTrace source planned).covered
-  have through := source_covers_index source
+  have through := source.covers_index
   obtain ⟨boundary, count, batch⟩ := source
   refine ⟨entries, through, boundary, ?_, ?_⟩
   · have exactlyCovered := List.prefix_iff_eq_take.mp covered

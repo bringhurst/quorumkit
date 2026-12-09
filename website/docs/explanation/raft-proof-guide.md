@@ -201,8 +201,17 @@ both logs. For a heartbeat this is the previous index from the request.
 positive score to the reply that set it. Dropping the reply, counting
 an older index, or extending the leader's log leaves that match in
 place. The term at the score's index still agrees with the follower's
-log at acceptance. Proving that the commands agree still needs log
-matching.
+log at acceptance.
+
+`Changing.Reached.log_matching_of_unique_writes` compares full prefixes
+when each term and offset names one original write. This includes
+prefixes that survive interrupted appends. Both the fixed and changing
+voter proofs use `Node.accepted_batch` for the receiver edit.
+`Changing.Reached.match_score_has_prefix` uses this same premise to find
+a durable copy of the matched prefix, even if the follower has changed
+its log since acceptance. Establishing original-write uniqueness across
+leaders with different voters is still open.
+
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
 and the entry in the leader's term at the end of that prefix. The leader
 counts scores under the latest configuration on disk, which can differ

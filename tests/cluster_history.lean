@@ -1172,7 +1172,7 @@ example {run after : Run} (played : play queuedFinalHeartbeat = some run)
       termAt Entry.term (run.cluster.nodes append.sender).log append.through = some (append.request.endTerm Entry.term) ∧
       termAt Entry.term (written.cluster.nodes append.recipient).log append.through =
         some (append.request.endTerm Entry.term) := by
-  obtain ⟨append, written, selected, _, _, _, _, _, _, _, sender, receiver⟩ :=
+  obtain ⟨append, written, selected, _, _, _, _, _, _, _, sender, receiver, _⟩ :=
     (play_reaches _ .initial played).counted_append_covers_both_logs counted
   exact ⟨append, written, selected, sender, receiver⟩
 
@@ -1194,10 +1194,21 @@ example {run : Run} (played : play carriedFinalScore = some run)
     ∃ written, Reached rules written ∧
       termAt Entry.term (written.cluster.nodes 2).log 3 = termAt Entry.term (run.cluster.nodes 1).log 3 := by
   have positive : 0 < (run.cluster.nodes 1).matchIndex 2 := score.symm ▸ (by decide : 0 < 3)
-  obtain ⟨_, _, written, _, append, _, _, saved, _, _, _, _, _, last, leader, voter⟩ :=
+  obtain ⟨_, _, written, _, _, _, _, saved, _, _, _, _, _, last, leader, voter, _⟩ :=
     (play_reaches _ .initial played).match_score_follows_reply 1 2 active positive
   rw [last, score] at leader voter
   exact ⟨written, saved, voter.trans leader.symm⟩
+
+example {run : Run} (played : play carriedFinalScore = some run)
+    (unique : UniqueWrites run.cluster.proposals) {campaign : Campaign}
+    (active : (run.cluster.nodes 1).campaign = some campaign)
+    (score : (run.cluster.nodes 1).matchIndex 2 = 3) :
+    ∃ written, Reached rules written ∧ Continues rules written run ∧
+      (run.cluster.nodes 1).entries.take 3 <+: (written.cluster.nodes 2).entries := by
+  have positive : 0 < (run.cluster.nodes 1).matchIndex 2 := score.symm ▸ (by decide : 0 < 3)
+  obtain ⟨written, saved, earlier, _, covered⟩ :=
+    (play_reaches _ .initial played).match_score_has_prefix unique 1 2 active positive
+  exact ⟨written, saved, earlier, score ▸ covered⟩
 
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
