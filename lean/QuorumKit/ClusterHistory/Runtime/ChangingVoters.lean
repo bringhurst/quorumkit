@@ -2377,9 +2377,11 @@ theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run
         max ((run.cluster.nodes append.sender).matchIndex append.recipient) append.through ∧
       termAt Entry.term (run.cluster.nodes append.sender).log append.through = some (append.request.endTerm Entry.term) ∧
       termAt Entry.term (written.cluster.nodes append.recipient).log append.through =
-        some (append.request.endTerm Entry.term) := by
+        some (append.request.endTerm Entry.term) ∧
+      (written.cluster.nodes append.recipient).hard.term = append.term := by
   obtain ⟨append, selected, term, live, score, _⟩ := Run.count_source counted
-  obtain ⟨receiving, written, arrival, _, receivingReached, saved, later, received, packet, _, _, diskFits, diskTerms, diskEnd⟩ :=
+  obtain ⟨receiving, written, arrival, _, receivingReached, saved, later, received, packet, _, acceptedTerm,
+    diskFits, diskTerms, diskEnd⟩ :=
     reached.queued_acknowledgment_follows_write (List.mem_of_getElem? selected)
   obtain ⟨source, _, _, _, _, toReceiver, ⟨_, count, sent, made⟩, _, _, _, _⟩ :=
     receivingReached.queued_append_has_leader (List.mem_of_getElem? packet)
@@ -2391,7 +2393,7 @@ theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run
   have grew := ((toCount.progress append.sender).campaign (term.trans sendTerm) campaign active).2
   have sendFits := append_through_le_length made
   refine ⟨append, written, selected, saved, later, ?_, diskTerms, Nat.le_trans sendFits grew.length_le,
-    diskFits, score, ?_, diskEnd⟩
+    diskFits, score, ?_, diskEnd, acceptedTerm⟩
   · obtain ⟨suffix, extended⟩ := grew
     have previous : append.request.prevIndex ≤ (source.cluster.nodes append.sender).entries.length :=
       Nat.le_trans (by simp [Append.through]) sendFits
@@ -2415,7 +2417,8 @@ theorem Reached.match_score_follows_reply {rules : Rules} {run : Run} (reached :
       append.term = (run.cluster.nodes leader).hard.term ∧
       append.through = (run.cluster.nodes leader).matchIndex voter ∧
       termAt Entry.term (run.cluster.nodes leader).log append.through = some (append.request.endTerm Entry.term) ∧
-      termAt Entry.term (written.cluster.nodes voter).log append.through = some (append.request.endTerm Entry.term) := by
+      termAt Entry.term (written.cluster.nodes voter).log append.through = some (append.request.endTerm Entry.term) ∧
+      (written.cluster.nodes voter).hard.term = append.term := by
   induction reached generalizing campaign with
   | initial => contradiction
   | @next before after prior event taken known =>
@@ -2426,17 +2429,18 @@ theorem Reached.match_score_follows_reply {rules : Rules} {run : Run} (reached :
     · obtain ⟨oldActive, grew⟩ := (segment.progress leader).campaign kept.2 campaign active
       obtain ⟨old, oldActive⟩ := Option.isSome_iff_exists.mp oldActive
       obtain ⟨counting, counted, written, slot, append, count, queued, saved, accepted, later, sender, recipient,
-        term, score, last, follower⟩ := known oldActive (kept.1 ▸ positive)
+        term, score, last, follower, followerTerm⟩ := known oldActive (kept.1 ▸ positive)
       exact ⟨counting, counted, written, slot, append, count, queued, saved, accepted, later.trans segment,
-        sender, recipient, term.trans kept.2.symm, score.trans kept.1.symm, termAt_of_prefix Entry.term (log := oldLog) last grew, follower⟩
-    · obtain ⟨actual, written, selected, saved, accepted, _, _, _, _, _, senderEnd, followerEnd⟩ :=
+        sender, recipient, term.trans kept.2.symm, score.trans kept.1.symm,
+        termAt_of_prefix Entry.term (log := oldLog) last grew, follower, followerTerm⟩
+    · obtain ⟨actual, written, selected, saved, accepted, _, _, _, _, _, senderEnd, followerEnd, followerTerm⟩ :=
         prior.counted_append_covers_both_logs taken
       cases Message.acknowledged.inj (Option.some.inj (selected.symm.trans queued))
       rw [sender] at senderEnd
-      rw [recipient] at followerEnd
+      rw [recipient] at followerEnd followerTerm
       have grew := ((segment.progress leader).campaign sameTerm campaign active).2
       exact ⟨before, after, written, slot, append, taken, queued, saved, accepted, .here, sender, recipient,
-        term.trans sameTerm.symm, score, termAt_of_prefix Entry.term (log := oldLog) senderEnd grew, followerEnd⟩
+        term.trans sameTerm.symm, score, termAt_of_prefix Entry.term (log := oldLog) senderEnd grew, followerEnd, followerTerm⟩
 
 /-! ## Voters and scores at a commit advance -/
 
@@ -2705,6 +2709,12 @@ private theorem StepWrites.keeps_proposals {rules : Rules} {before after : Run} 
   · rw [localWrite.added]
     exact List.mem_cons_of_mem _ member
 
+private theorem Continues.keeps_proposals {rules : Rules} {before after : Run}
+    (later : Continues rules before after) : before.cluster.proposals ⊆ after.cluster.proposals := by
+  induction later with
+  | here => exact List.Subset.refl _
+  | next _ _ taken ih => exact ih.trans (step_writes taken).keeps_proposals
+
 private theorem Issued.carry {earlier later : List Proposal} {offset entry}
     (known : Issued earlier offset entry) (kept : earlier ⊆ later) : Issued later offset entry := by
   obtain ⟨write, member, index, record⟩ := known
@@ -2784,6 +2794,97 @@ theorem Reached.queued_entry_origin {rules : Rules} {run : Run} (reached : Reach
     {offset : Nat} {entry : Entry} (present : append.request.entries[offset]? = some entry) :
     Issued run.cluster.proposals (append.request.prevIndex + offset) entry :=
   reached.entry_origins.queued append queued offset entry present
+
+private structure PrefixOrigins (run : Run) : Prop where
+  disk : ∀ peer, Traces run.cluster.proposals (run.cluster.nodes peer).entries
+  queued : ∀ append, Message.append append ∈ run.cluster.network →
+    ∃ source, Traces run.cluster.proposals source ∧ BatchSource append source
+
+private theorem PrefixOrigins.received {run : Run} (known : PrefixOrigins run)
+    (unique : UniqueWrites run.cluster.proposals) {append : Append} (queued : Message.append append ∈ run.cluster.network) :
+    Traces run.cluster.proposals ((run.cluster.nodes append.recipient).receiveAppend append).entries := by
+  let node := run.cluster.nodes append.recipient
+  cases planned : (node.planReceive append).2 with
+  | none => simpa [Node.receiveAppend, show ((run.cluster.nodes append.recipient).planReceive append).2 = none from planned]
+      using known.disk append.recipient
+  | some edit =>
+    obtain ⟨source, senderLog, batch⟩ := known.queued append queued
+    have receiverLog := known.disk append.recipient
+    have accepted := Node.accepted_batch (node := node) batch (Traces.agree unique receiverLog senderLog) planned
+    rcases accepted.origin with old | replacement
+    · exact old.symm ▸ receiverLog
+    · exact traces_of_prefix senderLog replacement
+
+private theorem PrefixOrigins.step {rules : Rules} {before after : Run} {event : Event}
+    (known : PrefixOrigins before) (taken : Changing.step rules before event = some after)
+    (unique : UniqueWrites before.cluster.proposals) : PrefixOrigins after := by
+  have writes := step_writes taken
+  have disk := fun peer => (known.disk peer).carry writes.keeps_proposals
+  constructor
+  · intro peer
+    cases writes.disks with
+    | same _ entries => exact (entries peer).symm ▸ disk peer
+    | @localWrite write recorded =>
+      by_cases writer : peer = write.leader
+      · subst peer
+        rw [recorded.added, recorded.written]
+        exact Traces.append_write write (recorded.prior.symm ▸ known.disk write.leader)
+      · exact (recorded.other peer writer).symm ▸ disk peer
+    | @append append _ queued other kept =>
+      by_cases recipient : peer = append.recipient
+      · subst peer
+        rcases kept with old | received
+        · exact traces_of_prefix (disk append.recipient) old
+        · exact traces_of_prefix ((known.received unique queued).carry writes.keeps_proposals) received
+      · exact (other peer recipient).symm ▸ disk peer
+  · intro append queued
+    cases packet_source taken queued with
+    | queued old =>
+      obtain ⟨source, log, batch⟩ := known.queued append old
+      exact ⟨source, log.carry writes.keeps_proposals, batch⟩
+    | append added =>
+      obtain ⟨sent, _, _, _, _, made, network⟩ := Run.sent_append_source taken
+      have equal := Message.append.inj (List.cons.inj (network.symm.trans added)).1
+      cases equal
+      obtain ⟨_, _, _, boundary, batch⟩ := Node.makeAppend_source made
+      exact ⟨_, disk _, boundary, _, batch⟩
+
+private theorem Reached.prefix_origins {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) : PrefixOrigins run := by
+  induction reached with
+  | initial => exact ⟨by simp [Traces], by simp⟩
+  | next _ _ taken ih =>
+    have prior := unique.of_subset (step_writes taken).keeps_proposals
+    exact (ih prior).step taken prior
+
+/-- If a term and offset name one writer's entry throughout the run,
+then the disk logs with that term and offset share the full prefix.
+The premise concerns original writes, including writes lost from disk. -/
+theorem Reached.log_matching_of_unique_writes {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) (a b : Peer) :
+    TermPrefixesAgree (run.cluster.nodes a).entries (run.cluster.nodes b).entries :=
+  Traces.agree unique ((reached.prefix_origins unique).disk a) ((reached.prefix_origins unique).disk b)
+
+/-- Under the original-write uniqueness premise, the matched index
+identifies the whole leader prefix on the follower's disk at acceptance.
+The follower's current disk need not still contain it. -/
+theorem Reached.match_score_has_prefix {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) (leader voter : Peer) {campaign : Campaign}
+    (active : (run.cluster.nodes leader).campaign = some campaign)
+    (positive : 0 < (run.cluster.nodes leader).matchIndex voter) :
+    ∃ written, Reached rules written ∧ Continues rules written run ∧
+      (written.cluster.nodes voter).hard.term = (run.cluster.nodes leader).hard.term ∧
+      (run.cluster.nodes leader).entries.take ((run.cluster.nodes leader).matchIndex voter) <+:
+        (written.cluster.nodes voter).entries := by
+  obtain ⟨_, _, written, slot, append, count, _, saved, accepted, later, _, _, term, score,
+    senderEnd, followerEnd, followerTerm⟩ := reached.match_score_follows_reply leader voter active positive
+  have path := (Continues.next accepted (.count slot) count).trans later
+  have trace := (saved.prefix_origins (unique.of_subset path.keeps_proposals)).disk voter
+  have agree := Traces.agree unique ((reached.prefix_origins unique).disk leader) (trace.carry path.keeps_proposals)
+  have prefixEq := agree.through append.through (append.request.endTerm Entry.term) senderEnd followerEnd
+  refine ⟨written, saved, path, followerTerm.trans term, ?_⟩
+  rw [← score, prefixEq]
+  exact List.take_prefix _ _
 
 private def WrittenPrefix (write : Proposal) : List Entry := write.prior ++ [write.entry]
 
