@@ -909,8 +909,9 @@ zero gives the same log and commit index as reopen after publication.
 history once the caller pairs the image with a current queued request.
 `Changing.Reached.install_committed_image` constructs the send and
 receive steps from a leader's current committed prefix. This allows
-later elections and commits to use the reopened log. The steps compare
-logical logs. They send no append on the wire.
+later elections and commits to use the reopened log. The disk view at
+the new base contains the recovered suffix. The recovered voters agree
+with the voters in that logical log. The steps send no append on the wire.
 
 ## End-to-end proof work
 

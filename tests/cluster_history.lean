@@ -1785,13 +1785,19 @@ example {run : Run} (played : play relearnAfterHandoff = some run) {record : Com
     (advertised : 8 ≤ (run.cluster.nodes 3).committed) (beforeImage : (run.cluster.nodes 2).committed ≤ 8)
     (current : (run.cluster.nodes 2).hard.term ≤ (run.cluster.nodes 3).hard.term)
     {last : Entry} (boundary : record.entries[7]? = some last) :
-    ∃ after, Reached rules after ∧ (after.cluster.nodes 2).committed = 8 := by
+    let disk := run.snapshotDisk 2 6
+    let image := rules.snapshotMembership (record.entries.take 8)
+    ∃ after suffix, Reached rules after ∧ (after.cluster.nodes 2).committed = 8 ∧
+      after.snapshotDisk 2 image.index = ⟨8, suffix⟩ ∧
+      (disk.recoverVoters (fun entry => (rules.decode entry.command).configuration) image last.term true).map
+        Membership.configuration = some (rules.membership (after.cluster.nodes 2)).configuration := by
   have reached := play_reaches relearnAfterHandoff .initial played
   have published := SnapshotRecovery.Published.unchanged (disk := run.snapshotDisk 2 6)
     (index := 8) (term := last.term)
-  obtain ⟨after, _, continued, _, _, applied⟩ := reached.install_committed_image recorded leading sending receiving
-    (by decide) (show 6 < 8 by decide) advertised beforeImage current boundary published
-  exact ⟨after, continued.reached reached, applied⟩
+  obtain ⟨after, suffix, continued, _, _, committed, disk, voters⟩ :=
+    reached.install_committed_image recorded leading sending receiving
+      (by decide) (show 6 < 8 by decide) advertised beforeImage current boundary published
+  exact ⟨after, suffix, continued.reached reached, committed, disk, voters⟩
 
 private def afterImage : List Event := sentImage ++ [.append 0, .crash 3, .restart 3, .start 3 .written,
   .propose 3 100, .commit 3, .propose 3 302, .commit 3, .send 3 2 8 2, .append 0]
