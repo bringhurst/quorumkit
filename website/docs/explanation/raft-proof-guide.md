@@ -278,7 +278,13 @@ back to their wins. Sends in the commit term come from the original
 writer. Later sends extend logs from wins that already cover the commit.
 In the election term that win must precede the shared vote. Under these
 conditions and original-write uniqueness, the later winner's log has
-the commit. The common majority side is still a premise.
+the commit.
+
+`Changing.Continues.wins_suffix` keeps the order in which wins were
+recorded. `Changing.CommitChoice.term_covers_prefix_on_sides` uses the
+oldest win in the election term that could lack the commit. Wins in
+that term before its shared vote already have the prefix. The common
+majority side is still a premise.
 
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses
