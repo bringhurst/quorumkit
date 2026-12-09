@@ -43,7 +43,12 @@ add_custom_command(
 add_custom_target(quorumkit_lean_build DEPENDS "${lean_archive}")
 add_library(quorumkit_native SHARED quorumkit.c)
 add_dependencies(quorumkit_native quorumkit_lean_build)
-set_target_properties(quorumkit_native PROPERTIES C_STANDARD 11 BUILD_RPATH "${lean_libdir}" EXPORT_NAME C)
+set_target_properties(quorumkit_native PROPERTIES
+  C_STANDARD 11
+  SOVERSION 1
+  BUILD_RPATH "${lean_libdir}"
+  EXPORT_NAME C
+)
 target_include_directories(quorumkit_native PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"

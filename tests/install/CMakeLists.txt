@@ -8,6 +8,12 @@ set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::C)
 add_test(NAME installed_c COMMAND installed_c)
 
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::C>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
+endif()
+
 add_executable(installed_core ../election_smoke.cpp)
 target_link_libraries(installed_core PRIVATE QuorumKit::Core)
 add_test(NAME installed_core COMMAND installed_core)

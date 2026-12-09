@@ -56,8 +56,10 @@ for the driver, `QuorumKit::Core` for the C++ transition wrapper, or
 
 The prefix includes the Lean runtime and its licenses. The installed
 library does not need Elan or Lake at runtime. Keep the runtime beside
-the native library if you move the prefix. The native library exports
-only the C entry points listed in `c/abi.txt`.
+the native library if you move the prefix. The native library has C ABI
+major version 1. It exports only the C entry points listed in `c/abi.txt`.
+An incompatible C ABI change needs a new major version. Rebuild C++
+consumers when updating their QuorumKit headers or archives.
 
 See [Compatibility adapters](/compat/braft/) for adapter build and test commands.
 
