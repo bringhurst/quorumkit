@@ -873,13 +873,14 @@ the kept suffix from the image's applied value gives the value of the
 original log. The proof can follow the image from capture through writes
 and restarts in the fixed voter history.
 
-The host publishes the image before it edits the log. If the local term
-differs from the one in the image, it removes the old log from the end.
-[SnapshotRecovery.lean][snapshot-recovery] shows that the same suffix is
-visible after reopen when removal stops partway or the first index has
+The host publishes the image before it edits the log. It removes the
+old log from the end if the boundary term differs or the local log has
+no entries beyond the image. The second case includes a match at the
+local tip. [SnapshotRecovery.lean][snapshot-recovery] shows that reopen
+selects the same suffix if removal stops partway or the first index has
 already advanced. Interrupted retries can leave a shorter old log. The
-proof assumes durable publication and a verified image. It does not
-verify image bytes or model restoration in the host.
+proof assumes durable publication and a verified image. Image bytes
+and host restoration are outside this model.
 
 [SnapshotVoters.lean][snapshot-voters] scans the suffix selected by
 reopen. A conflicting old configuration can still be on disk after a
