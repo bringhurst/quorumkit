@@ -5194,6 +5194,37 @@ theorem Reached.commit_prefixes_compare {rules : Rules} {run : Run} (reached : R
       (Nat.lt_of_not_ge fun order => inOrder (UInt64.le_iff_toNat_le.mpr order))
     exact Or.inr (reached.commit_prefix_in_newer_term second first older)
 
+/-- A live leader that has committed in its term knows every commit
+recorded so far if no higher term has elected a leader. A fresh read
+round still needs to rule out such a win. -/
+theorem Reached.read_floor_without_higher_win {rules : Rules} {run : Run} (reached : Reached rules run)
+    (leader : Peer) {campaign : Campaign} (active : (run.cluster.nodes leader).campaign = some campaign)
+    (electedHere : elected (run.startingVoters leader) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    (noHigher : ∀ win ∈ run.wins, win.campaign.term ≤ campaign.term)
+    {prior : CommitRecord} (recorded : prior ∈ run.cluster.commits) :
+    prior.entries.length ≤ (run.cluster.nodes leader).committed := by
+  obtain ⟨reader, reading, _, ballot, _⟩ := reached.live_winner leader active electedHere
+  have diskTerm := reached.ballots_at_term leader campaign active
+  have owns := (reached.grant_ledger.campaigns leader campaign active).1
+  have inTerm {record : CommitRecord} (chosen : record ∈ run.cluster.commits) (term : record.term = campaign.term) :
+      record.entries.length ≤ (run.cluster.nodes leader).committed := by
+    obtain ⟨writer, wrote, source, round⟩ := reached.commit_writer_in_term chosen
+    have same := reached.safe_history.election_agrees writer wrote reader reading (round.trans (term.trans
+      (congrArg Campaign.term ballot).symm))
+    have sameLeader : record.leader = leader := source.symm.trans (same.trans ((congrArg Campaign.candidate ballot).trans owns))
+    have prefixAtReader := reached.own_commit_in_live_campaign chosen (sameLeader.symm ▸ active)
+      (sameLeader.symm ▸ (diskTerm.symm.trans term.symm))
+    have fits := prefixAtReader.length_le
+    rw [sameLeader, List.length_take] at fits
+    exact Nat.le_trans fits (Nat.min_le_left _ _)
+
+  obtain ⟨writer, wrote, _, term⟩ := reached.commit_writer_in_term recorded
+  rcases UInt64.lt_or_eq_of_le (term ▸ noHigher writer wrote) with older | same
+  · obtain ⟨current, chosen, term⟩ := ready
+    exact Nat.le_trans (reached.commit_prefix_in_newer_term recorded chosen (term.symm ▸ older)).length_le (inTerm chosen term)
+  · exact inTerm recorded same
+
 private theorem take_eq_of_common_prefix {entries a b : List Entry} {through : Nat}
     (fits : through ≤ entries.length) (left : entries <+: a) (right : entries <+: b) : a.take through = b.take through := by
   have cut {log : List Entry} (has : entries <+: log) : entries.take through = log.take through := by

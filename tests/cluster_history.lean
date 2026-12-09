@@ -1576,6 +1576,15 @@ private def secondHandoff : List Event :=
     (win.campaign.candidate, win.configuration), (run.cluster.nodes 3).committed)) =
     some ([(3, .stable [3]), (2, .stable [2]), (1, .stable [1])], 8)
 
+example {run : Run} (played : play secondHandoff = some run) {campaign : Campaign}
+    (active : (run.cluster.nodes 3).campaign = some campaign)
+    (electedHere : elected (run.startingVoters 3) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    (noHigher : ∀ win ∈ run.wins, win.campaign.term ≤ campaign.term)
+    {prior : CommitRecord} (recorded : prior ∈ run.cluster.commits) :
+    prior.entries.length ≤ (run.cluster.nodes 3).committed :=
+  (play_reaches _ .initial played).read_floor_without_higher_win 3 active electedHere ready noHigher recorded
+
 private def afterWriteInvocation : List Event := [.propose 3 302, .commit 3]
 
 #guard (play (secondHandoff ++ afterWriteInvocation)).map (fun run =>
