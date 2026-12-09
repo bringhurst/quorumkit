@@ -1774,7 +1774,7 @@ example {run : Run} (played : play sentImage = some run) {record : CommitRecord}
   have reached := play_reaches sentImage .initial played
   have published := SnapshotRecovery.Published.unchanged (disk := run.snapshotDisk append.recipient 6)
     (index := 8) (term := last.term)
-  obtain ⟨after, _, continued, _, _, commit, ack⟩ := reached.deliver_snapshot_as_append recorded queued whole
+  obtain ⟨after, _, continued, _, _, commit, _, ack⟩ := reached.deliver_snapshot_as_append recorded queued whole
     (Nat.le_refl 8) (show 6 < 8 by decide) beforeImage online current boundary published
   exact ⟨after, continued.reached reached, commit, ack⟩
 
@@ -1794,7 +1794,7 @@ example {run : Run} (played : play relearnAfterHandoff = some run) {record : Com
   have reached := play_reaches relearnAfterHandoff .initial played
   have published := SnapshotRecovery.Published.unchanged (disk := run.snapshotDisk 2 6)
     (index := 8) (term := last.term)
-  obtain ⟨after, suffix, continued, _, _, committed, disk, voters⟩ :=
+  obtain ⟨after, suffix, continued, _, _, committed, _, disk, voters⟩ :=
     reached.install_committed_image recorded leading sending receiving
       (by decide) (show 6 < 8 by decide) advertised beforeImage current boundary published
   exact ⟨after, suffix, continued.reached reached, committed, disk, voters⟩
@@ -1804,6 +1804,28 @@ private def afterImage : List Event := sentImage ++ [.append 0, .crash 3, .resta
 
 #guard (play afterImage).map (fun run =>
     ((run.cluster.nodes 2).entries[9]?.map Entry.command, (run.cluster.nodes 2).committed)) = some (some 302, 10)
+
+private def beforeInstall : List AppliedRun.Action := relearnAfterHandoff.map .raft ++ [.apply 2, .apply 2]
+
+example {app : AppliedRun} (played : beforeInstall.foldlM (AppliedRun.step rules) {} = some app)
+    {record : CommitRecord} (recorded : record ∈ app.run.cluster.commits)
+    {voters campaign} {won : elected voters campaign = true}
+    (leading : (app.run.replica rules 3).role = .leader voters campaign won)
+    (sending : (app.run.cluster.nodes 3).online = true) (receiving : (app.run.cluster.nodes 2).online = true)
+    (advertised : 8 ≤ (app.run.cluster.nodes 3).committed) (beforeImage : (app.run.cluster.nodes 2).committed ≤ 8)
+    (cursor : app.applied 2 ≤ 8) (current : (app.run.cluster.nodes 2).hard.term ≤ (app.run.cluster.nodes 3).hard.term)
+    {last : Entry} (boundary : record.entries[7]? = some last) :
+    ∃ after suffix, AppliedRun.Reached rules after ∧ after.run.snapshotDisk 2 8 = ⟨8, suffix⟩ ∧
+      after.applied 2 = 8 ∧ (⟨2, 8, last⟩ : ApplyRecord) ∈ after.history := by
+  have reached := applied_play_reaches beforeInstall .initial played
+  have published := SnapshotRecovery.Published.unchanged (disk := app.run.snapshotDisk 2 6)
+    (index := 8) (term := last.term)
+  obtain ⟨after, suffix, replayed, _, _, applied, _, disk, covered⟩ := reached.install_and_replay_image
+    recorded leading sending receiving (by decide) (show 6 < 8 by decide) advertised beforeImage cursor
+    current boundary published
+  obtain ⟨entry, present, logical⟩ := covered 7 (by decide)
+  cases Option.some.inj (present.symm.trans boundary)
+  exact ⟨after, suffix, replayed, disk, applied, logical⟩
 
 private def installImage : List AppliedRun.Action := sentImage.map .raft ++ [.raft (.append 0)]
 
