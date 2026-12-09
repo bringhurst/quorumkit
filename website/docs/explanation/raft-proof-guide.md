@@ -348,6 +348,12 @@ agree through the shorter commit. `Changing.Reached.disk_commits_agree`
 traces a learned commit index back to those records. Replicas agree
 through the index they both know, including after reopen and replay.
 
+[ChangingApplication.lean][changing-apply] records ordered apply after
+the replica learns commit. A stop clears the local cursor. The history keeps earlier
+apply records. `Changing.AppliedRun.Reached.apply_records_agree` proves
+that apply and replay at an index see the same entry across voter
+changes. This model stops at the entry passed to apply.
+
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not
@@ -1127,6 +1133,7 @@ them as a source for a rule.
 [membership-drain]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipDrain.lean
 [membership-overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipOverlap.lean
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
+[changing-apply]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingApplication.lean
 [changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean

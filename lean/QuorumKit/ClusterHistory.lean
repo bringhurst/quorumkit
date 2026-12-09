@@ -23,6 +23,7 @@ import QuorumKit.ClusterHistory.Runtime.MembershipWrite
 import QuorumKit.ClusterHistory.Runtime.MembershipCampaign
 import QuorumKit.ClusterHistory.Runtime.MembershipCommit
 import QuorumKit.ClusterHistory.Runtime.MembershipOverlap
+import QuorumKit.ClusterHistory.Runtime.ChangingApplication
 import QuorumKit.ClusterHistory.Runtime.ChangingVoters
 import QuorumKit.ClusterHistory.CommitPoint
 import QuorumKit.ClusterHistory.ReadIndex
