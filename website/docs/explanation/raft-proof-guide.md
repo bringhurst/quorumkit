@@ -395,6 +395,9 @@ the leader's term and no recorded win in a higher term.
 win if a quorum has the reader's term on disk in the read interval.
 The lowest higher win shares a majority side with the reader. A voter
 in both quorums could not go back to the reader's term.
+`Changing.Reached.fresh_read_floor` uses sends, writes, and counted
+replies behind the tickets to find those terms. The serving replica
+still has to apply through that index.
 
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its

@@ -1725,6 +1725,19 @@ example {run : Run} (played : play relearnAfterHandoff = some run)
     (run.cluster.nodes 2).entries.take 7 = (run.cluster.nodes 3).entries.take 7 :=
   (play_reaches relearnAfterHandoff .initial played).disk_commits_agree 2 3 7 follower leader
 
+example {run checked : Run} (played : play relearnAfterHandoff = some run) {campaign : Campaign}
+    (active : (run.cluster.nodes 3).campaign = some campaign)
+    (electedHere : elected (run.startingVoters 3) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    {fence : Nat} {sent : Peer → Nat → Append → Prop} (streams : Peer → AppendFlights)
+    (contacts : ∀ peer, (streams peer).ContactsAfter fence (sent peer)
+      (fun _ packet => Changing.FreshAppendTrace rules run checked 3 peer campaign.term packet))
+    (quorum : hasQuorum (rules.membership (run.cluster.nodes 3)).configuration
+      (fun peer => decide (peer = 3 ∨ fence < (streams peer).lastAck)) = true)
+    (record : CommitRecord) (committed : record ∈ run.cluster.commits) :
+    record.entries.length ≤ (run.cluster.nodes 3).committed :=
+  (play_reaches _ .initial played).fresh_read_floor 3 active electedHere ready streams contacts quorum record committed
+
 private def applyAfterHandoff : List AppliedRun.Action :=
   relearnAfterHandoff.map .raft ++ [.apply 2, .apply 2, .apply 3, .apply 3, .raft (.crash 2), .raft (.restart 2),
     .raft (.send 3 2 7 0), .raft (.append 0), .apply 2, .apply 2]
