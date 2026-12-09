@@ -164,6 +164,32 @@ theorem Published.plan_after_reopen {disk after : Disk} {index : Nat} {term : UI
   exact planAppend_window Entry.term expanded index term request
     (by simpa [expanded] using within) (by simp [expanded, ← size]) atImage
 
+/-- An append after reopen edits only the physical suffix. A crash can
+leave the cut suffix and a part of the new entries. Expanding that
+result keeps the image and every entry known committed before the cut. -/
+theorem Published.append_cut_after_reopen {disk after : Disk} {index : Nat} {term : UInt64}
+    (published : Published disk index term after) (advances : disk.base < index)
+    {image : List Entry} (size : image.length = index) (boundary : (image[index - 1]?).map Entry.term = some term)
+    {suffix : List Entry} (recovered : after.recoverSuffix index term true = some suffix)
+    {committed : Nat} {request : AppendRequest Entry} (within : index ≤ request.prevIndex)
+    {edit : AppendEdit} (planned : planAppend Entry.term ⟨index, term, suffix, committed⟩ request = some edit)
+    (written : Nat) :
+    let expanded := image ++ suffix
+    let incoming := (request.entries.drop edit.log.skip).take written
+    let diskLog := image ++ (suffix.take edit.log.keep ++ incoming)
+    diskLog = expanded.take (index + edit.log.keep) ++ incoming ∧ expanded.take committed <+: diskLog := by
+  obtain ⟨opened, suffixEq, plans⟩ := published.plan_after_reopen advances size boundary committed request within
+  cases Option.some.inj (suffixEq.symm.trans recovered)
+  dsimp only at plans ⊢
+  rw [planned] at plans
+  have equal : image ++ (suffix.take edit.log.keep ++ (request.entries.drop edit.log.skip).take written) =
+      (image ++ suffix).take (index + edit.log.keep) ++ (request.entries.drop edit.log.skip).take written := by
+    simp [List.take_add, ← size, List.append_assoc]
+  refine ⟨equal, ?_⟩
+  rw [equal]
+  simpa using planAppend_partial_write_keeps_committed Entry.term
+    (⟨0, 0, image ++ suffix, committed⟩ : LogView Entry) request _ plans.symm written
+
 /-- Reopen cannot adopt an unverified image to repair a disagreeing log. -/
 theorem Disk.cannot_repair_without_image {disk : Disk} {index : Nat} {term : UInt64}
     (advances : disk.base < index) (mismatch : disk.termAt index ≠ some term) :
