@@ -1148,6 +1148,22 @@ private def interruptedFinalAppend : List Event :=
 
 #guard diskLogAt 2 interruptedFinalAppend = some ([⟨1, 100⟩, ⟨1, 101⟩, ⟨1, 102⟩], 1, 3)
 
+-- The recovered configuration uses the final voters. The earlier joint
+-- commit covers the log that the writer drained before that change.
+#guard (play interruptedFinalAppend).bind (fun run => do
+    let node := run.cluster.nodes 2
+    let voters := rules.membership node
+    let record ← run.cluster.commits.head?
+    some (voters.index, voters.configuration, node.committed, record.entries.map Entry.command)) =
+  some (3, .stable [2], 0, [100, 101])
+
+example {run : Run} (played : play interruptedFinalAppend = some run) (unique : UniqueWrites run.cluster.proposals)
+    {cut : List Entry} (shared : cut <+: (run.cluster.nodes 2).entries)
+    (covers : ∀ record ∈ run.cluster.commits, record.entries <+: cut) :
+    (rules.membership (run.cluster.nodes 2)).configuration.HasSide
+      (rules.membership { entries := cut }).configuration.transitionSide :=
+  ((play_reaches _ .initial played).disk_voters_from_commit unique 2).has_side_after shared covers
+
 example {run : Run} (played : play interruptedFinalAppend = some run)
     (present : (run.cluster.nodes 2).entries[2]? = some ⟨1, 102⟩) :
     Issued run.cluster.proposals 2 ⟨1, 102⟩ :=
