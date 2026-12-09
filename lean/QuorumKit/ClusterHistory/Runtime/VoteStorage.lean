@@ -181,7 +181,8 @@ stop the replica and clear its known commit index. -/
 theorem deliverVote_log_and_commit {cluster after slot write}
     (taken : deliverVote cluster slot write = some after) (peer : Peer) :
     (after.nodes peer).diskLog = (cluster.nodes peer).diskLog ∧
-      ((after.nodes peer).committed = (cluster.nodes peer).committed ∨ (after.nodes peer).committed = 0) := by
+      ((after.nodes peer).committed = (cluster.nodes peer).committed ∨
+        (after.nodes peer).committed = 0 ∧ (after.nodes peer).campaign = none) := by
   cases queued : cluster.network[slot]? with
   | none => simp [deliverVote, queued] at taken
   | some message =>
