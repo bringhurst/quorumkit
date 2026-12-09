@@ -208,7 +208,7 @@ std::optional<TimeMs> Driver::NextDeadline() const {
     return ElectionDeadline();
   }
 
-  auto deadline = std::min(heartbeat_deadline_, quorum_deadline_);
+  auto deadline = std::min(heartbeat_deadline_, quorum_deadline_.value_or(now_));
   if (transfer_) {
     deadline = std::min(deadline, transfer_->deadline);
   }
@@ -416,9 +416,11 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     const auto configuration = replica_->ConfigurationIndex();
     const bool entered_joint =
         configuration != quorum_configuration_index_ && !replica_->LatestVoters().old_peers.empty();
-    if (became_leader || entered_joint) {
-      // A slow snapshot can qualify a learner using a reply to an old send.
-      // Give the joint quorum time to answer new appends before checking it.
+    if (entered_joint) {
+      // The call's clock sample predates the joint write. Arm the check
+      // on the next tick, when the new quorum can answer fresh appends.
+      quorum_deadline_.reset();
+    } else if (became_leader) {
       quorum_deadline_ = After(now_, options_.election_timeout_ms);
     }
 
@@ -598,7 +600,12 @@ std::error_code Driver::Tick(TimeMs now) {
   }
 
   if (before.role == QUORUMKIT_LEADER) {
-    if (now >= quorum_deadline_) {
+    if (!quorum_deadline_) {
+      quorum_deadline_ = After(now, options_.election_timeout_ms);
+      return QueueAppends();
+    }
+
+    if (now >= *quorum_deadline_) {
       if (auto ec = EndEvent(before, CheckQuorum())) {
         return ec;
       }
@@ -654,7 +661,10 @@ std::error_code Driver::UpdateElectionTiming(TimeMs now, uint32_t timeout_ms, ui
   if (status.role == QUORUMKIT_LEADER) {
     const auto deadline = After(now, heartbeat_ms);
     heartbeat_deadline_ = std::min(heartbeat_deadline_, deadline);
-    quorum_deadline_ = std::min(quorum_deadline_, deadline);
+
+    if (quorum_deadline_) {
+      quorum_deadline_ = std::min(*quorum_deadline_, deadline);
+    }
   } else {
     ResetElection();
     if (campaign || campaign_deadline_) {

@@ -359,7 +359,7 @@ void WaitForLearnerMatch(uint32_t margin) {
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
 }
 
-void CheckQuorumAfterSlowSnapshot(bool learner_replies) {
+void CheckQuorumAfterSlowSnapshot(TimeMs poll_delay, bool learner_replies) {
   Disk disk;
   disk.term_vote.term = 2;
   disk.first = 5;
@@ -399,22 +399,27 @@ void CheckQuorumAfterSlowSnapshot(bool learner_replies) {
   assert(!driver->Complete(100, snapshot, &installed));
   ReplicaView view;
   assert(!driver->GetView(view) && view.role == Role::kLeader && !view.voters.old_peers.empty());
+  assert(driver->NextDeadline() == 100);
 
-  assert(!driver->Tick(100));
+  // The host may finish the joint write after the old deadline.
+  // Start the check window when appends can go out under the new voters.
+  const auto poll = 100 + poll_delay;
+  assert(!driver->Tick(poll));
   assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 5);
   const auto joint = take(RequestKind::kAppend);
   if (!learner_replies) {
-    assert(!driver->Complete(139, snapshot, &installed));
-    assert(!driver->Tick(140));
+    assert(!driver->Complete(poll + 39, snapshot, &installed));
+    assert(!driver->GetView(view) && view.role == Role::kLeader);
+    assert(!driver->Tick(poll + 40));
     assert(!driver->GetView(view) && view.role == Role::kFollower && view.applied == 5);
     return;
   }
 
   const Reply joint_reply = protocol::AppendResponse{.term = 3, .success = true, .last_index = 6};
-  assert(!driver->Complete(101, joint, &joint_reply));
-  assert(!driver->Tick(110));
+  assert(!driver->Complete(poll + 1, joint, &joint_reply));
+  assert(!driver->Tick(poll + 10));
   const Reply final_reply = protocol::AppendResponse{.term = 3, .success = true, .last_index = 7};
-  assert(!driver->Complete(111, take(RequestKind::kAppend), &final_reply));
+  assert(!driver->Complete(poll + 11, take(RequestKind::kAppend), &final_reply));
   assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 7 && !view.changing_voters);
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
 }
@@ -2265,8 +2270,10 @@ int main() {
   quorumkit::WaitForLearnerMatch(0);
   quorumkit::WaitForLearnerMatch(1);
   quorumkit::ReadOnlyFollowers();
-  quorumkit::CheckQuorumAfterSlowSnapshot(true);
-  quorumkit::CheckQuorumAfterSlowSnapshot(false);
+  quorumkit::CheckQuorumAfterSlowSnapshot(0, true);
+  quorumkit::CheckQuorumAfterSlowSnapshot(0, false);
+  quorumkit::CheckQuorumAfterSlowSnapshot(55, true);
+  quorumkit::CheckQuorumAfterSlowSnapshot(55, false);
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kHint, true);
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kHint, false);
   quorumkit::BacktrackAppend(quorumkit::ConflictReply::kNoHint, true);
