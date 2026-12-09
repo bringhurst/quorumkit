@@ -274,6 +274,10 @@ appends from the commit term through the election term while the voter
 has yet to grant. Comparing all of those sends remains part of the
 proof across leaders.
 
+`Changing.Reached.grant_compares_winner` connects each counted grant
+at its disk write to the log recorded with the win. A self vote uses
+the same disk log on both sides of the comparison.
+
 `Changing.Reached.winner_start` finds the synced start of a recorded
 winner. The winner's voters and records come from that start. Counting
 votes can change the ballot's tally, and a disk edit that would change

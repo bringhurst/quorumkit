@@ -1096,7 +1096,9 @@ example {run : Run} (played : play interruptedJointWrite = some run)
     (play_reaches _ .initial played).configuration_write_after_commit unique recorded decoded (by decide)
   exact ⟨before, reached, record, member, term, covers⟩
 
-private def jointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1, .start 2 .written]
+private def beforeJointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1]
+
+private def jointCampaign : List Event := beforeJointCampaign ++ [.start 2 .written]
 
 private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 × UInt64 × UInt64) := do
   let run ← play events
@@ -1170,6 +1172,32 @@ example {voting voted counting : Run} (played : play jointCampaign = some voting
     (play_continues _ .here waited) role term
 
 private def grantSurvives : List Event := jointCampaign ++ [.request 0 .written] ++ beforeJointReply
+
+private def finishJointCampaign : List Event := [.reply 0, .crash 2, .restart 2]
+
+#guard (play (grantSurvives ++ finishJointCampaign)).bind (fun run => do
+    let win ← run.wins.head?
+    some (win.campaign.candidate, win.campaign.term, win.entries.map Entry.command,
+      win.campaign.votes.contains 1 && win.campaign.votes.contains 2)) = some (2, 2, [100, 101], true)
+
+example {voting voted last : Run} {win : Win} (played : play jointCampaign = some voting)
+    (cast : step rules voting (.request 0 .written) = some voted)
+    (waited : (beforeJointReply ++ finishJointCampaign).foldlM (step rules) voted = some last)
+    (won : win ∈ last.wins) (counted : 1 ∈ win.campaign.votes)
+    (missing : (⟨1, win.campaign.term, win.campaign.candidate⟩ : Grant) ∉ voting.cluster.grants)
+    (recorded : (⟨1, win.campaign.term, win.campaign.candidate⟩ : Grant) ∈ voted.cluster.grants) :
+    LogAtLeastAsCurrent win.entries (voting.cluster.nodes 1).entries :=
+  (play_reaches _ .initial played).grant_compares_winner cast (play_continues _ .here waited) won counted missing recorded
+
+example {voting voted last : Run} {win : Win} (played : play beforeJointCampaign = some voting)
+    (cast : step rules voting (.start 2 .written) = some voted)
+    (waited : ([Event.request 0 .written] ++ beforeJointReply ++ finishJointCampaign).foldlM (step rules) voted = some last)
+    (won : win ∈ last.wins) (candidate : win.campaign.candidate = 2) (counted : 2 ∈ win.campaign.votes)
+    (missing : (⟨2, win.campaign.term, 2⟩ : Grant) ∉ voting.cluster.grants)
+    (recorded : (⟨2, win.campaign.term, 2⟩ : Grant) ∈ voted.cluster.grants) :
+    LogAtLeastAsCurrent win.entries (voting.cluster.nodes 2).entries :=
+  (play_reaches _ .initial played).grant_compares_winner cast (play_continues _ .here waited) won counted
+    (candidate.symm ▸ missing) (candidate.symm ▸ recorded)
 
 #guard (play grantSurvives).bind (fun run => (run.cluster.network[0]?).map fun
   | .grant grant => (grant.voter, grant.candidate, grant.term)
