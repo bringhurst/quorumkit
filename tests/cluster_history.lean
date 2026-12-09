@@ -1024,7 +1024,7 @@ example {run : Run} (played : play interruptedJointWrite = some run)
     ∃ before, Reached rules before ∧ (before.cluster.nodes 1).entries = [⟨1, 100⟩] ∧
       1 ≤ (before.cluster.nodes 1).committed := by
   have decoded : (rules.decode 101).configuration = some (.joint [1] [2]) := rfl
-  obtain ⟨before, _, _, reached, _, _, _, log, drained, _⟩ :=
+  obtain ⟨before, _, _, reached, _, _, _, log, _, drained, _⟩ :=
     (play_reaches _ .initial played).configuration_write_drained recorded decoded
   exact ⟨before, reached, log.symm, drained⟩
 
@@ -1042,19 +1042,20 @@ private def learnedJointAfterReopen : List Event :=
 
 example {run : Run} (played : play learnedJointAfterReopen = some run)
     (unique : UniqueWrites run.cluster.proposals) (learned : (run.cluster.nodes 2).committed = 2) :
-    ∃ record ∈ run.cluster.commits, 2 ≤ record.entries.length ∧ record.entries.take 2 <+: (run.cluster.nodes 2).entries := by
-  have known := (play_reaches _ .initial played).node_commit_has_prefix unique 2
-  rw [learned] at known
-  exact known (by decide)
+    ∃ record ∈ run.cluster.commits, record.term ≤ (run.cluster.nodes 2).hard.term ∧
+      2 ≤ record.entries.length ∧ record.entries.take 2 <+: (run.cluster.nodes 2).entries := by
+  have positive : 0 < (run.cluster.nodes 2).committed := learned ▸ (by decide : 0 < 2)
+  have known := (play_reaches _ .initial played).learned_commit_term unique 2 positive
+  simpa only [learned] using known
 
 example {run : Run} (played : play interruptedJointWrite = some run)
     (unique : UniqueWrites run.cluster.proposals)
     (recorded : (⟨1, [⟨1, 100⟩], ⟨1, 101⟩⟩ : Proposal) ∈ run.cluster.proposals) :
-    ∃ before, Reached rules before ∧ ∃ record ∈ before.cluster.commits, [⟨1, 100⟩] <+: record.entries := by
+    ∃ before, Reached rules before ∧ ∃ record ∈ before.cluster.commits, record.term ≤ 1 ∧ [⟨1, 100⟩] <+: record.entries := by
   have decoded : (rules.decode 101).configuration = some (.joint [1] [2]) := rfl
-  obtain ⟨before, _, _, record, reached, _, _, _, member, covers⟩ :=
+  obtain ⟨before, _, _, record, reached, _, _, _, member, term, covers⟩ :=
     (play_reaches _ .initial played).configuration_write_after_commit unique recorded decoded (by decide)
-  exact ⟨before, reached, record, member, covers⟩
+  exact ⟨before, reached, record, member, term, covers⟩
 
 private def jointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1, .start 2 .written]
 
@@ -1162,7 +1163,8 @@ example {run : Run} (played : play interruptedFinalAppend = some run) (unique : 
     (covers : ∀ record ∈ run.cluster.commits, record.entries <+: cut) :
     (rules.membership (run.cluster.nodes 2)).configuration.HasSide
       (rules.membership { entries := cut }).configuration.transitionSide :=
-  ((play_reaches _ .initial played).disk_voters_from_commit unique 2).has_side_after shared covers
+  ((play_reaches _ .initial played).disk_voters_from_commit unique 2).has_side_after shared
+    (fun _ _ record member _ => covers record member)
 
 example {run : Run} (played : play interruptedFinalAppend = some run)
     (present : (run.cluster.nodes 2).entries[2]? = some ⟨1, 102⟩) :
