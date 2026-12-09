@@ -271,4 +271,21 @@ theorem AppliedRun.Reached.install_and_replay_image {rules : Rules} {app : Appli
   exact ⟨after, suffix, replayed, consensus.symm ▸ continued, consensus.symm ▸ commit, applied, recovered,
     consensus.symm ▸ view, covered⟩
 
+/-- If loading the image restores the state of its committed prefix,
+applying the later committed suffix gives the same state as full
+replay. The host's decoder and apply function are premises. -/
+theorem Reached.replay_after_image {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) (peer : Peer) {image through : Nat}
+    (advances : image ≤ through) (committed : through ≤ (run.cluster.nodes peer).committed)
+    (fits : image ≤ record.entries.length) (initial restored : α) (apply : α → Entry → α)
+    (loaded : restored = (record.entries.take image).foldl apply initial) :
+    let log := (run.cluster.nodes peer).entries.take through
+    (log.drop image).foldl apply restored = log.foldl apply initial := by
+  let entries := (run.cluster.nodes peer).entries
+  have shared := reached.known_commit_matches_record recorded peer (Nat.le_trans advances committed) fits
+  have cut : (entries.take through).take image = entries.take image := by
+    rw [List.take_take, Nat.min_eq_left advances]
+  change ((entries.take through).drop image).foldl apply restored = _
+  rw [loaded, ← shared, ← cut, ← List.foldl_append, List.take_append_drop]
+
 end QuorumKit.ClusterHistory.Changing
