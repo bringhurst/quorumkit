@@ -382,6 +382,11 @@ write past every prefix committed when the caller invoked it.
 `Changing.AppliedRun.Reached.completed_proposal_after_invocation` carries
 that order to the apply cursor at a successful callback.
 
+`Changing.Reached.read_floor_without_higher_win` compares the live
+leader's commit index with every prior commit. It requires a commit in
+the leader's term and no recorded win in a higher term. A fresh round
+still has to rule out a higher win across voter changes.
+
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its
 commit. The host must still bind that proposal to the caller's request.
