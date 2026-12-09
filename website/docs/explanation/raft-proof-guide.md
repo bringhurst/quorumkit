@@ -413,6 +413,10 @@ log slots. They do not change the application value.
 `Changing.client_schedule_real_time` orders a reply before a later
 invocation. A new write uses a later slot. Reads of the same slot use
 invocation order.
+`Changing.checked_local_read` projects the driver fence check. The
+applied barrier proves there is a commit in the leader's term. An
+unchanged configuration index names the same committed voters. The
+worker pairs replies with their tickets and reads the applied value.
 
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its

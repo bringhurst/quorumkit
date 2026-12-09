@@ -2005,6 +2005,21 @@ example {call : Run} {app : AppliedRun} (invoked : play firstHandoff = some call
   · omega
   · exact ⟨before, point, found, value⟩
 
+#guard (play secondHandoff).bind (fun run => do
+    let node := run.cluster.nodes 3
+    let membership := rules.membership node
+    let view : ReadQuorum.View := ⟨17, node.hard.term, membership.index, true, false, false, node.committed⟩
+    let fence ← ReadQuorum.begin view node.hard.term 7 node.committed 0
+    let check := fun now => ReadQuorum.checkFor membership.configuration 3 now fence (fun _ => flightStream)
+    some (check view, check { view with configuration := membership.index + 1 }, check { view with applied := 7 })) =
+    some (true, false, false)
+
+example {run : Run} (played : play secondHandoff = some run)
+    {entry : Entry} (stored : (run.cluster.nodes 3).entries[6]? = some entry)
+    (applied : 6 < (run.cluster.nodes 3).committed) (term : entry.term = (run.cluster.nodes 3).hard.term) :
+    ∃ record ∈ run.cluster.commits, record.term = entry.term :=
+  (play_reaches secondHandoff .initial played).barrier_commit_term 3 applied stored term
+
 private def replayLeaderImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 3)
 
 #guard (replayLeaderImage.foldlM (AppliedRun.step rules) {}).bind (fun app => do
