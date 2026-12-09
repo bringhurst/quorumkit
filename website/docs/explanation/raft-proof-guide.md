@@ -372,6 +372,10 @@ applying the later committed suffix yields the same state as full
 replay when loading restored the state at the image index. The host
 owns the decoder and the deterministic apply function.
 
+`Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
+and a matching term at the caller's index to the original write and its
+commit. The host must still bind that proposal to the caller's request.
+
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
 The host must carry each ticket with the matching RPC. Pre-votes do not

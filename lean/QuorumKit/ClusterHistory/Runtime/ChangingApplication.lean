@@ -221,6 +221,41 @@ private theorem AppliedRun.Reached.applied_record_at {rules : Rules} {app : Appl
       · obtain ⟨previous, applied⟩ := known (by simpa [AppliedRun.record, same] using covered)
         exact ⟨previous, List.mem_cons_of_mem _ applied⟩
 
+/-- The apply record at the caller's term and index names the original
+write. The caller must still bind that proposal to the request and check
+the current cursor before completing it. -/
+theorem AppliedRun.Reached.applied_proposal {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    {write : Proposal} (submitted : write ∈ app.run.cluster.proposals)
+    {entry : Entry} (applied : (⟨write.leader, write.prior.length + 1, entry⟩ : ApplyRecord) ∈ app.history)
+    (term : entry.term = write.entry.term) :
+    entry = write.entry ∧ ∃ record ∈ app.run.cluster.commits, record.entries[write.prior.length]? = some write.entry := by
+  obtain ⟨record, recorded, present⟩ := reached.apply_was_committed applied
+  simp only [Nat.add_sub_cancel] at present
+  obtain ⟨original, member, slot, stored⟩ := reached.consensus.commit_entry_origin recorded present
+  have same := reached.consensus.safe_history.unique_writes original member write submitted
+    ((congrArg Entry.term stored).trans term) slot
+  subst original
+  exact ⟨stored.symm, record, recorded, stored ▸ present⟩
+
+/-- Match a successful write to its commit. Use the current apply
+cursor and check the term on disk at the request's index. A caller
+can use this after replay of an earlier term. -/
+theorem AppliedRun.Reached.completed_proposal {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    {write : Proposal} (submitted : write ∈ app.run.cluster.proposals)
+    (applied : write.prior.length < app.applied write.leader)
+    (committed : write.prior.length < (app.run.cluster.nodes write.leader).committed)
+    {entry : Entry} (stored : (app.run.cluster.nodes write.leader).entries[write.prior.length]? = some entry)
+    (term : entry.term = write.entry.term) :
+    ∃ record ∈ app.run.cluster.commits, record.entries[write.prior.length]? = some write.entry := by
+  obtain ⟨actual, observed⟩ := reached.applied_record_at write.leader applied
+  obtain ⟨record, recorded, present⟩ := reached.apply_was_committed observed
+  simp only [Nat.add_sub_cancel] at present
+  have shared := reached.consensus.known_commit_matches_record recorded write.leader (Nat.succ_le_of_lt committed)
+    (Nat.succ_le_of_lt (List.getElem?_eq_some_iff.mp present).1)
+  have slot := congrArg (fun entries : List Entry => entries[write.prior.length]?) shared
+  have same : some entry = some actual := by simpa [List.getElem?_take, stored, present] using slot
+  exact (reached.applied_proposal submitted observed ((congrArg Entry.term (Option.some.inj same)).symm.trans term)).2
+
 /-- A capture through the current cursor names one committed prefix.
 Every slot in that prefix has an apply record, including after replay. -/
 theorem AppliedRun.Reached.capture_prefix {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
