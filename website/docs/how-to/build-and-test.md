@@ -61,6 +61,57 @@ only the C entry points listed in `c/abi.txt`.
 
 See [Compatibility adapters](/compat/braft/) for adapter build and test commands.
 
+## Package an installed SDK
+
+Build from a clean checkout. Record the commit, tree, target platform,
+compiler, and dependency versions used for the build. The shim shares
+its brpc and protobuf dependencies with the host. Use the same versions
+when building the host that links it.
+
+Stage the prefix and record the archive checksum:
+
+```sh
+package=$(mktemp -d)
+(
+  set -e
+  cmake --install build --prefix "$package/stage"
+  cd "$package"
+  tar -czf quorumkit-sdk.tar.gz -C stage .
+  cmake -E sha256sum quorumkit-sdk.tar.gz > quorumkit-sdk.tar.gz.sha256
+)
+```
+
+After copying the archive and checksum, check the archive before
+extracting it:
+
+```sh
+(
+  set -e
+  cd "$package"
+  cmake -E sha256sum quorumkit-sdk.tar.gz > archive.sha256
+  cmp quorumkit-sdk.tar.gz.sha256 archive.sha256
+  rm archive.sha256
+  mkdir relocated
+  tar -xzf quorumkit-sdk.tar.gz -C relocated
+)
+```
+
+Build a consumer from the extracted prefix. Use a new build directory
+so CMake cannot reuse a QuorumKit package from the original prefix.
+
+```sh
+cmake -S tests/install -B "$package/consumer" \
+  -DCMAKE_PREFIX_PATH="$package/relocated"
+cmake --build "$package/consumer"
+ctest --test-dir "$package/consumer" --output-on-failure
+```
+
+For a shim SDK, add `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and
+include the brpc and protobuf dependency prefixes in `CMAKE_PREFIX_PATH`.
+Check that `QuorumKit_DIR` in `CMakeCache.txt` points inside `relocated`.
+Keep the archive, checksum, and build inputs together. Use that same
+archive when building and qualifying the host.
+
 ## Observe a replica
 
 The [observability example](https://github.com/bringhurst/quorumkit/tree/master/examples/observability)
