@@ -365,7 +365,9 @@ suffix from the new base, which can serve as the base of a later cut.
 that suffix with the same append on the expanded log. For a request
 whose previous index reaches the image, both plans make the same
 commit decision. The expanded plan counts the image entries in its
-keep count.
+keep count. `SnapshotRecovery.Published.append_cut_after_reopen`
+rebuilds the expanded log after an interrupted append. The image
+prefix and commits in the old suffix survive the cut.
 
 `Changing.Continues.stop_after_append_apply_failure` accounts for a
 synced append whose application then fails. A delivery, immediate loss

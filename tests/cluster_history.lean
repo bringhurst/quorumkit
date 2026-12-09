@@ -573,6 +573,20 @@ example {after : SnapshotRecovery.Disk} (crashed : SnapshotRecovery.Published ol
   subst suffix
   exact ⟨_, recovered, plan.trans rfl⟩
 
+/-- An interrupted append after reopen preserves the commit above the
+image even when no replacement entries reach disk. -/
+example :
+    let image : List Entry := [⟨1, 11⟩, ⟨1, 21⟩, ⟨1, 31⟩, ⟨1, 41⟩, ⟨1, 51⟩]
+    (image ++ ([⟨1, 61⟩, ⟨1, 71⟩] : List Entry)).take 6 <+: image ++ [⟨1, 61⟩] := by
+  let before : SnapshotRecovery.Disk := ⟨3, oldSnapshotLog.entries ++ [⟨1, 71⟩]⟩
+  let image : List Entry := [⟨1, 11⟩, ⟨1, 21⟩, ⟨1, 31⟩, ⟨1, 41⟩, ⟨1, 51⟩]
+  let suffix : List Entry := [⟨1, 61⟩, ⟨1, 71⟩]
+  let request : AppendRequest Entry := ⟨5, 1, [⟨1, 61⟩, ⟨2, 72⟩], 7⟩
+  let edit : AppendEdit := ⟨⟨1, 1⟩, 7⟩
+  have published : SnapshotRecovery.Published before 5 1 ⟨5, suffix⟩ := .compacted
+  exact (published.append_cut_after_reopen (by decide) (image := image) rfl rfl (suffix := suffix) rfl
+    (request := request) (edit := edit) (committed := 6) (by decide) rfl 0).2
+
 private def jointImage : Membership := ⟨5, .joint [1, 2, 3] [4, 5, 6]⟩
 
 private def decodeSnapshotVoters (entry : Entry) : Option Configuration :=
