@@ -1930,6 +1930,26 @@ example {app : AppliedRun} (played : installImage.foldlM (AppliedRun.step rules)
   obtain ⟨after, replayed, _, cursor, covered⟩ := reached.restore_matches_replay 2 online advances known recorded fits
   exact ⟨after, replayed, cursor, covered 7 (by decide)⟩
 
+#guard (play firstHandoff).map (fun run => (committedEntries run.cluster.commits).length) = some 3
+
+example {call : Run} {app : AppliedRun} (invoked : play firstHandoff = some call)
+    (played : replayImage.foldlM (AppliedRun.step rules) {} = some app) (continued : Continues rules call app.run)
+    (cursor : app.applied 2 = 8) (earlier : (committedEntries call.cluster.commits).length = 3)
+    (known : 8 ≤ (app.run.cluster.nodes 2).committed) :
+    let apply := fun commands (entry : Entry) => entry.command :: commands
+    ∃ before point, Changing.CommitPoint rules call before point app.run 8 ∧
+      ((app.run.cluster.nodes 2).entries.take 8).foldl apply [] =
+        ((committedEntries point.cluster.commits).take 8).foldl apply [] := by
+  dsimp only
+  have atCall := play_reaches firstHandoff .initial invoked
+  have atReply := applied_play_reaches replayImage .initial played
+  obtain ⟨point, whereRead, value⟩ := atReply.read_point_after_floor atCall continued 2
+    (by rw [cursor, earlier]; decide) (by simpa only [cursor] using known) [] (fun commands entry => entry.command :: commands)
+  rw [cursor] at whereRead value
+  rcases whereRead with ⟨_, same⟩ | ⟨before, found⟩
+  · omega
+  · exact ⟨before, point, found, value⟩
+
 private def replayLeaderImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 3)
 
 #guard (replayLeaderImage.foldlM (AppliedRun.step rules) {}).bind (fun app => do
