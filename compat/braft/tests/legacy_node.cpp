@@ -2559,8 +2559,11 @@ void OpenLegacyLogStorage(bool registered) {
     assert(saved.Result() == 0);
     assert(node.read_committed_user_log(1, &log).error_code() == braft::ELOGDELETED);
     assert(Submit(node, "after snapshot") == 0);
+
+    node.shutdown(nullptr);
+    node.join();
+    assert(disk.closes == 2);
   }
-  assert(disk.closes == 2);
 
   {
     App recovered;

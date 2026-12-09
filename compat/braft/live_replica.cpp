@@ -350,14 +350,20 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   }
 
   std::error_code Open() {
-    const auto legacy_address = detail::PeerEndpoint(options.replica.local_peer);
+    // Keep the factories in the open call. An owned log must close with
+    // the driver, before stop callbacks run or Join returns.
+    auto replica = options.replica;
+    options.replica.open_log = {};
+    options.replica.open_hard_state = {};
+
+    const auto legacy_address = detail::PeerEndpoint(replica.local_peer);
     const auto& advertised = options.driver.snapshot_address;
     const std::string address = advertised.empty() ? std::string(legacy_address) : advertised;
     if ((!resolve_peer && legacy_address.empty()) || (!advertised.empty() && NormalizeIpEndpoint(advertised).empty())) {
       return Invalid();
     }
 
-    const auto paths = detail::StoragePaths(options.replica);
+    const auto paths = detail::StoragePaths(replica);
     const bool backend = bool(options.driver.snapshot_backend);
     if (!paths.snapshot.empty() && !options.driver.start_snapshot_reader && address.empty()) {
       return Invalid();
@@ -377,7 +383,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     }
 
     std::vector<detail::File> storage_locks;
-    if (auto ec = detail::PrepareStorage(options.replica, paths, storage_locks, backend)) {
+    if (auto ec = detail::PrepareStorage(replica, paths, storage_locks, backend)) {
       return ec;
     }
 
@@ -404,7 +410,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
     const Driver::StartupCallbacks startup{
         .prepare = callbacks.prepare, .load = callbacks.load, .following_changed = callbacks.following_changed};
-    auto opened = Driver::Open(options.replica, options.driver, Now(), callbacks.apply, ec, &startup);
+    auto opened = Driver::Open(std::move(replica), options.driver, Now(), callbacks.apply, ec, &startup);
     if (!opened) {
       return ec;
     }
