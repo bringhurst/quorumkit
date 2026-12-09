@@ -431,7 +431,7 @@ The vote write can survive an error and leave no reply to trace. -/
 theorem deliverVote_new_grant {cluster after slot write grant}
     (taken : deliverVote cluster slot write = some after)
     (recorded : grant ∈ after.grants) (new : grant ∉ cluster.grants) :
-    after.grants = grant :: cluster.grants ∧
+    after.grants = grant :: cluster.grants ∧ (after.nodes grant.voter).hard.term = grant.term ∧
       ∃ request, cluster.network[slot]? = some (.request grant.voter request) ∧
         request.term = grant.term ∧ request.candidate = grant.candidate ∧
         logIsCurrent (cluster.nodes grant.voter).hard request := by
@@ -451,8 +451,9 @@ theorem deliverVote_new_grant {cluster after slot write grant}
             first
             | exact (new recorded).elim
             | rcases recorded with rfl | old
-              · exact ⟨rfl, request, ⟨rfl, rfl⟩, rfl, rfl,
+              · refine ⟨rfl, ?_, request, ⟨rfl, rfl⟩, rfl, rfl,
                   (step_grant_needs_current_term_and_log (cluster.nodes voter).hard request granted).2⟩
+                simpa using (step_grant_records_vote _ _ granted).1
               · exact (new old).elim
       · simp [deliverVote, queued, online] at taken
     | _ => simp [deliverVote, queued] at taken
