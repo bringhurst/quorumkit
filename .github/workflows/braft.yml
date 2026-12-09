@@ -83,8 +83,16 @@ jobs:
             -DCMAKE_PREFIX_PATH="$prefix;$STOCK_PREFIX"
           cmake --build consumer-build --parallel 4
           ctest --test-dir consumer-build --output-on-failure
-          ctest --test-dir consumer-build --output-on-failure --no-tests=error \
-            -R '^installed_braft_node$' --repeat until-fail:60
+          for scenario in snapshot-catchup-local snapshot-filesystem; do
+            for attempt in $(seq 1 150); do
+              if ! timeout -k 5s 20s consumer-build/installed_braft_node "$scenario" >"$RUNNER_TEMP/$scenario.log" 2>&1; then
+                echo "$scenario failed on attempt $attempt"
+                tail -n 400 "$RUNNER_TEMP/$scenario.log"
+                exit 1
+              fi
+            done
+            echo "$scenario passed 150 times with the installed shim"
+          done
       - name: Build the Node shim without source protos
         env:
           STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
