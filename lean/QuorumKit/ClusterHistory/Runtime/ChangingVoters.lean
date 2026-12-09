@@ -3312,6 +3312,90 @@ theorem Reached.configuration_write_after_commit {rules : Rules} {run : Run} (re
   rw [List.length_take_of_le fits, same, List.take_length] at committed
   exact ⟨before, after, event, record, prior, taken, later, added, member, committed ▸ List.take_prefix _ _⟩
 
+/-- Voters recovered from a full log are either the initial voters or
+from a configuration write. The prefix before the write is empty or
+was covered by a commit before the write could start. -/
+def VotersFromCommit (rules : Rules) (run : Run) (entries : List Entry) (membership : Membership) : Prop :=
+  membership = rules.base ∨
+    ∃ write ∈ run.cluster.proposals,
+      membership.index = write.prior.length + 1 ∧
+      (rules.decode write.entry.command).configuration = some membership.configuration ∧
+      write.prior ++ [write.entry] <+: entries ∧
+      (∃ change, planMembership (rules.membership { entries := write.prior })
+        write.prior.length (write.prior.length + 1) change = some membership) ∧
+      (write.prior = [] ∨ ∃ record ∈ run.cluster.commits, write.prior <+: record.entries)
+
+private theorem VotersFromCommit.carry {rules : Rules} {before after : Run} {entries : List Entry} {membership : Membership}
+    (origin : VotersFromCommit rules before entries membership) (path : Continues rules before after) :
+    VotersFromCommit rules after entries membership := by
+  rcases origin with initial | ⟨write, member, index, decoded, copied, planned, prior⟩
+  · exact Or.inl initial
+  refine Or.inr ⟨write, path.keeps_proposals member, index, decoded, copied, planned, ?_⟩
+  rcases prior with empty | ⟨record, committed, covers⟩
+  · exact Or.inl empty
+  · exact Or.inr ⟨record, path.keeps_commits committed, covers⟩
+
+/-- Trace the latest voters on disk to their write and its prior log.
+This works for a replica that stopped before it learned any commits. -/
+theorem Reached.disk_voters_from_commit {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) (peer : Peer) :
+    VotersFromCommit rules run (run.cluster.nodes peer).entries (rules.membership (run.cluster.nodes peer)) := by
+  let node := run.cluster.nodes peer
+  cases scanned : MembershipLog.latest rules.base.index (rules.slots node) with
+  | none => exact Or.inl (by simp [Rules.membership, MembershipLog.recover, node, scanned])
+  | some membership =>
+    have recovered : rules.membership node = membership := by simp [Rules.membership, MembershipLog.recover, scanned]
+    obtain ⟨offset, index, slot⟩ := MembershipLog.latest_at_slot scanned
+    simp only [Rules.slots, List.getElem?_map, Option.map_eq_some_iff] at slot
+    obtain ⟨entry, present, decoded⟩ := slot
+    obtain ⟨write, recorded, position, payload, prefixEq⟩ := (reached.prefix_origins unique).disk peer offset entry present
+    change (rules.decode entry.command).configuration = some membership.configuration at decoded
+    have configuration : (rules.decode write.entry.command).configuration = some membership.configuration := payload.symm ▸ decoded
+    have offsetEq : membership.index = write.prior.length + 1 := by simpa [Rules.base, position] using index
+    have same : (⟨write.prior.length + 1, membership.configuration⟩ : Membership) = membership := by
+      cases membership
+      simp_all
+    obtain ⟨before, _, _, _, _, _, _, original, _, change, planned⟩ :=
+      reached.configuration_write_drained recorded configuration
+    rw [same] at planned
+    have plan : planMembership (rules.membership { entries := write.prior })
+        write.prior.length (write.prior.length + 1) change = some membership := by
+      simpa only [Rules.membership, Rules.slots, original] using planned
+    rw [show rules.membership (run.cluster.nodes peer) = membership from recovered]
+    refine Or.inr ⟨write, recorded, offsetEq, configuration, prefixEq ▸ List.take_prefix _ _, ⟨change, plan⟩, ?_⟩
+    by_cases empty : write.prior = []
+    · exact Or.inl empty
+    have positive : 0 < write.prior.length := List.length_pos_iff.mpr empty
+    obtain ⟨_, _, event, record, _, taken, later, _, committed, covers⟩ :=
+      reached.configuration_write_after_commit unique recorded configuration positive
+    exact Or.inr ⟨record, ((Continues.next .here event taken).trans later).keeps_commits committed, covers⟩
+
+/-- If a disk includes a prefix covering every commit, its voters need
+one side from that prefix. A newer configuration can only be the next
+change from the end of that prefix. -/
+theorem VotersFromCommit.has_side_after {rules : Rules} {run : Run} {node : Node} {cut : List Entry}
+    (origin : VotersFromCommit rules run node.entries (rules.membership node)) (shared : cut <+: node.entries)
+    (covers : ∀ record ∈ run.cluster.commits, record.entries <+: cut) :
+    (rules.membership node).configuration.HasSide (rules.membership { entries := cut }).configuration.transitionSide := by
+  by_cases inside : (rules.membership node).index ≤ cut.length
+  · have same : rules.membership { entries := cut } = rules.membership node := by
+      have take := MembershipLog.recover_take (snapshot := rules.base) (log := rules.slots node)
+        (keep := cut.length) (by simpa [Rules.slots] using shared.length_le)
+        (by simpa [Rules.membership, Rules.base] using inside)
+      simpa [Rules.membership, Rules.slots, ← List.map_take, (List.prefix_iff_eq_take.mp shared).symm] using take
+    rw [same]
+    exact Configuration.has_transition_side _
+  rcases origin with initial | ⟨write, _, index, _, copied, ⟨change, planned⟩, prior⟩
+  · exact (inside (by simp [initial, Rules.base])).elim
+  have priorShared : write.prior <+: cut := by
+    rcases prior with empty | ⟨record, committed, included⟩
+    · simp [empty]
+    · exact included.trans (covers record committed)
+  have lengths := priorShared.length_le
+  have sameLength : write.prior.length = cut.length := by omega
+  rw [← priorShared.eq_of_length sameLength]
+  exact planMembership_keeps_transition_side _ _ _ _ change planned
+
 /-- Find the step that added a recorded commit, the current-term entry
 it chose, and the quorum of scores under the voters on that leader's disk. -/
 theorem Reached.commit_has_quorum {rules : Rules} {run : Run} (reached : Reached rules run)
@@ -3824,5 +3908,34 @@ theorem Reached.winner_start {rules : Rules} {run : Run} (reached : Reached rule
     have same := (step_other_history taken (fun p w h => start ⟨p, w, h⟩)
       (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).2
     exact (old (same ▸ recorded)).elim
+
+/-- A winner's starting configuration also traces to the prefix that
+made its write possible, even if the winner later replaced its voters. -/
+theorem Reached.winner_voters_from_commit {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) {win : Win} (recorded : win ∈ run.wins) :
+    let node : Node := { entries := win.entries }
+    win.configuration = (rules.membership node).configuration ∧
+      VotersFromCommit rules run win.entries (rules.membership node) := by
+  obtain ⟨before, _, prior, later, started, voters, entries, _⟩ := reached.winner_start recorded
+  have path := (Continues.next .here _ started).trans later
+  have origin := prior.disk_voters_from_commit (unique.of_subset path.keeps_proposals) win.campaign.candidate
+  dsimp only
+  rw [entries]
+  exact ⟨voters, origin.carry path⟩
+
+/-- Two winners in one term must name the same candidate if their logs
+start with the same prefix covering all the commits in this history. -/
+theorem Reached.same_candidate_after_shared_commits {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) {a b : Win} (first : a ∈ run.wins) (second : b ∈ run.wins)
+    (term : a.campaign.term = b.campaign.term) {cut : List Entry} (sharedA : cut <+: a.entries) (sharedB : cut <+: b.entries)
+    (covers : ∀ record ∈ run.cluster.commits, record.entries <+: cut) : a.campaign.candidate = b.campaign.candidate := by
+  obtain ⟨votersA, fromA⟩ := reached.winner_voters_from_commit unique first
+  obtain ⟨votersB, fromB⟩ := reached.winner_voters_from_commit unique second
+  apply reached.same_candidate_on_side first second
+    (voters := (rules.membership { entries := cut }).configuration.transitionSide) _ _ term
+  · rw [votersA]
+    exact fromA.has_side_after (node := { entries := a.entries }) sharedA covers
+  · rw [votersB]
+    exact fromB.has_side_after (node := { entries := b.entries }) sharedB covers
 
 end QuorumKit.ClusterHistory.Changing

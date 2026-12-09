@@ -52,6 +52,26 @@ theorem latest_index {base log membership} (found : latest base log = some membe
         subst membership
         simp
 
+/-- The scan names the position and voters of the record it found. -/
+theorem latest_at_slot {base log membership} (found : latest base log = some membership) :
+    ∃ offset, membership.index = base + offset + 1 ∧ log[offset]? = some (some membership.configuration) := by
+  induction log generalizing base with
+  | nil => simp [latest] at found
+  | cons entry rest ih =>
+    cases newer : latest (base + 1) rest with
+    | some next =>
+      have same : next = membership := by simpa [latest, newer] using found
+      subst next
+      obtain ⟨offset, index, voters⟩ := ih newer
+      exact ⟨offset + 1, by omega, by simpa using voters⟩
+    | none =>
+      cases entry with
+      | none => simp [latest, newer] at found
+      | some voters =>
+        have same : (⟨base + 1, voters⟩ : Membership) = membership := by simpa [latest, newer] using found
+        subst membership
+        exact ⟨0, by simp, rfl⟩
+
 theorem recover_index_le (snapshot : Membership) (log : List (Option Configuration)) :
     (recover snapshot log).index ≤ snapshot.index + log.length := by
   unfold recover
