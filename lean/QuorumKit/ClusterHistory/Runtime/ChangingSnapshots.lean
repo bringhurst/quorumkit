@@ -366,4 +366,55 @@ theorem Reached.replay_after_image {rules : Rules} {run : Run} (reached : Reache
   change ((entries.take through).drop image).foldl apply restored = _
   rw [loaded, ← shared, ← cut, ← List.foldl_append, List.take_append_drop]
 
+/-- A second capture can start from the first image and the entries
+applied since it was loaded. The new image has the voters and state of
+full replay through the new cursor. Reopen uses the physical suffix
+above that cursor and keeps the active voters. -/
+theorem AppliedRun.Reached.reopen_recaptured_image {rules : Rules} {app : AppliedRun}
+    (reached : Reached rules app) (peer : Peer) {old : CommitRecord} (recorded : old ∈ app.run.cluster.commits)
+    {base : Nat} (oldFits : base ≤ old.entries.length) (advances : base < app.applied peer)
+    (known : app.applied peer ≤ (app.run.cluster.nodes peer).committed) {term : UInt64}
+    (saved : (app.run.snapshotDisk peer base).termAt (app.applied peer) = some term) {disk : SnapshotRecovery.Disk}
+    (published : SnapshotRecovery.Published (app.run.snapshotDisk peer base) (app.applied peer) term disk)
+    (initial restored : α) (apply : α → Entry → α) (loaded : restored = (old.entries.take base).foldl apply initial) :
+    let index := app.applied peer
+    let node := app.run.cluster.nodes peer
+    let delta := (node.entries.take index).drop base
+    let decode := fun entry => (rules.decode entry.command).configuration
+    let image := MembershipLog.snapshotAt (rules.snapshotMembership (old.entries.take base))
+      (delta.map decode) delta.length
+    image = rules.snapshotMembership (node.entries.take index) ∧
+      delta.foldl apply restored = (node.entries.take index).foldl apply initial ∧
+      disk.recoverSuffix index term true = some (node.entries.drop index) ∧
+      (disk.recoverVoters decode image term true).map Membership.configuration =
+        some (rules.membership node).configuration := by
+  dsimp only
+  let index := app.applied peer
+  let entries := (app.run.cluster.nodes peer).entries
+  let earlier := old.entries.take base
+  let delta := (entries.take index).drop base
+  have prefixAtBase := reached.consensus.known_commit_matches_record recorded peer
+    (Nat.le_trans (Nat.le_of_lt advances) known) oldFits
+  have cut : (entries.take index).take base = entries.take base := by
+    rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt advances)]
+  have combine : earlier ++ delta = entries.take index := by
+    dsimp only [earlier, delta]
+    rw [← prefixAtBase, ← cut, List.take_append_drop]
+  let slots := delta.map fun entry => (rules.decode entry.command).configuration
+  have allSlots : slots.take delta.length = slots :=
+    List.take_of_length_le (by simp [slots])
+  have imageEq : MembershipLog.snapshotAt (rules.snapshotMembership earlier) slots delta.length =
+      rules.snapshotMembership (entries.take index) := by
+    rw [← combine]
+    simp only [MembershipLog.snapshotAt, Rules.snapshotMembership, List.length_append, allSlots]
+    exact congrArg (Membership.mk (earlier.length + delta.length))
+      (rules.recover_snapshot_configuration earlier delta)
+  obtain ⟨record, recent, fits, _, recovered, voters⟩ := reached.reopen_captured_image peer advances known saved published
+  have same := reached.consensus.known_commit_matches_record recent peer known fits
+  refine ⟨imageEq, ?_, recovered, ?_⟩
+  · change delta.foldl apply restored = _
+    rw [loaded, ← List.foldl_append, combine]
+  · rw [imageEq, same]
+    exact voters
+
 end QuorumKit.ClusterHistory.Changing

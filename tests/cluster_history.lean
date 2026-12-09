@@ -1942,6 +1942,33 @@ example {app : AppliedRun} (played : partialApply.foldlM (AppliedRun.step rules)
     (cursor.symm ▸ commit) (cursor.symm ▸ saved) (cursor.symm ▸ published)
   simpa only [cursor] using recovered
 
+private def recapturedImage := afterImage.map AppliedRun.Action.raft ++ List.replicate 10 (AppliedRun.Action.apply 2)
+
+#guard (recapturedImage.foldlM (AppliedRun.step rules) {}).map (fun app =>
+    let entries := (app.run.cluster.nodes 2).entries
+    let base := rules.snapshotMembership (entries.take 5)
+    let delta := (entries.take (app.applied 2)).drop 5
+    let image := MembershipLog.snapshotAt base (delta.map fun entry => (rules.decode entry.command).configuration)
+      delta.length
+    (base.configuration, image.index, image.configuration, delta.map Entry.command)) =
+    some (.joint [2] [3], 10, .stable [3], [104, 100, 301, 100, 302])
+
+example {app : AppliedRun} (played : recapturedImage.foldlM (AppliedRun.step rules) {} = some app)
+    (cursor : app.applied 2 = 10) (commit : 10 ≤ (app.run.cluster.nodes 2).committed)
+    {old : CommitRecord} (recorded : old ∈ app.run.cluster.commits) (fits : 5 ≤ old.entries.length)
+    {term : UInt64} (saved : (app.run.snapshotDisk 2 5).termAt 10 = some term)
+    {disk : SnapshotRecovery.Disk} (published : SnapshotRecovery.Published (app.run.snapshotDisk 2 5) 10 term disk) :
+    let entries := (app.run.cluster.nodes 2).entries
+    let apply := fun commands (entry : Entry) => entry.command :: commands
+    let restored := (old.entries.take 5).foldl apply []
+    ((entries.take 10).drop 5).foldl apply restored = (entries.take 10).foldl apply [] ∧
+      disk.recoverSuffix 10 term true = some (entries.drop 10) := by
+  have reached := applied_play_reaches recapturedImage .initial played
+  have opened := reached.reopen_recaptured_image 2 recorded fits (by rw [cursor]; decide)
+    (cursor.symm ▸ commit) (cursor.symm ▸ saved) (cursor.symm ▸ published) [] _
+    (fun commands entry => entry.command :: commands) rfl
+  exact ⟨by simpa only [cursor] using opened.2.1, by simpa only [cursor] using opened.2.2.1⟩
+
 private def replayImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 2)
 
 #guard (replayImage.foldlM (AppliedRun.step rules) {}).map (fun app =>
