@@ -1685,8 +1685,8 @@ private def applyAfterHandoff : List AppliedRun.Action :=
     .raft (.send 3 2 7 0), .raft (.append 0), .apply 2, .apply 2]
 
 #guard (applyAfterHandoff.foldlM (AppliedRun.step rules) {}).map (fun app =>
-    (app.history.map fun applied => (applied.peer, applied.index, applied.entry.command))) =
-    some [(2, 2, 101), (2, 1, 100), (3, 2, 101), (3, 1, 100), (2, 2, 101), (2, 1, 100)]
+    (app.applied 2, app.history.map fun applied => (applied.peer, applied.index, applied.entry.command))) =
+    some (2, [(2, 2, 101), (2, 1, 100), (3, 2, 101), (3, 1, 100), (2, 2, 101), (2, 1, 100)])
 
 private theorem applied_play_reaches {before after : AppliedRun} (events : List AppliedRun.Action)
     (reached : AppliedRun.Reached rules before) (played : events.foldlM (AppliedRun.step rules) before = some after) :
@@ -1702,6 +1702,14 @@ example {app : AppliedRun} (played : applyAfterHandoff.foldlM (AppliedRun.step r
     {a b : ApplyRecord} (first : a ∈ app.history) (second : b ∈ app.history) (index : a.index = b.index) :
     a.entry = b.entry :=
   (applied_play_reaches applyAfterHandoff .initial played).apply_records_agree first second index
+
+example {app : AppliedRun} (played : applyAfterHandoff.foldlM (AppliedRun.step rules) {} = some app)
+    (cursor : app.applied 2 = 2) :
+    ∃ record ∈ app.run.cluster.commits, ∃ entry, record.entries[1]? = some entry ∧
+      (⟨2, 2, entry⟩ : ApplyRecord) ∈ app.history := by
+  have reached := applied_play_reaches applyAfterHandoff .initial played
+  obtain ⟨record, committed, _, covered⟩ := reached.capture_prefix 2 (by rw [cursor]; decide)
+  exact ⟨record, committed, covered 1 (by rw [cursor]; decide)⟩
 
 private def reopenedJointImage : Option (Configuration × Configuration × List Nat) := do
   let run ← play (secondHandoff ++ [.restart 2])

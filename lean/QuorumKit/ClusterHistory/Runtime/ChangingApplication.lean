@@ -43,10 +43,11 @@ inductive AppliedRun.Reached (rules : Rules) : AppliedRun → Prop where
 
 private theorem AppliedRun.raft_result {rules : Rules} {before after : AppliedRun} {event : Event}
     (taken : before.step rules (.raft event) = some after) :
-    Changing.step rules before.run event = some after.run ∧ after.history = before.history := by
+    Changing.step rules before.run event = some after.run ∧ after.history = before.history ∧
+      ∀ peer, after.applied peer = if (after.run.cluster.nodes peer).online then before.applied peer else 0 := by
   cases stepped : Changing.step rules before.run event <;> simp [AppliedRun.step, stepped] at taken
   subst after
-  exact ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, fun _ => rfl⟩
 
 private theorem AppliedRun.apply_result {rules : Rules} {before after : AppliedRun} {peer : Peer}
     (taken : before.step rules (.apply peer) = some after) :
@@ -83,7 +84,7 @@ theorem AppliedRun.Reached.apply_was_committed {rules : Rules} {app : AppliedRun
   | @next before after prior action taken known =>
     cases action with
     | raft event =>
-      obtain ⟨stepped, history⟩ := AppliedRun.raft_result taken
+      obtain ⟨stepped, history, _⟩ := AppliedRun.raft_result taken
       obtain ⟨record, committed, present⟩ := known (history ▸ member)
       exact ⟨record, (Continues.next .here event stepped).keeps_commits committed, present⟩
     | apply peer =>
@@ -98,19 +99,67 @@ theorem AppliedRun.Reached.apply_was_committed {rules : Rules} {app : AppliedRun
         exact ⟨record, committed, by simpa [AppliedRun.record, List.getElem?_take, ready, present] using atIndex⟩
       · exact known earlier
 
+private theorem AppliedRun.Reached.apply_matches_commit {rules : Rules} {app : AppliedRun}
+    (reached : Reached rules app) {applied : ApplyRecord} (member : applied ∈ app.history)
+    {record : CommitRecord} (recorded : record ∈ app.run.cluster.commits)
+    (fits : applied.index - 1 < record.entries.length) : record.entries[applied.index - 1]? = some applied.entry := by
+  obtain ⟨source, committed, entry⟩ := reached.apply_was_committed member
+  rcases reached.consensus.commit_prefixes_compare committed recorded with intoRecord | intoSource
+  · obtain ⟨inside, value⟩ := List.getElem?_eq_some_iff.mp entry
+    exact (List.prefix_iff_getElem?.mp intoRecord _ inside).trans (congrArg some value)
+  · rw [List.getElem?_eq_getElem fits]
+    exact (List.prefix_iff_getElem?.mp intoSource _ fits).symm.trans entry
+
 /-- Apply and replay agree at each index, across all recorded voter changes. -/
 theorem AppliedRun.Reached.apply_records_agree {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
     {a b : ApplyRecord} (first : a ∈ app.history) (second : b ∈ app.history) (index : a.index = b.index) :
     a.entry = b.entry := by
-  obtain ⟨x, knownA, atA⟩ := reached.apply_was_committed first
-  obtain ⟨y, knownB, atB⟩ := reached.apply_was_committed second
-  rw [← index] at atB
-  rcases reached.consensus.commit_prefixes_compare knownA knownB with intoB | intoA
-  · obtain ⟨fits, value⟩ := List.getElem?_eq_some_iff.mp atA
-    have present := (List.prefix_iff_getElem?.mp intoB _ fits).trans (congrArg some value)
-    exact Option.some.inj (present.symm.trans atB)
-  · obtain ⟨fits, value⟩ := List.getElem?_eq_some_iff.mp atB
-    have present := (List.prefix_iff_getElem?.mp intoA _ fits).trans (congrArg some value)
-    exact Option.some.inj (atA.symm.trans present)
+  obtain ⟨record, committed, entry⟩ := reached.apply_was_committed second
+  rw [← index] at entry
+  exact Option.some.inj ((reached.apply_matches_commit first committed (List.getElem?_eq_some_iff.mp entry).1).symm.trans entry)
+
+private theorem AppliedRun.Reached.applied_record_at {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    (peer : Peer) {offset : Nat} (covered : offset < app.applied peer) :
+    ∃ entry, (⟨peer, offset + 1, entry⟩ : ApplyRecord) ∈ app.history := by
+  induction reached with
+  | initial => exact (Nat.not_lt_zero _ covered).elim
+  | @next before after prior action taken known =>
+    cases action with
+    | raft event =>
+      obtain ⟨_, history, cursor⟩ := AppliedRun.raft_result taken
+      rw [history]
+      rw [cursor peer] at covered
+      split at covered
+      · exact known covered
+      · exact (Nat.not_lt_zero _ covered).elim
+    | apply other =>
+      obtain ⟨entry, _, _, rfl⟩ := AppliedRun.apply_result taken
+      by_cases same : peer = other
+      · subst other
+        have advances : offset < before.applied peer + 1 := by simpa [AppliedRun.record] using covered
+        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ advances) with earlier | here
+        · obtain ⟨previous, applied⟩ := known earlier
+          exact ⟨previous, List.mem_cons_of_mem _ applied⟩
+        · exact ⟨entry, here ▸ List.mem_cons_self⟩
+      · obtain ⟨previous, applied⟩ := known (by simpa [AppliedRun.record, same] using covered)
+        exact ⟨previous, List.mem_cons_of_mem _ applied⟩
+
+/-- A capture through the current cursor names one committed prefix.
+Every slot in that prefix has an apply record, including after replay. -/
+theorem AppliedRun.Reached.capture_prefix {rules : Rules} {app : AppliedRun} (reached : Reached rules app)
+    (peer : Peer) (nonempty : 0 < app.applied peer) :
+    ∃ record ∈ app.run.cluster.commits, app.applied peer ≤ record.entries.length ∧
+      ∀ offset < app.applied peer, ∃ entry, record.entries[offset]? = some entry ∧
+        (⟨peer, offset + 1, entry⟩ : ApplyRecord) ∈ app.history := by
+  obtain ⟨_, last⟩ := reached.applied_record_at peer (show app.applied peer - 1 < app.applied peer by omega)
+  obtain ⟨record, committed, boundary⟩ := reached.apply_was_committed last
+  simp only [Nat.add_sub_cancel] at boundary
+  have fits := (List.getElem?_eq_some_iff.mp boundary).1
+  have length : app.applied peer ≤ record.entries.length := by omega
+  refine ⟨record, committed, length, ?_⟩
+  intro offset covered
+  obtain ⟨entry, applied⟩ := reached.applied_record_at peer covered
+  have inside : offset < record.entries.length := Nat.lt_of_lt_of_le covered length
+  exact ⟨entry, by simpa using reached.apply_matches_commit applied committed (by simpa using inside), applied⟩
 
 end QuorumKit.ClusterHistory.Changing
