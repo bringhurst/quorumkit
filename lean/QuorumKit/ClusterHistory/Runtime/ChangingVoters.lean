@@ -2725,9 +2725,15 @@ structure CommitChoice (rules : Rules) (before : Run) (record : CommitRecord) : 
   quorum : replicated (rules.membership (before.cluster.nodes record.leader)).configuration
     ((before.cluster.nodes record.leader).commitMatches record.leader) record.index = true
 
+-- State of the writer at the step that records this commit.
+private def CommitAtWriter (run : Run) (record : CommitRecord) : Prop :=
+  let node := run.cluster.nodes record.leader
+  node.hard.term = record.term ∧ node.committed = record.index ∧ node.entries.take node.committed = record.entries
+
 private theorem Run.commit_choice {rules : Rules} {before after : Run} {peer : Peer} {record : CommitRecord}
     (taken : before.commit rules peer = some after) (added : record ∈ after.cluster.commits)
-    (new : record ∉ before.cluster.commits) : record.leader = peer ∧ CommitChoice rules before record := by
+    (new : record ∉ before.cluster.commits) :
+    record.leader = peer ∧ CommitChoice rules before record ∧ CommitAtWriter after record := by
   cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
   rename_i voters campaign won
   obtain ⟨_, rfl⟩ := taken
@@ -2754,8 +2760,13 @@ private theorem Run.commit_choice {rules : Rules} {before after : Run} {peer : P
         simpa only [state, Run.replica_hard] using current
       obtain ⟨⟨entry, position⟩, onDisk, same⟩ := List.mem_map.mp current
       obtain ⟨indexEq, entryTerm⟩ := Prod.mk.inj same
-      exact ⟨rfl, ⟨⟨campaign, electedHere.1, electedHere.2 ▸ won⟩, advanced, rfl, rfl,
-        ⟨entry, indexEq ▸ (List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp onDisk).2, entryTerm⟩, quorum⟩⟩
+      refine ⟨rfl, ⟨⟨campaign, electedHere.1, electedHere.2 ▸ won⟩, advanced, rfl, rfl,
+        ⟨entry, indexEq ▸ (List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp onDisk).2, entryTerm⟩, quorum⟩, ?_⟩
+      change CommitAtWriter { before with cluster := match (membershipCommitted state index).role with
+        | .follower => cluster.update peer { cluster.nodes peer with campaign := none, matchIndex := fun _ => 0 }
+        | _ => cluster } _
+      cases (membershipCommitted state index).role <;>
+        simp [CommitAtWriter, cluster, advanced, Cluster.recordCommit, Cluster.update, node]
     · exact (new old).elim
   · exact (new (by simpa [cluster, advanced] using member)).elim
 
@@ -2934,7 +2945,8 @@ private theorem Run.configuration_write {rules : Rules} {before after : Run} {pe
 private structure StepWrites (rules : Rules) (before after : Run) (event : Event) : Prop where
   disks : DiskChanges rules before after
   commits : ∀ record ∈ after.cluster.commits,
-    record ∈ before.cluster.commits ∨ event = .commit record.leader ∧ CommitChoice rules before record
+    record ∈ before.cluster.commits ∨
+      event = .commit record.leader ∧ CommitChoice rules before record ∧ CommitAtWriter after record
   keeps_commits : before.cluster.commits ⊆ after.cluster.commits
   learns_commit : DiskCommits before.cluster → ReceivedCommits before.cluster → DiskCommits after.cluster
   index_progress : IndexProgress before.cluster after.cluster
@@ -3044,8 +3056,8 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
     · intro record member
       by_cases older : record ∈ before.cluster.commits
       · exact Or.inl older
-      · obtain ⟨rfl, choice⟩ := Run.commit_choice taken member older
-        exact Or.inr ⟨rfl, choice⟩
+      · obtain ⟨rfl, choice, atWriter⟩ := Run.commit_choice taken member older
+        exact Or.inr ⟨rfl, choice, atWriter⟩
   case start peer write =>
     have entries := fun id => congrArg Prod.fst (Run.start_keeps_disk_log taken id)
     cases online : (before.cluster.nodes peer).online with
@@ -3818,32 +3830,58 @@ theorem VotersFromCommit.has_side_after {rules : Rules} {run : Run} {node : Node
   rw [← priorShared.eq_of_length sameLength]
   exact planMembership_keeps_transition_side _ _ _ _ change planned
 
+private theorem Reached.recorded_commit {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
+    ∃ before after, Reached rules before ∧ Continues rules after run ∧
+      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record ∧
+      CommitAtWriter after record := by
+  induction reached with
+  | initial => simp at recorded
+  | next prior event taken ih =>
+    rcases (step_writes taken).commits record recorded with old | ⟨rfl, choice, atWriter⟩
+    · obtain ⟨before, after, source, later, committed, choice, atWriter⟩ := ih old
+      exact ⟨before, after, source, .next later event taken, committed, choice, atWriter⟩
+    · exact ⟨_, _, prior, .here, taken, choice, atWriter⟩
+
 /-- Find the step that added a recorded commit, the current-term entry
 it chose, and the quorum of scores under the voters on that leader's disk. -/
 theorem Reached.commit_has_quorum {rules : Rules} {run : Run} (reached : Reached rules run)
     {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
     ∃ before after, Reached rules before ∧ Continues rules after run ∧
       step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record := by
-  induction reached with
-  | initial => simp at recorded
-  | next prior event taken ih =>
-    rcases (step_writes taken).commits record recorded with old | ⟨rfl, choice⟩
-    · obtain ⟨before, after, source, later, committed, choice⟩ := ih old
-      exact ⟨before, after, source, .next later event taken, committed, choice⟩
-    · exact ⟨_, _, prior, .here, taken, choice⟩
+  obtain ⟨before, after, source, later, committed, choice, _⟩ := reached.recorded_commit recorded
+  exact ⟨before, after, source, later, committed, choice⟩
 
+/-- A live ballot still knows what its writer committed in that term. -/
+theorem Reached.own_commit_in_live_campaign {rules : Rules} {run : Run} (reached : Reached rules run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) {campaign : Campaign}
+    (active : (run.cluster.nodes record.leader).campaign = some campaign)
+    (term : (run.cluster.nodes record.leader).hard.term = record.term) :
+    let node := run.cluster.nodes record.leader
+    record.entries <+: node.entries.take node.committed := by
+  obtain ⟨_, _, _, later, _, _, atWriter⟩ := reached.recorded_commit recorded
+  obtain ⟨recordedTerm, _, recordedPrefix⟩ := atWriter
+  exact recordedPrefix ▸ later.commit_prefix_in_campaign record.leader (recordedTerm.trans term.symm) active
+
+/-- A commit ends at a current-term entry written by that leader.
+Find the original local write for the chosen prefix. -/
 theorem CommitChoice.original_write {rules : Rules} {before : Run} {record : CommitRecord}
-    (choice : CommitChoice rules before record) (reached : Reached rules before)
-    (unique : UniqueWrites before.cluster.proposals) :
-    ∃ write ∈ before.cluster.proposals, write.entry.term = record.term ∧
+    (choice : CommitChoice rules before record) (reached : Reached rules before) :
+    ∃ write ∈ before.cluster.proposals, write.leader = record.leader ∧ write.entry.term = record.term ∧
       write.prior ++ [write.entry] = record.entries := by
+  obtain ⟨campaign, active, _⟩ := choice.election
   obtain ⟨entry, present, term⟩ := choice.currentEntry
-  obtain ⟨write, member, _, original, covered⟩ :=
-    (reached.prefix_origins unique).disk record.leader _ entry present
+  obtain ⟨write, member, writer, offset, original⟩ :=
+    reached.live_term_entry_is_local record.leader active present (term.trans choice.term.symm)
+  have writeTerm := (congrArg Entry.term original).trans term
+  have current : (before.cluster.nodes write.leader).campaign.isSome = true := by simp [writer, active]
+  have kept := reached.write_prefix_at_live_campaign member (by rw [writer, choice.term, writeTerm]) current
   have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) choice.advanced
-  have index : record.index - 1 + 1 = record.index := by omega
-  rw [index, ← choice.chosen] at covered
-  exact ⟨write, member, (congrArg Entry.term original).trans term, covered⟩
+  have length : (write.prior ++ [write.entry]).length = record.index := by
+    simp only [List.length_append, List.length_singleton, offset]
+    omega
+  refine ⟨write, member, writer, writeTerm, ?_⟩
+  exact (List.prefix_iff_eq_take.mp kept).trans (by rw [length, writer, ← choice.chosen])
 
 /-- A commit voter had the chosen prefix on disk in the leader's term
 at or before the commit choice. Each voter can have a different witness. -/
