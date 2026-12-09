@@ -541,6 +541,25 @@ class Cluster {
 
       return true;
     });
+
+    const auto follower = (reopened + 1) % initial.size();
+    const auto commands = nodes_[follower].applied;
+    CaptureSnapshot(follower);
+    const auto second = View(follower).snapshot.index;
+    Check(second > checkpoint, "the second snapshot did not advance the base");
+    Stop(follower);
+    Open(follower, {});
+
+    const auto view = View(follower);
+    Check(view.snapshot.index == second && view.applied == second && view.voters.peers == initial &&
+              view.voters.old_peers.empty() && nodes_[follower].restores == 3 && nodes_[follower].applied == commands,
+          "reopen did not recover the second snapshot");
+
+    Submit(WaitForWriter(), "after the second snapshot");
+    Until([&] { return Applied("after the second snapshot", follower); });
+    auto expected = commands;
+    expected.emplace_back("after the second snapshot");
+    Check(nodes_[follower].applied == expected, "reopen changed the command order after the second snapshot");
   }
 
   void Partition() {

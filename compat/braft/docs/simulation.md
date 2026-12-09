@@ -74,6 +74,8 @@ and apply a new write after the write from the old configuration.
 That leader takes a snapshot and changes back to the original voters.
 They catch up from the snapshot, reopen with the final configuration
 from the suffix, and write in a new term without the middle voters.
+A follower takes a second snapshot from that state. It reopens at the
+new base with the original voters and applies another write in order.
 
 Run `./build/quorumkit_driver_simulation 42 --competing --trace` to start
 one voter change on an isolated leader. After the leader crashes, the
