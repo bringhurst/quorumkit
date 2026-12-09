@@ -1805,6 +1805,24 @@ private def afterImage : List Event := sentImage ++ [.append 0, .crash 3, .resta
 #guard (play afterImage).map (fun run =>
     ((run.cluster.nodes 2).entries[9]?.map Entry.command, (run.cluster.nodes 2).committed)) = some (some 302, 10)
 
+private def installImage : List AppliedRun.Action := sentImage.map .raft ++ [.raft (.append 0)]
+
+private def replayImage := installImage ++ List.replicate 8 (AppliedRun.Action.apply 2)
+
+#guard (replayImage.foldlM (AppliedRun.step rules) {}).map (fun app =>
+    (app.applied 2, app.history.map fun applied => applied.entry.command)) =
+    some (8, [301, 100, 104, 103, 100, 102, 101, 100])
+
+example {app : AppliedRun} (played : installImage.foldlM (AppliedRun.step rules) {} = some app)
+    (online : (app.run.cluster.nodes 2).online = true) (advances : app.applied 2 ≤ 8)
+    (known : 8 ≤ (app.run.cluster.nodes 2).committed)
+    {record : CommitRecord} (recorded : record ∈ app.run.cluster.commits) (fits : 8 ≤ record.entries.length) :
+    ∃ after, AppliedRun.Reached rules after ∧ after.applied 2 = 8 ∧
+      ∃ entry, record.entries[7]? = some entry ∧ (⟨2, 8, entry⟩ : ApplyRecord) ∈ after.history := by
+  have reached := applied_play_reaches installImage .initial played
+  obtain ⟨after, replayed, _, cursor, covered⟩ := reached.restore_matches_replay 2 online advances known recorded fits
+  exact ⟨after, replayed, cursor, covered 7 (by decide)⟩
+
 private def failedAppendApply : List Event := sentImage ++ [.append 0, .drop 0, .crash 2]
 
 #guard (play failedAppendApply).map (fun run =>
