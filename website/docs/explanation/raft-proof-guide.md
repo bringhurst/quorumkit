@@ -277,6 +277,11 @@ proof across leaders.
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses
 the same disk log on both sides of the comparison.
+`Changing.Reached.winner_covers_matched_write` uses that comparison to
+recover a prefix still present at the voter. The winner's tip comes
+from the same writer in the entry's term or from an intervening term
+whose writer already had the prefix. This uses original-write
+uniqueness and one writer in the entry's term.
 
 `Changing.Reached.winner_start` finds the synced start of a recorded
 winner. The winner's voters and records come from that start. Counting

@@ -4543,6 +4543,52 @@ theorem Reached.winner_entries_before_term {rules : Rules} {run : Run} (reached 
   exact UInt64.lt_of_le_of_lt ((prior.disk_terms win.campaign.candidate).past entry member)
     (term ▸ (Run.synced_start_raises_term started).1)
 
+private theorem Reached.winner_entries_trace {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) {win : Win} (won : win ∈ run.wins) :
+    Traces run.cluster.proposals win.entries := by
+  obtain ⟨before, _, prior, later, started, _, entries, _⟩ := reached.winner_start won
+  have path := (Continues.next .here _ started).trans later
+  rw [entries]
+  exact ((prior.prefix_origins (unique.of_subset path.keeps_proposals)).disk win.campaign.candidate).carry
+    path.keeps_proposals
+
+/-- If a voter still has the entry, a fresh winning log must reach that
+far in the same term or end in an intervening term. The write in that
+term must have started with the chosen prefix. -/
+theorem Reached.winner_covers_matched_write {rules : Rules} {voting last : Run}
+    (reached : Reached rules last) (atVote : Reached rules voting) (unique : UniqueWrites last.cluster.proposals)
+    {win : Win} (won : win ∈ last.wins) {write : Proposal} (member : write ∈ last.cluster.proposals) {voter : Peer}
+    (compared : LogAtLeastAsCurrent win.entries (voting.cluster.nodes voter).entries)
+    (matched : (voting.cluster.nodes voter).entries[write.prior.length]? = some write.entry)
+    (writer : ∀ other ∈ last.cluster.proposals, other.entry.term = write.entry.term → other.leader = write.leader)
+    (intervening : ∀ other ∈ last.cluster.proposals, write.entry.term < other.entry.term →
+      other.entry.term < win.campaign.term → write.prior ++ [write.entry] <+: other.prior) :
+    write.prior ++ [write.entry] <+: win.entries := by
+  have floor := compared.record_floor (atVote.disk_terms voter) matched
+  have nonempty : win.entries ≠ [] := by
+    intro empty
+    rcases floor with later | ⟨_, length⟩
+    · simp [empty] at later
+    · simp [empty] at length
+
+  let tip := win.entries.getLast nonempty
+  have tipTerm : tip.term = (win.entries.map Entry.term).getLastD 0 := by
+    simp [tip, List.getLast?_eq_some_getLast nonempty]
+  have atTip : win.entries[win.entries.length - 1]? = some tip := by
+    rw [← List.getLast?_eq_getElem?, List.getLast?_eq_some_getLast nonempty]
+  obtain ⟨other, written, index, entry, log⟩ := reached.winner_entries_trace unique won _ _ atTip
+  have full : WrittenPrefix other <+: win.entries := by
+    rw [WrittenPrefix, log]
+    exact List.take_prefix _ _
+  have newTerm := (congrArg Entry.term entry).trans tipTerm
+  rcases floor with later | ⟨same, length⟩
+  · have older := reached.winner_entries_before_term won tip (List.getLast_mem nonempty)
+    have kept := intervening other written (newTerm.symm ▸ later) ((congrArg Entry.term entry).symm ▸ older)
+    exact kept.trans ((List.prefix_append _ _).trans full)
+  · have term := same.trans newTerm.symm
+    have before : write.prior.length ≤ other.prior.length := by omega
+    exact (reached.write_indexes.ordered write member other written (writer other written term.symm).symm term before).trans full
+
 /-- Two winners in one term must name the same candidate if their logs
 start with the same prefix covering the commits from earlier terms. -/
 theorem Reached.same_candidate_after_shared_commits {rules : Rules} {run : Run} (reached : Reached rules run)
