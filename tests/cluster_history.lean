@@ -559,6 +559,20 @@ example : oldSnapshotLog.recoverSuffix 5 1 true = some [{ term := 1, command := 
   exact SnapshotRecovery.Published.recover_native_install (keep := true) (state := state)
     (disk := oldSnapshotLog) (index := 5) (committed := 4) (term := 1) rfl rfl (by decide) .unchanged
 
+/-- The first append after reopen can replace the unmatched suffix.
+Its keep count in the expanded log includes the image entries. -/
+example {after : SnapshotRecovery.Disk} (crashed : SnapshotRecovery.Published oldSnapshotLog 5 1 after) :
+    let request : AppendRequest Entry := ⟨5, 1, [⟨2, 62⟩], 6⟩
+    ∃ suffix, after.recoverSuffix 5 1 true = some suffix ∧
+      (planAppend Entry.term ⟨5, 1, suffix, 5⟩ request).map (fun edit =>
+        { edit with log := { edit.log with keep := 5 + edit.log.keep } }) = some ⟨⟨5, 0⟩, 6⟩ := by
+  let image : List Entry := [⟨1, 11⟩, ⟨1, 21⟩, ⟨1, 31⟩, ⟨1, 41⟩, ⟨1, 51⟩]
+  obtain ⟨suffix, recovered, plan⟩ := crashed.plan_after_reopen (by decide) (image := image)
+    rfl rfl 5 ⟨5, 1, [⟨2, 62⟩], 6⟩ (by decide)
+  have same := Option.some.inj (recovered.symm.trans (crashed.recover (by decide)))
+  subst suffix
+  exact ⟨_, recovered, plan.trans rfl⟩
+
 private def jointImage : Membership := ⟨5, .joint [1, 2, 3] [4, 5, 6]⟩
 
 private def decodeSnapshotVoters (entry : Entry) : Option Configuration :=

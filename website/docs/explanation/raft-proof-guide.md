@@ -361,6 +361,11 @@ capture through publication and reopen. The apply cursor may lag
 behind commit. The image and the remaining suffix reconstruct the
 log, including voter records after the image. Recovery reads the
 suffix from the new base, which can serve as the base of a later cut.
+`SnapshotRecovery.Published.plan_after_reopen` compares an append on
+that suffix with the same append on the expanded log. For a request
+whose previous index reaches the image, both plans make the same
+commit decision. The expanded plan counts the image entries in its
+keep count.
 
 `Changing.Continues.stop_after_append_apply_failure` accounts for a
 synced append whose application then fails. A delivery, immediate loss

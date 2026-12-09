@@ -1,5 +1,6 @@
 import QuorumKit.ClusterHistory.Model
 import QuorumKit.Native
+import QuorumKit.Window
 
 /-!
 # Reopen after publishing a snapshot
@@ -137,6 +138,31 @@ theorem Published.recover_native_install {disk after : Disk} {state next : Repli
   | true =>
     have matched := (installSnapshot_keeps_tip state next committed index term _ plan).2.2
     simp [Disk.installedSuffix, matched]
+
+/-- Plan the next append after reopening from a published image. The
+recovered suffix and expanded log give the same plan once the edit
+counts the image entries. Requests below the image need separate handling. -/
+theorem Published.plan_after_reopen {disk after : Disk} {index : Nat} {term : UInt64}
+    (published : Published disk index term after) (advances : disk.base < index)
+    {image : List Entry} (size : image.length = index) (boundary : (image[index - 1]?).map Entry.term = some term)
+    (committed : Nat) (request : AppendRequest Entry) (within : index ≤ request.prevIndex) :
+    ∃ suffix, after.recoverSuffix index term true = some suffix ∧
+      let physical : LogView Entry := ⟨index, term, suffix, committed⟩
+      let expanded : LogView Entry := ⟨0, 0, image ++ suffix, committed⟩
+      (planAppend Entry.term physical request).map (fun edit =>
+        { edit with log := { edit.log with keep := index + edit.log.keep } }) = planAppend Entry.term expanded request := by
+  let suffix := disk.installedSuffix index term
+  let expanded : LogView Entry := ⟨0, 0, image ++ suffix, committed⟩
+  refine ⟨suffix, published.recover advances, ?_⟩
+  have last := List.getElem?_append_left (l₁ := image) (l₂ := suffix) (by omega : index - 1 < image.length)
+  have atImage : termAt Entry.term expanded (0 + index) = some term := by
+    have positive : index ≠ 0 := by omega
+    simpa [expanded, termAt, positive, last] using boundary
+  have same : logWindow expanded index term = ⟨index, term, suffix, committed⟩ := by
+    simp [expanded, logWindow, ← size]
+  rw [← same]
+  exact planAppend_window Entry.term expanded index term request
+    (by simpa [expanded] using within) (by simp [expanded, ← size]) atImage
 
 /-- Reopen cannot adopt an unverified image to repair a disagreeing log. -/
 theorem Disk.cannot_repair_without_image {disk : Disk} {index : Nat} {term : UInt64}
