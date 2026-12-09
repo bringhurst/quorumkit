@@ -1703,6 +1703,40 @@ example {app : AppliedRun} (played : applyAfterHandoff.foldlM (AppliedRun.step r
     a.entry = b.entry :=
   (applied_play_reaches applyAfterHandoff .initial played).apply_records_agree first second index
 
+private def reopenedJointImage : Option (Configuration × Configuration × List Nat) := do
+  let run ← play (secondHandoff ++ [.restart 2])
+  let record ← run.cluster.commits.head?
+  let last ← record.entries[4]?
+  let image := rules.snapshotMembership (record.entries.take 5)
+  let disk := run.snapshotDisk 2 3
+  let compacted : SnapshotRecovery.Disk := ⟨5, disk.installedSuffix 5 last.term⟩
+  let saved ← compacted.recoverVoters (fun entry => (rules.decode entry.command).configuration) image last.term true
+  some (image.configuration, saved.configuration, compacted.entries.map Entry.command)
+
+-- The joint image replaces an older compacted prefix. The final
+-- configuration in the matching suffix remains active after reopen.
+#guard reopenedJointImage = some (.joint [2] [3], .stable [3], [104])
+
+-- The older replica knows commit through 7. A newer image at 8 has no
+-- matching local record to keep. Reopen must not lose the old commit.
+example {run : Run} (played : play relearnAfterHandoff = some run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits)
+    (advances : (run.cluster.nodes 2).committed ≤ 8) {last : Entry} (boundary : record.entries[7]? = some last)
+    (mismatch : (run.snapshotDisk 2 6).termAt 8 ≠ some last.term) :
+    let disk := run.snapshotDisk 2 6
+    let after : SnapshotRecovery.Disk := { disk with entries := disk.entries.take 1 }
+    after.recoverSuffix 8 last.term true = some [] ∧
+      (record.entries.take 8).take (run.cluster.nodes 2).committed =
+        (run.cluster.nodes 2).entries.take (run.cluster.nodes 2).committed := by
+  dsimp only
+  have cut := SnapshotRecovery.Published.cut mismatch 1
+  have reached := play_reaches relearnAfterHandoff .initial played
+  obtain ⟨suffix, recovered, keeps, _⟩ := reached.reopen_snapshot recorded 2 (by decide) advances boundary cut
+  have empty := cut.recover (show 6 < 8 by decide)
+  rw [SnapshotRecovery.Disk.installedSuffix, ite_eq_right mismatch, recovered] at empty
+  cases Option.some.inj empty
+  exact ⟨recovered, by simpa using keeps⟩
+
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
 end QuorumKit.ClusterHistory.Changing

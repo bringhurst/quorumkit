@@ -892,6 +892,13 @@ invariant for the suffix that reopen actually returns. The image must
 cover only committed slots of the source log. The source's commit
 boundary moves by the length of the covered prefix.
 
+[ChangingSnapshots.lean][changing-snapshots] takes the image prefix from
+an actual commit in the changing-voter history. Reopen keeps the prefix
+that the receiver already knew was committed. A matching boundary
+rebuilds the receiver's log using the image and the suffix. It also
+keeps the active voters, including a newer configuration above the
+image. This proof covers one publication and its crash cuts.
+
 ## End-to-end proof work
 
 [`VoteStorage.lean`][vote-storage] models a regular vote at the return
@@ -1135,6 +1142,7 @@ them as a source for a rule.
 [membership-overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipOverlap.lean
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
 [changing-apply]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingApplication.lean
+[changing-snapshots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingSnapshots.lean
 [changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters.lean
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
 [snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
