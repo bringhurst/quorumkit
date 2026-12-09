@@ -1,5 +1,5 @@
 import QuorumKit.ClusterHistory.Model
-import QuorumKit.Snapshot
+import QuorumKit.Native
 
 /-!
 # Reopen after publishing a snapshot
@@ -28,6 +28,11 @@ def Disk.termAt (disk : Disk) (index : Nat) : Option UInt64 :=
 
 def Disk.suffix (disk : Disk) (index : Nat) : List Entry :=
   disk.entries.drop (index - disk.base)
+
+private theorem Disk.suffix_at_end {disk : Disk} {index : Nat} (ends : disk.base + disk.entries.length ≤ index) :
+    disk.suffix index = [] := by
+  apply List.drop_of_length_le
+  omega
 
 /-- Suffix chosen by an install that runs to completion. -/
 def Disk.installedSuffix (disk : Disk) (index : Nat) (term : UInt64) : List Entry :=
@@ -104,15 +109,34 @@ theorem Published.recover {disk after : Disk} {index : Nat} {term : UInt64}
       simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances),
         Nat.ne_of_lt advances, mismatch, cut]
   | cutAtTip ends kept =>
-      have before : disk.suffix index = [] := by
-        apply List.drop_of_length_le
-        omega
+      have before := Disk.suffix_at_end ends
       have after : ({ disk with entries := disk.entries.take kept } : Disk).suffix index = [] := by
-        apply List.drop_of_length_le
+        apply Disk.suffix_at_end
         simp only [List.length_take]
         omega
       simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances), before, after]
   | compacted => simp [Disk.recoverSuffix, Disk.suffix]
+
+/-- The native edit selects the same suffix that any cut after
+publication recovers. The caller reads the term and tip from the same
+log view before it calls the planner. -/
+theorem Published.recover_native_install {disk after : Disk} {state next : ReplicaState}
+    {committed index term : UInt64} {keep : Bool} (tip : state.hard.lastLogIndex.toNat = disk.base + disk.entries.length)
+    (planned : Native.install state committed index term ((disk.termAt index.toNat).getD 0) =
+      (next, if keep then 2 else 1))
+    (advances : disk.base < index.toNat) (published : Published disk index.toNat term after) :
+    after.recoverSuffix index.toNat term true = some (if keep then disk.suffix index.toNat else []) := by
+  have plan := Native.install_outcome planned
+  rw [published.recover advances]
+  cases keep with
+  | false =>
+    rcases installSnapshot_discard_reason state next committed index term _ plan with ends | mismatch
+    · have empty := Disk.suffix_at_end (tip ▸ UInt64.le_iff_toNat_le.mp ends)
+      simp [Disk.installedSuffix, empty]
+    · simp [Disk.installedSuffix, mismatch]
+  | true =>
+    have matched := (installSnapshot_keeps_tip state next committed index term _ plan).2.2
+    simp [Disk.installedSuffix, matched]
 
 /-- Reopen cannot adopt an unverified image to repair a disagreeing log. -/
 theorem Disk.cannot_repair_without_image {disk : Disk} {index : Nat} {term : UInt64}

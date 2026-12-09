@@ -67,6 +67,34 @@ def install (state : ReplicaState) (committed index term boundaryTerm : UInt64) 
   | none => (state, 0)
   | some (next, keep) => (next, if keep then 2 else 1)
 
+/-- The ABI uses zero for an absent boundary. A zero term on disk has
+the same effect because a snapshot cannot end in term zero. -/
+theorem install_projects (state : ReplicaState) (committed index term : UInt64) (boundary : Option UInt64) :
+    install state committed index term (boundary.getD 0) =
+      match installSnapshot state committed index term boundary with
+      | none => (state, 0)
+      | some (next, keep) => (next, if keep then 2 else 1) := by
+  cases boundary with
+  | none => rfl
+  | some entry =>
+    by_cases absent : entry = 0
+    · subst entry
+      cases role : state.role <;> simp [install, installSnapshot, role]
+      by_cases zero : term = 0
+      · simp [zero]
+      · simp [Ne.symm zero]
+    · simp [install, absent]
+
+theorem install_outcome {state next : ReplicaState} {committed index term : UInt64} {boundary : Option UInt64}
+    {keep : Bool} (result : install state committed index term (boundary.getD 0) = (next, if keep then 2 else 1)) :
+    installSnapshot state committed index term boundary = some (next, keep) := by
+  rw [install_projects] at result
+  cases planned : installSnapshot state committed index term boundary with
+  | none => cases keep <;> simp [planned] at result
+  | some plan =>
+    obtain ⟨replica, kept⟩ := plan
+    cases keep <;> cases kept <;> simp [planned] at result ⊢ <;> exact result
+
 @[export quorumkit_lean_snapshot_state]
 def snapshotState (result : ReplicaState × UInt8) : ReplicaState := result.1
 
