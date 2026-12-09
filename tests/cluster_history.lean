@@ -1749,12 +1749,34 @@ example {run : Run} (played : play relearnAfterHandoff = some run)
   have reached := play_reaches relearnAfterHandoff .initial played
   obtain ⟨suffix, recovered, keeps, _⟩ := reached.reopen_snapshot recorded 2 (by decide) advances boundary cut
   obtain ⟨replayed, sameSuffix, merged⟩ := reached.reopen_snapshot_matches_append recorded 2
-    (by decide) advances boundary cut
+    (by decide) advances (Nat.le_refl 8) boundary cut
   cases Option.some.inj (sameSuffix.symm.trans recovered)
   have empty := cut.recover (show 6 < 8 by decide)
   rw [SnapshotRecovery.Disk.installedSuffix, ite_eq_right mismatch, recovered] at empty
   cases Option.some.inj empty
   exact ⟨recovered, by simpa using keeps, by simpa using merged⟩
+
+private def sentImage : List Event := relearnAfterHandoff ++ [.send 3 2 0 8]
+
+#guard (play (sentImage ++ [.append 0])).map (fun run =>
+    ((run.cluster.nodes 2).entries.map Entry.command, (run.cluster.nodes 2).committed)) =
+    some ([100, 101, 102, 100, 103, 104, 100, 301], 8)
+
+example {run : Run} (played : play sentImage = some run) {record : CommitRecord} (recorded : record ∈ run.cluster.commits)
+    {append : Append} (queued : run.cluster.network[0]? = some (.append append))
+    (whole : append.request = { prevIndex := 0, prevTerm := 0, entries := record.entries.take 8, leaderCommit := 8 })
+    (beforeImage : (run.cluster.nodes append.recipient).committed ≤ 8)
+    (online : (run.cluster.nodes append.recipient).online = true)
+    (current : (run.cluster.nodes append.recipient).hard.term ≤ append.term)
+    {last : Entry} (boundary : record.entries[7]? = some last) :
+    ∃ after, Reached rules after ∧ (after.cluster.nodes append.recipient).committed = 8 ∧
+      after.cluster.network[0]? = some (.acknowledged append) := by
+  have reached := play_reaches sentImage .initial played
+  have published := SnapshotRecovery.Published.unchanged (disk := run.snapshotDisk append.recipient 6)
+    (index := 8) (term := last.term)
+  obtain ⟨after, _, continued, _, _, commit, ack⟩ := reached.deliver_snapshot_as_append recorded queued whole
+    (Nat.le_refl 8) (show 6 < 8 by decide) beforeImage online current boundary published
+  exact ⟨after, continued.reached reached, commit, ack⟩
 
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
