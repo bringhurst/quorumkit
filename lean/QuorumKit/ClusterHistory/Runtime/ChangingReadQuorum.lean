@@ -5,8 +5,9 @@ import QuorumKit.ClusterHistory.Runtime.ReadQuorum
 # Checking a read fence across voter changes
 
 The leader starts a round after applying its term barrier. A successful
-check uses the same driver, term, and voter index. That index names the
-same voters because it lies in the committed prefix at the start.
+check uses the same driver, term, and voter index. Both views find their
+last configuration in the committed prefix through that index. The
+native voter index may be the snapshot base.
 -/
 
 namespace QuorumKit.ClusterHistory.Changing
@@ -31,22 +32,20 @@ theorem Reached.barrier_commit_term {rules : Rules} {run : Run} (reached : Reach
   have lower := (prior.disk_terms record.leader).past entry ((List.take_prefix _ _).subset onWriter)
   exact ⟨record, known, UInt64.le_antisymm (term.symm ▸ upper) (choice.term ▸ lower)⟩
 
-/-- The two views have the same committed configuration when the
-leader still has its campaign and the configuration index is unchanged. -/
+/-- The two logical views recover the same voters from the prefix
+through the common native index. This index can be later than the
+last configuration entry when a snapshot has covered it. -/
 theorem Continues.read_voters_unchanged {rules : Rules} {arrived checked : Run}
     (path : Continues rules arrived checked) (leader : Peer) {campaign : Campaign}
     (active : (checked.cluster.nodes leader).campaign = some campaign)
     (term : (arrived.cluster.nodes leader).hard.term = (checked.cluster.nodes leader).hard.term)
-    (index : (rules.membership (arrived.cluster.nodes leader)).index =
-      (rules.membership (checked.cluster.nodes leader)).index)
-    (committed : (rules.membership (arrived.cluster.nodes leader)).index ≤ (arrived.cluster.nodes leader).committed) :
+    {keep : Nat} (firstIndex : (rules.membership (arrived.cluster.nodes leader)).index ≤ keep)
+    (nextIndex : (rules.membership (checked.cluster.nodes leader)).index ≤ keep)
+    (startLength : keep ≤ (arrived.cluster.nodes leader).entries.length)
+    (committed : keep ≤ (arrived.cluster.nodes leader).committed) :
     rules.membership (arrived.cluster.nodes leader) = rules.membership (checked.cluster.nodes leader) := by
   let start := arrived.cluster.nodes leader
   let stop := checked.cluster.nodes leader
-  let keep := (rules.membership start).index
-  have startLength : keep ≤ start.entries.length := by
-    simpa [keep, Rules.membership, Rules.slots, Rules.base] using
-      MembershipLog.recover_index_le rules.base (rules.slots start)
   have prefixThrough := path.commit_prefix_in_campaign leader term active
   have keeps : start.entries.take keep <+: stop.entries :=
     (List.take_prefix_take_left committed).trans (prefixThrough.trans (List.take_prefix _ _))
@@ -59,11 +58,11 @@ theorem Continues.read_voters_unchanged {rules : Rules} {arrived checked : Run}
   have first : MembershipLog.recover rules.base ((rules.slots start).take keep) = rules.membership start := by
     apply MembershipLog.recover_take
     · simpa [Rules.slots] using startLength
-    · simp [keep, Rules.membership, Rules.base]
+    · simpa [start, Rules.membership, Rules.base] using firstIndex
   have second : MembershipLog.recover rules.base ((rules.slots stop).take keep) = rules.membership stop := by
     apply MembershipLog.recover_take
     · simpa [Rules.slots] using stopLength
-    · simpa [keep, Rules.membership, Rules.base] using Nat.le_of_eq index.symm
+    · simpa [stop, Rules.membership, Rules.base] using nextIndex
   rw [← first, ← second, sameSlots]
 
 /-- The native view comes from the worker that owns the replica. The
@@ -71,7 +70,8 @@ barrier entry is the leader's no-op. A stable read starts after the
 last configuration has committed. -/
 structure ReadView (rules : Rules) (run : Run) (peer : Peer) (view : ReadQuorum.View) : Prop where
   term : view.term = (run.cluster.nodes peer).hard.term
-  index : view.configuration = (rules.membership (run.cluster.nodes peer)).index
+  index : (rules.membership (run.cluster.nodes peer)).index ≤ view.configuration
+  tip : view.configuration ≤ (run.cluster.nodes peer).entries.length
   leading : view.leader = true → ∃ campaign, (run.cluster.nodes peer).campaign = some campaign ∧
     elected (run.startingVoters peer) campaign = true
   stable : view.changingVoters = false → view.configuration ≤ (run.cluster.nodes peer).committed
@@ -106,10 +106,10 @@ theorem checked_local_read {rules : Rules} {invoked arrived : Run} {sample : App
     obtain ⟨_, currentCampaign, _⟩ := sampleView.leading stillLeader
     have atArrival := request.reached atInvocation
     have term := (atArrival.ballots_at_term leader campaign active).trans startView.term.symm
+    change current.configuration = start.configuration at sameIndex
     have membership := confirm.read_voters_unchanged leader currentCampaign
       (startView.term.symm.trans (sameTerm.symm.trans sampleView.term))
-      (startView.index.symm.trans (sameIndex.symm.trans sampleView.index))
-      (startView.index ▸ startView.stable eligible.2.2.2.1)
+      startView.index (sameIndex ▸ sampleView.index) startView.tip (startView.stable eligible.2.2.2.1)
     obtain ⟨entry, stored, barrierTerm⟩ := barrierEntry eligible.2.2.2.2.1
     have inside := Nat.le_trans eligible.2.2.2.2.2 startView.applied
     obtain ⟨record, logged, commitTerm⟩ := atArrival.barrier_commit_term leader (by omega) stored (barrierTerm.trans startView.term)
