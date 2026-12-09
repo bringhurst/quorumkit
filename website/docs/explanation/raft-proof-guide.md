@@ -229,11 +229,13 @@ Under that same premise, `Changing.Reached.node_commit_has_prefix`
 traces a replica's known commit to a leader commit with the same
 commands. A queued append carries the sender's commit at send time.
 A follower can learn it after reopen if the append still matches.
-`Changing.Reached.configuration_write_after_commit` uses this result
-to trace a nonempty log before a voter change to the earlier commit
-that drained it. `Changing.Reached.disk_voters_from_commit` starts at
-the configuration recovered from disk and traces its write and prior
-prefix. The replica need not have learned the commit itself.
+`Changing.Reached.learned_commit_term` shows that the whole leader
+commit came from a term no newer than the receiver's durable term.
+`Changing.Reached.configuration_write_after_commit` traces a nonempty
+log before a voter change to a commit in or before the writer's term.
+`Changing.Reached.disk_voters_from_commit` starts at the configuration
+recovered from disk and traces its write and prior prefix. The replica
+need not have learned the commit itself.
 
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
 and the entry in the leader's term at the end of that prefix. The leader
@@ -262,9 +264,10 @@ proof across leaders.
 winner. The winner's voters and records come from that start. Counting
 votes can change the ballot's tally, and a disk edit that would change
 the candidate's log ends the ballot first. `Changing.Reached.winner_voters_from_commit`
-traces the configuration at that start. When two such logs share a
-prefix through every commit, `Changing.Reached.same_candidate_after_shared_commits`
-finds a required majority side from the prefix and shows that two wins
+traces the configuration at that start. A starting log contains entries
+from older terms only. When two starting logs share a prefix through
+the commits in earlier terms, `Changing.Reached.same_candidate_after_shared_commits`
+finds a required majority side from that prefix and shows that two wins
 in one term name the same candidate. The shared prefix and original-write
 uniqueness are still premises. These results cover the changing voter
 model before adding snapshot cuts.
