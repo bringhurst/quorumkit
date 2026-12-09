@@ -7,6 +7,7 @@ option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braf
 option(QUORUMKIT_BUILD_BRAFT_CPP_SHIM "Build the braft C++ shim" OFF)
 option(QUORUMKIT_BUILD_BRAFT_MERGED_META "Enable LevelDB term and vote storage in the braft adapter" OFF)
 set(QUORUMKIT_BRAFT_PROTO_DIR "" CACHE PATH "Source directory containing the braft/*.proto files used by the C++ headers")
+set(QUORUMKIT_BRAFT_LICENSE "" CACHE FILEPATH "License for the source braft schemas when outside their checkout")
 option(QUORUMKIT_INSTALL "Install the standalone library and headers" ${PROJECT_IS_TOP_LEVEL})
 include(CTest)
 

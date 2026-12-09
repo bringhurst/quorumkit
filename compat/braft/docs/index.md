@@ -56,6 +56,11 @@ cmake --build shim-build
 cmake --install shim-build --prefix /path/to/quorumkit
 ```
 
+The install includes the source schemas, their license, and any `NOTICE`
+next to the license. If the schemas are outside the braft checkout, set
+`QUORUMKIT_BRAFT_LICENSE` to the license file for those schemas. Keep the
+license directory when copying the installed shim.
+
 Set `QUORUMKIT_BUILD_BRAFT_MERGED_META=ON` and make the LevelDB CMake
 package available for shared or mixed term and vote storage.
 
