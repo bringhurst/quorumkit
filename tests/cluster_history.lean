@@ -1160,6 +1160,33 @@ example {run : Run} (played : play (interruptedFinalAppend ++ [.crash 1]) = some
   have origin := (play_reaches _ .initial played).queued_entry_origin (List.mem_of_getElem? queued) present
   simpa [index] using origin
 
+-- A heartbeat sent before the final write can arrive after the final
+-- entry is on the receiver disk and its sender has stopped.
+private def replayBeforeFinalWrite : List Event :=
+  firstJoint ++ [.send 1 2 2 0, .configure 1 102 .finish, .send 1 2 2 1,
+    .append 0, .drop 0, .drop 0, .crash 1]
+
+#guard (play replayBeforeFinalWrite).bind (fun run => do
+    let .append append ← run.cluster.network[0]? | none
+    some (append.request.prevIndex, append.through, (run.cluster.nodes 1).online)) = some (2, 2, false)
+
+#guard diskLogAt 2 (replayBeforeFinalWrite ++ [.append 0]) =
+  some ([⟨1, 100⟩, ⟨1, 101⟩, ⟨1, 102⟩], 1, 3)
+
+example {run after : Run} (played : play replayBeforeFinalWrite = some run)
+    {append : Append} (queued : run.cluster.network[0]? = some (.append append))
+    (taken : step rules run (.append 0) = some after)
+    {write : Proposal} (recorded : write ∈ run.cluster.proposals)
+    (writer : append.sender = write.leader) (term : append.term = write.entry.term)
+    (copied : write.prior ++ [write.entry] <+: (run.cluster.nodes append.recipient).entries) :
+    write.prior ++ [write.entry] <+: (after.cluster.nodes append.recipient).entries :=
+  (play_reaches _ .initial played).same_writer_append_keeps_prefix queued taken recorded writer term copied
+
+-- The next append can fail at the cut and leave the same final prefix
+-- in place for another reopen.
+#guard diskLogAt 2 (interruptedFinalAppend ++ [.propose 1 100, .send 1 2 3 1, .failAppend 0 (.suffix 0), .restart 2]) =
+  some ([⟨1, 100⟩, ⟨1, 101⟩, ⟨1, 102⟩], 1, 3)
+
 /-- The final record survives a failed append. Reopen sees its new
 voters. The old leader needs a successful replay before it can commit. -/
 private def firstHandoff : List Event :=
