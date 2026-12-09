@@ -349,10 +349,12 @@ traces a learned commit index back to those records. Replicas agree
 through the index they both know, including after reopen and replay.
 
 [ChangingApplication.lean][changing-apply] records ordered apply after
-the replica learns commit. A stop clears the local cursor. The history keeps earlier
-apply records. `Changing.AppliedRun.Reached.apply_records_agree` proves
-that apply and replay at an index see the same entry across voter
-changes. This model stops at the entry passed to apply.
+the replica learns commit. A stop clears the local cursor. The history
+keeps earlier apply records. `Changing.AppliedRun.Reached.apply_records_agree`
+proves that apply and replay at an index see the same entry across voter
+changes. `Changing.AppliedRun.Reached.capture_prefix` finds a committed
+prefix through the current cursor. Every slot in it has an apply record.
+This model stops at the entry passed to apply.
 
 `receive_first_campaign_grant` traces the first remote vote through this
 queue and the synced grant.
