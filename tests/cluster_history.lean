@@ -1398,6 +1398,20 @@ example {run : Run} (played : play carriedFinalScore = some run)
     some (record.leader, record.term, record.index, record.entries.map Entry.command)) =
   some (1, 1, 3, [100, 101, 102])
 
+#guard (play (carriedFinalScore ++ [.commit 1])).bind (fun run => do
+    let record ← run.cluster.commits.head?
+    let voters := rules.membership { entries := record.entries }
+    some (voters.index, voters.configuration, (run.cluster.nodes 1).entries.length)) =
+  some (3, .stable [2], 4)
+
+example {run : Run} (played : play (carriedFinalScore ++ [.commit 1]) = some run)
+    {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
+    ∃ before : Run, Reached rules before ∧
+      replicated (rules.membership { entries := record.entries }).configuration
+        ((before.cluster.nodes record.leader).commitMatches record.leader) record.index = true := by
+  obtain ⟨before, _, reached, _, _, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
+  exact ⟨before, reached, choice.prefix_quorum reached⟩
+
 example {run : Run} (played : play (carriedFinalScore ++ [.commit 1]) = some run)
     (unique : UniqueWrites run.cluster.proposals) {record : CommitRecord}
     (recorded : record ∈ run.cluster.commits) :

@@ -3883,6 +3883,67 @@ theorem CommitChoice.original_write {rules : Rules} {before : Run} {record : Com
   refine ⟨write, member, writer, writeTerm, ?_⟩
   exact (List.prefix_iff_eq_take.mp kept).trans (by rw [length, writer, ← choice.chosen])
 
+/-- The log through a commit has the voters that authorized it. A
+configuration beyond that prefix would be in the same term. Its
+writer would already have committed through the chosen index before
+writing the configuration, so this could not advance commit. -/
+theorem CommitChoice.voters_in_prefix {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) :
+    rules.membership { entries := record.entries } = rules.membership (before.cluster.nodes record.leader) := by
+  let node := before.cluster.nodes record.leader
+  obtain ⟨entry, atEnd, endTerm⟩ := choice.currentEntry
+  have existsEnd := (List.getElem?_eq_some_iff.mp atEnd).1
+  have advances := choice.advanced
+  change node.committed < record.index at advances
+  change record.index - 1 < node.entries.length at existsEnd
+  have fits : record.index ≤ node.entries.length := by omega
+  have inside : (rules.membership node).index ≤ record.index := by
+    cases scanned : MembershipLog.latest rules.base.index (rules.slots node) with
+    | none =>
+      unfold Rules.membership MembershipLog.recover
+      rw [scanned]
+      simp [Rules.base]
+    | some membership =>
+      have recovered : rules.membership node = membership := by simp [Rules.membership, MembershipLog.recover, scanned]
+      obtain ⟨offset, index, slot⟩ := MembershipLog.latest_at_slot scanned
+      simp only [Rules.slots, List.getElem?_map, Option.map_eq_some_iff] at slot
+      obtain ⟨configuration, present, decoded⟩ := slot
+      have position : membership.index = offset + 1 := by simpa [Rules.base] using index
+      rw [recovered]
+      by_cases kept : membership.index ≤ record.index
+      · exact kept
+      exfalso
+      have higher : record.index - 1 < offset := by omega
+      have terms := reached.disk_terms record.leader
+      have lower := terms.term_le_of_before higher atEnd present
+      have upper := terms.past configuration (List.mem_of_getElem? present)
+      have term : configuration.term = node.hard.term := UInt64.le_antisymm upper (choice.term.trans endTerm.symm ▸ lower)
+      obtain ⟨campaign, active, _⟩ := choice.election
+      obtain ⟨write, member, writer, location, payload⟩ :=
+        reached.live_term_entry_is_local record.leader active present term
+      have voterRecord : (rules.decode write.entry.command).configuration = some membership.configuration :=
+        payload.symm ▸ decoded
+      obtain ⟨start, _, event, _, taken, later, _, _, writtenTerm, drained, _⟩ :=
+        reached.configuration_write_drained member voterRecord
+      have run := (Continues.next .here event taken).trans later
+      have priorTerm : (start.cluster.nodes record.leader).hard.term = node.hard.term := by
+        rw [← writer, ← writtenTerm, payload, term]
+      have committed := run.commit_index_in_campaign record.leader priorTerm (by simp [active])
+      rw [writer, location] at drained
+      change (start.cluster.nodes record.leader).committed ≤ node.committed at committed
+      omega
+
+  have same := MembershipLog.recover_take (snapshot := rules.base) (log := rules.slots node) (keep := record.index)
+    (by simpa [Rules.slots] using fits) (by simpa [Rules.membership, Rules.base] using inside)
+  simpa [choice.chosen, Rules.membership, Rules.slots, List.map_take] using same
+
+theorem CommitChoice.prefix_quorum {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) :
+    replicated (rules.membership { entries := record.entries }).configuration
+      ((before.cluster.nodes record.leader).commitMatches record.leader) record.index = true := by
+  rw [choice.voters_in_prefix reached]
+  exact choice.quorum
+
 /-- A commit voter had the chosen prefix on disk in the leader's term
 at or before the commit choice. Each voter can have a different witness. -/
 def CommitCopy (rules : Rules) (before : Run) (record : CommitRecord) (voter : Peer) : Prop :=
