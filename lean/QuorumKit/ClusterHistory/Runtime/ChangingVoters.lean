@@ -2601,6 +2601,13 @@ private theorem AppendChange.log_unchanged_or_term {before after : Node} {append
     | some _ => exact Or.inr (Node.receiveAppend_accepted_term planned)
   | interrupted failed => exact failed_append_preserves_log_or_sets_term failed
 
+private theorem AppendChange.entries_of_ballot {before after : Node} {append : Append}
+    (change : AppendChange before append after) (active : after.campaign = some campaign) :
+    after.entries = before.entries := by
+  cases change with
+  | received => exact (before.receiveAppend_campaign_keeps_log append campaign active).2
+  | interrupted failed => simp [failed_append_ends_campaign failed] at active
+
 private theorem AppendChange.keeps_prefix {before after sender : Node} {append : Append}
     (change : AppendChange before append after) {prev count : Nat} {entries : List Entry}
     (made : sender.makeAppend append.sender append.recipient prev count = some append)
@@ -2660,10 +2667,15 @@ private theorem Run.stop_clears_commit (run : Run) (peer : Peer) (known : DiskCo
     DiskCommits (run.stop peer).cluster :=
   known.update (by simp [LearnedPrefix, CommittedPrefix, Node.afterCrash])
 
+-- An index can go back to zero when the replica stops and drops its ballot.
+private def IndexProgress (before after : Cluster) : Prop :=
+  ∀ peer, (before.nodes peer).committed ≤ (after.nodes peer).committed ∨
+    (after.nodes peer).committed = 0 ∧ (after.nodes peer).campaign = none
+
 private theorem Run.configuration_write {rules : Rules} {before after : Run} {peer command change result}
     (taken : before.configure rules peer command change result = some after) :
     DiskChanges rules before after ∧ after.cluster.commits = before.cluster.commits ∧
-      (DiskCommits before.cluster → DiskCommits after.cluster) := by
+      (DiskCommits before.cluster → DiskCommits after.cluster) ∧ IndexProgress before.cluster after.cluster := by
   cases plan : before.planConfiguration rules peer command change with
   | none => simp [Run.configure, plan] at taken
   | some next =>
@@ -2682,15 +2694,18 @@ private theorem Run.configuration_write {rules : Rules} {before after : Run} {pe
       simp [Run.configure, plan] at taken
       subst after
       obtain ⟨_, recorded⟩ := written false
-      exact ⟨.localWrite recorded, rfl, keep⟩
+      refine ⟨.localWrite recorded, rfl, keep, ?_⟩
+      intro id
+      by_cases same : id = peer <;> simp [Run.writeLocal, Cluster.recordProposal, Cluster.update, same]
     | failed survives =>
       cases survives <;> simp [Run.configure, plan] at taken <;> subst after
-      · refine ⟨.same rfl ?_, rfl, before.stop_clears_commit peer⟩
-        intro id
-        by_cases same : id = peer <;> simp [Run.stop, Cluster.update, Node.afterCrash, same]
+      · refine ⟨.same rfl ?_, rfl, before.stop_clears_commit peer, ?_⟩ <;> intro id <;>
+          by_cases same : id = peer <;> simp [Run.stop, Cluster.update, Node.afterCrash, same]
       · obtain ⟨_, recorded⟩ := written true
-        exact ⟨.localWrite recorded, rfl, fun known =>
-          (before.writeLocal peer command next).stop_clears_commit peer (keep known)⟩
+        refine ⟨.localWrite recorded, rfl, fun known =>
+          (before.writeLocal peer command next).stop_clears_commit peer (keep known), ?_⟩
+        intro id
+        by_cases same : id = peer <;> simp [Run.writeLocal, Cluster.recordProposal, Run.stop, Cluster.update, Node.afterCrash, same]
 
 private structure StepWrites (rules : Rules) (before after : Run) (event : Event) : Prop where
   disks : DiskChanges rules before after
@@ -2698,6 +2713,7 @@ private structure StepWrites (rules : Rules) (before after : Run) (event : Event
     record ∈ before.cluster.commits ∨ event = .commit record.leader ∧ CommitChoice rules before record
   keeps_commits : before.cluster.commits ⊆ after.cluster.commits
   learns_commit : DiskCommits before.cluster → ReceivedCommits before.cluster → DiskCommits after.cluster
+  index_progress : IndexProgress before.cluster after.cluster
 
 private theorem StepWrites.proposals {rules : Rules} {before after : Run} {event : Event}
     (writes : StepWrites rules before after event) :
@@ -2708,9 +2724,9 @@ private theorem StepWrites.proposals {rules : Rules} {before after : Run} {event
 
 private theorem StepWrites.noNewCommits {rules : Rules} {before after : Run} {event : Event}
     (disks : DiskChanges rules before after) (commits : after.cluster.commits = before.cluster.commits)
-    (learns : DiskCommits before.cluster → ReceivedCommits before.cluster → DiskCommits after.cluster) :
-    StepWrites rules before after event :=
-  ⟨disks, fun _ member => Or.inl (commits ▸ member), commits ▸ List.Subset.refl _, learns⟩
+    (learns : DiskCommits before.cluster → ReceivedCommits before.cluster → DiskCommits after.cluster)
+    (index : IndexProgress before.cluster after.cluster) : StepWrites rules before after event :=
+  ⟨disks, fun _ member => Or.inl (commits ▸ member), commits ▸ List.Subset.refl _, learns, index⟩
 
 private theorem StepWrites.unchanged {rules : Rules} {before after : Run} {event : Event}
     (proposals : after.cluster.proposals = before.cluster.proposals)
@@ -2718,17 +2734,21 @@ private theorem StepWrites.unchanged {rules : Rules} {before after : Run} {event
     (entries : ∀ peer, (after.cluster.nodes peer).entries = (before.cluster.nodes peer).entries)
     (terms : ∀ peer, (before.cluster.nodes peer).hard.term ≤ (after.cluster.nodes peer).hard.term)
     (index : ∀ peer, (after.cluster.nodes peer).committed = (before.cluster.nodes peer).committed ∨
-      (after.cluster.nodes peer).committed = 0) : StepWrites rules before after event := by
-  refine .noNewCommits (.same proposals entries) commits ?_
-  intro known _ peer
-  rcases index peer with same | cleared
-  · exact (known peer).carry (commitsThrough_subset (commits ▸ List.Subset.refl _) (terms peer))
-      same (by rw [entries peer])
-  · simp [LearnedPrefix, CommittedPrefix, cleared]
+      (after.cluster.nodes peer).committed = 0 ∧ (after.cluster.nodes peer).campaign = none) :
+    StepWrites rules before after event := by
+  refine .noNewCommits (.same proposals entries) commits ?_ ?_
+  · intro known _ peer
+    rcases index peer with same | ⟨cleared, _⟩
+    · exact (known peer).carry (commitsThrough_subset (commits ▸ List.Subset.refl _) (terms peer))
+        same (by rw [entries peer])
+    · simp [LearnedPrefix, CommittedPrefix, cleared]
+  · intro peer
+    exact (index peer).imp (fun same => Nat.le_of_eq same.symm) id
 
 private theorem Run.commit_keeps_commits {rules : Rules} {before after : Run} {peer : Peer}
     (taken : before.commit rules peer = some after) :
-    before.cluster.commits ⊆ after.cluster.commits ∧ (DiskCommits before.cluster → DiskCommits after.cluster) := by
+    before.cluster.commits ⊆ after.cluster.commits ∧ (DiskCommits before.cluster → DiskCommits after.cluster) ∧
+      IndexProgress before.cluster after.cluster := by
   unfold Run.commit at taken
   dsimp only at taken
   split at taken
@@ -2770,9 +2790,20 @@ private theorem Run.commit_keeps_commits {rules : Rules} {before after : Run} {p
               (by simp [Cluster.recordCommit, Cluster.update, same])
               (by simp [Cluster.recordCommit, Cluster.update, same]) positive
         · exact known
+      have advances (id : Peer) : (before.cluster.nodes id).committed ≤ (committed.nodes id).committed := by
+        unfold committed
+        split
+        · rename_i advanced
+          by_cases same : id = peer
+          · subst id
+            exact (by simpa [Cluster.recordCommit, Cluster.update] using Nat.le_of_lt advanced)
+          · simp [Cluster.recordCommit, Cluster.update, same]
+        · exact Nat.le_refl _
       split
-      · exact ⟨keeps, fun known => (learns known).update (learns known peer)⟩
-      · exact ⟨keeps, learns⟩
+      · refine ⟨keeps, fun known => (learns known).update (learns known peer), ?_⟩
+        intro id
+        exact Or.inl (by by_cases same : id = peer <;> simpa [Cluster.update, same] using advances id)
+      · exact ⟨keeps, learns, fun id => Or.inl (advances id)⟩
   · contradiction
 
 private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
@@ -2780,8 +2811,8 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
   have terms := fun peer => (step_progress taken peer).term
   cases event <;> simp only [step] at taken
   case commit peer =>
-    obtain ⟨keeps, learns⟩ := Run.commit_keeps_commits taken
-    refine ⟨?_, ?_, keeps, fun known _ => learns known⟩
+    obtain ⟨keeps, learns, advances⟩ := Run.commit_keeps_commits taken
+    refine ⟨?_, ?_, keeps, fun known _ => learns known, advances⟩
     · cases role : (before.replica rules peer).role <;> simp [Run.commit, role] at taken
       obtain ⟨_, rfl⟩ := taken
       split <;> split <;> refine .same rfl ?_ <;> intro id <;> by_cases same : id = peer <;>
@@ -2826,11 +2857,13 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
     obtain ⟨_, recorded⟩ := before.wrote_local peer command _ false
       (by simpa only [Run.replica_hard] using term) leader
       (fun configuration => (configuration (Run.admitted_proposal_is_not_configuration admitted)).elim)
-    exact .noNewCommits (.localWrite recorded) rfl (fun known _ =>
-      before.writeLocal_keeps_commits peer command _ known (by simpa only [Run.replica_hard] using term.symm))
+    refine .noNewCommits (.localWrite recorded) rfl (fun known _ =>
+      before.writeLocal_keeps_commits peer command _ known (by simpa only [Run.replica_hard] using term.symm)) ?_
+    intro id
+    by_cases same : id = peer <;> simp [Run.writeLocal, Cluster.recordProposal, Cluster.update, same]
   case configure | failConfigure =>
-    obtain ⟨disks, commits, learns⟩ := Run.configuration_write taken
-    exact .noNewCommits disks commits (fun known _ => learns known)
+    obtain ⟨disks, commits, learns, index⟩ := Run.configuration_write taken
+    exact .noNewCommits disks commits (fun known _ => learns known) index
   case send peer recipient prev count =>
     cases role : (before.replica rules peer).role <;>
       cases packet : (before.cluster.nodes peer).makeAppend peer recipient prev count <;>
@@ -2847,23 +2880,40 @@ private theorem step_writes {rules : Rules} {before after : Run} {event : Event}
         cases online : (before.cluster.nodes append.recipient).online <;>
           simp [ClusterHistory.step, selected, online] at received
         subst cluster
-        refine .noNewCommits (.append rfl (List.mem_of_getElem? selected) ?_ ?_) rfl ?_
+        refine .noNewCommits (.append rfl (List.mem_of_getElem? selected) ?_ ?_) rfl ?_ ?_
         · intro id other
           simp [Cluster.handleAppend, Cluster.update, other]
         · simpa [Cluster.handleAppend, Cluster.update] using
             (@AppendChange.received (before.cluster.nodes append.recipient) append)
         · intro known received
           exact known.update (peer := append.recipient) (received append (List.mem_of_getElem? selected))
+        · intro id
+          by_cases same : id = append.recipient
+          · subst id
+            let node := before.cluster.nodes append.recipient
+            refine Or.inl ?_
+            simp only [Cluster.handleAppend, Cluster.update, ite_true]
+            cases planned : (node.planReceive append).2 with
+            | none =>
+              change node.committed ≤ (node.receiveAppend append).committed
+              simp [Node.receiveAppend, planned]
+            | some edit =>
+              rw [(Node.receiveAppend_committed planned).1]
+              exact Nat.le_max_left ..
+          · simp [Cluster.handleAppend, Cluster.update, same]
       | _ => simp [ClusterHistory.step, selected] at received
   case failAppend slot disk =>
     obtain ⟨_, received, rfl⟩ := Option.map_eq_some_iff.mp taken
-    obtain ⟨_, _, selected, _, failed, rfl⟩ := failAppend_result received
-    refine .noNewCommits (.append rfl (List.mem_of_getElem? selected) ?_ ?_) rfl ?_
+    obtain ⟨append, _, selected, _, failed, rfl⟩ := failAppend_result received
+    refine .noNewCommits (.append rfl (List.mem_of_getElem? selected) ?_ ?_) rfl ?_ ?_
     · intro id other
       simp [Cluster.update, other]
     · simpa [Cluster.update] using AppendChange.interrupted failed
     · intro known _
       exact known.update (by simp [LearnedPrefix, CommittedPrefix, failed_append_forgets_commit failed])
+    · intro id
+      by_cases same : id = append.recipient <;>
+        simp [Cluster.update, same, failed_append_forgets_commit failed, failed_append_ends_campaign failed]
   case count slot =>
     cases selected : before.cluster.network[slot]? with
     | none => simp [Run.count, selected] at taken
@@ -2918,6 +2968,40 @@ private theorem Continues.local_write_after {rules : Rules} {earlier last : Run}
       rcases List.mem_cons.mp recorded with rfl | old
       · exact ⟨_, _, prior, written⟩
       · exact known old
+
+/-- A replica with a live ballot has not moved its commit index backwards
+since an earlier point in that ballot's term. -/
+theorem Continues.commit_index_in_campaign {rules : Rules} {before after : Run}
+    (path : Continues rules before after) (peer : Peer)
+    (term : (before.cluster.nodes peer).hard.term = (after.cluster.nodes peer).hard.term)
+    (active : (after.cluster.nodes peer).campaign.isSome = true) :
+    (before.cluster.nodes peer).committed ≤ (after.cluster.nodes peer).committed := by
+  induction path with
+  | here => exact Nat.le_refl _
+  | @next middle last prior event taken known =>
+    have progress := step_progress taken peer
+    have same := UInt64.le_antisymm progress.term (term ▸ (prior.progress peer).term)
+    obtain ⟨campaign, saved⟩ := Option.isSome_iff_exists.mp active
+    have priorActive := (progress.campaign same.symm campaign saved).1
+    have earlier := known (term.trans same.symm) priorActive
+    rcases (step_writes taken).index_progress peer with next | ⟨_, cleared⟩
+    · exact Nat.le_trans earlier next
+    · simp [cleared] at active
+
+/-- The prefix known at the earlier point in the term is still covered
+by the live ballot's commit index. -/
+theorem Continues.commit_prefix_in_campaign {rules : Rules} {before after : Run}
+    (path : Continues rules before after) (peer : Peer) {campaign : Campaign}
+    (term : (before.cluster.nodes peer).hard.term = (after.cluster.nodes peer).hard.term)
+    (active : (after.cluster.nodes peer).campaign = some campaign) :
+    (before.cluster.nodes peer).entries.take (before.cluster.nodes peer).committed <+:
+      (after.cluster.nodes peer).entries.take (after.cluster.nodes peer).committed := by
+  have grows := ((path.progress peer).campaign term.symm campaign active).2
+  have index := path.commit_index_in_campaign peer term (by simp [active])
+  have within := (List.take_prefix (before.cluster.nodes peer).committed _).trans grows
+  have length : ((before.cluster.nodes peer).entries.take (before.cluster.nodes peer).committed).length ≤
+      (after.cluster.nodes peer).committed := Nat.le_trans (by simp [Nat.min_le_left]) index
+  exact List.prefix_iff_eq_take.mpr (by rw [List.take_take, Nat.min_eq_left length, ← List.prefix_iff_eq_take.mp within])
 
 /-- Each recorded commit stays in the history as replicas change. -/
 theorem Continues.keeps_commits {rules : Rules} {before after : Run}
@@ -2990,6 +3074,46 @@ private theorem Reached.entry_origins {rules : Rules} {run : Run} (reached : Rea
   induction reached with
   | initial => exact ⟨by simp, by simp⟩
   | next _ _ taken ih => exact ih.step taken
+
+/-- An entry in a live ballot's term was written by that replica. A
+higher-term campaign starts with older entries. An append from another
+leader cannot edit the log and keep the ballot live. -/
+theorem Reached.live_term_entry_is_local {rules : Rules} {run : Run} (reached : Reached rules run)
+    (peer : Peer) {campaign : Campaign} (active : (run.cluster.nodes peer).campaign = some campaign)
+    {offset : Nat} {entry : Entry} (present : (run.cluster.nodes peer).entries[offset]? = some entry)
+    (term : entry.term = (run.cluster.nodes peer).hard.term) :
+    ∃ write ∈ run.cluster.proposals, write.leader = peer ∧ write.prior.length = offset ∧ write.entry = entry := by
+  induction reached generalizing campaign with
+  | initial => simp at active
+  | @next before after prior event taken known =>
+    have step := step_writes taken
+    have progress := step_progress taken peer
+    have earlier (old : (before.cluster.nodes peer).entries[offset]? = some entry) :
+        ∃ write ∈ after.cluster.proposals, write.leader = peer ∧ write.prior.length = offset ∧ write.entry = entry := by
+      have lower := (prior.disk_terms peer).past entry (List.mem_of_getElem? old)
+      have same := UInt64.le_antisymm progress.term (term ▸ lower)
+      obtain ⟨saved, priorActive⟩ := Option.isSome_iff_exists.mp (progress.campaign same.symm campaign active).1
+      obtain ⟨write, member, writer, index, content⟩ := known priorActive old (term.trans same.symm)
+      exact ⟨write, step.keeps_proposals member, writer, index, content⟩
+    cases step.disks with
+    | same _ entries => exact earlier (entries peer ▸ present)
+    | @localWrite write recorded =>
+      by_cases writer : peer = write.leader
+      · subst peer
+        rw [recorded.written, List.getElem?_append] at present
+        split at present
+        · exact earlier (recorded.prior ▸ present)
+        · have index : offset = write.prior.length := by
+            obtain ⟨within, _⟩ := List.getElem?_eq_some_iff.mp present
+            simp at within
+            omega
+          exact ⟨write, recorded.added ▸ List.mem_cons_self, rfl, index.symm, by simpa [index] using present⟩
+      · exact earlier (recorded.other peer writer ▸ present)
+    | @append append _ _ other change =>
+      by_cases recipient : peer = append.recipient
+      · subst peer
+        exact earlier (change.entries_of_ballot active ▸ present)
+      · exact earlier (other peer recipient ▸ present)
 
 /-- Every durable record comes from an original write at the same
 index. This includes records copied by an append whose sync failed. -/

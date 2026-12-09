@@ -982,18 +982,23 @@ private def ship (sender recipient : Peer) (previous count : Nat) : List Event :
 
 private def play (events : List Event) : Option Run := events.foldlM (step rules) {}
 
-private theorem play_reaches (events : List Event) {before after : Run}
-    (reached : Reached rules before) (played : events.foldlM (step rules) before = some after) : Reached rules after := by
+private theorem play_continues (events : List Event) {first before after : Run}
+    (path : Continues rules first before)
+    (played : events.foldlM (step rules) before = some after) : Continues rules first after := by
   induction events generalizing before with
   | nil =>
     cases Option.some.inj played
-    exact reached
+    exact path
   | cons event rest ih =>
     cases taken : step rules before event with
     | none => simp [List.foldlM_cons, taken] at played
     | some next =>
-      apply ih (.next reached event taken)
+      apply ih (.next path event taken)
       simpa [List.foldlM_cons, taken] using played
+
+private theorem play_reaches (events : List Event) {before after : Run}
+    (reached : Reached rules before) (played : events.foldlM (step rules) before = some after) : Reached rules after :=
+  (play_continues events .here played).reached reached
 
 private def learnerReady : List Event :=
   [.start 1 .written, .propose 1 100, .commit 1] ++ ship 1 2 0 1
@@ -1028,8 +1033,24 @@ example {run : Run} (played : play interruptedJointWrite = some run)
     (play_reaches _ .initial played).configuration_write_drained recorded decoded
   exact ⟨before, reached, log.symm, drained⟩
 
-private def firstJoint : List Event :=
-  learnerReady ++ [.configure 1 101 (.start [2])] ++ ship 1 2 1 1 ++ [.commit 1]
+private def jointSteps : List Event :=
+  [.configure 1 101 (.start [2])] ++ ship 1 2 1 1 ++ [.commit 1]
+
+private def firstJoint : List Event := learnerReady ++ jointSteps
+
+#guard (play learnerReady).bind (fun before => do
+    let after ← jointSteps.foldlM (step rules) before
+    let old := before.cluster.nodes 1
+    let next := after.cluster.nodes 1
+    some (old.hard.term, next.hard.term, old.committed, next.committed, next.campaign.isSome)) =
+  some (1, 1, 1, 2, true)
+
+example {before after : Run} (played : jointSteps.foldlM (step rules) before = some after)
+    (term : (before.cluster.nodes 1).hard.term = (after.cluster.nodes 1).hard.term)
+    {campaign : Campaign} (active : (after.cluster.nodes 1).campaign = some campaign) :
+    (before.cluster.nodes 1).entries.take (before.cluster.nodes 1).committed <+:
+      (after.cluster.nodes 1).entries.take (after.cluster.nodes 1).committed :=
+  (play_continues jointSteps .here played).commit_prefix_in_campaign 1 term active
 
 -- The receiver relearns commit from a heartbeat queued before both
 -- replicas stopped. The sending leader does not need to reopen.
@@ -1328,6 +1349,13 @@ example {run : Run} (played : play carriedFinalScore = some run)
   obtain ⟨written, saved, earlier, _, covered⟩ :=
     (play_reaches _ .initial played).match_score_has_prefix unique 1 2 active positive
   exact ⟨written, saved, earlier, score ▸ covered⟩
+
+example {run : Run} (played : play carriedFinalScore = some run)
+    {campaign : Campaign} (active : (run.cluster.nodes 1).campaign = some campaign)
+    (localEntry : (run.cluster.nodes 1).entries[3]? = some ⟨1, 100⟩)
+    (term : (run.cluster.nodes 1).hard.term = 1) :
+    ∃ write ∈ run.cluster.proposals, write.leader = 1 ∧ write.prior.length = 3 ∧ write.entry = ⟨1, 100⟩ :=
+  (play_reaches _ .initial played).live_term_entry_is_local 1 active localEntry term.symm
 
 -- The old leader can still commit the final configuration with the
 -- new voter's saved score. Its next entry has not reached that voter.

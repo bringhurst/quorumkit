@@ -265,7 +265,12 @@ winner. The winner's voters and records come from that start. Counting
 votes can change the ballot's tally, and a disk edit that would change
 the candidate's log ends the ballot first. `Changing.Reached.winner_voters_from_commit`
 traces the configuration at that start. A starting log contains entries
-from older terms only. When two starting logs share a prefix through
+from older terms only. `Changing.Reached.live_term_entry_is_local`
+finds the local write for an entry in a live ballot's term.
+`Changing.Continues.commit_prefix_in_campaign` shows that a live
+ballot still knows the prefix it had learned earlier in its term.
+
+When two starting logs share a prefix through
 the commits in earlier terms, `Changing.Reached.same_candidate_after_shared_commits`
 finds a required majority side from that prefix and shows that two wins
 in one term name the same candidate. The shared prefix and original-write
