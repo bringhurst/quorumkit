@@ -154,6 +154,10 @@ refers to the two logs that were compared at delivery.
 in the disk ledger back to the logs it compared. This link remains
 when the request leaves the queue and when a failed write leaves the
 vote on disk without a reply.
+`Changing.Reached.remote_grant_compares_waiting_log` identifies the
+candidate's side of that comparison with the log it still has when it
+counts replies. The request's synced self vote rules out a second start
+in the same term.
 `Changing.Reached.reply_win_compares_records` follows the reply that
 completes a quorum back to those two logs. The last voter joins the
 winning ballot in its term. `Changing.Continues.later_start_raises_term`

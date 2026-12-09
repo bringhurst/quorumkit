@@ -1578,6 +1578,27 @@ private theorem vote_step_at_grant {rules : Rules} {before after : Run} {event :
     (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).1
   exact (missing (unchanged ▸ recorded)).elim
 
+private theorem step_remote_grant_request {rules : Rules} {before after : Run} {event grant}
+    (taken : step rules before event = some after) (remote : grant.voter ≠ grant.candidate)
+    (missing : grant ∉ before.cluster.grants) (recorded : grant ∈ after.cluster.grants) :
+    ∃ slot write request, event = .request slot write ∧ after.cluster.grants = grant :: before.cluster.grants ∧
+      before.cluster.network[slot]? = some (.request grant.voter request) ∧ request.candidate = grant.candidate ∧
+      request.term = grant.term ∧ logIsCurrent (before.cluster.nodes grant.voter).hard request := by
+  by_cases start : ∃ peer write, event = .start peer write
+  · obtain ⟨peer, write, rfl⟩ := start
+    exact (remote (Run.start_grant_on_disk taken recorded missing).1).elim
+  by_cases reply : ∃ slot, event = .reply slot
+  · obtain ⟨slot, rfl⟩ := reply
+    obtain ⟨_, _, rfl⟩ := Run.reply_result taken
+    exact (missing recorded).elim
+  by_cases request : ∃ slot write, event = .request slot write
+  · obtain ⟨slot, write, rfl⟩ := request
+    obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
+    obtain ⟨added, _, queued, selected, term, owner, current⟩ := deliverVote_new_grant delivered recorded missing
+    exact ⟨slot, write, queued, rfl, added, selected, owner, term, current⟩
+  exact (missing ((step_other_history taken (fun p w h => start ⟨p, w, h⟩)
+    (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).1 ▸ recorded)).elim
+
 /-- A recorded remote grant came from a request delivery. Its comparison
 survives loss of both packets and a vote write that stopped the voter. -/
 theorem Reached.remote_grant_compares_records {rules : Rules} {run : Run} (reached : Reached rules run)
@@ -1597,29 +1618,16 @@ theorem Reached.remote_grant_compares_records {rules : Rules} {run : Run} (reach
         deliveredAt, added, compared⟩ := ih old
       exact ⟨starting, launched, voting, delivered, slot, write, atStart, atVote, toVote, .next later event taken,
         started, term, deliveredAt, added, compared⟩
-    by_cases start : ∃ peer write, event = .start peer write
-    · obtain ⟨peer, write, rfl⟩ := start
-      exact (remote (Run.start_grant_on_disk taken recorded old).1).elim
-    by_cases reply : ∃ slot, event = .reply slot
-    · obtain ⟨slot, rfl⟩ := reply
-      obtain ⟨_, _, rfl⟩ := Run.reply_result taken
-      exact (old recorded).elim
-    by_cases request : ∃ slot write, event = .request slot write
-    · obtain ⟨slot, write, rfl⟩ := request
-      obtain ⟨cluster, saved, same⟩ := Run.request_result taken
-      have member : grant ∈ cluster.grants := by simpa only [same] using recorded
-      obtain ⟨added, _, request, selected, term, owner, current⟩ := deliverVote_new_grant saved member old
-      obtain ⟨starting, launched, atStart, toVote, started, fresh, queued⟩ :=
-        prior.request_trace (List.mem_of_getElem? selected)
-      obtain ⟨_, _, _, _, selfTerm, _, tipTerm, tipIndex, _⟩ := Run.started_request_source started queued fresh
-      simp only [owner] at started selfTerm tipTerm tipIndex
-      have compared :=
-        (logIsCurrent_compares_records (atStart.disk_tip grant.candidate)
-          (prior.disk_tip grant.voter) tipTerm tipIndex).mp current
-      exact ⟨starting, launched, before, after, slot, write, atStart, prior, toVote, .here, started,
-        selfTerm.symm.trans term, taken, by simpa only [same] using added, compared⟩
-    exact (old ((step_other_history taken (fun p w h => start ⟨p, w, h⟩)
-      (fun s w h => request ⟨s, w, h⟩) (fun s h => reply ⟨s, h⟩)).1 ▸ recorded)).elim
+    obtain ⟨slot, write, request, rfl, added, selected, owner, term, current⟩ :=
+      step_remote_grant_request taken remote old recorded
+    obtain ⟨starting, launched, atStart, toVote, started, fresh, queued⟩ :=
+      prior.request_trace (List.mem_of_getElem? selected)
+    obtain ⟨_, _, _, _, selfTerm, _, tipTerm, tipIndex, _⟩ := Run.started_request_source started queued fresh
+    simp only [owner] at started selfTerm tipTerm tipIndex
+    have compared :=
+      (logIsCurrent_compares_records (atStart.disk_tip grant.candidate) (prior.disk_tip grant.voter) tipTerm tipIndex).mp current
+    exact ⟨starting, launched, before, after, slot, write, atStart, prior, toVote, .here, started,
+      selfTerm.symm.trans term, taken, added, compared⟩
 
 /-- Trace a queued grant to the request delivery that synced it. A grant
 can stay in flight after the voter or candidate changes its log. -/
@@ -4264,6 +4272,92 @@ private theorem Reached.waitingBallot_start {rules : Rules} {run : Run} (reached
         congrArg Prod.fst (Run.start_keeps_disk_log taken peer)
       have term := (Reached.next prior (.start peer .written) taken).ballots_at_term peer campaign active
       exact ⟨before, after, prior, .here, taken, voters, entries, term.symm⟩
+
+private theorem Reached.waitingBallot_at_term {rules : Rules} {run : Run} (reached : Reached rules run)
+    {peer ballot} (waiting : run.waitingBallot peer = some ballot) :
+    ballot.term = (run.cluster.nodes peer).hard.term := by
+  obtain ⟨campaign, active, _, rfl⟩ := Run.waitingBallot_reads_disk waiting
+  exact reached.ballots_at_term peer campaign active
+
+private theorem Run.start_waitingBallot_synced {rules : Rules} {before after : Run} {peer write ballot}
+    (taken : before.start rules peer write = some after) (waiting : after.waitingBallot peer = some ballot) :
+    write = .written := by
+  obtain ⟨campaign, active, _, _⟩ := Run.waitingBallot_reads_disk waiting
+  have saved : (after.replica rules peer).role.ballot = some (after.startingVoters peer, campaign) := by
+    simp [Run.replica_ballot, active]
+  exact (Run.started_uses_disk_voters taken saved).1
+
+private theorem Reached.request_reads_waiting_log {rules : Rules} {run : Run} (reached : Reached rules run)
+    {voter request ballot} (queued : Message.request voter request ∈ run.cluster.network)
+    (waiting : run.waitingBallot request.candidate = some ballot) (term : request.term = ballot.term) :
+    request.lastLogTerm = (ballot.entries.map Entry.term).getLastD 0 ∧
+      request.lastLogIndex.toNat = ballot.entries.length := by
+  induction reached with
+  | initial => simp at queued
+  | @next before after prior event taken known =>
+    by_cases old : Message.request voter request ∈ before.cluster.network
+    · rcases step_waitingBallot_source taken waiting with earlier | ⟨write, rfl⟩
+      · exact known old earlier
+      have synced := Run.start_waitingBallot_synced taken waiting
+      subst write
+      have raised := prior.start_after_queued_request old taken
+      rw [← (Reached.next prior _ taken).waitingBallot_at_term waiting, ← term] at raised
+      exact (UInt64.lt_irrefl _ raised).elim
+    cases packet_source taken queued with
+    | queued earlier => exact (old earlier).elim
+    | request =>
+      obtain ⟨_, owner, _, _, _, _, tipTerm, tipIndex, log⟩ := Run.started_request_source taken queued old
+      obtain ⟨_, _, _, entries⟩ := Run.waitingBallot_reads_disk waiting
+      have tip := prior.disk_tip request.candidate
+      have same : ballot.entries = (before.cluster.nodes request.candidate).entries :=
+        (congrArg WaitingBallot.entries entries).trans (owner.symm ▸ log)
+      have lastTerm := owner.symm ▸ tipTerm
+      have lastIndex := owner.symm ▸ tipIndex
+      rw [same]
+      exact ⟨lastTerm.trans tip.term, (congrArg UInt64.toNat lastIndex).trans tip.index⟩
+
+private theorem Continues.waitingBallot_before {rules : Rules} {before last : Run}
+    (path : Continues rules before last) (reached : Reached rules before) {peer ballot}
+    (term : ballot.term ≤ (before.cluster.nodes peer).hard.term)
+    (waiting : last.waitingBallot peer = some ballot) : before.waitingBallot peer = some ballot := by
+  induction path with
+  | here => exact waiting
+  | @next prior after earlier event taken known =>
+    rcases step_waitingBallot_source taken waiting with old | ⟨write, rfl⟩
+    · exact known old
+    have synced := Run.start_waitingBallot_synced taken waiting
+    subst write
+    have afterTerm := (Reached.next (earlier.reached reached) _ taken).waitingBallot_at_term waiting
+    have raised := (Run.synced_start_raises_term taken).1
+    have priorTerm := UInt64.le_trans term (earlier.progress peer).term
+    exact (UInt64.lt_irrefl _ (UInt64.lt_of_le_of_lt (afterTerm ▸ priorTerm) raised)).elim
+
+/-- A remote grant compared the voter's log with the log of a candidate
+still counting votes in that term. The synced self vote rules out a new
+start between the request and the candidate's count. -/
+theorem Reached.remote_grant_compares_waiting_log {rules : Rules} {voting voted counting : Run}
+    (reached : Reached rules voting) {event grant} (cast : step rules voting event = some voted)
+    (missing : grant ∉ voting.cluster.grants) (recorded : grant ∈ voted.cluster.grants)
+    (remote : grant.voter ≠ grant.candidate) (later : Continues rules voted counting) {configuration campaign}
+    (role : (counting.replica rules grant.candidate).role = .candidate configuration campaign)
+    (term : grant.term = campaign.term) :
+    LogAtLeastAsCurrent (counting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
+  obtain ⟨_, _, request, _, _, selected, owner, requestTerm, current⟩ :=
+    step_remote_grant_request cast remote missing recorded
+  have queued := List.mem_of_getElem? selected
+  have self := reached.request_has_self_vote queued
+  rw [owner, requestTerm] at self
+  have lower : grant.term ≤ (voting.cluster.nodes grant.candidate).hard.term := by
+    rcases self with past | ⟨same, _⟩
+    · exact UInt64.le_of_lt past
+    · exact UInt64.le_of_eq same
+  have path := (Continues.next .here event cast).trans later
+  have waiting := path.waitingBallot_before reached (term ▸ lower) (Run.waitingBallot_of_candidate role)
+  rw [← owner] at waiting
+  have ⟨tipTerm, tipIndex⟩ := reached.request_reads_waiting_log queued waiting (requestTerm.trans term)
+  have disk := reached.disk_tip grant.voter
+  simpa only [logIsCurrent, LogAtLeastAsCurrent, tipTerm, UInt64.le_iff_toNat_le,
+    tipIndex, disk.term, disk.index, owner] using current
 
 /-- A winner uses the voters and records from the disk where it started.
 A candidate can count replies with that log or end the ballot. A new
