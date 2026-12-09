@@ -176,11 +176,12 @@ theorem GrantHistory.Ledger.deliverVote {cluster after slot write} (sound : Gran
           exact taken.2 ▸ surviving_vote_ledger sound voter request
     | grant _ | append _ | acknowledged _ => simp [ClusterHistory.deliverVote, queued] at taken
 
-/-- A vote can change the hard term and vote with no change to the
-records or their tip. A stopped voter has the same log after failure. -/
-theorem deliverVote_keeps_disk_log {cluster after slot write}
+/-- Voting preserves the records and their tip. A failed vote write can
+stop the replica and clear its known commit index. -/
+theorem deliverVote_log_and_commit {cluster after slot write}
     (taken : deliverVote cluster slot write = some after) (peer : Peer) :
-    (after.nodes peer).diskLog = (cluster.nodes peer).diskLog := by
+    (after.nodes peer).diskLog = (cluster.nodes peer).diskLog ∧
+      ((after.nodes peer).committed = (cluster.nodes peer).committed ∨ (after.nodes peer).committed = 0) := by
   cases queued : cluster.network[slot]? with
   | none => simp [deliverVote, queued] at taken
   | some message =>
@@ -206,6 +207,11 @@ theorem deliverVote_keeps_disk_log {cluster after slot write}
           cases granted : (QuorumKit.step (cluster.nodes voter).hard request).2 <;> by_cases same : peer = voter <;>
             simp [stopAfterVote, Cluster.update, Node.afterCrash, granted, same, Node.diskLog, index, term]
     | _ => simp [deliverVote, queued] at taken
+
+theorem deliverVote_keeps_disk_log {cluster after slot write}
+    (taken : deliverVote cluster slot write = some after) (peer : Peer) :
+    (after.nodes peer).diskLog = (cluster.nodes peer).diskLog :=
+  (deliverVote_log_and_commit taken peer).1
 
 private theorem request_keeps_active_campaign (cluster : Cluster) (voter : Peer) (request : VoteRequest)
     (peer : Peer) {campaign : Campaign} (active : ((cluster.handleRequest voter request).nodes peer).campaign = some campaign) :

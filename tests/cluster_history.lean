@@ -1031,6 +1031,31 @@ example {run : Run} (played : play interruptedJointWrite = some run)
 private def firstJoint : List Event :=
   learnerReady ++ [.configure 1 101 (.start [2])] ++ ship 1 2 1 1 ++ [.commit 1]
 
+-- The receiver relearns commit from a heartbeat queued before both
+-- replicas stopped. The sending leader does not need to reopen.
+private def learnedJointAfterReopen : List Event :=
+  firstJoint ++ [.send 1 2 2 0, .crash 1, .crash 2, .restart 2, .append 0]
+
+#guard (play learnedJointAfterReopen).map (fun run =>
+    ((run.cluster.nodes 1).online, (run.cluster.nodes 2).committed, (run.cluster.nodes 2).entries)) =
+  some (false, 2, [⟨1, 100⟩, ⟨1, 101⟩])
+
+example {run : Run} (played : play learnedJointAfterReopen = some run)
+    (unique : UniqueWrites run.cluster.proposals) (learned : (run.cluster.nodes 2).committed = 2) :
+    ∃ record ∈ run.cluster.commits, 2 ≤ record.entries.length ∧ record.entries.take 2 <+: (run.cluster.nodes 2).entries := by
+  have known := (play_reaches _ .initial played).node_commit_has_prefix unique 2
+  rw [learned] at known
+  exact known (by decide)
+
+example {run : Run} (played : play interruptedJointWrite = some run)
+    (unique : UniqueWrites run.cluster.proposals)
+    (recorded : (⟨1, [⟨1, 100⟩], ⟨1, 101⟩⟩ : Proposal) ∈ run.cluster.proposals) :
+    ∃ before, Reached rules before ∧ ∃ record ∈ before.cluster.commits, [⟨1, 100⟩] <+: record.entries := by
+  have decoded : (rules.decode 101).configuration = some (.joint [1] [2]) := rfl
+  obtain ⟨before, _, _, record, reached, _, _, _, member, covers⟩ :=
+    (play_reaches _ .initial played).configuration_write_after_commit unique recorded decoded (by decide)
+  exact ⟨before, reached, record, member, covers⟩
+
 private def jointCampaign : List Event := firstJoint ++ [.crash 1, .restart 1, .start 2 .written]
 
 private def queuedVote (events : List Event) : Option (Peer × Peer × UInt64 × UInt64 × UInt64) := do

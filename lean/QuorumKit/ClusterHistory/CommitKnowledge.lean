@@ -1,4 +1,5 @@
 import QuorumKit.ClusterHistory.Commit
+import QuorumKit.ClusterHistory.Replication.CommitPrefix
 
 /-!
 # Which commit a follower learned
@@ -12,23 +13,6 @@ still passes the append checks.
 -/
 
 namespace QuorumKit.ClusterHistory
-
-/-- The local commit index covers an initial part of a leader commit.
-The replica knows every command in that part of the log. -/
-def CommittedPrefix (commits : List CommitRecord) (index : Nat) (entries : List Entry) : Prop :=
-  0 < index → ∃ record ∈ commits, index ≤ record.entries.length ∧ record.entries.take index <+: entries
-
-private theorem CommittedPrefix.carry {commits index entries nextCommits nextIndex nextEntries}
-    (known : CommittedPrefix commits index entries) (sub : commits ⊆ nextCommits) (same : nextIndex = index)
-    (kept : nextEntries.take index = entries.take index) : CommittedPrefix nextCommits nextIndex nextEntries := by
-  subst nextIndex
-  intro positive
-  obtain ⟨record, member, fits, covered⟩ := known positive
-  have through := List.prefix_iff_eq_take.mp covered
-  rw [List.length_take_of_le fits] at through
-  refine ⟨record, sub member, fits, List.prefix_iff_eq_take.mpr ?_⟩
-  rw [List.length_take_of_le fits, kept]
-  exact through
 
 /-- An append advertises a commit from the log it used at send time. -/
 private def Advertised (voters : List Peer) (cluster : Cluster) (append : Append) : Prop :=
@@ -53,28 +37,9 @@ private theorem learn_commit {voters before append} (known : KnowsCommits voters
     (queued : Message.append append ∈ before.network) :
     CommittedPrefix before.commits ((before.nodes append.recipient).receiveAppend append).committed
       ((before.nodes append.recipient).receiveAppend append).entries := by
-  let old := before.nodes append.recipient
-  cases accepted : (old.planReceive append).2 with
-  | none => simpa [old, Node.receiveAppend, show ((before.nodes append.recipient).planReceive append).2 = none from accepted]
-              using known.disk append.recipient
-  | some edit =>
-    obtain ⟨index, samePrefix⟩ := Node.receiveAppend_committed accepted
-    let matched := min append.request.leaderCommit append.through
-    by_cases advances : old.committed < matched
-    · have learned : (old.receiveAppend append).committed = matched := index.trans (Nat.max_eq_right (Nat.le_of_lt advances))
-      rw [learned]
-      intro positive
-      obtain ⟨sent, reached, path, ⟨prev, count, made⟩, announced⟩ := known.network append queued
-      obtain ⟨record, member, fits, covered⟩ := announced (Nat.lt_of_lt_of_le positive (Nat.min_le_left _ _))
-      have within := Nat.le_trans (Nat.min_le_left append.request.leaderCommit append.through) fits
-      have through := reached.accepted_append_matches_sent_log path made accepted
-      have source := List.prefix_iff_eq_take.mp ((List.take_prefix_take_left
-        (Nat.min_le_left append.request.leaderCommit append.through)).trans covered)
-      rw [List.length_take_of_le within] at source
-      exact ⟨record, member, within, source ▸ (List.take_prefix_take_left (Nat.min_le_right _ _)).trans through⟩
-    · have same : (old.receiveAppend append).committed = old.committed := index.trans
-        (Nat.max_eq_left (Nat.le_of_not_gt advances))
-      exact (known.disk append.recipient).carry (List.Subset.refl _) same samePrefix
+  obtain ⟨sent, reached, path, ⟨prev, count, made⟩, advertised⟩ := known.network append queued
+  exact Node.receiveAppend_knows_commit (known.disk append.recipient) advertised
+    (fun _ accepted => reached.accepted_append_matches_sent_log path made accepted)
 
 private theorem knows_step {voters before after action} (reached : StorageReached voters before)
     (known : KnowsCommits voters before) (taken : step voters before action = some after) : KnowsCommits voters after := by
