@@ -1700,6 +1700,21 @@ example {run : Run} (played : play winBeforeOldCommit = some run) {win : Win} (w
     record.entries <+: win.entries :=
   (play_reaches winBeforeOldCommit .initial played).safe_history.leader_complete win won record committed older
 
+#guard (play (beforeOldCommit ++ [.send 1 2 3 0, .append 0])).map (fun run =>
+    ((rules.membership (run.cluster.nodes 1)).configuration, (run.cluster.nodes 2).hard.term,
+      run.cluster.network[0]?.any (fun | .acknowledged _ => true | _ => false))) = some (.stable [2], 2, false)
+
+example {run : Run} (played : play beforeOldCommit = some run) {campaign : Campaign}
+    (active : (run.cluster.nodes 1).campaign = some campaign)
+    (electedHere : elected (run.startingVoters 1) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    (contacts : Peer → Bool) (quorum : hasQuorum (rules.membership (run.cluster.nodes 1)).configuration contacts = true)
+    (fresh : ∀ voter, contacts voter = true → ∃ written, Continues rules run written ∧
+      (written.cluster.nodes voter).hard.term = campaign.term) {win : Win} (won : win ∈ run.wins)
+    (higher : campaign.term < win.campaign.term) : False :=
+  UInt64.not_le.mpr higher ((play_reaches _ .initial played).read_contacts_exclude_higher_win
+    1 active electedHere ready contacts quorum fresh win won)
+
 private def relearnAfterHandoff : List Event := secondHandoff ++ [.restart 2] ++ ship 3 2 6 1
 
 #guard (play relearnAfterHandoff).map (fun run => (((run.cluster.nodes 2).committed, (run.cluster.nodes 3).committed),

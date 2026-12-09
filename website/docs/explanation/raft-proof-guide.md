@@ -390,8 +390,11 @@ that order to the apply cursor at a successful callback.
 
 `Changing.Reached.read_floor_without_higher_win` compares the live
 leader's commit index with every prior commit. It requires a commit in
-the leader's term and no recorded win in a higher term. A fresh round
-still has to rule out a higher win across voter changes.
+the leader's term and no recorded win in a higher term.
+`Changing.Reached.read_contacts_exclude_higher_win` rules out a higher
+win if a quorum has the reader's term on disk in the read interval.
+The lowest higher win shares a majority side with the reader. A voter
+in both quorums could not go back to the reader's term.
 
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its

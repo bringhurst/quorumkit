@@ -5194,15 +5194,11 @@ theorem Reached.commit_prefixes_compare {rules : Rules} {run : Run} (reached : R
       (Nat.lt_of_not_ge fun order => inOrder (UInt64.le_iff_toNat_le.mpr order))
     exact Or.inr (reached.commit_prefix_in_newer_term second first older)
 
-/-- A live leader that has committed in its term knows every commit
-recorded so far if no higher term has elected a leader. A fresh read
-round still needs to rule out such a win. -/
-theorem Reached.read_floor_without_higher_win {rules : Rules} {run : Run} (reached : Reached rules run)
+private theorem Reached.read_floor_through_term {rules : Rules} {run : Run} (reached : Reached rules run)
     (leader : Peer) {campaign : Campaign} (active : (run.cluster.nodes leader).campaign = some campaign)
     (electedHere : elected (run.startingVoters leader) campaign = true)
     (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
-    (noHigher : ∀ win ∈ run.wins, win.campaign.term ≤ campaign.term)
-    {prior : CommitRecord} (recorded : prior ∈ run.cluster.commits) :
+    {prior : CommitRecord} (recorded : prior ∈ run.cluster.commits) (through : prior.term ≤ campaign.term) :
     prior.entries.length ≤ (run.cluster.nodes leader).committed := by
   obtain ⟨reader, reading, _, ballot, _⟩ := reached.live_winner leader active electedHere
   have diskTerm := reached.ballots_at_term leader campaign active
@@ -5219,11 +5215,23 @@ theorem Reached.read_floor_without_higher_win {rules : Rules} {run : Run} (reach
     rw [sameLeader, List.length_take] at fits
     exact Nat.le_trans fits (Nat.min_le_left _ _)
 
-  obtain ⟨writer, wrote, _, term⟩ := reached.commit_writer_in_term recorded
-  rcases UInt64.lt_or_eq_of_le (term ▸ noHigher writer wrote) with older | same
+  rcases UInt64.lt_or_eq_of_le through with older | same
   · obtain ⟨current, chosen, term⟩ := ready
     exact Nat.le_trans (reached.commit_prefix_in_newer_term recorded chosen (term.symm ▸ older)).length_le (inTerm chosen term)
   · exact inTerm recorded same
+
+/-- A live leader that has committed in its term knows every commit
+recorded so far if no higher term has elected a leader. A fresh read
+round still needs to rule out such a win. -/
+theorem Reached.read_floor_without_higher_win {rules : Rules} {run : Run} (reached : Reached rules run)
+    (leader : Peer) {campaign : Campaign} (active : (run.cluster.nodes leader).campaign = some campaign)
+    (electedHere : elected (run.startingVoters leader) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    (noHigher : ∀ win ∈ run.wins, win.campaign.term ≤ campaign.term)
+    {prior : CommitRecord} (recorded : prior ∈ run.cluster.commits) :
+    prior.entries.length ≤ (run.cluster.nodes leader).committed := by
+  obtain ⟨writer, wrote, _, term⟩ := reached.commit_writer_in_term recorded
+  exact reached.read_floor_through_term leader active electedHere ready recorded (term ▸ noHigher writer wrote)
 
 private theorem take_eq_of_common_prefix {entries a b : List Entry} {through : Nat}
     (fits : through ≤ entries.length) (left : entries <+: a) (right : entries <+: b) : a.take through = b.take through := by
@@ -5319,5 +5327,97 @@ theorem Reached.known_commit_matches_record {rules : Rules} {run : Run} (reached
   rcases reached.commit_prefixes_compare chosen recorded with intoRecord | intoSource
   · exact disk.trans (take_eq_of_common_prefix (Nat.le_trans known fits) (List.prefix_refl _) intoRecord)
   · exact disk.trans (take_eq_of_common_prefix covered intoSource (List.prefix_refl _))
+
+/-- The lowest higher win shares a majority side with the reader.
+The winner starts with the commits that drained the reader's voter
+writes. Its own voter writes come from terms no higher than the
+reader's, so their drained commits are on the reader's disk. -/
+theorem Reached.lowest_higher_win_shares_side {rules : Rules} {run : Run} (reached : Reached rules run)
+    (leader : Peer) {campaign : Campaign} (active : (run.cluster.nodes leader).campaign = some campaign)
+    (electedHere : elected (run.startingVoters leader) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    {win : Win} (won : win ∈ run.wins) (higher : campaign.term < win.campaign.term)
+    (least : ∀ other ∈ run.wins, campaign.term < other.campaign.term → win.campaign.term ≤ other.campaign.term) :
+    ∃ side, (rules.membership (run.cluster.nodes leader)).configuration.HasSide side ∧ win.configuration.HasSide side := by
+  have safe := reached.safe_history
+  obtain ⟨voters, origin⟩ := reached.winner_voters_from_commit safe.unique_writes won
+  rw [voters]
+  apply (reached.disk_voters_from_commit safe.unique_writes leader).common_side origin
+  · intro write _ _ copied _ record committed drained
+    have onReader : write.entry ∈ (run.cluster.nodes leader).entries := copied.subset (by simp)
+    have written := (reached.ballots_at_term leader campaign active).symm ▸ (reached.disk_terms leader).past write.entry onReader
+    exact drained.covers.trans (safe.leader_complete win won record committed
+      (UInt64.lt_of_le_of_lt (UInt64.le_trans drained.term written) higher))
+  · intro write original _ copied _ record committed drained
+    have onWinner : write.entry ∈ win.entries := copied.subset (by simp)
+    have below := reached.winner_entries_before_term won write.entry onWinner
+    obtain ⟨writer, saved, _, term, _⟩ := reached.write_has_winner original
+    have written : write.entry.term ≤ campaign.term := UInt64.not_lt.mp fun newer =>
+      UInt64.not_le.mpr below (term ▸ least writer saved (term.symm ▸ newer))
+    have known := reached.read_floor_through_term leader active electedHere ready committed (UInt64.le_trans drained.term written)
+    have same := reached.known_commit_matches_record committed leader known (Nat.le_refl _)
+    exact drained.covers.trans (List.prefix_iff_eq_take.mpr (by simpa using same.symm))
+
+private theorem least_higher_win {wins : List Win} {term : UInt64}
+    (existsWin : ∃ win ∈ wins, term < win.campaign.term) :
+    ∃ win ∈ wins, term < win.campaign.term ∧
+      ∀ other ∈ wins, term < other.campaign.term → win.campaign.term ≤ other.campaign.term := by
+  induction wins with
+  | nil => simp at existsWin
+  | cons head tail ih =>
+    by_cases below : ∃ win ∈ tail, term < win.campaign.term
+    · obtain ⟨least, found, higher, lower⟩ := ih below
+      by_cases first : term < head.campaign.term
+      · rcases UInt64.le_total head.campaign.term least.campaign.term with headLeast | tailLeast
+        · refine ⟨head, by simp, first, ?_⟩
+          intro other member above
+          rcases List.mem_cons.mp member with rfl | later
+          · exact UInt64.le_refl _
+          · exact UInt64.le_trans headLeast (lower other later above)
+        · refine ⟨least, List.mem_cons_of_mem _ found, higher, ?_⟩
+          intro other member above
+          rcases List.mem_cons.mp member with rfl | later
+          · exact tailLeast
+          · exact lower other later above
+      · refine ⟨least, List.mem_cons_of_mem _ found, higher, ?_⟩
+        intro other member above
+        rcases List.mem_cons.mp member with rfl | later
+        · exact (first above).elim
+        · exact lower other later above
+    · obtain ⟨win, member, higher⟩ := existsWin
+      rcases List.mem_cons.mp member with rfl | later
+      · refine ⟨win, by simp, higher, ?_⟩
+        intro other member above
+        rcases List.mem_cons.mp member with rfl | later
+        · exact UInt64.le_refl _
+        · exact (below ⟨other, later, above⟩).elim
+      · exact (below ⟨win, later, higher⟩).elim
+
+/-- If each peer in a read quorum has the reader's term on disk at or
+since invocation, there was no higher win at invocation. The first
+higher term would have a voter in both quorums. Its durable vote rules
+out the lower term at that voter for the rest of the history. -/
+theorem Reached.read_contacts_exclude_higher_win {rules : Rules} {run : Run} (reached : Reached rules run)
+    (leader : Peer) {campaign : Campaign} (active : (run.cluster.nodes leader).campaign = some campaign)
+    (electedHere : elected (run.startingVoters leader) campaign = true)
+    (ready : ∃ record ∈ run.cluster.commits, record.term = campaign.term)
+    (contacts : Peer → Bool) (quorum : hasQuorum (rules.membership (run.cluster.nodes leader)).configuration contacts = true)
+    (fresh : ∀ voter, contacts voter = true → ∃ written, Continues rules run written ∧
+      (written.cluster.nodes voter).hard.term = campaign.term) :
+    ∀ win ∈ run.wins, win.campaign.term ≤ campaign.term := by
+  intro win won
+  apply UInt64.not_lt.mp
+  intro higher
+  obtain ⟨first, recorded, laterTerm, least⟩ := least_higher_win ⟨win, won, higher⟩
+  obtain ⟨side, readerSide, winSide⟩ := reached.lowest_higher_win_shares_side leader active electedHere ready recorded laterTerm least
+  obtain ⟨election, grants⟩ := reached.winning_quorum recorded
+  obtain ⟨voter, _, heard, voted⟩ := quorums_intersect_on _ _ side _ _ readerSide winSide quorum election
+  obtain ⟨written, later, term⟩ := fresh voter heard
+  have held := reached.grant_ledger.durable _ (grants voter (List.contains_iff_mem.mp voted))
+  have onDisk : first.campaign.term ≤ (run.cluster.nodes voter).hard.term := by
+    rcases held with earlier | ⟨same, _⟩
+    · exact UInt64.le_of_lt earlier
+    · exact same ▸ UInt64.le_refl _
+  exact UInt64.not_le.mpr laterTerm (term ▸ UInt64.le_trans onDisk (later.progress voter).term)
 
 end QuorumKit.ClusterHistory.Changing
