@@ -5235,6 +5235,31 @@ theorem Reached.commit_entry_origin {rules : Rules} {run : Run} (reached : Reach
   obtain ⟨write, member, index, same⟩ := source.disk_entry_origin present
   exact ⟨write, path.keeps_proposals member, index, same⟩
 
+/-- A new proposal cannot commit at an index that was committed when
+its caller invoked the write. Compare the two commits and find the
+original write at that index. -/
+theorem Continues.new_proposal_after_invocation {rules : Rules} {invocation response : Run}
+    (later : Continues rules invocation response) (atInvocation : Reached rules invocation)
+    {write : Proposal} (fresh : write ∉ invocation.cluster.proposals) (wrote : write ∈ response.cluster.proposals)
+    {record : CommitRecord} (recorded : record ∈ response.cluster.commits)
+    (committed : record.entries[write.prior.length]? = some write.entry)
+    {prior : CommitRecord} (earlier : prior ∈ invocation.cluster.commits) :
+    prior.entries.length ≤ write.prior.length := by
+  apply Nat.le_of_not_gt
+  intro before
+  have reached := later.reached atInvocation
+  have earlierEntry : prior.entries[write.prior.length]? = some write.entry := by
+    rcases reached.commit_prefixes_compare (later.keeps_commits earlier) recorded with intoRecord | intoPrior
+    · rw [List.getElem?_eq_getElem before]
+      exact (List.prefix_iff_getElem?.mp intoRecord _ before).symm.trans committed
+    · have inside := (List.getElem?_eq_some_iff.mp committed).1
+      rw [List.getElem?_eq_getElem inside] at committed
+      exact (List.prefix_iff_getElem?.mp intoPrior _ inside).trans committed
+  obtain ⟨original, member, slot, entry⟩ := atInvocation.commit_entry_origin earlier earlierEntry
+  have same := reached.safe_history.unique_writes original (later.keeps_proposals member) write wrote
+    (congrArg Entry.term entry) slot
+  exact fresh (same ▸ member)
+
 /-- A commit can name a prefix after the writer's disk no longer has
 it. Compare the disk at the commit step with the receiver's disk now. -/
 theorem Reached.commit_matches_disk {rules : Rules} {run : Run} (reached : Reached rules run)
