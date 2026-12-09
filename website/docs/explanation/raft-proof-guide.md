@@ -402,6 +402,9 @@ has to apply through that index.
 prefix in the caller's interval. It uses the caller's invocation or
 the first commit through the observed index. The host reads the value
 from that applied cursor.
+`Changing.execute_client_schedule` replays observed values and all
+committed writes in one sequence. Barriers and voter entries still take
+log slots. They do not change the application value.
 
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its

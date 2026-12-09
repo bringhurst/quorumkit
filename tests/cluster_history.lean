@@ -1930,6 +1930,24 @@ example {app : AppliedRun} (played : installImage.foldlM (AppliedRun.step rules)
   obtain ⟨after, replayed, _, cursor, covered⟩ := reached.restore_matches_replay 2 online advances known recorded fits
   exact ⟨after, replayed, cursor, covered 7 (by decide)⟩
 
+private def lastValue : Client.Machine Nat := { initial := 0, write := fun _ command => command }
+
+#guard (play secondHandoff).map (fun run =>
+    let schedule := Client.scheduleFrom [⟨7, 8, 301⟩] 0 (run.clientLog rules)
+    (schedule, lastValue.executeAll lastValue.initial (schedule.map Client.Scheduled.call))) =
+    some ([.write 8 301, .read ⟨7, 8, 301⟩], (301, [.written, .value 301]))
+
+example {run : Run} {app : AppliedRun} (invoked : play firstHandoff = some run)
+    (replayed : replayImage.foldlM (AppliedRun.step rules) {} = some app) (continued : Continues rules run app.run)
+    (cursor : app.applied 2 = 8) (known : 8 ≤ (app.run.cluster.nodes 2).committed)
+    (covered : (committedEntries run.cluster.commits).length ≤ 8)
+    (value : 301 = ((app.run.cluster.nodes 2).entries.take 8).foldl (rules.applyClient lastValue) lastValue.initial) :
+    Client.Scheduled.read ⟨7, 8, 301⟩ ∈ Client.scheduleFrom [⟨7, 8, 301⟩] 0 (app.run.clientLog rules) := by
+  have observed : ReadInHistory rules lastValue app.run ⟨7, 8, 301⟩ :=
+    ReadInHistory.of_applied (play_reaches _ .initial invoked) (applied_play_reaches _ .initial replayed)
+      continued .here 2 cursor.symm (by decide) covered known value
+  exact observed.scheduled (by simp)
+
 #guard (play firstHandoff).map (fun run => (committedEntries run.cluster.commits).length) = some 3
 
 example {call : Run} {app : AppliedRun} (invoked : play firstHandoff = some call)
