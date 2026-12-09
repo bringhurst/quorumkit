@@ -215,9 +215,18 @@ leaders with different voters is still open.
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
 and the entry in the leader's term at the end of that prefix. The leader
 counts scores under the latest configuration on disk, which can differ
-from the voters that elected it. The result identifies the scores used
-at the advance. A separate argument must link every counted score to a
-durable copy of the prefix.
+from the voters that elected it. Given original-write uniqueness,
+`Changing.Reached.commit_prefix_has_quorum` finds a durable copy of the
+chosen prefix for every voter whose score counted. The leader's own
+copy comes from its log at the advance. A follower's copy comes from
+its log when it acknowledged the write.
+
+`Changing.CommitChoice.shared_voter` finds a voter that wrote this
+prefix and later granted a vote to a winner. It needs the commit and
+the later election to require a majority of the same voter list.
+The result orders the copy and the vote. It does not show that the
+voter still had the prefix when it voted.
+
 `Changing.Reached.winner_start` finds the synced start of a recorded
 winner. The winner's voters and records come from that start. Counting
 votes can change the ballot's tally, and a disk edit that would change

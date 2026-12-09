@@ -1103,6 +1103,12 @@ inductive Continues (rules : Rules) (earlier : Run) : Run → Prop where
   | next {before after : Run} (prior : Continues rules earlier before) (event : Event)
       (taken : step rules before event = some after) : Continues rules earlier after
 
+theorem Continues.reached {rules : Rules} {before after : Run} (later : Continues rules before after)
+    (reached : Reached rules before) : Reached rules after := by
+  induction later with
+  | here => exact reached
+  | next _ event taken prior => exact .next prior event taken
+
 private theorem step_grants_subset {rules : Rules} {before after : Run} {event : Event}
     (taken : step rules before event = some after) : before.cluster.grants ⊆ after.cluster.grants := by
   by_cases start : ∃ peer write, event = .start peer write
@@ -2987,6 +2993,105 @@ theorem Reached.commit_has_quorum {rules : Rules} {run : Run} (reached : Reached
     · obtain ⟨before, after, source, later, committed, choice⟩ := ih old
       exact ⟨before, after, source, .next later event taken, committed, choice⟩
     · exact ⟨_, _, prior, .here, taken, choice⟩
+
+theorem CommitChoice.original_write {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (unique : UniqueWrites before.cluster.proposals) :
+    ∃ write ∈ before.cluster.proposals, write.entry.term = record.term ∧
+      write.prior ++ [write.entry] = record.entries := by
+  obtain ⟨entry, present, term⟩ := choice.currentEntry
+  obtain ⟨write, member, _, original, covered⟩ :=
+    (reached.prefix_origins unique).disk record.leader _ entry present
+  have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) choice.advanced
+  have index : record.index - 1 + 1 = record.index := by omega
+  rw [index, ← choice.chosen] at covered
+  exact ⟨write, member, (congrArg Entry.term original).trans term, covered⟩
+
+/-- A commit voter had the chosen prefix on disk in the leader's term
+at or before the commit choice. Each voter can have a different witness. -/
+def CommitCopy (rules : Rules) (before : Run) (record : CommitRecord) (voter : Peer) : Prop :=
+  ∃ disk, Reached rules disk ∧ Continues rules disk before ∧
+    (disk.cluster.nodes voter).hard.term = record.term ∧ record.entries <+: (disk.cluster.nodes voter).entries
+
+theorem CommitChoice.durable_match {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (unique : UniqueWrites before.cluster.proposals) (voter : Peer)
+    (matched : record.index ≤ (before.cluster.nodes record.leader).commitMatches record.leader voter) :
+    CommitCopy rules before record voter := by
+  by_cases self : voter = record.leader
+  · subst voter
+    refine ⟨before, reached, .here, choice.term, ?_⟩
+    rw [choice.chosen]
+    exact List.take_prefix _ _
+  · have score := matched
+    simp only [Node.commitMatches, self, ite_false] at score
+    have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) choice.advanced
+    obtain ⟨campaign, active, _⟩ := choice.election
+    obtain ⟨disk, saved, earlier, term, covered⟩ :=
+      reached.match_score_has_prefix unique record.leader voter active (Nat.lt_of_lt_of_le positive score)
+    refine ⟨disk, saved, earlier, term.trans choice.term, ?_⟩
+    rw [choice.chosen]
+    exact (List.take_prefix_take_left score).trans covered
+
+/-- When each term and offset names one original write, every recorded
+commit has a quorum that wrote the same prefix. The configuration is
+from the leader's disk at the commit step, not its election. -/
+theorem Reached.commit_prefix_has_quorum {rules : Rules} {run : Run} (reached : Reached rules run)
+    (unique : UniqueWrites run.cluster.proposals) {record : CommitRecord} (recorded : record ∈ run.cluster.commits) :
+    ∃ before after, Reached rules before ∧ Continues rules after run ∧
+      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record ∧
+      ∀ voter, record.index ≤ (before.cluster.nodes record.leader).commitMatches record.leader voter →
+        CommitCopy rules before record voter := by
+  obtain ⟨before, after, prior, later, taken, choice⟩ := reached.commit_has_quorum recorded
+  have path := (Continues.next .here (.commit record.leader) taken).trans later
+  exact ⟨before, after, prior, later, taken, choice,
+    choice.durable_match prior (unique.of_subset path.keeps_proposals)⟩
+
+private theorem Continues.grant_added {rules : Rules} {earlier last : Run} {grant : Grant}
+    (path : Continues rules earlier last) (absent : grant ∉ earlier.cluster.grants)
+    (recorded : grant ∈ last.cluster.grants) :
+    ∃ voting voted event, Continues rules earlier voting ∧
+      step rules voting event = some voted ∧ Continues rules voted last ∧
+      grant ∉ voting.cluster.grants ∧ grant ∈ voted.cluster.grants := by
+  induction path with
+  | here => exact (absent recorded).elim
+  | next prior event taken known =>
+    rename_i before after
+    by_cases old : grant ∈ before.cluster.grants
+    · obtain ⟨voting, voted, event, arrived, cast, later, missing, present⟩ := known old
+      exact ⟨voting, voted, event, arrived, cast, .next later _ taken, missing, present⟩
+    · exact ⟨before, after, event, prior, taken, .here, old, recorded⟩
+
+/-- If the commit and a later-term election require a majority of the
+same list, a shared voter wrote the committed prefix before voting. -/
+theorem CommitChoice.shared_voter {rules : Rules} {before last : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (unique : UniqueWrites before.cluster.proposals) (path : Continues rules before last)
+    {win : Win} (won : win ∈ last.wins) (laterTerm : record.term < win.campaign.term)
+    {side : List Peer} (commitSide : (rules.membership (before.cluster.nodes record.leader)).configuration.HasSide side)
+    (electionSide : win.configuration.HasSide side) :
+    ∃ voter ∈ side, voter ∈ win.campaign.votes ∧
+      ∃ disk voting voted event, Reached rules disk ∧ Continues rules disk before ∧
+        (disk.cluster.nodes voter).hard.term = record.term ∧ record.entries <+: (disk.cluster.nodes voter).entries ∧
+        Continues rules disk voting ∧ step rules voting event = some voted ∧ Continues rules voted last ∧
+        (⟨voter, win.campaign.term, win.campaign.candidate⟩ : Grant) ∉ voting.cluster.grants ∧
+        (⟨voter, win.campaign.term, win.campaign.candidate⟩ : Grant) ∈ voted.cluster.grants := by
+  obtain ⟨electedHere, supported⟩ := (path.reached reached).winning_quorum won
+  obtain ⟨voter, member, matched, counted⟩ :=
+    quorums_intersect_on _ _ side _ _ commitSide electionSide choice.quorum electedHere
+  have voted := List.contains_iff_mem.mp counted
+  obtain ⟨disk, saved, earlier, diskTerm, log⟩ := choice.durable_match reached unique voter (of_decide_eq_true matched)
+  let grant : Grant := ⟨voter, win.campaign.term, win.campaign.candidate⟩
+  have absent : grant ∉ disk.cluster.grants := by
+    intro granted
+    have held := saved.grant_ledger.durable grant granted
+    rcases held with past | ⟨same, _⟩
+    · exact (UInt64.lt_asymm laterTerm (diskTerm ▸ past)).elim
+    · exact (UInt64.ne_of_lt laterTerm (same.trans diskTerm).symm).elim
+  obtain ⟨voting, granted, event, arrived, cast, later, missing, present⟩ :=
+    (earlier.trans path).grant_added absent (supported voter voted)
+  exact ⟨voter, member, voted, disk, voting, granted, event, saved, earlier, diskTerm, log,
+    arrived, cast, later, missing, present⟩
 
 /-! ## The voters and log that a winner started with -/
 

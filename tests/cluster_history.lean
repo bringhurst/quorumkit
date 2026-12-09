@@ -1125,6 +1125,13 @@ private def firstHandoff : List Event :=
     (win.campaign.candidate, win.campaign.term, win.configuration)) =
     some [(2, 3, .stable [2]), (1, 1, .stable [1])]
 
+#guard (play firstHandoff).bind (fun run => do
+    let record ← run.cluster.commits.head?
+    let win ← run.wins.head?
+    some (record.leader, record.term, record.entries.map Entry.command, win.campaign.votes,
+      (run.cluster.nodes 2).entries.map Entry.command)) =
+  some (1, 1, [100, 101, 102], [2], [100, 101, 102])
+
 -- A failed write does not add a reply. After a successful replay the
 -- leader can count the reply even if the follower has since stopped.
 private def queuedFinalReply : List Event :=
@@ -1209,6 +1216,22 @@ example {run : Run} (played : play carriedFinalScore = some run)
   obtain ⟨written, saved, earlier, _, covered⟩ :=
     (play_reaches _ .initial played).match_score_has_prefix unique 1 2 active positive
   exact ⟨written, saved, earlier, score ▸ covered⟩
+
+-- The old leader can still commit the final configuration with the
+-- new voter's saved score. Its next entry has not reached that voter.
+#guard (play (carriedFinalScore ++ [.commit 1])).bind (fun run => do
+    let record ← run.cluster.commits.head?
+    some (record.leader, record.term, record.index, record.entries.map Entry.command)) =
+  some (1, 1, 3, [100, 101, 102])
+
+example {run : Run} (played : play (carriedFinalScore ++ [.commit 1]) = some run)
+    (unique : UniqueWrites run.cluster.proposals) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) :
+    ∃ before after, Reached rules before ∧ Continues rules after run ∧
+      step rules before (.commit record.leader) = some after ∧ CommitChoice rules before record ∧
+      ∀ voter, record.index ≤ (before.cluster.nodes record.leader).commitMatches record.leader voter →
+        CommitCopy rules before record voter :=
+  (play_reaches _ .initial played).commit_prefix_has_quorum unique recorded
 
 /-- With both changed voters offline, the third set can still order a
 command. It was elected from the final configuration on its disk. -/
