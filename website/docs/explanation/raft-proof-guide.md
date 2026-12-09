@@ -216,6 +216,14 @@ a durable copy of the matched prefix, even if the follower has changed
 its log since acceptance. Establishing original-write uniqueness across
 leaders with different voters is still open.
 
+Under that same premise, `Changing.Reached.node_commit_has_prefix`
+traces a replica's known commit to a leader commit with the same
+commands. A queued append carries the sender's commit at send time.
+A follower can learn it after reopen if the append still matches.
+`Changing.Reached.configuration_write_after_commit` uses this result
+to trace a nonempty log before a voter change to the earlier commit
+that drained it.
+
 `Changing.Reached.commit_has_quorum` finds the step that advanced commit
 and the entry in the leader's term at the end of that prefix. The leader
 counts scores under the latest configuration on disk, which can differ
