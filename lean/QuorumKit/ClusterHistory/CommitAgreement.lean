@@ -116,7 +116,7 @@ theorem committedEntries_source (commits : List CommitRecord) :
       · exact Or.inl empty
       · exact Or.inr ⟨previous, List.mem_cons_of_mem _ member, same⟩
 
-private theorem committedEntries_length {commits : List CommitRecord} {record : CommitRecord}
+theorem committedEntries_length {commits : List CommitRecord} {record : CommitRecord}
     (member : record ∈ commits) : record.entries.length ≤ (committedEntries commits).length := by
   induction commits with
   | nil => simp at member

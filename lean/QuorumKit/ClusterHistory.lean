@@ -24,6 +24,7 @@ import QuorumKit.ClusterHistory.Runtime.MembershipCampaign
 import QuorumKit.ClusterHistory.Runtime.MembershipCommit
 import QuorumKit.ClusterHistory.Runtime.MembershipOverlap
 import QuorumKit.ClusterHistory.Runtime.ChangingApplication
+import QuorumKit.ClusterHistory.Runtime.ChangingObservations
 import QuorumKit.ClusterHistory.Runtime.ChangingReads
 import QuorumKit.ClusterHistory.Runtime.ChangingSnapshots
 import QuorumKit.ClusterHistory.Runtime.ChangingVoters
