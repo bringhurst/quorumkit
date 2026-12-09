@@ -94,13 +94,51 @@ theorem mergeAfter_from_one {Entry : Type} (termOf : Entry → UInt64)
       rw [batchLength]
       exact (List.prefix_append_right_inj _).mpr covered
 
-private theorem mergeSuffix_keeps_prefix {Entry : Type} (termOf : Entry → UInt64) (committed : Nat)
+/-- An incoming prefix already on disk leaves the suffix untouched. -/
+theorem mergeSuffix_keeps_prefix {Entry : Type} (termOf : Entry → UInt64) (committed : Nat)
     {incoming old : List Entry} (alreadyThere : incoming <+: old) :
     mergeSuffix termOf committed old incoming = some old := by
   obtain ⟨rest, rfl⟩ := alreadyThere
   induction incoming generalizing committed with
   | nil => simp [mergeSuffix]
   | cons head incoming ih => simp [mergeSuffix, ih]
+
+/-- When the request covers commit and differs from the local log, the
+first conflict starts past commit. The merged log is the incoming log.
+Term equality must identify the same entry at every compared position. -/
+theorem mergeSuffix_replaces_at_conflict {Entry : Type} (termOf : Entry → UInt64)
+    {old incoming : List Entry} {committed : Nat} (covered : committed ≤ incoming.length)
+    (prefixEq : old.take committed = incoming.take committed) (shared : TermsIdentify termOf old incoming)
+    (changed : ¬ incoming <+: old) : mergeSuffix termOf committed old incoming = some incoming := by
+  induction incoming generalizing old committed with
+  | nil => exact (changed List.nil_prefix).elim
+  | cons first incoming ih =>
+    cases old with
+    | nil =>
+      have empty : committed = 0 := by
+        cases committed <;> simp_all
+      simp [mergeSuffix, empty]
+    | cons oldFirst old =>
+      by_cases same : termOf oldFirst = termOf first
+      · have equal := shared 0 oldFirst first rfl rfl same
+        subst oldFirst
+        have inside : committed.pred ≤ incoming.length := by
+          simp only [List.length_cons] at covered
+          rw [Nat.pred_eq_sub_one]
+          omega
+        have restEq : old.take committed.pred = incoming.take committed.pred := by
+          cases committed <;> simp_all
+        have rest : TermsIdentify termOf old incoming :=
+          fun offset x y before sent term => shared (offset + 1) x y before sent term
+        have replaced := ih inside restEq rest (fun tail => changed (List.cons_prefix_cons.mpr ⟨rfl, tail⟩))
+        simpa [mergeSuffix] using congrArg (Option.map (first :: ·)) replaced
+      · have empty : committed = 0 := by
+          cases committed with
+          | zero => rfl
+          | succ count =>
+            have head := (List.cons.inj (show oldFirst :: old.take count = first :: incoming.take count from prefixEq)).1
+            exact (same (congrArg termOf head)).elim
+        simp [mergeSuffix, same, empty]
 
 /-- A request from a log that agrees with the protected prefix cannot
 remove it. If the batch ends inside the prefix, it only matches entries.
