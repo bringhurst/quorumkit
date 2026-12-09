@@ -1070,6 +1070,22 @@ example {run : Run} (played : play firstJoint = some run) {record : CommitRecord
   obtain ⟨before, _, reached, _, _, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
   exact ⟨before, choice.original_write reached⟩
 
+#guard (play firstJoint).bind (fun run => do
+    let later ← run.cluster.commits[0]?
+    let earlier ← run.cluster.commits[1]?
+    let voters := rules.membership { entries := later.entries }
+    let atCut := rules.membership { entries := earlier.entries }
+    some (voters.index, atCut.index, atCut.configuration.transitionSide)) = some (2, 0, [1])
+
+example {run : Run} (played : play firstJoint = some run) {record : CommitRecord}
+    (recorded : record ∈ run.cluster.commits) (unique : UniqueWrites run.cluster.proposals) :
+    ∃ before : Run, (∀ older ∈ before.cluster.commits, older ∈ run.cluster.commits) ∧
+      VotersFromCommit rules before record.entries (rules.membership { entries := record.entries }) := by
+  obtain ⟨before, _, reached, later, taken, choice⟩ := (play_reaches _ .initial played).commit_has_quorum recorded
+  have path := (Continues.next .here _ taken).trans later
+  exact ⟨before, fun _ member => path.keeps_commits member,
+    choice.voters_from_commit reached (unique.of_subset path.keeps_proposals)⟩
+
 -- The receiver relearns commit from a heartbeat queued before both
 -- replicas stopped. The sending leader does not need to reopen.
 private def learnedJointAfterReopen : List Event :=

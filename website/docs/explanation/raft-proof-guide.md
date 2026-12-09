@@ -286,6 +286,12 @@ oldest win in the election term that could lack the commit. Wins in
 that term before its shared vote already have the prefix. The common
 majority side is still a premise.
 
+`Changing.CommitChoice.voters_from_commit` locates the authorizing
+configuration write inside the chosen prefix. The commit that drained
+that write's prior log was already recorded at the commit choice.
+`Changing.CommitChoice.side_after_prior_commits` uses those earlier
+records to pick a majority side at a common prefix.
+
 `Changing.Reached.grant_compares_winner` connects each counted grant
 at its disk write to the log recorded with the win. A self vote uses
 the same disk log on both sides of the comparison.
