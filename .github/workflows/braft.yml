@@ -75,16 +75,54 @@ jobs:
           ctest --test-dir interop-build --output-on-failure -L '^interop$'
           ctest --test-dir interop-build --output-on-failure --no-tests=error -R '^quorumkit-sync-recovery$'
 
-          cmake --install interop-build --prefix "$RUNNER_TEMP/quorumkit-stage"
+      - name: Pack and verify the installed SDK
+        shell: bash
+        env:
+          STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
+          STOCK_SOURCE: ${{ runner.temp }}/stock-raft/src
+        run: |
+          export PKG_CONFIG_PATH="$STOCK_PREFIX/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
+          stage="$RUNNER_TEMP/quorumkit-stage"
+          package="$RUNNER_TEMP/quorumkit-package"
           prefix="$RUNNER_TEMP/quorumkit-installed"
-          mv "$RUNNER_TEMP/quorumkit-stage" "$prefix"
+          archive="quorumkit-stock-$(git rev-parse HEAD)-$(uname -m)-linux.tar.gz"
+
+          cmake --install interop-build --prefix "$stage"
+          mkdir "$package" "$prefix"
+          (
+            cd "$package"
+            tar -czf "$archive" -C "$stage" .
+            sha256sum "$archive" > "$archive.sha256"
+            sha256sum --check "$archive.sha256"
+            tar -xzf "$archive" -C "$prefix"
+          )
+          rm -rf -- "$stage"
+
           licenses="$prefix/share/licenses/QuorumKit/braft"
-          cmp "$RUNNER_TEMP/stock-raft/src/braft/LICENSE" "$licenses/LICENSE"
-          cmp "$RUNNER_TEMP/stock-raft/src/braft/src/braft/raft.proto" "$licenses/braft/raft.proto"
+          cmp "$STOCK_SOURCE/braft/LICENSE" "$licenses/LICENSE"
+          for schema in "$licenses"/braft/*.proto; do
+            cmp "$STOCK_SOURCE/braft/src/braft/${schema##*/}" "$schema"
+          done
+
+          {
+            printf 'quorumkit=%s\n' "$(git rev-parse HEAD)"
+            printf 'quorumkit_tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+            printf 'brpc=%s\n' "$(git -C "$STOCK_SOURCE/brpc" rev-parse HEAD)"
+            printf 'braft=%s\n' "$(git -C "$STOCK_SOURCE/braft" rev-parse HEAD)"
+            (cd "$STOCK_SOURCE" && sha256sum braft-gcc.patch)
+            printf 'runner=%s-%s\n' "${ImageOS:?}" "${ImageVersion:?}"
+            uname -srm
+            c++ --version
+            lean --version
+            dpkg-query -W libgflags-dev libleveldb-dev libsnappy-dev libprotobuf-dev \
+              libprotoc-dev protobuf-compiler libssl-dev zlib1g-dev
+          } > "$package/inputs.txt"
+
           cmake -S tests/install -B consumer-build -G Ninja -DTEST_BRAFT_RPC=ON -DTEST_BRAFT_NODE=ON \
             -DCMAKE_PREFIX_PATH="$prefix;$STOCK_PREFIX"
           cmake --build consumer-build --parallel 4
-          ctest --test-dir consumer-build --output-on-failure
+          ctest --test-dir consumer-build --output-on-failure --no-tests=error
       - name: Build the Node shim without source protos
         env:
           STOCK_PREFIX: ${{ runner.temp }}/stock-raft/install
@@ -94,3 +132,11 @@ jobs:
           cmake -S . -B interop-build -DQUORUMKIT_BRAFT_PROTO_DIR=
           cmake --build interop-build --parallel 4 --target quorumkit_braft_cpp_node_test
           ctest --test-dir interop-build --output-on-failure --no-tests=error -R '^quorumkit-braft-cpp-node$'
+      - name: Upload the stock interop SDK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: quorumkit-stock-sdk
+          path: ${{ runner.temp }}/quorumkit-package/
+          if-no-files-found: error
+          compression-level: 0

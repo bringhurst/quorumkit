@@ -112,6 +112,11 @@ Check that `QuorumKit_DIR` in `CMakeCache.txt` points inside `relocated`.
 Keep the archive, checksum, and build inputs together. Use that same
 archive when building and qualifying the host.
 
+The Linux stock interop workflow publishes a `quorumkit-stock-sdk`
+artifact on master. Its archive uses the braft headers and system
+packages listed in `inputs.txt`. Use a matching host build for that
+archive. Build and qualify a new SDK when the host uses other inputs.
+
 ## Observe a replica
 
 The [observability example](https://github.com/bringhurst/quorumkit/tree/master/examples/observability)
