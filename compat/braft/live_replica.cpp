@@ -445,7 +445,14 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
     RpcPacket response;
     if (method != RpcMethod::kInstallSnapshot) {
-      const auto ec = driver->Receive(Now(), method, packet, response);
+      const auto now = Now();
+      const auto ec = driver->Receive(now, method, packet, response);
+      if (method == RpcMethod::kAppendEntries && options.replica.group_id == "catchup" &&
+          std::getenv("QUORUMKIT_TRACE_CATCHUP")) {
+        std::fprintf(stderr, "%ju %s receive append done=%ju error=%d\n", uintmax_t(now),
+                     options.replica.local_peer.c_str(), uintmax_t(Now()), ec.value());
+      }
+
       reply(ec, std::move(response));
       return;
     }
