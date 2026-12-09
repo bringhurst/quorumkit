@@ -3222,7 +3222,7 @@ private theorem StepWrites.keeps_proposals {rules : Rules} {before after : Run} 
   · rw [localWrite.added]
     exact List.mem_cons_of_mem _ member
 
-private theorem Continues.keeps_proposals {rules : Rules} {before after : Run}
+theorem Continues.keeps_proposals {rules : Rules} {before after : Run}
     (later : Continues rules before after) : before.cluster.proposals ⊆ after.cluster.proposals := by
   induction later with
   | here => exact List.Subset.refl _
@@ -3656,14 +3656,21 @@ theorem Reached.failed_same_writer_append_keeps_prefix {rules : Rules} {run afte
   cases Message.append.inj (Option.some.inj (selected.symm.trans queued))
   simpa [Cluster.update] using failed_append_keeps_shared_prefix made copied comparable stopped
 
+/-- Writes by one leader in one term extend the same log. -/
+theorem Reached.same_writer_prefix_le {rules : Rules} {run : Run} (reached : Reached rules run)
+    {a b : Proposal} (first : a ∈ run.cluster.proposals) (second : b ∈ run.cluster.proposals)
+    (writer : a.leader = b.leader) (term : a.entry.term = b.entry.term) (index : a.prior.length ≤ b.prior.length) :
+    a.prior ++ [a.entry] <+: b.prior ++ [b.entry] :=
+  reached.write_indexes.ordered a first b second writer term index
+
 /-- A single writer cannot reuse an index in its term. Uniqueness
 across different writers still needs election safety. -/
 theorem Reached.writes_same_writer_term_index {rules : Rules} {run : Run} (reached : Reached rules run)
     {a b : Proposal} (first : a ∈ run.cluster.proposals) (second : b ∈ run.cluster.proposals)
     (writer : a.leader = b.leader) (term : a.entry.term = b.entry.term) (index : a.prior.length = b.prior.length) :
     a = b := by
-  have covers := reached.write_indexes.ordered a first b second writer term (Nat.le_of_eq index)
-  have sameLog := covers.eq_of_length (by simp [WrittenPrefix, index])
+  have covers := reached.same_writer_prefix_le first second writer term (Nat.le_of_eq index)
+  have sameLog := covers.eq_of_length (by simp [index])
   obtain ⟨prior, entry⟩ := List.append_inj' sameLog (by simp)
   cases a
   cases b
@@ -3806,6 +3813,17 @@ def VotersFromCommit (rules : Rules) (run : Run) (entries : List Entry) (members
         write.prior.length (write.prior.length + 1) change = some membership) ∧
       (write.prior = [] ∨ ∃ record ∈ run.cluster.commits, record.term ≤ write.entry.term ∧ write.prior <+: record.entries)
 
+private theorem VotersFromCommit.take {rules : Rules} {run : Run} {entries : List Entry} {membership : Membership}
+    (origin : VotersFromCommit rules run entries membership) (keep : Nat) (inside : membership.index ≤ keep) :
+    VotersFromCommit rules run (entries.take keep) membership := by
+  rcases origin with initial | ⟨write, member, index, decoded, copied, planned, prior⟩
+  · exact Or.inl initial
+  refine Or.inr ⟨write, member, index, decoded, ?_, planned, prior⟩
+  apply List.prefix_of_prefix_length_le copied (List.take_prefix keep entries)
+  have length := copied.length_le
+  simp only [List.length_take, List.length_append, List.length_singleton] at length ⊢
+  omega
+
 private theorem VotersFromCommit.carry {rules : Rules} {before after : Run} {entries : List Entry} {membership : Membership}
     (origin : VotersFromCommit rules before entries membership) (path : Continues rules before after) :
     VotersFromCommit rules after entries membership := by
@@ -3930,59 +3948,90 @@ theorem CommitChoice.original_write {rules : Rules} {before : Run} {record : Com
   refine ⟨write, member, writer, writeTerm, ?_⟩
   exact (List.prefix_iff_eq_take.mp kept).trans (by rw [length, writer, ← choice.chosen])
 
-/-- The log through a commit has the voters that authorized it. A
-configuration beyond that prefix would be in the same term. Its
-writer would already have committed through the chosen index before
-writing the configuration, so this could not advance commit. -/
-theorem CommitChoice.voters_in_prefix {rules : Rules} {before : Run} {record : CommitRecord}
+-- A configuration beyond the chosen index would be in the same term.
+-- Its writer already committed through that index to drain its log.
+private theorem CommitChoice.membership_within {rules : Rules} {before : Run} {record : CommitRecord}
     (choice : CommitChoice rules before record) (reached : Reached rules before) :
-    rules.membership { entries := record.entries } = rules.membership (before.cluster.nodes record.leader) := by
+    (rules.membership (before.cluster.nodes record.leader)).index ≤ record.index := by
   let node := before.cluster.nodes record.leader
   obtain ⟨entry, atEnd, endTerm⟩ := choice.currentEntry
   have existsEnd := (List.getElem?_eq_some_iff.mp atEnd).1
   have advances := choice.advanced
   change node.committed < record.index at advances
   change record.index - 1 < node.entries.length at existsEnd
-  have fits : record.index ≤ node.entries.length := by omega
-  have inside : (rules.membership node).index ≤ record.index := by
-    cases scanned : MembershipLog.latest rules.base.index (rules.slots node) with
-    | none =>
-      unfold Rules.membership MembershipLog.recover
-      rw [scanned]
-      simp [Rules.base]
-    | some membership =>
-      have recovered : rules.membership node = membership := by simp [Rules.membership, MembershipLog.recover, scanned]
-      obtain ⟨offset, index, slot⟩ := MembershipLog.latest_at_slot scanned
-      simp only [Rules.slots, List.getElem?_map, Option.map_eq_some_iff] at slot
-      obtain ⟨configuration, present, decoded⟩ := slot
-      have position : membership.index = offset + 1 := by simpa [Rules.base] using index
-      rw [recovered]
-      by_cases kept : membership.index ≤ record.index
-      · exact kept
-      exfalso
-      have higher : record.index - 1 < offset := by omega
-      have terms := reached.disk_terms record.leader
-      have lower := terms.term_le_of_before higher atEnd present
-      have upper := terms.past configuration (List.mem_of_getElem? present)
-      have term : configuration.term = node.hard.term := UInt64.le_antisymm upper (choice.term.trans endTerm.symm ▸ lower)
-      obtain ⟨campaign, active, _⟩ := choice.election
-      obtain ⟨write, member, writer, location, payload⟩ :=
-        reached.live_term_entry_is_local record.leader active present term
-      have voterRecord : (rules.decode write.entry.command).configuration = some membership.configuration :=
-        payload.symm ▸ decoded
-      obtain ⟨start, _, event, _, taken, later, _, _, writtenTerm, drained, _⟩ :=
-        reached.configuration_write_drained member voterRecord
-      have run := (Continues.next .here event taken).trans later
-      have priorTerm : (start.cluster.nodes record.leader).hard.term = node.hard.term := by
-        rw [← writer, ← writtenTerm, payload, term]
-      have committed := run.commit_index_in_campaign record.leader priorTerm (by simp [active])
-      rw [writer, location] at drained
-      change (start.cluster.nodes record.leader).committed ≤ node.committed at committed
-      omega
+  show (rules.membership node).index ≤ record.index
+  cases scanned : MembershipLog.latest rules.base.index (rules.slots node) with
+  | none =>
+    unfold Rules.membership MembershipLog.recover
+    rw [scanned]
+    simp [Rules.base]
+  | some membership =>
+    have recovered : rules.membership node = membership := by simp [Rules.membership, MembershipLog.recover, scanned]
+    obtain ⟨offset, index, slot⟩ := MembershipLog.latest_at_slot scanned
+    simp only [Rules.slots, List.getElem?_map, Option.map_eq_some_iff] at slot
+    obtain ⟨configuration, present, decoded⟩ := slot
+    have position : membership.index = offset + 1 := by simpa [Rules.base] using index
+    rw [recovered]
+    by_cases kept : membership.index ≤ record.index
+    · exact kept
+    exfalso
+    have higher : record.index - 1 < offset := by omega
+    have terms := reached.disk_terms record.leader
+    have lower := terms.term_le_of_before higher atEnd present
+    have upper := terms.past configuration (List.mem_of_getElem? present)
+    have term : configuration.term = node.hard.term := UInt64.le_antisymm upper (choice.term.trans endTerm.symm ▸ lower)
+    obtain ⟨campaign, active, _⟩ := choice.election
+    obtain ⟨write, member, writer, location, payload⟩ :=
+      reached.live_term_entry_is_local record.leader active present term
+    have voterRecord : (rules.decode write.entry.command).configuration = some membership.configuration :=
+      payload.symm ▸ decoded
+    obtain ⟨start, _, event, _, taken, later, _, _, writtenTerm, drained, _⟩ :=
+      reached.configuration_write_drained member voterRecord
+    have run := (Continues.next .here event taken).trans later
+    have priorTerm : (start.cluster.nodes record.leader).hard.term = node.hard.term := by
+      rw [← writer, ← writtenTerm, payload, term]
+    have committed := run.commit_index_in_campaign record.leader priorTerm (by simp [active])
+    rw [writer, location] at drained
+    change (start.cluster.nodes record.leader).committed ≤ node.committed at committed
+    omega
 
+/-- The log through a commit has the voters that authorized it. -/
+theorem CommitChoice.voters_in_prefix {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before) :
+    rules.membership { entries := record.entries } = rules.membership (before.cluster.nodes record.leader) := by
+  let node := before.cluster.nodes record.leader
+  obtain ⟨entry, atEnd, _⟩ := choice.currentEntry
+  have existsEnd := (List.getElem?_eq_some_iff.mp atEnd).1
+  have advances := choice.advanced
+  change node.committed < record.index at advances
+  change record.index - 1 < node.entries.length at existsEnd
+  have fits : record.index ≤ node.entries.length := by omega
+  have inside := choice.membership_within reached
   have same := MembershipLog.recover_take (snapshot := rules.base) (log := rules.slots node) (keep := record.index)
-    (by simpa [Rules.slots] using fits) (by simpa [Rules.membership, Rules.base] using inside)
+    (by simpa [Rules.slots] using fits) (by simpa [Rules.membership, Rules.base, node] using inside)
   simpa [choice.chosen, Rules.membership, Rules.slots, List.map_take] using same
+
+/-- Trace the authorizing voters to a configuration write in the chosen
+prefix. The commit that let the writer drain its prior log was already
+recorded before this choice. -/
+theorem CommitChoice.voters_from_commit {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (unique : UniqueWrites before.cluster.proposals) :
+    VotersFromCommit rules before record.entries (rules.membership { entries := record.entries }) := by
+  have origin := reached.disk_voters_from_commit unique record.leader
+  rw [choice.voters_in_prefix reached, choice.chosen]
+  exact origin.take record.index (choice.membership_within reached)
+
+/-- A common prefix that has the prior commits through this choice
+selects a side that the commit quorum must cover. -/
+theorem CommitChoice.side_after_prior_commits {rules : Rules} {before : Run} {record : CommitRecord}
+    (choice : CommitChoice rules before record) (reached : Reached rules before)
+    (unique : UniqueWrites before.cluster.proposals) {cut : List Entry} (shared : cut <+: record.entries)
+    (covers : ∀ prior ∈ before.cluster.commits, prior.entries <+: cut) :
+    (rules.membership { entries := record.entries }).configuration.HasSide
+      (rules.membership { entries := cut }).configuration.transitionSide :=
+  (choice.voters_from_commit reached unique).has_side_after (node := { entries := record.entries }) shared
+    (fun _ _ prior member _ => covers prior member)
 
 theorem CommitChoice.prefix_quorum {rules : Rules} {before : Run} {record : CommitRecord}
     (choice : CommitChoice rules before record) (reached : Reached rules before) :
