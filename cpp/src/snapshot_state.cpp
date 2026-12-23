@@ -123,7 +123,14 @@ std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* 
     return ec;
   }
 
+  // A zero term tells the planner to discard the suffix. Only an index
+  // past the end of the log can have no term here.
   const auto boundary = storage_->Term(index).value_or(0);
+  if (index <= status.last_log.index && boundary == 0) {
+    failed_ = true;
+    return std::make_error_code(std::errc::illegal_byte_sequence);
+  }
+
   const auto keep = replica_.InstallSnapshot(committed_, position, boundary);
   if (!keep) {
     return Invalid();

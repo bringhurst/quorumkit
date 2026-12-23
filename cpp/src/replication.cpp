@@ -38,6 +38,29 @@ bool Contains(std::span<const std::string> peers, std::string_view peer) {
   return std::find(peers.begin(), peers.end(), peer) != peers.end();
 }
 
+// A follower that compacted the previous entry reports its snapshot position.
+// Check that both logs can name that position before probing there.
+std::optional<uint64_t> SnapshotProbe(const protocol::AppendResponse& response, uint64_t previous, LogPosition snapshot,
+                                      std::span<const uint64_t> terms) {
+  const auto& hint = response.conflict_start;
+  if (!hint || hint->index <= previous || hint->index > response.last_index.value_or(0) ||
+      hint->index < snapshot.index) {
+    return {};
+  }
+
+  const auto offset = hint->index - snapshot.index;
+  if (offset > terms.size()) {
+    return {};
+  }
+
+  const auto term = offset == 0 ? snapshot.term : terms[offset - 1];
+  if (term != hint->term) {
+    return {};
+  }
+
+  return hint->index + 1;
+}
+
 uint64_t ConflictNext(const protocol::AppendResponse& response, uint64_t previous, LogPosition snapshot,
                       std::span<const uint64_t> terms) {
   const auto& conflict = response.conflict_start;
@@ -669,6 +692,13 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   progress.probing = true;
+
+  // Only a successful retry can advance the match or confirm a read.
+  if (auto next = SnapshotProbe(*response, sent.previous, options_.snapshot, terms_)) {
+    progress.next = std::max(progress.next, *next);
+    return {};
+  }
+
   const auto follower_next = response->last_index ? *response->last_index + 1 : 0;
   const auto conflict_next = ConflictNext(*response, sent.previous, options_.snapshot, terms_);
   const auto next = quorumkit_append_retry_index(sent.previous + 1, progress.matched, follower_next, conflict_next);

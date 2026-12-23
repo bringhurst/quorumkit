@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(QuorumKit LANGUAGES C CXX)
 
+option(QUORUMKIT_BUILD_BENCHMARKS "Build the native benchmarks with Google Benchmark" OFF)
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" OFF)
 option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
@@ -30,6 +31,10 @@ endif()
 
 add_subdirectory(c)
 add_subdirectory(cpp)
+
+if(QUORUMKIT_BUILD_BENCHMARKS)
+  add_subdirectory(benchmarks)
+endif()
 
 if(QUORUMKIT_BUILD_BRAFT_COMPAT)
   set(QUORUMKIT_BUILD_SIMULATION_TESTS ${BUILD_TESTING})

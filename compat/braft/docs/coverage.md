@@ -20,11 +20,15 @@ peer ID. Do not mix the two spellings for the same replica. Mixed-engine
 tests run with the braft leader lease disabled. The host sets the network
 access policy. The peer IDs in an RPC are claims made by the sender.
 
-On a log mismatch, a QuorumKit follower can report the conflicting term
-and its first available index in optional append reply field 1001. Stock
-peers ignore the field. QuorumKit leaders use the stock last log index
-and ordinary backtracking when a reply has no usable hint. Every retry
-still checks its preceding log position on the follower.
+On a log mismatch, a QuorumKit follower reports the conflicting term
+and its first available index in optional append reply field 1001. If
+the previous index falls before the follower's snapshot, the same field
+names the snapshot's term and index. The leader checks that position in
+its log and retries from the next entry. Only a successful append can
+confirm the match.
+
+Stock peers ignore field 1001. QuorumKit leaders use the stock last log
+index and ordinary backtracking when a reply has no usable hint.
 
 `QUORUMKIT_BUILD_BRAFT_CPP_SHIM` builds the `StateMachine` and `Iterator`
 callbacks against the selected braft headers. The callback library needs no

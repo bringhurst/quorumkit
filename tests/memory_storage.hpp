@@ -21,6 +21,7 @@ struct Disk {
   std::function<void()> before_replace{};
   std::function<void()> on_close{};
   bool reject_final_configuration = false;
+  std::optional<uint64_t> unreadable_term{};
   std::optional<uint64_t> unreadable_kind{};
 };
 
@@ -52,7 +53,7 @@ class MemoryStorage final : public Storage {
   uint64_t LastIndex() const override { return disk_.first - 1 + disk_.log.size(); }
 
   std::optional<uint64_t> Term(uint64_t index) const override {
-    if (!Has(index)) {
+    if (!Has(index) || disk_.unreadable_term == index) {
       return std::nullopt;
     }
 

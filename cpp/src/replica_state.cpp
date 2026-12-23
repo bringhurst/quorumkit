@@ -342,8 +342,9 @@ std::error_code ReplicaState::FinishReceiveAppend(const protocol::AppendHeader& 
   response = {.term = durable_.term, .success = plan.commit.has_value(), .last_index = last};
   if (response.success && plan.heartbeat) {
     response.read_only = local_read_only_;
-  } else if (!response.success && leader_contact && header.previous.index != 0 &&
-             header.previous.index >= options_.snapshot.index && header.previous.index <= last) {
+  } else if (!response.success && leader_contact && header.previous.index < options_.snapshot.index) {
+    response.conflict_start = options_.snapshot;
+  } else if (!response.success && leader_contact && header.previous.index != 0 && header.previous.index <= last) {
     const auto offset = static_cast<std::size_t>(header.previous.index - options_.snapshot.index);
     const auto term = offset == 0 ? options_.snapshot.term : terms_.at(offset - 1);
     if (term != header.previous.term) {
