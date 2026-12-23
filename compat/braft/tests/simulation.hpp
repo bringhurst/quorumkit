@@ -831,7 +831,9 @@ class Cluster {
     }
   }
 
-  raft::TimeMs Delay() { return 1 + random_() % 7; }
+  static constexpr raft::TimeMs kMaxPacketDelay = 7;
+
+  raft::TimeMs Delay() { return 1 + random_() % kMaxPacketDelay; }
 
   template <typename Ready>
   void Until(Ready ready) {

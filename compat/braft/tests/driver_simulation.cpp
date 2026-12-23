@@ -320,10 +320,37 @@ void Cluster::RunSnapshotCatchUp() {
   }
 
   const auto leader = WaitForWriter();
-  Submit(leader, "before snapshot");
+  const auto term = View(leader).status.hard_state.term;
+  const auto follower = (leader + 1) % initial.size();
+  const auto other = (leader + 2) % initial.size();
+
+  // Wait for both replies to the opening no-op before dropping packets.
   Until([&] {
-    return Applied("before snapshot", 0) && Applied("before snapshot", 1) && Applied("before snapshot", 2);
+    const auto view = View(leader);
+    return std::ranges::all_of(view.replication, [&](const auto& peer) { return peer.next_index > view.committed; });
   });
+
+  // Let the other two replicas commit the entry first.
+  isolated_ = follower;
+  Submit(leader, "before snapshot");
+  Until([&] { return Applied("before snapshot", leader); });
+
+  // Drop replies until the acknowledgment for the compacted entry is lost.
+  disconnected_[follower][leader] = true;
+  isolated_.reset();
+  Until([&] { return Applied("before snapshot", follower); });
+  CaptureSnapshot(follower);
+  Advance(kMaxPacketDelay);
+  disconnected_[follower][leader] = false;
+
+  // Only the follower with the snapshot can help commit the next write.
+  isolated_ = other;
+  Submit(leader, "after follower compaction");
+  Until([&] { return Applied("after follower compaction", follower); });
+  Check(View(leader).status.hard_state.term == term, "compaction forced an election");
+
+  isolated_.reset();
+  Until([&] { return Applied("after follower compaction", other); });
   CaptureSnapshot(leader);
 
   constexpr std::size_t learner = 3;
