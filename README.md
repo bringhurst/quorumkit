@@ -2,6 +2,10 @@
 
 QuorumKit is a Raft library with a Lean core, a C ABI, and a C++ API.
 
+## Install with vcpkg
+
+Use the [QuorumKit overlay port](ports/README.md) in your application.
+
 ## Build and test
 
 Install [Elan](https://github.com/leanprover/elan), CMake 3.24 or newer, and

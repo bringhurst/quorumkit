@@ -1,0 +1,13 @@
+Use the native QuorumKit driver from CMake:
+
+    find_package(QuorumKit CONFIG REQUIRED)
+    target_link_libraries(main PRIVATE QuorumKit::QuorumKit)
+
+For the C ABI or the C++ transition wrapper, link QuorumKit::C or
+QuorumKit::Core instead. Deploy the Lean shared library next to the
+QuorumKit shared library.
+
+With the braft feature:
+
+    find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
+    target_link_libraries(main PRIVATE QuorumKit::Braft)

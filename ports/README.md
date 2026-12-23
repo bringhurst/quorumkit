@@ -1,0 +1,66 @@
+# Install QuorumKit with vcpkg
+
+Want `find_package(QuorumKit)` to work on a machine where nobody has
+installed the SDK? Give vcpkg this directory as an **overlay**. It finds
+the `quorumkit` recipe here, downloads the source, and checks its SHA-512
+digest before building.
+
+## In your application
+
+Start with a bootstrapped [vcpkg](https://learn.microsoft.com/vcpkg/get_started/get-started)
+checkout, [Elan](https://github.com/leanprover/elan) on `PATH`, CMake 3.24+
+and C and C++20 compilers. Use a native x64 or arm64 triplet on Linux or
+macOS. Lake builds for the machine running Lean.
+
+Add `quorumkit` to your `vcpkg.json`. Here's a complete manifest:
+
+```json
+{
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": ["quorumkit"]
+}
+```
+
+In `CMakeLists.txt`, after creating your executable:
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED)
+target_link_libraries(my_replica PRIVATE QuorumKit::QuorumKit)
+```
+
+Set `VCPKG_ROOT` to your vcpkg checkout and `QUORUMKIT` to this repository.
+From your application's root:
+
+```sh
+cmake -S . -B build \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DVCPKG_OVERLAY_PORTS="$QUORUMKIT/ports"
+cmake --build build
+```
+
+The C++ driver is a static archive. The C ABI and Lean runtime travel
+as shared libraries, even on `x64-linux` and `arm64-osx`. Ship both
+shared libraries together. Your users don't need Elan. Keep the notices
+in `share/quorumkit/copyright`.
+
+## Choose a feature
+
+The default package includes `QuorumKit::C`, `QuorumKit::Core`, and
+`QuorumKit::QuorumKit`. For the [braft packet driver](../compat/braft/docs/index.md),
+replace `"quorumkit"` in the dependency list with:
+
+```json
+{ "name": "quorumkit", "features": ["braft"] }
+```
+
+Use `merged-meta` instead to include the packet driver and LevelDB.
+Both options bring in protobuf. Request the adapter in CMake:
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
+target_link_libraries(my_replica PRIVATE QuorumKit::Braft)
+```
+
+For the live brpc server, Node shim, or edits in your working tree,
+[build from source](../website/docs/how-to/build-and-test.md).
+The overlay always builds the revision in [portfile.cmake](quorumkit/portfile.cmake).
