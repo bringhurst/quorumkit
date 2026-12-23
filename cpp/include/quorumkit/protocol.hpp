@@ -55,7 +55,8 @@ struct AppendResponse {
   bool success;
   std::optional<uint64_t> last_index;
   std::optional<bool> read_only{};  // Reported on a successful heartbeat.
-  // On a mismatch, the first available index with the conflicting term.
+  // On rejection, the first available index in the conflicting term.
+  // A position past the requested previous index marks the follower's snapshot.
   std::optional<LogPosition> conflict_start{};
 };
 
