@@ -1,0 +1,57 @@
+name: vcpkg
+
+on:
+  push:
+    branches: [master]
+    paths: ['ports/quorumkit/**', 'tests/vcpkg/**', '.github/workflows/vcpkg.yml']
+  pull_request:
+    paths: ['ports/quorumkit/**', 'tests/vcpkg/**', '.github/workflows/vcpkg.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [native, braft]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - name: Bootstrap the manifest's vcpkg revision
+        run: |
+          baseline=$(jq -r '."builtin-baseline"' tests/vcpkg/vcpkg.json)
+          git init -q "$RUNNER_TEMP/vcpkg"
+          cd "$RUNNER_TEMP/vcpkg"
+          git fetch --depth=1 https://github.com/microsoft/vcpkg.git "$baseline"
+          git checkout --detach FETCH_HEAD
+          ./bootstrap-vcpkg.sh -disableMetrics
+          echo "VCPKG_ROOT=$PWD" >> "$GITHUB_ENV"
+      - name: Install the overlay and configure a consumer
+        run: |
+          options=()
+          if [[ '${{ matrix.package }}' == braft ]]; then
+            options+=(-DVCPKG_MANIFEST_FEATURES=braft -DTEST_BRAFT=ON)
+          fi
+
+          cmake -S tests/install -B consumer -G 'Ninja Multi-Config' \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$PWD/tests/vcpkg" \
+            -DVCPKG_OVERLAY_PORTS="$PWD/ports" \
+            -DVCPKG_INSTALL_OPTIONS=--enforce-port-checks "${options[@]}"
+      - name: Link and run both configurations
+        run: |
+          for config in Debug Release; do
+            cmake --build consumer --config "$config" --parallel 4
+            ctest --test-dir consumer -C "$config" --output-on-failure
+          done

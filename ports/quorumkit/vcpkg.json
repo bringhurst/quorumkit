@@ -1,0 +1,38 @@
+{
+  "name": "quorumkit",
+  "version-date": "2026-12-23",
+  "description": "Raft with a Lean core, a C ABI, and a C++20 driver",
+  "homepage": "https://quorumkit.org",
+  "license": "Apache-2.0",
+  "supports": "native & (linux | osx) & (x64 | arm64)",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ],
+  "features": {
+    "braft": {
+      "description": "Build the braft codecs, storage, and packet driver",
+      "dependencies": [
+        "protobuf"
+      ]
+    },
+    "merged-meta": {
+      "description": "Read and write shared braft term and vote records in LevelDB",
+      "dependencies": [
+        "leveldb",
+        {
+          "name": "quorumkit",
+          "features": [
+            "braft"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -13,6 +13,10 @@ Pull the plug between 2 and 3. When you come back, Bob would like a word.
 QuorumKit puts the write **before** the reply. You can [read the proof](website/docs/explanation/raft-proof-guide.md),
 [cut the power](compat/braft/docs/simulation.md), or [elect yourself](website/docs/tutorials/first-replica.md).
 
+## Install with vcpkg
+
+Use the [QuorumKit overlay port](ports/README.md) in your application.
+
 ## Build and test
 
 Install [Elan](https://github.com/leanprover/elan), CMake 3.24+, and C and
