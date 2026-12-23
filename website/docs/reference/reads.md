@@ -15,8 +15,12 @@ Two answers. Zero liars. Where can we read the current value?
 
 After a read arrives, call `AppendReadBarrier`. It appends a no-op. Once
 a quorum commits it and the local application catches up,
-`CheckReadBarrier` succeeds. Advance the apply position even if the
-application ignores the no-op. Use this path during voter changes.
+`CheckReadBarrier` succeeds. The driver advances the apply position
+even if the application ignores the no-op.
+
+A barrier works during joint consensus. While a learner is still catching
+up, `AppendReadBarrier` returns `operation_in_progress`. Keep driving
+replication and retry once catch-up ends.
 
 ## Pay with a round trip
 

@@ -39,7 +39,9 @@ clock for reporting. Raft timers use the driver's event clock.
 
 ## Add a voter
 
-`ChangeVoters` catches up learners before the [joint and final entries](../explanation/changing-voters.md).
+Wait for outstanding entries to commit. Otherwise `ChangeVoters` returns
+`operation_in_progress`. It catches up learners before writing the
+[joint and final entries](../explanation/changing-voters.md).
 `CancelVoterCatchup` works only before the joint entry.
 
 - `voter_catchup_margin` is how many entries a confirmed learner may trail.
