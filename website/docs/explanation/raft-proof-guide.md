@@ -429,6 +429,8 @@ applied barrier proves there is a commit in the leader's term. The
 native configuration index can point to the snapshot base. Both
 views recover their voters from the common prefix through that index.
 The worker pairs replies with their tickets and reads the applied value.
+The successful check puts that value in `ReadInHistory`. A later
+schedule can replay it alongside writes and other reads.
 
 `Changing.AppliedRun.Reached.completed_proposal` ties the apply cursor
 and a matching term at the caller's index to the original write and its
