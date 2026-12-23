@@ -35,6 +35,7 @@ You bring the disks, network, clock, and questionable business model.
   [answer a read](./reference/reads.md), and [survive a lost reply](./recipes/versioned-value.md).
 - **Break it.** [Unplug a voter](./explanation/testing-architecture.md) or
   [replay a partition](/compat/braft/simulation) without a network.
+  [See how fast a follower catches up](./benchmarks.mdx).
 - **Prove it.** [Pick a fight with Raft](./explanation/raft-proof-guide.md).
   Each puzzle leads to the Lean code that settles it.
 - **Already running braft?** [Choose an adapter](/compat/braft/) and

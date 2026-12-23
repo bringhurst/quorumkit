@@ -1,9 +1,8 @@
 name: Documentation
 
 on:
-  push:
-    branches: [master]
-    paths: ['website/**', 'compat/braft/docs/**', '.github/workflows/docs.yml']
+  # On master the benchmark workflow calls us once its artifact is ready.
+  workflow_call:
   pull_request:
     paths: ['website/**', 'compat/braft/docs/**', '.github/workflows/docs.yml']
   workflow_dispatch:
@@ -30,6 +29,20 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: node --test scripts/benchmarks.test.mjs
+      - if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-benchmarks
+          path: ${{ runner.temp }}/native-benchmarks
+      - name: Carry forward published benchmark history
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            node scripts/benchmarks.mjs "$RUNNER_TEMP/native-benchmarks/history.json"
+          else
+            node scripts/benchmarks.mjs
+          fi
       - run: npm run build
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

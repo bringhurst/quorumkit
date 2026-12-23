@@ -30,6 +30,7 @@ module.exports = {
       items: [
         'explanation/testing-architecture',
         { type: 'link', label: 'Replay a failure', href: '/compat/braft/simulation' },
+        'benchmarks',
         'how-to/package',
       ],
     },

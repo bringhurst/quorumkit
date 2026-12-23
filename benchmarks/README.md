@@ -34,9 +34,15 @@ Subtract the empty call for an estimate of the array conversion cost.
 
 ## Compare runs
 
+[Open the benchmark history](https://quorumkit.org/docs/benchmarks/)
+for up to 100 measured commits on `master`. Open a row to see the times
+and commit links. [Download the data](https://quorumkit.org/benchmarks.json)
+in nanoseconds per operation.
+
 CI runs each case five times. The job summary compares median wall times
-with the latest cached run on `master`. Only pushes to `master` update
-that history. A cache miss means there's nothing to compare yet.
+with the latest cached run on `master`. A cache miss skips the comparison.
+The published history survives cache eviction. Only pushes to `master`
+add measurements.
 
 Download `native-benchmarks` for the raw numbers and medians. Before
 blaming a change, repeat the run on the same machine with the same

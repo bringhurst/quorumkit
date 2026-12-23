@@ -29,6 +29,6 @@ When something awful happens at 3:04:05, you can have 3:04:05 again.
 
 ## Before shipping
 
-- [Measure a slow follower](https://github.com/bringhurst/quorumkit/tree/master/benchmarks) without waiting for a real network.
+- [Check follower catch-up times](../benchmarks.mdx) against earlier commits.
 - [Sample the running replica](https://github.com/bringhurst/quorumkit/tree/master/examples/observability) without stalling it.
 - [Unpack the SDK](../how-to/package.md) where the build tree can't help it.

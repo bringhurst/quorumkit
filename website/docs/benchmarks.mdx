@@ -1,0 +1,35 @@
+---
+sidebar_label: Benchmark history
+---
+
+import BenchmarkHistory from '@site/src/components/BenchmarkHistory'
+
+# Native benchmark history
+
+How long does it take a follower to say **no**? Hand it 16,384 contacts
+and it has to wait for all of them to cross the C boundary first.
+
+Each row shows the latest **median time per operation** and the change
+from the previous measurement. Lower is faster. Each chart starts at zero
+and scales to that case's slowest run. Time runs left to right.
+**Open a row** for individual measurements and commit links.
+
+<BenchmarkHistory />
+
+## What did we time?
+
+- **ContactArray** measures the trip from C to Lean and back. Subtract
+  the empty call to estimate what it costs to pass the contacts.
+- **CommitSuffix** gives three voters a whole suffix, half of it, and
+  none of it. How long does the leader take to [find the halfway mark](./explanation/commit.md)?
+- **FollowerCatchUp** gives one voter an empty log and the leader a pile
+  of 64-byte commands. Both drivers run in memory, with a virtual clock.
+  A real disk and network will have opinions of their own.
+
+The number after the slash counts contacts or log entries. Linux CI runs
+five repetitions per case. The charts keep up to 100 measured commits on
+`master`. A rerun replaces the earlier measurement for that commit.
+
+Shared runners vary. Before blaming a change, [run the benchmark locally](https://github.com/bringhurst/quorumkit/tree/master/benchmarks)
+on the same machine with the same build flags. Find the raw results in the
+`native-benchmarks` artifact on the [workflow run](https://github.com/bringhurst/quorumkit/actions/workflows/benchmarks.yml).
