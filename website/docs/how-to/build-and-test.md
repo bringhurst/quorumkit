@@ -16,6 +16,11 @@ ctest --test-dir build --output-on-failure
 audit asks what the proofs took on faith. The entire guest list is
 `propext`, `Classical.choice`, and `Quot.sound`.
 
+CI runs on Ubuntu. On macOS, run `./test.sh` locally and
+[test the installed SDK](./package.md) from a fresh directory.
+For timing changes, [check the benchmark history](../benchmarks.mdx)
+first, then measure both revisions on your own machine.
+
 Each CMake build directory gets its own Lean artifacts. Two builds can
 run at once. Point a host build at a different checkout and it gets a
 separate Lean workspace too.

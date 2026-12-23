@@ -40,7 +40,7 @@ module.exports = {
         {
           to: '/docs/explanation/testing-architecture',
           label: 'Test and ship',
-          activeBaseRegex: '^/docs/(explanation/testing-architecture|how-to/package)',
+          activeBaseRegex: '^/docs/(explanation/testing-architecture|benchmarks|how-to/package)',
         },
         {
           to: '/docs/explanation/raft-proof-guide',
