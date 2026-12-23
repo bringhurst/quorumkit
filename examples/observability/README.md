@@ -1,15 +1,15 @@
-# Observe a replica
+# How long did that election take?
 
-This example opens a single replica in memory and advances its clock to
-an election. It passes two samples of `ReplicaView` to a reporting thread.
-The reporter writes role and term to spdlog and to OpenTelemetry spans.
-It exports gauges for apply lag in entries, snapshot index, the number of
-peers with consecutive replication errors, and whether the replica is leader.
-The spans mark observations. Their duration does not measure election time.
+Run this example and you'll get two spans. Try subtracting their durations.
 
-Install the native QuorumKit SDK first. Use a vcpkg checkout with the baseline
-from `vcpkg.json` and run its bootstrap script before using its toolchain.
-From the root of the QuorumKit checkout, run:
+Congratulations! You've just measured how much longer it took to *look at*
+one replica than the other time you looked at the same replica.
+
+## Try it
+
+[Install the SDK](../../website/docs/how-to/build-and-test.md#install-the-library).
+Bootstrap vcpkg with the baseline in `vcpkg.json`, set `VCPKG_ROOT`, and
+run from the QuorumKit root:
 
 ```sh
 cmake -S examples/observability -B build/observability \
@@ -19,15 +19,23 @@ cmake --build build/observability
 ctest --test-dir build/observability -V
 ```
 
-The example exports to local streams. Neither dependency is needed to build
-or use the library. A service can run the reporter periodically and choose
-its own exporters and resources. Copy the fields needed for reporting while
-on the driver thread. Pass them to the reporter through a small queue or a
-latest-sample slot. Drop samples when reporting falls behind. Do not call
-loggers or exporters from driver callbacks or use observations as authority
-for reads. Keep log entries and snapshot payloads out of telemetry.
+We sample `ReplicaView`, jump the clock to an election, and sample again.
+A reporting thread writes role and term to spdlog and OpenTelemetry spans.
+Both go to local streams. Only the example needs those dependencies.
 
-Time snapshot save and restore at the host I/O boundary. Record duration and
-result in the reporter using the host's elapsed clock. The snapshot index
-only measures progress. A gauge of peers with errors measures current
-replication trouble. It does not count failed RPCs over time.
+| Gauge | Read it as |
+| --- | --- |
+| Apply lag | Committed entries waiting for apply |
+| Snapshot index | How far the image goes |
+| Peers with consecutive errors | How many peers are having trouble right now |
+| Leader | Was I leader when you looked? |
+
+## Want a duration?
+
+Time the operation itself with the host's elapsed clock. For a snapshot,
+measure the save or restore around the actual I/O and report the result.
+
+Copy fields on the driver thread. Pass them to a reporter through a small
+queue or a latest-sample slot. Drop samples if it falls behind. Keep
+loggers and exporters out of driver callbacks, and log entries and image
+contents out of telemetry. Never authorize a read from a gauge.

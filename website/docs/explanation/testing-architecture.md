@@ -1,12 +1,34 @@
-# Testing
+---
+sidebar_label: Test a crash
+---
 
-The Lean build checks the Raft rules. The proof audit rechecks the compiled
-declarations and examines their axiom dependencies. The native smoke tests
-exercise the C ABI and C++ wrapper.
+# Pull the plug twice
 
-Host tests need to cover the code that runs outside Lean. Exercise election
-timeouts, message delivery, storage errors, restart, and ordered application.
-Use a virtual clock and a seeded event queue to replay failures in the same
-order. Test storage and transport against the formats used in deployment.
+A follower writes an entry. It sends “yep.” You cut the power.
 
-See [Compatibility adapters](/compat/braft/) for the adapter test suite.
+Pretty good test. Now move the power cut **one line up**.
+
+| Cut here | What the test has to allow |
+| --- | --- |
+| During the write | Recovery may find only part of the new suffix. |
+| After sync, before the reply | The entry can survive without the leader knowing. |
+| After the reply | The leader can count the write even if the follower is down. |
+
+What happens when the follower survives and **only the reply** dies?
+Let the follower learn the entry committed and take a snapshot. The
+leader can spend the rest of its life asking for an entry the follower
+just threw away.
+[Replay that bug](/compat/braft/simulation) with `--snapshot`.
+
+`./test.sh` rechecks the compiled Lean proofs, audits the axioms they
+use, and exercises the C ABI and C++ interfaces. Your host still needs
+tests for its actual disk format, transport, timers, and apply order.
+
+Give the test a clock you can advance and a seeded queue of events.
+When something awful happens at 3:04:05, you can have 3:04:05 again.
+
+## Before shipping
+
+- [Measure a slow follower](https://github.com/bringhurst/quorumkit/tree/master/benchmarks) without waiting for a real network.
+- [Sample the running replica](https://github.com/bringhurst/quorumkit/tree/master/examples/observability) without stalling it.
+- [Unpack the SDK](../how-to/package.md) where the build tree can't help it.

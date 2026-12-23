@@ -1,38 +1,43 @@
 ---
-sidebar_position: 2
+sidebar_label: Fence a worker
 ---
 
-# Fence a worker after reassignment
+# The printer that remembered the future
 
-Use this recipe when a worker can pause, lose contact, and later resume
-with an old assignment. Apache Curator's
-[Shared Reentrant Lock](https://curator.apache.org/docs/recipes-shared-reentrant-lock/)
-describes the uncertainty that follows a lost connection. Here the
-resource receiving the work checks a fencing token on each write.
+Ada is printing lunar almanacs. Her laptop freezes. You reassign the job
+to Bo. Bo prints 10,000 copies that say *Shirley*. Ada's laptop unfreezes
+and sends the printer a lovely picture of *Steve*.
 
-1. Store the worker ID in a [versioned value](./versioned-value.md) for
-   each resource. Assign or reassign the worker with a conditional change.
-2. Use the successful change's revision as the new worker's token. The
-   resource installs the token only if it is at least the highest token
-   the resource has saved. Start work after the resource confirms it.
-3. Include the token with every write. The resource checks that the token
-   equals the current fence and writes the data in one transaction.
-4. To clear an assignment, change it only at the expected revision. Install
-   the new fence to stop writes from the former worker even when there is
-   no replacement yet.
+How do you tell Ada she's fired if Ada isn't listening?
 
-The resource must persist the fence across restart. Keep a separate fence
-per resource. Authorize changes and token installation so that any worker
-cannot install an arbitrary number. A fencing token is a sequence number.
-It does not identify or authenticate the holder by itself.
+Tell the printer.
 
-An old worker can still write until the next fence reaches the resource.
-The committed assignment alone cannot stop an external write. Do not use
-this recipe for a resource that cannot check the token and write atomically.
+## Give the printer one integer
 
-The [C++ example](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp)
-shows the check on a single-threaded resource. In `revision_simulation`, a
-new leader accepts a reassignment and the resource rejects a delayed write
-from the old worker. The [Lean model](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean)
-proves that installing a fence never lowers it and that a prior token fails
-the check after a higher token is installed.
+1. Keep a [versioned assignment](./versioned-value.md) for each printer.
+   Change the worker conditionally. The new revision is the fencing token.
+2. Have the printer install that positive token if it's at least the
+   largest one it has saved. Persist it across restarts. Wait for the
+   printer's confirmation before starting the worker.
+3. Send the token with every job. In **one transaction**, check that the
+   token equals the installed fence and accept the write.
+
+```text
+install(8)     → ok
+write(7, ...)  → no
+install(7)     → nice try
+write(8, ...)  → ok
+```
+
+Clearing the assignment? Install the new revision even if nobody gets the
+job. Until the fence reaches the printer, Ada can still write. Committing
+the reassignment in Raft gets you only halfway there.
+
+Authorize both assignment changes and fence installation. Anyone can guess
+what comes after 8. If the resource can't check and write atomically,
+this recipe won't work. It also won't unprint anything.
+
+See the [single-threaded example](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp),
+`revision_simulation`, and the [Lean proof](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean)
+that a fence never goes backwards. Curator's [lock recipe](https://curator.apache.org/docs/recipes-shared-reentrant-lock/)
+describes the lost-connection problem.
