@@ -1,54 +1,82 @@
-# First replica
+# An election you can't lose
 
-[Build the library](../how-to/build-and-test.md) and link your program to
-`QuorumKit::QuorumKit`. Start with one voter and an empty store. Implement
-[`Storage`](../reference/library.md#storage-and-recovery) for your host and
-pass it to the driver. The same driver runs with more voters once the host
-can send and receive messages.
+You're the entire electorate. Please vote responsibly.
+
+[Build and install the SDK](../how-to/build-and-test.md#install-the-library).
+From the repository root, make a directory called `first`. Save this as
+`first/main.cpp`. We'll borrow the tests' in-memory disk. Its contents
+last exactly as long as the program.
 
 ```cpp
 #include <cstdio>
-#include <utility>
+#include <memory>
 
+#include "memory_storage.hpp"
 #include "quorumkit/driver.hpp"
 
-std::error_code RunSingleVoter(std::unique_ptr<quorumkit::Storage> empty_store) {
-  std::error_code error;
-  auto driver = quorumkit::Driver::Open(
-      {.group_id = "example", .local_peer = "a", .initial_voters = {{"a"}, {}}},
-      {}, std::move(empty_store), {}, 0,
-      [](uint64_t, const quorumkit::LogEntry& entry) {
-        if (entry.kind == quorumkit::EntryKind::kData) {
-          std::puts(entry.data.c_str());
+int main() {
+  using namespace quorumkit;
+
+  test::Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      {.group_id = "moon", .local_peer = "a", .initial_voters = {{"a"}, {}}},
+      {}, std::make_unique<test::MemoryStorage>(disk), {}, 0,
+      [](uint64_t index, const LogEntry& entry) {
+        if (entry.kind == EntryKind::kData) {
+          std::printf("%llu: The Moon is now called %s.\n",
+                      static_cast<unsigned long long>(index), entry.data.c_str());
         }
 
         return std::error_code{};
       },
-      error);
+      ec);
+
   if (!driver) {
-    return error;
+    return 1;
   }
 
-  const auto now = *driver->NextDeadline();
-  if (auto error = driver->Tick(now)) {
-    return error;
+  const auto now = driver->NextDeadline().value();
+  ReplicaView view;
+  if (driver->Tick(now) || driver->GetView(view)) {
+    return 1;
   }
 
-  quorumkit::ReplicaView view;
-  if (auto error = driver->GetView(view)) {
-    return error;
-  }
-
-  quorumkit::LogPosition position;
-  return driver->Submit(now, view.term, "hello", position);
+  LogPosition position;
+  return driver->Submit(now, view.term, "Steve", position) ? 1 : 0;
 }
 ```
 
-`Tick` starts the election, writes the self vote, and commits a no-op.
-`Submit` writes the proposal and commits it using the same quorum. The
-apply callback prints `hello` before `Submit` returns.
+And this as `first/CMakeLists.txt`:
 
-A multi-voter host schedules `NextDeadline()` on its monotonic clock and
-sends messages from `TakeRequests()` after each event. It completes each
-request with the original token, including when a send fails or times out.
-Report success to clients when their entries apply.
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(Moon LANGUAGES C CXX)
+find_package(QuorumKit CONFIG REQUIRED)
+add_executable(moon main.cpp)
+target_include_directories(moon PRIVATE ../tests)
+target_link_libraries(moon PRIVATE QuorumKit::QuorumKit)
+```
+
+```sh
+cmake -S first -B build/first -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
+cmake --build build/first
+./build/first/moon
+```
+
+```text
+2: The Moon is now called Steve.
+```
+
+## Hang on. Two?
+
+We submitted **one** command. Where'd the other one come from?
+
+At the first deadline, `Tick` starts an election. A votes for itself,
+wins 100% of the vote, and commits a no-op at index 1. The callback
+prints only data entries. Steve gets index 2.
+
+One voter is a majority here, so the callback runs before `Submit`
+returns. Try adding `"b"` to the voter list. Now you need a second vote.
+Time to [connect the network](../reference/library.md#replica-events)
+and replace the toy disk with [durable storage](../reference/library.md#storage-and-recovery).

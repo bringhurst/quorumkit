@@ -1,4 +1,6 @@
-# Compatibility adapters
+# Does the other end speak braft?
 
-Build the library on its own for new integrations. Use the [braft adapter](braft/docs/index.md)
-when you need its wire and storage formats.
+If it does, start with the [braft adapter](braft/docs/index.md). It also
+knows how to read braft's files. That's handy when the other end is a disk.
+
+For a new protocol, start with the [native driver](../website/docs/reference/library.md).

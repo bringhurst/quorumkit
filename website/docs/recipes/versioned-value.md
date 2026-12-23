@@ -2,57 +2,49 @@
 sidebar_position: 1
 ---
 
-# Update a versioned value
+# Did I just rename the Moon twice?
 
-Use this recipe when an application needs to change a value only if no one
-changed it since a known revision. Examples include publishing a new
-configuration and changing a worker assignment. Apache Curator's
-[Distributed Atomic Long](https://curator.apache.org/docs/recipes-distributed-atomic-long/)
-inspired this recipe.
+You send “change the Moon's name to Steve, provided it's still revision
+6.” The leader commits it. A shark eats the cable carrying your reply.
 
-## Command and result
+Someone else names it Shirley.
 
-Assign each client a stable ID and allow one unanswered command per client.
-Number commands from one. Submit the client ID, command number, expected
-revision, and new value as one Raft log entry.
+You retry. What should the new leader say?
 
-On apply, look up the client's last command and its receipt. If the number
-and command fields match, return the receipt and leave state alone. If the
-number matches and the fields differ, reject the command without changing
-the value or receipt. If it is the next number, compare the expected
-revision to the current revision. A match replaces the value and
-increments the revision. Record the outcome and the revision and value seen
-by that command, including when the comparison fails. Older numbers and
-numbers with gaps leave state alone and have no result.
+```text
+request             result                  Moon now
+Ada #1, 6 → Steve   changed, 7, Steve        Steve
+Bo  #1, 7 → Shirley changed, 8, Shirley      Shirley
+Ada #1, 6 → Steve   changed, 7, Steve        Shirley
+```
 
-Return the outcome after the local apply callback. On a timeout or a leader
-change, retry the same command with the same ID and number. Do not reuse the
-number for a different command. If client state must survive a restart,
-store the unresolved command before sending it. A receipt describes the
-result of one command at apply time. It does not report the latest value.
+Look at that last line. Both names are right. Ada asked for a **receipt**.
+For today's name she needs a [read](../reference/reads.md).
 
-## Recovery
+## Give each client a one-entry memory
 
-Snapshot the value, its revision, and the last command and receipt for each
-client in the same application checkpoint. The receipt table grows with the number
-of clients. Plan how to retire client IDs before adding a policy to delete
-receipts. Reusing retired IDs can make an old command look new.
+Use stable client IDs. Start each sequence at 1 and allow one unanswered
+command per client. Put all four fields in one log entry. Apply in
+committed order:
 
-Check for revision exhaustion before incrementing. Treat a clear as an
-update to an empty value and keep counting from that revision. This keeps
-an old expected revision from matching a later value.
+- Exact repeat of the client's last command? Return its saved receipt.
+- Same number with different fields, an old number, or a gap? Change
+  nothing. Return no result.
+- Next number? If the expected revision matches and the counter has room,
+  change the value and increment the revision. Record the command, success
+  flag, revision, and value **even if the comparison failed**.
 
-## Example
+Reply after local apply. On timeout or leader change, resend the identical
+command. Persist it before sending if the client can restart.
 
-The [C++ example](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp)
-implements a single value. The
-[Lean model](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean)
-checks that an identical retry returns the recorded result. A different
-command with the same number and an older command both leave state alone.
-A failed comparison leaves the value alone. The model
-assumes that application commands arrive in committed order.
+## Now pull the plug
 
-The `revision_simulation` case runs the C++ example with three drivers and
-a virtual clock. It loses a reply on the first leader, retries on the next
-leader, restores the old leader's snapshot, and checks the results after
-another client changes the value.
+Checkpoint the value, revision, and all last commands and receipts together.
+The table grows with the client count. Plan ID retirement before deleting
+receipts. Reusing an ID can resurrect an old command. Clearing the value
+is another update. Keep counting.
+
+`revision_simulation` tries this on three replicas, including a lost reply,
+a new leader, and snapshot restore. See the [C++ cell](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp),
+[Lean retry proofs](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean),
+and the inspiration, Curator's [Distributed Atomic Long](https://curator.apache.org/docs/recipes-distributed-atomic-long/).

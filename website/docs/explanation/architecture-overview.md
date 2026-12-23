@@ -1,32 +1,30 @@
 ---
-description: How the Lean core, C ABI, C++ library, and host fit together.
+description: Follow a vote from a network packet to a disk write and back.
 ---
 
-# Architecture
+# Who gets to say yes?
 
-![Concentric circles showing the Lean core, the C ABI, the C++ library, and the host or adapter](./layers.svg)
+A packet arrives. “Hi! It's Bob. Can I have your vote in term 8?”
 
-Read the rings from the center out. Each layer wraps the one inside it.
-Applications and adapters use the C++ driver. Language bindings can use
-the C ABI.
+Count the questions hiding in that packet.
 
-The Lean library decides Raft transitions. It tracks terms, votes, leader
-state, and voter lists. It checks log edits and commit advances.
+![The host wraps the C++ library, which wraps the C ABI and Lean core](./layers.svg)
 
-The C ABI passes replica state and events to Lean. Bindings in other
-languages can use this interface. The C++ `Replica` owns the C handle.
-Create, use, and destroy a replica on the same thread.
+1. **Is it Bob?** The host authenticates the sender and checks that Bob
+   may speak for this peer. It owns transport, storage, time, snapshot
+   transfers, and the application.
+2. **What have we already promised?** The C++ driver recovered the term,
+   vote, and log when it opened. It hands the request to `Replica`, which
+   owns a C handle. Create, use, and destroy it on the same thread.
+3. **Can Bob have the vote?** The C ABI carries the question into Lean.
+   The core checks the term, prior vote, and log. Language bindings can
+   ask it directly.
+4. **Can we tell Bob yet?** The driver makes the new term and vote
+   durable first. If the write fails, it stops. Reopen from disk.
 
-The C++ driver owns elections, replication, voter changes, and commit and
-apply positions. It calls storage before releasing replies and applies
-committed entries in index order. A failed required write or apply stops
-the replica until it reopens from disk.
+Now try removing question 4. Vote for Bob, send the reply, crash, forget
+Bob. Alice asks for your vote in term 8. Oops.
 
-The host implements storage and the application. It provides the clock,
-checks peer identity, sends and receives messages, and transfers snapshot
-data.
-
-The proofs cover the Lean transitions under their stated assumptions.
-Storage, transport, and application behavior need their own tests.
-The [Raft papers and proof guide](./raft-proof-guide.md) gives a reading
-order for the Lean modules and links to the rules they implement.
+That last question is why the [proofs](./raft-proof-guide.md) and
+[crash tests](./testing-architecture.md) both matter. A theorem about
+durable votes can't flush your disk for you.
