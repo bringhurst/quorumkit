@@ -32,5 +32,6 @@ thread. The host owns storage, transport, and time.
 
 - [First replica](website/docs/tutorials/first-replica.md) starts a single-voter election.
 - [Build and test](website/docs/how-to/build-and-test.md) lists the tools and commands.
+- [Native benchmarks](benchmarks/README.md) measure commit, follower catch-up, and C to Lean calls.
 - [Library reference](website/docs/reference/library.md) describes the public interfaces.
 - [Architecture](website/docs/explanation/architecture-overview.md) describes the core and host.

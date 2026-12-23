@@ -27,3 +27,14 @@ input size. Run one family with `--benchmark_filter=CommitSuffix`.
   up to 128 entries. Storage runs in memory and the clock advances to
   each deadline without sleeping. This measures the CPU work of both
   drivers with no disk or network delays.
+
+## Compare runs
+
+The Native benchmarks workflow runs each case five times. The job summary
+compares the median wall time with the most recent cached run on `master`.
+The first run after a cache miss starts a new history. Only pushes to
+`master` update the cache. The `native-benchmarks` artifact includes the
+raw results and medians.
+
+Shared runners vary in speed. Recheck a slowdown on the same machine
+with the same compiler, Lean toolchain, and build flags.

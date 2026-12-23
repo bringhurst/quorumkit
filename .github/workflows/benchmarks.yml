@@ -1,0 +1,72 @@
+name: Native benchmarks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - name: Build native benchmarks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libbenchmark-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DQUORUMKIT_BUILD_BENCHMARKS=ON
+          cmake --build build --target quorumkit_benchmarks --parallel 4
+
+      - name: Measure five runs per input size
+        run: |
+          ./build/benchmarks/quorumkit_benchmarks --benchmark_repetitions=5 \
+            --benchmark_report_aggregates_only=true --benchmark_out=results.json --benchmark_out_format=json
+          jq -e 'select(all(.benchmarks[]; .error_occurred != true)) |
+            .benchmarks |= map(select(.aggregate_name == "median")) |
+            select(.benchmarks | length > 0 and all(.real_time > 0))' results.json > medians.json
+
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: history.json
+          key: native-bench-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: native-bench-v1-
+
+      - name: Compare medians with master
+        uses: benchmark-action/github-action-benchmark@4322e5726e6334590d251fc4f92bec0efafc45dc # v1.22.2
+        with:
+          name: QuorumKit native
+          tool: googlecpp
+          output-file-path: medians.json
+          external-data-json-path: history.json
+          summary-always: true
+          save-data-file: ${{ github.event_name == 'push' }}
+          max-items-in-chart: 100
+
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: history.json
+          key: native-bench-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-benchmarks
+          path: |
+            results.json
+            medians.json
+            history.json
