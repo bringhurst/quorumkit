@@ -18,11 +18,14 @@ add_executable(installed_core ../election_smoke.cpp)
 target_link_libraries(installed_core PRIVATE QuorumKit::Core)
 add_test(NAME installed_core COMMAND installed_core)
 
-add_executable(installed_driver ../driver_smoke.cpp)
-target_link_libraries(installed_driver PRIVATE QuorumKit::QuorumKit)
-add_test(NAME installed_driver COMMAND installed_driver)
+set(installed_tests installed_c installed_core)
 
-set(installed_tests installed_c installed_core installed_driver)
+foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
+  add_executable(installed_${name} ../${name}_smoke.cpp)
+  target_link_libraries(installed_${name} PRIVATE QuorumKit::QuorumKit)
+  add_test(NAME installed_${name} COMMAND installed_${name})
+  list(APPEND installed_tests installed_${name})
+endforeach()
 
 if(TEST_BRAFT OR TEST_BRAFT_RPC)
   find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)

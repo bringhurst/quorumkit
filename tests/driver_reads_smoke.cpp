@@ -1,0 +1,284 @@
+#include "driver_fixture.hpp"
+
+namespace quorumkit::test {
+namespace {
+
+void RejectReadQuorumFromAnotherDriver() {
+  Disk first;
+  Disk second;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  std::error_code ec;
+  auto sender = Driver::Open(Config({"a"}), kTiming, std::make_unique<MemoryStorage>(first), {}, 0, apply, ec);
+  auto other = Driver::Open(Config({"a"}), kTiming, std::make_unique<MemoryStorage>(second), {}, 0, apply, ec);
+  assert(sender && other && !ec && !sender->Tick(40) && !other->Tick(40));
+
+  ReadQuorum read;
+  assert(!sender->BeginReadQuorum(40, 1, read));
+  assert(!sender->CheckReadQuorum(read));
+  assert(other->CheckReadQuorum(read) == std::errc::operation_not_permitted);
+}
+
+void WaitForReadBarrier() {
+  Disk disk;
+  std::vector<std::string> data;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [&](uint64_t, const LogEntry& entry) {
+        if (entry.kind == EntryKind::kData) {
+          data.push_back(entry.data);
+        }
+        return std::error_code{};
+      },
+      ec);
+  assert(driver && !ec);
+
+  ReadBarrier barrier;
+  assert(driver->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
+  assert(driver->AppendReadBarrier(0, 0, barrier) == std::errc::operation_not_permitted);
+  assert(!driver->Tick(40));
+  for (const auto term : {0u, 1u}) {
+    const auto election = driver->TakeRequests();
+    assert(election.size() == 1);
+    const Reply vote = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!driver->Complete(40, election.front().token, &vote));
+  }
+
+  const auto ack = [&](TimeMs now, const std::vector<OutboundRequest>& requests, uint64_t index) {
+    assert(requests.size() == 1 && requests.front().token.kind == RequestKind::kAppend);
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    assert(append.header.previous.index + append.entries.size() == index);
+    const Reply reply = protocol::AppendResponse{.term = 1, .success = true, .last_index = index, .read_only = {}};
+    assert(!driver->Complete(now, requests.front().token, &reply));
+  };
+  ack(40, driver->TakeRequests(), 1);
+
+  LogPosition write;
+  assert(!driver->Submit(41, 1, "value", write));
+  const auto sent = driver->TakeRequests();
+  assert(!driver->AppendReadBarrier(41, 1, barrier));
+  const auto position = barrier.Position();
+  assert(position.index == write.index + 1 && position.term == 1);
+  assert(driver->TakeRequests().empty() && data.empty());
+  assert(driver->CheckReadBarrier(barrier) == std::errc::resource_unavailable_try_again);
+
+  ack(42, sent, write.index);
+  assert(data == std::vector<std::string>{"value"});
+  assert(driver->CheckReadBarrier(barrier) == std::errc::resource_unavailable_try_again);
+  assert(!driver->Tick(51));
+  const auto requests = driver->TakeRequests();
+  assert(requests.size() == 1);
+  const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+  assert(append.entries.size() == 1 && append.entries.front().kind == EntryKind::kNoOp);
+  ack(51, requests, position.index);
+  assert(!driver->CheckReadBarrier(barrier) && driver->AppliedIndex() == position.index);
+  assert(data == std::vector<std::string>{"value"});
+
+  Disk other_disk;
+  auto other = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(other_disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(other && !ec && !other->Tick(40));
+  assert(!other->Submit(41, 1, "other value", write));
+  ReadBarrier other_barrier;
+  assert(!other->AppendReadBarrier(41, 1, other_barrier) && !other->CheckReadBarrier(other_barrier));
+  assert(other_barrier.Position().term == position.term && other_barrier.Position().index == position.index);
+  assert(other->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
+
+  protocol::AppendResponse response;
+  const protocol::AppendHeader later{.route = {.group = "g", .from = "b", .to = "a"},
+                                     .term = 2,
+                                     .previous = position,
+                                     .leader_commit = position.index};
+  assert(!driver->ReceiveAppend(52, later, {}, response) && response.success);
+  assert(driver->CheckReadBarrier(barrier) == std::errc::operation_not_permitted);
+}
+
+void WaitForReadQuorum() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  for (const auto term : {0u, 1u}) {
+    const auto election = driver->TakeRequests();
+    assert(election.size() == 1);
+    const Reply vote = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!driver->Complete(40, election.front().token, &vote));
+  }
+
+  const auto ack = [&](TimeMs now, const std::vector<OutboundRequest>& requests, bool success) {
+    assert(requests.size() == 1 && requests.front().token.kind == RequestKind::kAppend);
+    const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+    const Reply reply = protocol::AppendResponse{.term = 1,
+                                                 .success = success,
+                                                 .last_index = append.header.previous.index + append.entries.size(),
+                                                 .read_only = {}};
+    assert(!driver->Complete(now, requests.front().token, &reply));
+  };
+
+  ReadQuorum read;
+  assert(driver->BeginReadQuorum(40, 1, read) == std::errc::resource_unavailable_try_again);
+  ack(40, driver->TakeRequests(), true);
+
+  assert(!driver->Tick(50));
+  const auto queued = driver->TakeRequests();
+  assert(!driver->BeginReadQuorum(50, 1, read) && driver->TakeRequests().empty());
+  ack(51, queued, true);
+  assert(driver->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+
+  assert(!driver->Tick(60));
+  const auto rejected = driver->TakeRequests();
+  ack(61, rejected, false);
+  ack(61, rejected, true);
+  assert(driver->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+
+  assert(!driver->Tick(70));
+  ack(71, driver->TakeRequests(), true);
+  assert(!driver->CheckReadQuorum(read) && disk.log.size() == 1);
+
+  ReadQuorum later;
+  assert(!driver->BeginReadQuorum(71, 1, later));
+  assert(driver->CheckReadQuorum(later) == std::errc::resource_unavailable_try_again);
+  ack(72, driver->TakeRequests(), true);
+  assert(!driver->CheckReadQuorum(later));
+
+  assert(!driver->ChangeVoters(73, 1, {"a", "b", "c"}));
+  assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
+  assert(driver->BeginReadQuorum(73, 1, read) == std::errc::operation_in_progress);
+  assert(!driver->CancelVoterCatchup(74, 1));
+  const auto canceled = driver->TakeRequests();
+  assert(canceled.size() == 2);
+  for (const auto& request : canceled) {
+    ack(74, {request}, true);
+  }
+
+  assert(!driver->CheckReadQuorum(later));
+
+  assert(!driver->ChangeVoters(75, 1, {"a"}));
+  ack(76, driver->TakeRequests(), true);
+  ReplicaView view;
+  assert(!driver->GetView(view));
+  assert(!view.changing_voters && view.term == 1 && view.configuration_index == 3);
+  assert(view.voters.peers == std::vector<std::string>{"a"} && view.applied == 3);
+  assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
+
+  ReadQuorum current;
+  assert(!driver->BeginReadQuorum(77, 1, current) && driver->TakeRequests().empty());
+  assert(!driver->CheckReadQuorum(current));
+
+  protocol::AppendResponse response;
+  const protocol::AppendHeader new_leader{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {1, 3}, .leader_commit = 3};
+  assert(!driver->ReceiveAppend(78, new_leader, {}, response) && response.success);
+  assert(driver->CheckReadQuorum(current) == std::errc::operation_not_permitted);
+}
+
+void ReadAppliedData() {
+  Disk disk;
+  disk.term_vote.term = 4;
+  disk.log = {{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 2, .kind = EntryKind::kConfiguration, .data = {}, .voters = Config().initial_voters},
+              {.term = 3, .kind = EntryKind::kData, .data = "applied", .voters = {}},
+              {.term = 3, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 4, .kind = EntryKind::kData, .data = "uncommitted", .voters = {}}};
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  std::optional<AppliedData> result;
+  assert(driver->ReadAppliedData(0, result) == std::errc::invalid_argument);
+  assert(!driver->ReadAppliedData(3, result) && !result);
+
+  protocol::AppendResponse reply;
+  const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                      .term = 4,
+                                      .previous = {.term = 4, .index = 5},
+                                      .leader_commit = 4};
+  assert(!driver->ReceiveAppend(1, append, {}, reply) && reply.success);
+  assert(!driver->ReadAppliedData(1, result) && result);
+  assert(result->position.index == 3 && result->position.term == 3 && result->data == "applied");
+  assert(!driver->ReadAppliedData(4, result) && !result);
+  assert(!driver->ReadAppliedData(5, result) && !result);
+
+  assert(!driver->SaveSnapshot(2, [](const SnapshotMetadata& metadata) {
+    assert(metadata.position.index == 4);
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+  assert(driver->ReadAppliedData(3, result) == std::errc::result_out_of_range);
+  assert(driver->ReadAppliedData(4, result) == std::errc::result_out_of_range);
+  assert(!driver->ReadAppliedData(5, result) && !result);
+}
+
+void ReadWithinLeaderLease() {
+  Disk leader_disk;
+  Disk follower_disk;
+  std::error_code ec;
+  auto timing = kTiming;
+  timing.voter_holdoff_ms = 50;
+  timing.leader_lease_ms = 25;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  const auto open_follower = [&](TimeMs now) {
+    auto config = Config();
+    config.local_peer = "b";
+    return Driver::Open(std::move(config), timing, std::make_unique<MemoryStorage>(follower_disk), {}, now, apply, ec);
+  };
+
+  auto invalid = timing;
+  invalid.leader_lease_ms = invalid.voter_holdoff_ms;
+  assert(!Driver::Open(Config(), invalid, std::make_unique<MemoryStorage>(leader_disk), {}, 0, apply, ec));
+  assert(ec == std::errc::invalid_argument);
+
+  auto leader = Driver::Open(Config(), timing, std::make_unique<MemoryStorage>(leader_disk), {}, 0, apply, ec);
+  auto follower = open_follower(0);
+  assert(leader && follower && !ec);
+  ElectWithFollower(*leader, *follower, 50);
+  assert(leader->CheckReadLease(50, 1) == std::errc::resource_unavailable_try_again);
+  ReplicateToFollower(*leader, *follower, 55, 65);
+  assert(!leader->CheckReadLease(74, 1));
+  assert(leader->CheckReadLease(75, 1) == std::errc::resource_unavailable_try_again);
+  assert(leader->CheckReadLease(74, 1) == std::errc::invalid_argument);
+  assert(!leader->Tick(75));
+  ReplicateToFollower(*leader, *follower, 80, 91);
+  assert(!leader->CheckReadLease(91, 1));
+  assert(leader->CheckReadLease(90, 1) == std::errc::invalid_argument);
+
+  assert(!leader->TransferLeadership(92, 1, "a"));
+  for (const auto& target : {std::optional<std::string>{"b"}, std::optional<std::string>{}}) {
+    assert(leader->TransferLeadership(92, 1, target) == std::errc::operation_not_supported);
+    assert(!leader->TransferInProgress() && leader->TakeRequests().empty());
+  }
+
+  LogPosition position;
+  assert(!leader->Submit(92, 1, "value", position));
+  ReplicateToFollower(*leader, *follower, 92, 92);
+  assert(leader->AppliedIndex() == position.index && follower_disk.term_vote.term == 1);
+
+  follower.reset();
+  follower = open_follower(92);
+  assert(follower && !ec);
+  protocol::VoteResponse vote;
+  const protocol::VoteRequest newer{.route = {.group = "g", .from = "a", .to = "b"}, .term = 2, .last_log = position};
+  assert(!follower->ReceiveVote(93, newer, false, vote) && !vote.granted && vote.rejected_by_lease == true);
+  assert(!leader->ChangeVoters(94, 1, {"a", "b", "c"}));
+  assert(leader->CheckReadLease(94, 1) == std::errc::operation_in_progress);
+  assert(!leader->CancelVoterCatchup(95, 1));
+  assert(!leader->CheckReadLease(99, 1));
+  assert(!follower->ReceiveVote(141, newer, false, vote) && !vote.granted);
+  assert(!follower->ReceiveVote(142, newer, false, vote) && vote.granted);
+}
+
+}  // namespace
+}  // namespace quorumkit::test
+
+int main() {
+  quorumkit::test::WaitForReadBarrier();
+  quorumkit::test::WaitForReadQuorum();
+  quorumkit::test::ReadAppliedData();
+  quorumkit::test::RejectReadQuorumFromAnotherDriver();
+  quorumkit::test::ReadWithinLeaderLease();
+}

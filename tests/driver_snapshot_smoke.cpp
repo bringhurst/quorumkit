@@ -1,8 +1,4 @@
-#include <cassert>
-#include <utility>
-
-#include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
+#include "driver_fixture.hpp"
 
 namespace quorumkit::test {
 namespace {
@@ -11,11 +7,10 @@ const VoterConfiguration kVoters{.peers = {"a", "b", "c"}, .old_peers = {}};
 
 std::unique_ptr<Driver> Open(Disk& disk, const std::string& peer) {
   const ReplicaConfig config{.group_id = "g", .local_peer = peer, .initial_voters = kVoters};
-  const DriverOptions timing{.election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10};
   const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
 
   std::error_code ec;
-  auto driver = Driver::Open(config, timing, std::make_unique<MemoryStorage>(disk), {}, 0, apply, ec);
+  auto driver = Driver::Open(config, kTiming, std::make_unique<MemoryStorage>(disk), {}, 0, apply, ec);
   assert(driver && !ec);
 
   return driver;
@@ -143,10 +138,320 @@ void RetryAfterFollowerCompaction() {
   assert(!leader->CheckReadQuorum(read));
 }
 
+void RestoreBeforeTraffic() {
+  Disk disk;
+  disk.term_vote.term = 4;
+  disk.log = {{.term = 3, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 4, .kind = EntryKind::kData, .data = "committed", .voters = {}},
+              {.term = 4, .kind = EntryKind::kData, .data = "uncommitted", .voters = {}}};
+  std::vector<int> order;
+  Startup startup{.find_snapshot =
+                      [&](std::optional<SnapshotMetadata>& snapshot) {
+                        order.push_back(1);
+                        snapshot =
+                            SnapshotMetadata{.position = {.term = 3, .index = 1}, .voters = Config().initial_voters};
+                        return std::error_code{};
+                      },
+                  .prepare =
+                      [&] {
+                        order.push_back(2);
+                        return std::error_code{};
+                      },
+                  .load_snapshot =
+                      [&](const SnapshotMetadata& snapshot) {
+                        order.push_back(3);
+                        assert(snapshot.position.index == 1 && snapshot.position.term == 3);
+                        return std::error_code{};
+                      }};
+  unsigned applies = 0;
+  const auto apply = [&](uint64_t index, const LogEntry& entry) {
+    ++applies;
+    assert(index == 2 && entry.data == "committed");
+    return std::error_code{};
+  };
+  std::error_code ec;
+  auto driver = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), startup, 0, apply, ec);
+  assert(driver && !ec && (order == std::vector{1, 2, 3}));
+  assert(driver->AppliedIndex() == 1 && applies == 0 && driver->TakeRequests().empty());
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.snapshot.term == 3 && view.snapshot.index == 1);
+
+  protocol::AppendResponse reply;
+  protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                .term = 4,
+                                .previous = {.term = 2, .index = 1},
+                                .leader_commit = 2};
+  assert(!driver->ReceiveAppend(1, append, {}, reply) && !reply.success && reply.conflict_start);
+  assert(reply.conflict_start->index == 1 && reply.conflict_start->term == 3);
+  assert(applies == 0 && driver->AppliedIndex() == 1);
+
+  append.previous = {.term = 4, .index = 3};
+  assert(!driver->ReceiveAppend(1, append, {}, reply));
+  assert(reply.success && reply.last_index == 3 && driver->AppliedIndex() == 2 && applies == 1);
+  assert(!driver->GetView(view) && view.applied == 2 && view.snapshot.index == 1);
+
+  driver.reset();
+  startup.load_snapshot = {};
+  order.clear();
+  assert(!Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), startup, 2, apply, ec));
+  assert(ec == std::errc::invalid_argument && order == std::vector{1});
+}
+
+void CheckQuorumAfterSlowSnapshot(TimeMs poll_delay, bool learner_replies) {
+  Disk disk;
+  disk.term_vote.term = 2;
+  disk.first = 5;
+  auto timing = kTiming;
+  timing.send_snapshots = true;
+  timing.voter_catchup_margin = 1000;
+  const auto config = Config({"a"});
+  const Startup startup{.find_snapshot =
+                            [&](std::optional<SnapshotMetadata>& snapshot) {
+                              snapshot = SnapshotMetadata{.position = {.term = 2, .index = 4},
+                                                          .voters = config.initial_voters};
+                              return std::error_code{};
+                            },
+                        .prepare = {},
+                        .load_snapshot = [](const SnapshotMetadata&) { return std::error_code{}; }};
+  std::error_code ec;
+  auto driver = Driver::Open(
+      config, timing, std::make_unique<MemoryStorage>(disk), startup, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+  assert(!driver->ChangeVoters(40, 3, {"a", "b"}));
+
+  const auto take = [&](RequestKind kind) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b" && requests.front().token.kind == kind);
+    return requests.front().token;
+  };
+  const Reply mismatch = protocol::AppendResponse{.term = 3, .success = false, .last_index = 0};
+  assert(!driver->Complete(41, take(RequestKind::kAppend), &mismatch));
+  assert(!driver->Tick(50));
+  const auto snapshot = take(RequestKind::kSnapshot);
+
+  // The old quorum stays up while the snapshot is in flight. Install
+  // completes on the next quorum deadline with an old send timestamp.
+  assert(!driver->Tick(80) && !driver->Tick(90));
+  const Reply installed = protocol::SnapshotResponse{.term = 3, .success = true};
+  assert(!driver->Complete(100, snapshot, &installed));
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.role == Role::kLeader && !view.voters.old_peers.empty());
+  assert(driver->NextDeadline() == 100);
+
+  // The host may finish the joint write after the old deadline.
+  // Start the check window when appends can go out under the new voters.
+  const auto poll = 100 + poll_delay;
+  assert(!driver->Tick(poll));
+  assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 5);
+  const auto joint = take(RequestKind::kAppend);
+  if (!learner_replies) {
+    assert(!driver->Complete(poll + 39, snapshot, &installed));
+    assert(!driver->GetView(view) && view.role == Role::kLeader);
+    assert(!driver->Tick(poll + 40));
+    assert(!driver->GetView(view) && view.role == Role::kFollower && view.applied == 5);
+    return;
+  }
+
+  const Reply joint_reply = protocol::AppendResponse{.term = 3, .success = true, .last_index = 6};
+  assert(!driver->Complete(poll + 1, joint, &joint_reply));
+  assert(!driver->Tick(poll + 10));
+  const Reply final_reply = protocol::AppendResponse{.term = 3, .success = true, .last_index = 7};
+  assert(!driver->Complete(poll + 11, take(RequestKind::kAppend), &final_reply));
+  assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 7 && !view.changing_voters);
+  assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+}
+
+void IgnoreSnapshotDownloadFromClosedDriver() {
+  Disk disk;
+  const auto open = [&](TimeMs now) {
+    std::error_code ec;
+    auto driver = Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, now,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+    assert(driver && !ec);
+    return driver;
+  };
+
+  const protocol::SnapshotRequest offer{
+      .route = {.group = "g", .from = "b", .to = "a"},
+      .term = 2,
+      .snapshot = {.position = {.term = 2, .index = 3}, .voters = Config().initial_voters}};
+  const auto begin = [&](Driver& driver, TimeMs now) {
+    SnapshotAdmission admission;
+    assert(!driver.BeginSnapshotInstall(now, offer, [] { return std::error_code{}; }, admission));
+    return std::get<uint64_t>(admission);
+  };
+
+  auto driver = open(0);
+  const auto old = begin(*driver, 1);
+  driver.reset();
+  driver = open(2);
+  const auto current = begin(*driver, 3);
+
+  protocol::SnapshotResponse reply;
+  assert(!driver->CompleteSnapshotInstall(4, old, nullptr, reply) && !reply.success);
+
+  bool published = false;
+  bool loaded = false;
+  const StagedInstall stage{.verify =
+                                [&](const auto& expected) {
+                                  assert(expected.position.index == 3 && expected.position.term == 2);
+                                  assert(expected.voters.peers == offer.snapshot.voters.peers);
+                                  return std::error_code{};
+                                },
+                            .actions = {.publish =
+                                            [&] {
+                                              published = true;
+                                              return std::error_code{};
+                                            },
+                                        .load =
+                                            [&] {
+                                              assert(published);
+                                              loaded = true;
+                                              return std::error_code{};
+                                            }}};
+  assert(!driver->CompleteSnapshotInstall(5, current, &stage, reply) && reply.success);
+  assert(published && loaded && driver->AppliedIndex() == 3);
+}
+
+void ReopenAfterSecondSnapshotLoadFailure() {
+  Disk disk;
+  disk.term_vote.term = 2;
+  disk.log = {{.term = 1, .kind = EntryKind::kData, .data = "one", .voters = {}},
+              {.term = 2, .kind = EntryKind::kData, .data = "two", .voters = {}},
+              {.term = 2, .kind = EntryKind::kData, .data = "three", .voters = {}},
+              {.term = 2, .kind = EntryKind::kData, .data = "old four", .voters = {}}};
+  std::optional<SnapshotMetadata> published;
+  std::vector<std::string> state;
+  const Startup startup{.find_snapshot =
+                            [&](std::optional<SnapshotMetadata>& snapshot) {
+                              snapshot = published;
+                              return std::error_code{};
+                            },
+                        .prepare = {},
+                        .load_snapshot =
+                            [&](const SnapshotMetadata& snapshot) {
+                              assert(snapshot.position.index == 4 && snapshot.position.term == 3);
+                              state = {"one", "two", "three", "new four"};
+                              return std::error_code{};
+                            }};
+  const auto open = [&](TimeMs now) {
+    std::error_code ec;
+    auto driver = Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), startup, now,
+        [&](uint64_t index, const LogEntry& entry) {
+          assert(index == state.size() + 1);
+          state.push_back(entry.data);
+          return std::error_code{};
+        },
+        ec);
+    assert(driver && !ec);
+    return driver;
+  };
+  auto driver = open(0);
+  const std::error_code load_error = std::make_error_code(std::errc::io_error);
+  const auto install = [&](TimeMs now, const SnapshotMetadata& image, bool fail, protocol::SnapshotResponse& reply) {
+    const protocol::SnapshotRequest offer{
+        .route = {.group = "g", .from = "b", .to = "a"}, .term = image.position.term, .snapshot = image};
+    SnapshotAdmission admission;
+    assert(!driver->BeginSnapshotInstall(now, offer, [] { return std::error_code{}; }, admission));
+
+    const StagedInstall stage{.verify =
+                                  [&](const SnapshotMetadata& expected) {
+                                    assert(expected.position.index == image.position.index);
+                                    assert(expected.position.term == image.position.term);
+                                    assert(expected.voters.peers == image.voters.peers);
+                                    return std::error_code{};
+                                  },
+                              .actions = {.publish =
+                                              [&] {
+                                                published = image;
+                                                return std::error_code{};
+                                              },
+                                          .load =
+                                              [&] {
+                                                assert(disk.first == image.position.index + 1);
+                                                state = {"one", "two"};
+                                                return fail ? load_error : std::error_code{};
+                                              }}};
+    return driver->CompleteSnapshotInstall(now, std::get<uint64_t>(admission), &stage, reply);
+  };
+
+  protocol::SnapshotResponse reply;
+  const SnapshotMetadata first{.position = {.term = 2, .index = 2}, .voters = Config().initial_voters};
+  assert(!install(1, first, false, reply) && reply.success);
+  assert(disk.log.size() == 2 && driver->AppliedIndex() == 2);
+
+  protocol::AppendResponse append_reply;
+  protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                .term = 2,
+                                .previous = {.term = 2, .index = 3},
+                                .leader_commit = 3};
+  assert(!driver->ReceiveAppend(2, append, {}, append_reply) && append_reply.success);
+  assert(state == (std::vector<std::string>{"one", "two", "three"}));
+
+  const SnapshotMetadata second{.position = {.term = 3, .index = 4}, .voters = Config({"b", "c"}).initial_voters};
+  reply = {.term = 99, .success = false};
+  assert(install(3, second, true, reply) == load_error);
+  assert(reply.term == 99 && !reply.success);
+  assert(disk.log.empty() && disk.term_vote.term == 3);
+  ReplicaView view;
+  assert(driver->GetView(view) == load_error && driver->TakeRequests().empty());
+  driver.reset();
+
+  driver = open(4);
+  assert(!driver->GetView(view) && view.committed == 4 && view.applied == 4);
+  assert(view.voters.peers == second.voters.peers && view.voters.old_peers.empty());
+  append.term = 3;
+  append.previous = second.position;
+  append.leader_commit = 5;
+  const LogEntryView entry{.term = 3, .kind = EntryKind::kData, .data = "five", .voters = {}};
+  assert(!driver->ReceiveAppend(5, append, std::span{&entry, 1}, append_reply) && append_reply.success);
+  assert(state == (std::vector<std::string>{"one", "two", "three", "new four", "five"}));
+}
+
+void CaptureUpdatesSnapshotPosition() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  ReplicaView view;
+  assert(!driver->GetView(view) && view.snapshot.index == 0 && view.snapshot.term == 0 && view.applied == 1);
+  assert(view.configuration_index == 0);
+  const LogPosition position{.term = view.term, .index = view.applied};
+
+  ReadQuorum before;
+  assert(!driver->BeginReadQuorum(40, position.term, before) && !driver->CheckReadQuorum(before));
+  assert(!driver->SaveSnapshot(41, [&](const SnapshotMetadata& metadata) {
+    assert(metadata.position.index == position.index && metadata.position.term == position.term);
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+
+  assert(!driver->GetView(view) && view.snapshot.index == position.index && view.snapshot.term == position.term);
+  assert(disk.first == position.index + 1 && disk.log.empty());
+  assert(view.configuration_index == position.index && view.term == position.term);
+  assert(driver->CheckReadQuorum(before) == std::errc::operation_not_permitted);
+
+  ReadQuorum after;
+  assert(!driver->BeginReadQuorum(42, position.term, after) && !driver->CheckReadQuorum(after));
+}
+
 }  // namespace
 }  // namespace quorumkit::test
 
 int main() {
   quorumkit::test::RejectUnreadableSnapshotBoundary();
   quorumkit::test::RetryAfterFollowerCompaction();
+  quorumkit::test::RestoreBeforeTraffic();
+  quorumkit::test::CheckQuorumAfterSlowSnapshot(0, true);
+  quorumkit::test::CheckQuorumAfterSlowSnapshot(0, false);
+  quorumkit::test::CheckQuorumAfterSlowSnapshot(55, true);
+  quorumkit::test::CheckQuorumAfterSlowSnapshot(55, false);
+  quorumkit::test::IgnoreSnapshotDownloadFromClosedDriver();
+  quorumkit::test::ReopenAfterSecondSnapshotLoadFailure();
+  quorumkit::test::CaptureUpdatesSnapshotPosition();
 }
