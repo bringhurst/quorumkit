@@ -366,7 +366,9 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_test(NAME quorumkit-braft-cpp-services COMMAND quorumkit_braft_cpp_services_test)
     set_tests_properties(quorumkit-braft-cpp-services PROPERTIES LABELS interop TIMEOUT 20)
 
-    add_executable(quorumkit_braft_cpp_node_test tests/legacy_node.cpp)
+    add_executable(quorumkit_braft_cpp_node_test
+      tests/legacy_node.cpp tests/legacy_metadata.cpp tests/legacy_log.cpp tests/legacy_snapshots.cpp
+    )
     target_compile_options(quorumkit_braft_cpp_node_test PRIVATE -UNDEBUG)
     target_link_libraries(quorumkit_braft_cpp_node_test PRIVATE QuorumKit::BraftNode ${GFLAGS_TARGET})
 
@@ -386,7 +388,9 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
   find_library(QUORUMKIT_STOCK_BRAFT_LIBRARY NAMES braft REQUIRED)
   find_library(QUORUMKIT_STOCK_LEVELDB_LIBRARY NAMES leveldb REQUIRED)
-  add_executable(quorumkit_stock_braft tests/stock_braft.cpp)
+  add_executable(quorumkit_stock_braft
+    tests/stock_braft.cpp tests/stock_rpc.cpp tests/stock_snapshots.cpp tests/stock_handoff.cpp
+  )
   target_include_directories(quorumkit_stock_braft SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
   target_link_libraries(quorumkit_stock_braft PRIVATE
     "${QUORUMKIT_STOCK_BRAFT_LIBRARY}" quorumkit_braft_rpc

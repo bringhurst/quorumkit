@@ -45,7 +45,11 @@ endif()
 
 if(TEST_BRAFT_NODE)
   find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)
-  add_executable(installed_braft_node ../../compat/braft/tests/legacy_node.cpp)
+  set(braft_tests ../../compat/braft/tests)
+  add_executable(installed_braft_node
+    ${braft_tests}/legacy_node.cpp ${braft_tests}/legacy_metadata.cpp
+    ${braft_tests}/legacy_log.cpp ${braft_tests}/legacy_snapshots.cpp
+  )
   target_link_libraries(installed_braft_node PRIVATE QuorumKit::BraftNode)
   add_test(NAME installed_braft_node COMMAND installed_braft_node)
   list(APPEND installed_tests installed_braft_node)
