@@ -257,8 +257,8 @@ void Cluster::RunCompetingVoterChanges() {
   Trace(original, "heal and replace the abandoned joint entry");
   Until([&] { return Applied("2", original); });
   const auto repaired = View(original);
-  Check(repaired.configuration_index == final && repaired.voters.peers == target &&
-            repaired.voters.old_peers.empty() && Applied("1", original),
+  Check(repaired.configuration_index == final && repaired.voters.peers == target && repaired.voters.old_peers.empty() &&
+            Applied("1", original),
         "suffix repair did not restore the committed configuration and data");
 
   const auto read = ClientRead(successor);
@@ -377,8 +377,7 @@ void Cluster::RunSnapshotCatchUp() {
         "start snapshot catch-up");
   Send(leader);
   Until([&] { return static_cast<bool>(held_snapshot_); });
-  Check(View(learner).snapshot.index == 0 && nodes_[learner].restores == 0,
-        "the learner installed the held snapshot");
+  Check(View(learner).snapshot.index == 0 && nodes_[learner].restores == 0, "the learner installed the held snapshot");
   const auto old_term = View(leader).status.hard_state.term;
   const auto old_index = View(leader).snapshot.index;
   Stop(leader);
@@ -403,8 +402,8 @@ void Cluster::RunSnapshotCatchUp() {
 
   Stop(learner);
   Open(learner, {});
-  Check(View(learner).snapshot.index == newer && nodes_[learner].restores == 2 &&
-            Applied("before snapshot", learner) && Applied("during snapshot catch-up", learner),
+  Check(View(learner).snapshot.index == newer && nodes_[learner].restores == 2 && Applied("before snapshot", learner) &&
+            Applied("during snapshot catch-up", learner),
         "reopen did not restore the installed snapshot");
   Submit(successor, "after snapshot");
   Until([&] { return Applied("after snapshot", learner); });
