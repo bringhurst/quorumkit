@@ -267,6 +267,9 @@ void Cluster::RunCompetingVoterChanges() {
 }
 
 void Cluster::RunClientHistory() {
+  // All voters use the same virtual clock and wait twice the lease before voting.
+  lease_ms_ = 40;
+
   const std::vector<std::string> voters{peers_[0], peers_[1], peers_[2]};
   for (std::size_t i = 0; i < voters.size(); ++i) {
     Open(i, voters);
@@ -279,7 +282,7 @@ void Cluster::RunClientHistory() {
         "client got a response before replication");
   Until([&] { return history_.Completed(initial_write) && history_.Completed(initial_read); });
 
-  const auto concurrent_read = ClientRead(leader);
+  const auto concurrent_read = QuorumRead(leader);
   const auto concurrent_write = ClientWrite(leader, 2);
   if (pipeline_) {
     Check(saw_overlap_, "appends did not overlap during client calls");
@@ -291,19 +294,30 @@ void Cluster::RunClientHistory() {
   Trace(leader, "isolate client leader");
   const auto unknown_write = ClientWrite(leader, 3);
   const auto interrupted_read = ClientRead(leader);
-  Advance(1 + random_() % 35);
-  Check(!history_.Completed(unknown_write) && !history_.Completed(interrupted_read),
-        "minority replica answered a client");
+  const auto isolated_round = QuorumRead(leader);
+
+  // A lease can cover a read just after isolation. It expires before a new election.
+  LeaseRead(leader);
+  Advance(lease_ms_ + random_() % 15);
+  const auto term = View(leader).status.hard_state.term;
+  Check(nodes_[leader].driver->CheckReadLease(now_, term) == std::errc::resource_unavailable_try_again,
+        "isolated leader renewed its lease");
+  Check(!history_.Completed(unknown_write) && !history_.Completed(interrupted_read) &&
+            !history_.Completed(isolated_round),
+        "isolated leader completed a call that needs a quorum");
+
   Stop(leader);
 
   const auto successor = WaitForWriter();
   Check(successor != leader, "the stopped replica served another client");
   const auto later_write = ClientWrite(successor, 4);
-  const auto later_read = ClientRead(successor);
+  const auto later_read = QuorumRead(successor);
   const auto final_write = ClientWrite(successor, 5);
   Until([&] {
     return history_.Completed(later_write) && history_.Completed(later_read) && history_.Completed(final_write);
   });
+
+  LeaseRead(successor);
 
   isolated_.reset();
   Open(leader, voters);

@@ -19,6 +19,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "quorumkit/braft/append_entries.hpp"
@@ -94,6 +95,8 @@ class Cluster {
     std::string payload;
   };
 
+  using PendingRead = std::variant<quorumkit::ReadBarrier, quorumkit::ReadQuorum>;
+
   struct Node {
     uint64_t generation = 0;
     uint64_t applied_index = 0;
@@ -102,7 +105,7 @@ class Cluster {
     std::unique_ptr<raft::Driver> driver;
     std::vector<std::string> applied;
     std::map<uint64_t, ClientProposal> writes;
-    std::map<History::Id, quorumkit::ReadBarrier> reads;
+    std::map<History::Id, PendingRead> reads;
   };
 
   void ReturnToOldVoters(std::size_t leader, const std::vector<std::string>& initial) {
@@ -450,6 +453,8 @@ class Cluster {
                return std::error_code{};
              },
          .voter_catchup_timeout_ms = 300,
+         .voter_holdoff_ms = 2 * lease_ms_,
+         .leader_lease_ms = lease_ms_,
          .snapshot_address = kSnapshotAddress,
          .authorize_snapshot_source = [](auto, auto, auto address) { return address == kSnapshotAddress; },
          .max_append_flights = pipeline_ ? 3u : 1u},
@@ -610,10 +615,47 @@ class Cluster {
     return id;
   }
 
+  History::Id QuorumRead(std::size_t i) {
+    const auto id = history_.Read();
+    Trace(i, "client quorum read " + std::to_string(id));
+
+    quorumkit::ReadQuorum round;
+    Check(nodes_[i].driver->BeginReadQuorum(now_, View(i).status.hard_state.term, round), "start read quorum");
+    nodes_[i].reads.emplace(id, std::move(round));
+    Send(i);
+
+    return id;
+  }
+
+  void LeaseRead(std::size_t i) {
+    const auto id = history_.Read();
+    Trace(i, "client lease read " + std::to_string(id));
+
+    Check(nodes_[i].driver->CheckReadLease(now_, View(i).status.hard_state.term), "check read lease");
+    ReplyToRead(i, id);
+  }
+
+  void ReplyToRead(std::size_t i, History::Id id) {
+    const auto& applied = nodes_[i].applied;
+    History::Value value = 0;
+    if (!applied.empty()) {
+      const auto& payload = applied.back();
+      const auto end = payload.data() + payload.size();
+      const auto result = std::from_chars(payload.data(), end, value);
+      Check(result.ec == std::errc{} && result.ptr == end, "read invalid register value");
+    }
+
+    history_.Complete(id, value);
+    Trace(i, "client read reply " + std::to_string(id) + " value " + std::to_string(value));
+  }
+
   void PollClientReads(std::size_t i) {
     auto& node = nodes_[i];
     for (auto it = node.reads.begin(); it != node.reads.end();) {
-      const auto ec = node.driver->CheckReadBarrier(it->second);
+      const auto* round = std::get_if<quorumkit::ReadQuorum>(&it->second);
+      const auto ec = round ? node.driver->CheckReadQuorum(*round)
+                            : node.driver->CheckReadBarrier(std::get<quorumkit::ReadBarrier>(it->second));
+
       if (ec == std::errc::resource_unavailable_try_again) {
         ++it;
         continue;
@@ -625,17 +667,8 @@ class Cluster {
         continue;
       }
 
-      Check(ec, "check read barrier");
-      History::Value value = 0;
-      if (!node.applied.empty()) {
-        const auto& payload = node.applied.back();
-        const auto end = payload.data() + payload.size();
-        const auto result = std::from_chars(payload.data(), end, value);
-        Check(result.ec == std::errc{} && result.ptr == end, "read invalid register value");
-      }
-
-      history_.Complete(it->first, value);
-      Trace(i, "client read reply " + std::to_string(it->first) + " value " + std::to_string(value));
+      Check(ec, "check pending read");
+      ReplyToRead(i, it->first);
       it = node.reads.erase(it);
     }
   }
@@ -877,6 +910,7 @@ class Cluster {
   std::optional<std::pair<std::size_t, uint64_t>> slow_replies_;
   std::vector<std::string>& trace_;
   History history_;
+  uint32_t lease_ms_ = 0;
   std::minstd_rand random_;
   uint32_t seed_;
   bool interrupt_cut_;

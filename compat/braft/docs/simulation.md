@@ -60,14 +60,18 @@ reopens and applies another write.
 
 Run `./build/quorumkit_driver_simulation 42 --clients --trace` to check
 client history for a single register. The simulated host responds to a
-write when its entry applies. It returns a read after a no-op barrier
-applies.
-Reads and writes overlap before isolation and after a new election. The
-checker looks for a sequential history that preserves the order of
-nonoverlapping operations and returns the observed values. It allows a
-write with no reply to take effect. This check covers the recorded
-histories with no-op barriers. It does not cover fresh-quorum reads or
-leases.
+write when its entry applies. It reads the local register after applying
+a no-op barrier, collecting fresh quorum replies, or checking a lease.
+The checker places all three kinds of reads and the writes in one
+sequential history. It checks the returned values and the order of calls
+that did not overlap. A write with no reply can take effect.
+
+All replicas use the same virtual clock. Each voter waits 80 ms after
+leader contact or restart before voting. The leader can serve a local
+read for 40 ms from the time it sent the appends that confirmed its
+lease. The test isolates the leader, reads during the lease, and checks
+that the lease expires. A fresh quorum read stays pending during the
+partition. The next leader serves both kinds of reads.
 
 Run `./build/quorumkit_driver_simulation 42 --disjoint --trace` to replace
 all three voters. The old leader crashes after committing the joint
