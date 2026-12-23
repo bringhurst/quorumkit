@@ -1,5 +1,5 @@
 ---
-sidebar_position: 1
+sidebar_label: Retry a write
 ---
 
 # Did I just rename the Moon twice?
@@ -21,7 +21,9 @@ Ada #1, 6 → Steve   changed, 7, Steve        Shirley
 Look at that last line. Both names are right. Ada asked for a **receipt**.
 For today's name she needs a [read](../reference/reads.md).
 
-## Give each client a one-entry memory
+## Command and result
+
+Give each client a one-entry memory.
 
 Use stable client IDs. Start each sequence at 1 and allow one unanswered
 command per client. Put all four fields in one log entry. Apply in
@@ -37,12 +39,14 @@ committed order:
 Reply after local apply. On timeout or leader change, resend the identical
 command. Persist it before sending if the client can restart.
 
-## Now pull the plug
+## Recovery
 
 Checkpoint the value, revision, and all last commands and receipts together.
 The table grows with the client count. Plan ID retirement before deleting
 receipts. Reusing an ID can resurrect an old command. Clearing the value
 is another update. Keep counting.
+
+## Example
 
 `revision_simulation` tries this on three replicas, including a lost reply,
 a new leader, and snapshot restore. See the [C++ cell](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp),

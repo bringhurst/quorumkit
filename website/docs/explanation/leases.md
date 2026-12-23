@@ -22,9 +22,9 @@ to serve old data. Try making the reply arrive at 100 ms.
 
 ## Now steal the shared clock
 
-Give the voter a fast watch and the leader a slow one. At the same
-instant, want the leader to think “my window is still open” only if the
-voter still thinks “I can't vote yet.”
+Give the voter a fast watch and the leader a slow one. Whenever the
+leader thinks “my window is still open,” the voter had better be
+thinking “I can't vote yet.”
 
 [Lease.lean][lease] uses this test for each voter, in common rate units:
 

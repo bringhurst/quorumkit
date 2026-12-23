@@ -13,7 +13,7 @@ Pull the plug between 2 and 3. When you come back, Bob would like a word.
 QuorumKit puts the write **before** the reply. You can [read the proof](website/docs/explanation/raft-proof-guide.md),
 [cut the power](compat/braft/docs/simulation.md), or [elect yourself](website/docs/tutorials/first-replica.md).
 
-## Try it
+## Build and test
 
 Install [Elan](https://github.com/leanprover/elan), CMake 3.24+, and C and
 C++20 compilers. Elan picks up `lean-toolchain`.
@@ -26,11 +26,15 @@ ctest --test-dir build --output-on-failure
 
 This rechecks the Lean proofs, audits their axioms, and runs the native tests.
 
-## What goes in my program?
+## Library layout
 
 Link `QuorumKit::QuorumKit` and include `quorumkit/driver.hpp`. Give the
 [driver](website/docs/reference/library.md) a clock, durable storage, a way
 to talk to peers, and a function to apply commands. Run it on one thread.
+
+## Documentation
+
+[Start with the Moon](https://quorumkit.org/docs/) or go straight to the code.
 
 | If you want to… | Start here |
 | --- | --- |

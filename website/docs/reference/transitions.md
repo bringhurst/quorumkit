@@ -1,3 +1,7 @@
+---
+sidebar_label: C ABI and C++ transitions
+---
+
 # Bring your own driver
 
 Suppose you want to ask Raft “Would you vote for me?” a million times

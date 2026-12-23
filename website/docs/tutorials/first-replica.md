@@ -1,3 +1,7 @@
+---
+sidebar_label: Elect yourself in C++
+---
+
 # An election you can't lose
 
 You're the entire electorate. Please vote responsibly.

@@ -51,14 +51,16 @@ can enforce **all** of these:
   every possible voter, including future voters, before enabling leases.
   Each waits after leader contact or reopen. Keep the wait until every
   old lease expires. No mixed engines that can skip it.
-- Measure elapsed time across suspend. Even on the fastest voter clock,
+- Set `leader_lease_ms` below `voter_holdoff_ms` or `Open` fails.
+  Measure elapsed time across suspend. Even on the fastest voter clock,
   the wait must outlast the longest possible leader window. Allow for
   rate error and resolution. [Check the arithmetic](../explanation/leases.md).
 - Apply the opening no-op and catch up locally. No voter change or
   leadership transfer can be in progress.
 
 The leader needs a quorum of successful appends covering the committed
-configuration. Age starts at **send**, so slow replies eat into the lease.
+configuration. Age starts when the driver **queues** the request.
+Waiting for the transport to send it eats into the lease too.
 After the client asks, call `CheckReadLease` with fresh time and the
 leader term. It advances the clock without running timers. If the lease
 is unavailable, start a quorum round or append a barrier.

@@ -4,21 +4,22 @@ sidebar_label: Snapshots
 
 # The follower that knew too much
 
-A commits entry 1 with B's help. C catches up, applies 1, and takes a
-snapshot. Lose C's reply. Unplug B.
+A, B, and C have the opening no-op at index 1. A commits Steve at 2
+with B's help. C catches up, applies 2, and takes a snapshot. Lose C's
+reply. Unplug B.
 
 A and C have **identical application state**. Watch them try to agree.
 
 ```text
-A: Let's start after index 0.
-C: I only go back to 1.
-A: OK. I'll back up one. Let's start after index 0.
+A: Let's start after index 1.
+C: I only go back to 2.
+A: OK. I'll back up. My last confirmed match is 1. Let's start after 1.
 ```
 
-There are disappointingly few integers between 0 and the start of a log.
+How many times can we have this conversation? All night.
 
-C replies with its snapshot's index and term. A checks the pair against
-its own log and probes *after* 1. A successful append can now confirm a
+Give C a better reply: the snapshot's index and term. A checks the pair
+against its own log and probes *after* 2. A successful append can now confirm a
 match or a fresh read. The hint alone proves neither.
 [Run this exact failure](/compat/braft/simulation).
 

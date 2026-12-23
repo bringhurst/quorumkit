@@ -39,7 +39,7 @@ Yes! What if one computer is two pages behind? Each voter campaigns
 with the latest configuration on **its own** disk. A winner keeps the
 ballot it won with and uses its latest log configuration for commit.
 
-Take the first later winner missing a committed prefix. Look at the
+<span id="find-the-shared-voter-across-configurations">Take the first later winner missing a committed prefix.</span> Look at the
 longest prefix its log shares with the writer. A configuration entry on
 only one side needed the preceding log to drain. Those earlier commits
 constrain the other side too. `VotersFromCommit.common_side` and
@@ -59,15 +59,18 @@ is `QuorumKit.ClusterHistory.Changing`.
 | File | Evidence to follow |
 | --- | --- |
 | [Model][changing-voters] | A ballot's disk voters, self vote, and grant ledger |
-| [Votes][votes] | The two logs compared for a vote |
-| [Replication][replication] | The accepted append behind a match score |
-| [Writes][writes] | The original write behind a copied entry |
-| [Commit][voter-commit] | The majority that wrote the chosen prefix |
-| [Safety][safety] | `Reached.safe_history` proves one winner per term, unique writes, and leader completeness together. |
+| [Votes][votes] | <span id="trace-a-vote-to-the-logs-it-compared">The two logs compared for a vote</span> |
+| [Replication][replication] | <span id="trace-a-match-index-to-a-follower-write">The accepted append behind a match score</span> |
+| [Writes][writes] | <span id="trace-a-log-entry-to-its-writer">The original write behind a copied entry</span> |
+| [Commit][voter-commit] | <span id="find-a-majority-for-a-committed-prefix">The majority that wrote the chosen prefix</span> |
+| [Safety][safety] | <span id="prove-election-safety-and-leader-completeness-together">`Reached.safe_history` proves one winner per term, unique writes, and leader completeness together.</span> |
 
-This history includes replay, failed writes, crash, and reopen.
+<span id="follow-apply-and-snapshot-recovery">This history includes replay, failed writes, crash, and reopen.</span>
 [Recovering voter lists](./voter-recovery.md) and [installing images](./snapshots.md)
 need their own arguments.
+
+<span id="order-client-writes-and-reads">What can we tell a client?</span>
+[Follow a read after a change](./fresh-reads.md#even-after-the-voters-change).
 
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Model.lean

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 2
+sidebar_label: Fence a worker
 ---
 
 # The printer that remembered the future

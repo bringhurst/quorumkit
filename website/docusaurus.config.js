@@ -23,6 +23,7 @@ module.exports = {
         id: 'braft',
         path: '../compat/braft/docs',
         routeBasePath: 'compat/braft',
+        sidebarPath: require.resolve('./braft-sidebars.js'),
       },
     ],
   ],
@@ -30,8 +31,23 @@ module.exports = {
     navbar: {
       title: 'QuorumKit',
       items: [
-        { type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs' },
-        { to: '/compat/braft/', label: 'Compatibility adapters' },
+        {
+          to: '/docs/',
+          label: 'Start here',
+          activeBaseRegex: '^/docs/($|tutorials/|how-to/build-and-test|explanation/architecture-overview)',
+        },
+        { to: '/docs/reference/library', label: 'Driver', activeBaseRegex: '^/docs/(reference|recipes)/' },
+        {
+          to: '/docs/explanation/testing-architecture',
+          label: 'Test and ship',
+          activeBaseRegex: '^/docs/(explanation/testing-architecture|how-to/package)',
+        },
+        {
+          to: '/docs/explanation/raft-proof-guide',
+          label: 'Raft by example',
+          activeBaseRegex: '^/docs/explanation/(?!architecture-overview|testing-architecture)',
+        },
+        { type: 'docSidebar', docsPluginId: 'braft', sidebarId: 'braftSidebar', label: 'braft' },
         { href: 'https://github.com/bringhurst/quorumkit', label: 'GitHub', position: 'right' },
       ],
     },
