@@ -3,6 +3,11 @@
 #include "packets.hpp"
 #include "replica_state.hpp"
 
+// B says yes to A's pre-vote and loses power. Has B promised A its vote?
+// A pre-vote just asks whether an election could succeed. On a real vote,
+// ReplicaState::Vote saves any change of term or vote before we encode the
+// reply (Raft paper, Figure 2 and Ongaro's thesis, §9.6).
+
 namespace quorumkit::braft {
 
 std::error_code FollowerReceiver::PreVote(std::string_view request, std::string& response) {
@@ -56,6 +61,8 @@ std::error_code FollowerReceiver::MakeElectionPacket(std::string_view peer, bool
     return ec;
   }
 
+  // Several pre-vote rounds can ask about the same term. Keep the round
+  // with the call so a late yes counts only in its original round.
   VoteCall next{.term = request.term, .body = {}, .round = round};
   if (auto ec = detail::EncodeVote(request, next.body)) {
     return ec;

@@ -6,6 +6,10 @@
 
 namespace quorumkit::raft {
 
+// A and B can still commit while C is down. What if we add D before it
+// can answer? A and B fall one vote short of a majority of four. Give D
+// time to catch up. If we cancel at this stage, A and B still form a
+// majority of the original three (Ongaro's thesis, §4.2.1).
 void Driver::ResetVoterCatchup() {
   const auto timeout =
       options_.voter_catchup_timeout_ms == 0 ? options_.election_timeout_ms : options_.voter_catchup_timeout_ms;
@@ -100,6 +104,7 @@ std::error_code Driver::QueueTransfer(uint64_t term) {
   protocol::TransferRequest request;
   const auto ec = replica_->BuildTransfer(transfer_->peer, request);
   if (ec == std::errc::resource_unavailable_try_again) {
+    // Wait for the target to match the last entry before sending TimeoutNow.
     return {};
   }
 

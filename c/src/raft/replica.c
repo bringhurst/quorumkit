@@ -3,6 +3,11 @@
 
 #include "quorumkit/raft.h"
 
+// What changes when B votes for A? Start at quorumkit_raft_request_vote.
+// Lean returns the decision and B's next state together. The handle keeps
+// the state. The host must save the term and vote before it sends a reply
+// (Raft paper, Figure 2, persistent state).
+
 // Native exports from the pinned Lean toolchain. Object arguments are owned.
 lean_obj_res quorumkit_lean_create(uint64_t term, uint8_t has_vote, uint64_t voted_for, uint64_t last_log_term,
                                    uint64_t last_log_index);
@@ -124,6 +129,8 @@ quorumkit_raft_status quorumkit_raft_get_status(const quorumkit_raft_replica* re
                                  .pre_vote_round = quorumkit_lean_pre_vote_round(copy_ref(replica->state))};
 }
 
+// Lean stores one pointer per element after the array header. Check the
+// size of that allocation before reading any elements from the caller.
 static bool valid_array(const void* data, size_t count) {
   return (count == 0 || data != NULL) && count <= (SIZE_MAX - sizeof(lean_array_object)) / sizeof(void*);
 }

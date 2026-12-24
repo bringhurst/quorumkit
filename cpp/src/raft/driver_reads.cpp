@@ -5,6 +5,11 @@
 
 namespace quorumkit::raft {
 
+// A has applied Ada's order. Can it tell Bo the current name of the Moon?
+// B and C could have elected B and accepted another order. A needs to know
+// that it still leads. Follow the no-op, fresh quorum and lease checks below
+// to see where each gets its evidence (Ongaro's thesis, §6.4).
+
 std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
   if (auto ec = StoreReady()) {
     return ec;
@@ -126,6 +131,8 @@ std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
+  // Both waits matter. Followers can confirm our term while the application
+  // is still working through orders that committed before the read began.
   if (applied_ < read.commit_ || !replica_->HasReadQuorum(read.sent_through_)) {
     return std::make_error_code(std::errc::resource_unavailable_try_again);
   }

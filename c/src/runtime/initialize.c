@@ -3,6 +3,10 @@
 
 #include "quorumkit/runtime.h"
 
+// Two workers open replicas at the same time. How often should we start Lean?
+// Load the modules once for the process. Give each worker its own runtime
+// state and arrange to release it when that thread exits.
+
 // Lean generates this entry point from the QuorumKit root module.
 lean_obj_res initialize_quorumkit_QuorumKit(uint8_t builtin);
 void lean_initialize_thread(void);

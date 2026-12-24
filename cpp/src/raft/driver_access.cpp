@@ -4,6 +4,10 @@
 
 namespace quorumkit::raft::detail {
 
+// After a restart the driver reuses request number 7. Does the old reply
+// count? ExpectsReply checks which driver issued the request. The adapter
+// can discard a late reply before it spends time decoding the packet.
+
 std::error_code DriverAccess::GetStatus(const Driver& driver, Status& status) { return driver.GetStatus(status); }
 
 bool DriverAccess::ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now) {

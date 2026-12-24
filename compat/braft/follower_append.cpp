@@ -4,6 +4,10 @@
 #include "packets.hpp"
 #include "replica_state.hpp"
 
+// Where is Ada's order in an AppendEntries call? The protobuf body gives
+// the length of her command. The attachment carries the bytes. The views
+// passed to Raft borrow their contents from the decoded packet.
+
 namespace quorumkit::braft {
 
 std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::string_view attachment,
@@ -53,6 +57,7 @@ std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::
 
   AppendCall next{.id = batch.id, .body = {}, .attachment = {}};
   if (auto ec = detail::EncodeAppend(batch.request, next.body, next.attachment)) {
+    // BuildAppend reserved a call ID. No reply will arrive to release it.
     if (auto release = state_->CompleteAppend(peer, batch.id, nullptr, nullptr)) {
       return release;
     }
@@ -79,6 +84,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return ec;
   }
 
+  // A reply can arrive after we retry. Leave the newer call in place.
   if (status.role != QUORUMKIT_RAFT_LEADER || !state_->HasPendingAppend(peer, call_id)) {
     return {};
   }

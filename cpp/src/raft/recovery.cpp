@@ -5,6 +5,10 @@
 
 namespace quorumkit::raft {
 
+// A snapshot ends at index 7 in term 3. The log still has an entry at 7
+// from term 2. Can we replay entry 8? Its prefix belongs to a different
+// history. Verify the snapshot and discard the conflicting log before
+// rebuilding the term list (Raft paper, §7 and Figure 13).
 std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot, const VerifySnapshot& verify_snapshot,
                                        std::error_code& ec) {
   const auto base = snapshot.index;
