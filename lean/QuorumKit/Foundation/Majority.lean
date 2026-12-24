@@ -38,16 +38,21 @@ private theorem disjoint_votes_fit (voters : List α) (a b : α → Bool)
     have head := disjoint id (by simp)
     cases av : a id <;> cases bv : b id <;> simp [av, bv] at head ⊢ <;> omega
 
-/-- Two strict majorities sum to more than the voter count. They must
-share a voter by `disjoint_votes_fit`. -/
-theorem majorities_intersect (voters : List α) (a b : α → Bool)
-    (first : hasMajority voters a = true) (second : hasMajority voters b = true) :
+/-- If two counts add up to more than the number of positions, some
+position counted twice. The two counts can differ. -/
+theorem counts_intersect (voters : List α) (a b : α → Bool)
+    (overlap : voters.length < voters.countP a + voters.countP b) :
     ∃ id ∈ voters, a id = true ∧ b id = true := by
   apply Classical.byContradiction
   intro absent
+  exact Nat.not_lt_of_ge (disjoint_votes_fit voters a b
+    (fun id member both => absent ⟨id, member, both⟩)) overlap
 
-  -- With no shared voter the two counts would fit in one list.
-  have fits := disjoint_votes_fit voters a b (fun id member both => absent ⟨id, member, both⟩)
+/-- Two strict majorities sum to more than the voter count. -/
+theorem majorities_intersect (voters : List α) (a b : α → Bool)
+    (first : hasMajority voters a = true) (second : hasMajority voters b = true) :
+    ∃ id ∈ voters, a id = true ∧ b id = true := by
+  apply counts_intersect
   simp [hasMajority] at first second
   omega
 
