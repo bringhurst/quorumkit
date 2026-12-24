@@ -71,6 +71,27 @@ Listener Listen(Register register_services) {
   std::abort();
 }
 
+void RejectRegistrationWithoutPolicy() {
+  brpc::Server server;
+  butil::EndPoint address;
+  assert(butil::str2endpoint("127.0.0.1:8100", &address) == 0);
+
+  assert(braft::add_service(nullptr, address) == -1 && errno == EINVAL);
+  assert(braft::add_service(&server, "invalid address") == -1 && errno == EINVAL);
+  assert(braft::add_service(&server, 0) == -1 && errno == EINVAL);
+  assert(braft::add_service(&server, 65536) == -1 && errno == EINVAL);
+
+  assert(braft::add_service(&server, address) == -1 && errno == EACCES);
+  assert(braft::add_service(&server, address.port) == -1 && errno == EACCES);
+  assert(braft::add_service(&server, "127.0.0.1:8100") == -1 && errno == EACCES);
+  assert(compat::AttachNodeServices(server, address, {}) == std::errc::invalid_argument);
+
+  assert(!server.FindServiceByFullName("braft.RaftService"));
+  assert(!server.FindServiceByFullName("braft.FileService"));
+  assert(!server.FindServiceByFullName("braft.CliService"));
+  assert(!compat::legacy::FindRuntime(address));
+}
+
 void CheckCliServices() {
   const auto permit_cli = std::make_shared<std::atomic<bool>>(false);
   auto [server, address] = Listen([&](brpc::Server& server, const butil::EndPoint& address) {
@@ -291,17 +312,19 @@ int main(int argc, char** argv) {
   }
 
   namespace legacy = quorumkit::braft::legacy;
-  auto [server, address] = Listen([](brpc::Server& server, const butil::EndPoint& address) {
-    assert(braft::add_service(nullptr, address) == -1 && errno == EINVAL);
-    assert(braft::add_service(&server, "invalid address") == -1 && errno == EINVAL);
-    assert(braft::add_service(&server, address.port) == 0);
+  RejectRegistrationWithoutPolicy();
+
+  const compat::LiveRuntime::Options options{.listen = {}, .authorize = [](auto, const auto&) { return false; }};
+  auto [server, address] = Listen([&](brpc::Server& server, const butil::EndPoint& address) {
+    assert(!compat::AttachNodeServices(server, address, options));
     assert(server.FindServiceByFullName("braft.RaftService"));
     assert(server.FindServiceByFullName("braft.FileService"));
     assert(!server.FindServiceByFullName("braft.CliService"));
 
     brpc::Server duplicate;
-    assert(braft::add_service(&duplicate, address.port) == -1 && errno == EADDRINUSE);
+    assert(compat::AttachNodeServices(duplicate, address, options) == std::errc::address_in_use);
   });
+
   auto runtime = legacy::FindRuntime(address);
   assert(runtime && runtime->Address() == butil::endpoint2str(address).c_str());
 
@@ -313,9 +336,8 @@ int main(int argc, char** argv) {
   server->ClearServices();
   assert(runtime_lifetime.expired() && !legacy::FindRuntime(address));
 
-  const auto exact = butil::endpoint2str(address);
   brpc::Server reopened;
-  assert(braft::add_service(&reopened, exact.c_str()) == 0);
+  assert(!compat::AttachNodeServices(reopened, address, options));
   assert(legacy::FindRuntime(address));
   reopened.ClearServices();
   assert(!legacy::FindRuntime(address));
