@@ -68,6 +68,10 @@ public final class Raft {
   }
 
   /// Configure a disposable voter. Opening it waits for its first election.
+  ///
+  /// @param groupId name of the disposable group
+  /// @return a configuration with one voter named `local` and an empty in-memory log
+  /// @throws IllegalArgumentException if the group name is invalid
   public static Raft inMemory(String groupId) {
     return new Raft(
         id(groupId),
@@ -80,6 +84,13 @@ public final class Raft {
   }
 
   /// Name one history. Use a fresh name when replacing a whole group.
+  ///
+  /// A group or peer ID must be nonblank, encodable as UTF-8 and at most 256 Java characters long.
+  /// It cannot contain a zero character.
+  ///
+  /// @param groupId name shared by all peers in the group
+  /// @return a durable configuration ready for [#localPeer] and [#directory]
+  /// @throws IllegalArgumentException if the group name is invalid
   public static Raft group(String groupId) {
     return new Raft(
         id(groupId),
@@ -92,12 +103,21 @@ public final class Raft {
   }
 
   /// Choose the ID other peers use to reach this replica.
+  ///
+  /// @param peerId stable name for this store, following the rules in [#group]
+  /// @return a configuration for that peer
+  /// @throws IllegalArgumentException if the peer ID is invalid
+  /// @throws IllegalStateException for an in-memory replica
   public Raft localPeer(String peerId) {
     durable();
     return new Raft(group, id(peerId), initial, directory, transport, timeout, /* memory= */ false);
   }
 
   /// Give one replica its own directory for the log, term, vote and snapshots.
+  ///
+  /// @param dataDirectory path to open on this host, resolved to an absolute path now
+  /// @return a configuration that uses this store on [#open]
+  /// @throws IllegalStateException for an in-memory replica
   public Raft directory(Path dataDirectory) {
     durable();
     return new Raft(
@@ -111,6 +131,10 @@ public final class Raft {
   }
 
   /// Route messages between peers in this group.
+  ///
+  /// @param peerTransport application transport that authenticates each sender
+  /// @return a configuration that binds the local route on [#open]
+  /// @throws IllegalStateException for an in-memory replica
   public Raft transport(Transport peerTransport) {
     durable();
     return new Raft(
@@ -118,12 +142,23 @@ public final class Raft {
   }
 
   /// Set one deadline for queueing, replication and local application.
+  ///
+  /// @param timeout default for calls without a timeout, in whole milliseconds
+  /// @return a configuration with this deadline in place of the five-second default
+  /// @throws IllegalArgumentException if the duration is shorter than a millisecond
   public Raft requestTimeout(Duration timeout) {
     millis(timeout);
     return new Raft(group, peer, initial, directory, transport, timeout, memory);
   }
 
-  /// Create a new store. A second bootstrap of the same store fails.
+  /// Choose the first voter list. Use the same list on every voter. [#open] creates the store and
+  /// refuses to bootstrap an existing one.
+  ///
+  /// @param initialVoters one to 512 distinct peer IDs including the local peer
+  /// @return a configuration for the first start of a voter
+  /// @throws IllegalArgumentException if the list is empty, too large or contains duplicate or
+  ///   invalid IDs
+  /// @throws IllegalStateException for an in-memory replica
   public Raft bootstrap(String... initialVoters) {
     durable();
     return new Raft(
@@ -137,6 +172,9 @@ public final class Raft {
   }
 
   /// Configure an empty learner. Once it can receive traffic, call [Leadership#addVoter].
+  ///
+  /// @return a configuration for the first start of a peer without voting rights
+  /// @throws IllegalStateException for an in-memory replica
   public Raft joinAsLearner() {
     durable();
     return new Raft(
@@ -145,6 +183,16 @@ public final class Raft {
 
   /// Start the configured replica. Without [#bootstrap] or [#joinAsLearner], reopen its store. A
   /// durable voter can open while the rest of its group is offline.
+  ///
+  /// @param <S> state visible to readers
+  /// @param <C> command written to the log
+  /// @param <R> result of applying one command
+  /// @param stateMachine application to restore and run on the peer's event thread
+  /// @return an open peer owned by the caller. Close it to release its route and store.
+  /// @throws IllegalStateException if required settings are missing or the store cannot open
+  /// @throws IllegalArgumentException if the initial voters omit the local peer
+  /// @throws RequestTimeoutException if the in-memory voter misses its election deadline
+  /// @throws InterruptedException if interrupted while waiting for the in-memory election
   public <S, C, R> Replica<S, C, R> open(StateMachine<S, C, R> stateMachine)
       throws InterruptedException {
     Objects.requireNonNull(stateMachine);
