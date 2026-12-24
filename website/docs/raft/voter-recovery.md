@@ -1,4 +1,5 @@
 ---
+slug: /explanation/voter-recovery
 sidebar_label: Voters after a crash
 ---
 

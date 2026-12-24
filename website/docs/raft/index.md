@@ -1,0 +1,69 @@
+---
+slug: /raft
+sidebar_label: Raft
+description: Follow a sale through a Raft election, a disk write and the proof that the next leader remembers it.
+---
+
+# How does Raft remember Steve?
+
+A and B have saved Ada's order to name the Moon Steve. A commits the
+order, sends Ada a receipt and loses power. C still calls it the Moon.
+
+Give C a head start in the next election. Can it win?
+
+Suppose the three logs were identical up to Ada's order. C needs a
+second vote. Only B can answer. C tells B the term and index of its
+last entry. B compares those with its own, spots the shorter log and
+says no. Now try the election the other way around. C can vote for B.
+
+That's a handy way to remember two of Raft's rules. A candidate needs
+a majority. Each voter checks how far the candidate got. For the full
+rule, try giving C a **shorter** log that ends in a **later** term.
+[Which log wins the comparison?](./elections.md#follow-a-ballot-in-lean)
+
+## Follow one vote
+
+Start with [the request that reaches B](./architecture-overview.md).
+The host knows who sent it. The driver knows what B saved on disk.
+[Run the voting rule in Lean](./first-vote.md) to see what B can promise.
+Then [cut the power](../explanation/testing-architecture.md#who-gets-bs-vote)
+between the decision and the reply.
+
+Try reversing the write and the reply on paper. Let B answer before
+saving its vote. After a crash, what would stop B from voting twice in
+one term?
+
+## Follow one receipt
+
+We've settled one election. Ada would like her receipt to survive the
+next hundred. Take [the bet at index 7](./raft-proof-guide.md) and try
+to commit a different name there. You can [delay a reply](./commit.md),
+[throw away part of a log](./snapshots.md) or even
+[replace all three voters](./changing-voters.md).
+
+The argument starts with a fact about [counting votes][majority]. It
+ends with a promise about [committed lists][agreement]. Line up any two
+such lists. Wherever both have an entry, the entries agree, right down
+to the command. [Raft's proof][commit] connects those two facts using
+what each leader could have learned from earlier terms.
+
+## Find the code
+
+| Question | Start here |
+| --- | --- |
+| What can one replica do next? | [Local decisions][rules] in `QuorumKit.Raft` |
+| What can a proof know about earlier steps? | [Cluster history][history] in `QuorumKit.Raft.History` |
+| How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
+| Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
+| Can I run three voters in one process? | [Simulate the shop in Java](../java/lost-leader.md) |
+| Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |
+
+For a second opinion on the election, compare [Raft, Viewstamped
+Replication and Zab](../protocols/logs.md). Start the clock at the
+instant A loses power. What does the next leader need to learn?
+
+[majority]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Foundation/Majority.lean
+[agreement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
+[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/CommitAgreement.lean
+[rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica/Campaign.lean
+[history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model.lean

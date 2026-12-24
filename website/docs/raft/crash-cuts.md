@@ -1,4 +1,5 @@
 ---
+slug: /explanation/crash-cuts
 sidebar_label: Interrupted writes
 ---
 

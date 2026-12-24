@@ -1,4 +1,5 @@
 ---
+slug: /explanation/architecture-overview
 sidebar_label: Follow a vote through the code
 description: Follow a vote from a network packet to a disk write and back.
 ---

@@ -62,7 +62,7 @@ while A, B, and C still make the decisions.
 
 Wait for outstanding entries to commit or `ChangeVoters` returns
 `operation_in_progress`. Once the learners catch up, the leader writes
-the [joint and final entries](../explanation/changing-voters.md) in turn.
+the [joint and final entries](../raft/changing-voters.md) in turn.
 If D is taking too long, `CancelVoterCatchup` works only **before** the
 joint write. Here's how the driver decides whether to wait for D:
 

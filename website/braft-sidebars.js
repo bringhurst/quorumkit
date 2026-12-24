@@ -15,6 +15,6 @@ module.exports = {
       items: ['shim', 'node', 'node-options', 'stores', 'node-snapshots', 'copy', 'files', 'bootstrap'],
     },
     { type: 'link', label: 'Native driver', href: '/docs/reference/library' },
-    { type: 'link', label: 'Raft by example', href: '/docs/explanation/raft-proof-guide' },
+    { type: 'link', label: 'Raft', href: '/docs/raft' },
   ],
 }

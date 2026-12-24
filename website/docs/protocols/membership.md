@@ -101,7 +101,7 @@ many leaders could we get? How many receipts for the same drawing?
 
 With the original four voters, each side has two of the three votes it
 needs. Both must wait. A failure detector can prompt an operator to
-**propose** a removal. Raft's [membership protocol](../explanation/changing-voters.md)
+**propose** a removal. Raft's [membership protocol](../raft/changing-voters.md)
 decides when a changed list can count. The [Paxos family](./paxos.md#who-remembers-the-old-voters)
 has other ways to carry decisions across that boundary.
 

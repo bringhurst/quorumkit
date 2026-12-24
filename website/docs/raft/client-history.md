@@ -1,4 +1,5 @@
 ---
+slug: /explanation/client-history
 sidebar_label: Client histories
 ---
 

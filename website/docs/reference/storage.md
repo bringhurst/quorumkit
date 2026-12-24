@@ -85,4 +85,4 @@ publication. Otherwise it might throw away the wrong entries.
 
 Even a perfect install leaves one more job for A. It has to work out
 [how far C got](./replication.md) from replies that can arrive out of
-order or [disappear altogether](../explanation/snapshots.md).
+order or [disappear altogether](../raft/snapshots.md).

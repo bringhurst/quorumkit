@@ -1,4 +1,5 @@
 ---
+slug: /explanation/log-matching
 sidebar_label: Log matching
 ---
 

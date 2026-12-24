@@ -94,7 +94,7 @@ the same one.
 
 `Codec.utf8()` turns our command into bytes and back. The shared
 libraries in `build/native` let Java pass those bytes to the
-[same driver](../explanation/architecture-overview.md) as the C++ shop.
+[same driver](../raft/architecture-overview.md) as the C++ shop.
 
 Run it again. Bo gets *Moon* again! Our one voter kept everything in
 memory. Keep that shell open. We'll use `moon` to

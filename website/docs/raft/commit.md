@@ -1,4 +1,5 @@
 ---
+slug: /explanation/commit
 sidebar_label: Commit and leader completeness
 ---
 

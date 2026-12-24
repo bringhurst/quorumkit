@@ -1,4 +1,5 @@
 ---
+slug: /explanation/reading-list
 sidebar_label: Papers worth arguing with
 ---
 

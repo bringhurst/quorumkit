@@ -1,11 +1,16 @@
 ---
 slug: /
 sidebar_label: Start here
+description: Run a replicated shop, simulate a crash and check what a receipt promises.
 ---
 
 # QuorumKit
 
-You start a website where, for a dollar, anyone can rename the Moon.
+How soon can you send a receipt? Let's find out by running a shop on
+several computers. QuorumKit lets us try a sale, crash a computer at the
+worst possible moment and check what the others remember.
+
+Here's the business plan. For a dollar, anyone can rename the Moon.
 
 At 9:00, Ada pays her dollar. You send her a receipt that says **Steve**.
 A minute later your server dies. Now a small, extremely vocal group of
@@ -27,18 +32,17 @@ agree on the next order. Better yet, B was there for the first one.
 Every pair you pick has somebody in common with the pair that took
 Ada's dollar.
 
-Raft uses that overlap when the computers elect a leader to take the
-next order. The election rules give B a way to stop C from taking over
-with a log that forgot Steve. QuorumKit implements those rules in Lean.
-Its C++ driver calls them as your program delivers messages and ticks
-the clock.
+Now suppose C takes the next order. How do we make sure it knows about
+Steve? B has to do something with the information it has. That's where
+we need a protocol.
 
-Let's see what the driver does with **one** computer first. That gives
-us an election we can win without writing any networking code.
+QuorumKit implements [Raft](./raft/index.md). You can run the shop,
+choose which messages get through and check the rules in Lean. To see
+how other designs use that overlap, [try a few different voting rules](./protocols/quorums.md).
 
 ## Where do you want to start?
 
-- **Run it.** [Install the library](./how-to/build-and-test.md), then
+- **Using C++?** [Install the library](./how-to/build-and-test.md), then
   [elect yourself](./tutorials/first-replica.md). You'll see why your first
   command gets index 2.
 - **Using Java?** [Take Ada's order](./java/first-order.md),
@@ -49,7 +53,7 @@ us an election we can win without writing any networking code.
 - **Break it.** [Unplug a voter](./explanation/testing-architecture.md) or
   [replay a partition](/compat/braft/simulation) without a network.
   [See how fast a follower catches up](./benchmarks.mdx).
-- **Prove it.** [Pick a fight with Raft](./explanation/raft-proof-guide.md).
+- **Prove it.** [Pick a fight with Raft](./raft/raft-proof-guide.md).
   Each puzzle leads to the Lean code that settles it.
 - **Compare protocols.** [What do we need to agree on?](./protocols/index.md)
   Try a Paxos ballot, ask SWIM where C went and pass a token around

@@ -1,3 +1,7 @@
+---
+slug: /explanation/first-vote
+---
+
 # Your first five minutes in Lean
 
 A and C both want to lead the Moon shop in term 8. A asks B for a vote.
@@ -108,7 +112,7 @@ Change the final `.2` to `.1`. Lean shows you the fact you gave it
 and the one it needs. Can you change the goal to match the first fact?
 
 One last question. When can B send that yes? `step` returns a value
-in memory. [Fail the disk write](./testing-architecture.md#run-three-crash-tests)
+in memory. [Fail the disk write](../explanation/testing-architecture.md#run-three-crash-tests)
 to see why the driver waits.
 
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Vote.lean
