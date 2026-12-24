@@ -1,6 +1,7 @@
 /** @type {import('@docusaurus/types').Config} */
 module.exports = {
   title: 'QuorumKit',
+  favicon: 'favicon.svg',
   url: 'https://quorumkit.org',
   baseUrl: '/',
   organizationName: 'bringhurst',
