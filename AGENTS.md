@@ -12,7 +12,8 @@ machine only after the vote survives a crash.
   specification can use the foundations and must stand on its own.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
-  contract and `ABD/History/Read.lean` for the quorum witness.
+  contract and `ABD/History/Read.lean` for the quorum witness. Follow the
+  [sign](website/docs/abd/index.md) through `ABD/History/Linearizability.lean`.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.

@@ -46,6 +46,7 @@ module.exports = {
         'how-to/package',
       ],
     },
+    'abd/index',
     {
       type: 'category',
       label: 'Paxos',

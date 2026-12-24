@@ -54,7 +54,8 @@ hears from B?
 - **Break it.** [Unplug a voter](./explanation/testing-architecture.md) or
   [replay a partition](/compat/braft/simulation) without a network.
   [See how fast a follower catches up](./benchmarks.mdx).
-- **Prove it.** [Pick a fight with Raft](./raft/raft-proof-guide.md).
+- **Prove it.** [Give Bo a paintbrush](./abd/index.md) and find out why
+  a read can finish a write. Then [pick a fight with Raft](./raft/raft-proof-guide.md).
   Each puzzle leads to the Lean code that settles it.
 - **Compare protocols.** [What do we need to agree on?](./protocols/index.md)
   Try a Paxos ballot, ask SWIM where C went and pass a token around
