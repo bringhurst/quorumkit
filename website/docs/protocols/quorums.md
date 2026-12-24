@@ -106,7 +106,8 @@ order that explains the answers and respects that real-time constraint.
 **Bo writes back** the highest version he saw and waits for a majority
 before replying. Replicas keep the higher version. The next majority
 must include somebody with version 2 or later. The reader helped finish
-a write. Nobody elected a leader.
+a write. Nobody elected a leader. [Run both versions in Lean](../abd/index.md)
+and follow the shared server through the proof.
 
 Here are three more ways to keep a sign:
 

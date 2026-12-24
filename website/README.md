@@ -16,7 +16,8 @@ and GitHub links into this checkout. Link to the Lean file that explains
 the rule. A file that only imports its replacement fails the check.
 
 Put each walkthrough with the protocol it runs. Give readers a way to
-find it from the [Paxos drawing](docs/paxos/index.md) or the
+find it from the [ABD sign](docs/abd/index.md), the
+[Paxos drawing](docs/paxos/index.md) or the
 [Raft election](docs/raft/index.md). The [protocol guide](docs/protocols/index.md)
 compares the papers.
 
