@@ -4,9 +4,15 @@ sidebar_label: Link the Node shim
 
 # Keep the headers. Change the library.
 
-If your program already calls `braft::Node`, try swapping one link
-dependency. The number of copies of libbraft on the new link line should
-be **zero**, including in your admin tools.
+Suppose you've rehearsed the disk handoff and the voters can talk to
+each other. There's still the small matter of the million lines of C++
+calling `braft::Node`. How many of those calls need to change?
+
+Start by changing one link dependency. The shim implements a [subset of
+the braft API](./coverage.md) using your headers. That means we still
+want the declarations your program compiled against. The number of
+copies of libbraft on the new link line should be **zero**, including
+in your admin tools.
 
 ## Build against your braft release
 
@@ -31,7 +37,8 @@ the installed schemas, license, and adjacent `NOTICE` if present. Set
 
 ## Link the host
 
-Set `CMAKE_PREFIX_PATH` to the install prefix. Put the same braft headers
+Now build your application against the shim you just installed. Set
+`CMAKE_PREFIX_PATH` to the install prefix. Put the same braft headers
 on the search path or set `QUORUMKIT_STOCK_BRAFT_INCLUDE` again.
 
 ```cmake
@@ -46,6 +53,8 @@ the headers and schemas. [Check the subset](./coverage.md).
 
 ## Before the first election
 
-Set `raft_enable_leader_lease=false` on every peer. Keep replica IDs and
-paths. Configure the [listener and callbacks](./node.md). Rehearse the
-[round trip](./handoff.md) before touching a live voter.
+Getting the program to link settles which calls are available. To check
+when the callbacks run, use the [round trip](./handoff.md) before
+touching a live voter. Keep replica IDs and paths and set
+`raft_enable_leader_lease=false` on every peer. Start with the callback
+that tells the client [its write succeeded](./node.md).

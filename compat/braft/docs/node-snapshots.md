@@ -4,24 +4,30 @@ sidebar_label: Node snapshot callbacks
 
 # A perfectly successful snapshot of nothing
 
-You called snapshot. It returned success. Your save callback never ran.
+Try one small change to the [three-color rehearsal](./handoff.md).
+After saving red, ask the Node to take a second snapshot before you
+write green. Another success, only this time the callback never ran.
 
-Before chasing threads, subtract two integers:
+Before chasing threads, check whether anything has changed since the
+first picture. Subtract two integers:
 
 ```text
 gap = applied index − last snapshot index
 ```
 
-Below `raft_do_snapshot_min_index_gap` the manual call succeeds without
-doing another save. The Node reads it at open. Default 1. The gap also
-controls periodic capture.
+The second call has a gap of zero. The Node reads
+`raft_do_snapshot_min_index_gap` at open. Its default is 1, so we need
+to apply at least one more entry before the next save. Below that
+threshold a manual call succeeds without saving. The same gap controls
+periodic capture.
 
 ## Save and load
 
-[Build with the matching protos](./shim.md). The runtime writes position
-and voters. Add payload files and metadata through the writer. Finish
-using it **before** running the save closure. The replica worker is
-waiting for you. Waiting for more work on that worker deadlocks.
+Apply green and try again. With [matching protos](./shim.md), the
+runtime records the position and voters. Your callback gets a writer
+for the payload files and their metadata. Finish using it **before**
+running the save closure. The replica worker is waiting for you, so
+waiting for more work on that worker deadlocks.
 
 After loading a stable image, `on_configuration_committed` gets its
 voters and index, including on reopen. No callback for a joint image or
@@ -29,8 +35,10 @@ a failed load.
 
 ## Use a registered store
 
-Register a process-lifetime prototype with `braft::snapshot_storage_extension()`
-and select it via `snapshot_uri`. This path needs the snapshot bridge and
+The callback can use the same writer interface even if you change
+where snapshots live. Register a process-lifetime prototype with
+`braft::snapshot_storage_extension()` and select it via `snapshot_uri`.
+This path needs the snapshot bridge and
 a local log. Create and sync separate log and metadata directories first.
 Keep the store outside both and outside `<log-dir>.snapshot-stage`, the
 POSIX download area next to the log.
@@ -53,5 +61,7 @@ writes, syncs, and closes destination files through it. With `LocalDirReader`
 support, a reader without a URI can use the Node file listener via that
 adaptor. The reader stays open throughout.
 
-[Set transfer limits](./copy.md#two-kinds-of-throttle) or
-[bootstrap a group](./bootstrap.md).
+Once the store publishes the image, another voter can [copy it](./copy.md).
+The reader has to stay open for the entire transfer. You'll also use
+the save callback if you [bootstrap a group](./bootstrap.md) from a
+checkpoint.

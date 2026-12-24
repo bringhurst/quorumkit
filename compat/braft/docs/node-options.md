@@ -4,7 +4,12 @@ sidebar_label: Node flags
 
 # Set the limit to 100. Send 101.
 
-Did you find a bug? Depends which limit you set.
+You're watching a follower catch up. You've set a limit of 100 and here
+comes a batch of 101. Did you find a bug?
+
+First tell me what you counted. If that's 101 bytes, the last entry
+might have taken you over the target. If it's 101 entries in flight,
+you're looking at a different flag with a different rule.
 
 ## Replication
 
@@ -17,13 +22,16 @@ The shim reads these positive flags on open:
 | `raft_max_parallel_append_entries_rpc_num` | Outstanding data requests per follower. Default 1. |
 | `raft_max_segment_size` | Log segment rotation threshold |
 
-Heartbeats and snapshots wait for outstanding appends. Each stock
-success confirms through its own request's last entry. An older reply
-can't move a [match backwards](/docs/reference/replication).
+Raising the parallel request limit lets two batches travel together.
+What if the second reply gets home first? Each stock success confirms
+through its own request's last entry. An older reply can't move a
+[match backwards](/docs/reference/replication). Heartbeats and snapshots
+wait for outstanding appends.
 
 ## Elections
 
-Set `raft_election_heartbeat_factor` (at least 2) and
+That wait matters because followers use silence to decide when to
+start an election. Set `raft_election_heartbeat_factor` (at least 2) and
 `raft_max_election_delay_ms` (zero disables jitter) consistently before
 open. The shim reads them again when adjusting election timing.
 
@@ -38,18 +46,25 @@ Those fields don't decide elections.
 
 ## Learners
 
-`NodeOptions::catchup_timeout_ms = 0` uses the election timeout. The shim
-renews while every lagging learner answers a request sent within the
-current election timeout. `NodeOptions::catchup_margin` permits a lag of
-1,000 entries by stock default. Zero requires the tip. Every new voter
-must confirm through the snapshot base. Drain the log before the joint
-entry. Commit still needs both majorities.
+For a new peer, ask two questions. How long will the leader wait for
+it, and how close must it get to the tip?
+
+With `NodeOptions::catchup_timeout_ms = 0`, the leader uses the election
+timeout. The shim renews while every lagging learner answers a request
+sent within the current election timeout.
+
+`NodeOptions::catchup_margin` permits a lag of 1,000 entries by stock
+default. Zero requires the tip. Even with a large margin, every new
+voter must confirm through the snapshot base. Drain the log before the
+joint entry. Commit still needs both majorities.
 
 ## Read-only mode
 
-`enter_readonly_mode` and `leave_readonly_mode` set a local flag. Reopen
-clears it. A follower reports it on heartbeats. The leader finishes
-accepted entries, then stops sending new data there. Heartbeats, images,
-and configuration records continue in order. A read-only leader, or one
+One reason a follower can fall behind is that it's asked the leader
+to stop sending data. `enter_readonly_mode` and `leave_readonly_mode`
+control a local flag. Reopen clears it. A follower reports the flag
+on heartbeats. The leader finishes accepted entries, then stops sending
+new data there. Heartbeats, images, and configuration records continue
+in order. A read-only leader, or one
 without a writable majority on either required side, returns `EREADONLY`
 for new data.

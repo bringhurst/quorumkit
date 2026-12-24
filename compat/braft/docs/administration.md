@@ -4,16 +4,23 @@ sidebar_label: CLI and voter changes
 
 # What did “success” mean?
 
-You asked A to hand leadership to B. A replied “success.” Who's leader?
+You're about to stop A for an upgrade, so you ask A to hand leadership
+to B. A replies “success.” Who's leader?
 
-Ask again. You just got a receipt for **starting** the transfer.
+Ask again. You just got a receipt for **starting** the transfer. B still
+has to win an election. If you were expecting the same kind of receipt
+you got when you added B to the group, you're in good company.
 
 ## Administrative RPCs
 
-Enable `LiveRuntime::Options::authorize_cli` separately from Raft and
-file authorization. For a query without a peer ID, approve both the group
-and the peer. Specify a peer if one listener hosts multiple copies of the
-group.
+The CLI can do quite a bit more than ask who won. Give it its own
+policy with `LiveRuntime::Options::authorize_cli`, separate from Raft
+and file authorization. For a query without a peer ID, approve both
+the group and the peer. Specify a peer if one listener hosts multiple
+copies of the group.
+
+Once a call is authorized, here's the exact point at which the service
+can report success:
 
 | Call | Successful reply |
 | --- | --- |
@@ -22,15 +29,16 @@ group.
 | `transfer_leader` (`kTransferLeader`) | Named leader started the transfer. |
 | `add_peer`, `remove_peer`, `change_peers` (`kAddPeer`, `kRemovePeer`, `kChangePeers`) | Named leader applied the final configuration. Reply includes old and new lists. |
 
-`Driver::ChangeVoters()` starts after pending entries commit.
-`LiveReplica::ChangeVoters()` queues work. Its callback reports success
-after local apply of the final list. New peers catch up, then the leader
+Why does adding B take so much longer than asking it to lead?
+`LiveReplica::ChangeVoters()` queues the work. `Driver::ChangeVoters()`
+can start once pending entries commit. B catches up, then the leader
 commits the joint entry with [both majorities](/docs/explanation/changing-voters).
-The new voters commit the final list. A removed leader steps down.
+The new voters commit the final list. Only after local apply does the
+callback report success. A removed leader steps down.
 
-`CancelVoterCatchup()` works before the joint write. After timeout,
-shutdown, or loss of leadership, inspect the actual list. Another leader
-can finish the change.
+You can still call `CancelVoterCatchup()` before the joint write. After
+that, another leader can finish the change. If the call times out or
+the leader stops or steps down, inspect the actual list before retrying.
 
 ## Pick a client
 
@@ -40,8 +48,9 @@ before opening a protected channel. Calls block and use only that channel.
 Check any reported leader against your policy before dialing it. Check
 outcomes before retrying mutations.
 
-The shim's `braft::cli` clients use `CliOptions` timeouts and retries.
-They ask the given voters for a leader before transfer or membership calls.
+If you already use the shim's `braft::cli` clients, they do the leader
+lookup for you. They ask the given voters before transfer or membership
+calls and use `CliOptions` timeouts and retries.
 
 **Recovery only:** `braft::cli::reset_peer` and `CliClient::ResetVoters`
 target a named stock replica directly, without retries or backup calls.

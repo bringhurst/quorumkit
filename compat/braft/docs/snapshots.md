@@ -4,18 +4,25 @@ sidebar_label: Snapshot transfers
 
 # A one-terabyte snapshot with one new byte
 
-How many bytes do you send? Depends where you put the byte.
+Your replacement voter has yesterday's snapshot. Today's is identical
+except for one byte. How many bytes do you have to send? Depends where
+you put the byte.
 
-`SnapshotDownloadOptions::reuse_local_files` compares names and application
-checksums with the last local snapshot. A matching file gets a hard link
-in the stage. One huge changed file? Enjoy the transfer. A tiny changed
-file beside a huge unchanged one? Much better.
+Turn on `SnapshotDownloadOptions::reuse_local_files`. The downloader
+compares file names and application checksums with the last local
+snapshot. Put the byte in one huge file and you'll transfer a terabyte.
+Put it in a tiny file beside a huge unchanged one and the downloader
+can hard-link the huge file into the stage.
 
-Checksums must identify the full contents. Keep published files read-only.
-A hard link counts toward `max_snapshot_bytes` and gives you another way
-to accidentally edit yesterday's snapshot.
+That shortcut comes with two rules. The checksum must identify the full
+contents, and published files must stay read-only. Editing a linked file
+would also edit yesterday's snapshot. A link saves network traffic and
+still counts toward `max_snapshot_bytes`.
 
 ## Follow one chunk
+
+Even our tiny changed file has to cross the network. What could keep
+the first chunk waiting? There are two budgets, one at each end.
 
 1. [Authorize the source](./routing.md#the-snapshot-has-its-own-address).
    Download workers reserve bytes with `SnapshotDownloadOptions::rate_limit`
@@ -31,19 +38,24 @@ to accidentally edit yesterday's snapshot.
 
 ## Who takes out the trash?
 
+Suppose the receiver crashes after downloading the chunk. Who knows
+whether that directory holds a usable image?
+
 At startup the live worker holds the directory lock, clears abandoned
 `stage.XXXXXX` directories, and checks that published files are regular
 and openable before advancing the log base. The application checks the
 payload on load.
 
-Call `PruneSnapshots()` under the directory lock with the active index
-after capture or restore. It checks the newest published index and listed
-files, and skips directories pinned by QuorumKit readers. Stop other
-readers yourself.
+Old published images need more care. Someone might still be reading
+one. Call `PruneSnapshots()` under the directory lock with the active
+index after capture or restore. It checks the newest published index
+and listed files, and skips directories pinned by QuorumKit readers.
+Stop other readers yourself.
 
-Or set `LiveReplica::Options::prune_snapshots`. A worker prunes after
-restore and new snapshots. The lock stays held until it finishes.
-Report maintenance errors through `Callbacks::prune_failed`.
+To automate that check, set `LiveReplica::Options::prune_snapshots`.
+A worker prunes after restore and new snapshots. The lock stays held
+until it finishes. Report maintenance errors through `Callbacks::prune_failed`.
 
-[Have an image store already?](./image-backend.md) Using `braft::Node`?
-[See the shim's snapshot callbacks](./node-snapshots.md).
+If you already have an [image store](./image-backend.md), it can own
+cleanup and reader lifetimes. For `braft::Node`, see the [shim's
+snapshot callbacks](./node-snapshots.md).

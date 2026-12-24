@@ -5,10 +5,13 @@ sidebar_label: Choose an adapter
 
 # Which half of braft do you have?
 
-A directory full of numbered files? A running server that speaks brpc?
-A million lines of C++ containing the word `braft`?
+Imagine stopping one voter in a braft cluster. Before a replacement can
+cast its first vote, it needs to read the last vote from disk. Then it
+has to tell the other servers what it decided. You may also have a
+million lines of C++ expecting to call `braft::Node` on Monday morning.
 
-You can bring any of the three. Start at the lowest row you need.
+That's three different meanings of “compatible.” Which ones does your
+replacement need? Read down to the last row that applies to you.
 
 | You have | CMake component | You get |
 | --- | --- | --- |
@@ -16,8 +19,11 @@ You can bring any of the three. Start at the lowest row you need.
 | A network | `BraftRpc` | `LiveRuntime` and `LiveReplica` on brpc |
 | A program that calls `braft::Node` | `BraftNode` | A [shim](./shim.md) for a [subset of the C++ API](./coverage.md) |
 
-Replacing a running voter? [Take a copy first](./handoff.md). If you'd
-rather watch a leader crash in captivity, [run the simulator](./simulation.md).
+Let's start with a copy of the disk. We'd like to see one command come
+back from a snapshot and the next from the log. Then we'll write a third
+command and [ask stock braft to read all three](./handoff.md). To get a
+feel for the disk and packet code first, we can [run a whole cluster on
+one laptop](./simulation.md).
 
 ## Build
 
@@ -30,13 +36,15 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-For RPCs add `-DQUORUMKIT_BUILD_BRPC=ON` to find brpc through `pkg-config`,
-or have a parent CMake project provide `brpc::brpc`.
+That gives you the packet driver and the simulator. To put a real
+voter on the network, add `-DQUORUMKIT_BUILD_BRPC=ON` to find brpc
+through `pkg-config`, or have a parent project provide `brpc::brpc`.
 
 ## Install
 
 With `QUORUMKIT_INSTALL` on, run
-`cmake --install build --prefix /path/to/prefix`. In the client:
+`cmake --install build --prefix /path/to/prefix`. Point the client's
+`CMAKE_PREFIX_PATH` there and use the component from the table:
 
 ```cmake
 find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
@@ -54,7 +62,9 @@ libbraft on the link line, including in local admin tools.
 
 ## Run a replica
 
-[Start the worker and secure its listener](./live.md). Then try these:
+When you [start the worker and secure its listener](./live.md), the
+other voters need to recognize the replacement as the same peer. That
+matters for three operations that look deceptively similar:
 
 - <span id="replica-identity-and-addresses">Two routes to one voter?</span> [Keep the peer ID](./routing.md).
 - <span id="migrate-from-ipv4-to-ipv6">Changing address families?</span> [Roll out IPv6](./routing.md#migrate-from-ipv4-to-ipv6).
@@ -65,9 +75,10 @@ libbraft on the link line, including in local admin tools.
 With brpc enabled and stock braft installed, set
 `QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON` and run
 `ctest --test-dir build --output-on-failure -L interop`.
-CI adds a stock voter after compaction, sends a snapshot, transfers
-leadership, and checks writes on both engines. Then it tries something
-scarier: letting each engine open the other's files.
+The first question in CI is whether the voters can talk. It adds a
+stock voter after compaction, sends a snapshot, transfers leadership,
+and checks writes on both engines. Then comes the question we'll need
+for rollback: can each engine open the other's files?
 
 ## More information
 
