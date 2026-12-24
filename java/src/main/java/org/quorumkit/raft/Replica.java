@@ -37,7 +37,9 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.config.peer;
   }
 
-  /// Inspect the last local observation without contacting other peers.
+  /// Inspect the last local observation without contacting other peers. A metrics callback can read
+  /// this snapshot on its own thread. Use the same snapshot for every gauge in a sample. Two calls
+  /// can straddle an election.
   ///
   /// @return a snapshot of this peer's role, voters and progress
   /// @throws IllegalStateException if this replica has stopped
