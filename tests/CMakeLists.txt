@@ -39,6 +39,13 @@ foreach(name recovery driver driver_crash driver_reads driver_replication driver
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
+# Only calls and replies reach the register checker. No driver is linked.
+add_executable(abd_history simulation/abd/history_test.cpp)
+target_compile_features(abd_history PRIVATE cxx_std_20)
+target_compile_options(abd_history PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME abd_history COMMAND abd_history)
+set_tests_properties(abd_history PROPERTIES LABELS simulation TIMEOUT 60)
+
 # The oracle reads saved votes directly, including votes whose replies were lost.
 add_executable(paxos_simulation simulation/paxos/simulation.cpp)
 target_include_directories(paxos_simulation PRIVATE ../cpp/src/paxos)
