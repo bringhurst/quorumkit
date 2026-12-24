@@ -21,6 +21,9 @@ interface EventLoop {
 
   void shutdown();
 
+  // Check before queuing work. In particular, a close cannot join its own thread.
+  void checkBlocking();
+
   default void awaitStop(CompletableFuture<Boolean> stopped) {
     stopped.join();
   }
@@ -91,12 +94,10 @@ interface EventLoop {
     }
 
     @Override
-    public <T> T await(CompletableFuture<T> result, long deadline) throws InterruptedException {
+    public void checkBlocking() {
       if (Thread.currentThread() == owner) {
         throw new IllegalStateException("A transition cannot wait on its own replica");
       }
-
-      return EventLoop.super.await(result, deadline);
     }
 
     @Override

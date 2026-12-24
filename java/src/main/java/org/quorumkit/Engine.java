@@ -247,6 +247,7 @@ final class Engine<S, C, R> {
 
   private <T> T ask(Duration timeout, Function<Pending<T>, Supplier<Optional<T>>> start)
       throws InterruptedException {
+    loop.checkBlocking();
     long deadline = Math.addExact(loop.now(), Raft.millis(timeout));
     var pending = new Pending<T>();
     enqueue(
@@ -433,6 +434,7 @@ final class Engine<S, C, R> {
   }
 
   void close() {
+    loop.checkBlocking();
     if (closing.compareAndSet(/* expectedValue= */ false, /* newValue= */ true)) {
       loop.post(() -> stop(new IllegalStateException("Replica closed")));
     }

@@ -17,7 +17,8 @@ import org.jspecify.annotations.NullMarked;
 ///
 /// The driver may replay a command during recovery. Keep state, commands and results immutable.
 /// Put clocks and generated IDs in the command. Run external effects outside the transition.
-/// A transition that throws stops the local replica.
+/// A transition runs on the replica's event thread. Calling a blocking operation on that
+/// replica, including `close`, throws [IllegalStateException]. An uncaught exception stops it.
 @NullMarked
 public final class StateMachine<S, C, R> {
   private final S initial;

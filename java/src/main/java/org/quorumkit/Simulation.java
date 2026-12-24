@@ -155,6 +155,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
   /// Stop delivery and discard volatile state. Old replica and leadership handles stay closed.
   public void crash(Replica<S, C, R> replica) {
+    clock.checkBlocking();
     if (!running.remove(replica.localPeer(), replica)) {
       throw new IllegalArgumentException("Replica is not running in this group");
     }
@@ -202,6 +203,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
   @Override
   public void close() {
+    clock.checkBlocking();
     if (closed) {
       return;
     }
