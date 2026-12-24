@@ -3,6 +3,11 @@
 #include "packets.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
+// The connection belongs to B. The packet names C as the leader. Can it
+// advance our term? When the transport passes B's identity, ReceivePacket
+// checks the name before calling the driver. A mismatch leaves Raft alone.
+// A transport that omits the identity must check the sender itself.
+
 namespace quorumkit::braft::detail {
 namespace {
 
@@ -37,6 +42,8 @@ std::error_code EncodePacket(const raft::OutboundRequest& out, RpcMethod& method
       method = RpcMethod::kTimeoutNow;
       return EncodeTransfer(std::get<raft::protocol::TransferRequest>(out.request), packet);
     case raft::RequestKind::kSnapshot:
+      // The braft transport opens a file reader. Java sends an image in
+      // the request. Each transport builds its own packet for that step.
       return std::make_error_code(std::errc::operation_not_supported);
   }
 

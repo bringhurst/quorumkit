@@ -3,6 +3,11 @@
 #include "proto_file.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
+// B restarts with A's directory. How soon can we catch the mistake?
+// Check the group and peer in identity.v1 before opening the log. That
+// file also records the first voters. Recovery learns about later changes
+// from the snapshot and the log.
+
 namespace quorumkit::raft::java {
 namespace {
 

@@ -11,6 +11,9 @@
 namespace quorumkit::braft {
 namespace {
 
+// The host loaded a snapshot and tells us which voters it found there.
+// Can recovery discard a conflicting log? Check that the image on disk
+// names the same term, index and both voter lists before we let it do so.
 std::error_code CheckPublishedSnapshot(const FollowerOptions& options, const std::filesystem::path& directory,
                                        raft::LogPosition position) {
   std::optional<PublishedSnapshot> snapshot;
