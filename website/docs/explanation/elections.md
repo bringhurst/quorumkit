@@ -34,6 +34,8 @@ There's a detail hiding in “write A.” B has to remember **which term**
 that vote belongs to. After a crash the disk must give us the old pair
 or the new pair. A failed write stops B. That's the storage contract
 behind `deliverVote_refines` in [VoteStorage.lean][vote-storage].
+[Fail the write on B](./testing-architecture.md#run-three-crash-tests)
+and watch C ask for the vote after B restarts.
 
 ## Unfortunately, it is now term 12
 

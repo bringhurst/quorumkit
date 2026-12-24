@@ -36,6 +36,68 @@ timers, and apply order. `./test.sh` covers the library side of the
 bargain: it rechecks the compiled Lean proofs, audits their axioms, and
 exercises the C ABI and C++ interfaces.
 
+## Run three crash tests
+
+From the repository root, run:
+
+```sh
+cmake -S tests -B build/crash
+cmake --build build/crash --target driver_crash_cpp
+./build/crash/driver_crash_cpp
+```
+
+Open [driver_crash_smoke.cpp][crash] beside the output. Each test
+runs the C++ driver against [MemoryStorage][memory]. `driver.reset()`
+throws away the replica. The `Disk` object lives through the crash.
+Look at its contents before you read the retry.
+
+### Who gets B's vote?
+
+In `RecoverAfterVoteWriteFailure`, A asks B for a vote in term 1.
+B gets an I/O error. C asks first after B restarts. Predict B's
+answers to C and then to A.
+
+| Failure in `SaveTermVote` | B finds on disk | C asks | A retries |
+| --- | --- | --- | --- |
+| `fail_vote` | Term 0, no vote | Yes | No |
+| `fail_vote_sync` | Term 1, vote for A | No | Yes |
+
+The test puts 99 in the reply's term field before calling `ReceiveVote`.
+Both failures leave it there. The host gets an error and sends no reply.
+Imagine B had already sent A a yes in the first row. Add A's and C's
+self votes. [Who won the election?](./elections.md)
+
+### How much of the repair survived?
+
+In `RecoverAfterPartialFollowerRepair`, A has two entries. B asks A
+to keep `committed` at index 1 and replace `old` with `new` and `next`.
+`fail_suffix_after` cuts the write after A removes `old`.
+
+```text
+0 writes    committed
+1 write     committed  new
+2 writes    committed  new  next
+```
+
+Try the last row. What should A apply when it opens the log? Nothing
+yet. A needs to learn the commit index again. B retries the same batch
+with `leader_commit = 3`. A applies all three commands in order. The
+[log repair proof](./crash-cuts.md) follows the same cuts.
+
+### Which list can elect a leader?
+
+In `RecoverVotersAfterInterruptedFinalAppend`, entry 2 requires a
+majority of ABC and a majority of DEF. D sends a no-op at index 3 and
+the final list DEF at index 4. Stop the write after each entry.
+
+On restart A uses the latest configuration on disk. If it finds entry
+3 at the end, both groups still vote. If it finds entry 4, DEF can
+elect a leader on its own. Look at `view.configuration_index` before
+D retries. That's where you can see [which list survived](./voter-recovery.md).
+
+[crash]: https://github.com/bringhurst/quorumkit/blob/master/tests/driver_crash_smoke.cpp
+[memory]: https://github.com/bringhurst/quorumkit/blob/master/tests/memory_storage.hpp
+
 ## Before shipping
 
 Once B can catch up every time, ask how long A has to wait for it.
