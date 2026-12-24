@@ -38,7 +38,7 @@ public final class Registration implements AutoCloseable {
             .isPresent();
   }
 
-  /// Release the ticket once. If the session is suspended, resume it and retry the close.
+  /// Expiry releases the ticket. Resume a suspended session before retrying `close`.
   @Override
   public synchronized void close() {
     var state = node.session.state();
@@ -49,9 +49,17 @@ public final class Registration implements AutoCloseable {
     try {
       node.delete(version);
       closed = true;
+    } catch (IllegalStateException failure) {
+      // The delete may be our first contact with the service since expiry.
+      if (node.session.state() != Session.State.EXPIRED) {
+        throw failure;
+      }
     } catch (InterruptedException interrupted) {
-      node.session.close();
-      Thread.currentThread().interrupt();
+      try {
+        node.session.close();
+      } finally {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 }

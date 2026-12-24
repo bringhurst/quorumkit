@@ -120,6 +120,30 @@ class CoordinationTest {
   }
 
   @Test
+  void closingATicketCanBeTheFirstNoticeOfExpiry() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster, TTL);
+
+      try (var ada = Coordination.connect(service)) {
+        try (var first = ada.lock("/printer").acquire(TTL)) {
+          service.sweep(cluster.nowMillis());
+          cluster.advance(TTL);
+          service.sweep(cluster.nowMillis());
+
+          try (var bo = Coordination.connect(service);
+              var second = bo.lock("/printer").acquire(TTL)) {
+            assertTrue(second.fence() > first.fence());
+          }
+
+          assertEquals(Session.State.CONNECTED, ada.state());
+        }
+
+        assertEquals(Session.State.EXPIRED, ada.state());
+      }
+    }
+  }
+
+  @Test
   void retryAReleaseAfterResumingTheSession() throws InterruptedException {
     try (var cluster = PLAN.open(Tree.machine())) {
       var service = Coordination.serve(cluster, TTL);
