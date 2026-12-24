@@ -1,0 +1,265 @@
+package org.quorumkit;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import org.jspecify.annotations.NullMarked;
+
+/// Replay a failure with the same machine, driver, peer names and seed. Each blocking call advances
+/// the virtual clock through the next timer or packet delivery until the call finishes.
+///
+/// ```
+/// var sums = StateMachine.of(0L, Codec.int64(), Long::sum);
+/// try (var group = Simulation.group("sums").voters("a", "b", "c").seed(42).open(sums)) {
+///   var first = group.awaitLeader();
+///   var receipt = first.submitWithPosition(3L);
+///   group.crash(first);
+///
+///   var next = group.awaitLeader();
+///   long total = next.read();
+///   var back = group.restart(first.localPeer());
+///   back.readAtLeast(receipt.position(), Duration.ofSeconds(2));
+/// }
+/// ```
+///
+/// Run the scenario on one platform thread. A simulated disk keeps completed synchronous writes
+/// through a crash. The transport delays requests and replies independently. An isolated link drops
+/// packets until [#heal()].
+@NullMarked
+public final class Simulation<S, C, R> implements AutoCloseable {
+  private final String group;
+  private final StateMachine<S, C, R> machine;
+  private final Timeline clock = new Timeline();
+  private final Map<String, Replica<S, C, R>> running = new TreeMap<>();
+  private final Map<String, NativeDriver> stores = new TreeMap<>();
+  private final SplittableRandom random;
+  private final List<String> trace = new ArrayList<>();
+  private final Network network = new Network();
+  private boolean closed;
+
+  private Simulation(String group, long seed, StateMachine<S, C, R> machine) {
+    this.group = group;
+    this.machine = machine;
+    random = new SplittableRandom(seed);
+    trace.add("seed " + seed);
+  }
+
+  /// Choose the group name, initial voters and replay seed.
+  public static Plan group(String group) {
+    return new Plan(Raft.id(group), List.of(), 1);
+  }
+
+  /// A reusable schedule description. Each open starts with empty disks.
+  public static final class Plan {
+    private final String group;
+    private final List<String> voters;
+    private final long seed;
+
+    private Plan(String group, List<String> voters, long seed) {
+      this.group = group;
+      this.voters = voters;
+      this.seed = seed;
+    }
+
+    public Plan voters(String... peers) {
+      return new Plan(group, Raft.voters(peers), seed);
+    }
+
+    public Plan seed(long seed) {
+      return new Plan(group, voters, seed);
+    }
+
+    public <S, C, R> Simulation<S, C, R> open(StateMachine<S, C, R> machine) {
+      if (voters.isEmpty()) {
+        throw new IllegalStateException("Choose the initial voters");
+      }
+
+      var simulation = new Simulation<>(group, seed, machine);
+      try {
+        for (var peer : voters) {
+          simulation.start(peer, voters);
+        }
+
+        return simulation;
+      } catch (RuntimeException | Error failure) {
+        simulation.close();
+        throw failure;
+      }
+    }
+  }
+
+  private Replica<S, C, R> start(String peer, List<String> voters) {
+    if (closed || running.containsKey(peer)) {
+      throw new IllegalStateException("Cannot start " + peer);
+    }
+
+    var local = Raft.group(group).localPeer(peer).transport(network);
+    var config = voters.isEmpty() ? local.join() : local.bootstrap(voters.toArray(String[]::new));
+    var replica =
+        Engine.open(
+            config, machine, clock, random.nextLong(), Optional.ofNullable(stores.get(peer)));
+    stores.put(peer, replica.engine.driver);
+    running.put(peer, replica);
+    record("open " + peer);
+    return replica;
+  }
+
+  /// Start an empty learner before asking the current leader to add it.
+  public Replica<S, C, R> join(String peer) {
+    if (stores.containsKey(peer)) {
+      throw new IllegalArgumentException("Peer already has a log");
+    }
+
+    return start(peer, List.of());
+  }
+
+  public Replica<S, C, R> peer(String peer) {
+    var replica = running.get(peer);
+    if (replica == null) {
+      throw new IllegalArgumentException("No running peer " + peer);
+    }
+
+    return replica;
+  }
+
+  /// Find a ready leader on a connected link. A subsequent read must still confirm a quorum.
+  public Replica<S, C, R> awaitLeader() {
+    clock.runUntil(clock.now() + 10000, () -> leader().isPresent());
+    var result = leader().orElseThrow(RequestTimeoutException::new);
+    record("leader " + result.localPeer() + " term " + result.status().term());
+    return result;
+  }
+
+  private Optional<Replica<S, C, R>> leader() {
+    return running.values().stream()
+        .filter(peer -> !network.isolated.contains(peer.localPeer()))
+        .filter(peer -> peer.status().leaderReady() && !peer.status().transferring())
+        .findFirst();
+  }
+
+  /// Stop delivery and discard volatile state. Old replica and leadership handles stay closed.
+  public void crash(Replica<S, C, R> replica) {
+    if (!running.remove(replica.localPeer(), replica)) {
+      throw new IllegalArgumentException("Replica is not running in this group");
+    }
+
+    replica.close();
+    record("crash " + replica.localPeer());
+  }
+
+  public Replica<S, C, R> restart(String peer) {
+    if (!stores.containsKey(peer)) {
+      throw new IllegalArgumentException("No disk for " + peer);
+    }
+
+    return start(peer, List.of());
+  }
+
+  public void isolate(String peer) {
+    network.isolated.add(peer(peer).localPeer());
+    record("isolate " + peer);
+  }
+
+  public void heal() {
+    network.isolated.clear();
+    record("heal");
+  }
+
+  /// Process every event through the target time, including new deliveries scheduled along the way.
+  public void advance(Duration elapsed) {
+    clock.runUntil(Math.addExact(clock.now(), Raft.millis(elapsed)), () -> false);
+  }
+
+  /// Read the same virtual clock used for elections and message delivery.
+  public long nowMillis() {
+    return clock.now();
+  }
+
+  /// Inspect the seed, virtual times and packet routes to compare two runs.
+  public List<String> trace() {
+    return List.copyOf(trace);
+  }
+
+  private void record(String event) {
+    trace.add(clock.now() + " " + event);
+  }
+
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+
+    closed = true;
+    running.values().forEach(Replica::close);
+    running.clear();
+    stores.values().forEach(NativeDriver::close);
+    stores.clear();
+    clock.shutdown();
+  }
+
+  private final class Network implements Transport {
+    private final Map<String, Receiver> routes = new HashMap<>();
+    private final Set<String> isolated = new HashSet<>();
+
+    @Override
+    public Registration bind(String group, String peer, Receiver receiver) {
+      routes.put(peer, receiver);
+      return () -> routes.remove(peer, receiver);
+    }
+
+    private void deliver(String from, String to, Runnable delivery) {
+      if (isolated.contains(from) || isolated.contains(to)) {
+        record("drop " + from + " " + to);
+        return;
+      }
+
+      clock.schedule(
+          clock.now() + random.nextInt(1, 15),
+          () -> {
+            if (!isolated.contains(from) && !isolated.contains(to)) {
+              record("deliver " + from + " " + to);
+              delivery.run();
+            }
+          });
+    }
+
+    @Override
+    public CompletionStage<byte[]> send(String group, String from, String to, byte[] request) {
+      var reply = new CompletableFuture<byte[]>();
+      deliver(
+          from,
+          to,
+          () -> {
+            var receiver = routes.get(to);
+            if (receiver != null) {
+              receiver
+                  .receive(from, request)
+                  .whenComplete(
+                      (value, failure) ->
+                          deliver(
+                              to,
+                              from,
+                              () -> {
+                                if (failure == null) {
+                                  reply.complete(value);
+                                } else {
+                                  reply.completeExceptionally(failure);
+                                }
+                              }));
+            }
+          });
+
+      return reply;
+    }
+  }
+}
