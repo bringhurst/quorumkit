@@ -17,6 +17,6 @@ def supporters (proposal : Vote α) (replies : List (Peer × Vote α)) : List Pe
   replies.filterMap fun (peer, vote) => if vote = proposal then some peer else none
 
 def learned (c : Configuration) (proposal : Vote α) (replies : List (Peer × Vote α)) : Bool :=
-  c.valid && proposal.ballot != 0 && c.acceptCount ≤ c.count (supporters proposal replies)
+  proposal.ballot != 0 && c.hasAcceptQuorum (supporters proposal replies)
 
 end QuorumKit.Paxos

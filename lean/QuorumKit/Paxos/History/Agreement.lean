@@ -47,7 +47,8 @@ def Chosen (s : Slot) (p : Vote α) : Prop :=
 theorem learned_chosen {replies : List (Peer × Vote α)}
     (authentic : ∀ r ∈ replies, (s, r.2) ∈ (run.logs r.1).votes)
     (observed : learned run.config p replies = true) : run.Chosen s p := by
-  refine ⟨supporters p replies, of_decide_eq_true (Bool.and_eq_true_iff.mp observed).2, ?_⟩
+  have quorum := (Bool.and_eq_true_iff.mp observed).2
+  refine ⟨supporters p replies, of_decide_eq_true (Bool.and_eq_true_iff.mp quorum).2, ?_⟩
   intro peer counted
   obtain ⟨⟨id, vote⟩, delivered, equal⟩ := List.mem_filterMap.mp counted
   simp at equal
