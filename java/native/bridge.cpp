@@ -262,7 +262,8 @@ extern "C" {
 [[gnu::visibility("default")]] int64_t qk_java_call(Bridge* bridge, int op, uint64_t now, const char* data,
                                                     int64_t size, const char** output) noexcept {
   try {
-    bridge->Run(static_cast<quorumkit::raft::java::Op>(op), now, {std::string_view(data, size)});
+    bridge->Run(static_cast<quorumkit::raft::java::Op>(op), now,
+                quorumkit::raft::java::Reader{std::string_view(data, size)});
     *output = bridge->output.data.data();
     return static_cast<int64_t>(bridge->output.data.size());
   } catch (const std::exception& e) {

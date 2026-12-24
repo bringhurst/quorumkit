@@ -22,6 +22,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
 endif()
 
+add_executable(paxos_cpp cpp/paxos/driver_smoke.cpp)
+target_link_libraries(paxos_cpp PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_cpp COMMAND paxos_cpp)
+
 foreach(name vote append election snapshot threads)
   add_executable(${name}_cpp cpp/raft/${name}_smoke.cpp)
   target_link_libraries(${name}_cpp PRIVATE QuorumKit::RaftCore Threads::Threads)
@@ -35,11 +39,20 @@ foreach(name recovery driver driver_crash driver_reads driver_replication driver
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
+# The oracle reads saved votes directly, including votes whose replies were lost.
+add_executable(paxos_simulation simulation/paxos/simulation.cpp)
+target_include_directories(paxos_simulation PRIVATE ../cpp/src/paxos)
+target_link_libraries(paxos_simulation PRIVATE QuorumKit::Paxos)
+foreach(seed 1 2 7 21 42 100 1729 65537)
+  add_test(NAME paxos_simulation_${seed} COMMAND paxos_simulation ${seed})
+  set_tests_properties(paxos_simulation_${seed} PROPERTIES LABELS simulation TIMEOUT 60)
+endforeach()
+
 add_executable(revision_simulation simulation/raft/revision_simulation.cpp)
 target_include_directories(revision_simulation PRIVATE ../examples/recipes)
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
-foreach(target vote_c paxos_c vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} revision_simulation)
+foreach(target vote_c paxos_c paxos_cpp vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} paxos_simulation revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()

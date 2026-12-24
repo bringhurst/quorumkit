@@ -1,0 +1,322 @@
+#include "quorumkit/paxos/driver.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <map>
+#include <stdexcept>
+#include <utility>
+
+#include "records.hpp"
+
+namespace quorumkit::paxos {
+namespace {
+
+// A owns 1, 4, 7 in a three-peer group. If B has promised 5, which
+// ballot should A try? Jump to 7 and check for exhaustion before adding.
+Ballot NextBallot(const Options& options, Ballot floor) {
+  const auto size = options.quorum.size;
+  const auto offset = (options.peer + size - floor % size) % size + 1;
+  if (offset > std::numeric_limits<Ballot>::max() - floor) {
+    throw std::overflow_error("Paxos ballots exhausted");
+  }
+  return floor + offset;
+}
+
+// Each slot has its own set of replies. A peer can accept slot 2 before
+// it hears about slot 1. See Paxos Made Simple, section 3.
+struct Proposal {
+  Command command;
+  uint64_t accepted_by = 0;
+  bool chosen = false;
+};
+
+}  // namespace
+
+class Driver::State {
+ public:
+  State(Options options, Save save, std::optional<std::string_view> image)
+      : options_(std::move(options)), save_(std::move(save)) {
+    if (options_.group.empty() || options_.peer >= options_.quorum.size || !quorumkit_paxos_valid(options_.quorum) ||
+        !save_) {
+      throw std::invalid_argument("Invalid Paxos group, peer or store");
+    }
+
+    if (image) {
+      disk_ = Recover(options_, *image);
+      highest_ = disk_.promised;
+    }
+  }
+
+  Status GetStatus() const {
+    CheckRunning();
+    return {phase_, ballot_, disk_.promised, delivered_};
+  }
+
+  Step Prepare() {
+    CheckRunning();
+    const auto next = NextBallot(options_, highest_);
+    Observe(next);
+    ballot_ = next;
+    phase_ = Phase::kPreparing;
+
+    // Save our own promise before exposing the ballot. After a crash,
+    // NextBallot will skip every ballot we could already have used.
+    if (!Promise(next)) {
+      throw std::logic_error("Could not prepare a fresh ballot");
+    }
+
+    Step step;
+    Broadcast(step, {Kind::kPrepare, next});
+    Collect(step, options_.peer, disk_.accepted);
+    return step;
+  }
+
+  Step Submit(std::string command) {
+    CheckRunning();
+    if (phase_ != Phase::kLeader) {
+      throw std::logic_error("Prepare a ballot before submitting commands");
+    }
+    if (proposals_.size() == kMaxSlots) {
+      throw std::length_error("Paxos log full");
+    }
+
+    Step step;
+    step.submitted = proposals_.size() + 1;
+    Issue(step, step.submitted, std::move(command));
+    Persist();
+    return step;
+  }
+
+  Step Receive(Peer peer, std::string_view bytes) {
+    CheckRunning();
+    auto incoming = DecodeMessage(options_, peer, bytes);
+    if (!incoming) {
+      return {};
+    }
+
+    auto& message = *incoming;
+    Step step;
+    switch (message.kind) {
+      case Kind::kPrepare:
+        if (Promise(message.ballot)) {
+          Send(step, peer, {Kind::kPromise, message.ballot, 0, std::nullopt, disk_.accepted});
+        } else {
+          Send(step, peer, {Kind::kPreempted, disk_.promised});
+        }
+        break;
+      case Kind::kPromise:
+        if (phase_ == Phase::kPreparing && message.ballot == ballot_) {
+          Collect(step, peer, std::move(message.votes));
+        }
+        break;
+      case Kind::kAccept:
+        if (Accept(message.slot, message.ballot, message.command)) {
+          Persist();
+          Send(step, peer, {Kind::kAccepted, message.ballot, message.slot});
+        } else {
+          Send(step, peer, {Kind::kPreempted, disk_.promised});
+        }
+        break;
+      case Kind::kAccepted:
+        if (phase_ == Phase::kLeader && message.ballot == ballot_) {
+          Count(step, peer, message.slot);
+        }
+        break;
+      case Kind::kDecision:
+        // A delayed decision still counts after a change of leader.
+        Observe(message.ballot);
+        Learn(step, message.slot, message.command);
+        break;
+      case Kind::kPreempted:
+        Observe(message.ballot);
+        break;
+    }
+    return step;
+  }
+
+  Step Retry() {
+    CheckRunning();
+    if (phase_ == Phase::kPreparing) {
+      // The original promise might have been lost. A new ballot gets a
+      // fresh disk image from every peer that answers.
+      return Prepare();
+    }
+
+    Step step;
+    for (const auto& [slot, proposal] : proposals_) {
+      const auto kind = proposal.chosen ? Kind::kDecision : Kind::kAccept;
+      Broadcast(step, {kind, ballot_, slot, proposal.command});
+    }
+    return step;
+  }
+
+ private:
+  void CheckRunning() const {
+    if (!running_) {
+      throw std::logic_error("Reopen the Paxos store after a failed write");
+    }
+  }
+
+  void Persist() {
+    // If Save throws, no caller can use the uncertain image for another
+    // promise. Reopening the store tells us which image survived.
+    running_ = false;
+    save_(EncodeImage(options_, disk_));
+    running_ = true;
+  }
+
+  void Observe(Ballot ballot) {
+    if (ballot > highest_) {
+      highest_ = ballot;
+      phase_ = Phase::kFollower;
+      ballot_ = 0;
+      promises_.clear();
+      proposals_.clear();
+    }
+  }
+
+  bool Promise(Ballot ballot) {
+    if (!quorumkit_paxos_prepare(disk_.promised, ballot)) {
+      return false;
+    }
+
+    Observe(ballot);
+    disk_.promised = ballot;
+    Persist();
+    return true;
+  }
+
+  bool Accept(Slot slot, Ballot ballot, const Command& command) {
+    const auto old = disk_.accepted.find(slot);
+    const bool present = old != disk_.accepted.end();
+    const auto previous = present ? old->second.ballot : 0;
+    if (!quorumkit_paxos_accept(disk_.promised, previous, ballot, present && old->second.command == command)) {
+      return false;
+    }
+
+    Observe(ballot);
+    disk_.promised = ballot;
+    disk_.accepted.insert_or_assign(slot, Vote{ballot, command});
+    return true;
+  }
+
+  void Collect(Step& step, Peer peer, Votes votes) {
+    promises_.try_emplace(peer, std::move(votes));
+    if (promises_.size() < options_.quorum.prepare_count) {
+      return;
+    }
+
+    // Freeze this quorum for the ballot. A late promise cannot change
+    // a proposal that has already escaped onto the network.
+    phase_ = Phase::kLeader;
+    Slot last = 0;
+    for (const auto& [id, log] : promises_) {
+      if (!log.empty()) {
+        last = std::max(last, log.rbegin()->first);
+      }
+    }
+
+    for (Slot slot = 1; slot <= last; ++slot) {
+      Issue(step, slot, RecoverSlot(slot));
+    }
+    promises_.clear();
+    if (last != 0) {
+      Persist();
+    }
+  }
+
+  Command RecoverSlot(Slot slot) const {
+    std::vector<quorumkit_paxos_promise> replies;
+    for (const auto& [peer, log] : promises_) {
+      const auto found = log.find(slot);
+      replies.push_back({peer, ballot_, found == log.end() ? 0 : found->second.ballot});
+    }
+
+    uint64_t source;
+    if (!quorumkit_paxos_select(options_.quorum, ballot_, replies.data(), replies.size(), &source)) {
+      throw std::logic_error("Invalid Paxos prepare certificate");
+    }
+    if (source == options_.quorum.size) {
+      return std::nullopt;  // A hole before a later vote. Propose a no-op.
+    }
+    return promises_.at(source).at(slot).command;
+  }
+
+  void Issue(Step& step, Slot slot, Command command) {
+    if (!Accept(slot, ballot_, command)) {
+      throw std::logic_error("The proposer lost its own ballot");
+    }
+
+    proposals_.emplace(slot, Proposal{command});
+    Broadcast(step, {Kind::kAccept, ballot_, slot, command});
+    Count(step, options_.peer, slot);
+  }
+
+  void Count(Step& step, Peer peer, Slot slot) {
+    const auto found = proposals_.find(slot);
+    if (found == proposals_.end() || found->second.chosen) {
+      return;
+    }
+
+    auto& proposal = found->second;
+    proposal.accepted_by |= uint64_t{1} << peer;
+    if (quorumkit_paxos_learned(options_.quorum, proposal.accepted_by)) {
+      proposal.chosen = true;
+      Learn(step, slot, proposal.command);
+      Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.command});
+    }
+  }
+
+  void Learn(Step& step, Slot slot, const Command& command) {
+    const auto [entry, added] = decisions_.emplace(slot, command);
+    if (!added && entry->second != command) {
+      throw std::logic_error("Conflicting Paxos decisions");
+    }
+
+    // Releasing slot 1 may unlock a whole suffix waiting behind it.
+    while (decisions_.contains(delivered_ + 1)) {
+      ++delivered_;
+      step.ready.push_back({delivered_, decisions_.at(delivered_)});
+    }
+  }
+
+  void Send(Step& step, Peer to, const Message& message) const {
+    step.outgoing.push_back({to, EncodeMessage(options_, message)});
+  }
+
+  void Broadcast(Step& step, const Message& message) const {
+    const auto packet = EncodeMessage(options_, message);
+    for (Peer to = 0; to < options_.quorum.size; ++to) {
+      if (to != options_.peer) {
+        step.outgoing.push_back({to, packet});
+      }
+    }
+  }
+
+  const Options options_;
+  const Save save_;
+  bool running_ = true;
+  Disk disk_;
+
+  Phase phase_ = Phase::kFollower;
+  Ballot highest_ = 0;
+  Ballot ballot_ = 0;
+  std::map<Peer, Votes> promises_;
+  std::map<Slot, Proposal> proposals_;
+
+  Slot delivered_ = 0;
+  std::map<Slot, Command> decisions_;
+};
+
+Driver::Driver(Options options, Save save, std::optional<std::string_view> image)
+    : state_(std::make_unique<State>(std::move(options), std::move(save), image)) {}
+
+Driver::~Driver() = default;
+
+Status Driver::GetStatus() const { return state_->GetStatus(); }
+Step Driver::Prepare() { return state_->Prepare(); }
+Step Driver::Submit(std::string command) { return state_->Submit(std::move(command)); }
+Step Driver::Receive(Peer from, std::string_view packet) { return state_->Receive(from, packet); }
+Step Driver::Retry() { return state_->Retry(); }
+
+}  // namespace quorumkit::paxos

@@ -1,0 +1,98 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "quorumkit/paxos.h"
+
+namespace quorumkit::paxos {
+
+// Can the shop sell the next name before the first receipt arrives? Start
+// one ballot with Prepare(), then Submit() several orders. Replicas can
+// learn them in any order. Each Step releases a consecutive prefix.
+using Peer = uint64_t;
+using Slot = uint64_t;
+using Ballot = uint64_t;
+
+// The teaching driver recovers the whole log in one step. Limit how many
+// slots a sparse prepare reply can ask the new leader to fill.
+inline constexpr Slot kMaxSlots = 65536;
+
+struct Options {
+  std::string group;  // Unique to this fixed membership and history.
+  Peer peer;          // Zero through quorum.size - 1.
+  quorumkit_paxos_configuration quorum;
+};
+
+struct Packet {
+  Peer to;
+  std::string bytes;
+};
+
+struct Decision {
+  Slot slot;
+  // A new leader can fill a hole with a no-op. An empty string is a real command.
+  std::optional<std::string> command;
+};
+
+struct Step {
+  Slot submitted = 0;  // A slot assignment alone gives no receipt.
+  std::vector<Packet> outgoing;
+  std::vector<Decision> ready;
+};
+
+enum class Phase { kFollower, kPreparing, kLeader };
+
+struct Status {
+  Phase phase;
+  Ballot ballot;    // Zero when this peer has no active proposal ballot.
+  Ballot promised;  // Highest promise on disk.
+  Slot delivered;   // Last slot released to the application since startup.
+};
+
+// One host thread serializes calls and authenticates inbound packets. Peers
+// can stop and recover. The application replays from its initial state on
+// each restart. Keep the complete log for the life of this experiment.
+class Driver {
+ public:
+  // Atomically replace the durable image before returning. Throw on failure
+  // and reopen from disk. The driver stops before releasing any replies.
+  using Save = std::function<void(std::string image)>;
+
+  // Pass no image only when starting this peer for the first time. Each
+  // peer needs its own disk and a single writer. Never reenter from Save.
+  Driver(Options options, Save save, std::optional<std::string_view> image = std::nullopt);
+  ~Driver();
+
+  Driver(const Driver&) = delete;
+  Driver& operator=(const Driver&) = delete;
+
+  [[nodiscard]] Status GetStatus() const;
+
+  // Pick a fresh ballot owned by this peer. Recovery reissues old votes
+  // and fills holes before assigning slots to new commands.
+  [[nodiscard]] Step Prepare();
+
+  // Requires a prepared leader. Match a decision to the submitted command
+  // and slot. A later leader can fill an undecided slot with another value.
+  [[nodiscard]] Step Submit(std::string command);
+
+  // Drop malformed packets, packets for other groups and sender mismatches.
+  [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view packet);
+
+  // A preparing peer starts a higher ballot. A leader repeats its accepts
+  // and decisions so a restarted follower can catch up. The host chooses
+  // when to retry and which peer should try to lead.
+  [[nodiscard]] Step Retry();
+
+ private:
+  class State;
+  std::unique_ptr<State> state_;
+};
+
+}  // namespace quorumkit::paxos

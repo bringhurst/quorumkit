@@ -24,7 +24,11 @@ add_executable(installed_core ../cpp/raft/election_smoke.cpp)
 target_link_libraries(installed_core PRIVATE QuorumKit::RaftCore)
 add_test(NAME installed_core COMMAND installed_core)
 
-set(installed_tests installed_c installed_paxos_c installed_core)
+add_executable(installed_paxos ../cpp/paxos/driver_smoke.cpp)
+target_link_libraries(installed_paxos PRIVATE QuorumKit::Paxos)
+add_test(NAME installed_paxos COMMAND installed_paxos)
+
+set(installed_tests installed_c installed_paxos_c installed_paxos installed_core)
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
   add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)
