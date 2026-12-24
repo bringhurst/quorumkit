@@ -112,6 +112,7 @@ Under those assumptions two chosen values in one slot agree. The proof
 needs no clock. It leaves progress open. Two impatient cashiers can keep
 starting higher ballots before either collects enough votes.
 
+[Run the shop in C++](./shop.md) and cut the power before a vote gets back.
 For small examples of individual rules, read [the Lean tests][tests].
 For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 

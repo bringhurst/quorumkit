@@ -49,6 +49,14 @@ times, delivery order for events at the same time, dropped packets,
 failed writes, crashes and restarts. Compare the first event where the
 two runs differ.
 
+## Can a test find a choice nobody learned?
+
+[Run a Paxos takeover](../paxos/shop.md#replay-a-failure). The test reads
+each saved image and keeps a list of every vote, including the votes a
+later ballot replaces. If A and B saved Steve, lost replies can hide that
+choice from every cashier. The test still knows who won. It checks the
+next choice against Steve as soon as enough peers save their votes.
+
 ## What did we learn?
 
 - **Run an example.** One run shows what happened to Ada's order.

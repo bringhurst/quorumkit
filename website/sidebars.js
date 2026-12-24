@@ -45,7 +45,14 @@ module.exports = {
         'how-to/package',
       ],
     },
-    'paxos/index',
+    {
+      type: 'category',
+      label: 'Paxos',
+      link: { type: 'doc', id: 'paxos/index' },
+      items: [
+        'paxos/shop',
+      ],
+    },
     {
       type: 'category',
       label: 'Raft',
