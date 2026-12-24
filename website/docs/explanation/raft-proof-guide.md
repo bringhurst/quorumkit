@@ -103,9 +103,9 @@ Once you've seen why a rule works, [try changing it](./reading-list.md).
 For our first round we'll keep the rules and give B a very short memory.
 
 [examples]: https://github.com/bringhurst/quorumkit/tree/master/tests/HistoryTests
-[cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
-[cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
+[cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model.lean
+[cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History.lean
 [raft]: https://raft.github.io/raft.pdf
-[replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
+[replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica.lean
 [thesis]: https://web.stanford.edu/~ouster/cgi-bin/papers/OngaroPhD.pdf
 [tla]: https://github.com/ongardie/raft.tla

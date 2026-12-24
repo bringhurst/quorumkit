@@ -69,7 +69,7 @@ B has fixed its log. How much of that does A know? Until B replies,
 A has only a guess. The leader keeps the guess and the evidence in two
 places: `next` is where we'll try sending and `matched` is how far we
 know we got.
-[AppendProbe.lean](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/AppendProbe.lean)
+[AppendProbe.lean](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/AppendProbe.lean)
 backs up an ordinary rejected probe without crossing a match. A
 [compacted follower](./snapshots.md) can suggest a probe **ahead** in
 the C++ driver. Neither suggestion counts as an acknowledgment.
@@ -77,15 +77,15 @@ the C++ driver. Neither suggestion counts as an acknowledgment.
 Let's let B confirm through 5 and catch up through 6. Ada's order is
 next, at index 7. This time [I'll hide B's reply](./commit.md).
 
-[provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Provenance.lean
-[append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Replication/AppendSource.lean
-[write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/Leadership.lean
-[write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/WriteIndexes.lean
-[merge-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Log/MergePrefix.lean
-[log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LogMatching.lean
-[append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Append.lean
-[log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Log.lean
-[follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Follower.lean
-[edit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Edit.lean
-[window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Window.lean
-[log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/LogTransitions.lean
+[provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Log/Provenance.lean
+[append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/AppendSource.lean
+[write-leadership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Log/Leadership.lean
+[write-indexes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Log/WriteIndexes.lean
+[merge-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Log/MergePrefix.lean
+[log-matching]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Log/LogMatching.lean
+[append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Append.lean
+[log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Log.lean
+[follower]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Follower.lean
+[edit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Edit.lean
+[window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Window.lean
+[log-transitions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model/LogTransitions.lean

@@ -1,6 +1,6 @@
-import QuorumKit.ClusterHistory
+import QuorumKit.Raft.History
 
-namespace QuorumKit.ClusterHistory.Examples
+namespace QuorumKit.Raft.History.Examples
 
 def voters : List Peer := [1, 2, 3]
 
@@ -534,4 +534,4 @@ example : (runApplication (withReadMarker ++ [.raft (.sendAppend 2 3 2 1), .raft
       (app.applied 2, app.machineState 2 0 fun value entry =>
         if entry.command == 0 then value else value * 1000 + entry.command)) = some (3, 101202) := by decide
 
-end QuorumKit.ClusterHistory.Examples
+end QuorumKit.Raft.History.Examples

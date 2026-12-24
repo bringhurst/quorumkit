@@ -1,6 +1,6 @@
-import QuorumKit.Vote
+import QuorumKit.Raft.Vote
 
-open QuorumKit
+open QuorumKit.Raft
 
 def b : State :=
   { term := 8, votedFor := none, lastLogTerm := 7, lastLogIndex := 6 }

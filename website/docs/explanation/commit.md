@@ -69,9 +69,9 @@ leader's current term. Earlier entries commit along with it.
 prefix. A follower learns commit through an append only as far as that
 request covers. On restart it may have to [learn it again](./crash-cuts.md).
 
-[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Replication/Acknowledgment.lean
-[durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/DurableMatches.lean
-[append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendFlights.lean
-[leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LeaderCompleteness.lean
-[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
-[cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Commit.lean
+[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/Acknowledgment.lean
+[durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/DurableMatches.lean
+[append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/AppendFlights.lean
+[leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/LeaderCompleteness.lean
+[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Commit.lean
+[cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/Quorum.lean

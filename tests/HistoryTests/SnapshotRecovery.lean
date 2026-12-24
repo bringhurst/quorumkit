@@ -1,6 +1,6 @@
-import QuorumKit.ClusterHistory
+import QuorumKit.Raft.History
 
-namespace QuorumKit.ClusterHistory.Examples
+namespace QuorumKit.Raft.History.Examples
 
 private def oldSnapshotLog : SnapshotRecovery.Disk :=
   ⟨3, [{ term := 1, command := 41 }, { term := 1, command := 51 }, { term := 1, command := 61 }]⟩
@@ -191,4 +191,4 @@ example :
       check { readingLeader with term := 4 } 7, check { readingLeader with configuration := 8 } 7,
       check { readingLeader with transferring := true } 7) = (false, true, false, false, false, false, false) := by decide
 
-end QuorumKit.ClusterHistory.Examples
+end QuorumKit.Raft.History.Examples

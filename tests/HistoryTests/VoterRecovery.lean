@@ -1,6 +1,6 @@
 import HistoryTests.FixedVoters
 
-namespace QuorumKit.ClusterHistory.Examples
+namespace QuorumKit.Raft.History.Examples
 
 private def initialMembership : Membership := ⟨0, .stable [1, 2, 3]⟩
 
@@ -283,4 +283,4 @@ example :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl <;> simp [lastJointVote]
 
-end QuorumKit.ClusterHistory.Examples
+end QuorumKit.Raft.History.Examples

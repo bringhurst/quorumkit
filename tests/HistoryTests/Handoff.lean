@@ -1,6 +1,6 @@
 import HistoryTests.JointCampaign
 
-namespace QuorumKit.ClusterHistory.Changing.Examples
+namespace QuorumKit.Raft.History.Changing.Examples
 
 private def interruptedFinalAppend : List Event :=
   firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1), .restart 2]
@@ -375,4 +375,4 @@ example {run : Run} (played : play beforeOldCommit = some run) {campaign : Campa
   UInt64.not_le.mpr higher ((play_reaches _ .initial played).read_contacts_exclude_higher_win
     1 active electedHere ready contacts quorum fresh win won)
 
-end QuorumKit.ClusterHistory.Changing.Examples
+end QuorumKit.Raft.History.Changing.Examples

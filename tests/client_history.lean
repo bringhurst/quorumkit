@@ -1,6 +1,6 @@
-import QuorumKit.ClusterHistory
+import QuorumKit.Raft.History
 
-namespace QuorumKit.ClusterHistory
+namespace QuorumKit.Raft.History
 
 private def register : Client.Machine Nat := { initial := 0, write := fun _ value => value }
 
@@ -153,4 +153,4 @@ example {state} (run : runClients pendingAfterRead = some state) :
     ∃ calls, Client.Linearization [1, 2, 3] register state calls :=
   ⟨_, (run_reached pendingAfterRead .initial run).linearizable⟩
 
-end QuorumKit.ClusterHistory
+end QuorumKit.Raft.History

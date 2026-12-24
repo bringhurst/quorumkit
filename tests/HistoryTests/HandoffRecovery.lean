@@ -1,6 +1,6 @@
 import HistoryTests.Handoff
 
-namespace QuorumKit.ClusterHistory.Changing.Examples
+namespace QuorumKit.Raft.History.Changing.Examples
 
 private def relearnAfterHandoff : List Event := secondHandoff ++ [.restart 2] ++ ship 3 2 6 1
 
@@ -434,4 +434,4 @@ example {run : Run} (played : play failedAppendApply = some run) {append : Appen
 
 #guard (play (firstJoint ++ [.configure 1 104 .finish])).isNone
 
-end QuorumKit.ClusterHistory.Changing.Examples
+end QuorumKit.Raft.History.Changing.Examples

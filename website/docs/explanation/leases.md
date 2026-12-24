@@ -72,4 +72,4 @@ itself if it hasn't voted in a competing election.
 These are timing lemmas. Follow the [driver's lease rules](../reference/reads.md#leader-leases)
 for every voter or stick to a quorum round.
 
-[lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Lease.lean
+[lease]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Lease.lean

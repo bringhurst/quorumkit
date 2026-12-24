@@ -3,10 +3,11 @@ set -eu
 
 cd "$(dirname "$0")"
 
-lake build QuorumKit QuorumKit.ClusterHistory
+lake build QuorumKit QuorumKit.Raft.History
+
+# leanchecker visits every built module under this prefix.
 lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit
-lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit.ClusterHistory
-lake env lean tests/axiom_audit.lean
+lake env lean -DwarningAsError=true tests/axiom_audit.lean
 
 lake build HistoryTests
 lake env lean -DwarningAsError=true tests/client_history.lean

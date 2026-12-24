@@ -159,8 +159,8 @@ For a side-by-side treatment of ballot and log recovery, see
 [spanner]: https://www.usenix.org/system/files/conference/osdi12/osdi12-final-16.pdf
 [mongo]: https://arxiv.org/abs/2102.11960
 [mongo-proof]: https://arxiv.org/abs/2109.11987
-[model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
-[quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
-[commit-rule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
-[apply]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
+[model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model.lean
+[quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Foundation/Majority.lean
+[commit-rule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Commit.lean
+[apply]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Application/StateMachineSafety.lean
 [parallels]: https://arxiv.org/abs/1905.10786
