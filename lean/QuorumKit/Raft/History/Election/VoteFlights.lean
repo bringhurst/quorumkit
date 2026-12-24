@@ -46,6 +46,8 @@ private theorem mem_voteTargets (configuration : Configuration) (peer : Peer) :
 Both sides use the same request for a voter in their intersection. The
 host gives this batch a fresh name. The ticket also names the voter. -/
 def CampaignWrite.voteFlights (result : CampaignWrite) (origin name : Nat) : List VoteFlight :=
+  -- Only a live candidate needs to send requests. A single voter can already have won with
+  -- its own vote.
   match result.live with
   | some state => match state.role with
     | .candidate configuration campaign =>
@@ -133,6 +135,9 @@ theorem consumeVote_no_replay {origin term pending token flight rest}
   | none => rfl
   | some result =>
     obtain ⟨again, remaining⟩ := result
+
+    -- A replay would need the same live request a second time. Check the set left by the
+    -- first delivery.
     obtain ⟨member, same, _⟩ := consumeVote_matches replay
     exact ((consumeVote_matches taken).2.2.2.2 again member same).elim
 

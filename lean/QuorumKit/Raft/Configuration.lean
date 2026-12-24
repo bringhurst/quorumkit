@@ -33,6 +33,7 @@ theorem hasQuorum_mono (configuration : Configuration) (first second : UInt64 �
   cases configuration with
   | stable voters => exact Foundation.hasMajority_mono voters first second extend quorum
   | joint oldVoters newVoters =>
+    -- A joint decision gives us two counts. Grow each count on its own voter list.
     obtain ⟨old, new⟩ := Bool.and_eq_true_iff.mp quorum
     exact Bool.and_eq_true_iff.mpr
       ⟨Foundation.hasMajority_mono oldVoters first second extend old,
@@ -68,6 +69,8 @@ theorem hasMajority_on_side (configuration : Configuration) (voters : List UInt6
     exact quorum
   | joint oldVoters newVoters =>
     change voters = oldVoters ∨ voters = newVoters at side
+
+    -- The shared list may occur on either side of this joint configuration.
     rcases side with rfl | rfl
     · exact (Bool.and_eq_true_iff.mp quorum).1
     · exact (Bool.and_eq_true_iff.mp quorum).2

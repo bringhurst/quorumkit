@@ -54,6 +54,9 @@ private theorem Run.reply_keeps_waitingBallot {rules : Rules} {before after : Ru
     (taken : before.reply rules slot = some after) (waiting : after.waitingBallot peer = some ballot) :
     before.waitingBallot peer = some ballot := by
   obtain ⟨grant, voters, prior, _, role, rfl⟩ := Run.reply_transition taken
+
+  -- Only the candidate named in the grant gets to count it. Every other peer keeps its
+  -- campaign.
   by_cases same : peer = grant.candidate
   · subst peer
     let state := before.replica rules grant.candidate
@@ -171,6 +174,9 @@ private theorem Reached.request_reads_waiting_log {rules : Rules} {run : Run} (r
       · exact known old earlier
       have synced := Run.start_waitingBallot_synced taken waiting
       subst write
+
+      -- A queued request predates this new campaign. Compare terms to rule out reusing its
+      -- ballot.
       have raised := prior.start_after_queued_request old taken
       rw [← (Reached.next prior _ taken).waitingBallot_at_term waiting, ← term] at raised
       exact (UInt64.lt_irrefl _ raised).elim
@@ -399,6 +405,9 @@ theorem Reached.winner_voters_from_commit {rules : Rules} {run : Run} (reached :
       VotersFromCommit rules run win.entries (rules.membership node) := by
   obtain ⟨before, _, prior, later, started, voters, entries, _⟩ := reached.winner_start recorded
   have path := (Continues.next .here _ started).trans later
+
+  -- Recover the voters from the disk at the start of the winning campaign. Later writes may
+  -- already have changed the list.
   have origin := prior.disk_voters_from_commit (unique.of_subset path.keeps_proposals) win.campaign.candidate
   dsimp only
   rw [entries]

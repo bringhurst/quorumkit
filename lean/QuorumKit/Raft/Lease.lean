@@ -50,6 +50,8 @@ theorem lease_delays_election (leader candidate : Configuration) (voters : List 
   cases won : hasQuorum candidate granted with
   | false => rfl
   | true =>
+    -- Pick a voter who helped both the lease and the election. Its promise to wait puts a
+    -- lower limit on the time of the election.
     obtain ⟨voter, _, recent, vote⟩ :=
       quorums_intersect_on leader candidate voters _ granted leaderSide candidateSide lease won
     cases time : contacts voter with
@@ -75,6 +77,9 @@ theorem lease_delays_election_after_reopen (leader candidate : Configuration) (v
   apply lease_delays_election leader candidate voters contacts granted
     (fun peer => guardFrom peer + guardWindow peer) now window leaderSide candidateSide lease _ waited
   intro peer sent ack
+
+  -- The leader starts its timer on send. The voter starts waiting on receipt. Network delay
+  -- moves the voter's deadline later.
   obtain ⟨receipt, causal, startsAfter⟩ := received peer sent ack
   exact lease_window_covers sent (guardFrom peer) window (guardWindow peer)
     (Nat.le_trans causal startsAfter) (duration peer)

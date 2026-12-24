@@ -86,6 +86,8 @@ theorem receive_reply_preserves_vote (state : ReplicaState) (reply : VoteReply) 
 theorem receive_reply_keeps_voters (state : ReplicaState) (reply : VoteReply) {configuration campaign}
     (after : (receiveVoteReply state reply).role.ballot = some (configuration, campaign)) :
     ∃ prior, state.role.ballot = some (configuration, prior) := by
+  -- Trace the new ballot to the campaign that received the reply. The candidate and term
+  -- identify the round.
   obtain ⟨prior, source, _⟩ := receiveVoteReply_ballot_round after
   exact ⟨prior, source⟩
 

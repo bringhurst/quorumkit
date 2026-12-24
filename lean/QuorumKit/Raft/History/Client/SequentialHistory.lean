@@ -50,6 +50,8 @@ private def orderReads : List (ReadObservation α) → List (ReadObservation α)
 
 private theorem insertRead_perm (read : ReadObservation α) (reads : List (ReadObservation α)) :
     List.Perm (insertRead read reads) (read :: reads) := by
+  -- Moving a read earlier in a batch must preserve the other reads. A permutation lets us
+  -- account for every occurrence.
   induction reads with
   | nil => exact .refl _
   | cons head tail ih =>
@@ -291,6 +293,9 @@ private theorem execute_at_index {machine : Machine α} (reads : List (ReadObser
       have head := sameValue read List.mem_cons_self
       have tail := ih (fun other member => sameValue other (List.mem_cons_of_mem _ member))
       simp [Machine.executeAll, Machine.execute, head, tail]
+
+  -- All the reads in this batch observe the same prefix. Execute the entire batch before
+  -- moving on to the next entry.
   have batch := executeReadBatch (readBatch reads index) (by
     intro read member
     obtain ⟨inReads, sameIndex⟩ := mem_readBatch.mp member

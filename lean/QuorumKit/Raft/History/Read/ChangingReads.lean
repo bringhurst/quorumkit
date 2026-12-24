@@ -67,6 +67,9 @@ theorem _root_.QuorumKit.Raft.History.AppendFlights.ContactsAfter.extend_changin
       (fun _ packet => FreshAppendTrace rules arrived later leader peer term packet) := by
   refine ⟨contacts.pending, ?_⟩
   intro afterFence
+
+  -- A score beyond the fence needs a real packet behind it. Follow its trace through the
+  -- voter changes.
   obtain ⟨packet, trace⟩ := contacts.contact afterFence
   exact ⟨packet, trace.extend more⟩
 

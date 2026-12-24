@@ -28,6 +28,8 @@ theorem StorageReached.read_index_covers_invocation {voters cluster} (reached : 
     (ready : ∃ record ∈ cluster.commits, record.term = campaign.term)
     (noHigher : ∀ prior ∈ cluster.winners, prior.term ≤ campaign.term) :
     (committedEntries cluster.commits).length ≤ (cluster.nodes leader).committed := by
+  -- Identify the leader that owns the current campaign. A commit in this term must come
+  -- from that leader.
   obtain ⟨identity, term, inHistory⟩ := reached.active_campaign_identity leader campaign active
   have sameTerm (record : CommitRecord) (member : record ∈ cluster.commits) (same : record.term = campaign.term) :
       record.entries.length ≤ (cluster.nodes leader).committed := by

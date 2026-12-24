@@ -61,6 +61,9 @@ private theorem FreshAppendContact.accepted_term {voters arrived checked leader 
     (.append slot) delivered
   obtain ⟨edit, received⟩ := Option.isSome_iff_exists.mp planned
   refine ⟨_, path, ?_⟩
+
+  -- Acceptance tells us which term the follower recorded. This is the fact we need when
+  -- comparing the contact to a vote.
   have recorded := Node.receiveAppend_accepted_term received
   simpa [Cluster.handleAppend, Cluster.update, recipient, termEq] using recorded
 

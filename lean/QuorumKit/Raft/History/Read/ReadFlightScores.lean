@@ -57,6 +57,9 @@ theorem AppendFlights.complete_contacts {stream : AppendFlights} {fence : Nat} {
   | some packet =>
     obtain ⟨_, pending, _, _, _, _, _, acknowledged⟩ := complete_counts_request settled
     rw [acknowledged]
+
+    -- Replies can arrive out of order. Only a higher ticket changes which acknowledgment we
+    -- need to explain.
     by_cases later : stream.lastAck < ticket.number
     · rw [Nat.max_eq_right (Nat.le_of_lt later)]
       exact fun afterFence => ⟨packet, paired settled (contacts.pending afterFence pending)⟩

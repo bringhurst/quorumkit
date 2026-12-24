@@ -31,6 +31,8 @@ def leaderCommit (configuration : Configuration) (matchIndex : UInt64 → Nat) (
     Nat → List (Nat × UInt64) → Nat
   | committed, [] => committed
   | committed, (index, entryTerm) :: rest =>
+    -- Try Figure 8 here. Counting an old entry directly would let a later leader erase an
+    -- order we called committed.
     if entryTerm = term ∧ replicated configuration matchIndex index = true then
       leaderCommit configuration matchIndex term (max committed index) rest
     else
@@ -78,6 +80,9 @@ theorem leaderCommit_has_certificate (configuration : Configuration) (matchIndex
     obtain ⟨index, entryTerm⟩ := entry
     by_cases reaches : entryTerm = term ∧ replicated configuration matchIndex index = true
     · rw [leaderCommit, ite_eq_left reaches] at advanced ⊢
+
+      -- Did a later entry move the index even farther? If so, the tail of the list holds
+      -- the evidence we need.
       let next := leaderCommit configuration matchIndex term (max committed index) entries
       by_cases larger : max committed index < next
       · rcases ih (max committed index) larger with ⟨mem, majority⟩

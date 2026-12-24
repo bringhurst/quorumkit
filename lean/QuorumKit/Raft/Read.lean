@@ -25,6 +25,8 @@ theorem read_quorum_excludes_prior_election (leader candidate : Configuration)
   cases won : hasQuorum candidate granted with
   | false => rfl
   | true =>
+    -- Pick a voter common to the read and the election. Compare when it heard the read
+    -- probe with when it granted the vote.
     obtain ⟨peer, _, fresh, vote⟩ :=
       quorums_intersect_on leader candidate voters _ granted leaderSide candidateSide quorum won
     cases contact : received peer with
@@ -55,6 +57,8 @@ theorem read_quorum_excludes_prior_election_by_term (leader candidate : Configur
   cases won : hasQuorum candidate granted with
   | false => rfl
   | true =>
+    -- This time the voter's term at contact tells us whether it could already have voted in
+    -- the higher term.
     obtain ⟨peer, _, fresh, vote⟩ :=
       quorums_intersect_on leader candidate voters _ granted leaderSide candidateSide quorum won
     have impossible (time : Nat) (before : grantedAt peer ≤ time)

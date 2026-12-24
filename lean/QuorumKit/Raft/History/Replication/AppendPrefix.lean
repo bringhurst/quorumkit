@@ -64,6 +64,8 @@ theorem Node.accepted_batch {node : Node} {append : Append} {edit : AppendEdit} 
     (source : BatchSource append sender) (agree : TermPrefixesAgree node.entries sender)
     (planned : (node.planReceive append).2 = some edit) :
     AcceptedBatch node.entries (node.receiveAppend append).entries sender append.through := by
+  -- Recover the batch at the sender, then inspect the merge at the receiver. We want the
+  -- same prefix on both sides of the wire.
   obtain ⟨senderPrev, count, batch⟩ := source
   have merged := Node.receiveAppend_merges_entries planned
   simp only [appendLog] at merged

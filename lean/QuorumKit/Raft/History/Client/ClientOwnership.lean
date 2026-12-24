@@ -43,6 +43,9 @@ private theorem proposal_update {voters} {machine : Machine α} {before after ac
     refine .inl ⟨history, ?_⟩
     intro id
     have assigned := (slot id).2
+
+    -- Answering one request changes the slot for that ID. Split off that case before
+    -- carrying the other owners forward.
     by_cases same : id = answered
     · rw [ite_eq_left same] at assigned
       obtain ⟨_, _, old, new⟩ := assigned
@@ -142,6 +145,9 @@ private theorem new_reply_slot {voters} {machine : Machine α} {before after id}
     ∃ operation write reply, reply.id = id ∧ before.requests id = some ⟨operation, .submitted write⟩ ∧
       after.replies = reply :: before.replies ∧ ReplySlot after reply operation write := by
   obtain ⟨operation, write, entry, submitted, answered, applied, term, added⟩ := response_source taken
+
+  -- Follow the application step down to Raft. The committed entry ties this reply to its
+  -- original write.
   have known := reached.application_reached
   have cluster := known.cluster_reached
   have inLog := known.applied_entry_is_committed applied

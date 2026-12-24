@@ -63,6 +63,8 @@ private theorem Run.configure_progress {rules : Rules} {before after : Run} {pee
   cases plan : before.planConfiguration rules peer command change with
   | none => simp [Run.configure, plan] at taken
   | some next =>
+    -- Writing a new voter list preserves the term. A live ballot still belongs to the same
+    -- election.
     have term := (appendMembership_preserves_vote (Run.configurationPlan plan).1).1
     have written := Run.writeLocal_progress (before := before) (command := command) (next := next)
       (by simpa only [Run.replica_hard] using term) id
@@ -279,6 +281,8 @@ theorem Reached.live_winner {rules : Rules} {run : Run} (reached : Reached rules
     (won : elected (run.startingVoters peer) campaign = true) :
     ∃ win ∈ run.wins, win.configuration = run.startingVoters peer ∧ win.campaign = campaign ∧
       win.entries <+: (run.cluster.nodes peer).entries := by
+  -- A leader may have moved on to another voter list. To recover its election, follow the
+  -- saved win back through the run.
   have saved : SavedWins run := by
     clear active won campaign peer
     induction reached with
@@ -468,6 +472,9 @@ theorem Reached.request_uses_earlier_records {rules : Rules} {run : Run} (reache
       ∀ entry ∈ (before.cluster.nodes request.candidate).entries, entry.term < request.term := by
   obtain ⟨before, launched, prior, later, started, new, sent⟩ := reached.request_trace queued
   obtain ⟨_, _, _, _, term, _⟩ := Run.started_request_source started sent new
+
+  -- A new campaign moves the term forward. Any reply left over from a lower term belongs to
+  -- an earlier round.
   have raised := (Run.synced_start_raises_term started).1
   exact ⟨before, launched, prior, later, started, new, sent, fun entry member =>
     UInt64.lt_of_le_of_lt ((prior.disk_terms request.candidate).past entry member) (term ▸ raised)⟩
@@ -595,6 +602,8 @@ theorem Reached.queued_acknowledgment_follows_write {rules : Rules} {run : Run}
   | next prior event taken ih =>
     cases packet_source taken queued with
     | queued old =>
+      -- A reply can sit in the queue through many steps. Extend the path from the original
+      -- write by one more event.
       obtain ⟨before, written, slot, edit, source, saved, later, delivered, selected, accepted, matched⟩ := ih old
       exact ⟨before, written, slot, edit, source, saved, .next later event taken, delivered, selected, accepted, matched⟩
     | @acknowledged slot _ edit selected accepted updated =>
@@ -801,6 +810,9 @@ theorem Reached.counted_append_covers_both_logs {rules : Rules} {run after : Run
   have toWrite := Continues.next fromSource (.append arrival) received
   have toCount := toWrite.trans later
   obtain ⟨campaign, active⟩ := Option.isSome_iff_exists.mp live
+
+  -- Go back to the leader's log when it built the packet. The batch records a slice of that
+  -- log.
   obtain ⟨_, _, sendTerm, _, batch⟩ := Node.makeAppend_source made
   have grew := ((toCount.progress append.sender).campaign (term.trans sendTerm) campaign active).2
   have sendFits := append_through_le_length made

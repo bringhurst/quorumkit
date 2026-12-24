@@ -45,6 +45,9 @@ theorem planAppend_window {Entry : Type} (termOf : Entry → UInt64) (log : LogV
   · simp only [logWindow, List.length_drop, List.drop_drop]
 
     -- These offsets name the same previous entry from two different bases.
+
+    -- The two lists start at different base indexes. Measure how far each one runs before
+    -- the same previous entry.
     let short := request.prevIndex - (log.baseIndex + cut)
     let full := request.prevIndex - log.baseIndex
     have offset : cut + short = full := by

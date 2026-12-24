@@ -20,6 +20,8 @@ def Machine.execute (machine : Machine α) (state : α) : Operation → α × Re
 def Machine.executeAll (machine : Machine α) (state : α) : List Operation → α × List (Result α)
   | [] => (state, [])
   | call :: rest =>
+    -- Thread the state through one call at a time. A customer can observe every answer in
+    -- this list.
     let (next, result) := machine.execute state call
     let (last, answers) := machine.executeAll next rest
     (last, result :: answers)

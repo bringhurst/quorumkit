@@ -44,6 +44,9 @@ private theorem learn_commit {voters before append} (known : KnowsCommits voters
 private theorem knows_step {voters before after action} (reached : StorageReached voters before)
     (known : KnowsCommits voters before) (taken : step voters before action = some after) : KnowsCommits voters after := by
   have facts := step_facts taken
+
+  -- A local commit cursor can disappear on restart. Its supporting commit record stays in
+  -- the history.
   have sub := step_preserves_commit_history facts
   have carry (append : Append) (queued : Message.append append ∈ before.network) : Advertised voters after append := by
     obtain ⟨sent, earlier, path, made, announced⟩ := known.network append queued
@@ -122,6 +125,8 @@ private theorem knows_failed_append {voters before after slot disk} (known : Kno
 leader commit, and the same commands are on the replica's disk. -/
 theorem StorageReached.node_commit_has_prefix {voters cluster} (reached : StorageReached voters cluster) (peer : Peer) :
     CommittedPrefix cluster.commits (cluster.nodes peer).committed (cluster.nodes peer).entries := by
+  -- Prove the claim for every node together. An append can carry knowledge from one node to
+  -- another.
   have allKnown : KnowsCommits voters cluster := by
     clear peer
     induction reached with

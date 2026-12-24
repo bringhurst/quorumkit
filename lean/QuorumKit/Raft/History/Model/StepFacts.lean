@@ -54,6 +54,8 @@ comes from the slot the caller selected. Offline actions and wrong types
 of messages have no successful step to analyze. -/
 theorem step_facts {voters before after} {action : Action} (taken : step voters before action = some after) :
     StepFacts voters before after := by
+  -- Open each executable step once. Subsequent proofs can use the facts about the affected
+  -- node and the messages it queued.
   cases action with
   | timeout peer =>
     simp only [step] at taken
@@ -129,6 +131,8 @@ theorem step_facts {voters before after} {action : Action} (taken : step voters 
       cases packet with
       | request _ _ | grant _ | append _ => simp [step, message] at taken
       | acknowledged append =>
+        -- The reply may have outlived the campaign that asked for it. Check whether the
+        -- sender can still count it.
         by_cases countable : (before.nodes append.sender).canCountAppendReply voters append = true
         · simp [step, message, countable] at taken
           rw [← taken]

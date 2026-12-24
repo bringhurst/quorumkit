@@ -54,6 +54,9 @@ private theorem Run.commit_choice {rules : Rules} {before after : Run} {peer : P
         exact ⟨by simp [ballot.2], ballot.1.symm⟩
       have current : (index, node.hard.term) ∈ node.indexedTerms := by
         simpa only [state, Run.replica_hard] using current
+
+      -- The leader counts positions and terms. Look up the full entry at that position so
+      -- we can also compare commands.
       obtain ⟨⟨entry, position⟩, onDisk, same⟩ := List.mem_map.mp current
       obtain ⟨indexEq, entryTerm⟩ := Prod.mk.inj same
       refine ⟨rfl, ⟨⟨campaign, electedHere.1, electedHere.2 ▸ won⟩, advanced, rfl, rfl,
@@ -288,6 +291,9 @@ private theorem Run.commit_keeps_commits {rules : Rules} {before after : Run} {p
     · contradiction
     · cases Option.some.inj taken
       let node := before.cluster.nodes peer
+
+      -- Compute the leader's decision on its local replica. Only an advance adds a new
+      -- record to the cluster history.
       let state := before.replica rules peer
       let index := commitAsLeader state (node.commitMatches peer) node.committed node.indexedTerms
       let committed := if node.committed < index then before.cluster.recordCommit peer index else before.cluster
@@ -383,6 +389,9 @@ theorem step_writes {rules : Rules} {before after : Run} {event : Event}
       simp [Run.propose, admitted, assigned] at taken
     subst after
     have term := (appendLocal_extends _ _ _ assigned).2.2.1
+
+    -- Find the leader responsible for assigning this position. Its ballot identifies the
+    -- election behind the write.
     have leader : ∃ voters campaign won, (before.replica rules peer).role = .leader voters campaign won := by
       cases role : (before.replica rules peer).role <;> simp [appendLocal, role] at assigned
       exact ⟨_, _, _, rfl⟩
@@ -598,6 +607,9 @@ private theorem EntryOrigins.step {rules : Rules} {before after : Run} {event : 
     | queued old => exact Issued.carry (known.queued append old offset entry present) writes.keeps_proposals
     | append added =>
       obtain ⟨sent, _, _, _, _, made, network⟩ := Run.sent_append_source taken
+
+      -- Identify the packet at the head of the queue. We can now use the sender's log at
+      -- the moment it built that packet.
       have equal := Message.append.inj (List.cons.inj (network.symm.trans added)).1
       cases equal
       exact disk _ _ _ (Node.makeAppend_entry_source made present)
@@ -718,6 +730,8 @@ private theorem PrefixOrigins.step {rules : Rules} {before after : Run} {event :
   · intro append queued
     cases packet_source taken queued with
     | queued old =>
+      -- For a packet still in flight, keep the original log slice even if the sender has
+      -- already appended more entries.
       obtain ⟨source, log, batch, advertised⟩ := known.queued append old
       exact ⟨source, log.carry writes.keeps_proposals, batch,
         advertised.carry (commitsThrough_subset writes.keeps_commits (UInt64.le_refl _)) rfl rfl⟩
@@ -930,6 +944,9 @@ theorem Reached.writes_same_writer_term_index {rules : Rules} {run : Run} (reach
     a = b := by
   have covers := reached.same_writer_prefix_le first second writer term (Nat.le_of_eq index)
   have sameLog := covers.eq_of_length (by simp [index])
+
+  -- Split the last entry off each equal prefix. This recovers both the original command and
+  -- everything that preceded it.
   obtain ⟨prior, entry⟩ := List.append_inj' sameLog (by simp)
   cases a
   cases b

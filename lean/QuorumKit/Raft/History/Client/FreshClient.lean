@@ -54,6 +54,8 @@ inductive Reached (voters : List Peer) (machine : Machine α) : State α → Pro
 /-- A fresh read leaves the executable write and apply path unchanged. -/
 theorem Reached.client_reached {voters} {machine : Machine α} {state : State α}
     (reached : Reached voters machine state) : Client.Reached voters machine state.client := by
+  -- Project the execution onto the client model. A step that only handles a fresh read can
+  -- leave that model in place.
   induction reached with
   | initial => exact .initial
   | next _ step ih =>
@@ -150,6 +152,8 @@ theorem Reached.read_reply_agrees {voters} {machine : Machine α} {state : State
     (∃ call ∈ state.calls, call.nextId = reply.id ∧ (committedEntries call.app.cluster.commits).length ≤ reply.index) ∧
     0 < reply.index ∧ reply.index ≤ (committedEntries state.client.app.cluster.commits).length ∧
       reply.agreesWith machine (committedEntries state.client.app.cluster.commits) .read := by
+  -- A reply must point back to the read that asked for it. Follow the execution to the step
+  -- that recorded the answer.
   induction reached with
   | initial => simp at member
   | next prior step ih =>

@@ -49,6 +49,8 @@ private theorem Run.writeLocal_keeps_ledger (run : Run) (peer : Peer) (command :
     (vote : next.hard.votedFor = (run.cluster.nodes peer).hard.votedFor) :
     GrantHistory.Ledger (run.writeLocal peer command next).cluster := by
   let node := run.cluster.nodes peer
+
+  -- A local write consumes one log position. It leaves the choice on the ballot alone.
   let written : Node := { node with hard := next.hard, entries := node.entries ++ [⟨node.hard.term, command⟩] }
   have updated := ledger.update_without_vote (peer := peer) (node := written) term vote (fun _ same => same)
   exact updated.same_state rfl rfl rfl
@@ -176,6 +178,8 @@ theorem Run.configure_keeps_boundary {run after : Run} {rules : Rules} {peer : P
   cases plan : run.planConfiguration rules peer command change with
   | none => simp [Run.configure, plan] at taken
   | some next =>
+    -- Inspect the plan before reasoning about the new voter list. It names the
+    -- configuration in force at the start of the write.
     obtain ⟨appended, _, _⟩ := Run.configurationPlan plan
     obtain ⟨current, _, active, _, _, _⟩ := appendMembership_has_plan _ _ _ _ _ appended
     rw [Run.activeMembership_from_disk active] at active
@@ -402,6 +406,8 @@ theorem step_other_history {rules : Rules} {before after : Run} {event : Event}
     (notRequest : ∀ slot write, event ≠ .request slot write)
     (notReply : ∀ slot, event ≠ .reply slot) :
     after.cluster.grants = before.cluster.grants ∧ after.wins = before.wins := by
+  -- Many actions change only the cluster. Handle those together so we can focus on the
+  -- actions that add history records.
   have unchanged {cluster : Cluster} (same : { before with cluster := cluster } = after)
       (grants : cluster.grants = before.cluster.grants) :
       after.cluster.grants = before.cluster.grants ∧ after.wins = before.wins := by

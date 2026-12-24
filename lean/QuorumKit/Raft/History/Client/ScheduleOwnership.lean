@@ -40,6 +40,8 @@ theorem Reached.reply_in_schedule {voters} {machine : Machine α} {state reply}
     (reached : Reached voters machine state) (recorded : reply ∈ state.replies) :
     ∃ event ∈ state.schedule, event.Assigned state reply.id ∧ event.index = reply.index ∧
       event.answer = reply.result := by
+  -- Start with the request ID on the reply. Its slot names the write that put this call in
+  -- the schedule.
   obtain ⟨operation, write, slot⟩ := reached.reply_slots.2 reply recorded
   have assigned : state.proposalFor reply.id = some write := by simp [State.proposalFor, slot.answered, Phase.proposal]
   cases operation with
@@ -123,6 +125,8 @@ theorem Reached.schedule_owner_injective {voters} {machine : Machine α} {state 
     (ownerA : a.Assigned state id) (ownerB : b.Assigned state id) : a = b := by
   have readWrite {index value} {observation : ReadObservation α} (read : Scheduled.read observation ∈ state.schedule)
       (readId : observation.id = id) (written : (Scheduled.write index value).Assigned state id) : False := by
+    -- A read owns a barrier entry. If a write owned the same proposal, its command would
+    -- have to encode a barrier too.
     obtain ⟨readProposal, readAssigned, noop⟩ := reached.proposal_for_read read
     obtain ⟨write, assigned, _, _, command⟩ := written
     rw [readId, assigned] at readAssigned

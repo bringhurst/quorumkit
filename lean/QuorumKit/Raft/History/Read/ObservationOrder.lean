@@ -64,6 +64,8 @@ theorem Application.Reached.observation_after_invocation {voters invocation resp
     {entry : Entry} (term : entry.term = write.entry.term)
     (applied : (response.appliedEntries peer)[write.prior.length]? = some entry) :
     (committedEntries invocation.commits).length < response.applied peer := by
+  -- Pick an entry that the caller observed. Its position in the applied log gives us a
+  -- position to check in the commit history.
   have inside := (List.getElem?_eq_some_iff.mp applied).choose
   have present := atResponse.applied_entry_is_committed applied
   exact Nat.lt_of_le_of_lt (later.new_proposal_after_invocation atInvocation fresh wrote term present) inside

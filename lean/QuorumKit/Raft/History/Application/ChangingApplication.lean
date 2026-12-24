@@ -48,6 +48,8 @@ inductive AppliedRun.Action where
   | apply (peer : Peer)
 
 private def AppliedRun.record (app : AppliedRun) (peer : Peer) (entry : Entry) : AppliedRun :=
+  -- One application step consumes exactly the next slot. A configuration entry takes a slot
+  -- too.
   let index := app.applied peer + 1
   { app with applied := fun id => if id = peer then index else app.applied id,
              history := ⟨peer, index, entry⟩ :: app.history }
@@ -252,6 +254,9 @@ theorem AppliedRun.Reached.completed_proposal {rules : Rules} {app : AppliedRun}
   simp only [Nat.add_sub_cancel] at present
   have shared := reached.consensus.known_commit_matches_record recorded write.leader (Nat.succ_le_of_lt committed)
     (Nat.succ_le_of_lt (List.getElem?_eq_some_iff.mp present).1)
+
+  -- Look up the position just after the writer's prior log. This pins the comparison to the
+  -- entry it actually added.
   have slot := congrArg (fun entries : List Entry => entries[write.prior.length]?) shared
   have same : some entry = some actual := by simpa [List.getElem?_take, stored, present] using slot
   exact (reached.applied_proposal submitted observed ((congrArg Entry.term (Option.some.inj same)).symm.trans term)).2

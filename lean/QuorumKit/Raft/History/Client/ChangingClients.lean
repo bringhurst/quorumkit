@@ -42,6 +42,8 @@ theorem ReadInHistory.of_applied {rules : Rules} {machine : Machine α} {invoked
     (sampled : read.value =
       ((response.run.cluster.nodes peer).entries.take read.index).foldl (rules.applyClient machine) machine.initial) :
     ReadInHistory rules machine last read := by
+  -- Locate the read inside its call interval. The floor rules out placing it before a write
+  -- the caller already saw complete.
   obtain ⟨point, within, value⟩ := atResponse.read_point_after_floor atInvocation interval peer
     (index ▸ covers) (index ▸ known) machine.initial (rules.applyClient machine)
   rw [← index] at within value
@@ -200,6 +202,9 @@ theorem client_schedule_real_time {rules : Rules} {replied invoked last : Run}
           ∀ earlier, schedule[left] = .read earlier → earlier.id < read.id) → left < right := by
   dsimp only
   intro i j published later
+
+  -- Replay the committed commands with each read at the index it observed. Now we can
+  -- compare positions in a single list.
   let schedule := scheduleFrom reads 0 (last.clientLog rules)
   let a := schedule[left]
   let b := schedule[right]

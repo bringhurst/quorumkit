@@ -50,6 +50,8 @@ theorem Reached.configuration_write_drained {rules : Rules} {run : Run} (reached
     rename_i before after
     cases (step_writes taken).proposals with
     | inl same =>
+      -- Go back to the write that introduced this configuration. The drain rule tells us
+      -- how much had committed by then.
       obtain ⟨start, saved, writing, reachedStart, took, later, added, log, term, drained, active, planned⟩ :=
         known (same ▸ recorded)
       exact ⟨start, saved, writing, reachedStart, took, .next later event taken, added, log, term, drained, active, planned⟩
@@ -268,6 +270,8 @@ theorem VotersFromCommit.common_side {rules : Rules} {a b : Run} {left right : N
       write.prior ++ [write.entry] <+: right.entries → ¬ write.prior ++ [write.entry] <+: left.entries →
       ∀ record ∈ b.cluster.commits, DrainingCommit write record → write.prior <+: left.entries) :
     ∃ side, (rules.membership left).configuration.HasSide side ∧ (rules.membership right).configuration.HasSide side := by
+  -- Take the longest shared prefix. A configuration write beyond the cut cannot be present
+  -- in both logs, since it would extend that prefix.
   obtain ⟨cut, leftHas, rightHas, maximal⟩ := exists_longest_common_prefix left.entries right.entries
   have outside {write : Proposal} (past : cut.length ≤ write.prior.length)
       (aHas : write.prior ++ [write.entry] <+: left.entries)
@@ -375,6 +379,9 @@ private theorem CommitChoice.membership_within {rules : Rules} {before : Run} {r
     (choice : CommitChoice rules before record) (reached : Reached rules before) :
     (rules.membership (before.cluster.nodes record.leader)).index ≤ record.index := by
   let node := before.cluster.nodes record.leader
+
+  -- Read the term at the end of the chosen prefix. This is where the current-term
+  -- restriction enters the argument.
   obtain ⟨entry, atEnd, endTerm⟩ := choice.currentEntry
   have existsEnd := (List.getElem?_eq_some_iff.mp atEnd).1
   have advances := choice.advanced
@@ -480,6 +487,9 @@ theorem CommitChoice.durable_match {rules : Rules} {before : Run} {record : Comm
   · have score := matched
     simp only [Node.commitMatches, self, ite_false] at score
     have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) choice.advanced
+
+    -- The majority that elected the writer can differ from the one that committed the
+    -- entry. Keep track of the campaign that started the write.
     obtain ⟨campaign, active, _⟩ := choice.election
     obtain ⟨disk, saved, earlier, term, covered⟩ :=
       reached.match_score_has_prefix unique record.leader voter active (Nat.lt_of_lt_of_le positive score)
@@ -589,6 +599,9 @@ theorem Continues.keeps_voter_prefix {rules : Rules} {written last : Run}
         have upper : append.term ≤ (after.cluster.nodes voter).hard.term := by
           rw [← recipient, term]
           exact UInt64.le_refl _
+
+        -- Compare the incoming batch with the prefix the voter needs for the election. A
+        -- delayed packet still has a sender and a send term.
         obtain ⟨_, ⟨_, _, made⟩, comparable⟩ :=
           compatible before (prior.reached reached) next append queued recipient (recipient ▸ lower) upper
         exact changed.keeps_prefix made kept comparable

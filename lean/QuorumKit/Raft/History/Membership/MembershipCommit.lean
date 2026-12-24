@@ -43,6 +43,8 @@ theorem LeaderLog.native_commit_intersects_recovered_election {a b logA logB com
     (won : elected (recover b (logB.take (committedB + keep))).configuration campaign = true) :
     ∃ voter, (Native.commit leader base terms peers indexes).toNat ≤ Native.commitMatches peers indexes voter ∧
       campaign.votes.contains voter = true := by
+  -- Recover the voters behind the native commit decision before comparing them with the
+  -- voters at restart.
   have selected := (Native.commit_spec leader base terms peers indexes fits).1
   rw [selected, atCommit] at advanced ⊢
   exact leaderLog.commit_intersects_recovered_election campaignLog shared leader active

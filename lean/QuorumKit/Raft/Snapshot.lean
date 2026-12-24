@@ -36,6 +36,8 @@ def installSnapshot (state : ReplicaState) (committed index term : UInt64) (boun
   match state.role with
   | .follower =>
     if committed < index ∧ 0 < term ∧ term ≤ state.hard.term then
+      -- To keep entries after the image, we need a local entry with the same term at
+      -- exactly the image's last index.
       if index < state.hard.lastLogIndex ∧ boundary = some term then
         some ({ hard := state.hard, role := .follower }, true)
       else

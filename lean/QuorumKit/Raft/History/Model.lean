@@ -167,6 +167,9 @@ entries after that index. The message holds a copy as it was at send time.
 A heartbeat is an append request with no entries. -/
 def Node.makeAppend (node : Node) (sender recipient : Peer) (prev count : Nat) : Option Append := do
   let prevTerm ← termAt Entry.term node.log prev
+
+  -- If the previous index is 6, drop six entries. The first entry we can send is at index
+  -- 7.
   let entries := (node.entries.drop prev).take count
   let request : AppendRequest Entry := { prevIndex := prev, prevTerm, entries, leaderCommit := node.committed }
   some { sender, recipient, term := node.hard.term, request }
@@ -284,6 +287,8 @@ def step (voters : List Peer) (cluster : Cluster) : Action → Option Cluster
   | .propose peer command => do
     let node := cluster.nodes peer
     if !node.online then none else do
+      -- The online check tells us the peer can act. The local proposal rule checks that it
+      -- can lead and extend its log.
       let updated ← node.propose voters command
       some (cluster.recordProposal peer command updated)
   | .sendAppend sender recipient prev count => do

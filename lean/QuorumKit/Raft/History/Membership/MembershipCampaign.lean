@@ -96,6 +96,9 @@ theorem one_entry_cut_quorums_intersect (snapshot : Membership) (shared : List (
     (before after committed firstCut secondCut : Nat) (change : MembershipChange) (next : Membership)
     (planned : planMembership (recover snapshot shared) committed (snapshot.index + shared.length + before + 1)
       change = some next) (a b : UInt64 → Bool) :
+
+    -- Mark the one configuration entry in the suffix. Ordinary commands on either side
+    -- leave the voter list alone.
     let suffix := List.replicate before none ++ [some next.configuration] ++ List.replicate after none
     hasQuorum (recover snapshot (shared ++ suffix.take firstCut)).configuration a = true →
     hasQuorum (recover snapshot (shared ++ suffix.take secondCut)).configuration b = true →

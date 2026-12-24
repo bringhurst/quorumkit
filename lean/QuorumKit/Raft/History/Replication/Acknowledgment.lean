@@ -101,6 +101,8 @@ theorem acknowledgment_matches_live_leader {voters cluster} (reached : Reached v
         (written.nodes append.recipient).hard.term = append.term ∧
         (written.nodes append.recipient).entries.take append.through =
           (cluster.nodes append.sender).entries.take append.through := by
+  -- Find the step where the follower wrote the batch. The leader may have added more
+  -- entries while the acknowledgment was in flight.
   obtain ⟨before, prior, later, written, sinceWrite, term, sent, _, planned⟩ :=
     acknowledgment_follows_write reached append queued
   obtain ⟨source, fromBefore, fromNow, boundary, batch⟩ := live_sender_extends_sent_log prior later append sent sameTerm active

@@ -36,6 +36,9 @@ private theorem request_source_step {voters before after} (taken : StepFacts vot
     · obtain ⟨_, _, eq⟩ := List.mem_map.mp new
       have same := (Message.request.inj eq).2
       subst request
+
+      -- The request carries the candidate's tip at campaign start. Raising the term leaves
+      -- both parts of that tip intact.
       have ⟨index, term⟩ := startElection_keeps_tip started
       exact Or.inr ⟨⟨hard, c, started, rfl, rfl⟩, ⟨hard, c, started, rfl, term, index⟩⟩
     · exact Or.inl old
@@ -153,6 +156,9 @@ private theorem grant_source {reached : Cluster → Prop} {path : Cluster → Cl
         obtain ⟨raisedHard, startedCampaign, launched, raisedTerm, rfl⟩ := source
         have savedTerm := (startElection_raises_term _ _ _ _ _ _ launched).2.2.1
         have ⟨recordedTerm, _⟩ := step_grant_records_vote _ _ granted
+
+        -- Put the candidate's advertised tip next to the voter's tip at delivery. Those are
+        -- the two logs the vote compared.
         have fresh := vote_compares_logs granted tipTerm tipIndex (tip earlier request.candidate) (tip reachedBefore peer)
         refine Or.inr ⟨start, ⟨⟨hard, c, started, electionTerm.symm⟩, earlier,
           join timeout (follow toVoter), ⟨_, follow toVoter, ?_, ?_⟩,

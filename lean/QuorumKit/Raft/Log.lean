@@ -15,6 +15,8 @@ def mergeSuffix {Entry : Type} (termOf : Entry → UInt64) :
   | committed, [], entry :: incoming =>
     if committed = 0 then some (entry :: incoming) else none
   | committed, localEntry :: localEntries, entry :: incoming =>
+    -- Compare the first pair. Once the terms differ, every entry left in the local suffix
+    -- is a candidate for replacement.
     if termOf localEntry = termOf entry then
       (mergeSuffix termOf committed.pred localEntries incoming).map (localEntry :: ·)
     else if committed = 0 then
@@ -153,6 +155,7 @@ theorem mergeSuffix_preserves_term_order {Entry : Type} (termOf : Entry → UInt
 snapshot boundary. The caller checks the term at the prefix boundary. -/
 def mergeAfter {Entry : Type} (termOf : Entry → UInt64) (prefixLength committed : Nat)
     (localEntries incoming : List Entry) : Option (List Entry) :=
+  -- A request starting past the tip would leave a hole in the log.
   if localEntries.length < prefixLength then
     none
   else

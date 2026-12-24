@@ -36,6 +36,8 @@ def AppendRequest.mapEntries {Entry Mapped : Type} (f : Entry → Mapped)
 /-- Look up the log term at an absolute index, including the snapshot boundary. -/
 def termAt {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
     (index : Nat) : Option UInt64 :=
+  -- The snapshot remembers one term at its boundary. The first entry in the list comes one
+  -- position later.
   if index < log.baseIndex then
     none
   else if index = log.baseIndex then
@@ -75,6 +77,9 @@ def appendLog {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
   if termAt termOf log request.prevIndex = some request.prevTerm then
     let prefixLength := request.prevIndex - log.baseIndex
     let committedCount := log.committed - log.baseIndex
+
+    -- A short batch proves a match only through its last entry. A longer local suffix may
+    -- belong to another leader.
     let matchedCommit := min request.leaderCommit (request.prevIndex + request.entries.length)
     (mergeAfter termOf prefixLength committedCount log.entries request.entries).map fun entries =>
       { log with entries, committed := max log.committed matchedCommit }
@@ -142,6 +147,8 @@ theorem appendLog_keeps_previous_term {Entry : Type} (termOf : Entry → UInt64)
     · simp [termAt, before] at matched
     by_cases atBase : request.prevIndex = log.baseIndex
     · simpa [termAt, atBase] using matched
+
+    -- Log indexes start at one. Subtract the snapshot and then convert to a list offset.
     let offset := request.prevIndex - log.baseIndex - 1
     have within : offset < request.prevIndex - log.baseIndex := by dsimp [offset]; omega
     have same := congrArg (fun records : List Entry => records[offset]?) kept

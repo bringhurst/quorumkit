@@ -19,6 +19,8 @@ theorem StorageReached.log_matching {voters cluster} (reached : StorageReached v
     (first : (cluster.nodes a).entries[offset]? = some x)
     (second : (cluster.nodes b).entries[offset]? = some y) (sameTerm : x.term = y.term) :
     x = y ∧ (cluster.nodes a).entries.take (offset + 1) = (cluster.nodes b).entries.take (offset + 1) := by
+  -- Trace each copy back to the write that created its prefix. Equal terms at this position
+  -- point to one writer.
   have originA := reached.replica_prefix_was_proposed a offset x first
   have originB := reached.replica_prefix_was_proposed b offset y second
   exact reached.same_term_same_origin originA originB sameTerm

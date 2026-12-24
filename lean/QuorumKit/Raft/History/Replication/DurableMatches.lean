@@ -165,6 +165,9 @@ private theorem matches_next {history : Cluster → Cluster → Prop} {voters be
             · rw [index]
               simpa [Cluster.update, Node.recordMatch] using matched
         · apply carry append.sender append.recipient _ positive
+
+          -- A delayed reply can cover fewer entries than we already counted. In that case
+          -- the earlier evidence still covers the larger score.
           have keep : max (node.matchIndex append.recipient) append.through = node.matchIndex append.recipient :=
             Nat.max_eq_left (Nat.le_of_lt (Nat.lt_of_not_ge useNew))
           exact ⟨by simpa [Cluster.update, Node.recordMatch] using keep, by simp [Cluster.update, Node.recordMatch],

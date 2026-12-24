@@ -40,6 +40,9 @@ theorem append_window (state : ReplicaState) (term baseTerm baseIndex committed 
     have commitFits := committed.toNat_lt
     dsimp [start]
     omega
+
+  -- An empty cut leaves the whole log available. For a positive cut, check that we can
+  -- still inspect the request's previous entry.
   have within : cut = 0 ∨ baseIndex.toNat + cut ≤ prevIndex.toNat := by
     rw [startIndex]
     dsimp [cut, start]

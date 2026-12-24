@@ -27,6 +27,9 @@ theorem Reached.execute_schedule {voters} {machine : Machine α} {state : State 
   apply execute_schedule_from
   intro read member _ _
   obtain ⟨reply, recorded, observed⟩ := List.mem_filterMap.mp member
+
+  -- Recover the state seen at the read index. Replaying just that prefix must give the
+  -- caller the same answer.
   have agrees := (reached.read_reply_agrees recorded).2.2.2
   cases result : reply.result with
   | written => simp [Reply.observation, result] at observed
@@ -102,6 +105,8 @@ private theorem observation_id {reply : Reply α} {observation : ReadObservation
 private theorem Reached.observations_distinct {voters} {machine : Machine α} {state : State α}
     (reached : Reached voters machine state) :
     (state.replies.filterMap Reply.observation).Pairwise (fun a b => a.id ≠ b.id) := by
+  -- Several reads may see the same value at the same index. Use their IDs to tell them
+  -- apart.
   have distinct := List.pairwise_map.mp reached.read_replies_once
   apply distinct.filterMap Reply.observation
   intro left right different a first b second

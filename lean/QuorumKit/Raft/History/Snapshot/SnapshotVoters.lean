@@ -36,6 +36,8 @@ theorem Published.recover_image_voters {disk after : Disk} {image : Membership} 
     (crashed : Published disk image.index term after) (advances : disk.base < image.index)
     (mismatch : disk.termAt image.index ≠ some term) (decode : Entry → Option Configuration) :
     after.recoverVoters decode image term true = some image := by
+  -- A mismatch discards the suffix. The snapshot is then our only source for the voter
+  -- list.
   rw [crashed.recover_voters advances, Disk.installedSuffix, ite_eq_right mismatch]
   rfl
 

@@ -34,6 +34,7 @@ private def editSuffix {Entry : Type} (termOf : Entry → UInt64) :
   | committed, [], _ :: _ =>
     if committed = 0 then some { keep := 0, skip := 0 } else none
   | committed, localEntry :: localEntries, entry :: incoming =>
+    -- Each matching pair saves a disk write. Keep the local copy and skip the incoming one.
     if termOf localEntry = termOf entry then
       (editSuffix termOf committed.pred localEntries incoming).map LogEdit.shift
     else if committed = 0 then
@@ -161,6 +162,9 @@ def planAppend {Entry : Type} (termOf : Entry → UInt64) (log : LogView Entry)
     if log.entries.length < prefixLength then
       none
     else
+
+      -- The edit counts entries in memory. Remove the snapshot prefix from the commit index
+      -- first.
       let committedCount := log.committed - log.baseIndex
       let matchedCommit := min request.leaderCommit (request.prevIndex + request.entries.length)
       (editSuffix termOf (committedCount - prefixLength) (log.entries.drop prefixLength) request.entries).map

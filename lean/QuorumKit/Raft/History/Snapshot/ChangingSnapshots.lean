@@ -47,6 +47,9 @@ theorem Reached.reopen_snapshot {rules : Rules} {run : Run} (reached : Reached r
       List.take_take, Nat.min_eq_left beforeImage, ← old]
   · intro matchTerm
     obtain ⟨entry, stored, term⟩ := Option.map_eq_some_iff.mp ((run.snapshotDisk_term peer advances).symm ▸ matchTerm)
+
+    -- The local term matches the image boundary. Recover the command at that position too
+    -- before joining the image to the suffix.
     have common := ((reached.commit_matches_disk recorded peer) offset last entry boundary stored term.symm).2
     rw [SnapshotRecovery.Disk.installedSuffix, ite_eq_left matchTerm, run.snapshotDisk_suffix peer (Nat.le_of_lt advances),
       common, List.take_append_drop]
@@ -259,6 +262,9 @@ theorem Reached.install_committed_image {rules : Rules} {run : Run} (reached : R
     (flight.reached reached).deliver_snapshot_as_append (show record ∈ queued.cluster.commits from recorded)
       (show queued.cluster.network[0]? = some (.append append) from rfl)
       request advertised advances beforeImage receiving current boundary published
+
+  -- The image includes the boundary entry. Convert its list offset to the index that names
+  -- the snapshot.
   let image := record.entries.take (offset + 1)
   have index : (rules.snapshotMembership image).index = offset + 1 := List.length_take_of_le (Nat.succ_le_of_lt length)
   refine ⟨after, suffix, flight.trans delivered, recovered, entries, committed, online, ?_, ?_⟩
@@ -361,6 +367,9 @@ theorem Reached.replay_after_image {rules : Rules} {run : Run} (reached : Reache
     (log.drop image).foldl apply restored = log.foldl apply initial := by
   let entries := (run.cluster.nodes peer).entries
   have shared := reached.known_commit_matches_record recorded peer (Nat.le_trans advances committed) fits
+
+  -- Taking the shorter prefix twice gives the same image. This lets us compare the snapshot
+  -- with the log through the later commit.
   have cut : (entries.take through).take image = entries.take image := by
     rw [List.take_take, Nat.min_eq_left advances]
   change ((entries.take through).drop image).foldl apply restored = _

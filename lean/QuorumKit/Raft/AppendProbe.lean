@@ -11,6 +11,8 @@ the leader has already counted. Zero means a hint is missing.
 namespace QuorumKit.Raft
 
 def appendRetryIndex (next matched followerNext conflictNext : Nat) : Nat :=
+  -- Zero means the follower gave us no hint. Even the best hint must leave the next probe
+  -- above the last confirmed match.
   let cap hint := if hint = 0 then next else hint
   max (matched + 1) (min (next - 1) (min (cap followerNext) (cap conflictNext)))
 

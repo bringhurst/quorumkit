@@ -25,6 +25,7 @@ def checkPreVote (state : ReplicaState) (term lastLogTerm lastLogIndex : UInt64)
   preVote state.hard { term, candidate := 0, lastLogTerm, lastLogIndex }
 
 private def configurationOf (voters oldVoters : Array UInt64) : Configuration :=
+  -- The C caller uses an empty second array for a stable configuration.
   if oldVoters.isEmpty then .stable voters.toList else .joint oldVoters.toList voters.toList
 
 @[export quorumkit_lean_begin_campaign]
@@ -62,6 +63,7 @@ def heard (state : ReplicaState) (term : UInt64) : ReplicaState := hearLeader st
 
 @[export quorumkit_lean_install_snapshot]
 def install (state : ReplicaState) (committed index term boundaryTerm : UInt64) : ReplicaState × UInt8 :=
+  -- A zero boundary term means the host has no local term for this index.
   let boundary := if boundaryTerm = 0 then none else some boundaryTerm
   match installSnapshot state committed index term boundary with
   | none => (state, 0)
@@ -109,6 +111,7 @@ def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState �
 
 @[export quorumkit_lean_membership_caught_up_through]
 def membershipReady (state : ReplicaState) (barrier : UInt64) (voters peers indexes : Array UInt64) : Bool :=
+  -- Each peer and its durable match occupy the same slot in the two arrays.
   let positions := peers.toList.zip indexes.toList
   membershipCaughtUpThrough state barrier voters.toList (fun peer => (positions.lookup peer).map UInt64.toNat)
 
@@ -150,6 +153,8 @@ theorem commit_spec (state : ReplicaState) (committed : UInt64) (terms peers ind
     let index := (commit state committed terms peers indexes).toNat
     index = commitAsLeader state (commitMatches peers indexes) committed.toNat (commitEntries committed terms) ∧
       committed.toNat ≤ index ∧ index ≤ committed.toNat + terms.size := by
+  -- Rebuild the index of each term in the suffix. The first slot follows the committed
+  -- prefix.
   let entries := commitEntries committed terms
   let matched := commitMatches peers indexes
   let chosen := commitAsLeader state matched committed.toNat entries

@@ -95,6 +95,8 @@ theorem StorageReached.leader_completeness {voters cluster} (reached : StorageRe
     (record : CommitRecord) (committed : record ∈ cluster.commits)
     (win : Victory) (elected : win ∈ cluster.victories) (later : record.term < win.campaign.term) :
     record.entries <+: win.entries := by
+  -- Recover the majority behind the commit and the original write at its last position.
+  -- These are the two facts the election argument needs.
   obtain ⟨before, earlier, path, cert⟩ := reached.committed_prefix_has_quorum record committed
   obtain ⟨write, member, term, chosen⟩ := QuorumCommitFrom.original_proposal cert earlier
   exact chosen ▸ cert.later_wins_keep_prefix earlier path write member term chosen _ win elected rfl later

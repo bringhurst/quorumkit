@@ -44,6 +44,9 @@ theorem Node.receiveAppend_knows_commit {node : Node} {commits : List CommitReco
   | none => simpa [Node.receiveAppend, accepted] using known
   | some edit =>
     obtain ⟨index, samePrefix⟩ := Node.receiveAppend_committed accepted
+
+    -- Even if the leader has committed farther, this batch proves a match only through its
+    -- last position.
     let matched := min append.request.leaderCommit append.through
     by_cases advances : node.committed < matched
     · have learned : (node.receiveAppend append).committed = matched := index.trans (Nat.max_eq_right (Nat.le_of_lt advances))

@@ -32,6 +32,9 @@ def writeMembership (leader : ReplicaState) (slots : List (Option Configuration)
   let next ← appendMembership leader committed maxIndex change
   let membership ← activeMembership next
   let written := slots ++ [some membership.configuration]
+
+  -- Cut power at the write. The result tells us which of the two voter lists a restart can
+  -- recover.
   match result with
   | .synced => some ⟨written, some next⟩
   | .failed survives => some ⟨if survives then written else slots, none⟩
@@ -78,6 +81,9 @@ theorem writeMembership_keeps_boundary {snapshot slots boundary leader next comm
     (written : writeMembership leader slots committed limit change result = some output) :
     LeaderLog snapshot output.slots boundary := by
   obtain ⟨_, planned, _, selected, index, _⟩ := appendMembership_has_plan _ _ _ _ _ appended
+
+  -- The drain check puts the new entry just beyond the committed prefix. No other pending
+  -- change can hide between them.
   have drained := appendMembership_drains_log _ _ _ _ _ appended
   have atEnd := congrArg UInt64.toNat drained
   rw [atCommit, tip] at atEnd

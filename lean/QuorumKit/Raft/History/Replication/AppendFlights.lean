@@ -51,6 +51,7 @@ rejection or transport failure carries no match. This only tracks scores.
 The driver handles probe selection and higher-term replies separately. -/
 def AppendFlights.complete (stream : AppendFlights) (ticket : AppendTicket)
     (successTerm : Option UInt64) : AppendFlights × Option Append :=
+  -- First check the owner. A ticket number can appear again in another stream.
   if !stream.owns ticket then (stream, none) else
     match stream.pending ticket.number with
     | none => (stream, none)
@@ -235,6 +236,7 @@ theorem AppendFlights.counted_request_is_durable {voters cluster} (reached : Sto
     (counted : (stream.complete ticket successTerm).2 = some append)
     (term : (cluster.nodes stream.leader).hard.term = stream.term)
     (live : (cluster.nodes stream.leader).campaign.isSome = true) : StorageMatch voters cluster stream.leader stream.follower append.through := by
+  -- Recover the term and both endpoints from the request that earned this acknowledgment.
   obtain ⟨_, _, _, packetTerm, sender, recipient, _, _⟩ := complete_counts_request counted
   rw [← sender] at term live
   have sameTerm := term.trans packetTerm.symm

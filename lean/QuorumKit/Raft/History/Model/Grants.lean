@@ -28,6 +28,8 @@ theorem holds_later {old next : State} {g : Grant} (held : Holds old g)
     (monotone : old.term ≤ next.term)
     (keeps : ∀ c, old.term = next.term → old.votedFor = some c → next.votedFor = some c) :
     Holds next g := by
+  -- There are two ways to account for a grant. Either its term has passed or the voter
+  -- still remembers its choice.
   rcases held with past | ⟨term, vote⟩
   · exact Or.inl (UInt64.lt_of_lt_of_le past monotone)
   · by_cases same : old.term = next.term

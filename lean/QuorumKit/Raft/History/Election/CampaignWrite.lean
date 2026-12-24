@@ -21,6 +21,8 @@ structure CampaignWrite where
 host stops on a write error and cannot use the unsynced replica. -/
 def writeCampaign (state : ReplicaState) (snapshot : Membership) (slots : List (Option Configuration))
     (self limit : UInt64) (write : VoteWrite) : Option CampaignWrite := do
+  -- Start with the snapshot voters and replay the configuration records. The last list on
+  -- disk decides who gets a ballot.
   let voters := MembershipLog.recover snapshot slots
   let next ← beginCampaign state voters.configuration self limit
   some (match write with
@@ -65,6 +67,7 @@ theorem writeCampaign_disk {state snapshot slots self limit write result}
     match write with
     | .lost => result.durable = state.hard
     | .written | .survived => state.hard.term < result.durable.term ∧ result.durable.votedFor = some self := by
+  -- Imagine cutting power here. Which vote does the next campaign find on disk?
   unfold writeCampaign at taken
   cases started : beginCampaign state (MembershipLog.recover snapshot slots).configuration self limit with
   | none => simp [started] at taken

@@ -43,6 +43,7 @@ theorem packet_source {rules : Rules} {before after : Run} {event : Event} {pack
     · exact .queued old
     · exact .request
   case request =>
+    -- Open the request delivery step to find the voter and the write to its disk.
     obtain ⟨_, delivered, rfl⟩ := Run.request_result taken
     rcases deliverVote_network delivered with same | ⟨grant, sent⟩
     · exact .queued (same ▸ queued)
@@ -267,6 +268,9 @@ theorem Reached.new_grant_compares_campaign_tip {rules : Rules} {voting after : 
       request.lastLogIndex = (starting.cluster.nodes grant.candidate).hard.lastLogIndex ∧
       logIsCurrent (voting.cluster.nodes grant.voter).hard request := by
   obtain ⟨_, taken, rfl⟩ := Run.request_result delivered
+
+  -- Trace the durable grant back to the request. Its term and owner tell us which campaign
+  -- can count the reply.
   obtain ⟨synced, ⟨request, selected, term, owner, current⟩, _, _, _⟩ := delivered_grant_was_synced taken sent
   obtain ⟨starting, launched, prior, continued, started, new, queued⟩ :=
     reached.request_trace (List.mem_of_getElem? selected)
@@ -477,6 +481,8 @@ theorem Reached.new_grant_compares_records {rules : Rules} {voting after : Run}
       step rules starting (.start grant.candidate .written) = some launched ∧
       (launched.cluster.nodes grant.candidate).hard.term = grant.term ∧
       LogAtLeastAsCurrent (starting.cluster.nodes grant.candidate).entries (voting.cluster.nodes grant.voter).entries := by
+  -- Find the start of this campaign. The log tip in the vote request comes from that
+  -- moment.
   obtain ⟨starting, launched, _, prior, later, started, _, _, _, _, term, _, tipTerm, tipIndex, current⟩ :=
     reached.new_grant_compares_campaign_tip delivered sent
   exact ⟨starting, launched, prior, later, started, term,
@@ -692,6 +698,9 @@ private theorem Run.reply_keeps_ballots_at_term {rules : Rules} {before after : 
     intro priorVoters prior live
     rw [Run.replica_hard]
     apply known grant.candidate prior
+
+    -- Project the live ballot down to its campaign. This lets us follow a counted vote even
+    -- while tracking the voter list separately.
     have projected := congrArg (Option.map Prod.snd) live
     simpa [Run.replica_ballot, Option.map_map, Function.comp_def] using projected
   · simpa [Run.saveBallot, Cluster.update, same] using

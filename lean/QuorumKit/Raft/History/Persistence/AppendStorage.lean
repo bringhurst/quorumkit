@@ -45,6 +45,8 @@ theorem failed_append_keeps_commit {node stopped : Node} {append : Append} {disk
     rw [← List.take_take, List.take_length] at saved
     exact saved
   | suffix written =>
+    -- Start with the edit that the follower intended to write. A cut can leave only part of
+    -- the new suffix on disk.
     obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
     simpa [Node.interruptedEdit, Node.afterLogWriteFailure, Node.log, commandLog] using
       planAppend_partial_write_keeps_committed Entry.term node.log append.request edit (node.planReceive_edit planned)
@@ -149,6 +151,9 @@ private theorem interruptedEdit_full {node : Node} {append : Append} {edit : App
   have entries : recovered.entries = complete.entries := by
     simp only [recovered, complete, Node.interruptedEdit, Node.afterLogWriteFailure, Node.receiveAppend, LogEdit.apply, planned,
       List.take_length]
+
+  -- Translate the surviving list length into the fixed-width index the replica reads on
+  -- restart.
   have index : UInt64.ofNat complete.entries.length = complete.hard.lastLogIndex := by
     simpa using congrArg UInt64.ofNat tip.index.symm
   change { node.afterCrash with entries := recovered.entries, hard := { complete.hard with
@@ -267,6 +272,9 @@ theorem failed_full_append_refines {voters cluster after slot append written edi
     (complete : written = (append.request.entries.drop edit.log.skip).length)
     (taken : failAppend cluster slot (.suffix written) = some after) : Continues voters cluster after := by
   obtain ⟨packet, stopped, same, online, result, rfl⟩ := failAppend_result taken
+
+  -- Identify the interrupted packet by its slot in the network. Now the failure and the
+  -- queued message refer to the same append.
   have eq := Message.append.inj (Option.some.inj (same.symm.trans queued))
   subst packet
   obtain ⟨actual, chosen, rfl⟩ := failed_suffix result

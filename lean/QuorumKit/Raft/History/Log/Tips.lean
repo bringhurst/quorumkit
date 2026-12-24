@@ -42,6 +42,9 @@ private theorem propose_tip {node next : Node} {voters command}
   cases active : node.campaign <;> simp [active] at written
   rename_i campaign
   obtain ⟨won, written⟩ := written
+
+  -- Build the same local state a leader uses for an append. This connects the cluster's
+  -- list to the index stored in hard state.
   let replica : ReplicaState := { hard := node.hard, role := .leader (.stable voters) campaign won }
   change (appendLocal replica maxTerm).bind _ = some next at written
   cases appended : appendLocal replica maxTerm <;> simp [appended] at written
@@ -128,6 +131,8 @@ theorem failed_append_tip {node stopped : Node} {append : Append} {disk : Append
     rw [← failed.2]
     exact ⟨tip.index, tip.term⟩
   | cut kept =>
+    -- After an interrupted write the surviving prefix can be shorter. Recompute the tip
+    -- from what made it to disk.
     have shorter := (failed_cut_prefix failed).length_le
     obtain ⟨_, rfl⟩ := failed_cut failed
     exact ⟨UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt shorter (tip.index ▸ UInt64.toNat_lt _)), rfl⟩

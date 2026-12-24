@@ -96,6 +96,9 @@ theorem AppliedRun.Reached.read_point_after_floor {rules : Rules} {invocation : 
   · exact ⟨invocation, Or.inl ⟨rfl, atStart.symm⟩,
       result (path.committed_entries_grow atInvocation) (Nat.le_of_eq atStart.symm)⟩
   · obtain ⟨before, after, point⟩ := path.first_commit_through afterStart (fits ▸ observed.length_le)
+
+    -- Pin the observation to the step that first covered its index. Later commits extend
+    -- the prefix we just found.
     obtain ⟨event, taken⟩ := point.taken
     have reached := Changing.Reached.next (point.incoming.reached atInvocation) event taken
     exact ⟨after, Or.inr ⟨before, point⟩, result (point.outgoing.committed_entries_grow reached) point.covered⟩

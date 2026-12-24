@@ -135,6 +135,8 @@ theorem InvokedAt.continues {voters} {machine : Machine α} {invocation last id 
 private theorem InvokedAt.follow {voters} {machine : Machine α} {invocation before after id operation}
     (known : InvokedAt voters machine invocation before id operation)
     (later : Continues voters machine before after) : InvokedAt voters machine invocation after id operation := by
+  -- Go back to the step that allocated the request ID. Its operation tells us what the
+  -- caller asked for.
   obtain ⟨started, invoked, path⟩ := known.path
   exact ⟨known.reached, known.slot, started, invoked, path.trans later⟩
 
@@ -246,6 +248,8 @@ theorem response_origin_from {voters} {machine : Machine α} {first before after
       write ∉ invocation.app.cluster.proposals ∧ write ∈ before.app.cluster.proposals ∧
       (before.app.appliedEntries write.leader)[write.prior.length]? = some entry ∧ entry.term = write.entry.term ∧
       after.replies = before.replyAt machine id operation write :: before.replies := by
+  -- Unpack the reply into the proposed entry and the evidence that the replica applied it.
+  -- Two requests can carry identical commands.
   obtain ⟨operation, write, entry, assigned, _, applied, term, reply⟩ := response_source taken
   obtain ⟨invocation, earlier, began, command, fresh, wrote⟩ := request_origin reached later freshId _ assigned
   exact ⟨invocation, operation, write, entry, earlier, began, command, fresh, wrote, applied, term, reply⟩
@@ -327,6 +331,9 @@ theorem responses_in_real_time {voters} {machine : Machine α} {a b c d call fir
     (nextAnswer : c.step voters machine (.respond secondId) = some d) :
     ∃ left right, b.replies = left :: a.replies ∧ d.replies = right :: c.replies ∧ left.index < right.index := by
   obtain ⟨left, firstReply, _, covered⟩ := response_index .initial first.from_initial (Nat.zero_le firstId) answer
+
+  -- At the first reply the second call has no slot yet. The allocation counter lets us
+  -- carry that fact forward.
   have unallocated := invoked.slot ▸ between.nextId_le
   obtain ⟨right, secondReply, past, _⟩ := response_index (.next first _ answer)
     (between.trans invoked.continues) unallocated nextAnswer

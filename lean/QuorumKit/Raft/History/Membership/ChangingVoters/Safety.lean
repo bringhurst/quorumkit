@@ -57,6 +57,9 @@ theorem CommitChoice.common_side_for_later_win {rules : Rules} {before last : Ru
     rcases UInt64.lt_or_eq_of_le (UInt64.le_trans drained.term byCommit) with old | same
     · exact drained.covers.trans (older prior committed old)
     have atTerm := UInt64.le_antisymm byCommit (same ▸ drained.term)
+
+    -- A common term gives us one writer. Its sequence of proposals tells us how the two
+    -- prefixes fit together.
     have sameWriter := owner.symm.trans (writer election elected (round.trans atTerm))
     rcases choice.compare_own_write reached path known sameWriter atTerm with into | beyond
     · exact (List.prefix_append _ _).trans into
@@ -180,6 +183,8 @@ theorem Reached.same_candidate_after_shared_commits {rules : Rules} {run : Run} 
     (term : a.campaign.term = b.campaign.term) {cut : List Entry} (sharedA : cut <+: a.entries) (sharedB : cut <+: b.entries)
     (covers : ∀ record ∈ run.cluster.commits, record.term < a.campaign.term → record.entries <+: cut) :
     a.campaign.candidate = b.campaign.candidate := by
+  -- Start with the lists the two winners used. To count an intersection we need to know
+  -- which committed configurations led to those lists.
   obtain ⟨votersA, fromA⟩ := reached.winner_voters_from_commit unique first
   obtain ⟨votersB, fromB⟩ := reached.winner_voters_from_commit unique second
   apply reached.same_candidate_on_side first second
@@ -304,6 +309,8 @@ private theorem Reached.safety_of_unique_writes {rules : Rules} {run : Run} (rea
 agreement just before that write to preserve uniqueness. Then use the
 term argument on the new history, including any new wins and commits. -/
 theorem Reached.safe_history {rules : Rules} {run : Run} (reached : Reached rules run) : SafeHistory run := by
+  -- Extend the safe history by one event. The induction hypothesis lets us reason about
+  -- every write already in the log.
   induction reached with
   | initial => exact ⟨by simp [UniqueWrites], by simp, by simp⟩
   | @next before after prior event taken known =>
@@ -417,6 +424,7 @@ theorem Reached.disk_commits_agree {rules : Rules} {run : Run} (reached : Reache
     (a b : Peer) (through : Nat) (left : through ≤ (run.cluster.nodes a).committed)
     (right : through ≤ (run.cluster.nodes b).committed) :
     (run.cluster.nodes a).entries.take through = (run.cluster.nodes b).entries.take through := by
+  -- Two empty prefixes agree immediately. A positive length gives us a last entry to trace.
   by_cases empty : through = 0
   · simp [empty]
   have positive := Nat.pos_of_ne_zero empty
@@ -536,6 +544,8 @@ private theorem least_higher_win {wins : List Win} {term : UInt64}
   induction wins with
   | nil => simp at existsWin
   | cons head tail ih =>
+    -- Pick the first term above the one under examination. An intervening configuration
+    -- change could change which quorums intersect.
     by_cases below : ∃ win ∈ tail, term < win.campaign.term
     · obtain ⟨least, found, higher, lower⟩ := ih below
       by_cases first : term < head.campaign.term

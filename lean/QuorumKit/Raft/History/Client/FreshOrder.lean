@@ -40,6 +40,8 @@ theorem Continues.invoked_read {voters} {machine : Machine α} {first last}
     (path : Continues voters machine first last) (reached : Reached voters machine first) {call : Client.State α}
     (unused : first.client.nextId ≤ call.nextId) (member : call ∈ last.calls) :
     Client.Continues voters machine first.client call := by
+  -- Keep the read's invocation as we extend the history. We will need the start of the call
+  -- when we place its reply.
   induction path with
   | here => exact False.elim (Nat.not_lt_of_ge unused (reached.call_slot member).1)
   | next prior step ih =>
@@ -168,6 +170,9 @@ private theorem Reached.scheduled_invocation {voters} {machine : Machine α} {st
       exact reached.client_reached.scheduled_invocation (write_in_client_schedule (event ▸ scheduled)) (event ▸ owns)
   | read observation =>
       obtain ⟨reply, recorded, observed⟩ := List.mem_filterMap.mp (read_mem_scheduleFrom.mp (event ▸ scheduled)).1
+
+      -- Recover the invocation behind the observed value. Its ID tells us which call
+      -- received the answer.
       obtain ⟨⟨invoked, started, id, _⟩, _⟩ := reached.read_reply_agrees recorded
       cases result : reply.result <;> simp [Reply.observation, result] at observed
       subst observation

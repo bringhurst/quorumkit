@@ -18,10 +18,15 @@ def stepAppend (state : State) (term : UInt64) (log : LogView UInt64)
   if term < state.term then
     (state, none)
   else
+
+    -- Even a failed log check can teach us a new term. Carry that term through both
+    -- outcomes.
     let next := { state with term, votedFor := if term = state.term then state.votedFor else none }
     match planAppend id log request with
     | none => (next, none)
     | some edit =>
+      -- A duplicate batch can match completely inside our log. In that case our existing
+      -- tip may be farther ahead.
       let appended := request.entries.length - edit.log.skip
       let updated := if appended = 0 then next else
         { next with lastLogTerm := request.entries.getLastD 0,

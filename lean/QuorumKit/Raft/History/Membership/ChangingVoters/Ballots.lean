@@ -49,6 +49,8 @@ structure Run where
   wins : List Win := []
 
 def Run.replica (run : Run) (rules : Rules) (peer : Peer) : ReplicaState :=
+  -- Which votes can this peer count? The ballot belongs to the list it used when it started
+  -- the campaign.
   let node := run.cluster.nodes peer
   match node.campaign with
   | none => { hard := node.hard, role := .follower }
@@ -147,6 +149,9 @@ def Run.start (run : Run) (rules : Rules) (peer : Peer) (write : VoteWrite) : Op
     let updated := match result.live with
       | some live => run.saveBallot peer { node with matchIndex := fun _ => 0 } live
       | none => { run with cluster := run.cluster.update peer { node.afterCrash with hard := result.durable } }
+
+    -- A candidate can ask other voters only after saving its own vote. Look at the requests
+    -- and the grants separately.
     let requests := (result.voteFlights 0 0).map fun sent => Message.request sent.ticket.voter sent.request
     let grants := match write with
       | .lost => updated.cluster.grants
@@ -357,6 +362,9 @@ theorem Run.started_request_source {run after : Run} {rules : Rules} {peer voter
 def Run.request (run : Run) (rules : Rules) (slot : Nat) (write : VoteWrite) : Option Run := do
   let .request voter request ← run.cluster.network[slot]? | none
   let configuration := (rules.membership (run.cluster.nodes voter)).configuration
+
+  -- Check both names against the receiver's list. The sender and receiver can have
+  -- different configuration entries.
   if !isVoter configuration voter || !isVoter configuration request.candidate then
     none
   else
@@ -466,6 +474,9 @@ theorem Run.reply_keeps_ledger {run after : Run} {rules : Rules} {slot : Nat}
   obtain ⟨monotone, unchanged⟩ := GrantHistory.receive_reply_preserves_vote state reply
   apply ledger.update
   · intro old member atPeer
+
+    -- Take a grant made before the reply. If its term is still current, we must still find
+    -- the same choice on disk.
     have held := ledger.durable old member
     rw [atPeer, ← Run.replica_hard run rules grant.candidate] at held
     exact GrantHistory.holds_later held monotone (fun _ term vote => (unchanged term).symm.trans vote)

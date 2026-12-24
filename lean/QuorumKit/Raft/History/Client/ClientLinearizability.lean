@@ -36,6 +36,8 @@ theorem Reached.scheduled_past_commit {voters} {machine : Machine α} {first las
       began.reached.application_reached.cluster_reached fresh proposed rfl committed)
   cases event with
   | write index value =>
+    -- A write can appear in the schedule even if its reply was lost. Find its position from
+    -- the proposal and commit.
     obtain ⟨write, owned, committed, indexEq, _⟩ := assigned
     have earlier := proposalAfter owned committed
     change _ < index
@@ -123,6 +125,9 @@ theorem Reached.linearizable {voters} {machine : Machine α} {state}
     obtain ⟨scheduled, owned⟩ := reached.namedSchedule_owner member
     exact reached.scheduled_invocation scheduled owned
   · intro reply recorded
+
+    -- Start with a reply the caller saw. Find the scheduled call that accounts for both its
+    -- ID and its result.
     obtain ⟨event, scheduled, owned, _, answer⟩ := reached.reply_in_schedule recorded
     rw [← reached.namedSchedule_events] at scheduled
     obtain ⟨call, member, rfl⟩ := List.mem_map.mp scheduled

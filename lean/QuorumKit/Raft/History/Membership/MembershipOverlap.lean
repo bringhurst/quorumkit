@@ -41,6 +41,8 @@ theorem LeaderLog.shared_cut_quorums_intersect {snapshot logA logB committedA co
     (quorumA : hasQuorum (recover snapshot (logA.take cutA)).configuration votesA = true)
     (quorumB : hasQuorum (recover snapshot (logB.take cutB)).configuration votesB = true) :
     ∃ voter, votesA voter = true ∧ votesB voter = true := by
+  -- Recover one side of each configuration at the shared cut. That gives us the common list
+  -- we need to count votes.
   have sideA := a.recovered_has_side_at afterA fitsA keptA
   have sideB := b.recovered_has_side_at afterB fitsB keptB
   rw [← shared] at sideB

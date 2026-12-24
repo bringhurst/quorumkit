@@ -45,6 +45,8 @@ theorem votersCaughtUp_has_match (oldVoters newVoters : List UInt64) (barrier : 
 The leader waits for it to commit before appending another configuration entry. -/
 def planMembership (current : Membership) (committed nextIndex : Nat) (change : MembershipChange) :
     Option Membership :=
+  -- Each change gets its own index. Wait for the preceding configuration to commit before
+  -- taking the next step.
   if current.index ≤ committed ∧ committed < nextIndex then
     match current.configuration, change with
     | .stable oldVoters, .start newVoters =>
@@ -146,6 +148,8 @@ theorem planMembership_quorums_intersect (current next : Membership) (committed 
     (oldVotes newVotes : UInt64 → Bool) (old : hasQuorum current.configuration oldVotes = true)
     (new : hasQuorum next.configuration newVotes = true) :
     ∃ voter, oldVotes voter = true ∧ newVotes voter = true := by
+  -- First identify the list both configurations need. Only then can we look for a voter
+  -- shared by the two decisions.
   obtain ⟨voters, before, after⟩ := planMembership_shares_side current next committed nextIndex change planned
   obtain ⟨voter, _, votes⟩ := quorums_intersect_on _ _ voters oldVotes newVotes before after old new
   exact ⟨voter, votes⟩

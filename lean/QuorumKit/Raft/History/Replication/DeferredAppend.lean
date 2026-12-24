@@ -60,6 +60,8 @@ def AppendReceiver.writes (receiver : AppendReceiver) : Option (Nat × AppendWri
 apply the synchronous append transition. A failed write has no reply. -/
 def AppendReceiver.complete (receiver : AppendReceiver) (ticket : Nat) (completion : AppendCompletion) :
     Option (AppendReceiver × Option Message) := do
+  -- Pair the completion with the pending write before touching the node. A stale ticket
+  -- cannot complete a new append.
   let current ← receiver.pending
   if current.ticket != ticket then none else
     let packet := current.packet
@@ -132,6 +134,9 @@ in the pending job identifies the destination of the edit. -/
 def AppendReceiver.finishIn (receiver : AppendReceiver) (cluster : Cluster) (ticket : Nat)
     (completion : AppendCompletion) : Option Cluster := do
   let current ← receiver.pending
+
+  -- Finish the local write first. Only its result tells us whether we have a reply to put
+  -- on the network.
   let (next, reply) ← receiver.complete ticket completion
   let updated := cluster.update current.packet.recipient next.node
   some { updated with network := reply.toList ++ cluster.network }

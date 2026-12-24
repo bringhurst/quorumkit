@@ -38,6 +38,8 @@ private theorem Node.planCommit_has_quorum {node : Node} {voters peer index}
 theorem Node.planCommit_fits {node : Node} {voters peer index}
     (planned : node.planCommit voters peer = some index) (advanced : node.committed < index) :
     index ≤ node.entries.length := by
+  -- The leader must point to an actual entry in its log. The lookup gives us a limit on how
+  -- far commit can advance.
   obtain ⟨entry, present, _⟩ := (Node.planCommit_has_quorum planned advanced).2.1
   have fits := (List.getElem?_eq_some_iff.mp present).choose
   omega

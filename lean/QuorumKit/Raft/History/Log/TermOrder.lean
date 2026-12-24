@@ -60,6 +60,8 @@ theorem OrderedTerms.snoc {term entries} (terms : OrderedTerms term entries) (co
 private theorem propose_terms {node next : Node} {voters command}
     (terms : OrderedTerms node.hard.term node.entries) (written : node.propose voters command = some next) :
     OrderedTerms next.hard.term next.entries := by
+  -- Appending one command adds the leader's current term at the end. Every entry already on
+  -- disk has a term at most that large.
   obtain ⟨entries, term, _, _⟩ := Node.propose_writes_command written
   rw [entries, term]
   exact terms.snoc command
@@ -242,6 +244,9 @@ theorem OrderedTerms.entry_term_le_last {term entries} (order : OrderedTerms ter
   have last : terms[terms.length - 1] = terms.getLastD 0 := by
     rw [List.getElem_length_sub_one_eq_getLast atLast]
     simp [terms, List.getLast?_eq_some_getLast nonempty]
+
+  -- At the tip we can read the term directly. For an earlier entry use the ordering of the
+  -- intervening terms.
   by_cases tip : index = terms.length - 1
   · subst index
     rw [← atIndex, last]

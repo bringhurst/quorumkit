@@ -22,6 +22,8 @@ theorem replica_reply_agrees {voters response final} (atResponse : Application.R
     (later : StorageContinues voters response.cluster final) (machine : Machine α) (peer : Peer) (id : Nat) :
     let reply := replyFromReplica response machine peer id
     reply.index ≤ (committedEntries final.commits).length ∧ reply.agreesWith machine (committedEntries final.commits) .read := by
+  -- The replica has applied a prefix of the committed log. A later commit can extend that
+  -- log without changing what the replica read.
   have included := (atResponse.applied_prefix peer).trans (later.committed_entries_grow atResponse.cluster_reached)
   refine ⟨included.length_le, ?_⟩
   change Result.value ((response.appliedEntries peer).foldl machine.apply machine.initial) =

@@ -38,6 +38,8 @@ def Node.afterFailedAppend (node : Node) (append : Append) (disk : AppendDisk) :
   let changed := hard.term != node.hard.term || hard.votedFor != node.hard.votedFor
   match disk with
   | .unchanged =>
+    -- A crash can interrupt a write only if the request gives the host something to write.
+    -- A matching heartbeat may leave the disk alone.
     if changed || plan.any (fun edit => edit.log.skip < append.request.entries.length) then
       some node.afterCrash
     else none
@@ -139,6 +141,7 @@ full edit. Use the full edit for comparison without sending a reply. -/
 theorem failed_suffix_prefix {node stopped : Node} {append : Append} {written : Nat}
     (failed : node.afterFailedAppend append (.suffix written) = some stopped) :
     stopped.entries <+: (node.receiveAppend append).entries := by
+  -- Recover the planned edit to see how much of the incoming batch could have reached disk.
   obtain ⟨edit, planned, rfl⟩ := failed_suffix failed
   simpa [Node.interruptedEdit, Node.afterLogWriteFailure, Node.receiveAppend, planned] using
     edit.log.partial_write_prefix node.entries append.request.entries written

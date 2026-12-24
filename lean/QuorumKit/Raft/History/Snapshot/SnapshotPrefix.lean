@@ -47,6 +47,9 @@ theorem Application.Reached.snapshot_kept_suffix {voters source target}
     ((target.nodes receiver).entries.drop index.toNat).foldl run (source.machineState sender initial run) =
       (target.nodes receiver).entries.foldl run initial := by
   have matched := (installSnapshot_keeps_tip replica next committed index last.term _ planned).2.2
+
+  -- Trace the matching term at the boundary to a local entry. Log matching will tell us
+  -- what came before it.
   obtain ⟨localEntry, stored, sameTerm⟩ := Option.map_eq_some_iff.mp matched
   have image := (captured.applied_prefix sender).trans (delivery.committed_entries_grow captured.cluster_reached)
   have prefixEq := (delivery.reached captured.cluster_reached).snapshot_prefix_matches_disk receiver image length boundary

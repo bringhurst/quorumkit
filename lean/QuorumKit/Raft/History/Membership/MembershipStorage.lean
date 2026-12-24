@@ -64,6 +64,8 @@ last slot. A short copy of the committed prefix has no pending change.
 This says nothing about the receiver's in-memory commit index. -/
 theorem LeaderLog.of_prefix {snapshot log copied committed} (source : LeaderLog snapshot log committed)
     (prefixOfSource : copied <+: log) : LeaderLog snapshot copied (min committed copied.length) := by
+  -- Did the copy reach the commit point? A shorter copy can cover only part of the
+  -- committed prefix.
   by_cases keeps : committed ≤ copied.length
   · rw [Nat.min_eq_left keeps, List.prefix_iff_eq_take.mp prefixOfSource]
     exact source.cut keeps

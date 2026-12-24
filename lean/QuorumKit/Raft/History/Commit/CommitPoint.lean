@@ -29,6 +29,8 @@ theorem StorageContinues.first_commit_through {voters invocation response}
   induction path with
   | here => omega
   | @next before after prior action taken ih =>
+    -- Walk back one step. If the prefix already covered this index, its first commit lies
+    -- farther back.
     by_cases earlier : index ≤ (committedEntries before.commits).length
     · obtain ⟨left, right, point⟩ := ih earlier
       exact ⟨left, right, { point with outgoing := .next point.outgoing action taken }⟩
@@ -98,6 +100,9 @@ theorem Application.Reached.observation_commit_point {voters invocation response
       response.machineState peer initial run =
         ((committedEntries after.commits).take (response.applied peer)).foldl run initial := by
   have pending := observation_after_invocation atInvocation atResponse path peer fresh wrote term applied
+
+  -- A replica has applied the entry by the time it responds. That gives us the far end of
+  -- the interval to search.
   have taken := atResponse.applied_prefix peer
   obtain ⟨before, after, point⟩ := path.first_commit_through pending taken.length_le
   have fromCommit := List.prefix_of_prefix_length_le taken (point.entries_prefix atInvocation) point.covered

@@ -57,6 +57,8 @@ private theorem keep_old_winner {voters before after action winner}
   intro same c active
   have steady : (before.nodes winner.candidate).hard.term = winner.term :=
     UInt64.le_antisymm (same ▸ term_monotone (.next .here action taken) winner.candidate) known.1
+
+  -- Use the term on the candidate's disk to recover the campaign just before this win.
   have beforeWin := known.2 steady
   cases step_facts taken
   case start peer hard campaign started =>
@@ -236,6 +238,8 @@ theorem StorageReached.victory_prefix_of_live_campaign {voters cluster} (reached
         exact ⟨electedAt, .next path action taken, exactWin⟩
       · exact ⟨_, .here, won⟩
     | appendFailure prior slot disk failed ih =>
+      -- A failed append can change a disk. Check which parts of the election record the
+      -- failure leaves in place.
       obtain ⟨_, _, _, _, _, updated⟩ := failAppend_result failed
       obtain ⟨electedAt, path, exactWin⟩ := ih (by simpa [updated, Cluster.update] using member)
       exact ⟨electedAt, .appendFailure path slot disk failed, exactWin⟩

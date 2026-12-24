@@ -27,6 +27,9 @@ theorem Reached.barrier_commit_term {rules : Rules} {run : Run} (reached : Reach
   have slot := congrArg (fun entries : List Entry => entries[offset]?) same
   rw [List.getElem?_take_of_lt committed, List.getElem?_take_of_lt committed, present] at slot
   obtain ⟨before, _, prior, _, _, choice⟩ := reached.commit_has_quorum known
+
+  -- Find this entry on the writer's disk. Its term cannot exceed the term that the writer
+  -- had reached.
   have onWriter := List.mem_of_getElem? slot.symm
   rw [choice.chosen] at onWriter
   have lower := (prior.disk_terms record.leader).past entry ((List.take_prefix _ _).subset onWriter)
@@ -94,6 +97,9 @@ theorem checked_local_read {rules : Rules} {invoked arrived : Run} {sample : App
     (contacts : ∀ peer, (streams peer).ContactsAfter fence.sentThrough (sent peer)
       (fun _ packet => FreshAppendTrace rules arrived sample.run leader peer fence.term packet))
     {last : Run} (afterReply : Continues rules sample.run last) (machine : Client.Machine α) (id : Nat) :
+
+    -- Replay the entries through the local application cursor to recover the value the
+    -- caller reads.
     let index := sample.applied leader
     let value := ((sample.run.cluster.nodes leader).entries.take index).foldl (rules.applyClient machine) machine.initial
     ReadInHistory rules machine last ⟨id, index, value⟩ := by

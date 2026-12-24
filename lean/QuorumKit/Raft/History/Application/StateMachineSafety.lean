@@ -58,6 +58,9 @@ theorem Application.apply_source {voters before after peer}
   simp only [Application.step] at taken
   split at taken
   · rename_i ready
+
+    -- A successful apply needs room between the local cursor and the commit index. That gap
+    -- gives us a committed source for this command.
     have fits : before.applied peer < (before.cluster.nodes peer).committed := by simpa using (Bool.and_eq_true_iff.mp ready).2
     cases present : (before.cluster.nodes peer).entries[before.applied peer]? with
     | none => simp [present] at taken
@@ -150,6 +153,9 @@ private theorem apply_extends_prefix {voters app} (reached : Application.Reached
     (List.take_prefix _ _).trans recordPrefix
   have size : (record.entries.take (count + 1)).length = count + 1 :=
     List.length_take_of_le (Nat.le_trans fits length)
+
+  -- The replica has already applied the first count entries. Extend that prefix by the one
+  -- entry it just read.
   have old : app.appliedEntries peer <+: record.entries.take (count + 1) :=
     List.prefix_of_prefix_length_le prior committed (by rw [size]; exact Nat.le_succ count)
   have next : (app.cluster.nodes peer).entries.take (count + 1) = app.appliedEntries peer ++ [entry] := by

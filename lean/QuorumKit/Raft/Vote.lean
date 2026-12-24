@@ -45,6 +45,9 @@ def step (state : State) (request : VoteRequest) : State × Bool :=
   if request.term < state.term then
     (state, false)
   else
+
+    -- A retry in this term encounters our recorded vote. A new term gives us a fresh ballot
+    -- even if this request fails the log check.
     let vote := if request.term = state.term then state.votedFor else none
     let granted := canGrant state request vote
     let nextVote := if granted then some request.candidate else vote

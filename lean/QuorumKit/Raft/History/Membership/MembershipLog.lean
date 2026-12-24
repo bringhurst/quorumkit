@@ -41,6 +41,9 @@ theorem latest_index {base log membership} (found : latest base log = some membe
     | some newerMembership =>
       have same : newerMembership = membership := by simpa [latest, newer] using found
       subst newerMembership
+
+      -- A later configuration wins. If the tail contains one, carry its position back
+      -- through the head of the list.
       obtain ⟨before, after⟩ := ih newer
       simp only [List.length_cons]
       omega
@@ -130,6 +133,8 @@ theorem recover_compacted (snapshot : Membership) (log : List (Option Configurat
   rw [List.take_append_drop, List.length_take, Nat.min_eq_left fits] at splitLog
   cases later : latest (snapshot.index + applied) (log.drop applied) with
   | none =>
+    -- Recover the list through the applied position. A snapshot at this position has to
+    -- name those voters.
     have same : recover snapshot log = recover snapshot (log.take applied) := by simpa [later] using splitLog
     have inside : (recover snapshot log).index ≤ snapshot.index + applied := by
       rw [same]

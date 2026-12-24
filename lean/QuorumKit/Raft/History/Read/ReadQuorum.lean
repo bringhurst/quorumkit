@@ -35,6 +35,8 @@ structure Fence where
 /-- `sentThrough` is the last request number before queuing fresh appends.
 The caller returns this fence only if it can queue those appends. -/
 def begin (view : View) (expectedTerm : UInt64) (barrier commit sentThrough : Nat) : Option Fence :=
+  -- A term change or leadership transfer can invalidate a read while the caller waits for
+  -- replies.
   if view.leader = true ∧ view.term = expectedTerm ∧ view.transferring = false ∧ view.changingVoters = false ∧
       0 < barrier ∧ barrier ≤ view.applied then
     some ⟨view.origin, view.term, view.configuration, commit, sentThrough⟩
@@ -111,6 +113,9 @@ theorem checked_round {voters arrived checked leader start current expectedTerm 
   split at began
   next eligible =>
     obtain rfl := Option.some.inj began
+
+    -- Connect the driver's view of leadership to the winning campaign in the model. That
+    -- gives us a ballot to compare with any later win.
     obtain ⟨campaign, active, won⟩ := project.leading eligible.1
     have term := ((reached.active_campaign_identity leader campaign active).2.1).trans project.term.symm
     have quorum := (Bool.and_eq_true_iff.mp ready).2

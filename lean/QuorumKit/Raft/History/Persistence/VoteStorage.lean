@@ -191,6 +191,8 @@ theorem deliverVote_log_and_commit {cluster after slot write}
       cases online : (cluster.nodes voter).online with
       | false => simp [deliverVote, queued, online] at taken
       | true =>
+        -- A vote can change the term on disk. The last log entry stays in place, so its
+        -- term and index are still available after a crash.
         have ⟨index, term⟩ := step_keeps_log_tip (cluster.nodes voter).hard request
         cases write with
         | written =>
@@ -399,6 +401,9 @@ theorem delivered_grant_was_synced {cluster after slot write grant}
     intro unchanged
     have lengths := congrArg List.length (sent.symm.trans unchanged)
     simp at lengths
+
+  -- How do we know the write finished? We saw the network grow. A failed write queues no
+  -- reply.
   have synced : write = .written := by
     by_cases success : write = .written
     · exact success

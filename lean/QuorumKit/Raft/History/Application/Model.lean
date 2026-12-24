@@ -48,6 +48,9 @@ def Application.resetEntries (app : Application) (peer : Peer) (id : Peer) : Lis
 def Application.step (voters : List Peer) (app : Application) : Application.Action → Option Application
   | .raft action => do
     let cluster ← History.step voters app.cluster action
+
+    -- A crash clears the local replay cursor. The history still records what the
+    -- application saw before the crash.
     let appliedEntries := match action with
       | .crash peer => app.resetEntries peer
       | _ => app.appliedEntries

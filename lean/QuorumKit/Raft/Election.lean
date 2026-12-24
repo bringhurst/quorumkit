@@ -27,6 +27,7 @@ sends any vote requests or counts the self vote. -/
 def startElection (state : State) (configuration : Configuration) (self maxTerm : UInt64) :
     Option (State × Campaign) :=
   if isVoter configuration self = true ∧ state.term < maxTerm then
+    -- The vote for ourselves and the new term go to disk together.
     let term := state.term + 1
     some ({ state with term, votedFor := some self }, { candidate := self, term, votes := [self] })
   else
@@ -83,6 +84,8 @@ structure VoteReply where
 /-- Count only grants for this election. A reply from a higher term must also
 reach the replica's term handler so it can step down. -/
 def recordGrant (configuration : Configuration) (campaign : Campaign) (reply : VoteReply) : Campaign :=
+  -- A delayed grant can name the right peer and the wrong election. Check the request and
+  -- reply terms before counting it.
   if reply.requestTerm = campaign.term ∧ reply.term = campaign.term ∧ reply.granted = true ∧
       isVoter configuration reply.peer = true ∧ !campaign.votes.contains reply.peer then
     { campaign with votes := reply.peer :: campaign.votes }
@@ -136,6 +139,8 @@ theorem elected_same_candidate (configuration : Configuration) (first second : C
     (secondRecorded : ∀ voter, second.votes.contains voter → voteAt voter second.term = some second.candidate)
     (firstWon : elected configuration first = true) (secondWon : elected configuration second = true) :
     first.candidate = second.candidate := by
+  -- Find someone who voted in both campaigns. Ask which candidate that voter recorded for
+  -- this term.
   obtain ⟨voter, firstVote, secondVote⟩ := campaignQuorumsIntersect configuration first second firstWon secondWon
 
   exact same_candidate_of_recorded_grants first second voteAt voter sameTerm

@@ -37,6 +37,8 @@ private theorem Disk.suffix_at_end {disk : Disk} {index : Nat} (ends : disk.base
 
 /-- Suffix chosen by an install that runs to completion. -/
 def Disk.installedSuffix (disk : Disk) (index : Nat) (term : UInt64) : List Entry :=
+  -- Try reopening with the image durable and the log still in place. The boundary term
+  -- decides whether its suffix can follow the image.
   if disk.termAt index = some term then disk.suffix index else []
 
 /-- What can survive a crash after publication and before serving from the
@@ -147,6 +149,9 @@ theorem Published.plan_after_reopen {disk after : Disk} {index : Nat} {term : UI
     {image : List Entry} (size : image.length = index) (boundary : (image[index - 1]?).map Entry.term = some term)
     (committed : Nat) (request : AppendRequest Entry) (within : index ≤ request.prevIndex) :
     ∃ suffix, after.recoverSuffix index term true = some suffix ∧
+
+      -- Compare the compact disk with a log that still contains every entry in the image.
+      -- Both must answer the next append the same way.
       let physical : LogView Entry := ⟨index, term, suffix, committed⟩
       let expanded : LogView Entry := ⟨0, 0, image ++ suffix, committed⟩
       (planAppend Entry.term physical request).map (fun edit =>

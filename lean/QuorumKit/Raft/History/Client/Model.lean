@@ -31,6 +31,8 @@ structure Machine (α : Type) where
   write : α → Nat → α
 
 def Machine.apply (machine : Machine α) (value : α) (entry : Entry) : α :=
+  -- Zero encodes a barrier. A command uses its number plus one, so command zero still has a
+  -- distinct encoding.
   match entry.command with
   | 0 => value
   | command + 1 => machine.write value command
@@ -250,6 +252,9 @@ theorem submission_source {voters} {machine : Machine α} {before after id peer}
       after.app.cluster.proposals = proposal :: before.app.cluster.proposals := by
   obtain ⟨operation, proposal, invoked, proposed, head, submitted, _, _, _⟩ := submit_step taken
   have raft := (Application.raft_step proposed).1
+
+  -- Inspect the replica that took the order. Its log just before the write tells us the
+  -- position of the new proposal.
   let cluster := before.app.cluster
   let node := cluster.nodes peer
   cases wrote : (before.app.cluster.nodes peer).propose voters operation.command with
@@ -341,6 +346,8 @@ theorem step_replies {voters} {machine : Machine α} {before after action}
     obtain ⟨_, _, _, _, _, _, _, replies, _⟩ := submit_step taken
     exact replies
   | respond id =>
+    -- A new reply comes with a request and its proposal. Keep that link even after the
+    -- caller has its answer.
     obtain ⟨operation, proposal, _, _, _, _, _, added⟩ := response_source taken
     exact ⟨before.replyAt machine id operation proposal, by cases operation <;> rfl, added⟩
 
