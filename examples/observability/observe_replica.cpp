@@ -69,7 +69,9 @@ const char* RoleName(Role role) {
 
 void ObserveValue(otel::metrics::ObserverResult result, void* state) {
   using Observer = otel::nostd::shared_ptr<otel::metrics::ObserverResultT<int64_t>>;
-  otel::nostd::get<Observer>(result)->Observe(*static_cast<const int64_t*>(state));
+
+  // The chart follows the counter through elections and restarts.
+  otel::nostd::get<Observer>(result)->Observe(*static_cast<const int64_t*>(state), {{"Peer", "counter"}});
 }
 
 void ReportRole(const Sample& sample, otel::trace::Tracer& tracer, spdlog::logger& logger) {
@@ -115,7 +117,7 @@ bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::o
   auto latest = samples.back();
   int64_t is_leader = latest.role == Role::kLeader;
 
-  // The final flush should sample the gauges once. Set the timer well past the end of this run.
+  // Set the timer well past the end of this run. Force a collection after the election.
   otel::sdk::metrics::PeriodicExportingMetricReaderOptions options;
   options.export_interval_millis = 1h;
   options.export_timeout_millis = 2s;
@@ -131,11 +133,15 @@ bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::o
   const auto tracer = traces.GetTracer("quorumkit");
   const auto logger = spdlog::stderr_logger_mt("quorumkit");
 
-  const auto lag_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.apply_lag", "Entries waiting for apply");
-  const auto snapshot_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.snapshot_index");
-  const auto errors_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.peers_with_errors");
-  const auto leader_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.is_leader");
+  const std::string prefix = "ExampleApplication.QuorumKit.";
+  const auto term_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftTerm");
+  const auto lag_gauge =
+      meter->CreateInt64ObservableGauge(prefix + "RaftApplyLag", "Committed entries waiting for the state machine");
+  const auto snapshot_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftSnapshotIndex");
+  const auto errors_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftPeersWithErrors");
+  const auto leader_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftIsLeader");
 
+  term_gauge->AddCallback(ObserveValue, &latest.term);
   lag_gauge->AddCallback(ObserveValue, &latest.apply_lag);
   snapshot_gauge->AddCallback(ObserveValue, &latest.snapshot_index);
   errors_gauge->AddCallback(ObserveValue, &latest.peers_with_errors);
@@ -155,10 +161,16 @@ bool Export(const std::array<Sample, 2>& samples) {
   const auto measurements = metrics.str();
   const auto observations = spans.str();
   std::cout << measurements << observations;
-  return flushed && measurements.find("quorumkit.replica.apply_lag") != std::string::npos &&
-         measurements.find("quorumkit.replica.peers_with_errors") != std::string::npos &&
-         measurements.find("quorumkit.replica.snapshot_index") != std::string::npos &&
-         measurements.find("quorumkit.replica.is_leader") != std::string::npos &&
+
+  for (const auto* name : {"RaftTerm", "RaftApplyLag", "RaftPeersWithErrors", "RaftSnapshotIndex", "RaftIsLeader"}) {
+    const auto expected = std::string(": ExampleApplication.QuorumKit.") + name + "\n";
+    if (measurements.find(expected) == std::string::npos) {
+      std::cerr << "Missing gauge" << expected;
+      return false;
+    }
+  }
+
+  return flushed && measurements.find("Peer: counter") != std::string::npos &&
          observations.find("quorumkit.replica.role_observed") != std::string::npos &&
          observations.find("raft.role: leader") != std::string::npos;
 }

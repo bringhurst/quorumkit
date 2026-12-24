@@ -1,6 +1,7 @@
 package org.quorumkit.shop;
 
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.BatchCallback;
 import io.opentelemetry.api.metrics.Meter;
@@ -20,6 +21,8 @@ final class ShopTelemetry {
     T run() throws InterruptedException;
   }
 
+  private static final String METRIC_PREFIX = "ExampleApplication.QuorumKit.";
+
   private final Meter meter;
   private final Tracer tracer;
 
@@ -28,13 +31,16 @@ final class ShopTelemetry {
     tracer = telemetry.getTracer("org.quorumkit.shop");
   }
 
-  /// Register one callback per replica. Give each peer a stable label and close the callback before
-  /// closing the replica. The application owns the SDK and chooses its exporters.
-  BatchCallback observe(Replica<?, ?, ?> replica, Attributes labels) {
-    var term = meter.gaugeBuilder("quorumkit.replica.term").ofLongs().buildObserver();
-    var leader = meter.gaugeBuilder("quorumkit.replica.is_leader").ofLongs().buildObserver();
-    var lag = meter.gaugeBuilder("quorumkit.replica.apply_lag").ofLongs().buildObserver();
-    var snapshot = meter.gaugeBuilder("quorumkit.replica.snapshot_index").ofLongs().buildObserver();
+  /// Give each peer a stable name such as `counter`. Close the callback before closing the replica.
+  BatchCallback observe(Replica<?, ?, ?> replica, String peer) {
+    // A dashboard can split the same four metrics by peer across elections and restarts.
+    var labels = Attributes.of(AttributeKey.stringKey("Peer"), peer);
+
+    var term = meter.gaugeBuilder(METRIC_PREFIX + "RaftTerm").ofLongs().buildObserver();
+    var leader = meter.gaugeBuilder(METRIC_PREFIX + "RaftIsLeader").ofLongs().buildObserver();
+    var lag = meter.gaugeBuilder(METRIC_PREFIX + "RaftApplyLag").ofLongs().buildObserver();
+    var snapshot =
+        meter.gaugeBuilder(METRIC_PREFIX + "RaftSnapshotIndex").ofLongs().buildObserver();
 
     return meter.batchCallback(
         () -> {

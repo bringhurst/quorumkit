@@ -13,6 +13,7 @@ import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -37,11 +38,12 @@ class ShopTelemetryTest {
 
   @Test
   void oneRegistrationFollowsTheElectionAndStopsWithTheReplica() throws InterruptedException {
-    var labels = Attributes.of(AttributeKey.stringKey("shop.peer"), "counter");
+    var labels = Attributes.of(AttributeKey.stringKey("Peer"), "counter");
     try (var cluster = Simulation.group("orders").voters("a").open(ORDERS)) {
       var peer = cluster.peer("a");
-      try (var registration = shop.observe(peer, labels)) {
-        assertEquals(0L, gauges(labels).getOrDefault("quorumkit.replica.is_leader", -1L));
+      try (var registration = shop.observe(peer, "counter")) {
+        assertEquals(
+            0L, gauges(labels).getOrDefault("ExampleApplication.QuorumKit.RaftIsLeader", -1L));
         assertEquals(0L, cluster.nowMillis());
 
         cluster.awaitLeader();
@@ -52,19 +54,19 @@ class ShopTelemetryTest {
         assertTrue(status.snapshotIndex() > 0);
         assertEquals(
             Map.of(
-                "quorumkit.replica.is_leader",
+                "ExampleApplication.QuorumKit.RaftIsLeader",
                 1L,
-                "quorumkit.replica.term",
+                "ExampleApplication.QuorumKit.RaftTerm",
                 status.term(),
-                "quorumkit.replica.apply_lag",
+                "ExampleApplication.QuorumKit.RaftApplyLag",
                 0L,
-                "quorumkit.replica.snapshot_index",
+                "ExampleApplication.QuorumKit.RaftSnapshotIndex",
                 status.snapshotIndex()),
             gauges(labels));
       }
 
       assertTrue(gauges(labels).isEmpty());
-      try (var registration = shop.observe(peer, labels)) {
+      try (var registration = shop.observe(peer, "counter")) {
         cluster.crash(peer);
         assertTrue(gauges(labels).isEmpty());
       }
@@ -80,6 +82,26 @@ class ShopTelemetryTest {
       }
     }
     return values;
+  }
+
+  @Test
+  void addingAPeerAddsAPointToEachGauge() {
+    var peer = AttributeKey.stringKey("Peer");
+    var labels = Set.of(Attributes.of(peer, "counter"), Attributes.of(peer, "printer"));
+
+    try (var cluster = Simulation.group("orders").voters("a", "b").open(ORDERS);
+        var counter = shop.observe(cluster.peer("a"), "counter");
+        var printer = shop.observe(cluster.peer("b"), "printer")) {
+      var metrics = telemetry.getMetrics();
+      assertEquals(4, metrics.size());
+
+      for (var metric : metrics) {
+        var points = metric.getLongGaugeData().getPoints();
+        assertEquals(2, points.size());
+        assertEquals(
+            labels, Set.copyOf(points.stream().map(point -> point.getAttributes()).toList()));
+      }
+    }
   }
 
   @Test

@@ -151,17 +151,14 @@ thread. The same command can run again during recovery. A span inside the
 state machine would count that replay as another sale.
 
 Copy [ShopTelemetry](examples/org/quorumkit/shop/ShopTelemetry.java) into
-your application and pass it your `OpenTelemetry` instance. Import
-`AttributeKey` and `Attributes` from `io.opentelemetry.api.common`. Give
-each replica a stable label. Here `moonNames` is the machine from the
-first example.
+your application and pass it your `OpenTelemetry` instance. Here
+`moonNames` is the machine from the first example.
 
 ```java
 var shop = new ShopTelemetry(telemetry);
-var labels = Attributes.of(AttributeKey.stringKey("shop.peer"), "counter");
 
 try (var replica = Raft.inMemory("moon").open(moonNames);
-    var gauges = shop.observe(replica, labels)) {
+    var gauges = shop.observe(replica, "counter")) {
   var receipt = shop.trace("shop.sell", () -> replica.submit("Steve"));
   IO.println(receipt); // Moon
 }
@@ -170,6 +167,13 @@ try (var replica = Raft.inMemory("moon").open(moonNames);
 The metrics reader calls `replica.status()` once per collection. The term,
 leader flag, apply lag and snapshot index come from that one observation.
 Closing `gauges` unregisters the callback before the replica stops.
+
+To follow an election in Geneva MDM, plot `ExampleApplication.QuorumKit.RaftTerm`.
+Replace `ExampleApplication` with your service name. Give each peer a
+stable name such as `counter` or `printer`. Split the chart by `Peer` to
+see when each replica learns the new term. The
+[C++ example](../examples/observability/README.md#plot-one-line-per-peer)
+uses the same gauge names.
 
 For coordination, pass `shop.traceExchanges(endpoint)` to
 `Coordination.connect`. Each exchange runs in the caller's trace. Use
