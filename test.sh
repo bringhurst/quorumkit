@@ -1,5 +1,7 @@
-#!/bin/sh
-set -eu
+#!/bin/bash
+# Check the Lean proofs and examples, then exercise the native Raft APIs.
+
+set -euo pipefail
 
 cd "$(dirname "$0")"
 
@@ -14,7 +16,7 @@ lake env lean -DwarningAsError=true tests/lean/client_history.lean
 lake env lean -DwarningAsError=true examples/raft/FirstVote.lean
 lake env lean -DwarningAsError=true examples/recipes/Revision.lean
 
-out=.lake/build/smoke-cmake
-cmake -S tests -B "$out"
-cmake --build "$out" --parallel
-ctest --test-dir "$out" --output-on-failure
+readonly OUT=.lake/build/smoke-cmake
+cmake -S tests -B "${OUT}"
+cmake --build "${OUT}" --parallel
+ctest --test-dir "${OUT}" --output-on-failure
