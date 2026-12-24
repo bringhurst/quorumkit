@@ -41,6 +41,9 @@ us an election we can win without writing any networking code.
 - **Run it.** [Install the library](./how-to/build-and-test.md), then
   [elect yourself](./tutorials/first-replica.md). You'll see why your first
   command gets index 2.
+- **Using Java?** [Take Ada's order](./java/first-order.md),
+  [crash the leader](./java/lost-leader.md) and
+  [hand over the printer](./java/printer.md).
 - **Build a service.** [Wire up the driver](./reference/library.md),
   [answer a read](./reference/reads.md), and [survive a lost reply](./recipes/versioned-value.md).
 - **Break it.** [Unplug a voter](./explanation/testing-architecture.md) or

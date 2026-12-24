@@ -13,6 +13,17 @@ module.exports = {
     },
     {
       type: 'category',
+      label: 'Run the shop in Java',
+      items: [
+        'java/first-order',
+        'java/lost-leader',
+        'java/restart',
+        'java/cover',
+        'java/printer',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Build a service',
       items: [
         'reference/library',

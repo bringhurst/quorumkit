@@ -30,6 +30,7 @@ with `--snapshot` and watch the leader find its way forward.
 Getting that particular sequence by pulling cables takes patience.
 Give the test a clock you can advance and a seeded queue of events.
 When something awful happens at 3:04:05, you can have 3:04:05 again.
+[Try it in Java](../java/lost-leader.md) with three voters on one thread.
 
 Use that control to test your host's actual disk format, transport,
 timers, and apply order. `./test.sh` covers the library side of the

@@ -1,6 +1,6 @@
 ---
 title: What is QuorumKit?
-description: QuorumKit is a Raft library for C++20. It helps several copies of an application agree on the order of commands.
+description: QuorumKit is a Raft library for C++20 and Java 25. It helps several copies of an application agree on the order of commands.
 hide_table_of_contents: true
 ---
 
@@ -8,8 +8,8 @@ hide_table_of_contents: true
 
 # What is QuorumKit?
 
-QuorumKit is a **Raft library for C++20**. It helps several copies of
-an application agree on the order of commands.
+QuorumKit is a **Raft library for C++20 and Java 25**. It helps several
+copies of an application agree on the order of commands.
 
 Your shop runs on three servers. You have one telescope left. Ada and
 Bo both try to buy it. Their orders reach different servers. Who gets
@@ -26,12 +26,16 @@ notice.
 
 ## What do I have to write?
 
-You link QuorumKit into your program and give the [driver](/docs/reference/library)
-a clock, durable storage, and a way to send messages. You write the
-function that applies each command. That's where you check how many
-telescopes are left.
+You write the function that applies each command. That's where you
+check how many telescopes are left.
 
-[Start with the Moon shop](/docs/), or [run your first replica in C++](/docs/tutorials/first-replica).
+In [C++](/docs/tutorials/first-replica), give the [driver](/docs/reference/library)
+a clock, durable storage and a way to send messages. In
+[Java](/docs/java/first-order), give each server a directory and a
+transport. You can [try all three servers](/docs/java/lost-leader)
+on your laptop before you write any networking code.
+
+Sold out of telescopes? [Try selling names for the Moon](/docs/).
 
 ## Why Lean?
 

@@ -37,6 +37,9 @@ jobs:
       - name: Check Javadoc, JUnit 5, simulation, Error Prone, nullness, SpotBugs and Spotless
         working-directory: java
         run: ./gradlew build
+      - name: Run the Java guide and check its output
+        working-directory: java
+        run: ./test-guide.sh
       - name: Save test and analysis reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
