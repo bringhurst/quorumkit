@@ -1,5 +1,6 @@
 package org.quorumkit.coordination;
 
+import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -19,9 +20,13 @@ import org.quorumkit.coordination.Tree.Result;
 public final class Node<T> {
   /// Choose who removes the child and whether the service appends a sequence number.
   public enum Mode {
+    /// Keep the named child until a client deletes it.
     PERSISTENT,
+    /// Remove the named child when its session ends.
     EPHEMERAL,
+    /// Append a sequence number and keep the child until deletion.
     PERSISTENT_SEQUENTIAL,
+    /// Append a sequence number and remove the child when its session ends.
     EPHEMERAL_SEQUENTIAL
   }
 
@@ -36,6 +41,7 @@ public final class Node<T> {
     this.codec = Objects.requireNonNull(codec);
   }
 
+  /// The absolute path, even if the node has yet to be created.
   public String path() {
     return path;
   }
@@ -73,25 +79,30 @@ public final class Node<T> {
     return session.transaction().create(this, value).commit();
   }
 
-  public boolean compareAndSet(Version expected, T value) throws InterruptedException {
-    return session.transaction().set(this, expected, value).commit();
+  /// Replace the value only if the path still has the version you read.
+  public boolean compareAndSet(Version expectedVersion, T newValue) throws InterruptedException {
+    return session.transaction().set(this, expectedVersion, newValue).commit();
   }
 
-  public boolean delete(Version expected) throws InterruptedException {
-    return session.transaction().delete(this, expected).commit();
+  /// Delete a leaf only if its version matches.
+  public boolean delete(Version expectedVersion) throws InterruptedException {
+    return session.transaction().delete(this, expectedVersion).commit();
   }
 
-  public Node<T> child(String name) {
-    if (name.isEmpty() || name.contains("/")) {
+  /// Describe a child without creating it or contacting the service.
+  public Node<T> child(String childName) {
+    if (childName.isEmpty() || childName.contains("/")) {
       throw new IllegalArgumentException("Expected one child name");
     }
 
-    return session.node(Tree.child(path, name), codec);
+    return session.node(Tree.child(path, childName), codec);
   }
 
   /// A sequential create returns the actual path chosen by the replicated transition.
-  public Node<T> createChild(String prefix, T value, Mode mode) throws InterruptedException {
-    var created = createChildVersion(prefix, value, mode, session.deadline(Session.TIMEOUT));
+  public Node<T> createChild(String namePrefix, T value, Mode mode) throws InterruptedException {
+    var created =
+        createChildVersion(
+            namePrefix, value, mode, session.deadline(Session.DEFAULT_REQUEST_TIMEOUT));
     return session.node(created.path(), codec);
   }
 
@@ -106,19 +117,36 @@ public final class Node<T> {
     return new Version(reply.path(), reply.revision(), reply.revision());
   }
 
+  /// Read the value and its version together. A missing path throws [NoSuchElementException].
   public Versioned<T> read() throws InterruptedException {
-    return find().orElseThrow(() -> new NoSuchElementException(path));
+    return readIfPresent().orElseThrow(() -> new NoSuchElementException(path));
   }
 
+  /// Return an empty result when the path is missing.
+  public Optional<Versioned<T>> readIfPresent() throws InterruptedException {
+    return observe(-1, Session.DEFAULT_REQUEST_TIMEOUT).current();
+  }
+
+  /// @deprecated Use [#readIfPresent()].
+  @InlineMe(replacement = "this.readIfPresent()")
+  @Deprecated
   public Optional<Versioned<T>> find() throws InterruptedException {
-    return observe(-1, Session.TIMEOUT).current();
+    return readIfPresent();
   }
 
   /// List full child paths in lexical order.
-  public List<String> children() throws InterruptedException {
-    return session.observe(path, -1, Session.TIMEOUT).children();
+  public List<String> childPaths() throws InterruptedException {
+    return session.observe(path, -1, Session.DEFAULT_REQUEST_TIMEOUT).childPaths();
   }
 
+  /// @deprecated Use [#childPaths()].
+  @InlineMe(replacement = "this.childPaths()")
+  @Deprecated
+  public List<String> children() throws InterruptedException {
+    return childPaths();
+  }
+
+  /// Start observing the value and child paths on the first call to [Watch#next].
   public Watch<T> watch() {
     return new Watch<>(this);
   }
@@ -131,6 +159,6 @@ public final class Node<T> {
             .map(value ->
                 new Versioned<>(
                     codec.decode(Base64.getDecoder().decode(value.data())), value.version()));
-    return new Watch.Observation<>(reply.revision(), current, reply.children());
+    return new Watch.Observation<>(reply.revision(), current, reply.childPaths());
   }
 }

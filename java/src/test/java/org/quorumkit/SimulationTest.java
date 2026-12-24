@@ -31,7 +31,7 @@ class SimulationTest {
 
       var next = group.awaitLeader();
       assertNotEquals(first.localPeer(), next.localPeer());
-      assertEquals(7L, next.read());
+      assertEquals(7L, next.readWithQuorum());
 
       var back = group.restart(first.localPeer());
       assertEquals(order.result(), back.readAtLeast(order.position(), WAIT));
@@ -48,20 +48,20 @@ class SimulationTest {
       group.isolate(first.localPeer());
       var shortWait = Duration.ofMillis(30);
 
-      assertThrows(RequestTimeoutException.class, () -> old.read(shortWait));
+      assertThrows(RequestTimeoutException.class, () -> old.readWithQuorum(shortWait));
       assertThrows(OutcomeUnknownException.class, () -> old.submit(10L, shortWait));
       assertEquals(7L, first.readLocal());
 
       var next = group.awaitLeader();
       var order = next.submitWithPosition(1L);
       assertEquals(8L, order.result());
-      group.heal();
+      group.healNetwork();
       assertEquals(8L, first.readAtLeast(order.position(), WAIT));
 
       next.requireLeadership().transferTo(first.localPeer(), WAIT);
       assertTrue(first.awaitLeadership(WAIT).term() > old.term());
       assertThrows(NotLeaderException.class, () -> old.submit(100L));
-      assertEquals(8L, first.read());
+      assertEquals(8L, first.readWithQuorum());
     }
   }
 
@@ -70,18 +70,18 @@ class SimulationTest {
     try (var group = PLAN.seed(42).open(SUMS)) {
       var first = group.awaitLeader();
       first.submit(7L);
-      first.snapshot();
+      first.saveSnapshot();
       var position = first.submitWithPosition(2L).position();
 
-      var learner = group.join("d");
-      first.requireLeadership().add("d", WAIT);
+      var learner = group.startLearner("d");
+      first.requireLeadership().addVoter("d", WAIT);
       assertTrue(first.status().voters().contains("d"));
       assertEquals(9L, learner.readAtLeast(position, WAIT));
       assertTrue(learner.status().snapshotIndex() > 0);
 
       group.crash(learner);
       assertEquals(9L, group.restart("d").readAtLeast(position, WAIT));
-      first.requireLeadership().remove("d", WAIT);
+      first.requireLeadership().removeVoter("d", WAIT);
       assertEquals(3, first.status().voters().size());
     }
   }
@@ -96,9 +96,9 @@ class SimulationTest {
     try (var group = PLAN.seed(seed).open(SUMS)) {
       group.awaitLeader().submit(1L);
       group.isolate("b");
-      group.advance(Duration.ofSeconds(2));
-      group.heal();
-      assertEquals(1L, group.awaitLeader().read());
+      group.advanceTime(Duration.ofSeconds(2));
+      group.healNetwork();
+      assertEquals(1L, group.awaitLeader().readWithQuorum());
       return group.trace();
     }
   }

@@ -1,5 +1,6 @@
 package org.quorumkit;
 
+import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
@@ -24,6 +25,7 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
     return submit(command, engine.config.timeout);
   }
 
+  /// Use this timeout for the entire write, including local application.
   public final R submit(C command, Duration timeout) throws InterruptedException {
     return submitWithPosition(command, timeout).result();
   }
@@ -33,6 +35,7 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
     return submitWithPosition(command, engine.config.timeout);
   }
 
+  /// Return the result and its committed position under one deadline.
   public final Applied<R> submitWithPosition(C command, Duration timeout)
       throws InterruptedException {
     return engine.submit(expectedTerm(), Objects.requireNonNull(command), timeout);
@@ -40,11 +43,26 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
 
   /// Establish a fresh quorum and capture a linearizable view. Use the returned immutable state for
   /// every field of one observation.
-  public final S read() throws InterruptedException {
-    return read(engine.config.timeout);
+  public final S readWithQuorum() throws InterruptedException {
+    return readWithQuorum(engine.config.timeout);
   }
 
-  public final S read(Duration timeout) throws InterruptedException {
+  /// Confirm leadership with a quorum and wait for local application within the timeout.
+  public final S readWithQuorum(Duration timeout) throws InterruptedException {
     return engine.read(expectedTerm(), timeout);
+  }
+
+  /// @deprecated Use [#readWithQuorum()].
+  @InlineMe(replacement = "this.readWithQuorum()")
+  @Deprecated
+  public final S read() throws InterruptedException {
+    return readWithQuorum();
+  }
+
+  /// @deprecated Use [#readWithQuorum(Duration)].
+  @InlineMe(replacement = "this.readWithQuorum(timeout)")
+  @Deprecated
+  public final S read(Duration timeout) throws InterruptedException {
+    return readWithQuorum(timeout);
   }
 }

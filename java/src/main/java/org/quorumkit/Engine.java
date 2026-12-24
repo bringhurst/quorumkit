@@ -316,7 +316,8 @@ final class Engine<S, C, R> {
   S awaitIndex(long index, Duration timeout) throws InterruptedException {
     return ask(
         timeout,
-        ignored -> () -> status().applied() >= index ? Optional.of(local()) : Optional.empty());
+        ignored ->
+            () -> status().appliedIndex() >= index ? Optional.of(local()) : Optional.empty());
   }
 
   Applied<R> submit(long term, C command, Duration timeout) throws InterruptedException {
@@ -403,7 +404,7 @@ final class Engine<S, C, R> {
           return () -> {
             var status = status();
             if (!status.changingVoters()
-                && status.applied() >= status.configurationIndex()
+                && status.appliedIndex() >= status.configurationIndex()
                 && status.oldVoters().isEmpty()
                 && status.voters().size() == target.size()
                 && status.voters().containsAll(target)) {

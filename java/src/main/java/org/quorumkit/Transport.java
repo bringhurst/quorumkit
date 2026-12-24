@@ -11,14 +11,16 @@ import org.jspecify.annotations.NullMarked;
 /// to discard. The replica owns its registration and the application owns the transport.
 @NullMarked
 public interface Transport {
-  Registration bind(String group, String peer, Receiver receiver);
+  /// Register the receiver for one local route until the registration closes.
+  Registration bind(String groupId, String localPeerId, Receiver receiver);
 
-  CompletionStage<byte[]> send(String group, String from, String to, byte[] request);
+  /// Send a complete packet and return a stage that completes with the peer's reply.
+  CompletionStage<byte[]> send(String groupId, String senderId, String recipientId, byte[] request);
 
   /// Pass the authenticated sender and the complete packet to the replica owner.
   @FunctionalInterface
   interface Receiver {
-    CompletionStage<byte[]> receive(String from, byte[] request);
+    CompletionStage<byte[]> receive(String authenticatedSenderId, byte[] request);
   }
 
   /// Closing this route stops new deliveries to this replica.

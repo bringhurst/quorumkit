@@ -20,6 +20,11 @@ public final class Watch<T> implements AutoCloseable {
       this.current = current;
       this.children = List.copyOf(children);
     }
+
+    /// The absolute paths of the node's children at this revision.
+    public List<String> childPaths() {
+      return children;
+    }
   }
 
   private final Node<T> node;

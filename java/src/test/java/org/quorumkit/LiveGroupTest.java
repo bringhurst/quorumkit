@@ -48,11 +48,11 @@ class LiveGroupTest {
     var network = new Network();
     var local = Raft.group("sums").transport(network);
     try (var a = local.localPeer("a").directory(data.resolve("a")).bootstrap("a").open(SUMS);
-        var b = local.localPeer("b").directory(data.resolve("b")).join().open(SUMS);
-        var c = local.localPeer("c").directory(data.resolve("c")).join().open(SUMS)) {
+        var b = local.localPeer("b").directory(data.resolve("b")).joinAsLearner().open(SUMS);
+        var c = local.localPeer("c").directory(data.resolve("c")).joinAsLearner().open(SUMS)) {
       var leader = a.awaitLeadership(WAIT);
-      leader.add("b", WAIT);
-      leader.add("c", WAIT);
+      leader.addVoter("b", WAIT);
+      leader.addVoter("c", WAIT);
 
       var packet = network.first.join();
       assertThrows(
@@ -65,7 +65,7 @@ class LiveGroupTest {
       var write = leader.submitWithPosition(3L);
       assertEquals(3L, b.readAtLeast(write.position(), WAIT));
       assertEquals(3L, c.readAtLeast(write.position(), WAIT));
-      assertEquals(3L, a.read());
+      assertEquals(3L, a.readWithQuorum());
     }
 
     assertTrue(network.routes.isEmpty());

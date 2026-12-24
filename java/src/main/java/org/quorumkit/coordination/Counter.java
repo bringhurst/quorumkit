@@ -1,5 +1,6 @@
 package org.quorumkit.coordination;
 
+import com.google.errorprone.annotations.InlineMe;
 import org.jspecify.annotations.NullMarked;
 
 /// A shared long. The first addition creates the value. Later additions compare the observed
@@ -12,15 +13,23 @@ public final class Counter {
     this.node = node;
   }
 
+  /// @deprecated Use [#addAndGet].
+  @InlineMe(replacement = "this.addAndGet(delta)")
+  @Deprecated
   public long add(long delta) throws InterruptedException {
+    return addAndGet(delta);
+  }
+
+  /// Add the signed delta and return the new total. A missing counter starts at zero.
+  public long addAndGet(long delta) throws InterruptedException {
     while (true) {
-      var current = node.find();
+      var current = node.readIfPresent();
       if (current.isEmpty()) {
         if (node.create(delta)) {
           return delta;
         }
 
-        if (node.find().isEmpty()) {
+        if (node.readIfPresent().isEmpty()) {
           throw new IllegalStateException("Check the counter parent");
         }
 

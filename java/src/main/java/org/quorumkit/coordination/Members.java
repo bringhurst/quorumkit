@@ -21,8 +21,8 @@ public final class Members<T> {
 
   /// Create the directory if its parent exists. A lost ticket reply leaves a possible queue entry
   /// with no handle. Close the session in that case so the service removes the entry.
-  public Registration register(T value) throws InterruptedException {
-    return register(value, session.deadline(Session.TIMEOUT));
+  public Registration register(T memberValue) throws InterruptedException {
+    return register(memberValue, session.deadline(Session.DEFAULT_REQUEST_TIMEOUT));
   }
 
   Registration register(T value, Deadline deadline) throws InterruptedException {
@@ -46,11 +46,11 @@ public final class Members<T> {
 
   /// List handles in creation order. A member can leave before the caller reads its value.
   public List<Node<T>> list() throws InterruptedException {
-    return list(session.deadline(Session.TIMEOUT));
+    return list(session.deadline(Session.DEFAULT_REQUEST_TIMEOUT));
   }
 
   List<Node<T>> list(Deadline deadline) throws InterruptedException {
-    var paths = session.observe(directory.path(), -1, deadline.remaining()).children();
+    var paths = session.observe(directory.path(), -1, deadline.remaining()).childPaths();
     return paths.stream().map(path -> session.node(path, codec)).toList();
   }
 }

@@ -1,5 +1,6 @@
 package org.quorumkit.coordination;
 
+import com.google.errorprone.annotations.InlineMe;
 import com.google.errorprone.annotations.Var;
 import java.time.Duration;
 import java.util.HashMap;
@@ -19,18 +20,22 @@ import org.quorumkit.coordination.Tree.Reply;
 /// ordinary replicas and looks up the current leader for each request.
 ///
 /// ```
-/// var service = Coordination.serve(cluster, Duration.ofSeconds(30));
-/// try (var shop = Coordination.connect(service)) {
-///   var name = shop.node("/name", Codec.utf8());
-///   name.create("Moon");
-///   var first = name.read();
-///   name.compareAndSet(first.version(), "Steve");
+/// var sessionIdleTimeout = Duration.ofSeconds(30);
+/// var service = Coordination.serve(cluster, sessionIdleTimeout);
+///
+/// try (var shopSession = Coordination.connect(service)) {
+///   var moonName = shopSession.node("/name", Codec.utf8());
+///   moonName.create("Moon");
+///
+///   // A competing sale changes the version, even if the name changes back.
+///   var previousName = moonName.read();
+///   boolean sold = moonName.compareAndSet(previousName.version(), "Steve");
 /// }
 /// ```
 ///
-/// Run [Service#sweep] regularly and renew idle sessions before their timeout. Use an authenticated
-/// endpoint between trusted participants. The host must restrict each client to its own session.
-/// Session numbers are public identifiers.
+/// Run [Service#expireIdleSessions] regularly and renew idle sessions before their timeout. Use an
+/// authenticated endpoint between trusted participants. The host must restrict each client to its
+/// own session. Session numbers are public identifiers.
 @NullMarked
 public final class Coordination {
   private Coordination() {}
@@ -38,9 +43,11 @@ public final class Coordination {
   /// Carry one JSON request and reply. Forward interruption and the remaining deadline.
   @FunctionalInterface
   public interface Endpoint {
-    String exchange(String request, Duration timeout) throws InterruptedException;
+    /// Return one JSON reply or fail the request before its deadline.
+    String exchange(String requestJson, Duration timeout) throws InterruptedException;
   }
 
+  /// Open a new session. A local simulation shares its virtual clock with the client.
   public static Session connect(Endpoint endpoint) throws InterruptedException {
     return connect(
         endpoint, endpoint instanceof Service service ? service.clock : Deadline::systemMillis);
@@ -50,7 +57,8 @@ public final class Coordination {
   public static Session connect(Endpoint endpoint, LongSupplier nowMillis)
       throws InterruptedException {
     var open = new Command(Action.OPEN, 0, 0, List.of(), "/", -1);
-    return new Session(endpoint, call(endpoint, open, Session.TIMEOUT).revision(), nowMillis);
+    return new Session(
+        endpoint, call(endpoint, open, Session.DEFAULT_REQUEST_TIMEOUT).revision(), nowMillis);
   }
 
   static Reply call(Endpoint endpoint, Command command, Duration timeout)
@@ -61,27 +69,28 @@ public final class Coordination {
 
   /// Look up the current leader without blocking. A request can fail during an election.
   public static Service serve(
-      Supplier<Replica<Tree, Command, Reply>> leader, Duration idleTimeout) {
-    return new Service(ignored -> leader.get(), idleTimeout, Deadline::systemMillis);
+      Supplier<Replica<Tree, Command, Reply>> currentLeader, Duration sessionIdleTimeout) {
+    return new Service(ignored -> currentLeader.get(), sessionIdleTimeout, Deadline::systemMillis);
   }
 
   /// Drive the service and its local sessions with the same virtual clock as the voters.
-  public static Service serve(Simulation<Tree, Command, Reply> cluster, Duration idleTimeout) {
-    return new Service(cluster::awaitLeader, idleTimeout, cluster::nowMillis);
+  public static Service serve(
+      Simulation<Tree, Command, Reply> cluster, Duration sessionIdleTimeout) {
+    return new Service(cluster::awaitLeader, sessionIdleTimeout, cluster::nowMillis);
   }
 
   /// Only the leader schedules expiry. After a change of term give every session a full renewal
   /// interval. An expiry proposal carries the observed sequence. A later renewal defeats it even
   /// when the proposal spends time in the log.
   public static final class Service implements Endpoint {
-    private record Sample(long sequence, long since) {}
+    private record Sample(long sequence, long sinceMillis) {}
 
     private final Map<Long, Sample> observed = new HashMap<>();
     private final Function<Duration, Replica<Tree, Command, Reply>> leader;
     private final LongSupplier clock;
-    private final long timeoutMillis;
+    private final long idleTimeoutMillis;
     private long term;
-    private long lastSweep;
+    private long lastSweepMillis;
 
     private Service(
         Function<Duration, Replica<Tree, Command, Reply>> leader,
@@ -89,16 +98,16 @@ public final class Coordination {
         LongSupplier clock) {
       this.leader = leader;
       this.clock = clock;
-      timeoutMillis = timeout.toMillis();
-      if (timeoutMillis < 1) {
+      idleTimeoutMillis = timeout.toMillis();
+      if (idleTimeoutMillis < 1) {
         throw new IllegalArgumentException("Choose a positive session timeout");
       }
     }
 
     @Override
-    public String exchange(String request, Duration timeout) throws InterruptedException {
+    public String exchange(String requestJson, Duration timeout) throws InterruptedException {
       var deadline = Deadline.after(clock, timeout);
-      var command = Tree.JSON.readValue(request, Command.class);
+      var command = Tree.JSON.readValue(requestJson, Command.class);
       if (command.action() == Action.EXPIRE) {
         throw new IllegalArgumentException("Only the service can expire a session");
       }
@@ -108,12 +117,12 @@ public final class Coordination {
 
       @Var Reply reply;
       if (command.action() == Action.READ) {
-        long before = replica.status().applied();
-        reply = owner.read(deadline.remaining()).observe(command);
+        long observedIndex = replica.status().appliedIndex();
+        reply = owner.readWithQuorum(deadline.remaining()).observe(command);
 
         if (reply.result() == Tree.Result.OK && reply.revision() == command.after()) {
-          replica.awaitAppliedAfter(before, deadline.remaining());
-          reply = owner.read(deadline.remaining()).observe(command);
+          replica.awaitAppliedAfter(observedIndex, deadline.remaining());
+          reply = owner.readWithQuorum(deadline.remaining()).observe(command);
         }
       } else {
         reply = owner.submit(command, deadline.remaining());
@@ -122,15 +131,24 @@ public final class Coordination {
       return Tree.JSON.writeValueAsString(reply);
     }
 
-    /// Pass elapsed milliseconds from one monotonic clock. Simulations can pass virtual time.
-    public synchronized void sweep(long now) throws InterruptedException {
-      if (now < lastSweep) {
+    /// @deprecated Use [#expireIdleSessions].
+    @InlineMe(replacement = "this.expireIdleSessions(nowMillis)")
+    @Deprecated
+    public void sweep(long nowMillis) throws InterruptedException {
+      expireIdleSessions(nowMillis);
+    }
+
+    /// Propose expiry for sessions idle for a full interval. Call regularly with elapsed
+    /// milliseconds from one monotonic clock. Simulations can pass [Simulation#nowMillis()].
+    public synchronized void expireIdleSessions(long nowMillis) throws InterruptedException {
+      if (nowMillis < lastSweepMillis) {
         throw new IllegalArgumentException("Clock moved backwards");
       }
-      lastSweep = now;
 
-      var owner = leader.apply(Session.TIMEOUT).requireLeadership();
-      var sessions = owner.read().image.sessions();
+      lastSweepMillis = nowMillis;
+      var owner = leader.apply(Session.DEFAULT_REQUEST_TIMEOUT).requireLeadership();
+      var sessions = owner.readWithQuorum().image.sessions();
+
       if (owner.term() != term) {
         term = owner.term();
         observed.clear();
@@ -141,8 +159,8 @@ public final class Coordination {
         long sequence = sessions.get(id).sequence();
         var previous = observed.get(id);
         if (previous == null || previous.sequence() != sequence) {
-          observed.put(id, new Sample(sequence, now));
-        } else if (now - previous.since() >= timeoutMillis) {
+          observed.put(id, new Sample(sequence, nowMillis));
+        } else if (nowMillis - previous.sinceMillis() >= idleTimeoutMillis) {
           owner.submit(new Command(Action.EXPIRE, id, sequence, List.of(), "/", -1));
           observed.remove(id);
         }
