@@ -5,11 +5,20 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_subdirectory(../../cpp quorumkit)
 add_subdirectory(../../compat/braft braft)
 
-add_library(quorumkit_java SHARED bridge.cpp packets.cpp store.cpp)
-target_link_libraries(quorumkit_java PRIVATE
+add_library(quorumkit_java_raft OBJECT raft/bridge.cpp raft/packets.cpp raft/store.cpp)
+target_link_libraries(quorumkit_java_raft PRIVATE
   QuorumKit::Raft quorumkit_volatile_storage quorumkit_record_io
   quorumkit_braft_packets quorumkit_braft_storage
 )
 
-target_compile_options(quorumkit_java PRIVATE -Wall -Wextra -Werror)
-set_target_properties(quorumkit_java PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+# CMake includes only the objects of direct object library dependencies.
+add_library(quorumkit_java SHARED ffi/handle.cpp)
+target_link_libraries(quorumkit_java PRIVATE
+  quorumkit_java_raft quorumkit_braft_packets quorumkit_braft_storage
+)
+
+foreach(target quorumkit_java quorumkit_java_raft)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ffi")
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+  set_target_properties(${target} PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+endforeach()

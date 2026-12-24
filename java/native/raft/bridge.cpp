@@ -1,5 +1,6 @@
 #include <map>
 
+#include "handle.hpp"
 #include "transport.hpp"
 
 namespace quorumkit::raft::java {
@@ -22,8 +23,14 @@ enum class Op : int {
   Restart
 };
 
-class Bridge {
+class Bridge final : public quorumkit::java::Handle {
  public:
+  const std::string& Call(int op, uint64_t now, std::string_view request) override {
+    Run(static_cast<Op>(op), now, Reader{request});
+    return output.data;
+  }
+
+ private:
   Writer output;
 
   void Run(Op op, TimeMs now, Reader input) {
@@ -155,7 +162,6 @@ class Bridge {
     }
   }
 
- private:
   void Configure(Reader input) {
     config_.group_id = input.Bytes();
     config_.local_peer = input.Bytes();
@@ -247,35 +253,11 @@ using quorumkit::raft::java::Bridge;
 
 extern "C" {
 
-[[gnu::visibility("default")]] Bridge* qk_java_create() noexcept {
+[[gnu::visibility("default")]] quorumkit::java::Handle* qk_java_create() noexcept {
   try {
     return new Bridge();
   } catch (...) {
     return nullptr;
-  }
-}
-
-[[gnu::visibility("default")]] void qk_java_close(Bridge* bridge) noexcept { delete bridge; }
-
-// Output belongs to the handle until the next call. A negative length
-// reports a fatal error. Java closes the handle before accepting more work.
-[[gnu::visibility("default")]] int64_t qk_java_call(Bridge* bridge, int op, uint64_t now, const char* data,
-                                                    int64_t size, const char** output) noexcept {
-  try {
-    bridge->Run(static_cast<quorumkit::raft::java::Op>(op), now,
-                quorumkit::raft::java::Reader{std::string_view(data, size)});
-    *output = bridge->output.data.data();
-    return static_cast<int64_t>(bridge->output.data.size());
-  } catch (const std::exception& e) {
-    try {
-      bridge->output.data = e.what();
-      *output = bridge->output.data.data();
-      return -static_cast<int64_t>(bridge->output.data.size());
-    } catch (...) {
-      return 0;
-    }
-  } catch (...) {
-    return 0;
   }
 }
 }
