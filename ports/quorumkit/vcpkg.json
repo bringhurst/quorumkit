@@ -1,6 +1,6 @@
 {
   "name": "quorumkit",
-  "version-date": "2026-12-23",
+  "version-date": "2026-12-24",
   "description": "Raft with a Lean core, a C ABI, and a C++20 driver",
   "homepage": "https://quorumkit.org",
   "license": "Apache-2.0",
