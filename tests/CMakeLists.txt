@@ -41,10 +41,14 @@ endforeach()
 
 # Only calls and replies reach the register checker. No driver is linked.
 add_executable(abd_history simulation/abd/history_test.cpp)
-target_compile_features(abd_history PRIVATE cxx_std_20)
-target_compile_options(abd_history PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-add_test(NAME abd_history COMMAND abd_history)
-set_tests_properties(abd_history PROPERTIES LABELS simulation TIMEOUT 60)
+add_executable(abd_explore simulation/abd/explore.cpp)
+target_include_directories(abd_explore PRIVATE simulation/support)
+foreach(test abd_history abd_explore)
+  target_compile_features(${test} PRIVATE cxx_std_20)
+  target_compile_options(${test} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  add_test(NAME ${test} COMMAND ${test})
+  set_tests_properties(${test} PROPERTIES LABELS simulation TIMEOUT 60)
+endforeach()
 
 # The oracle reads saved votes directly, including votes whose replies were lost.
 add_executable(paxos_simulation simulation/paxos/simulation.cpp)
