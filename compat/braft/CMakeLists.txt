@@ -29,20 +29,46 @@ target_include_directories(quorumkit_braft_snapshot PRIVATE "${CMAKE_CURRENT_BIN
 target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
 
+# Include the same storage objects in the SDK archive and the Java bridge.
+add_library(quorumkit_braft_storage OBJECT configuration_record.cpp merged_hard_state.cpp segment_storage.cpp)
+target_include_directories(quorumkit_braft_storage
+  PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/storage"
+  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+)
+target_link_libraries(quorumkit_braft_storage
+  PUBLIC quorumkit_braft_log quorumkit_braft_meta QuorumKit::RaftCore
+  PRIVATE protobuf::libprotobuf
+)
+
+add_library(quorumkit_braft_packets OBJECT
+  append_packet.cpp dispatch.cpp request_vote.cpp request_vote.proto timeout_now.cpp
+)
+target_include_directories(quorumkit_braft_packets
+  PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/packets"
+  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+)
+target_link_libraries(quorumkit_braft_packets
+  PUBLIC quorumkit_braft_append quorumkit_braft_snapshot QuorumKit::RaftCore
+  PRIVATE protobuf::libprotobuf
+)
+protobuf_generate(TARGET quorumkit_braft_packets APPEND_PATH)
+
 add_library(quorumkit_braft_follower STATIC
-  append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
-  merged_hard_state.cpp message.cpp peer_id.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
+  driver.cpp follower_append.cpp follower_receiver.cpp follower_transfer.cpp follower_vote.cpp
+  install_snapshot.cpp message.cpp peer_id.cpp
+  $<TARGET_OBJECTS:quorumkit_braft_packets>
+  $<TARGET_OBJECTS:quorumkit_braft_storage>
 )
-target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../../cpp/src)
+target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(
-  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
-  PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf
+  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::RaftCore
+  PRIVATE quorumkit_braft_append QuorumKit::Raft protobuf::libprotobuf $<BUILD_INTERFACE:quorumkit_raft_adapter>
 )
-protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 
 if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
   find_package(leveldb CONFIG REQUIRED)
-  target_compile_definitions(quorumkit_braft_follower PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+  target_compile_definitions(quorumkit_braft_storage PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+  target_link_libraries(quorumkit_braft_storage PUBLIC leveldb::leveldb)
   target_link_libraries(quorumkit_braft_follower PRIVATE leveldb::leveldb)
 endif()
 
@@ -94,7 +120,9 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
 
   add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
   target_include_directories(quorumkit_snapshot_recovery PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_link_libraries(quorumkit_snapshot_recovery PRIVATE quorumkit_braft_follower protobuf::libprotobuf)
+  target_link_libraries(quorumkit_snapshot_recovery PRIVATE
+    quorumkit_braft_follower quorumkit_test_support protobuf::libprotobuf
+  )
   target_compile_options(quorumkit_snapshot_recovery PRIVATE -UNDEBUG)
   add_test(NAME quorumkit-snapshot-recovery COMMAND quorumkit_snapshot_recovery)
   set_tests_properties(quorumkit-snapshot-recovery PROPERTIES LABELS simulation TIMEOUT 20)
@@ -174,7 +202,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   find_package(gflags CONFIG REQUIRED)
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
-  target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::Core protobuf::libprotobuf
+  target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::RaftCore protobuf::libprotobuf
     $<BUILD_INTERFACE:${quorumkit_brpc}>
     $<INSTALL_INTERFACE:QuorumKit::BraftBrpc>
     $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>

@@ -85,7 +85,7 @@ class Cluster {
 
   struct SegmentCut {
     std::size_t follower;
-    quorumkit::LogPosition old_tip;
+    quorumkit::raft::LogPosition old_tip;
     uint64_t committed;
   };
 
@@ -95,7 +95,7 @@ class Cluster {
     std::string payload;
   };
 
-  using PendingRead = std::variant<quorumkit::ReadBarrier, quorumkit::ReadQuorum>;
+  using PendingRead = std::variant<quorumkit::raft::ReadBarrier, quorumkit::raft::ReadQuorum>;
 
   struct Node {
     uint64_t generation = 0;
@@ -253,7 +253,8 @@ class Cluster {
           return voter != peers_.end() && Applied(payload, static_cast<std::size_t>(voter - peers_.begin()));
         });
         const auto status = View(leader).status;
-        return applied || status.role != QUORUMKIT_LEADER || status.hard_state.term != before.status.hard_state.term;
+        return applied || status.role != QUORUMKIT_RAFT_LEADER ||
+               status.hard_state.term != before.status.hard_state.term;
       });
       if (applied) {
         return;
@@ -552,7 +553,7 @@ class Cluster {
       }
 
       const auto& status = view.status;
-      if (status.role != QUORUMKIT_LEADER) {
+      if (status.role != QUORUMKIT_RAFT_LEADER) {
         continue;
       }
 
@@ -585,7 +586,7 @@ class Cluster {
   }
 
   void Submit(std::size_t i, std::string_view payload) {
-    quorumkit::LogPosition position;
+    quorumkit::raft::LogPosition position;
     Check(nodes_[i].driver->Submit(now_, View(i).status.hard_state.term, payload, position), "submit proposal");
     Trace(i, "submit " + std::to_string(position.index));
     Send(i);
@@ -595,8 +596,8 @@ class Cluster {
     const auto id = history_.Write(value);
     const auto payload = std::to_string(value);
     Trace(i, "client write " + std::to_string(id) + " value " + payload);
-    quorumkit::LogPosition position;
-    const auto appended = [&](quorumkit::LogPosition offset) {
+    quorumkit::raft::LogPosition position;
+    const auto appended = [&](quorumkit::raft::LogPosition offset) {
       nodes_[i].writes.insert_or_assign(offset.index, ClientProposal{id, offset.term, payload});
     };
     Check(nodes_[i].driver->Submit(now_, View(i).status.hard_state.term, payload, position, appended),
@@ -608,7 +609,7 @@ class Cluster {
   History::Id ClientRead(std::size_t i) {
     const auto id = history_.Read();
     Trace(i, "client read " + std::to_string(id));
-    quorumkit::ReadBarrier barrier;
+    quorumkit::raft::ReadBarrier barrier;
     Check(nodes_[i].driver->AppendReadBarrier(now_, View(i).status.hard_state.term, barrier), "append read barrier");
     nodes_[i].reads.emplace(id, std::move(barrier));
     Send(i);
@@ -619,7 +620,7 @@ class Cluster {
     const auto id = history_.Read();
     Trace(i, "client quorum read " + std::to_string(id));
 
-    quorumkit::ReadQuorum round;
+    quorumkit::raft::ReadQuorum round;
     Check(nodes_[i].driver->BeginReadQuorum(now_, View(i).status.hard_state.term, round), "start read quorum");
     nodes_[i].reads.emplace(id, std::move(round));
     Send(i);
@@ -652,9 +653,9 @@ class Cluster {
   void PollClientReads(std::size_t i) {
     auto& node = nodes_[i];
     for (auto it = node.reads.begin(); it != node.reads.end();) {
-      const auto* round = std::get_if<quorumkit::ReadQuorum>(&it->second);
+      const auto* round = std::get_if<quorumkit::raft::ReadQuorum>(&it->second);
       const auto ec = round ? node.driver->CheckReadQuorum(*round)
-                            : node.driver->CheckReadBarrier(std::get<quorumkit::ReadBarrier>(it->second));
+                            : node.driver->CheckReadBarrier(std::get<quorumkit::raft::ReadBarrier>(it->second));
 
       if (ec == std::errc::resource_unavailable_try_again) {
         ++it;

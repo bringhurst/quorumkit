@@ -570,19 +570,19 @@ void CloseSnapshotBackendOnStop() {
    public:
     explicit CaptureOnly(uint64_t& index) : index_(index) {}
 
-    std::error_code Find(std::optional<quorumkit::SnapshotMetadata>& latest) override {
+    std::error_code Find(std::optional<quorumkit::raft::SnapshotMetadata>& latest) override {
       latest.reset();
       return {};
     }
 
-    quorumkit::SnapshotPublication Capture(const quorumkit::SnapshotMetadata& expected) override {
+    quorumkit::raft::SnapshotPublication Capture(const quorumkit::raft::SnapshotMetadata& expected) override {
       index_ = expected.position.index;
       return {.error = {}, .published = true};
     }
 
-    std::error_code Load(const quorumkit::SnapshotMetadata&) override { return Unexpected(); }
+    std::error_code Load(const quorumkit::raft::SnapshotMetadata&) override { return Unexpected(); }
     std::error_code Publish(const compat::StagedSnapshot&) override { return Unexpected(); }
-    std::error_code Export(const quorumkit::SnapshotMetadata&, compat::SnapshotExport&) override {
+    std::error_code Export(const quorumkit::raft::SnapshotMetadata&, compat::SnapshotExport&) override {
       return Unexpected();
     }
 

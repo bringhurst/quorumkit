@@ -111,7 +111,7 @@ class LiveReplica final {
     std::function<void(std::error_code)> prune_failed{};
 
     // Observe follower transitions before applying entries from the leader.
-    FollowingChanged following_changed{};
+    raft::FollowingChanged following_changed{};
 
     // Finish application work on the replica worker after it drains accepted
     // work and before it releases the stores. Do not wait on the worker.

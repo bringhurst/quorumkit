@@ -2,27 +2,28 @@ cmake_minimum_required(VERSION 3.24)
 project(QuorumKitInstalledConsumer LANGUAGES C CXX)
 enable_testing()
 find_package(QuorumKit CONFIG REQUIRED)
+add_subdirectory(../support support)
 
-add_executable(installed_c ../vote_smoke.c)
+add_executable(installed_c ../c/raft/vote_smoke.c)
 set_target_properties(installed_c PROPERTIES C_STANDARD 11)
-target_link_libraries(installed_c PRIVATE QuorumKit::C)
+target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
 add_test(NAME installed_c COMMAND installed_c)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
-    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::C>"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::RaftC>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
 endif()
 
-add_executable(installed_core ../election_smoke.cpp)
-target_link_libraries(installed_core PRIVATE QuorumKit::Core)
+add_executable(installed_core ../cpp/raft/election_smoke.cpp)
+target_link_libraries(installed_core PRIVATE QuorumKit::RaftCore)
 add_test(NAME installed_core COMMAND installed_core)
 
 set(installed_tests installed_c installed_core)
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
-  add_executable(installed_${name} ../${name}_smoke.cpp)
-  target_link_libraries(installed_${name} PRIVATE QuorumKit::QuorumKit)
+  add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)
+  target_link_libraries(installed_${name} PRIVATE QuorumKit::Raft quorumkit_test_support)
   add_test(NAME installed_${name} COMMAND installed_${name})
   list(APPEND installed_tests installed_${name})
 endforeach()

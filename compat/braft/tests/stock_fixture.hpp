@@ -301,7 +301,7 @@ inline void Submit(compat::LiveReplica& replica, uint64_t term, std::string_view
   RunCommand(
       replica,
       [term, data = std::string(data)](auto& driver, auto now) {
-        quorumkit::LogPosition position;
+        quorumkit::raft::LogPosition position;
         return driver.Submit(now, term, data, position);
       },
       "submit to QuorumKit");

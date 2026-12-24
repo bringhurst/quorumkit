@@ -11,7 +11,7 @@
 #include <set>
 #include <utility>
 
-#include "file.hpp"
+#include "storage/file.hpp"
 #include "hard_state_codec.hpp"
 #endif
 

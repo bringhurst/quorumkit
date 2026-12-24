@@ -7,10 +7,10 @@
 #include <utility>
 
 #include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
-#include "quorumkit/replica.hpp"
+#include "quorumkit/raft/driver.hpp"
+#include "quorumkit/raft/replica.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 namespace {
 
 void Check(std::error_code ec) {
@@ -46,7 +46,7 @@ void CommitSuffix(benchmark::State& state) {
   }
 
   const auto elected = leader.ReceiveVoteReply({.peer = 2, .request_term = 1, .term = 1, .granted = true});
-  if (elected.role != QUORUMKIT_LEADER) {
+  if (elected.role != QUORUMKIT_RAFT_LEADER) {
     throw std::runtime_error("election failed");
   }
 
@@ -149,4 +149,4 @@ void FollowerCatchUp(benchmark::State& state) {
 BENCHMARK(FollowerCatchUp)->Arg(128)->Arg(1024)->Arg(4096)->UseManualTime();
 
 }  // namespace
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

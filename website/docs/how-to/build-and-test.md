@@ -36,7 +36,7 @@ headers and libraries with two lines:
 
 ```cmake
 find_package(QuorumKit CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE QuorumKit::QuorumKit)
+target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 ```
 
 You have everything you need to **[run the election](../tutorials/first-replica.md)**.
@@ -78,9 +78,9 @@ CI runs on Ubuntu. On macOS, run `./test.sh` locally, then
 the Lean runtime beside the native library. The licenses travel with
 the SDK too. Your users can leave Elan and Lake at home.
 
-If your application takes over the driver's work, link `QuorumKit::Core`
-for the C++ transition wrapper or `QuorumKit::C` for the C ABI. ABI major
-1 exports the names in `c/abi.txt`. Incompatible changes need a new major.
+If your application takes over the driver's work, link `QuorumKit::RaftCore`
+for the C++ transition wrapper or `QuorumKit::RaftC` for the C ABI. ABI major
+2 exports the names in `c/abi.txt`. Incompatible changes need a new major.
 Rebuild C++ clients with new headers or archives. For the adapter, see
 the [braft build](/compat/braft/).
 

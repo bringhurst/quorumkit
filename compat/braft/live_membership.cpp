@@ -34,7 +34,7 @@ std::error_code LiveReplica::Impl::TransferLeadership(const RpcPacket& packet) {
     peer = request.peer_id();
   }
 
-  Status status;
+  raft::Status status;
   if (auto ec = driver->GetStatus(status)) {
     return ec;
   }
@@ -139,7 +139,7 @@ void LiveReplica::Impl::ObserveVoterChange(const ReplicaView& view) {
   if (!view.changing_voters && view.applied >= view.configuration_index &&
       std::is_permutation(voters.begin(), voters.end(), target.begin(), target.end())) {
     FinishVoterChange({});
-  } else if (view.status.role != QUORUMKIT_LEADER || view.status.hard_state.term != voter_change->term) {
+  } else if (view.status.role != QUORUMKIT_RAFT_LEADER || view.status.hard_state.term != voter_change->term) {
     FinishVoterChange(std::make_error_code(std::errc::operation_not_permitted));
   } else if (!view.changing_voters) {
     FinishVoterChange(std::make_error_code(std::errc::timed_out));

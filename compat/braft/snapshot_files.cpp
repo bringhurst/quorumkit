@@ -10,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-#include "file.hpp"
+#include "storage/file.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
 #include "snapshot_budget.hpp"
 #include "snapshot_directories.hpp"

@@ -15,12 +15,12 @@
 #include <utility>
 #include <vector>
 
-#include "../../../tests/memory_storage.hpp"
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
-#include "../proto_file.hpp"
 #include "../snapshot_chunks.hpp"
 #include "../snapshot_payload.hpp"
+#include "../storage/proto_file.hpp"
+#include "memory_storage.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
@@ -297,7 +297,7 @@ void OpenExternalLog() {
   constexpr auto kPeer = "127.0.0.1:5000:0";
   assert(!compat::SaveHardState(metadata, {.term = 3, .voted_for = {}}));
 
-  quorumkit::test::Disk log;
+  quorumkit::raft::test::Disk log;
   unsigned opens = 0;
   std::vector<std::string> applied;
   const compat::DriverOptions timing{.election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10};
@@ -309,7 +309,7 @@ void OpenExternalLog() {
       .storage_directories = compat::StorageDirectories{.log = {}, .raft_meta = metadata, .snapshot = {}},
       .open_log = [&](std::error_code&) {
         ++opens;
-        return std::make_unique<quorumkit::test::MemoryStorage>(log);
+        return std::make_unique<quorumkit::raft::test::MemoryStorage>(log);
       }};
   const auto apply = [&](uint64_t, const auto& record) {
     if (record.type == compat::EntryType::kData) {
@@ -321,7 +321,7 @@ void OpenExternalLog() {
   auto driver = compat::Driver::Open(options, timing, 0, apply, ec);
   assert(driver && !ec && opens == 1);
   assert(!driver->Tick(40));
-  quorumkit::LogPosition position;
+  quorumkit::raft::LogPosition position;
   assert(!driver->Submit(41, 4, "external", position) && position.index == 2);
   assert(log.log.size() == 2 && applied == std::vector<std::string>{"external"});
   compat::HardState durable;
@@ -342,21 +342,21 @@ void OpenExternalLog() {
 
 class ExternalSnapshots final : public compat::SnapshotBackend {
  public:
-  explicit ExternalSnapshots(const quorumkit::test::Disk& log) : log_(log) {}
+  explicit ExternalSnapshots(const quorumkit::raft::test::Disk& log) : log_(log) {}
 
-  std::error_code Find(std::optional<quorumkit::SnapshotMetadata>& latest) override {
+  std::error_code Find(std::optional<quorumkit::raft::SnapshotMetadata>& latest) override {
     latest = saved;
     return {};
   }
 
-  std::error_code Load(const quorumkit::SnapshotMetadata& expected) override {
+  std::error_code Load(const quorumkit::raft::SnapshotMetadata& expected) override {
     assert(saved && saved->position.index == expected.position.index && saved->position.term == expected.position.term);
     assert(saved->voters.peers == expected.voters.peers && log_.first == expected.position.index + 1);
     ++loads;
     return {};
   }
 
-  quorumkit::SnapshotPublication Capture(const quorumkit::SnapshotMetadata& expected) override {
+  quorumkit::raft::SnapshotPublication Capture(const quorumkit::raft::SnapshotMetadata& expected) override {
     saved = expected;
     return {.error = {}, .published = true};
   }
@@ -370,18 +370,18 @@ class ExternalSnapshots final : public compat::SnapshotBackend {
     return {};
   }
 
-  std::error_code Export(const quorumkit::SnapshotMetadata& expected, compat::SnapshotExport& offer) override {
+  std::error_code Export(const quorumkit::raft::SnapshotMetadata& expected, compat::SnapshotExport& offer) override {
     assert(saved && saved->position.index == expected.position.index && saved->position.term == expected.position.term);
     assert(saved->voters.peers == expected.voters.peers);
     offer = {.uri = "remote://127.0.0.1:5001/19", .reader = std::make_shared<int>(19)};
     return {};
   }
 
-  std::optional<quorumkit::SnapshotMetadata> saved;
+  std::optional<quorumkit::raft::SnapshotMetadata> saved;
   unsigned loads = 0;
 
  private:
-  const quorumkit::test::Disk& log_;
+  const quorumkit::raft::test::Disk& log_;
 };
 
 void UseExternalSnapshots() {
@@ -392,7 +392,7 @@ void UseExternalSnapshots() {
   std::filesystem::create_directory(root / "terms");
   constexpr auto kLocal = "127.0.0.1:5001:0";
   constexpr auto kRemote = "127.0.0.1:5000:0";
-  quorumkit::test::Disk disk;
+  quorumkit::raft::test::Disk disk;
   auto backend = std::make_shared<ExternalSnapshots>(disk);
   const compat::DriverOptions timing{
       .election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10, .snapshot_backend = backend};
@@ -402,7 +402,7 @@ void UseExternalSnapshots() {
       .local_peer = kLocal,
       .snapshot_voters = {.peers = {kLocal}, .old_peers = {}},
       .storage_directories = compat::StorageDirectories{.log = {}, .raft_meta = root / "terms", .snapshot = scratch},
-      .open_log = [&](auto&) { return std::make_unique<quorumkit::test::MemoryStorage>(disk); }};
+      .open_log = [&](auto&) { return std::make_unique<quorumkit::raft::test::MemoryStorage>(disk); }};
   const compat::Driver::StartupCallbacks startup{};
   std::error_code ec;
   const auto open = [&](compat::TimeMs now) {
@@ -520,7 +520,7 @@ void DelayVoteRepliesOnOpen() {
   assert(!compat::detail::EncodeVote({.route = {.group = "g", .from = remote, .to = local}, .term = 2, .last_log = {}},
                                      request.body));
   compat::RpcPacket response;
-  quorumkit::protocol::VoteResponse vote;
+  quorumkit::raft::protocol::VoteResponse vote;
   assert(!driver->Receive(149, compat::RpcMethod::kRequestVote, request, response));
   assert(!compat::detail::DecodeVoteReply(response.body, vote));
   assert(!vote.granted && vote.rejected_by_lease == true && vote.term == 1);
@@ -772,7 +772,7 @@ void RecoverPublishedSnapshot(bool matching) {
       ec, &startup);
   assert(driver && !ec);
   assert(driver->AppliedIndex() == 2 && applied == std::vector<std::string>{"checkpoint"});
-  quorumkit::Status status;
+  quorumkit::raft::Status status;
   assert(!driver->GetStatus(status) && status.last_log.index == (matching ? 3u : 2u));
 
   compat::AppendEntriesRequest append{.group_id = "g",

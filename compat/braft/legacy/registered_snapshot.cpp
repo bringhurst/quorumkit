@@ -1,5 +1,3 @@
-#include "snapshot.hpp"
-
 #include <braft/raft.pb.h>
 #include <braft/snapshot_throttle.h>
 
@@ -8,6 +6,7 @@
 #include <limits>
 #include <utility>
 
+#include "snapshot.hpp"
 #include "snapshot_adaptor.hpp"
 
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM
@@ -23,7 +22,7 @@ std::error_code Status(int code) {
 
 std::error_code Invalid() { return std::make_error_code(std::errc::illegal_byte_sequence); }
 
-std::error_code ReadMetadata(::braft::SnapshotReader& reader, SnapshotMetadata& result) {
+std::error_code ReadMetadata(::braft::SnapshotReader& reader, raft::SnapshotMetadata& result) {
   ::braft::SnapshotMeta meta;
   if (auto ec = Status(reader.load_meta(&meta))) {
     return ec;
@@ -40,8 +39,8 @@ std::error_code ReadMetadata(::braft::SnapshotReader& reader, SnapshotMetadata& 
   return {};
 }
 
-std::error_code MatchMetadata(::braft::SnapshotReader& reader, const SnapshotMetadata& expected) {
-  SnapshotMetadata actual;
+std::error_code MatchMetadata(::braft::SnapshotReader& reader, const raft::SnapshotMetadata& expected) {
+  raft::SnapshotMetadata actual;
   if (auto ec = ReadMetadata(reader, actual)) {
     return ec;
   }
@@ -55,7 +54,7 @@ std::error_code MatchMetadata(::braft::SnapshotReader& reader, const SnapshotMet
   return {};
 }
 
-SnapshotManifest Manifest(const SnapshotMetadata& metadata) {
+SnapshotManifest Manifest(const raft::SnapshotMetadata& metadata) {
   return {.index = static_cast<int64_t>(metadata.position.index),
           .term = static_cast<int64_t>(metadata.position.term),
           .peers = metadata.voters.peers,
@@ -75,7 +74,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
 #endif
   }
 
-  std::error_code Find(std::optional<SnapshotMetadata>& latest) override {
+  std::error_code Find(std::optional<raft::SnapshotMetadata>& latest) override {
     storage_.reset(extension_.type->new_instance(extension_.parameter));
     if (!storage_) {
       return std::make_error_code(std::errc::io_error);
@@ -107,7 +106,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
       return ec;
     }
 
-    SnapshotMetadata found;
+    raft::SnapshotMetadata found;
     if ((ec = ReadMetadata(*reader, found))) {
       return ec;
     }
@@ -116,7 +115,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
     return {};
   }
 
-  std::error_code Load(const SnapshotMetadata& expected) override {
+  std::error_code Load(const raft::SnapshotMetadata& expected) override {
     std::error_code ec;
     auto reader = Open(ec);
     if (ec || (ec = MatchMetadata(*reader, expected))) {
@@ -126,7 +125,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
     return load_(*reader, expected);
   }
 
-  SnapshotPublication Capture(const SnapshotMetadata& expected) override {
+  raft::SnapshotPublication Capture(const raft::SnapshotMetadata& expected) override {
     if (expected.position.index > std::numeric_limits<int64_t>::max() ||
         expected.position.term > std::numeric_limits<int64_t>::max()) {
       return {.error = std::make_error_code(std::errc::value_too_large)};
@@ -144,7 +143,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
     return Write([&](auto& writer) { return CopySnapshotPayload(stage, writer, fs); }).error;
   }
 
-  std::error_code Export(const SnapshotMetadata& expected, SnapshotExport& offer) override {
+  std::error_code Export(const raft::SnapshotMetadata& expected, SnapshotExport& offer) override {
     std::error_code ec;
     auto reader = Open(ec);
     if (ec || (ec = MatchMetadata(*reader, expected))) {
@@ -179,7 +178,7 @@ class RegisteredSnapshots final : public SnapshotBackend {
   }
 
   template <typename Prepare>
-  SnapshotPublication Write(Prepare prepare) {
+  raft::SnapshotPublication Write(Prepare prepare) {
     errno = 0;
     auto* writer = storage_->create();
     if (!writer) {

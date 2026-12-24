@@ -8,7 +8,7 @@
 #include <memory>
 #include <system_error>
 
-#include "quorumkit/log_storage.hpp"
+#include "quorumkit/raft/log_storage.hpp"
 #include "storage_uri.hpp"
 
 namespace quorumkit::braft::legacy {
@@ -22,10 +22,10 @@ using LogStorageExtension = StorageExtension<::braft::LogStorage>;
   return FindStorageExtension(uri, ::braft::log_storage_extension(), {"local"});
 }
 
-[[nodiscard]] std::unique_ptr<LogStorage> OpenLegacyLog(std::shared_ptr<::braft::LogStorage> log,
-                                                        std::size_t max_entry_bytes, std::error_code& ec);
-[[nodiscard]] std::unique_ptr<LogStorage> OpenLegacyLog(const LogStorageExtension& extension,
-                                                        std::size_t max_entry_bytes, std::error_code& ec);
+[[nodiscard]] std::unique_ptr<raft::LogStorage> OpenLegacyLog(std::shared_ptr<::braft::LogStorage> log,
+                                                              std::size_t max_entry_bytes, std::error_code& ec);
+[[nodiscard]] std::unique_ptr<raft::LogStorage> OpenLegacyLog(const LogStorageExtension& extension,
+                                                              std::size_t max_entry_bytes, std::error_code& ec);
 
 }  // namespace quorumkit::braft::legacy
 

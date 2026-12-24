@@ -44,7 +44,7 @@ You'll get an election and an order in fewer than 40 lines of C++.
 
 ## Library layout
 
-The shop links `QuorumKit::QuorumKit` and includes `quorumkit/driver.hpp`.
+The shop links `QuorumKit::Raft` and includes `quorumkit/raft/driver.hpp`.
 To run it on three computers, give each [driver](website/docs/reference/library.md)
 a clock, durable storage, a way to talk to peers, and a function to apply
 commands. Run each driver on one thread.
@@ -60,5 +60,5 @@ commands. Run each driver on one thread.
 | Run the shop from Java | [Take an order](website/docs/java/first-order.md), [crash the leader](website/docs/java/lost-leader.md), [reopen a store](website/docs/java/restart.md) |
 | Coordinate workers | [Check two paths together](website/docs/java/cover.md), [hand over the printer](website/docs/java/printer.md) |
 | Time a follower catching up | [Benchmarks](benchmarks/README.md) |
-| Read the rules | [Lean](lean/), [C ABI](c/include/quorumkit.h), [C++ wrapper](cpp/core/) |
+| Read the rules | [Lean](lean/), [C ABI](c/include/quorumkit/raft.h), [C++ wrapper](cpp/core/) |
 | Plug into an existing system | [C++ driver](cpp/), [compatibility adapters](compat/) |

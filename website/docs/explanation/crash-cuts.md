@@ -64,7 +64,7 @@ you get the full edit back.
 We can also move the write to [another thread](../reference/storage.md#move-an-append-to-a-worker).
 [DeferredAppend][deferred-append] gives the job one ticket. Prepare
 releases no reply. A matching completion takes the normal step, an
-interrupted step, or a crash before any writes. `quorumkit_prepare_append`
+interrupted step, or a crash before any writes. `quorumkit_raft_prepare_append`
 keeps the next Lean state separate until completion.
 
 An old ticket can't finish a new job. An old worker can still write to

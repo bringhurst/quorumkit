@@ -44,7 +44,7 @@ who's asking on the way in and makes the promise stick on the way out.
 The host also provides the clock, moves snapshots, and applies orders.
 We've followed a vote through B. Now let's [get the answer back to A](../reference/library.md).
 
-[driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/driver_election.cpp
-[state]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/replica_state.cpp
-[wrapper]: https://github.com/bringhurst/quorumkit/blob/master/cpp/core/include/quorumkit/replica.hpp
+[driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/raft/driver_election.cpp
+[state]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/raft/replica_state.cpp
+[wrapper]: https://github.com/bringhurst/quorumkit/blob/master/cpp/core/include/quorumkit/raft/replica.hpp
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Vote.lean

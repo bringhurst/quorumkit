@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "../segment_storage.hpp"
+#include "../storage/segment_storage.hpp"
 #include "local_path.hpp"
 #include "log_entry.hpp"
 #include "log_flags.hpp"

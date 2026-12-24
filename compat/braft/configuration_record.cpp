@@ -8,15 +8,15 @@
 
 namespace quorumkit::braft {
 
-std::error_code DecodeConfiguration(std::string_view bytes, VoterConfiguration& voters) {
+std::error_code DecodeConfiguration(std::string_view bytes, raft::VoterConfiguration& voters) {
   compat::wire::ConfigurationMeta message;
   if (bytes.size() > std::numeric_limits<int>::max() ||
       !message.ParseFromArray(bytes.data(), static_cast<int>(bytes.size()))) {
     return std::make_error_code(std::errc::illegal_byte_sequence);
   }
 
-  VoterConfiguration decoded{.peers = {message.peers().begin(), message.peers().end()},
-                             .old_peers = {message.old_peers().begin(), message.old_peers().end()}};
+  raft::VoterConfiguration decoded{.peers = {message.peers().begin(), message.peers().end()},
+                                   .old_peers = {message.old_peers().begin(), message.old_peers().end()}};
   if (decoded.peers.empty() || !detail::ValidPeers(decoded.peers) || !detail::ValidPeers(decoded.old_peers)) {
     return std::make_error_code(std::errc::illegal_byte_sequence);
   }

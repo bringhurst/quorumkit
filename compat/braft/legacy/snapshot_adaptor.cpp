@@ -9,7 +9,7 @@
 #include <map>
 #include <utility>
 
-#include "../file.hpp"
+#include "../storage/file.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
 
 #ifdef QUORUMKIT_BRAFT_FILE_SYSTEM

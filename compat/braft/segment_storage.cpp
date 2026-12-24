@@ -1,16 +1,16 @@
-#include "segment_storage.hpp"
+#include "storage/segment_storage.hpp"
 
 #include <fcntl.h>
 #include <sys/file.h>
 
 #include <algorithm>
 #include <array>
-#include <exception>
 #include <limits>
 #include <utility>
 #include <vector>
 
 #include "configuration_record.hpp"
+#include "entry_kind.hpp"
 #include "hard_state_codec.hpp"
 #include "merged_hard_state.hpp"
 #include "peer_lists.hpp"
@@ -23,7 +23,8 @@ constexpr int kDirectory = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 constexpr auto kMaxBytes = static_cast<std::size_t>(std::numeric_limits<int32_t>::max());
 
-std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string& configuration, LogRecord& record) {
+std::error_code EncodeRecord(raft::LogEntryView entry, std::size_t limit, std::string& configuration,
+                             LogRecord& record) {
   if (entry.term == 0 || entry.term > kMaxIndex) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -33,7 +34,7 @@ std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string&
   }
 
   auto data = entry.data;
-  if (entry.kind == EntryKind::kConfiguration) {
+  if (entry.kind == raft::EntryKind::kConfiguration) {
     if (!data.empty() || entry.voters.empty() || !ValidPeers(entry.voters) || !ValidPeers(entry.old_voters)) {
       return std::make_error_code(std::errc::invalid_argument);
     }
@@ -44,7 +45,7 @@ std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string&
 
     data = configuration;
   } else if (!entry.voters.empty() || !entry.old_voters.empty() ||
-             (entry.kind != EntryKind::kData && (entry.kind != EntryKind::kNoOp || !data.empty()))) {
+             (entry.kind != raft::EntryKind::kData && (entry.kind != raft::EntryKind::kNoOp || !data.empty()))) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
@@ -52,7 +53,7 @@ std::error_code EncodeRecord(LogEntryView entry, std::size_t limit, std::string&
   return {};
 }
 
-class SegmentStorage final : public LogStorage {
+class SegmentStorage final : public raft::LogStorage {
  public:
   SegmentStorage(std::unique_ptr<SegmentLog> log, std::size_t max_bytes)
       : log_(std::move(log)), max_bytes_(std::min(kMaxBytes, max_bytes)) {}
@@ -69,7 +70,7 @@ class SegmentStorage final : public LogStorage {
     return term ? std::optional{static_cast<uint64_t>(*term)} : std::nullopt;
   }
 
-  std::optional<EntryKind> Kind(uint64_t index) const override {
+  std::optional<raft::EntryKind> Kind(uint64_t index) const override {
     if (index > kMaxIndex) {
       return std::nullopt;
     }
@@ -78,7 +79,7 @@ class SegmentStorage final : public LogStorage {
     return type ? std::optional{ToEntryKind(*type)} : std::nullopt;
   }
 
-  std::error_code Read(uint64_t index, LogEntry& entry) const override {
+  std::error_code Read(uint64_t index, raft::LogEntry& entry) const override {
     if (index > kMaxIndex) {
       return std::make_error_code(std::errc::result_out_of_range);
     }
@@ -89,8 +90,8 @@ class SegmentStorage final : public LogStorage {
     }
 
     auto kind = ToEntryKind(record.type);
-    LogEntry decoded{.term = static_cast<uint64_t>(record.term), .kind = kind, .data = {}, .voters = {}};
-    if (kind == EntryKind::kConfiguration) {
+    raft::LogEntry decoded{.term = static_cast<uint64_t>(record.term), .kind = kind, .data = {}, .voters = {}};
+    if (kind == raft::EntryKind::kConfiguration) {
       if (auto ec = DecodeConfiguration(record.payload, decoded.voters)) {
         return ec;
       }
@@ -102,13 +103,13 @@ class SegmentStorage final : public LogStorage {
     return {};
   }
 
-  std::error_code Validate(LogEntryView entry) const override {
+  std::error_code Validate(raft::LogEntryView entry) const override {
     LogRecord record;
     std::string configuration;
     return EncodeRecord(entry, max_bytes_, configuration, record);
   }
 
-  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const LogEntryView> entries) override {
+  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const raft::LogEntryView> entries) override {
     if (keep_through > kMaxIndex) {
       return std::make_error_code(std::errc::result_out_of_range);
     }
@@ -120,11 +121,11 @@ class SegmentStorage final : public LogStorage {
       const auto& entry = entries[i];
       LogRecord record;
       std::string unused;
-      if (entry.kind == EntryKind::kConfiguration && configurations.empty()) {
+      if (entry.kind == raft::EntryKind::kConfiguration && configurations.empty()) {
         configurations.resize(entries.size());
       }
 
-      auto& configuration = entry.kind == EntryKind::kConfiguration ? configurations[i] : unused;
+      auto& configuration = entry.kind == raft::EntryKind::kConfiguration ? configurations[i] : unused;
       if (auto ec = EncodeRecord(entry, max_bytes_, configuration, record)) {
         return ec;
       }
@@ -172,12 +173,12 @@ class LocalHardState final : public HardStateStorage {
   std::unique_ptr<MergedHardState> merged_;
 };
 
-class ReplicaStorage final : public Storage {
+class ReplicaStorage final : public raft::Storage {
  public:
-  ReplicaStorage(std::unique_ptr<LogStorage> log, std::unique_ptr<HardStateStorage> hard_state)
+  ReplicaStorage(std::unique_ptr<raft::LogStorage> log, std::unique_ptr<HardStateStorage> hard_state)
       : log_(std::move(log)), hard_state_(std::move(hard_state)) {}
 
-  std::error_code LoadTermVote(TermVote& state) const override {
+  std::error_code LoadTermVote(raft::TermVote& state) const override {
     HardState decoded;
     if (auto ec = hard_state_->Load(decoded)) {
       return ec;
@@ -191,7 +192,7 @@ class ReplicaStorage final : public Storage {
     return {};
   }
 
-  std::error_code SaveTermVote(const TermVote& state) override {
+  std::error_code SaveTermVote(const raft::TermVote& state) override {
     if (state.term > kMaxIndex) {
       return std::make_error_code(std::errc::value_too_large);
     }
@@ -202,18 +203,18 @@ class ReplicaStorage final : public Storage {
   uint64_t FirstIndex() const override { return log_->FirstIndex(); }
   uint64_t LastIndex() const override { return log_->LastIndex(); }
   std::optional<uint64_t> Term(uint64_t index) const override { return log_->Term(index); }
-  std::optional<EntryKind> Kind(uint64_t index) const override { return log_->Kind(index); }
-  std::error_code Read(uint64_t index, LogEntry& entry) const override { return log_->Read(index, entry); }
-  std::error_code Validate(LogEntryView entry) const override { return log_->Validate(entry); }
+  std::optional<raft::EntryKind> Kind(uint64_t index) const override { return log_->Kind(index); }
+  std::error_code Read(uint64_t index, raft::LogEntry& entry) const override { return log_->Read(index, entry); }
+  std::error_code Validate(raft::LogEntryView entry) const override { return log_->Validate(entry); }
 
-  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const LogEntryView> entries) override {
+  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const raft::LogEntryView> entries) override {
     return log_->ReplaceSuffix(keep_through, entries);
   }
 
   std::error_code CompactPrefix(uint64_t first_index) override { return log_->CompactPrefix(first_index); }
 
  private:
-  std::unique_ptr<LogStorage> log_;
+  std::unique_ptr<raft::LogStorage> log_;
   std::unique_ptr<HardStateStorage> hard_state_;
 };
 
@@ -334,32 +335,6 @@ std::error_code ReconcileMetadata(const std::filesystem::path& directory, Merged
 }
 
 }  // namespace
-
-EntryKind ToEntryKind(EntryType type) {
-  switch (type) {
-    case EntryType::kNoOp:
-      return EntryKind::kNoOp;
-    case EntryType::kData:
-      return EntryKind::kData;
-    case EntryType::kConfiguration:
-      return EntryKind::kConfiguration;
-  }
-
-  std::terminate();
-}
-
-EntryType ToEntryType(EntryKind kind) {
-  switch (kind) {
-    case EntryKind::kNoOp:
-      return EntryType::kNoOp;
-    case EntryKind::kData:
-      return EntryType::kData;
-    case EntryKind::kConfiguration:
-      return EntryType::kConfiguration;
-  }
-
-  std::terminate();
-}
 
 StorageDirectories StoragePaths(const FollowerOptions& options) {
   if (options.storage_directories) {
@@ -502,8 +477,8 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
   return LockDirectory(paths.snapshot, locks);
 }
 
-std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
-                                     std::error_code& ec, SharedMetadataStart start) {
+std::unique_ptr<raft::Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
+                                           std::error_code& ec, SharedMetadataStart start) {
   const bool mixed = !paths.merged_raft_meta.empty();
   if (mixed && !options.merged_meta_key) {
     ec = std::make_error_code(std::errc::invalid_argument);
@@ -534,7 +509,7 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
     }
   }
 
-  std::unique_ptr<LogStorage> log;
+  std::unique_ptr<raft::LogStorage> log;
   if (options.open_log) {
     log = options.open_log(ec);
   } else if (auto segments = SegmentLog::Open(paths.log, options.log_options, ec)) {
@@ -576,8 +551,8 @@ std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const Foll
   return std::make_unique<ReplicaStorage>(std::move(log), std::move(hard_state));
 }
 
-std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {
-  if (entry.kind == EntryKind::kConfiguration) {
+std::error_code ToStoredRecord(raft::LogEntry entry, StoredLogRecord& record) {
+  if (entry.kind == raft::EntryKind::kConfiguration) {
     if (auto ec = detail::EncodeConfiguration(entry.voters.peers, entry.voters.old_peers,
                                               std::numeric_limits<int32_t>::max(), entry.data)) {
       return ec;
@@ -591,16 +566,3 @@ std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {
 }
 
 }  // namespace quorumkit::braft::detail
-
-namespace quorumkit::braft {
-
-std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
-  LogEntry entry;
-  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
-    return ec;
-  }
-
-  return detail::ToStoredRecord(std::move(entry), record);
-}
-
-}  // namespace quorumkit::braft

@@ -4,7 +4,7 @@
 #include "segment_storage.hpp"
 #include "volatile_storage.hpp"
 
-namespace quorumkit::java {
+namespace quorumkit::raft::java {
 
 void CheckDriver(std::error_code error);
 
@@ -25,4 +25,4 @@ class Store {
   std::string image_;
 };
 
-}  // namespace quorumkit::java
+}  // namespace quorumkit::raft::java

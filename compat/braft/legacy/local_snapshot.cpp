@@ -17,7 +17,7 @@
 #include <utility>
 
 #include "../peer_endpoint.hpp"
-#include "../segment_storage.hpp"
+#include "../storage/segment_storage.hpp"
 #include "../snapshot_client.hpp"
 #include "../snapshot_directories.hpp"
 #include "../snapshot_payload.hpp"

@@ -94,7 +94,7 @@ int main() {
   FinishApplyOnBthread();
 #endif
 
-  constexpr quorumkit::LogPosition position{.term = 4, .index = 17};
+  constexpr quorumkit::raft::LogPosition position{.term = 4, .index = 17};
   const std::string data("local\0entry", 11);
   butil::IOBuf input;
   assert(input.append(data) == 0);

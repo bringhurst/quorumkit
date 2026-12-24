@@ -2,16 +2,17 @@
 
 #include <utility>
 
+#include "entry_kind.hpp"
 #include "peer_lists.hpp"
 #include "replica_state.hpp"
-#include "segment_storage.hpp"
 #include "snapshot_payload.hpp"
+#include "storage/segment_storage.hpp"
 
 namespace quorumkit::braft {
 namespace {
 
 std::error_code CheckPublishedSnapshot(const FollowerOptions& options, const std::filesystem::path& directory,
-                                       LogPosition position) {
+                                       raft::LogPosition position) {
   std::optional<PublishedSnapshot> snapshot;
   if (auto ec = detail::LoadRestorableSnapshot(directory, snapshot)) {
     return ec;
@@ -32,8 +33,7 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options, const std
 }  // namespace
 
 FollowerReceiver::FollowerReceiver(std::filesystem::path snapshot_directory,
-                                   std::unique_ptr<quorumkit::detail::ReplicaState> state,
-                                   AppendEntriesLimits append_limits)
+                                   std::unique_ptr<raft::detail::ReplicaState> state, AppendEntriesLimits append_limits)
     : snapshot_directory_(std::move(snapshot_directory)), state_(std::move(state)), append_limits_(append_limits) {}
 
 FollowerReceiver::~FollowerReceiver() = default;
@@ -62,12 +62,14 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
   }
 
   auto snapshot_voters = options.snapshot_voters;
-  const auto verify = [&](LogPosition position) { return CheckPublishedSnapshot(options, paths.snapshot, position); };
-  auto state = quorumkit::detail::ReplicaState::Open({.group_id = std::move(options.group_id),
-                                                      .local_peer = std::move(options.local_peer),
-                                                      .snapshot = options.snapshot,
-                                                      .snapshot_voters = std::move(snapshot_voters)},
-                                                     std::move(storage), verify, ec);
+  const auto verify = [&](raft::LogPosition position) {
+    return CheckPublishedSnapshot(options, paths.snapshot, position);
+  };
+  auto state = raft::detail::ReplicaState::Open({.group_id = std::move(options.group_id),
+                                                 .local_peer = std::move(options.local_peer),
+                                                 .snapshot = options.snapshot,
+                                                 .snapshot_voters = std::move(snapshot_voters)},
+                                                std::move(storage), verify, ec);
   if (!state) {
     return {};
   }
@@ -76,7 +78,7 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
       new FollowerReceiver(std::move(paths.snapshot), std::move(state), append_limits));
 }
 
-std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view payload, LogPosition& position) {
+std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view payload, raft::LogPosition& position) {
   if (type != EntryType::kData && type != EntryType::kNoOp) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -88,11 +90,11 @@ std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view p
   return state_->AppendLocal(detail::ToEntryKind(type), payload, position);
 }
 
-std::error_code FollowerReceiver::BeginCampaign(Status& status) { return state_->BeginCampaign(status); }
+std::error_code FollowerReceiver::BeginCampaign(raft::Status& status) { return state_->BeginCampaign(status); }
 
-std::error_code FollowerReceiver::GetStatus(Status& status) const { return state_->GetStatus(status); }
+std::error_code FollowerReceiver::GetStatus(raft::Status& status) const { return state_->GetStatus(status); }
 
-std::error_code FollowerReceiver::BeginPreCampaign(Status& status) { return state_->BeginPreCampaign(status); }
+std::error_code FollowerReceiver::BeginPreCampaign(raft::Status& status) { return state_->BeginPreCampaign(status); }
 
 std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
   if (!detail::ValidPeers(peers)) {
@@ -114,11 +116,20 @@ std::error_code FollowerReceiver::CheckLeaderQuorum(std::span<const std::string_
 
 uint64_t FollowerReceiver::CommitIndex() const { return state_->CommitIndex(); }
 
-std::error_code FollowerReceiver::ReadCommitted(uint64_t index, LogEntry& entry) const {
+std::error_code FollowerReceiver::ReadCommitted(uint64_t index, raft::LogEntry& entry) const {
   return state_->ReadCommitted(index, entry);
 }
 
-const VoterConfiguration& FollowerReceiver::LatestVoters() const { return state_->LatestVoters(); }
+std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
+  raft::LogEntry entry;
+  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
+    return ec;
+  }
+
+  return detail::ToStoredRecord(std::move(entry), record);
+}
+
+const raft::VoterConfiguration& FollowerReceiver::LatestVoters() const { return state_->LatestVoters(); }
 
 bool FollowerReceiver::ChangingVoters() const { return state_->ChangingVoters(); }
 

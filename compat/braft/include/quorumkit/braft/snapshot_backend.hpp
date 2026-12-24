@@ -4,7 +4,7 @@
 #include <optional>
 
 #include "quorumkit/braft/snapshot_rpc.hpp"
-#include "quorumkit/snapshot.hpp"
+#include "quorumkit/raft/snapshot.hpp"
 
 namespace quorumkit::braft {
 
@@ -17,12 +17,12 @@ class SnapshotBackend {
 
   // Return the latest durable image or no metadata for an empty store.
   // This runs during open before the driver uses the log.
-  [[nodiscard]] virtual std::error_code Find(std::optional<SnapshotMetadata>& latest) = 0;
-  [[nodiscard]] virtual std::error_code Load(const SnapshotMetadata& expected) = 0;
+  [[nodiscard]] virtual std::error_code Find(std::optional<raft::SnapshotMetadata>& latest) = 0;
+  [[nodiscard]] virtual std::error_code Load(const raft::SnapshotMetadata& expected) = 0;
 
   // Capture at the driver's applied index. Report whether an image may be
   // visible if the save fails after publication started.
-  [[nodiscard]] virtual SnapshotPublication Capture(const SnapshotMetadata& expected) = 0;
+  [[nodiscard]] virtual raft::SnapshotPublication Capture(const raft::SnapshotMetadata& expected) = 0;
 
   // Sync and publish the verified download in the backend. The stage is
   // borrowed for the call and will be removed by the download owner. Load
@@ -31,7 +31,7 @@ class SnapshotBackend {
 
   // Offer this exact position and voter list. The reader owns the image
   // until the install RPC releases it, which can happen on another thread.
-  [[nodiscard]] virtual std::error_code Export(const SnapshotMetadata& expected, SnapshotExport& offer) = 0;
+  [[nodiscard]] virtual std::error_code Export(const raft::SnapshotMetadata& expected, SnapshotExport& offer) = 0;
 };
 
 }  // namespace quorumkit::braft

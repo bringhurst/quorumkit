@@ -16,7 +16,7 @@ int main() {
       "127.0.0.1:1:0"
       "\x12\x0d"
       "127.0.0.1:2:0";
-  quorumkit::VoterConfiguration voters;
+  quorumkit::raft::VoterConfiguration voters;
   assert(!quorumkit::braft::DecodeConfiguration(payload, voters));
   assert(voters.peers.size() == 1 && voters.peers.front() == "127.0.0.1:1:0");
   assert(voters.old_peers.size() == 1 && voters.old_peers.front() == "127.0.0.1:2:0");

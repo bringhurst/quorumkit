@@ -3,10 +3,10 @@
 
 #include <utility>
 
-#include "file.hpp"
 #include "packets.hpp"
 #include "peer_endpoint.hpp"
 #include "replica_state.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -19,7 +19,7 @@ bool ReaderMatchesSender(std::string_view reader, std::string_view sender) {
   return reader == detail::PeerEndpoint(sender) || (reader == sender && reader == detail::EndpointPrefix(sender));
 }
 
-SnapshotManifest ToManifest(const SnapshotMetadata& metadata) {
+SnapshotManifest ToManifest(const raft::SnapshotMetadata& metadata) {
   return {.index = static_cast<int64_t>(metadata.position.index),
           .term = static_cast<int64_t>(metadata.position.term),
           .peers = metadata.voters.peers,
@@ -56,7 +56,7 @@ std::error_code MakeSnapshotDirectory(const std::filesystem::path& directory) {
   return SyncDirectory(parent.Get());
 }
 
-SnapshotMetadata ToMetadata(const SnapshotManifest& manifest) {
+raft::SnapshotMetadata ToMetadata(const SnapshotManifest& manifest) {
   return {.position = {.term = static_cast<uint64_t>(manifest.term), .index = static_cast<uint64_t>(manifest.index)},
           .voters = {.peers = manifest.peers, .old_peers = manifest.old_peers}};
 }
@@ -90,7 +90,7 @@ std::error_code DecodeSnapshot(const RpcPacket& packet, DownloadOffer& offer,
 }
 
 std::error_code EncodeSnapshot(const std::filesystem::path& storage, const StartSnapshotReader& start,
-                               const protocol::SnapshotRequest& request, SnapshotCall& call,
+                               const raft::protocol::SnapshotRequest& request, SnapshotCall& call,
                                std::string_view advertised_address) {
   std::optional<PublishedSnapshot> snapshot;
   if (auto ec = LoadLatestSnapshot(storage, snapshot)) {
@@ -110,7 +110,7 @@ std::error_code EncodeSnapshot(const std::filesystem::path& storage, const Start
   return EncodeSnapshotOffer(request, std::move(offered), call, advertised_address);
 }
 
-std::error_code EncodeSnapshotOffer(const protocol::SnapshotRequest& request, SnapshotExport offered,
+std::error_code EncodeSnapshotOffer(const raft::protocol::SnapshotRequest& request, SnapshotExport offered,
                                     SnapshotCall& call, std::string_view advertised_address) {
   RemoteSnapshotReader reader;
   if (!offered.reader || ParseSnapshotUri(offered.uri, reader)) {
@@ -137,23 +137,9 @@ std::error_code EncodeSnapshotOffer(const protocol::SnapshotRequest& request, Sn
   return {};
 }
 
-std::error_code EncodeSnapshotReply(const protocol::SnapshotResponse& response, RpcPacket& packet) {
-  return EncodeInstallResponse({.term = static_cast<int64_t>(response.term), .success = response.success}, packet);
-}
-
-std::error_code DecodeSnapshotReply(const RpcPacket& packet, protocol::SnapshotResponse& response) {
-  InstallSnapshotResponse reply;
-  if (auto ec = DecodeInstallResponse(packet, reply)) {
-    return ec;
-  }
-
-  response = {.term = static_cast<uint64_t>(reply.term), .success = reply.success};
-  return {};
-}
-
-StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapshot& stage,
-                           const FollowerReceiver::LoadSnapshot& load) {
-  SnapshotActions actions{.publish = [&stage] { return stage.Publish(); }, .load = {}};
+raft::StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapshot& stage,
+                                 const FollowerReceiver::LoadSnapshot& load) {
+  raft::SnapshotActions actions{.publish = [&stage] { return stage.Publish(); }, .load = {}};
   if (load) {
     actions.load = [&stage, &load] { return load(stage.Directory(), stage.Manifest()); };
   }
@@ -161,10 +147,10 @@ StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapsho
   return StageInstall(directory, stage, std::move(actions));
 }
 
-StagedInstall StageInstall(const std::filesystem::path& directory, const StagedSnapshot& stage,
-                           SnapshotActions actions) {
+raft::StagedInstall StageInstall(const std::filesystem::path& directory, const StagedSnapshot& stage,
+                                 raft::SnapshotActions actions) {
   return {.verify =
-              [&directory, &stage](const SnapshotMetadata& expected) {
+              [&directory, &stage](const raft::SnapshotMetadata& expected) {
                 if (stage.Published() || stage.Directory().parent_path() != directory ||
                     !SameSnapshotMetadata(stage.Manifest(), ToManifest(expected))) {
                   return Invalid();
@@ -175,8 +161,8 @@ StagedInstall StageInstall(const std::filesystem::path& directory, const StagedS
           .actions = std::move(actions)};
 }
 
-CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const StagedSnapshot::Capture& capture) {
-  return [&directory, &capture](const SnapshotMetadata& metadata) -> SnapshotPublication {
+raft::CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const StagedSnapshot::Capture& capture) {
+  return [&directory, &capture](const raft::SnapshotMetadata& metadata) -> raft::SnapshotPublication {
     if (!capture) {
       return {.error = Invalid()};
     }
@@ -210,7 +196,7 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
     return ec;
   }
 
-  quorumkit::detail::ReplicaState::SnapshotAdmission result;
+  raft::detail::ReplicaState::SnapshotAdmission result;
   const auto prepare = [&] { return detail::MakeSnapshotDirectory(snapshot_directory_); };
   const auto ec = state_->ReceiveSnapshot(std::move(offer.request), prepare, result);
   if (contact) {
@@ -236,7 +222,7 @@ std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
 std::error_code FollowerReceiver::CompleteSnapshotInstall(uint64_t id, StagedSnapshot* stage, const LoadSnapshot& load,
                                                           RpcPacket& response) {
   const auto install = stage ? std::optional{detail::StageInstall(snapshot_directory_, *stage, load)} : std::nullopt;
-  protocol::SnapshotResponse result;
+  raft::protocol::SnapshotResponse result;
   if (auto ec = state_->InstallSnapshot(id, install ? &*install : nullptr, result)) {
     return ec;
   }
@@ -254,7 +240,7 @@ std::error_code FollowerReceiver::MakeSnapshotRequest(std::string_view peer, con
     return Invalid();
   }
 
-  protocol::SnapshotRequest request;
+  raft::protocol::SnapshotRequest request;
   SnapshotCall next{};
   if (auto ec = state_->BuildSnapshot(peer, request, next.id)) {
     return ec;
@@ -275,12 +261,12 @@ std::error_code FollowerReceiver::FinishSnapshot(std::string_view peer, uint64_t
     *contact = false;
   }
 
-  Status status;
+  raft::Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER || !state_->HasPendingSnapshot(peer, call_id)) {
+  if (status.role != QUORUMKIT_RAFT_LEADER || !state_->HasPendingSnapshot(peer, call_id)) {
     return {};
   }
 
@@ -288,7 +274,7 @@ std::error_code FollowerReceiver::FinishSnapshot(std::string_view peer, uint64_t
     return state_->CompleteSnapshot(peer, call_id, nullptr, contact);
   }
 
-  protocol::SnapshotResponse result;
+  raft::protocol::SnapshotResponse result;
   if (auto ec = detail::DecodeSnapshotReply(*response, result)) {
     (void)state_->CompleteSnapshot(peer, call_id, nullptr, nullptr);
     return ec;

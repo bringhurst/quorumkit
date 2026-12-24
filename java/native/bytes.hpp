@@ -5,9 +5,9 @@
 #include <string>
 #include <string_view>
 
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
-namespace quorumkit::java {
+namespace quorumkit::raft::java {
 
 // Match DataInputStream. Strings use UTF-8 with a four byte length.
 struct Writer {
@@ -119,4 +119,4 @@ struct Reader {
   SnapshotMetadata Snapshot() { return {Position(), {Peers(), Peers()}}; }
 };
 
-}  // namespace quorumkit::java
+}  // namespace quorumkit::raft::java

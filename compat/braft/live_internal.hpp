@@ -12,7 +12,7 @@
 #include <thread>
 #include <utility>
 
-#include "file.hpp"
+#include "storage/file.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 
 namespace quorumkit::braft {
