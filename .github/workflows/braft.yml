@@ -88,8 +88,8 @@ jobs:
           prefix="$RUNNER_TEMP/quorumkit-installed"
           archive="quorumkit-stock-$(git rev-parse HEAD)-$(uname -m)-linux.tar.gz"
 
-          # The stock peer exercises Raft. The SDK also ships the Paxos driver.
-          cmake --build interop-build --parallel 4 --target quorumkit_paxos
+          # Build the other archives the SDK installs alongside Raft.
+          cmake --build interop-build --parallel 4 --target quorumkit_abd quorumkit_paxos
           cmake --install interop-build --prefix "$stage"
           mkdir "$package" "$prefix"
           (

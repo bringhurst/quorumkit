@@ -28,6 +28,11 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
 endif()
 
+add_executable(abd_cpp cpp/abd/register_test.cpp)
+target_compile_options(abd_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(abd_cpp PRIVATE QuorumKit::Abd)
+add_test(NAME abd_cpp COMMAND abd_cpp)
+
 add_executable(paxos_cpp cpp/paxos/driver_smoke.cpp)
 target_link_libraries(paxos_cpp PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_cpp COMMAND paxos_cpp)

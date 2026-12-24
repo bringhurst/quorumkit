@@ -25,6 +25,8 @@ machine only after the vote survives a crash.
 - `c/` owns the Lean runtime. ABD, Paxos and Raft have separate headers
   and targets. `c/src/abd/` passes tags and peer numbers to Lean. The host
   owns the bytes. `cpp/core/` wraps the Raft C API.
+- `cpp/src/abd/` owns the register's client, server and disk generation.
+  Persist the local pair and both counters before releasing a step.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
   `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
