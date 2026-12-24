@@ -3,7 +3,7 @@ package org.quorumkit.coordination;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.coordination.Node.Mode;
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
 
 /// Reserve one directory for registrations. Every member occupies an ephemeral child. The sequence
 /// in its name orders registrations by creation, even across leader changes.

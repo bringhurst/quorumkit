@@ -20,10 +20,10 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.quorumkit.coordination.Coordination;
 import org.quorumkit.coordination.Tree;
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.OutcomeUnknownException;
 import org.quorumkit.raft.Simulation;
-import org.quorumkit.raft.StateMachine;
 
 @NullMarked
 @Timeout(20)

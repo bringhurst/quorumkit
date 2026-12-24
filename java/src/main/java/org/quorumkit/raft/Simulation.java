@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.machine.StateMachine;
 
 /// Replay a failure with the same machine, driver, peer names and seed. Each blocking call advances
 /// the virtual clock through the next timer or packet delivery until the call finishes.

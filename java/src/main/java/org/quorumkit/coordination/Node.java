@@ -10,7 +10,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.coordination.Tree.Edit;
 import org.quorumkit.coordination.Tree.Kind;
 import org.quorumkit.coordination.Tree.Result;
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
 
 /// A typed path in one session. Store the codec with the handle so every comparison and observation
 /// uses the same byte format. Create parents first. An ephemeral node lives until deletion, session

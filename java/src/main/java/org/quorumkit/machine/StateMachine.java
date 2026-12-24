@@ -1,4 +1,4 @@
-package org.quorumkit.raft;
+package org.quorumkit.machine;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -20,9 +20,9 @@ import org.jspecify.annotations.NullMarked;
 /// ```
 ///
 /// The driver may replay a command during recovery. Keep state, commands and results immutable. Put
-/// clocks and generated IDs in the command. Run external effects outside the transition. A
-/// transition runs on the replica's event thread. Calling a blocking operation on that replica,
-/// including `close`, throws [IllegalStateException]. An uncaught exception stops it.
+/// clocks and generated IDs in the command. Run external effects outside the transition. Apply each
+/// command on the replica's event thread. A transition must finish before the replica can handle
+/// another event. An uncaught exception stops it.
 ///
 /// @param <S> state visible to readers
 /// @param <C> command written to the log
@@ -80,7 +80,7 @@ public final class StateMachine<S, C, R> {
     return new StateMachine<>(initialState, commandCodec, applyCommand, Optional.empty());
   }
 
-  /// Teach each peer how to save and restore state before enabling [Replica#saveSnapshot()].
+  /// Teach a driver that supports snapshots how to save and restore state.
   ///
   /// @param snapshotCodec format for the entire state at an applied index
   /// @return a machine with the same transition and snapshot support
@@ -102,11 +102,13 @@ public final class StateMachine<S, C, R> {
     return Objects.requireNonNull(step.apply(state, command));
   }
 
-  Codec<C> commands() {
+  /// {@return the codec each driver uses to store and replay commands}
+  public Codec<C> commands() {
     return commands;
   }
 
-  Optional<Codec<S>> snapshots() {
+  /// {@return the state codec, or an empty result when snapshots are disabled}
+  public Optional<Codec<S>> snapshots() {
     return snapshots;
   }
 }

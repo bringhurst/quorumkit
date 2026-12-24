@@ -15,9 +15,9 @@ Pick a fresh directory each time you run the whole program.
 ```java
 import java.nio.file.Path;
 import java.time.Duration;
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.raft.StateMachine;
 
 void main(String[] args) throws InterruptedException {
   var moonNames =
