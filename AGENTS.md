@@ -109,9 +109,10 @@ Run commands from the repository root unless a command changes directory.
   `lake build HistoryTests` checks the scenarios.
 - `./test.sh` builds the native archive, replays the proofs, audits imports
   and axioms, runs the Lean examples and tests the C ABI and C++ driver.
-- Replay a Paxos failure with `.lake/build/smoke-cmake/paxos_simulation 42 --trace`.
-  Keep the seed and checkout together. Each run starts with empty disks and
-  compares every packet, saved image and event with a second run.
+- Save a schedule with `.lake/build/smoke-cmake/paxos_simulation 42 --record drawing.replay`.
+  Run the same binary with `--replay drawing.replay --trace`. Each run starts
+  with empty disks and checks every packet, disk image and event. Use only
+  synthetic orders. The file includes all the bytes.
 - For storage, transport or driver work, build with
   `cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON`, then run
   `cmake --build build --parallel` and

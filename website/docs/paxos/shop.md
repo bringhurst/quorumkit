@@ -86,7 +86,8 @@ own delivery time. Leave old packets in flight across a crash.
 ```sh
 cmake -S tests -B build/paxos
 cmake --build build/paxos --target paxos_simulation
-./build/paxos/paxos_simulation 42 --trace
+./build/paxos/paxos_simulation 42 --record drawing.replay --trace
+./build/paxos/paxos_simulation --replay drawing.replay --trace
 ```
 
 The [simulator] runs five groups from empty disks. The first uses one
@@ -99,9 +100,23 @@ It checks every choice, including the ones no peer learned about. At
 `heal`, new failures stop. We let old packets finish, restart everyone,
 prepare one leader and check that the whole shop can take another order.
 
-Each run repeats with the same seed. We compare the events, packet bytes
-and disk images. Save the trace and the exact checkout with a failing
-seed. [Here's what else matters for a replay](../explanation/testing-architecture.md#what-do-i-need-for-a-replay).
+Open `drawing.replay`. Find `order 6f7264657231`. That's the first
+customer's request, `order1`, in hex. The next `image` line predicts
+the bytes the driver will try to save. Change one digit in the order
+and replay the file. Which prediction fails first?
+
+Each seeded test records a [journal] and runs it again in memory.
+The workload, network and disks each draw from their own stream.
+Playback takes every choice from the file. It checks each event, packet,
+slot assignment, application result and disk write as it happens. You
+can try a different build. The first mismatch gives you the line and
+column to inspect.
+
+The header names the revision at CMake configuration time. Keep the
+checkout with the file. On failure the test saves `paxos-SEED.replay`
+and prints the replay command. The journal contains synthetic orders
+and whole disk images. Use it only with test data.
+[Here's what else matters for a replay](../explanation/testing-architecture.md#what-do-i-need-for-a-replay).
 
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/shop.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/driver.hpp
@@ -109,3 +124,4 @@ seed. [Here's what else matters for a replay](../explanation/testing-architectur
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/drawing.c
 [simulator]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/simulation.cpp
 [oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp
+[journal]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/journal.hpp

@@ -1,4 +1,4 @@
-name: Adapter fault schedules
+name: Fault schedules
 
 on:
   schedule:
@@ -9,6 +9,35 @@ permissions:
   contents: read
 
 jobs:
+  paxos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - run: |
+          cmake -S tests -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 4 --target paxos_simulation
+      - name: Check choices across restarts
+        run: |
+          for seed in $(seq 0 1023); do
+            ./build/paxos_simulation "${seed}" --record drawing.replay
+            ./build/paxos_simulation --replay drawing.replay
+          done
+      - name: Save the failing schedule
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: paxos-replay
+          path: drawing.replay
+          if-no-files-found: ignore
+
   simulate:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

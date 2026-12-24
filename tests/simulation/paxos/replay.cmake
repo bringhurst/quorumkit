@@ -1,0 +1,36 @@
+# Can we take the schedule to another directory? Check the transcript
+# in a fresh process. Then change one prediction and find the first byte.
+set(file "${CMAKE_CURRENT_BINARY_DIR}/drawing.replay")
+set(fresh "${CMAKE_CURRENT_BINARY_DIR}/replay")
+file(MAKE_DIRECTORY "${fresh}")
+
+execute_process(COMMAND "${simulator}" 42 --trace --record "${file}"
+  OUTPUT_VARIABLE recorded COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${simulator}" --replay "${file}" --trace
+  WORKING_DIRECTORY "${fresh}" OUTPUT_VARIABLE replayed COMMAND_ERROR_IS_FATAL ANY)
+if(NOT recorded STREQUAL replayed OR NOT replayed MATCHES "cut before write"
+    OR NOT replayed MATCHES "cut after write")
+  message(FATAL_ERROR "Replay lost an event")
+endif()
+
+file(READ "${file}" original)
+function(reject old new expected)
+  string(REPLACE "${old}" "${new}" changed "${original}")
+  file(WRITE "${fresh}/changed.replay" "${changed}")
+  execute_process(COMMAND "${simulator}" --replay changed.replay
+    WORKING_DIRECTORY "${fresh}" RESULT_VARIABLE result ERROR_VARIABLE problem)
+  if(NOT result EQUAL 1 OR NOT problem MATCHES "${expected}")
+    message(FATAL_ERROR "Expected ${expected} after changing ${old}, got ${result}: ${problem}")
+  endif()
+endfunction()
+
+reject("QuorumKit.Paxos 1" "QuorumKit.Paxos 2" "Replay line 1: first difference")
+reject("image 0" "image f" "first difference at column 7, expected 'image f")
+reject("packet 0" "packet f" "first difference at column 8, expected 'packet f")
+reject("order 6f" "order 00" "first difference at column [0-9]+, expected 'image ")
+reject("order 6f" "order gg" "invalid bytes")
+reject("\npeer 0" "\npeer 99" "Invalid peer")
+reject("\nend\n" "\n" "unexpected end of file")
+reject("\nend\n" "\nend\norder 00\n" "trailing data")
+
+file(REMOVE "${file}" "${fresh}/changed.replay")

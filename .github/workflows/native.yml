@@ -26,6 +26,14 @@ jobs:
           use-mathlib-cache: false
           use-github-cache: false
       - run: ./test.sh
+      - name: Save a failed Paxos schedule
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: paxos-replay
+          path: .lake/build/smoke-cmake/**/*.replay
+          include-hidden-files: true
+          if-no-files-found: ignore
       - run: cmake -S . -B build -DBUILD_TESTING=OFF
       - run: cmake --build build --parallel
       - name: Install and link from a new prefix
