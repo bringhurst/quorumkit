@@ -51,5 +51,8 @@ us an election we can win without writing any networking code.
   [See how fast a follower catches up](./benchmarks.mdx).
 - **Prove it.** [Pick a fight with Raft](./explanation/raft-proof-guide.md).
   Each puzzle leads to the Lean code that settles it.
+- **Compare protocols.** [What do we need to agree on?](./protocols/index.md)
+  Try a Paxos ballot, ask SWIM where C went and pass a token around
+  the print shop.
 - **Already running braft?** [Choose an adapter](/compat/braft/) and
   [rehearse the trip back](/compat/braft/handoff).

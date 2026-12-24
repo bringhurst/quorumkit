@@ -1,0 +1,116 @@
+---
+sidebar_label: Faults, timing and trust
+description: Compare crash faults, Byzantine agreement, asynchronous protocols, federated quorums and probabilistic finality by asking whose votes count.
+---
+
+# What if B sells the Moon twice?
+
+Ada waves a receipt signed by A and B. Bo has one signed by B and C.
+Same drawing, same round, different winners. Both signatures from B are
+genuine.
+
+Yesterday B could crash. Today B can lie. We've changed the **fault
+model**. Our [old argument about two majorities](./quorums.md) still
+finds a shared voter. Unfortunately, it finds B.
+
+## Put an honest voter in the overlap
+
+Hire D. Require three of A, B, C and D to sign. Pick any two groups
+of three. How many names do they share?
+
+At least two. With at most one liar, at least one shared voter follows
+the rules. In a common Byzantine fault model with `3f + 1` replicas and
+at most `f` faulty ones, two sets of `2f + 1` overlap in at least
+`f + 1`. We can still assemble one such set if all `f` stay silent.
+
+That arithmetic only finds a witness. What is an honest witness allowed
+to sign in a **later** round? Can a new leader discover the earlier
+decision? That's where these protocols do much of their work.
+
+| Paper | What to follow through a change of leader |
+| --- | --- |
+| [PBFT][pbft] | Follow a request through pre-prepare, prepare and commit. Watch which prepared requests a new view has to preserve. |
+| [Tendermint][tendermint] | A validator prevotes and precommits. Trace the lock it carries into the next round and the evidence that lets it change its vote. |
+| [HotStuff][hotstuff] | A quorum certificate records votes for a proposal. In the chained version, look for the certified chain that permits commitment. One certificate alone won't do. |
+
+For storage with different trust assumptions, [Byzantine Quorum
+Systems][bqs] asks what changes when a reader can check the data for
+itself. For a different timing assumption, [Dolev and Strong][ds] study
+authenticated broadcast in synchronous rounds. The `3f + 1` calculation
+above isn't a universal price for tolerating liars.
+
+## Will we ever pick a winner?
+
+Let's give B an excellent reputation again. Nobody lies. I'll just
+delay messages. Every time you think you're going to decide, I'll pick
+the next message to deliver.
+
+[Fischer, Lynch and Paterson][flp] show that in their fully asynchronous
+model, even one possible crash is enough to defeat a deterministic
+consensus algorithm's guarantee of termination. There's an admissible run
+that never decides. This leaves plenty of room for algorithms that never
+make conflicting decisions.
+
+Which assumption would you change?
+
+- **Wait for better weather.** In one model of [partial synchrony][dls],
+  a bound on message delay holds after some unknown time. A protocol can
+  preserve safety through a long outage and rely on a timely period for
+  progress. HotStuff is one example.
+- **Flip coins.** In [Ben-Or's crash protocol][benor], a process can
+  make a random choice when the votes don't settle its next preference.
+  With a correct majority and the paper's delivery and scheduling
+  assumptions, it terminates with probability one. There's no deadline.
+  Compare [Rabin's shared coin][rabin] with independent local flips.
+- **Agree on a batch.** [HoneyBadgerBFT][honey] uses reliable broadcast
+  and binary agreements to settle on a common subset of proposals.
+  [Bracha's broadcast][bracha] is a useful smaller puzzle: if one correct
+  recipient delivers a sender's message, what gets the others to deliver
+  the same message? A silent faulty sender need never get a message out.
+- **Build a graph first.** [Narwhal and Tusk][tusk] separate distributing
+  batches from ordering them. Narwhal records references to earlier
+  batches in a directed acyclic graph. Tusk uses a shared random choice
+  to pick a leader block after the relevant messages have circulated.
+
+[Failure detectors](./membership.md) give us another way to describe
+what progress needs. What if we eventually all point to the same live
+cashier, even if we can't say when that will happen?
+
+## Who handed out the ballots?
+
+So far we could list the shop's four employees. Now let every astronomer
+on the internet take part. What keeps one person from voting a million
+times?
+
+| Design | Where does influence come from? | What should we check before trusting the result? |
+| --- | --- | --- |
+| [Stellar consensus][stellar] | Each participant chooses acceptable groups of peers, called quorum slices. A quorum contains a slice for every member. | Which participants remain in an [intact set][intact] given the actual faults and trust choices? |
+| [Algorand][algo] | Participants privately determine eligibility for committees, weighted by stake. | What fraction of stake follows the rules? How likely is a bad committee? Which network assumptions does this version use? |
+| [Bitcoin][bitcoin] | Proof of work gives competing histories weight. Nodes follow the valid chain with the most accumulated work. | Given the distribution of work and message delays, what risk remains after waiting for more blocks? |
+| [Snowflake, Snowball and Avalanche][snow] | Repeated samples of peers reinforce a preference. | How are peers selected, how much influence can faulty peers have and when does the stopping rule allow an answer? |
+
+Try drawing two separate households in Stellar. If everybody trusts
+only their own household, each can form a quorum without the other.
+Where would our honest shared witness come from?
+
+One useful distinction: Ben-Or uses probability to answer **when will
+we decide?** The Snow family also asks **how likely is disagreement?**
+Those are different bets to offer Ada.
+
+[pbft]: https://doi.org/10.1145/571637.571640
+[tendermint]: https://arxiv.org/abs/1807.04938
+[hotstuff]: https://arxiv.org/abs/1803.05069
+[bqs]: https://doi.org/10.1007/s004460050050
+[ds]: https://doi.org/10.1137/0212045
+[flp]: https://groups.csail.mit.edu/tds/papers/Lynch/jacm85.pdf
+[dls]: https://groups.csail.mit.edu/tds/papers/Lynch/jacm88.pdf
+[benor]: https://ying-zhang.cn/dist/1983-ben-or.pdf
+[rabin]: https://doi.org/10.1109/SFCS.1983.48
+[honey]: https://doi.org/10.1145/2976749.2978399
+[bracha]: https://doi.org/10.1016/0890-5401(87)90054-X
+[tusk]: https://arxiv.org/abs/2105.11827
+[stellar]: https://www.stellar.org/papers/stellar-consensus-protocol.pdf
+[intact]: https://arxiv.org/abs/1911.05145
+[algo]: https://people.csail.mit.edu/nickolai/papers/gilad-algorand.pdf
+[bitcoin]: https://bitcoin.org/bitcoin.pdf
+[snow]: https://arxiv.org/abs/1906.08936
