@@ -115,6 +115,83 @@ class CoordinationTest {
   }
 
   @Test
+  void retryAReleaseAfterResumingTheSession() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      var drop = new AtomicBoolean();
+      Coordination.Endpoint endpoint =
+          (request, timeout) -> {
+            var reply = service.exchange(request, timeout);
+            if (drop.getAndSet(false)) {
+              throw new IllegalStateException("Lost renewal reply");
+            }
+
+            return reply;
+          };
+
+      try (var shop = Coordination.connect(endpoint)) {
+        var members = shop.members("/workers", Codec.utf8());
+        var ticket = members.register("Ada");
+        drop.set(true);
+        assertThrows(IllegalStateException.class, shop::renew);
+        assertThrows(IllegalStateException.class, ticket::close);
+
+        shop.resume();
+        ticket.close();
+        assertTrue(members.list().isEmpty());
+      }
+    }
+  }
+
+  @Test
+  void aRejectedRegistrationLeavesOtherTicketsAlone() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      try (var shop = Coordination.connect(service);
+          var existing = shop.members("/workers", Codec.utf8()).register("Ada")) {
+        var missing = shop.members("/missing/workers", Codec.utf8());
+        assertThrows(IllegalStateException.class, () -> missing.register("Bo"));
+
+        assertEquals(Session.State.CONNECTED, shop.state());
+        assertTrue(existing.live());
+      }
+    }
+  }
+
+  @Test
+  void aDelayedCreateReplyCannotAdoptAnotherRegistration() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      try (var other = Coordination.connect(service)) {
+        var workers = other.node("/workers", Codec.utf8());
+        assertTrue(workers.create(""));
+
+        // Replace the first ticket while its create reply is still in flight.
+        var replaced = new AtomicBoolean();
+        Coordination.Endpoint delayed =
+            (request, timeout) -> {
+              var reply = service.exchange(request, timeout);
+              if (!replaced.get() && !workers.children().isEmpty()) {
+                replaced.set(true);
+                var ticket = other.node(workers.children().getFirst(), Codec.utf8());
+                assertTrue(ticket.delete(ticket.read().version()));
+                assertTrue(ticket.create("Bo"));
+              }
+
+              return reply;
+            };
+
+        try (var ada = Coordination.connect(delayed);
+            var old = ada.members("/workers", Codec.utf8()).register("Ada")) {
+          assertFalse(old.live());
+        }
+
+        assertEquals("Bo", other.node(workers.children().getFirst(), Codec.utf8()).read().value());
+      }
+    }
+  }
+
+  @Test
   void watchTracksRegistrationAndRemoval() throws InterruptedException {
     try (var cluster = PLAN.open(Tree.machine())) {
       var service = Coordination.serve(cluster::awaitLeader, TTL);

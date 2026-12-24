@@ -19,6 +19,8 @@ public final class Members<T> {
     this.codec = codec;
   }
 
+  /// Create the directory if its parent exists. A lost ticket reply leaves a possible queue
+  /// entry with no handle. Close the session in that case so the service removes the entry.
   public Registration register(T value) throws InterruptedException {
     if (directory.find().isEmpty()) {
       directory.create("");
@@ -26,11 +28,13 @@ public final class Members<T> {
 
     var parent = session.node(directory.path(), codec);
     try {
-      var child = parent.createChild("member-", value, Mode.EPHEMERAL_SEQUENTIAL);
-      return new Registration(child, child.read().version());
+      var created = parent.createChildVersion("member-", value, Mode.EPHEMERAL_SEQUENTIAL);
+      return new Registration(session.node(created.path(), codec), created);
     } catch (RuntimeException | InterruptedException failure) {
-      // A lost sequential create can leave an invisible contender in the queue.
-      session.close();
+      if (session.state() == Session.State.SUSPENDED) {
+        session.close();
+      }
+
       throw failure;
     }
   }

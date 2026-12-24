@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.NullMarked;
 
 /// One registration, election term or lock acquisition. Closing the handle removes only this
@@ -9,7 +8,7 @@ import org.jspecify.annotations.NullMarked;
 public final class Registration implements AutoCloseable {
   private final Node<?> node;
   private final Version version;
-  private final AtomicBoolean closed = new AtomicBoolean();
+  private volatile boolean closed;
 
   Registration(Node<?> node, Version version) {
     this.node = node;
@@ -27,18 +26,20 @@ public final class Registration implements AutoCloseable {
 
   /// Confirm that this exact registration remains visible.
   public boolean live() throws InterruptedException {
-    return !closed.get()
-        && node.find().filter(current -> current.version().equals(version)).isPresent();
+    return !closed && node.find().filter(current -> current.version().equals(version)).isPresent();
   }
 
+  /// Release the ticket once. If the session is suspended, resume it and retry the close.
   @Override
-  public void close() {
-    if (closed.getAndSet(true) || node.session.state() != Session.State.CONNECTED) {
+  public synchronized void close() {
+    var state = node.session.state();
+    if (closed || state == Session.State.CLOSED || state == Session.State.EXPIRED) {
       return;
     }
 
     try {
       node.delete(version);
+      closed = true;
     } catch (InterruptedException interrupted) {
       node.session.close();
       Thread.currentThread().interrupt();

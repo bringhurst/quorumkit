@@ -58,6 +58,7 @@ public final class Node<T> {
     if (!path.equals(expected.path())) {
       throw new IllegalArgumentException("Version belongs to another node");
     }
+
     return new Edit(
         kind,
         path,
@@ -84,16 +85,24 @@ public final class Node<T> {
     if (name.isEmpty() || name.contains("/")) {
       throw new IllegalArgumentException("Expected one child name");
     }
+
     return session.node(Tree.child(path, name), codec);
   }
 
   /// A sequential create returns the actual path chosen by the replicated transition.
   public Node<T> createChild(String prefix, T value, Mode mode) throws InterruptedException {
+    var created = createChildVersion(prefix, value, mode);
+    return session.node(created.path(), codec);
+  }
+
+  Version createChildVersion(String prefix, T value, Mode mode) throws InterruptedException {
     var reply = session.mutate(List.of(child(prefix).createEdit(value, mode)));
     if (reply.result() != Result.OK) {
       throw new IllegalStateException("Cannot create " + reply.path());
     }
-    return session.node(reply.path(), codec);
+
+    // A second read could pick up a replacement at the same path.
+    return new Version(reply.path(), reply.revision(), reply.revision());
   }
 
   public Versioned<T> read() throws InterruptedException {
