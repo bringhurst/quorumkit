@@ -20,12 +20,12 @@ public final class CommitPosition {
     return group;
   }
 
-  /// The term in which the leader wrote this entry.
+  /// {@return the term in which the leader wrote this entry}
   public long term() {
     return term;
   }
 
-  /// The entry's position in this group's log, including configuration entries and no-ops.
+  /// {@return the index in this group's log, counting configuration entries and no-ops}
   public long index() {
     return index;
   }

@@ -43,16 +43,30 @@ public final class Coordination {
   @FunctionalInterface
   public interface Endpoint {
     /// Return one JSON reply or fail the request before its deadline.
+    ///
+    /// @param requestJson one request encoded by the session
+    /// @param timeout time left for delivery, execution and the reply
+    /// @return the JSON reply to this request
+    /// @throws InterruptedException if the caller stops waiting. A mutation can still commit.
     String exchange(String requestJson, Duration timeout) throws InterruptedException;
   }
 
   /// Open a new session. A local simulation shares its virtual clock with the client.
+  ///
+  /// @param endpoint local service or an authenticated connection to it
+  /// @return a connected session. Close it when its temporary nodes can go away.
+  /// @throws InterruptedException if interrupted while opening the session
   public static Session connect(Endpoint endpoint) throws InterruptedException {
     return connect(
         endpoint, endpoint instanceof Service service ? service.clock : Deadline::systemMillis);
   }
 
   /// Pass `cluster::nowMillis` when a test wraps the service to delay or drop replies.
+  ///
+  /// @param endpoint route to the service
+  /// @param nowMillis monotonic clock that measures the time spent in endpoint calls
+  /// @return a connected session whose deadlines use that clock
+  /// @throws InterruptedException if interrupted while opening the session
   public static Session connect(Endpoint endpoint, LongSupplier nowMillis)
       throws InterruptedException {
     var open = new Command(Action.OPEN, 0, 0, List.of(), "/", -1);
@@ -67,12 +81,23 @@ public final class Coordination {
   }
 
   /// Look up the current leader without blocking. A request can fail during an election.
+  ///
+  /// @param currentLeader lookup run at the start of each request. Return the local leader or fail
+  ///   promptly.
+  /// @param sessionIdleTimeout how long a session's sequence can stay unchanged before expiry
+  /// @return a service whose host calls [Service#expireIdleSessions] regularly
+  /// @throws IllegalArgumentException if the idle timeout is shorter than a millisecond
   public static Service serve(
       Supplier<Replica<Tree, Command, Reply>> currentLeader, Duration sessionIdleTimeout) {
     return new Service(ignored -> currentLeader.get(), sessionIdleTimeout, Deadline::systemMillis);
   }
 
   /// Drive the service and its local sessions with the same virtual clock as the voters.
+  ///
+  /// @param cluster simulated voters running [Tree#stateMachine()]
+  /// @param sessionIdleTimeout virtual time a session can remain idle before expiry
+  /// @return a service that spends the request deadline on leader lookup and execution
+  /// @throws IllegalArgumentException if the idle timeout is shorter than a millisecond
   public static Service serve(
       Simulation<Tree, Command, Reply> cluster, Duration sessionIdleTimeout) {
     return new Service(cluster::awaitLeader, sessionIdleTimeout, cluster::nowMillis);
@@ -103,6 +128,10 @@ public final class Coordination {
       }
     }
 
+    /// Route the call through one term. A watch that has seen the current revision waits for local
+    /// progress and checks again with a quorum.
+    ///
+    /// @throws IllegalArgumentException if a client tries to expire a session
     @Override
     public String exchange(String requestJson, Duration timeout) throws InterruptedException {
       var deadline = Deadline.after(clock, timeout);
@@ -132,6 +161,13 @@ public final class Coordination {
 
     /// Propose expiry for sessions idle for a full interval. Call regularly with elapsed
     /// milliseconds from one monotonic clock. Simulations can pass [Simulation#nowMillis()].
+    ///
+    /// The first sample starts the interval. A change of term starts a fresh interval for every
+    /// session.
+    ///
+    /// @param nowMillis elapsed milliseconds since a fixed starting point
+    /// @throws IllegalArgumentException if the clock is negative or goes backwards
+    /// @throws InterruptedException if interrupted while reading or expiring sessions
     public synchronized void expireIdleSessions(long nowMillis) throws InterruptedException {
       if (nowMillis < lastSweepMillis) {
         throw new IllegalArgumentException("Clock moved backwards");

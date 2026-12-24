@@ -18,6 +18,10 @@ public final class Election {
   }
 
   /// Look up the first ticket. Its owner can leave between listing and reading.
+  ///
+  /// @return the worker name and ticket version, or empty if the queue is empty or the first ticket
+  ///   vanished
+  /// @throws InterruptedException if interrupted while reading the queue or ticket
   public Optional<Versioned<String>> leader() throws InterruptedException {
     var queue = candidates.list();
     return queue.isEmpty() ? Optional.empty() : queue.getFirst().readIfPresent();
@@ -25,6 +29,13 @@ public final class Election {
 
   /// Publish the worker name and wait for the first position. The timeout covers registration,
   /// queue reads and watches. Withdrawing a ticket after a timeout can take another round trip.
+  ///
+  /// @param workerName value to publish under this session's ticket
+  /// @param timeout time to reach the head of the queue
+  /// @return the winning ticket. Close it to yield the position.
+  /// @throws org.quorumkit.raft.RequestTimeoutException if the wait runs out of time
+  /// @throws IllegalStateException if the ticket disappears or the session can no longer use it
+  /// @throws InterruptedException if interrupted while registering or waiting for a predecessor
   public Registration campaign(String workerName, Duration timeout) throws InterruptedException {
     var deadline = session.deadline(timeout);
     var turn = candidates.register(workerName, deadline);

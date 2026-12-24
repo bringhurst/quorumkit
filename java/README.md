@@ -156,4 +156,10 @@ formats the sources and Java examples in this README, the guide and Javadoc.
 Import each class or static member by name. Spotless rejects wildcard imports
 in both source files and examples.
 
+Use `///` Markdown Javadoc. Start with what the caller can count on.
+Explain what each argument controls, what comes back and how the call can
+fail. For a write, say whether a retry can repeat it. `./gradlew javadoc` runs
+all DocLint checks and treats warnings as errors. Open
+`build/docs/javadoc/index.html` and follow the links as a caller would.
+
 Change dependency versions in [the catalog](gradle/libs.versions.toml).
