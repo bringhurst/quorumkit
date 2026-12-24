@@ -11,6 +11,11 @@ set_target_properties(vote_c PROPERTIES C_STANDARD 11)
 target_link_libraries(vote_c PRIVATE QuorumKit::RaftC)
 add_test(NAME vote_c COMMAND vote_c)
 
+add_executable(paxos_c c/paxos/drawing.c)
+set_target_properties(paxos_c PROPERTIES C_STANDARD 11)
+target_link_libraries(paxos_c PRIVATE QuorumKit::PaxosC)
+add_test(NAME paxos_c COMMAND paxos_c)
+
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
@@ -35,6 +40,6 @@ target_include_directories(revision_simulation PRIVATE ../examples/recipes)
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
-foreach(target vote_c vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} revision_simulation)
+foreach(target vote_c paxos_c vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()

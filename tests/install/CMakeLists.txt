@@ -9,9 +9,14 @@ set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
 add_test(NAME installed_c COMMAND installed_c)
 
+add_executable(installed_paxos_c ../c/paxos/drawing.c)
+set_target_properties(installed_paxos_c PROPERTIES C_STANDARD 11)
+target_link_libraries(installed_paxos_c PRIVATE QuorumKit::PaxosC)
+add_test(NAME installed_paxos_c COMMAND installed_paxos_c)
+
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
-    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::RaftC>"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
 endif()
 
@@ -19,7 +24,7 @@ add_executable(installed_core ../cpp/raft/election_smoke.cpp)
 target_link_libraries(installed_core PRIVATE QuorumKit::RaftCore)
 add_test(NAME installed_core COMMAND installed_core)
 
-set(installed_tests installed_c installed_core)
+set(installed_tests installed_c installed_paxos_c installed_core)
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
   add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)

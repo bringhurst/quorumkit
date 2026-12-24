@@ -1,4 +1,9 @@
 quorumkit_initialize
+quorumkit_paxos_accept
+quorumkit_paxos_learned
+quorumkit_paxos_prepare
+quorumkit_paxos_select
+quorumkit_paxos_valid
 quorumkit_raft_append_entries
 quorumkit_raft_append_local
 quorumkit_raft_append_membership

@@ -44,6 +44,7 @@ add_custom_target(quorumkit_lean_build DEPENDS "${lean_archive}")
 
 add_library(quorumkit_native SHARED
   src/runtime/initialize.c
+  src/paxos/ballot.c
   src/raft/replica.c
 )
 add_dependencies(quorumkit_native quorumkit_lean_build)
@@ -51,7 +52,7 @@ set_target_properties(quorumkit_native PROPERTIES
   C_STANDARD 11
   SOVERSION 2
   BUILD_RPATH "${lean_libdir}"
-  EXPORT_NAME RaftC
+  EXPORT_NAME Native
 )
 target_include_directories(quorumkit_native PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
@@ -59,7 +60,15 @@ target_include_directories(quorumkit_native PUBLIC
 )
 target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/include")
 target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
-add_library(QuorumKit::RaftC ALIAS quorumkit_native)
+
+# Both protocols share one Lean runtime and one process initializer.
+foreach(protocol Paxos Raft)
+  string(TOLOWER "${protocol}" name)
+  add_library(quorumkit_${name}_c INTERFACE)
+  set_target_properties(quorumkit_${name}_c PROPERTIES EXPORT_NAME ${protocol}C)
+  target_link_libraries(quorumkit_${name}_c INTERFACE quorumkit_native)
+  add_library(QuorumKit::${protocol}C ALIAS quorumkit_${name}_c)
+endforeach()
 
 # The Lean archive is an implementation detail of the C library.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -88,7 +97,8 @@ if(QUORUMKIT_INSTALL)
     set_target_properties(quorumkit_native PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
-  install(TARGETS quorumkit_native EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(TARGETS quorumkit_native quorumkit_paxos_c quorumkit_raft_c
+          EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
   install(FILES "${lean_runtime}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(FILES "${lean_prefix}/LICENSE" "${lean_prefix}/LICENSES"

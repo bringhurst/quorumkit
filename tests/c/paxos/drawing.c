@@ -1,0 +1,101 @@
+#include <assert.h>
+
+#include "quorumkit/paxos.h"
+
+// A and B accept Ada. B is the only witness at the second prepare.
+// See examples/paxos/Drawing.lean for the same drawing in Lean.
+static void takeover(void) {
+  const quorumkit_paxos_configuration group = {5, 4, 2};
+  assert(quorumkit_paxos_valid(group));
+  assert(quorumkit_paxos_prepare(0, 1));
+  assert(quorumkit_paxos_accept(1, 0, 1, false));
+  assert(!quorumkit_paxos_learned(group, 1));
+  assert(quorumkit_paxos_learned(group, 3));
+
+  assert(quorumkit_paxos_prepare(1, 2));
+  quorumkit_paxos_promise replies[] = {{2, 2, 0}, {1, 2, 1}, {4, 2, 0}, {3, 2, 0}};
+  uint64_t source = UINT64_MAX;
+  assert(!quorumkit_paxos_select(group, 2, replies, 3, &source));
+  assert(source == UINT64_MAX);
+  assert(quorumkit_paxos_select(group, 2, replies, 4, &source));
+  assert(source == 1);
+
+  // The same prepare covers a second drawing with no prior winner.
+  replies[1].accepted_ballot = 0;
+  assert(quorumkit_paxos_select(group, 2, replies, 4, &source));
+  assert(source == group.size);
+  assert(!quorumkit_paxos_accept(2, 1, 1, true));
+}
+
+static void delayed_replies(void) {
+  const quorumkit_paxos_configuration group = {3, 2, 2};
+  quorumkit_paxos_promise replies[] = {{2, 8, 5}, {0, 8, 3}};
+  uint64_t source = 0;
+  assert(quorumkit_paxos_select(group, 8, replies, 2, &source));
+  assert(source == 2);
+
+  replies[1] = (quorumkit_paxos_promise){0, 7, 3};
+  assert(!quorumkit_paxos_select(group, 8, replies, 2, &source));
+  replies[1] = replies[0];
+  assert(!quorumkit_paxos_select(group, 8, replies, 2, &source));
+  replies[1] = (quorumkit_paxos_promise){3, 8, 6};
+  assert(!quorumkit_paxos_select(group, 8, replies, 2, &source));
+  replies[1] = (quorumkit_paxos_promise){0, 8, 8};
+  assert(!quorumkit_paxos_select(group, 8, replies, 2, &source));
+  assert(source == 2);
+
+  assert(!quorumkit_paxos_learned(group, 9));  // Bit 3 has no peer.
+  assert(!quorumkit_paxos_select(group, 8, NULL, 2, &source));
+  assert(!quorumkit_paxos_select(group, 8, replies, SIZE_MAX, &source));
+  assert(!quorumkit_paxos_select(group, 8, replies, 2, NULL));
+}
+
+// Enumerate every subset of five voters for each safe pair of thresholds.
+// Every member reports a different ballot, so the last responder in this
+// descending list has the oldest vote.
+static void all_quorums(void) {
+  for (uint64_t prepare = 1; prepare <= 5; ++prepare) {
+    for (uint64_t accept = 1; accept <= 5; ++accept) {
+      const quorumkit_paxos_configuration group = {5, prepare, accept};
+      assert(quorumkit_paxos_valid(group) == (prepare + accept > 5));
+      if (prepare + accept <= 5) {
+        continue;
+      }
+
+      for (uint64_t set = 0; set < 32; ++set) {
+        quorumkit_paxos_promise replies[5];
+        size_t count = 0;
+        for (unsigned int id = 5; id > 0; --id) {
+          if (set & (UINT64_C(1) << (id - 1))) {
+            replies[count++] = (quorumkit_paxos_promise){id - 1, 6, id};
+          }
+        }
+
+        uint64_t source = UINT64_MAX;
+        assert(quorumkit_paxos_select(group, 6, replies, count, &source) == (count >= prepare));
+        assert(source == (count >= prepare ? replies[0].peer : UINT64_MAX));
+        assert(quorumkit_paxos_learned(group, set) == (count >= accept));
+      }
+    }
+  }
+}
+
+int main(void) {
+  takeover();
+  delayed_replies();
+  all_quorums();
+
+  assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){5, 3, 2}));
+  assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){0, 0, 0}));
+  assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){65, 33, 33}));
+  assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){3, UINT64_MAX, 1}));
+  assert(quorumkit_paxos_learned((quorumkit_paxos_configuration){64, 64, 1}, UINT64_C(1) << 63));
+
+  assert(!quorumkit_paxos_prepare(8, 8));
+  assert(!quorumkit_paxos_accept(0, 0, 0, true));
+  assert(!quorumkit_paxos_accept(8, 8, 8, false));
+  assert(quorumkit_paxos_accept(8, 8, 8, true));
+  assert(quorumkit_paxos_accept(8, 7, 9, false));
+  assert(!quorumkit_paxos_accept(8, 9, 9, true));
+  return 0;
+}
