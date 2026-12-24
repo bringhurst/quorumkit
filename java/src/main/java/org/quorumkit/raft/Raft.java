@@ -1,7 +1,6 @@
 package org.quorumkit.raft;
 
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
-import com.google.errorprone.annotations.InlineMe;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -142,13 +141,6 @@ public final class Raft {
     durable();
     return new Raft(
         group, peer, Optional.of(List.of()), directory, transport, timeout, /* memory= */ false);
-  }
-
-  /// @deprecated Use [#joinAsLearner()].
-  @InlineMe(replacement = "this.joinAsLearner()")
-  @Deprecated
-  public Raft join() {
-    return joinAsLearner();
   }
 
   /// Start the configured replica. Without [#bootstrap] or [#joinAsLearner], reopen its store. A

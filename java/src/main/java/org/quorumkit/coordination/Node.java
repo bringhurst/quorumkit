@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -127,23 +126,9 @@ public final class Node<T> {
     return observe(-1, Session.DEFAULT_REQUEST_TIMEOUT).current();
   }
 
-  /// @deprecated Use [#readIfPresent()].
-  @InlineMe(replacement = "this.readIfPresent()")
-  @Deprecated
-  public Optional<Versioned<T>> find() throws InterruptedException {
-    return readIfPresent();
-  }
-
   /// List full child paths in lexical order.
   public List<String> childPaths() throws InterruptedException {
     return session.observe(path, -1, Session.DEFAULT_REQUEST_TIMEOUT).childPaths();
-  }
-
-  /// @deprecated Use [#childPaths()].
-  @InlineMe(replacement = "this.childPaths()")
-  @Deprecated
-  public List<String> children() throws InterruptedException {
-    return childPaths();
   }
 
   /// Start observing the value and child paths on the first call to [Watch#next].

@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import com.google.errorprone.annotations.Var;
 import java.time.Duration;
 import java.util.HashMap;
@@ -129,13 +128,6 @@ public final class Coordination {
       }
 
       return Tree.JSON.writeValueAsString(reply);
-    }
-
-    /// @deprecated Use [#expireIdleSessions].
-    @InlineMe(replacement = "this.expireIdleSessions(nowMillis)")
-    @Deprecated
-    public void sweep(long nowMillis) throws InterruptedException {
-      expireIdleSessions(nowMillis);
     }
 
     /// Propose expiry for sessions idle for a full interval. Call regularly with elapsed

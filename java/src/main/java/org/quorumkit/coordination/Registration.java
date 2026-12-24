@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import org.jspecify.annotations.NullMarked;
 
 /// One registration, election term or lock acquisition. Closing the handle removes only this
@@ -26,13 +25,6 @@ public final class Registration implements AutoCloseable {
     return version.creationRevision();
   }
 
-  /// @deprecated Use [#fencingToken()].
-  @InlineMe(replacement = "this.fencingToken()")
-  @Deprecated
-  public long fence() {
-    return fencingToken();
-  }
-
   /// Confirm that this exact registration remains visible. It can expire after the check.
   public boolean isLive() throws InterruptedException {
     return isLive(node.session.deadline(Session.DEFAULT_REQUEST_TIMEOUT));
@@ -45,13 +37,6 @@ public final class Registration implements AutoCloseable {
             .value()
             .filter(current -> current.version().equals(version))
             .isPresent();
-  }
-
-  /// @deprecated Use [#isLive()].
-  @InlineMe(replacement = "this.isLive()")
-  @Deprecated
-  public boolean live() throws InterruptedException {
-    return isLive();
   }
 
   /// Expiry releases the ticket. Resume a suspended session before retrying `close`.

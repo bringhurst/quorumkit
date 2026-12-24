@@ -1,6 +1,5 @@
 package org.quorumkit.raft;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 
@@ -68,13 +67,6 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   /// Save the current state and compact the log through its applied index.
   public void saveSnapshot() throws InterruptedException {
     engine.snapshot();
-  }
-
-  /// @deprecated Use [#saveSnapshot()].
-  @InlineMe(replacement = "this.saveSnapshot()")
-  @Deprecated
-  public void snapshot() throws InterruptedException {
-    saveSnapshot();
   }
 
   /// Release local resources. Membership changes go through [Leadership#removeVoter].

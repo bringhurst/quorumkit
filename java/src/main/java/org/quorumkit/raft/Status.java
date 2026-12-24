@@ -12,8 +12,8 @@ import org.jspecify.annotations.NullMarked;
 /// @param term latest term known to this peer
 /// @param knownLeader last leader ID observed in this term, if any
 /// @param lastIndex last local log index, including entries that may never commit
-/// @param committed highest log index known to have committed
-/// @param applied highest log index applied locally
+/// @param commitIndex highest log index known to have committed
+/// @param appliedIndex highest log index applied locally
 /// @param snapshotIndex last log index covered by the local snapshot
 /// @param configurationIndex log index of the latest voter configuration
 /// @param leaderReady whether this leader has applied its opening entry
@@ -27,8 +27,8 @@ public record Status(
     long term,
     Optional<String> knownLeader,
     long lastIndex,
-    long committed,
-    long applied,
+    long commitIndex,
+    long appliedIndex,
     long snapshotIndex,
     long configurationIndex,
     boolean leaderReady,
@@ -40,16 +40,6 @@ public record Status(
   public Status {
     voters = List.copyOf(voters);
     oldVoters = List.copyOf(oldVoters);
-  }
-
-  /// Highest log index this peer knows has committed.
-  public long commitIndex() {
-    return committed;
-  }
-
-  /// Highest log index reflected in [Replica#readLocal()].
-  public long appliedIndex() {
-    return applied;
   }
 
   /// This peer's role in the current term. Check [Status#voters()] for voting rights.
