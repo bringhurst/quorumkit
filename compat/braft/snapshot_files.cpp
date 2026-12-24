@@ -128,24 +128,28 @@ std::error_code ReadChunk(const SnapshotFiles::OpenPayload& open, const wire::Ge
   }
 
   bytes.resize(allowed);
-  budget.Consume(allowed);
+
   if (file.read) {
+    if (auto ec = file.read(offset, bytes)) {
+      return ec;
+    }
+
     eof = allowed == remaining;
-    return file.read(offset, bytes);
+  } else {
+    std::size_t read = 0;
+    eof = false;
+    if (auto ec = file.read_some(offset, bytes, read, eof)) {
+      return ec;
+    }
+
+    if (read > allowed || (!eof && (read == 0 || read == remaining))) {
+      return std::make_error_code(std::errc::io_error);
+    }
+
+    bytes.resize(read);
   }
 
-  std::size_t read = 0;
-  eof = false;
-  if (auto ec = file.read_some(offset, bytes, read, eof)) {
-    return ec;
-  }
-
-  if (read > allowed || (!eof && (read == 0 || read == remaining))) {
-    return std::make_error_code(std::errc::io_error);
-  }
-
-  budget.Consume(read);
-  bytes.resize(read);
+  budget.Consume(bytes.size());
   return {};
 }
 
