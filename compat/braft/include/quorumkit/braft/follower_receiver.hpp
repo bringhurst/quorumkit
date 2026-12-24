@@ -23,6 +23,8 @@ class ReplicaState;
 
 namespace quorumkit::braft {
 
+using raft::VoterConfiguration;
+
 struct StorageDirectories {
   std::filesystem::path log;
   std::filesystem::path raft_meta;
@@ -35,7 +37,7 @@ struct FollowerOptions {
   std::string group_id;
   std::string local_peer;
   raft::LogPosition snapshot{};
-  raft::VoterConfiguration snapshot_voters;
+  VoterConfiguration snapshot_voters;
   SegmentLog::Options log_options{};
 
   // Use existing storage directories in place of the ones under data_directory.
@@ -152,7 +154,7 @@ class FollowerReceiver final {
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] std::error_code ReadCommitted(uint64_t index, raft::LogEntry& entry) const;
   [[nodiscard]] std::error_code ReadCommitted(int64_t index, StoredLogRecord& record) const;
-  [[nodiscard]] const raft::VoterConfiguration& LatestVoters() const;
+  [[nodiscard]] const VoterConfiguration& LatestVoters() const;
   [[nodiscard]] bool ChangingVoters() const;
   [[nodiscard]] bool CatchingUpVoters() const;
   [[nodiscard]] std::optional<std::string> KnownLeader() const;
