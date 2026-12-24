@@ -1,3 +1,8 @@
+quorumkit_abd_acknowledged
+quorumkit_abd_install
+quorumkit_abd_select
+quorumkit_abd_successor
+quorumkit_abd_valid
 quorumkit_initialize
 quorumkit_paxos_accept
 quorumkit_paxos_learned

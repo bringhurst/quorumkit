@@ -1,4 +1,5 @@
 import QuorumKit.ABD.History.Linearizability
+import QuorumKit.ABD.History.Native
 
 /-!
 # From a sign on disk to a later read
