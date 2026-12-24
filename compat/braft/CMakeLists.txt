@@ -33,10 +33,10 @@ add_library(quorumkit_braft_follower STATIC
   append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
   merged_hard_state.cpp message.cpp peer_id.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
 )
-target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../../cpp/src/raft)
+target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(
   quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
-  PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf
+  PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf $<BUILD_INTERFACE:quorumkit_raft_adapter>
 )
 protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 

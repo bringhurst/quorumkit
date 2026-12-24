@@ -1,0 +1,18 @@
+#include "driver_access.hpp"
+
+#include "quorumkit/replica.hpp"
+
+namespace quorumkit::detail {
+
+std::error_code DriverAccess::GetStatus(const Driver& driver, Status& status) { return driver.GetStatus(status); }
+
+bool DriverAccess::ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now) {
+  Status status;
+  return !driver.GetStatus(status) && driver.ExpectsReply(token, now, status);
+}
+
+void DriverAccess::Drop(Driver& driver, const RequestToken& token) {
+  (void)driver.Complete(driver.now_, token, nullptr);
+}
+
+}  // namespace quorumkit::detail

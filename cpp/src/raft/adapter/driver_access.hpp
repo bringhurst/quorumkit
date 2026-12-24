@@ -1,0 +1,17 @@
+#ifndef QUORUMKIT_DRIVER_ACCESS_HPP
+#define QUORUMKIT_DRIVER_ACCESS_HPP
+
+#include "quorumkit/driver.hpp"
+
+namespace quorumkit::detail {
+
+// Packet adapters check the request ticket before decoding a reply.
+struct DriverAccess {
+  static std::error_code GetStatus(const Driver& driver, Status& status);
+  static bool ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now);
+  static void Drop(Driver& driver, const RequestToken& token);
+};
+
+}  // namespace quorumkit::detail
+
+#endif

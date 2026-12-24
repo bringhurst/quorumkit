@@ -2,8 +2,13 @@ if(NOT TARGET quorumkit_native)
   add_subdirectory(../c quorumkit-c)
 endif()
 
+# The packet driver and follower receiver need these two private headers.
+add_library(quorumkit_raft_adapter INTERFACE)
+target_include_directories(quorumkit_raft_adapter INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/raft/adapter")
+
 add_library(quorumkit_cpp STATIC
   src/raft/driver.cpp
+  src/raft/driver_access.cpp
   src/raft/driver_election.cpp
   src/raft/driver_membership.cpp
   src/raft/driver_reads.cpp
@@ -36,7 +41,7 @@ target_include_directories(quorumkit_core INTERFACE
 target_link_libraries(quorumkit_core INTERFACE QuorumKit::C)
 add_library(QuorumKit::Core ALIAS quorumkit_core)
 
-target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::Core)
+target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::Core $<BUILD_INTERFACE:quorumkit_raft_adapter>)
 
 if(QUORUMKIT_INSTALL)
   install(TARGETS quorumkit_cpp quorumkit_core EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
