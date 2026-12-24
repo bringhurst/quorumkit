@@ -1,16 +1,16 @@
-#include "segment_storage.hpp"
+#include "storage/segment_storage.hpp"
 
 #include <fcntl.h>
 #include <sys/file.h>
 
 #include <algorithm>
 #include <array>
-#include <exception>
 #include <limits>
 #include <utility>
 #include <vector>
 
 #include "configuration_record.hpp"
+#include "entry_kind.hpp"
 #include "hard_state_codec.hpp"
 #include "merged_hard_state.hpp"
 #include "peer_lists.hpp"
@@ -335,32 +335,6 @@ std::error_code ReconcileMetadata(const std::filesystem::path& directory, Merged
 
 }  // namespace
 
-EntryKind ToEntryKind(EntryType type) {
-  switch (type) {
-    case EntryType::kNoOp:
-      return EntryKind::kNoOp;
-    case EntryType::kData:
-      return EntryKind::kData;
-    case EntryType::kConfiguration:
-      return EntryKind::kConfiguration;
-  }
-
-  std::terminate();
-}
-
-EntryType ToEntryType(EntryKind kind) {
-  switch (kind) {
-    case EntryKind::kNoOp:
-      return EntryType::kNoOp;
-    case EntryKind::kData:
-      return EntryType::kData;
-    case EntryKind::kConfiguration:
-      return EntryType::kConfiguration;
-  }
-
-  std::terminate();
-}
-
 StorageDirectories StoragePaths(const FollowerOptions& options) {
   if (options.storage_directories) {
     return *options.storage_directories;
@@ -591,16 +565,3 @@ std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record) {
 }
 
 }  // namespace quorumkit::braft::detail
-
-namespace quorumkit::braft {
-
-std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
-  LogEntry entry;
-  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
-    return ec;
-  }
-
-  return detail::ToStoredRecord(std::move(entry), record);
-}
-
-}  // namespace quorumkit::braft

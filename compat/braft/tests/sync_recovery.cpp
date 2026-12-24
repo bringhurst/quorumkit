@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "../configuration_record.hpp"
-#include "../segment_storage.hpp"
+#include "../storage/segment_storage.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"

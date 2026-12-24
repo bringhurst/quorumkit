@@ -3,7 +3,7 @@
 #include <utility>
 
 #include "../merged_hard_state.hpp"
-#include "../segment_storage.hpp"
+#include "../storage/segment_storage.hpp"
 #include "meta_storage.hpp"
 #include "metadata_paths.hpp"
 

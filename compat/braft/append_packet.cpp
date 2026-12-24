@@ -2,9 +2,9 @@
 #include <new>
 #include <utility>
 
+#include "entry_kind.hpp"
 #include "packets.hpp"
 #include "replica_state.hpp"
-#include "segment_storage.hpp"
 
 namespace quorumkit::braft {
 namespace detail {

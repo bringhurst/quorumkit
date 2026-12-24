@@ -1,5 +1,5 @@
 #include "hard_state_codec.hpp"
-#include "proto_file.hpp"
+#include "storage/proto_file.hpp"
 #include "storage_meta.pb.h"
 
 namespace quorumkit::braft {

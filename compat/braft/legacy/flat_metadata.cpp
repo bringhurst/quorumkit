@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "../hard_state_codec.hpp"
-#include "../segment_storage.hpp"
+#include "../storage/segment_storage.hpp"
 #include "local_path.hpp"
 #include "meta_storage.hpp"
 #include "peer_id.hpp"

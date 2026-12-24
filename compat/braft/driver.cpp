@@ -6,7 +6,7 @@
 #include "driver_access.hpp"
 #include "packets.hpp"
 #include "peer_lists.hpp"
-#include "segment_storage.hpp"
+#include "storage/segment_storage.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {

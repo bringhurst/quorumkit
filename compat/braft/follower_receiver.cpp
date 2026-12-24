@@ -2,9 +2,10 @@
 
 #include <utility>
 
+#include "entry_kind.hpp"
 #include "peer_lists.hpp"
 #include "replica_state.hpp"
-#include "segment_storage.hpp"
+#include "storage/segment_storage.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {
@@ -116,6 +117,15 @@ uint64_t FollowerReceiver::CommitIndex() const { return state_->CommitIndex(); }
 
 std::error_code FollowerReceiver::ReadCommitted(uint64_t index, LogEntry& entry) const {
   return state_->ReadCommitted(index, entry);
+}
+
+std::error_code FollowerReceiver::ReadCommitted(int64_t index, StoredLogRecord& record) const {
+  LogEntry entry;
+  if (auto ec = ReadCommitted(static_cast<uint64_t>(index), entry)) {
+    return ec;
+  }
+
+  return detail::ToStoredRecord(std::move(entry), record);
 }
 
 const VoterConfiguration& FollowerReceiver::LatestVoters() const { return state_->LatestVoters(); }

@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "file.hpp"
+#include "storage/file.hpp"
 #include "snapshot_chunks.hpp"
 #include "snapshot_names.hpp"
 #include "snapshot_payload.hpp"

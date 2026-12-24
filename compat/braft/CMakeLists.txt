@@ -29,9 +29,21 @@ target_include_directories(quorumkit_braft_snapshot PRIVATE "${CMAKE_CURRENT_BIN
 target_link_libraries(quorumkit_braft_snapshot PUBLIC quorumkit_braft_meta PRIVATE protobuf::libprotobuf)
 protobuf_generate(TARGET quorumkit_braft_snapshot APPEND_PATH)
 
+# Include the same storage objects in the SDK archive and the Java bridge.
+add_library(quorumkit_braft_storage OBJECT configuration_record.cpp merged_hard_state.cpp segment_storage.cpp)
+target_include_directories(quorumkit_braft_storage
+  PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/storage"
+  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+)
+target_link_libraries(quorumkit_braft_storage
+  PUBLIC quorumkit_braft_log quorumkit_braft_meta QuorumKit::Core
+  PRIVATE protobuf::libprotobuf
+)
+
 add_library(quorumkit_braft_follower STATIC
-  append_packet.cpp configuration_record.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
-  merged_hard_state.cpp message.cpp peer_id.cpp request_vote.cpp segment_storage.cpp timeout_now.cpp request_vote.proto
+  append_packet.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
+  message.cpp peer_id.cpp request_vote.cpp timeout_now.cpp request_vote.proto
+  $<TARGET_OBJECTS:quorumkit_braft_storage>
 )
 target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(
@@ -42,7 +54,8 @@ protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 
 if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
   find_package(leveldb CONFIG REQUIRED)
-  target_compile_definitions(quorumkit_braft_follower PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+  target_compile_definitions(quorumkit_braft_storage PRIVATE QUORUMKIT_BRAFT_MERGED_META)
+  target_link_libraries(quorumkit_braft_storage PUBLIC leveldb::leveldb)
   target_link_libraries(quorumkit_braft_follower PRIVATE leveldb::leveldb)
 endif()
 

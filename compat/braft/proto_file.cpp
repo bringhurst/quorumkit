@@ -1,4 +1,4 @@
-#include "proto_file.hpp"
+#include "storage/proto_file.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -12,7 +12,7 @@
 #include <span>
 #include <utility>
 
-#include "file.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft::detail {
 namespace {

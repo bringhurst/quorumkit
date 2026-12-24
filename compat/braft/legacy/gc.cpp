@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "../merged_hard_state.hpp"
-#include "../segment_storage.hpp"
+#include "../storage/segment_storage.hpp"
 #include "../snapshot_directories.hpp"
 #include "../snapshot_payload.hpp"
 #include "log_storage.hpp"

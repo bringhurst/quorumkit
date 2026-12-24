@@ -3,7 +3,7 @@
 
 #include "live_internal.hpp"
 #include "peer_endpoint.hpp"
-#include "segment_storage.hpp"
+#include "storage/segment_storage.hpp"
 #include "snapshot_payload.hpp"
 
 namespace quorumkit::braft {

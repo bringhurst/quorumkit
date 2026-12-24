@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "file.hpp"
+#include "storage/file.hpp"
 #include "quorumkit/braft/log_metadata.hpp"
 #include "record_format.hpp"
 #include "segment_records.hpp"

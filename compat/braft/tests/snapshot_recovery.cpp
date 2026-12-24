@@ -18,7 +18,7 @@
 #include "memory_storage.hpp"
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
-#include "../proto_file.hpp"
+#include "../storage/proto_file.hpp"
 #include "../snapshot_chunks.hpp"
 #include "../snapshot_payload.hpp"
 #include "quorumkit/braft/append_entries.hpp"

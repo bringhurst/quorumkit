@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "peer_lists.hpp"
-#include "proto_file.hpp"
+#include "storage/proto_file.hpp"
 #include "snapshot_directories.hpp"
 #include "snapshot_names.hpp"
 #include "storage_meta.pb.h"

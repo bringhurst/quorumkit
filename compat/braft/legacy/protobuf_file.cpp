@@ -8,7 +8,7 @@
 #include <memory>
 #include <typeinfo>
 
-#include "../file.hpp"
+#include "../storage/file.hpp"
 #include "../network_bytes.hpp"
 
 namespace braft {
