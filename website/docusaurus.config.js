@@ -45,6 +45,7 @@ module.exports = {
           label: 'Test and ship',
           activeBaseRegex: '^/docs/(explanation/testing-architecture|benchmarks|how-to/package)',
         },
+        { to: '/docs/paxos', label: 'Paxos', activeBaseRegex: '^/docs/paxos' },
         {
           to: '/docs/raft',
           label: 'Raft',

@@ -22,9 +22,9 @@ It depends what we asked them.
 
 Counting to two only gets us so far.
 
-This is a field guide to the papers. **QuorumKit implements Raft.** The
-other entries are here to compare designs. Some solve quite different
-problems with remarkably similar machinery.
+This is a field guide to the papers. To run the rules in QuorumKit,
+try [a Raft election](../raft/index.md) or [a Paxos drawing](../paxos/index.md).
+The other entries are here to compare designs.
 
 ## Pick a promise
 

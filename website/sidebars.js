@@ -44,6 +44,7 @@ module.exports = {
         'how-to/package',
       ],
     },
+    'paxos/index',
     {
       type: 'category',
       label: 'Raft',

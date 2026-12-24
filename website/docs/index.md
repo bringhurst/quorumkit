@@ -36,9 +36,10 @@ Now suppose C takes the next order. How do we make sure it knows about
 Steve? B has to do something with the information it has. That's where
 we need a protocol.
 
-QuorumKit implements [Raft](./raft/index.md). You can run the shop,
-choose which messages get through and check the rules in Lean. To see
-how other designs use that overlap, [try a few different voting rules](./protocols/quorums.md).
+In [Raft](./raft/index.md), B checks C's log before voting for C.
+In [Paxos](./paxos/index.md), B tells C about Steve when C asks for
+a promise. You can run both rules in Lean. What happens if C never
+hears from B?
 
 ## Where do you want to start?
 
