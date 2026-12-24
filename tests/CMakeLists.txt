@@ -11,6 +11,12 @@ set_target_properties(vote_c PROPERTIES C_STANDARD 11)
 target_link_libraries(vote_c PRIVATE QuorumKit::RaftC)
 add_test(NAME vote_c COMMAND vote_c)
 
+add_executable(abd_c c/abd/sign.c)
+set_target_properties(abd_c PROPERTIES C_STANDARD 11)
+target_compile_options(abd_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(abd_c PRIVATE QuorumKit::AbdC)
+add_test(NAME abd_c COMMAND abd_c)
+
 add_executable(paxos_c c/paxos/drawing.c)
 set_target_properties(paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(paxos_c PRIVATE QuorumKit::PaxosC)

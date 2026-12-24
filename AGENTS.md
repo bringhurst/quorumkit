@@ -22,8 +22,9 @@ machine only after the vote survives a crash.
 - `Raft/History/` models executions and proves properties across steps.
   Only the proof can see the history. Keep the native import graph free of
   history modules and specifications.
-- `c/` owns the Lean runtime. The Raft and Paxos calls have separate
-  headers and targets. `cpp/core/` wraps the Raft C API.
+- `c/` owns the Lean runtime. ABD, Paxos and Raft have separate headers
+  and targets. `c/src/abd/` passes tags and peer numbers to Lean. The host
+  owns the bytes. `cpp/core/` wraps the Raft C API.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
   `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.

@@ -9,6 +9,11 @@ set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
 add_test(NAME installed_c COMMAND installed_c)
 
+add_executable(installed_abd_c ../c/abd/sign.c)
+set_target_properties(installed_abd_c PROPERTIES C_STANDARD 11)
+target_link_libraries(installed_abd_c PRIVATE QuorumKit::AbdC)
+add_test(NAME installed_abd_c COMMAND installed_abd_c)
+
 add_executable(installed_paxos_c ../c/paxos/drawing.c)
 set_target_properties(installed_paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_paxos_c PRIVATE QuorumKit::PaxosC)
@@ -33,7 +38,7 @@ target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve")
 
-set(installed_tests installed_c installed_paxos_c installed_paxos installed_shop installed_core)
+set(installed_tests installed_c installed_abd_c installed_paxos_c installed_paxos installed_shop installed_core)
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
   add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)

@@ -47,6 +47,31 @@ least one of A and B. Follow the [server rule][server] if Ada has
 already written *Shirley* at number 2 when B gets Bo's message. What
 number should B keep? Can it still answer Bo?
 
+## Keep the names in C
+
+Give each reply a row in a table, indexed by the sender. Door C has
+Steve. Bo sends Lean the tag and peer number for each answer. Which
+row does he get back?
+
+```sh
+cmake -S tests -B build/register
+cmake --build build/register --target abd_c
+ctest --test-dir build/register -R '^abd_c$' --output-on-failure
+```
+
+[ReadSign][c-example] links `QuorumKit::AbdC`. It asks B and C for the
+name. Follow `quorumkit_abd_select` in [the header][c-api]. A result of
+`QUORUMKIT_ABD_INCOMPLETE` means Bo still needs replies. On success,
+`source` names C, peer 2, even though C sent the second of two replies.
+The [lookup proof][lookup] checks that Bo can copy just that row.
+
+The host owns the table. It gives each call a fresh sequence number,
+checks the sender and keeps the initial value and writer policy fixed.
+Reserve counters and sequence numbers on disk before sending. The last
+usable number is `INT64_MAX`. Stop on exhaustion or conflicting bytes
+for one tag. Only count a reply after its server has saved the pair
+or a newer one.
+
 ## Put the day back in order
 
 A **register** acts like one variable that readers and writers share.
@@ -146,6 +171,9 @@ want to pick a winner that nobody else can replace?
 [checker]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/history.hpp
 [example]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/Sign.lean
 [server]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Server.lean
+[c-example]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/sign.c
+[c-api]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/abd.h
+[lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Native.lean
 [spec]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AtomicRegister.lean
 [broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/ABD.lean
 [working]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Sign.lean

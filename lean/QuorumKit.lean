@@ -1,4 +1,5 @@
 import QuorumKit.ABD
+import QuorumKit.ABD.Native
 import QuorumKit.Paxos
 import QuorumKit.Paxos.Native
 import QuorumKit.Raft
