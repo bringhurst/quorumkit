@@ -4,7 +4,10 @@ Rename the Moon. Keep the old name on the receipt.
 [What if Bo gets to the counter first?](../website/docs/java/first-order.md)
 
 ```java
-import org.quorumkit.*;
+import org.quorumkit.Codec;
+import org.quorumkit.Raft;
+import org.quorumkit.StateMachine;
+import org.quorumkit.Transition;
 
 void main() throws InterruptedException {
   var shop =

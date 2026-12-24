@@ -15,7 +15,9 @@ Pick a fresh directory each time you run the whole program.
 ```java
 import java.nio.file.Path;
 import java.time.Duration;
-import org.quorumkit.*;
+import org.quorumkit.Codec;
+import org.quorumkit.Raft;
+import org.quorumkit.StateMachine;
 
 void main(String[] args) throws InterruptedException {
   var shop =

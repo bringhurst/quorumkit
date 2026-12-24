@@ -17,7 +17,9 @@ the sale.
 
 ```java
 import java.time.Duration;
-import org.quorumkit.*;
+import org.quorumkit.Codec;
+import org.quorumkit.Simulation;
+import org.quorumkit.StateMachine;
 
 void main() throws InterruptedException {
   var shop = StateMachine.of("Moon", Codec.utf8(), (before, name) -> name);

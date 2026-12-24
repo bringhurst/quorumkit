@@ -20,8 +20,9 @@ is mercifully short on a simulated clock.
 
 ```java
 import java.time.Duration;
-import org.quorumkit.*;
-import org.quorumkit.coordination.*;
+import org.quorumkit.Simulation;
+import org.quorumkit.coordination.Coordination;
+import org.quorumkit.coordination.Tree;
 
 void main() throws InterruptedException {
   var plan = Simulation.group("press").voters("a", "b", "c").seed(42);

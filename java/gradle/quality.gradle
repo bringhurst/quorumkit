@@ -79,17 +79,24 @@ def formatExample = { example ->
 
 spotless {
     java {
-        withinBlocksRegex('javadocExamples', /(?ms)^ *\/\/\/ ```(?:java)?\n(.*?)^ *\/\/\/ ```/, javaBlockFormat) { example ->
+        def codeFence = '(?ms)^ */// ```(?:java)?\n(.*?)^ */// ```'
+        withinBlocksRegex('javadocExamples', codeFence, javaBlockFormat) { example ->
             example.replaceRegex('stripComment', '(?m)^ */// ?', '')
             formatExample(example)
             example.replaceRegex('restoreComment', '(?m)^', '/// ')
         }
         googleJavaFormat(libs.versions.googleJavaFormat.get())
+        forbidWildcardImports()
+
+        // Spotless reports lints on files, not on nested blocks. Javadoc adds a /// prefix.
+        forbidRegex('javadocImports', '(?m)^\\h*///\\h*import\\h+[^;\\n]*\\.\\h*\\*\\h*;',
+            'Import each class or static member by name.')
     }
 
-    format('examples') {
+    format('examples', javaBlockFormat) {
         target 'README.md', fileTree(stagedGuide) { include '*.md' }
         withinBlocks('javaExamples', '```java\n', '```', javaBlockFormat, formatExample)
+        forbidWildcardImports()
     }
 
     groovyGradle {
