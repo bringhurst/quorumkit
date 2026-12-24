@@ -47,7 +47,8 @@ Four. Even if we leave A out, we have to ask B. In this run B reports
 Ada, so the next cashier has to propose Ada too. With more ballots, the
 argument needs an extra step: prove that every intervening higher
 proposal also preserves a value already chosen. See [Paxos Made Simple,
-§2.2][classic].
+§2.2][classic]. [Run the drawing in Lean](../paxos/index.md) and
+follow the proof back to Ada's vote.
 
 [Flexible Paxos][flexible] asks which pairs of quorums need to meet.
 Every later prepare quorum must intersect every earlier accept quorum.
