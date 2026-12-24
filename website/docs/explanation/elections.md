@@ -57,6 +57,8 @@ we get [election safety][election-safety]. Sorry, C.
 
 ## Follow a ballot in Lean
 
+[Run the three requests](./first-vote.md) to see what B remembers.
+
 - [Vote][vote] and [Election][election] implement Raft §5.2 and §5.4.1.
   Compare the last log term first, then the last index.
 - [CampaignWrite][campaign-write] starts from disk voters and a synced

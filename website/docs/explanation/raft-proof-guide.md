@@ -23,6 +23,9 @@ on different things.
 
 ## Follow the protocol
 
+New to Lean? [Spend five minutes with B](./first-vote.md) and run the
+voting rule before the first election.
+
 I'll start by trying to elect two leaders in the same term. If that
 fails, I'll try two different terms. Each time you close a loophole,
 we'll change one thing about the experiment and try again.
