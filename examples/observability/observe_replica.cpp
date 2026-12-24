@@ -115,21 +115,27 @@ bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::o
   auto latest = samples.back();
   int64_t is_leader = latest.role == Role::kLeader;
 
+  // The final flush should sample the gauges once. Set the timer well past the end of this run.
+  otel::sdk::metrics::PeriodicExportingMetricReaderOptions options;
+  options.export_interval_millis = 1h;
+  options.export_timeout_millis = 2s;
+
   // The gauge values outlive the meter provider and its reader.
   otel::sdk::metrics::MeterProvider meters;
   meters.AddMetricReader(std::make_shared<otel::sdk::metrics::PeriodicExportingMetricReader>(
-      otel::exporter::metrics::OStreamMetricExporterFactory::Create(metrics),
-      otel::sdk::metrics::PeriodicExportingMetricReaderOptions{.export_interval_millis = 1h,
-                                                               .export_timeout_millis = 2s}));
+      otel::exporter::metrics::OStreamMetricExporterFactory::Create(metrics), options));
+
   otel::sdk::trace::TracerProvider traces(std::make_unique<otel::sdk::trace::SimpleSpanProcessor>(
       otel::exporter::trace::OStreamSpanExporterFactory::Create(spans)));
   const auto meter = meters.GetMeter("quorumkit");
   const auto tracer = traces.GetTracer("quorumkit");
   const auto logger = spdlog::stderr_logger_mt("quorumkit");
+
   const auto lag_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.apply_lag", "Entries waiting for apply");
   const auto snapshot_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.snapshot_index");
   const auto errors_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.peers_with_errors");
   const auto leader_gauge = meter->CreateInt64ObservableGauge("quorumkit.replica.is_leader");
+
   lag_gauge->AddCallback(ObserveValue, &latest.apply_lag);
   snapshot_gauge->AddCallback(ObserveValue, &latest.snapshot_index);
   errors_gauge->AddCallback(ObserveValue, &latest.peers_with_errors);
