@@ -1,0 +1,89 @@
+# Working on QuorumKit
+
+Start with [one vote](website/docs/explanation/architecture-overview.md).
+Follow it from the host to Lean and back to disk. A grant can leave the
+machine only after the vote survives a crash.
+
+## Where a change belongs
+
+- `lean/QuorumKit/Foundation/` holds mathematics such as majority intersection.
+  Keep the participant type general. Check voter IDs and duplicates in Raft.
+- `lean/QuorumKit/Specification/` states properties of observations. A
+  specification can use the foundations and must stand on its own.
+- `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
+  Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.
+- `Raft/History/` models executions and proves properties across steps.
+  Only the proof can see the history. Keep the native import graph free of
+  history modules and specifications.
+- `c/` owns the Lean runtime and C handles. `cpp/core/` wraps the C API.
+  `cpp/` drives elections, replication, storage and application callbacks.
+- `compat/braft/` owns braft formats and peer behavior. `java/native/`
+  connects the Java FFM client to the driver. Reuse the codecs and stores.
+  Coordination is a Java application of the replicated state machine.
+
+## Write for the next reader
+
+Use the direct style of the Linux kernel mailing list (LKML) in all prose.
+Use short sentences, concrete names and everyday words. Cut filler and
+explain unfamiliar terms. Avoid contrast constructions, em dashes and
+semicolons. Avoid words like “supplies”, “explicit”, “retained” and
+“bounded”. Describe the code as it runs today.
+
+Keep the code simple. Give each function one job the reader can understand,
+test and maintain. Separate logical paragraphs of code with a blank line.
+
+Read the prose from start to finish. Give each paragraph one idea. Lead
+with something the reader knows and use it to explain the next step.
+Read it aloud and smooth out any jumps. This applies to comments, guides,
+API docs, commits and pull requests.
+
+Write code in every language like a textbook. Start a substantial module
+with the question it answers. Give the reader a small example and a
+prediction to check. Arrange the code so the reader can follow the answer.
+Cite the paper, section or figure for a protocol rule. Explain choices where
+they matter. For example, why must this disk write finish before we reply?
+In a proof, say where a witness comes from or why a case matters. Leave
+obvious steps to the code.
+
+State the fault model, voter assumptions and clock assumptions. Keep safety
+and progress claims separate. Use the [proof guide](website/docs/explanation/raft-proof-guide.md)
+to find related results. Prove every step. The audit allows only `propext`,
+`Classical.choice` and `Quot.sound`.
+
+Continue the Moon shop story in the guides. Ask the reader what happens
+when a message arrives late or the power fails. Run the example and check
+the output. See [website/README.md](website/README.md) for navigation.
+
+## Commits and pull requests
+
+Keep each commit focused, buildable and easy to review. Give it a short
+subject that names the change. Use the body for the reason and any history
+the reviewer needs. Keep PRs just as direct. Skip routine test notes in
+both. Mention a test when it explains the bug, a risk or a gap in coverage.
+
+## Check your work
+
+Run commands from the repository root unless a command changes directory.
+
+- `lake build QuorumKit.Raft.History` checks the Raft model and proofs.
+  `lake build HistoryTests` checks the scenarios.
+- `./test.sh` builds the native archive, replays the proofs, audits imports
+  and axioms, runs the Lean examples and tests the C ABI and C++ driver.
+- For storage, transport or driver work, build with
+  `cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON`, then run
+  `cmake --build build --parallel` and
+  `ctest --test-dir build --output-on-failure -L simulation`.
+  Check crash recovery, sanitizer jobs and stock braft interoperability.
+- For packaging, [move the installed SDK](website/docs/how-to/package.md)
+  and link a fresh consumer. Check the overlay in `ports/`.
+- With JDK 25, run `cd java && ./gradlew build && ./test-guide.sh`.
+  Use named imports in code and examples. Keep versions in
+  `java/gradle/libs.versions.toml` and check exceptions in `java/gradle/quality.gradle`.
+- Run `cd website && node --test scripts/benchmarks.test.mjs && npm run build`.
+  Check rendered pages and source links against the checkout.
+
+Give each protocol its own imports, headers, symbols and package names.
+Keep the braft API, packet bytes and disk formats compatible with stock
+braft. Test recovery in both directions. Preserve theorem statements and
+assumptions during moves. Keep behavior changes in separate commits.
+Update links and callers in the commit that moves the code.
