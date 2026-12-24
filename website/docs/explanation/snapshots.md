@@ -74,8 +74,8 @@ are still the host's job.
 So a snapshot remembers who could vote at the cut. What if we
 [replace every one of those voters](./changing-voters.md)?
 
-[snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Snapshot.lean
-[snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotPrefix.lean
-[snapshot-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotRecovery.lean
-[snapshot-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/SnapshotVoters.lean
-[changing-snapshots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingSnapshots.lean
+[snapshot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Snapshot.lean
+[snapshot-prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/SnapshotPrefix.lean
+[snapshot-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/SnapshotRecovery.lean
+[snapshot-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/SnapshotVoters.lean
+[changing-snapshots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/ChangingSnapshots.lean

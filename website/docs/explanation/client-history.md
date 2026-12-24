@@ -80,14 +80,14 @@ paths, including leases. A good run checks one history.
 We've given Ada's second call a new ID. Does it also need a new
 [reply from a voter](./fresh-reads.md)?
 
-[application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
-[state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean
-[client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Client.lean
-[commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/CommitPoint.lean
-[observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ObservationOrder.lean
-[client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientHistory.lean
-[sequential-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/SequentialClient.lean
-[linearizability]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ClientLinearizability.lean
-[fresh-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshClient.lean
-[fresh-schedule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshSchedule.lean
-[fresh-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/FreshOrder.lean
+[application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Application/Model.lean
+[state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Application/StateMachineSafety.lean
+[client-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/Model.lean
+[commit-point]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/CommitPoint.lean
+[observation-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ObservationOrder.lean
+[client-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/ClientHistory.lean
+[sequential-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/SequentialClient.lean
+[linearizability]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/ClientLinearizability.lean
+[fresh-client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/FreshClient.lean
+[fresh-schedule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/FreshSchedule.lean
+[fresh-order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/FreshOrder.lean

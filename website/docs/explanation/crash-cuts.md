@@ -75,7 +75,7 @@ see what the next worker finds.
 We've saved the trouble of reading `a b` to plan every edit. Could we
 [throw those entries away](./snapshots.md) and keep just their effect?
 
-[append-failure]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/AppendFailure.lean
-[append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendStorage.lean
-[append-window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendWindow.lean
-[deferred-append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/DeferredAppend.lean
+[append-failure]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model/AppendFailure.lean
+[append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Persistence/AppendStorage.lean
+[append-window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/AppendWindow.lean
+[deferred-append]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/DeferredAppend.lean

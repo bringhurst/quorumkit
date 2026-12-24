@@ -10,7 +10,7 @@ You'll need [Elan](https://github.com/leanprover/elan). From the root
 of the checkout, run:
 
 ```sh
-lake build QuorumKit.Vote
+lake build QuorumKit.Raft.Vote
 lake env lean examples/FirstVote.lean
 ```
 
@@ -25,12 +25,12 @@ true
 ```
 
 Open `examples/FirstVote.lean`. `import` loads the voting rule.
-`open` lets us write `step` for `QuorumKit.step`.
+`open` lets us write `step` for `QuorumKit.Raft.step`.
 
 ```lean
-import QuorumKit.Vote
+import QuorumKit.Raft.Vote
 
-open QuorumKit
+open QuorumKit.Raft
 
 def b : State :=
   { term := 8, votedFor := none, lastLogTerm := 7, lastLogIndex := 6 }
@@ -111,5 +111,5 @@ One last question. When can B send that yes? `step` returns a value
 in memory. [Fail the disk write](./testing-architecture.md#run-three-crash-tests)
 to see why the driver waits.
 
-[vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
+[vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Vote.lean
 [example]: https://github.com/bringhurst/quorumkit/blob/master/examples/FirstVote.lean

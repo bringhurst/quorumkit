@@ -70,11 +70,11 @@ The host still has to [read at that cursor on the same worker](../reference/read
 And we still owe Ada a round trip. Could we ever use #41? Only if we
 had some other way to rule out an election, such as [a promise to wait](./leases.md).
 
-[read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReadFlightScores.lean
-[read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Read.lean
-[read-contacts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ReadContacts.lean
-[read-quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReadQuorum.lean
-[read-index]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ReadIndex.lean
-[changing-apply]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingApplication.lean
-[changing-read-quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingReadQuorum.lean
-[changing-clients]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingClients.lean
+[read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadFlightScores.lean
+[read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Read.lean
+[read-contacts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadContacts.lean
+[read-quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadQuorum.lean
+[read-index]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadIndex.lean
+[changing-apply]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Application/ChangingApplication.lean
+[changing-read-quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ChangingReadQuorum.lean
+[changing-clients]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Client/ChangingClients.lean

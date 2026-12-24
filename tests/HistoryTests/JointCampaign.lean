@@ -1,6 +1,6 @@
-import QuorumKit.ClusterHistory
+import QuorumKit.Raft.History
 
-namespace QuorumKit.ClusterHistory.Changing.Examples
+namespace QuorumKit.Raft.History.Changing.Examples
 
 def rules : Rules := {
   initial := .stable [1]
@@ -364,4 +364,4 @@ example {run : Run} (played : play interruptedRemoteVote = some run)
 #guard (play (jointCampaign ++ [.drop 0, .crash 2, .restart 2, .start 2 .written])).map (fun run =>
     ((run.cluster.nodes 2).hard.term, run.cluster.grants.take 2 |>.map Grant.term)) = some (3, [3, 2])
 
-end QuorumKit.ClusterHistory.Changing.Examples
+end QuorumKit.Raft.History.Changing.Examples

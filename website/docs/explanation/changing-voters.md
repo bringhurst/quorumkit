@@ -63,8 +63,8 @@ our counterexample.
 
 ## Read it in Lean
 
-Import `QuorumKit.ClusterHistory.Runtime.ChangingVoters`. The namespace
-is `QuorumKit.ClusterHistory.Changing`.
+Import `QuorumKit.Raft.History.Membership.ChangingVoters`. The namespace
+is `QuorumKit.Raft.History.Changing`.
 
 | File | Evidence to follow |
 | --- | --- |
@@ -86,12 +86,12 @@ We know how to [recover the voters from an image](./snapshots.md). If
 the power fails as we write the joint entry, [which list will we find
 beside it](./voter-recovery.md)?
 
-[membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
-[ballots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Ballots.lean
-[changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Model.lean
-[votes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Votes.lean
-[replication]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Replication.lean
-[writes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Writes.lean
-[voter-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Commit.lean
-[winners]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Winners.lean
-[safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Safety.lean
+[membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Membership.lean
+[ballots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Ballots.lean
+[changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Model.lean
+[votes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Votes.lean
+[replication]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Replication.lean
+[writes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Writes.lean
+[voter-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Commit.lean
+[winners]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Winners.lean
+[safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Safety.lean

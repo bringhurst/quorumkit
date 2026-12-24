@@ -72,10 +72,11 @@ Pick a file and move a crash one step earlier. Which check fails first?
 
 ## Read the local rules
 
-To see what a replica can decide without the camera, put Figure 2 of
-the [Raft paper][raft] next to [Replica.lean][replica]. Pick a message
-and work out what the receiver knows when it arrives. You can do the
-same exercise with the [TLA+ model][tla].
+Put Figure 2 of the [Raft paper][raft] next to [Replica.lean][replica].
+B is campaigning in term 8. A sends an append for term 8. B lacks the
+previous entry. Will B reject the append? Will it keep campaigning?
+Make both predictions before you open [the receiver][messages].
+Try the same exercise with the [TLA+ model][tla].
 
 For instance, suppose a leader asks B to take over. B now knows it
 should campaign. It still needs the votes. Or suppose a leader loses
@@ -103,9 +104,10 @@ Once you've seen why a rule works, [try changing it](./reading-list.md).
 For our first round we'll keep the rules and give B a very short memory.
 
 [examples]: https://github.com/bringhurst/quorumkit/tree/master/tests/HistoryTests
-[cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
-[cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
+[cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model.lean
+[cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History.lean
 [raft]: https://raft.github.io/raft.pdf
-[replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Replica.lean
+[replica]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica.lean
+[messages]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica/Messages.lean
 [thesis]: https://web.stanford.edu/~ouster/cgi-bin/papers/OngaroPhD.pdf
 [tla]: https://github.com/ongardie/raft.tla

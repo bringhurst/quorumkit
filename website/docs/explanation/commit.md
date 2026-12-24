@@ -49,8 +49,10 @@ and matching appends can't erase Steve from B before the vote. There
 goes our first counterexample.
 
 This is [leader completeness][leader-completeness], Raft §5.4.3.
-`commit_prefixes_comparable` follows: two commits agree through the
-shorter one. The model here has fixed voters.
+In the [fixed voter model][agreement], `commit_prefixes_comparable`
+tells us that one committed log is a prefix of the other. Which one?
+For our bet it hardly matters. Both cover index 7. The [prefix rule][prefix]
+says the entries there have to match, right down to Ada's order.
 
 ## A trap in the arithmetic
 
@@ -69,9 +71,11 @@ leader's current term. Earlier entries commit along with it.
 prefix. A follower learns commit through an append only as far as that
 request covers. On restart it may have to [learn it again](./crash-cuts.md).
 
-[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Replication/Acknowledgment.lean
-[durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/DurableMatches.lean
-[append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendFlights.lean
-[leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/LeaderCompleteness.lean
-[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Commit.lean
-[cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Commit.lean
+[acknowledgment]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/Acknowledgment.lean
+[durable-matches]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/DurableMatches.lean
+[append-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/AppendFlights.lean
+[leader-completeness]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/LeaderCompleteness.lean
+[agreement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/CommitAgreement.lean
+[prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
+[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Commit.lean
+[cluster-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/Quorum.lean

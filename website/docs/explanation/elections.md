@@ -73,14 +73,14 @@ We'll come back to that shared voter when we [replace B](./changing-voters.md).
 For now A has won term 8. B still has an old log. How much of it can A
 trust after [comparing just two integers](./log-matching.md)?
 
-[vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
-[grants]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/Grants.lean
-[vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/VoteHistory.lean
-[quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Quorum.lean
-[election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/ElectionSafety.lean
-[vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Vote.lean
-[election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Election.lean
-[campaign-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/CampaignWrite.lean
-[vote-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteFlights.lean
-[replica-ballot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReplicaBallot.lean
-[step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/StepFacts.lean
+[vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Persistence/VoteStorage.lean
+[grants]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model/Grants.lean
+[vote-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model/VoteHistory.lean
+[quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Foundation/Majority.lean
+[election-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Election/ElectionSafety.lean
+[vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Vote.lean
+[election]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Election.lean
+[campaign-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Election/CampaignWrite.lean
+[vote-flights]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Election/VoteFlights.lean
+[replica-ballot]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Election/ReplicaBallot.lean
+[step-facts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model/StepFacts.lean
