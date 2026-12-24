@@ -72,6 +72,30 @@ usable number is `INT64_MAX`. Stop on exhaustion or conflicting bytes
 for one tag. Only count a reply after its server has saved the pair
 or a newer one.
 
+## Lose every packet from Ada
+
+Where did Charlie get Steve? Run [the C++ sign][sign] with the
+[installed SDK](../how-to/package.md). Set `CMAKE_PREFIX_PATH` to the
+install directory.
+
+```sh
+cmake -S examples/abd -B build/doors
+cmake --build build/doors
+./build/doors/sign
+```
+
+```text
+Receipts for Ada: 0
+Bo: Steve
+Charlie: Steve
+```
+
+The example keeps three disks in memory. Shut down A after its local
+save. Drop all of Ada's packets. Reopen A for Bo's read through B and A.
+Now shut down A again. Charlie can reach only C and B. Look at the two
+`Deliver` calls after `copy` in `Read`. Which door has to remember Steve
+when Bo goes home?
+
 ## Take a door offline in C++
 
 What if Bo loses power after painting B? Open [the interrupted read][reader].
@@ -206,6 +230,7 @@ Now [try a drawing](../paxos/index.md). What changes when Bo and Ada each
 want to pick a winner that nobody else can replace?
 
 [abd]: https://groups.csail.mit.edu/tds/papers/Attiya/JACM95.pdf
+[sign]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/sign.cpp
 [register]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/abd/register.hpp
 [schedule]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/schedule.cpp
 [reader]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/interrupted-reader.case
