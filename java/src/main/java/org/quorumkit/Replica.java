@@ -1,5 +1,6 @@
 package org.quorumkit;
 
+import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 
@@ -9,11 +10,13 @@ import org.jspecify.annotations.NullMarked;
 /// When the next read goes to a nearby follower, pass along the write receipt:
 ///
 /// ```
-/// var order = leader.submitWithPosition("Steve");
-/// var state = follower.readAtLeast(order.position(), Duration.ofSeconds(2));
+/// var adaReceipt = leader.submitWithPosition("Steve");
+///
+/// // Wait until the follower has applied Ada's sale. Bo may already have bought Shirley.
+/// var currentName = follower.readAtLeast(adaReceipt.position(), Duration.ofSeconds(2));
 /// ```
 ///
-/// The follower may have applied later orders too. Use [#read()] on the leader when the
+/// The follower may have applied later orders too. Use [#readWithQuorum()] on the leader when the
 /// caller needs a linearizable answer.
 @NullMarked
 public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoCloseable {
@@ -26,10 +29,12 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.leaderTerm();
   }
 
+  /// The peer ID for this store, also available after a crash.
   public String localPeer() {
     return engine.config.peer;
   }
 
+  /// Inspect the last local observation without contacting other peers.
   public Status status() {
     return engine.status();
   }
@@ -46,8 +51,8 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
 
   /// Wait for local progress after a status sample. A watch can sample the index before reading,
   /// wait here if the value is unchanged and then repeat its quorum read.
-  public void awaitAppliedAfter(long index, Duration timeout) throws InterruptedException {
-    engine.awaitIndex(Math.incrementExact(index), timeout);
+  public void awaitAppliedAfter(long observedIndex, Duration timeout) throws InterruptedException {
+    engine.awaitIndex(Math.incrementExact(observedIndex), timeout);
   }
 
   /// Fail immediately with [NotLeaderException] if this peer cannot lead now.
@@ -61,11 +66,18 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   }
 
   /// Save the current state and compact the log through its applied index.
-  public void snapshot() throws InterruptedException {
+  public void saveSnapshot() throws InterruptedException {
     engine.snapshot();
   }
 
-  /// Release local resources. Membership changes go through [Leadership#remove].
+  /// @deprecated Use [#saveSnapshot()].
+  @InlineMe(replacement = "this.saveSnapshot()")
+  @Deprecated
+  public void snapshot() throws InterruptedException {
+    saveSnapshot();
+  }
+
+  /// Release local resources. Membership changes go through [Leadership#removeVoter].
   @Override
   public void close() {
     engine.close();

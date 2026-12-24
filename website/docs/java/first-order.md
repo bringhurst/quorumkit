@@ -19,17 +19,24 @@ them hand it back. Save this as `Moon.java` in the `java/` directory of
 [a QuorumKit checkout](https://github.com/bringhurst/quorumkit).
 
 ```java
-import org.quorumkit.*;
+import org.quorumkit.Codec;
+import org.quorumkit.Raft;
+import org.quorumkit.StateMachine;
+import org.quorumkit.Transition;
 
 void main() throws InterruptedException {
-    var shop = StateMachine.withResults("Moon", Codec.utf8(),
-        (before, name) -> new Transition<>(name, before));
+  var moonNames =
+      StateMachine.returningCustomResult(
+          "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 
-    try (var moon = Raft.inMemory("moon").open(shop)) {
-        IO.println(moon.submit("Shirley"));
-        IO.println(moon.submit("Steve"));
-        IO.println(moon.read());
-    }
+  try (var replica = Raft.inMemory("moon").open(moonNames)) {
+    // Each sale puts the previous name on that customer's receipt.
+    IO.println(replica.submit("Shirley")); // Bo buys the first name.
+    IO.println(replica.submit("Steve")); // Ada buys the next one.
+
+    // The astronomers want the name on the sign now.
+    IO.println(replica.readWithQuorum());
+  }
 }
 ```
 
@@ -69,8 +76,8 @@ Bo gets *Moon*. Ada gets *Shirley*. The astronomers get *Steve*.
 
 `submit` waits until the order commits and this replica applies it.
 Even if a third customer gets in before Ada collects her receipt, she
-gets the result of **her** order. `read()` asks a different question:
-what should we put on the sign now?
+gets the result of **her** order. `readWithQuorum()` checks with a
+majority before answering the astronomers.
 
 ## How many times do we print the receipt?
 
@@ -78,7 +85,7 @@ So far there's one voter. It elects itself before `open` returns. Add
 two more voters and all three will run the same transition. A voter
 recovering from a crash may run it again.
 
-Now imagine putting `printer.print(before)` inside that lambda.
+Now imagine putting `printer.print(previousName)` inside that lambda.
 
 Print the result back at the counter. Give each voter the same starting
 state and the same rule for changing it. Use immutable values. If an

@@ -22,12 +22,12 @@ import org.junit.jupiter.api.io.TempDir;
 class ReplicaTest {
   static final Duration WAIT = Duration.ofSeconds(5);
   static final StateMachine<Long, Long, Long> SUMS =
-      StateMachine.of(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
 
   @Test
   void readsUseAQuorumWithoutWritingToTheLog() throws InterruptedException {
     var names =
-        StateMachine.withResults(
+        StateMachine.returningCustomResult(
             "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
     try (var moon = Raft.inMemory("moon").open(names)) {
       var leader = moon.requireLeadership();
@@ -35,10 +35,13 @@ class ReplicaTest {
       assertEquals("Moon", first.result());
       assertEquals(leader.term(), first.position().term());
 
-      assertEquals("月", moon.read());
-      assertEquals("月", leader.read());
-      assertEquals(first.position().index(), moon.status().lastIndex());
-      assertThrows(IllegalStateException.class, moon::snapshot);
+      assertEquals("月", moon.readWithQuorum());
+      assertEquals("月", leader.readWithQuorum());
+      var status = moon.status();
+      assertEquals(first.position().index(), status.lastIndex());
+      assertEquals(status.lastIndex(), status.commitIndex());
+      assertEquals(status.commitIndex(), status.appliedIndex());
+      assertThrows(IllegalStateException.class, moon::saveSnapshot);
     }
   }
 
@@ -53,7 +56,7 @@ class ReplicaTest {
         assertTrue(results.add(call.get()));
       }
 
-      assertEquals(100L, sums.read());
+      assertEquals(100L, sums.readWithQuorum());
     }
   }
 
@@ -63,8 +66,8 @@ class ReplicaTest {
     CommitPosition position;
     try (var replica = local.bootstrap("a").open(SUMS)) {
       replica.awaitLeadership(WAIT).submit(7L);
-      replica.snapshot();
-      assertEquals(replica.status().applied(), replica.status().snapshotIndex());
+      replica.saveSnapshot();
+      assertEquals(replica.status().appliedIndex(), replica.status().snapshotIndex());
 
       position = replica.submitWithPosition(5L).position();
       assertThrows(CompletionException.class, () -> local.open(SUMS));
@@ -92,7 +95,7 @@ class ReplicaTest {
   void aTransitionCannotCloseItsOwnReplica() throws InterruptedException {
     var close = new AtomicReference<Runnable>(() -> {});
     var machine =
-        StateMachine.of(
+        StateMachine.returningNewState(
             0L,
             Codec.int64(),
             (state, delta) -> {
@@ -103,21 +106,21 @@ class ReplicaTest {
     try (var replica = Raft.inMemory("sums").open(machine)) {
       close.set(replica::close);
       assertEquals(3L, replica.submit(3L));
-      assertEquals(3L, replica.read());
+      assertEquals(3L, replica.readWithQuorum());
     }
 
     try (var group = Simulation.group("sums").voters("a").open(machine)) {
       var replica = group.awaitLeader();
       close.set(replica::close);
       assertEquals(3L, replica.submit(3L));
-      assertEquals(3L, replica.read());
+      assertEquals(3L, replica.readWithQuorum());
     }
   }
 
   @Test
   void stopOnApplicationFailure() throws InterruptedException {
     var broken =
-        StateMachine.of(
+        StateMachine.returningNewState(
             0L,
             Codec.int64(),
             (state, delta) -> {

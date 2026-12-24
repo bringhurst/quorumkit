@@ -14,7 +14,7 @@ class StateMachineTest {
   void replayAnOrder() {
     var codec = Codec.utf8().map(Rename::new, Rename::name);
     var shop =
-        StateMachine.withResults(
+        StateMachine.returningCustomResult(
             "Moon", codec, (before, order) -> new Transition<>(order.name(), before));
 
     var command = codec.decode(codec.encode(new Rename("月")));
@@ -26,7 +26,7 @@ class StateMachineTest {
 
   @Test
   void counterReturnsUpdatedState() {
-    var counter = StateMachine.of(0L, Codec.int64(), Long::sum);
+    var counter = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
     var step = counter.apply(1L, 2L);
 
     assertEquals(3L, step.result());

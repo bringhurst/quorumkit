@@ -1,5 +1,6 @@
 package org.quorumkit.coordination;
 
+import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -14,19 +15,23 @@ import org.quorumkit.coordination.Tree.Reply;
 import org.quorumkit.coordination.Tree.Result;
 
 /// One session owns its temporary nodes and serializes mutations. A lost reply suspends writes.
-/// [#resume()] resends the same request number and recovers its receipt. A session can have at
-/// most one such request. Close a session when its work ends so waiters can proceed immediately.
+/// [#resume()] resends the same request number and recovers its receipt. A session can have at most
+/// one such request. Close a session when its work ends so waiters can proceed immediately.
 @NullMarked
 public final class Session implements AutoCloseable {
   /// Only a suspended session can resume. Expiry and close end the session.
   public enum State {
+    /// Ready for requests. The next call may discover expiry.
     CONNECTED,
+    /// One mutation needs a reply. Call [Session#resume()].
     SUSPENDED,
+    /// The service no longer recognizes this session.
     EXPIRED,
+    /// The caller ended local use.
     CLOSED
   }
 
-  static final Duration TIMEOUT = Duration.ofSeconds(5);
+  static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
   private final Coordination.Endpoint endpoint;
   private final long id;
   private final LongSupplier nowMillis;
@@ -44,33 +49,46 @@ public final class Session implements AutoCloseable {
     return Deadline.after(nowMillis, timeout);
   }
 
+  /// Return the client's last known state without contacting the service.
   public State state() {
     return state.get();
   }
 
   /// Describe a path. The first operation on the handle contacts the service.
-  public <T> Node<T> node(String path, Codec<T> codec) {
-    return new Node<>(this, path, codec);
+  public <T> Node<T> node(String path, Codec<T> valueCodec) {
+    return new Node<>(this, path, valueCodec);
   }
 
+  /// Collect checks and edits to commit in one log entry.
   public Transaction transaction() {
     return new Transaction(this);
   }
 
-  public FencedLock lock(String path) {
-    return new FencedLock(election(path));
+  /// Choose the queue for a lock. [FencedLock#acquire] takes a ticket.
+  public FencedLock fencedLock(String queuePath) {
+    return new FencedLock(election(queuePath));
   }
 
-  public Election election(String path) {
-    return new Election(this, path);
+  /// @deprecated Use [#fencedLock].
+  @InlineMe(replacement = "this.fencedLock(queuePath)")
+  @Deprecated
+  public FencedLock lock(String queuePath) {
+    return fencedLock(queuePath);
   }
 
+  /// Elect an application worker from a queue of named candidates.
+  public Election election(String queuePath) {
+    return new Election(this, queuePath);
+  }
+
+  /// Share a signed 64-bit counter at this path.
   public Counter counter(String path) {
     return new Counter(node(path, Codec.int64()));
   }
 
-  public <T> Members<T> members(String path, Codec<T> codec) {
-    return new Members<>(this, path, codec);
+  /// Reserve a directory for membership tickets with values of the same type.
+  public <T> Members<T> members(String directoryPath, Codec<T> memberCodec) {
+    return new Members<>(this, directoryPath, memberCodec);
   }
 
   private void requireConnected() {
@@ -95,7 +113,7 @@ public final class Session implements AutoCloseable {
   }
 
   Reply mutate(List<Edit> edits) throws InterruptedException {
-    return mutate(edits, deadline(TIMEOUT));
+    return mutate(edits, deadline(DEFAULT_REQUEST_TIMEOUT));
   }
 
   synchronized Reply mutate(List<Edit> edits, Deadline deadline) throws InterruptedException {
@@ -123,7 +141,7 @@ public final class Session implements AutoCloseable {
       throw new IllegalStateException("No suspended request");
     }
 
-    var reply = finish(TIMEOUT);
+    var reply = finish(DEFAULT_REQUEST_TIMEOUT);
     return reply.result() == Result.OK ? Optional.of(reply.path()) : Optional.empty();
   }
 
@@ -151,7 +169,8 @@ public final class Session implements AutoCloseable {
     }
 
     try {
-      Coordination.call(endpoint, new Command(Action.CLOSE, id, 0, List.of(), "/", -1), TIMEOUT);
+      Coordination.call(
+          endpoint, new Command(Action.CLOSE, id, 0, List.of(), "/", -1), DEFAULT_REQUEST_TIMEOUT);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
     }

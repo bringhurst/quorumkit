@@ -1,6 +1,7 @@
 package org.quorumkit;
 
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import com.google.errorprone.annotations.InlineMe;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -14,10 +15,12 @@ import org.jspecify.annotations.NullMarked;
 /// Start with one voter. Each addition returns the sum at its own log entry.
 ///
 /// ```
-/// var sums = StateMachine.of(0L, Codec.int64(), Long::sum);
-/// try (var replica = Raft.inMemory("sums").open(sums)) {
-///   long three = replica.submit(3L);
-///   long five = replica.submit(2L);
+/// var orderTotal = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
+///
+/// try (var replica = Raft.inMemory("orders").open(orderTotal)) {
+///   // Each submission returns the total after that batch of orders.
+///   long morningTotal = replica.submit(3L); // 3
+///   long dailyTotal = replica.submit(2L); // 5
 /// }
 /// ```
 ///
@@ -25,19 +28,21 @@ import org.jspecify.annotations.NullMarked;
 /// peers. Keep the description for recovery. Configuration methods return a new description.
 ///
 /// ```
-/// var local = Raft.group("sums").localPeer("a").directory(data).transport(network);
-/// try (var replica = local.bootstrap("a", "b", "c").open(sums)) {
-///   serve(replica);
+/// var peerConfig =
+///     Raft.group("orders").localPeer("a").directory(dataDirectory).transport(peerTransport);
+///
+/// // Bootstrap only on the first start. The store remembers later membership changes.
+/// try (var replica = peerConfig.bootstrap("a", "b", "c").open(orderTotal)) {
+///   serveOrders(replica);
 /// }
 ///
-/// // After a restart, recover the membership from disk.
-/// try (var replica = local.open(sums)) {
-///   serve(replica);
+/// try (var recoveredReplica = peerConfig.open(orderTotal)) {
+///   serveOrders(recoveredReplica);
 /// }
 /// ```
 @NullMarked
 public final class Raft {
-  private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(5);
+  private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
   final String group;
   final String peer;
   final Optional<List<String>> initial;
@@ -63,51 +68,54 @@ public final class Raft {
     this.memory = memory;
   }
 
-  /// Start a disposable voter and wait for its first election.
-  public static Raft inMemory(String group) {
+  /// Configure a disposable voter. Opening it waits for its first election.
+  public static Raft inMemory(String groupId) {
     return new Raft(
-        id(group),
+        id(groupId),
         "local",
         Optional.of(List.of("local")),
         "",
         Optional.empty(),
-        DEFAULT_TIMEOUT,
+        DEFAULT_REQUEST_TIMEOUT,
         /* memory= */ true);
   }
 
   /// Name one history. Use a fresh name when replacing a whole group.
-  public static Raft group(String group) {
+  public static Raft group(String groupId) {
     return new Raft(
-        id(group),
+        id(groupId),
         "",
         Optional.empty(),
         "",
         Optional.empty(),
-        DEFAULT_TIMEOUT,
+        DEFAULT_REQUEST_TIMEOUT,
         /* memory= */ false);
   }
 
-  public Raft localPeer(String peer) {
+  /// Choose the ID other peers use to reach this replica.
+  public Raft localPeer(String peerId) {
     durable();
-    return new Raft(group, id(peer), initial, directory, transport, timeout, /* memory= */ false);
+    return new Raft(group, id(peerId), initial, directory, transport, timeout, /* memory= */ false);
   }
 
-  public Raft directory(Path directory) {
+  /// Give one replica its own directory for the log, term, vote and snapshots.
+  public Raft directory(Path dataDirectory) {
     durable();
     return new Raft(
         group,
         peer,
         initial,
-        directory.toAbsolutePath().toString(),
+        dataDirectory.toAbsolutePath().toString(),
         transport,
         timeout,
         /* memory= */ false);
   }
 
-  public Raft transport(Transport transport) {
+  /// Route messages between peers in this group.
+  public Raft transport(Transport peerTransport) {
     durable();
     return new Raft(
-        group, peer, initial, directory, Optional.of(transport), timeout, /* memory= */ false);
+        group, peer, initial, directory, Optional.of(peerTransport), timeout, /* memory= */ false);
   }
 
   /// Set one deadline for queueing, replication and local application.
@@ -117,29 +125,37 @@ public final class Raft {
   }
 
   /// Create a new store. A second bootstrap of the same store fails.
-  public Raft bootstrap(String... peers) {
+  public Raft bootstrap(String... initialVoters) {
     durable();
     return new Raft(
         group,
         peer,
-        Optional.of(voters(peers)),
+        Optional.of(voters(initialVoters)),
         directory,
         transport,
         timeout,
         /* memory= */ false);
   }
 
-  /// Open an empty learner. Ask the leader to add this peer once it can receive traffic.
-  public Raft join() {
+  /// Configure an empty learner. Once it can receive traffic, call [Leadership#addVoter].
+  public Raft joinAsLearner() {
     durable();
     return new Raft(
         group, peer, Optional.of(List.of()), directory, transport, timeout, /* memory= */ false);
   }
 
-  /// Recover local state. A durable voter can open while the rest of its group is offline.
-  public <S, C, R> Replica<S, C, R> open(StateMachine<S, C, R> machine)
+  /// @deprecated Use [#joinAsLearner()].
+  @InlineMe(replacement = "this.joinAsLearner()")
+  @Deprecated
+  public Raft join() {
+    return joinAsLearner();
+  }
+
+  /// Start the configured replica. Without [#bootstrap] or [#joinAsLearner], reopen its store. A
+  /// durable voter can open while the rest of its group is offline.
+  public <S, C, R> Replica<S, C, R> open(StateMachine<S, C, R> stateMachine)
       throws InterruptedException {
-    Objects.requireNonNull(machine);
+    Objects.requireNonNull(stateMachine);
     if (!memory && (peer.isEmpty() || directory.isEmpty())) {
       throw new IllegalStateException("Choose a local peer and directory");
     }
@@ -155,14 +171,13 @@ public final class Raft {
     var loop = new EventLoop.Live(peer);
     try {
       var replica =
-          loop.start(
-              () ->
-                  Engine.open(
-                      this,
-                      machine,
-                      loop,
-                      ThreadLocalRandom.current().nextLong(),
-                      Optional.empty()));
+          loop.start(() ->
+              Engine.open(
+                  this,
+                  stateMachine,
+                  loop,
+                  ThreadLocalRandom.current().nextLong(),
+                  Optional.empty()));
       if (memory) {
         try {
           replica.awaitLeadership(timeout);

@@ -1,5 +1,6 @@
 package org.quorumkit.coordination;
 
+import com.google.errorprone.annotations.InlineMe;
 import com.google.errorprone.annotations.Var;
 import java.util.HashMap;
 import java.util.List;
@@ -60,6 +61,13 @@ public final class Tree {
   }
 
   /// A service request. Clients build requests through [Session] and [Node].
+  ///
+  /// @param action operation to perform
+  /// @param session session ID, or zero when opening a session
+  /// @param sequence mutation number used to recognize a retry or a renewal
+  /// @param edits checks and changes to apply together
+  /// @param path absolute path to read
+  /// @param after last tree revision seen by a watch, or -1 for an immediate read
   public record Command(
       Action action, long session, long sequence, List<Edit> edits, String path, long after) {
     public Command(
@@ -87,7 +95,12 @@ public final class Tree {
   }
 
   /// A receipt or an observation at a single tree revision.
-  @SuppressWarnings("ImmutableMemberCollection") // Keep the immutable JDK list in the public API.
+  ///
+  /// @param result outcome of the request
+  /// @param revision tree revision at which the service answered the request
+  /// @param path path read, last path edited or path that failed a check
+  /// @param value stored value and version for a read of an existing node
+  /// @param children absolute paths of the node's immediate children, in lexical order
   public record Reply(
       Result result, long revision, String path, Optional<Value> value, List<String> children) {
     public Reply(
@@ -98,6 +111,11 @@ public final class Tree {
       this.value = value;
       this.children = List.copyOf(children);
     }
+
+    /// The same absolute paths a watch reports through [Watch.Observation#childPaths()].
+    public List<String> childPaths() {
+      return children;
+    }
   }
 
   final Image image;
@@ -106,11 +124,18 @@ public final class Tree {
     this.image = image;
   }
 
-  /// Open the same machine on every peer. Only the commands and snapshots cross the wire.
+  /// @deprecated Use [#stateMachine()].
+  @InlineMe(replacement = "Tree.stateMachine()", imports = "org.quorumkit.coordination.Tree")
+  @Deprecated
   public static StateMachine<Tree, Command, Reply> machine() {
+    return stateMachine();
+  }
+
+  /// Open the same machine on every peer. Only the commands and snapshots cross the wire.
+  public static StateMachine<Tree, Command, Reply> stateMachine() {
     var root = new Value("", new Version("/", 0, 0), 0);
     var initial = new Tree(new Image(0, Map.of("/", root), Map.of()));
-    return StateMachine.withResults(initial, codec(Command.class), Tree::apply)
+    return StateMachine.returningCustomResult(initial, codec(Command.class), Tree::apply)
         .snapshotsWith(codec(Image.class).map(Tree::new, tree -> tree.image));
   }
 
@@ -230,7 +255,7 @@ public final class Tree {
       return false;
     }
     if (edit.kind == Kind.SET) {
-      var version = new Version(path, current.version.created(), revision);
+      var version = new Version(path, current.version.creationRevision(), revision);
       nodes.put(path, new Value(edit.data, version, current.owner));
     } else if (edit.kind == Kind.DELETE) {
       if (nodes.keySet().stream().anyMatch(key -> parent(key).equals(path))) {

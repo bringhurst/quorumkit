@@ -24,7 +24,7 @@ class CoordinationTest {
 
   @Test
   void transactionsCompareBothCreationAndChange() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var shop = Coordination.connect(service);
@@ -40,6 +40,11 @@ class CoordinationTest {
                 .commit());
 
         var before = name.read();
+        assertEquals(first.version().creationRevision(), before.version().creationRevision());
+        assertTrue(
+            before.version().lastModifiedRevision() > first.version().lastModifiedRevision());
+        assertFalse(shop.transaction().checkVersion(name, first.version()).commit());
+
         assertFalse(
             shop.transaction().set(name, before.version(), "Sam").create(receipt, "Sam").commit());
         assertEquals(before, name.read());
@@ -54,7 +59,7 @@ class CoordinationTest {
 
   @Test
   void recoverLostSequentialCreateAfterElection() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
       var drop = new AtomicBoolean();
 
@@ -78,42 +83,42 @@ class CoordinationTest {
         assertEquals(Session.State.SUSPENDED, shop.state());
 
         var first = cluster.awaitLeader();
-        first.snapshot();
+        first.saveSnapshot();
         cluster.crash(first);
         String path = shop.resume().orElseThrow();
-        assertEquals(List.of(path), peers.children());
+        assertEquals(List.of(path), peers.childPaths());
         assertEquals("Ada", shop.node(path, Codec.utf8()).read().value());
 
         var recovered = cluster.restart(first.localPeer());
         assertTrue(recovered.status().snapshotIndex() > 0);
-        assertEquals(1L, shop.counter("/count").add(1));
-        assertEquals(3L, shop.counter("/count").add(2));
+        assertEquals(1L, shop.counter("/count").addAndGet(1));
+        assertEquals(3L, shop.counter("/count").addAndGet(2));
       }
     }
   }
 
   @Test
   void expiryRespectsRenewalAndAdvancesTheFence() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var ada = Coordination.connect(service);
           var bo = Coordination.connect(service);
-          var first = ada.lock("/printer").acquire(TTL)) {
-        service.sweep(0);
+          var first = ada.fencedLock("/printer").acquire(TTL)) {
+        service.expireIdleSessions(0);
         assertThrows(
             RequestTimeoutException.class,
-            () -> bo.lock("/printer").acquire(Duration.ofMillis(100)));
+            () -> bo.fencedLock("/printer").acquire(Duration.ofMillis(100)));
         bo.renew();
-        service.sweep(TTL.toMillis());
+        service.expireIdleSessions(TTL.toMillis());
 
         var election = bo.election("/printer");
         try (var second = election.campaign("Bo", TTL)) {
           assertEquals("Bo", election.leader().orElseThrow().value());
-          assertTrue(second.fence() > first.fence());
-          assertThrows(IllegalStateException.class, first::live);
+          assertTrue(second.fencingToken() > first.fencingToken());
+          assertThrows(IllegalStateException.class, first::isLive);
           assertEquals(Session.State.EXPIRED, ada.state());
-          assertTrue(second.live());
+          assertTrue(second.isLive());
         }
       }
     }
@@ -121,18 +126,18 @@ class CoordinationTest {
 
   @Test
   void closingATicketCanBeTheFirstNoticeOfExpiry() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var ada = Coordination.connect(service)) {
-        try (var first = ada.lock("/printer").acquire(TTL)) {
-          service.sweep(cluster.nowMillis());
-          cluster.advance(TTL);
-          service.sweep(cluster.nowMillis());
+        try (var first = ada.fencedLock("/printer").acquire(TTL)) {
+          service.expireIdleSessions(cluster.nowMillis());
+          cluster.advanceTime(TTL);
+          service.expireIdleSessions(cluster.nowMillis());
 
           try (var bo = Coordination.connect(service);
-              var second = bo.lock("/printer").acquire(TTL)) {
-            assertTrue(second.fence() > first.fence());
+              var second = bo.fencedLock("/printer").acquire(TTL)) {
+            assertTrue(second.fencingToken() > first.fencingToken());
           }
 
           assertEquals(Session.State.CONNECTED, ada.state());
@@ -145,7 +150,7 @@ class CoordinationTest {
 
   @Test
   void retryAReleaseAfterResumingTheSession() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
       var drop = new AtomicBoolean();
       Coordination.Endpoint endpoint =
@@ -174,7 +179,7 @@ class CoordinationTest {
 
   @Test
   void aRejectedRegistrationLeavesOtherTicketsAlone() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var shop = Coordination.connect(service);
@@ -183,14 +188,14 @@ class CoordinationTest {
         assertThrows(IllegalStateException.class, () -> missing.register("Bo"));
 
         assertEquals(Session.State.CONNECTED, shop.state());
-        assertTrue(existing.live());
+        assertTrue(existing.isLive());
       }
     }
   }
 
   @Test
   void aDelayedCreateReplyCannotAdoptAnotherRegistration() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var other = Coordination.connect(service)) {
@@ -202,9 +207,9 @@ class CoordinationTest {
         Coordination.Endpoint delayed =
             (request, timeout) -> {
               var reply = service.exchange(request, timeout);
-              if (!replaced.get() && !workers.children().isEmpty()) {
+              if (!replaced.get() && !workers.childPaths().isEmpty()) {
                 replaced.set(true);
-                var ticket = other.node(workers.children().getFirst(), Codec.utf8());
+                var ticket = other.node(workers.childPaths().getFirst(), Codec.utf8());
                 assertTrue(ticket.delete(ticket.read().version()));
                 assertTrue(ticket.create("Bo"));
               }
@@ -214,27 +219,28 @@ class CoordinationTest {
 
         try (var ada = Coordination.connect(delayed, cluster::nowMillis);
             var old = ada.members("/workers", Codec.utf8()).register("Ada")) {
-          assertFalse(old.live());
+          assertFalse(old.isLive());
         }
 
-        assertEquals("Bo", other.node(workers.children().getFirst(), Codec.utf8()).read().value());
+        assertEquals(
+            "Bo", other.node(workers.childPaths().getFirst(), Codec.utf8()).read().value());
       }
     }
   }
 
   @Test
   void anExpiredBudgetCannotWinAnEmptyQueue() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var shop = Coordination.connect(service)) {
-        var lock = shop.lock("/printer");
+        var lock = shop.fencedLock("/printer");
         long start = cluster.nowMillis();
         assertThrows(RequestTimeoutException.class, () -> lock.acquire(Duration.ofMillis(1)));
         assertEquals(start + 1, cluster.nowMillis());
 
         try (var turn = lock.acquire(TTL)) {
-          assertTrue(turn.live());
+          assertTrue(turn.isLive());
         }
       }
     }
@@ -242,7 +248,7 @@ class CoordinationTest {
 
   @Test
   void aLostWithdrawalCannotStrandATicketOnAnActiveSession() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
       var dropNext = new AtomicBoolean();
       Coordination.Endpoint endpoint =
@@ -260,21 +266,21 @@ class CoordinationTest {
           };
 
       try (var ada = Coordination.connect(service);
-          var first = ada.lock("/printer").acquire(TTL);
+          var first = ada.fencedLock("/printer").acquire(TTL);
           var bo = Coordination.connect(endpoint, cluster::nowMillis)) {
-        var lock = bo.lock("/printer");
+        var lock = bo.fencedLock("/printer");
         var failure =
             assertThrows(RequestTimeoutException.class, () -> lock.acquire(Duration.ofMillis(200)));
         assertEquals("Lost withdrawal", failure.getSuppressed()[0].getMessage());
         assertEquals(Session.State.CLOSED, bo.state());
-        assertEquals(List.of(first.path()), ada.node("/printer", Codec.utf8()).children());
+        assertEquals(List.of(first.path()), ada.node("/printer", Codec.utf8()).childPaths());
       }
     }
   }
 
   @Test
   void aWatchCannotOutwaitItsDeadlineDuringAnElection() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var shop = Coordination.connect(service);
@@ -290,7 +296,7 @@ class CoordinationTest {
 
   @Test
   void aWatchSpendsOneBudgetOnItsReadAndWait() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var shop = Coordination.connect(service);
@@ -305,7 +311,7 @@ class CoordinationTest {
 
   @Test
   void watchTracksRegistrationAndRemoval() throws InterruptedException {
-    try (var cluster = PLAN.open(Tree.machine())) {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
       try (var shop = Coordination.connect(service);
@@ -316,10 +322,10 @@ class CoordinationTest {
         try (var registration = shop.members("/printers", Codec.utf8()).register("press-7")) {
           var live = changes.next(TTL);
           assertTrue(live.revision() > initial.revision());
-          assertEquals(List.of(registration.path()), live.children());
+          assertEquals(List.of(registration.path()), live.childPaths());
         }
 
-        assertTrue(changes.next(TTL).children().isEmpty());
+        assertTrue(changes.next(TTL).childPaths().isEmpty());
       }
     }
   }

@@ -24,40 +24,50 @@ Save this as `Cover.java` and run [`moon Cover.java`](./first-order.md#open-for-
 
 ```java
 import java.time.Duration;
-import org.quorumkit.*;
-import org.quorumkit.coordination.*;
+import org.quorumkit.Codec;
+import org.quorumkit.Simulation;
+import org.quorumkit.coordination.Coordination;
+import org.quorumkit.coordination.Tree;
 
 void main() throws InterruptedException {
-    var plan = Simulation.group("art").voters("a", "b", "c").seed(42);
-    var wait = Duration.ofSeconds(2);
+  var artDepartment = Simulation.group("art").voters("a", "b", "c").seed(42);
+  var sessionIdleTimeout = Duration.ofSeconds(30);
+  var watchTimeout = Duration.ofSeconds(2);
 
-    try (var group = plan.open(Tree.machine())) {
-        var service = Coordination.serve(group, Duration.ofSeconds(30));
+  try (var cluster = artDepartment.open(Tree.stateMachine())) {
+    var service = Coordination.serve(cluster, sessionIdleTimeout);
 
-        try (var shop = Coordination.connect(service);
-             var ada = Coordination.connect(service)) {
-            var sign = shop.node("/name", Codec.utf8());
-            sign.create("Steve");
+    try (var shopSession = Coordination.connect(service);
+        var artistSession = Coordination.connect(service)) {
+      // The cashier and the artist see the same sign through separate sessions.
+      var shopSign = shopSession.node("/name", Codec.utf8());
+      shopSign.create("Steve");
 
-            var name = ada.node("/name", Codec.utf8());
-            var cover = ada.node("/cover", Codec.utf8());
+      var coverTitle = artistSession.node("/name", Codec.utf8());
+      var approvedCover = artistSession.node("/cover", Codec.utf8());
 
-            try (var changes = name.watch()) {
-                var first = changes.next(wait).current().orElseThrow();
+      try (var titleChanges = coverTitle.watch()) {
+        var nameAtSketch = titleChanges.next(watchTimeout).current().orElseThrow();
 
-                sign.compareAndSet(first.version(), "Shirley");
-                sign.compareAndSet(sign.read().version(), "Steve");
+        // Two customers arrive while Ada draws the first portrait.
+        shopSign.compareAndSet(nameAtSketch.version(), "Shirley");
+        shopSign.compareAndSet(shopSign.read().version(), "Steve");
 
-                var last = changes.next(wait).current().orElseThrow();
-                IO.println(last.value());
-                IO.println(ada.transaction()
-                    .check(name, first.version())
-                    .create(cover, "portrait-1")
-                    .commit());
-                IO.println(cover.find().isEmpty());
-            }
-        }
+        var nameAtProof = titleChanges.next(watchTimeout).current().orElseThrow();
+        IO.println(nameAtProof.value());
+
+        // Approve the portrait only if it belongs to the original sale.
+        boolean approved =
+            artistSession
+                .transaction()
+                .checkVersion(coverTitle, nameAtSketch.version())
+                .create(approvedCover, "portrait-1")
+                .commit();
+        IO.println(approved);
+        IO.println(approvedCover.readIfPresent().isEmpty());
+      }
     }
+  }
 }
 ```
 
@@ -80,9 +90,9 @@ the version and create the cover in one log entry. The two Steves have
 different versions, so the check fails and `/cover` never gets created.
 Deleting and recreating `/name` would change its version too.
 
-Draw the new customer. Change `first.version()` in `check` to
-`last.version()` and the filename to `"portrait-2"`. Run it again. Now
-the last two lines trade places.
+Draw the new customer. In `checkVersion`, replace `nameAtSketch.version()`
+with `nameAtProof.version()`. Change the filename to `"portrait-2"` and
+run it again. Now the last two lines trade places.
 
 ## What if the reply goes missing?
 

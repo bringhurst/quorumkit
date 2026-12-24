@@ -1,5 +1,6 @@
 package org.quorumkit;
 
+import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,22 +19,27 @@ import org.jspecify.annotations.NullMarked;
 /// the virtual clock through the next timer or packet delivery until the call finishes.
 ///
 /// ```
-/// var sums = StateMachine.of(0L, Codec.int64(), Long::sum);
-/// try (var group = Simulation.group("sums").voters("a", "b", "c").seed(42).open(sums)) {
-///   var first = group.awaitLeader();
-///   var receipt = first.submitWithPosition(3L);
-///   group.crash(first);
+/// var orderTotal = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
+/// var crashTest = Simulation.group("orders").voters("a", "b", "c").seed(42);
 ///
-///   var next = group.awaitLeader();
-///   long total = next.read();
-///   var back = group.restart(first.localPeer());
-///   back.readAtLeast(receipt.position(), Duration.ofSeconds(2));
+/// try (var cluster = crashTest.open(orderTotal)) {
+///   var originalLeader = cluster.awaitLeader();
+///   var batchReceipt = originalLeader.submitWithPosition(3L);
+///   cluster.crash(originalLeader);
+///
+///   // The new leader must know about the batch we acknowledged.
+///   var newLeader = cluster.awaitLeader();
+///   IO.println(newLeader.readWithQuorum()); // 3
+///
+///   // Restart from the same disk and wait for this peer to apply the batch.
+///   var restartedPeer = cluster.restart(originalLeader.localPeer());
+///   restartedPeer.readAtLeast(batchReceipt.position(), Duration.ofSeconds(2));
 /// }
 /// ```
 ///
 /// Run the scenario on one platform thread. A simulated disk keeps completed synchronous writes
 /// through a crash. The transport delays requests and replies independently. An isolated link drops
-/// packets until [#heal()].
+/// packets until [#healNetwork()].
 @NullMarked
 public final class Simulation<S, C, R> implements AutoCloseable {
   private final String group;
@@ -54,8 +60,8 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Choose the group name, initial voters and replay seed.
-  public static Plan group(String group) {
-    return new Plan(Raft.id(group), List.of(), 1);
+  public static Plan group(String groupId) {
+    return new Plan(Raft.id(groupId), List.of(), 1);
   }
 
   /// A reusable schedule description. Each open starts with empty disks.
@@ -70,20 +76,23 @@ public final class Simulation<S, C, R> implements AutoCloseable {
       this.seed = seed;
     }
 
-    public Plan voters(String... peers) {
-      return new Plan(group, Raft.voters(peers), seed);
+    /// Bootstrap the group with these peer IDs in the given order.
+    public Plan voters(String... initialVoters) {
+      return new Plan(group, Raft.voters(initialVoters), seed);
     }
 
-    public Plan seed(long seed) {
-      return new Plan(group, voters, seed);
+    /// Choose the random sequence for election timers and packet delays.
+    public Plan seed(long replaySeed) {
+      return new Plan(group, voters, replaySeed);
     }
 
-    public <S, C, R> Simulation<S, C, R> open(StateMachine<S, C, R> machine) {
+    /// Start all voters with fresh stores and one virtual clock.
+    public <S, C, R> Simulation<S, C, R> open(StateMachine<S, C, R> stateMachine) {
       if (voters.isEmpty()) {
         throw new IllegalStateException("Choose the initial voters");
       }
 
-      var simulation = new Simulation<>(group, seed, machine);
+      var simulation = new Simulation<>(group, seed, stateMachine);
       try {
         for (var peer : voters) {
           simulation.start(peer, voters);
@@ -103,7 +112,8 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     }
 
     var local = Raft.group(group).localPeer(peer).transport(network);
-    var config = voters.isEmpty() ? local.join() : local.bootstrap(voters.toArray(String[]::new));
+    var config =
+        voters.isEmpty() ? local.joinAsLearner() : local.bootstrap(voters.toArray(String[]::new));
     var replica =
         Engine.open(
             config, machine, clock, random.nextLong(), Optional.ofNullable(stores.get(peer)));
@@ -114,18 +124,26 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Start an empty learner before asking the current leader to add it.
-  public Replica<S, C, R> join(String peer) {
-    if (stores.containsKey(peer)) {
+  public Replica<S, C, R> startLearner(String peerId) {
+    if (stores.containsKey(peerId)) {
       throw new IllegalArgumentException("Peer already has a log");
     }
 
-    return start(peer, List.of());
+    return start(peerId, List.of());
   }
 
-  public Replica<S, C, R> peer(String peer) {
-    var replica = running.get(peer);
+  /// @deprecated Use [#startLearner].
+  @InlineMe(replacement = "this.startLearner(peerId)")
+  @Deprecated
+  public Replica<S, C, R> join(String peerId) {
+    return startLearner(peerId);
+  }
+
+  /// Look up a running replica by its peer ID.
+  public Replica<S, C, R> peer(String peerId) {
+    var replica = running.get(peerId);
     if (replica == null) {
-      throw new IllegalArgumentException("No running peer " + peer);
+      throw new IllegalArgumentException("No running peer " + peerId);
     }
 
     return replica;
@@ -164,27 +182,44 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     record("crash " + replica.localPeer());
   }
 
-  public Replica<S, C, R> restart(String peer) {
-    if (!stores.containsKey(peer)) {
-      throw new IllegalArgumentException("No disk for " + peer);
+  /// Reopen a crashed peer on its original disk.
+  public Replica<S, C, R> restart(String peerId) {
+    if (!stores.containsKey(peerId)) {
+      throw new IllegalArgumentException("No disk for " + peerId);
     }
 
-    return start(peer, List.of());
+    return start(peerId, List.of());
   }
 
-  public void isolate(String peer) {
-    network.isolated.add(peer(peer).localPeer());
-    record("isolate " + peer);
+  /// Drop packets to and from a peer while its clock keeps running.
+  public void isolate(String peerId) {
+    network.isolated.add(peer(peerId).localPeer());
+    record("isolate " + peerId);
   }
 
-  public void heal() {
+  /// Reconnect all isolated peers. Crashed peers still need [#restart].
+  public void healNetwork() {
     network.isolated.clear();
     record("heal");
   }
 
   /// Process every event through the target time, including new deliveries scheduled along the way.
-  public void advance(Duration elapsed) {
+  public void advanceTime(Duration elapsed) {
     clock.runUntil(Math.addExact(clock.now(), Raft.millis(elapsed)), () -> false);
+  }
+
+  /// @deprecated Use [#healNetwork()].
+  @InlineMe(replacement = "this.healNetwork()")
+  @Deprecated
+  public void heal() {
+    healNetwork();
+  }
+
+  /// @deprecated Use [#advanceTime].
+  @InlineMe(replacement = "this.advanceTime(elapsed)")
+  @Deprecated
+  public void advance(Duration elapsed) {
+    advanceTime(elapsed);
   }
 
   /// Read the same virtual clock used for elections and message delivery.
@@ -201,6 +236,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     trace.add(clock.now() + " " + event);
   }
 
+  /// Stop all peers and discard the simulated disks.
   @Override
   public void close() {
     clock.checkBlocking();
@@ -253,18 +289,17 @@ public final class Simulation<S, C, R> implements AutoCloseable {
             if (receiver != null) {
               receiver
                   .receive(from, request)
-                  .whenComplete(
-                      (value, failure) ->
-                          deliver(
-                              to,
-                              from,
-                              () -> {
-                                if (failure == null) {
-                                  reply.complete(value);
-                                } else {
-                                  reply.completeExceptionally(failure);
-                                }
-                              }));
+                  .whenComplete((value, failure) ->
+                      deliver(
+                          to,
+                          from,
+                          () -> {
+                            if (failure == null) {
+                              reply.complete(value);
+                            } else {
+                              reply.completeExceptionally(failure);
+                            }
+                          }));
             }
           });
 

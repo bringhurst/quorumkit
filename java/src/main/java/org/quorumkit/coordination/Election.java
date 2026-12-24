@@ -20,20 +20,20 @@ public final class Election {
   /// Look up the first ticket. Its owner can leave between listing and reading.
   public Optional<Versioned<String>> leader() throws InterruptedException {
     var queue = candidates.list();
-    return queue.isEmpty() ? Optional.empty() : queue.getFirst().find();
+    return queue.isEmpty() ? Optional.empty() : queue.getFirst().readIfPresent();
   }
 
   /// Publish the worker name and wait for the first position. The timeout covers registration,
   /// queue reads and watches. Withdrawing a ticket after a timeout can take another round trip.
-  public Registration campaign(String worker, Duration timeout) throws InterruptedException {
+  public Registration campaign(String workerName, Duration timeout) throws InterruptedException {
     var deadline = session.deadline(timeout);
-    var turn = candidates.register(worker, deadline);
+    var turn = candidates.register(workerName, deadline);
 
     try {
       while (true) {
         var queue = candidates.list(deadline);
         int rank = queue.stream().map(Node::path).toList().indexOf(turn.path());
-        if (rank == 0 && turn.live(deadline)) {
+        if (rank == 0 && turn.isLive(deadline)) {
           return turn;
         }
 

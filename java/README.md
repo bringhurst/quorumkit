@@ -4,22 +4,27 @@ Rename the Moon. Keep the old name on the receipt.
 [What if Bo gets to the counter first?](../website/docs/java/first-order.md)
 
 ```java
-import org.quorumkit.*;
+import org.quorumkit.Codec;
+import org.quorumkit.Raft;
+import org.quorumkit.StateMachine;
+import org.quorumkit.Transition;
 
 void main() throws InterruptedException {
-    var shop = StateMachine.withResults("Moon", Codec.utf8(),
-        (before, name) -> new Transition<>(name, before));
+  var moonNames =
+      StateMachine.returningCustomResult(
+          "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 
-    try (var moon = Raft.inMemory("moon").open(shop)) {
-        IO.println(moon.submit("Steve"));  // Moon
-        IO.println(moon.read());           // Steve
-    }
+  try (var replica = Raft.inMemory("moon").open(moonNames)) {
+    // Ada takes home the old name. The astronomers see the new one.
+    IO.println(replica.submit("Steve")); // Moon
+    IO.println(replica.readWithQuorum()); // Steve
+  }
 }
 ```
 
 The voter elects itself and commits its first entry before `open` returns.
-`submit` waits for commit and local application. `read` confirms a fresh quorum.
-Use `readLocal` when a stale answer is fine.
+`submit` waits for commit and local application. `readWithQuorum` confirms a
+fresh quorum. Use `readLocal` when a stale answer is fine.
 
 ## Build and run
 
@@ -49,15 +54,20 @@ Open `build/docs/javadoc/index.html` for the API. Start with
 ## Keep an order through a crash
 
 ```java
-try (var group = Simulation.group("moon").voters("a", "b", "c").seed(42).open(shop)) {
-    var first = group.awaitLeader();
-    var receipt = first.submitWithPosition("Steve");
-    group.crash(first);
+var crashTest = Simulation.group("moon").voters("a", "b", "c").seed(42);
+var catchUpTimeout = Duration.ofSeconds(2);
 
-    var next = group.awaitLeader();
-    IO.println(next.read());  // Steve
-    var back = group.restart(first.localPeer());
-    back.readAtLeast(receipt.position(), java.time.Duration.ofSeconds(2));
+try (var cluster = crashTest.open(moonNames)) {
+  var originalLeader = cluster.awaitLeader();
+  var adaReceipt = originalLeader.submitWithPosition("Steve");
+  cluster.crash(originalLeader);
+
+  // The new leader can answer before the original voter comes back.
+  var newLeader = cluster.awaitLeader();
+  IO.println(newLeader.readWithQuorum()); // Steve
+
+  var restartedPeer = cluster.restart(originalLeader.localPeer());
+  restartedPeer.readAtLeast(adaReceipt.position(), catchUpTimeout);
 }
 ```
 
@@ -78,21 +88,25 @@ Give each peer its own data directory and an authenticated
 example. Each replica owns one platform thread. Callers can use virtual threads.
 
 ```java
-var local = Raft.group("moon").localPeer("a").directory(data).transport(network);
-try (var moon = local.bootstrap("a", "b", "c").open(shop)) {
-    serve(moon);
+var peerConfig =
+    Raft.group("moon").localPeer("a").directory(dataDirectory).transport(peerTransport);
+
+// Bootstrap just once. Later starts recover the voter list from disk.
+try (var replica = peerConfig.bootstrap("a", "b", "c").open(moonNames)) {
+  serveOrders(replica);
 }
 ```
 
 Bootstrap once on each voter. [Reopen the store](../website/docs/java/restart.md)
-with `local.open(shop)`. Use a new group name for a new history.
+with `peerConfig.open(moonNames)`. Use a new group name for a new history.
 
-`local.join().open(shop)` starts a learner. Add it through `leader.add(peer, timeout)`
-on a [Leadership](src/main/java/org/quorumkit/Leadership.java) handle. A handle
+On a fresh peer, `peerConfig.joinAsLearner().open(moonNames)` starts a
+learner. Call `leadership.addVoter(learnerId, membershipTimeout)` on the
+leader. A [Leadership](src/main/java/org/quorumkit/Leadership.java) handle
 belongs to one term. Close a replica to release its store.
 
 Keep transitions deterministic and safe to replay. Pass a state codec to
-`snapshotsWith` on all peers before calling `snapshot`. A snapshot travels as
+`snapshotsWith` on all peers before calling `saveSnapshot`. A snapshot travels as
 one packet. Size the transport and heap for the whole image.
 
 A rejected command never entered the log. An interrupted wait or an
@@ -101,18 +115,21 @@ store the receipt in replicated state before adding retries.
 
 ## Coordinate workers
 
-Run [Tree.machine()](src/main/java/org/quorumkit/coordination/Tree.java) in one
+Run [Tree.stateMachine()](src/main/java/org/quorumkit/coordination/Tree.java) in one
 group. Expose [Coordination.serve](src/main/java/org/quorumkit/coordination/Coordination.java)
 over a trusted endpoint. Authenticate callers and bind each to its session.
-Call `sweep` regularly with elapsed milliseconds. Renew idle sessions before
-the timeout. A new leader allows each session a full renewal interval.
+Call `expireIdleSessions` regularly with elapsed milliseconds. Renew idle
+sessions before the timeout. A new leader allows each session a full renewal
+interval.
 
 ```java
-try (var shop = Coordination.connect(endpoint)) {
-    var name = shop.node("/name", Codec.utf8());
-    name.create("Moon");
-    var before = name.read();
-    name.compareAndSet(before.version(), "Steve");
+try (var shopSession = Coordination.connect(endpoint)) {
+  var moonName = shopSession.node("/name", Codec.utf8());
+  moonName.create("Moon");
+
+  // A later sale must not overwrite a change we haven't seen.
+  var previousName = moonName.read();
+  boolean sold = moonName.compareAndSet(previousName.version(), "Steve");
 }
 ```
 
@@ -122,10 +139,10 @@ elections, counters and registrations use the same tree operations.
 [Hand over the printer](../website/docs/java/printer.md) to see why the
 printer itself must check every fence.
 
-In a simulation, use `Coordination.serve(group, idleTimeout)`. The service
-and its local sessions share the voters' clock. If a test wraps the service
-to lose a reply, pass `group::nowMillis` to `Coordination.connect` as its
-second argument.
+In a simulation, use `Coordination.serve(cluster, sessionIdleTimeout)`.
+The service and its local sessions share the voters' clock. If a test wraps
+the service to lose a reply, pass `cluster::nowMillis` to
+`Coordination.connect` as its second argument.
 
 ## Check a change
 
@@ -135,4 +152,8 @@ After `./gradlew build`, run `./test-guide.sh` to check the programs in the
 `./gradlew check` runs JUnit 5, seeded simulation, Javadoc, Error Prone, the
 Checker Framework nullness checker, SpotBugs and Spotless. It also inspects the
 standalone jar and reruns the tree tests against that jar. `./gradlew spotlessApply`
-formats the sources. Change dependency versions in [the catalog](gradle/libs.versions.toml).
+formats the sources and Java examples in this README, the guide and Javadoc.
+Import each class or static member by name. Spotless rejects wildcard imports
+in both source files and examples.
+
+Change dependency versions in [the catalog](gradle/libs.versions.toml).

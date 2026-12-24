@@ -30,14 +30,13 @@ interface EventLoop {
 
   default <T> T start(Supplier<T> action) {
     var result = new CompletableFuture<T>();
-    post(
-        () -> {
-          try {
-            result.complete(action.get());
-          } catch (Throwable failure) {
-            result.completeExceptionally(failure);
-          }
-        });
+    post(() -> {
+      try {
+        result.complete(action.get());
+      } catch (Throwable failure) {
+        result.completeExceptionally(failure);
+      }
+    });
 
     return result.join();
   }
@@ -77,11 +76,10 @@ interface EventLoop {
     @Override
     public void post(Runnable action) {
       try {
-        executor.execute(
-            () -> {
-              owner = Thread.currentThread();
-              action.run();
-            });
+        executor.execute(() -> {
+          owner = Thread.currentThread();
+          action.run();
+        });
       } catch (RejectedExecutionException closed) {
         throw new IllegalStateException("Replica closed", closed);
       }
