@@ -13,15 +13,18 @@ import org.jspecify.annotations.NullMarked;
 /// The live loop queues work on one platform thread. Simulation drives the same work in time order.
 @NullMarked
 interface EventLoop {
+  /// Elapsed milliseconds on this loop's clock. Use the same clock for every deadline.
   long now();
 
+  /// Queue an action for the owner to run after the current event.
   void post(Runnable action);
 
+  /// Schedule an action at an absolute time on this clock. Run the returned action to cancel it.
   Runnable schedule(long at, Runnable action);
 
   void shutdown();
 
-  // Check before queuing work. In particular, a close cannot join its own thread.
+  /// Check before queuing work. A close that joins its own thread would wait forever.
   void checkBlocking();
 
   default void awaitStop(CompletableFuture<Boolean> stopped) {
@@ -41,6 +44,8 @@ interface EventLoop {
     return result.join();
   }
 
+  /// Wait with whatever time remains after queueing. A simulation runs the intervening events on
+  /// the caller's thread to make progress toward the same deadline.
   default <T> T await(CompletableFuture<T> result, long deadline) throws InterruptedException {
     try {
       return result.get(Math.max(0, deadline - now()), TimeUnit.MILLISECONDS);

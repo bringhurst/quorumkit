@@ -46,6 +46,13 @@ public final class StateMachine<S, C, R> {
   }
 
   /// Return the new state as the receipt for each command.
+  ///
+  /// @param <S> state and result type
+  /// @param <C> command type
+  /// @param initialState state before any command has run
+  /// @param commandCodec format all voters use to store and replay commands
+  /// @param applyCommand compute the next state from the current state and one command
+  /// @return a machine that gives the caller the state it just published
   public static <S, C> StateMachine<S, C, S> returningNewState(
       S initialState, Codec<C> commandCodec, BiFunction<S, C, S> applyCommand) {
     Objects.requireNonNull(applyCommand);
@@ -60,22 +67,37 @@ public final class StateMachine<S, C, R> {
   }
 
   /// Separate the state kept for the next command from the result sent to the caller.
+  ///
+  /// @param <S> state visible to readers
+  /// @param <C> command written to the log
+  /// @param <R> result of applying one command
+  /// @param initialState state before any command has run
+  /// @param commandCodec format all voters use to store and replay commands
+  /// @param applyCommand compute the next state and the caller's answer in one step
+  /// @return a machine whose receipts come from [Transition#result()]
   public static <S, C, R> StateMachine<S, C, R> returningCustomResult(
       S initialState, Codec<C> commandCodec, BiFunction<S, C, Transition<S, R>> applyCommand) {
     return new StateMachine<>(initialState, commandCodec, applyCommand, Optional.empty());
   }
 
   /// Teach each peer how to save and restore state before enabling [Replica#saveSnapshot()].
+  ///
+  /// @param snapshotCodec format for the entire state at an applied index
+  /// @return a machine with the same transition and snapshot support
   public StateMachine<S, C, R> snapshotsWith(Codec<S> snapshotCodec) {
     return new StateMachine<>(initial, commands, step, Optional.of(snapshotCodec));
   }
 
-  /// The state before the first command or snapshot.
+  /// {@return the starting state used when the replica has no snapshot}
   public S initialState() {
     return initial;
   }
 
   /// Run one step in a unit test. This needs only Java.
+  ///
+  /// @param state state before the step
+  /// @param command command to apply once
+  /// @return the next state and the result, without opening a replica
   public Transition<S, R> apply(S state, C command) {
     return Objects.requireNonNull(step.apply(state, command));
   }

@@ -36,6 +36,7 @@ public record Status(
     boolean transferring,
     List<String> voters,
     List<String> oldVoters) {
+  /// Capture both voter lists so a later membership change cannot alter this observation.
   @SuppressWarnings("Var") // A compact constructor copies the lists before the fields are assigned.
   public Status {
     voters = List.copyOf(voters);

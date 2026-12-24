@@ -5,7 +5,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.NullMarked;
 
-/// The sequence breaks ties between deliveries at the same virtual millisecond.
+/// Which comes first when a heartbeat and an election timer both arrive at millisecond 500? Run the
+/// one scheduled first. Recording that order lets the same workload replay a tie.
 @NullMarked
 final class Timeline implements EventLoop {
   private record Event(long at, long sequence, Runnable action) implements Comparable<Event> {

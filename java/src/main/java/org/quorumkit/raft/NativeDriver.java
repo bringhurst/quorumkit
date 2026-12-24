@@ -103,6 +103,8 @@ final class NativeDriver implements AutoCloseable {
     }
   }
 
+  /// The bridge owns the reply until the next call. A positive size counts response bytes. A
+  /// negative size gives the length of a UTF-8 error message. Copy either before returning.
   Response call(long now, Op op, Request request) {
     checkOwner();
 
@@ -130,6 +132,8 @@ final class NativeDriver implements AutoCloseable {
     }
   }
 
+  /// Write the fields that `java/native/bridge.cpp` reads for one operation. Integers use network
+  /// byte order. A string carries its byte count and a final payload uses the rest.
   static final class Request extends ByteArrayOutputStream {
     @CanIgnoreReturnValue
     Request number(long value) {
@@ -162,6 +166,8 @@ final class NativeDriver implements AutoCloseable {
     }
   }
 
+  /// Read the common header once. Leave the cursor at the first application event so the engine can
+  /// apply commands in order and then dispatch the outgoing packets.
   static final class Response {
     final Cursor events;
     final int code;
