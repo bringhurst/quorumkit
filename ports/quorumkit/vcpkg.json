@@ -1,8 +1,8 @@
 {
   "name": "quorumkit",
   "version-date": "2026-12-24",
-  "port-version": 1,
-  "description": "Raft with a Lean core, a C ABI, and a C++20 driver",
+  "port-version": 2,
+  "description": "Paxos and Raft with Lean rules, a C ABI and C++20 drivers",
   "homepage": "https://quorumkit.org",
   "license": "Apache-2.0",
   "supports": "native & (linux | osx) & (x64 | arm64)",
