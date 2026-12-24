@@ -18,6 +18,7 @@
 #include "../../../tests/memory_storage.hpp"
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
+#include "../proto_file.hpp"
 #include "../snapshot_chunks.hpp"
 #include "../snapshot_payload.hpp"
 #include "quorumkit/braft/append_entries.hpp"
@@ -26,6 +27,7 @@
 #include "quorumkit/braft/snapshot_download.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "snapshot_transfer.pb.h"
+#include "storage_meta.pb.h"
 
 namespace {
 
@@ -86,6 +88,62 @@ void RejectMetadataAsPayload() {
 
   manifest.files.front().name = "nested/__raft_snapshot_meta";
   assert(!compat::EncodeRemoteSnapshotManifest(manifest, encoded));
+}
+
+void CheckSnapshotTransferLimits() {
+  compat::SnapshotManifest manifest{.index = 4, .term = 2, .peers = {"127.0.0.1:5000:0"}, .old_peers = {}, .files = {}};
+  for (std::size_t i = 0; i < compat::kMaxSnapshotFiles; ++i) {
+    manifest.files.push_back({.name = std::to_string(i) + "/empty", .user_meta = {}, .source = {}, .checksum = {}});
+  }
+
+  std::string payload;
+  assert(!compat::EncodeRemoteSnapshotManifest(manifest, payload));
+  compat::SnapshotManifest decoded;
+  assert(!compat::DecodeRemoteSnapshotManifest(payload, decoded));
+  assert(decoded.files.size() == manifest.files.size());
+
+  // Add a file under an existing directory without going through the encoder.
+  quorumkit::compat::wire::LocalSnapshotMeta message;
+  assert(message.ParseFromString(payload));
+  message.add_files()->set_name("0/extra");
+  assert(message.SerializeToString(&payload));
+  assert(payload.size() < compat::kMaxSnapshotManifestBytes);
+  assert(compat::DecodeRemoteSnapshotManifest(payload, decoded) == std::errc::illegal_byte_sequence);
+  assert(decoded.files.size() == manifest.files.size() && decoded.files.front().name == "0/empty");
+
+  manifest.files.front().name = "0/extra/empty";
+  assert(compat::EncodeRemoteSnapshotManifest(manifest, payload) == std::errc::invalid_argument);
+
+  for (std::size_t i = 0; i < manifest.files.size(); ++i) {
+    auto& name = manifest.files[i].name;
+    name = "shared/" + std::to_string(i) + "-";
+    name.resize(compat::kMaxSnapshotNameBytes / manifest.files.size(), 'x');
+  }
+
+  assert(!compat::EncodeRemoteSnapshotManifest(manifest, payload));
+  manifest.files.back().name += 'x';
+  assert(compat::EncodeRemoteSnapshotManifest(manifest, payload) == std::errc::invalid_argument);
+
+  manifest.files.resize(1);
+  auto& path = manifest.files.front().name;
+  path = "root";
+  for (std::size_t i = 1; i < compat::kMaxSnapshotPathComponents; ++i) {
+    path += "/d";
+  }
+
+  assert(!compat::EncodeRemoteSnapshotManifest(manifest, payload));
+  path += "/extra";
+  assert(compat::EncodeRemoteSnapshotManifest(manifest, payload) == std::errc::invalid_argument);
+
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-manifest.XXXXXX").string();
+  assert(mkdtemp(pattern.data()));
+  assert(compat::SaveSnapshotManifest(pattern, manifest) == std::errc::invalid_argument);
+
+  // An older release could have written a larger manifest.
+  assert(!compat::detail::WriteProtoFile(pattern, "__raft_snapshot_meta", message.SerializeAsString()));
+  assert(!compat::LoadSnapshotManifest(pattern, decoded));
+  assert(decoded.files.size() == compat::kMaxSnapshotFiles + 1);
+  std::filesystem::remove_all(pattern);
 }
 
 void ServeExternalPayload() {
@@ -857,6 +915,7 @@ void PruneOnlySupersededSnapshots() {
 int main() {
   ReadSparsePayload();
   RejectMetadataAsPayload();
+  CheckSnapshotTransferLimits();
   ServeExternalPayload();
   ServeStreamingPayload();
   OpenExternalLog();

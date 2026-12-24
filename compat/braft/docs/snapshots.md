@@ -19,6 +19,16 @@ contents, and published files must stay read-only. Editing a linked file
 would also edit yesterday's snapshot. A link saves network traffic and
 still counts toward `max_snapshot_bytes`.
 
+## How many files can I send?
+
+Each empty file needs an inode and a request. A transfer can list up to
+4,096 files and 4,096 distinct parent directories. Each path can have
+64 parts, including the filename. All paths together can use 4 MiB.
+
+The receiver checks the manifest before creating a staging directory.
+The same limits apply when you save a new snapshot. You can still open
+older snapshots on disk.
+
 ## Follow one chunk
 
 Even our tiny changed file has to cross the network. What could keep

@@ -22,6 +22,32 @@ constexpr std::size_t kIndexWidth = 20;
 
 std::error_code Corruption() { return std::make_error_code(std::errc::illegal_byte_sequence); }
 
+bool FitsTransferLimits(const SnapshotManifest& manifest) {
+  if (manifest.files.size() > kMaxSnapshotFiles) {
+    return false;
+  }
+
+  std::set<std::string_view> directories;
+  auto remaining = kMaxSnapshotNameBytes;
+  for (const auto& file : manifest.files) {
+    const std::string_view path = file.name;
+    if (path.size() > remaining) {
+      return false;
+    }
+
+    remaining -= path.size();
+    std::size_t depth = 1;
+    for (auto slash = path.find('/'); slash != path.npos; slash = path.find('/', slash + 1)) {
+      directories.insert(path.substr(0, slash));
+      if (++depth > kMaxSnapshotPathComponents || directories.size() > kMaxSnapshotDirectories) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 bool ValidManifest(const SnapshotManifest& manifest) {
   if (manifest.term <= 0 || manifest.index <= 0 || !detail::ValidPeers(manifest.peers) ||
       !detail::ValidPeers(manifest.old_peers)) {
@@ -46,13 +72,19 @@ std::error_code DecodeManifest(std::string_view payload, bool remote, SnapshotMa
     return Corruption();
   }
 
+  const auto file_count = static_cast<std::size_t>(message.files_size());
+  if (remote && file_count > kMaxSnapshotFiles) {
+    return Corruption();
+  }
+
   const auto& meta = message.meta();
   SnapshotManifest decoded{.index = meta.last_included_index(),
                            .term = meta.last_included_term(),
                            .peers = {meta.peers().begin(), meta.peers().end()},
                            .old_peers = {meta.old_peers().begin(), meta.old_peers().end()},
                            .files = {}};
-  decoded.files.reserve(static_cast<std::size_t>(message.files_size()));
+
+  decoded.files.reserve(file_count);
   for (const auto& file : message.files()) {
     SnapshotFile row{.name = file.name(), .user_meta = {}, .source = {}, .checksum = {}};
     const auto& metadata = file.meta();
@@ -71,7 +103,8 @@ std::error_code DecodeManifest(std::string_view payload, bool remote, SnapshotMa
     decoded.files.push_back(std::move(row));
   }
 
-  if (!ValidManifest(decoded)) {
+  // Older snapshots on disk may exceed the transfer limits.
+  if (!ValidManifest(decoded) || (remote && !FitsTransferLimits(decoded))) {
     return Corruption();
   }
 
@@ -80,7 +113,8 @@ std::error_code DecodeManifest(std::string_view payload, bool remote, SnapshotMa
 }
 
 std::error_code EncodeManifest(const SnapshotManifest& manifest, bool remote, std::string& output) {
-  if (!ValidManifest(manifest)) {
+  // Check local writes too so we can send the snapshot after compaction.
+  if (!FitsTransferLimits(manifest) || !ValidManifest(manifest)) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
