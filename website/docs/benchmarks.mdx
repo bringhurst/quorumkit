@@ -33,7 +33,11 @@ so compare times across rows using the numbers.
   of 64-byte commands. Both drivers run in memory, with a virtual clock.
   A real disk and network will have opinions of their own.
 
-The number after the slash counts contacts or log entries. To get one
+- **PaxosSelect** finds the peer with the highest vote in a single slot.
+  The C call takes one [prepare reply](./protocols/quorums.md#one-drawing)
+  per peer. The host keeps the commands.
+
+The number after the slash counts contacts, log entries or replies. To get one
 point on a chart, Linux CI runs that case five times and takes the
 middle time. The charts keep up to 100 measured commits on `master`.
 A rerun replaces the earlier measurement for that commit.
