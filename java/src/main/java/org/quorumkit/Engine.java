@@ -62,9 +62,8 @@ final class Engine<S, C, R> {
       var first = driver.call(loop.now(), restart.isPresent() ? Op.RESTART : Op.OPEN, request);
       var engine = new Engine<>(config, machine, loop, driver, simulated, first.status);
       engine.accept(first);
-      config.transport.ifPresent(
-          network ->
-              engine.registration = network.bind(config.group, config.peer, engine::receive));
+      config.transport.ifPresent(network ->
+          engine.registration = network.bind(config.group, config.peer, engine::receive));
       return new Replica<>(engine);
     } catch (RuntimeException | Error failure) {
       if (restart.isEmpty()) {
@@ -172,16 +171,14 @@ final class Engine<S, C, R> {
           .transport
           .orElseThrow()
           .send(config.group, config.peer, peer, request)
-          .whenComplete(
-              (bytes, failure) -> {
-                if (!closing.get()) {
-                  loop.post(
-                      () -> {
-                        cancel.run();
-                        complete(id, failure == null && bytes != null ? bytes : new byte[0]);
-                      });
-                }
+          .whenComplete((bytes, failure) -> {
+            if (!closing.get()) {
+              loop.post(() -> {
+                cancel.run();
+                complete(id, failure == null && bytes != null ? bytes : new byte[0]);
               });
+            }
+          });
     } catch (RuntimeException unavailable) {
       cancel.run();
       loop.post(() -> complete(id, new byte[0]));
@@ -197,15 +194,14 @@ final class Engine<S, C, R> {
 
   private void enqueue(CompletableFuture<?> result, Runnable work) {
     ensureOpen();
-    loop.post(
-        () -> {
-          try {
-            ensureOpen();
-            work.run();
-          } catch (Throwable failure) {
-            result.completeExceptionally(failure);
-          }
-        });
+    loop.post(() -> {
+      try {
+        ensureOpen();
+        work.run();
+      } catch (Throwable failure) {
+        result.completeExceptionally(failure);
+      }
+    });
   }
 
   // A waiter only inspects the published view or checks an existing read token.

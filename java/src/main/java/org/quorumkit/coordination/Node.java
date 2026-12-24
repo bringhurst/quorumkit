@@ -128,10 +128,9 @@ public final class Node<T> {
     var current =
         reply
             .value()
-            .map(
-                value ->
-                    new Versioned<>(
-                        codec.decode(Base64.getDecoder().decode(value.data())), value.version()));
+            .map(value ->
+                new Versioned<>(
+                    codec.decode(Base64.getDecoder().decode(value.data())), value.version()));
     return new Watch.Observation<>(reply.revision(), current, reply.children());
   }
 }

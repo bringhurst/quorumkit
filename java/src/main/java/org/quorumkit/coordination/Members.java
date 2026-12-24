@@ -5,8 +5,8 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.Codec;
 import org.quorumkit.coordination.Node.Mode;
 
-/// Reserve one directory for registrations. Every member occupies an ephemeral child. The
-/// sequence in its name orders registrations by creation, even across leader changes.
+/// Reserve one directory for registrations. Every member occupies an ephemeral child. The sequence
+/// in its name orders registrations by creation, even across leader changes.
 @NullMarked
 public final class Members<T> {
   private final Session session;
@@ -19,8 +19,8 @@ public final class Members<T> {
     this.codec = codec;
   }
 
-  /// Create the directory if its parent exists. A lost ticket reply leaves a possible queue
-  /// entry with no handle. Close the session in that case so the service removes the entry.
+  /// Create the directory if its parent exists. A lost ticket reply leaves a possible queue entry
+  /// with no handle. Close the session in that case so the service removes the entry.
   public Registration register(T value) throws InterruptedException {
     return register(value, session.deadline(Session.TIMEOUT));
   }

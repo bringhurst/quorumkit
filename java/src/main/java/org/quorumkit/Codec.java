@@ -13,8 +13,8 @@ public interface Codec<T> {
 
   T decode(byte[] bytes);
 
-  /// Reuse a wire format for a domain type. Read a name with its constructor and write it
-  /// through its accessor.
+  /// Reuse a wire format for a domain type. Read a name with its constructor and write it through
+  /// its accessor.
   ///
   /// ```
   /// record Rename(String name) {}

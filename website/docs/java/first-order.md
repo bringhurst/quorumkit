@@ -22,14 +22,15 @@ them hand it back. Save this as `Moon.java` in the `java/` directory of
 import org.quorumkit.*;
 
 void main() throws InterruptedException {
-    var shop = StateMachine.withResults("Moon", Codec.utf8(),
-        (before, name) -> new Transition<>(name, before));
+  var shop =
+      StateMachine.withResults(
+          "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
 
-    try (var moon = Raft.inMemory("moon").open(shop)) {
-        IO.println(moon.submit("Shirley"));
-        IO.println(moon.submit("Steve"));
-        IO.println(moon.read());
-    }
+  try (var moon = Raft.inMemory("moon").open(shop)) {
+    IO.println(moon.submit("Shirley"));
+    IO.println(moon.submit("Steve"));
+    IO.println(moon.read());
+  }
 }
 ```
 

@@ -14,8 +14,8 @@ import org.quorumkit.coordination.Tree.Reply;
 import org.quorumkit.coordination.Tree.Result;
 
 /// One session owns its temporary nodes and serializes mutations. A lost reply suspends writes.
-/// [#resume()] resends the same request number and recovers its receipt. A session can have at
-/// most one such request. Close a session when its work ends so waiters can proceed immediately.
+/// [#resume()] resends the same request number and recovers its receipt. A session can have at most
+/// one such request. Close a session when its work ends so waiters can proceed immediately.
 @NullMarked
 public final class Session implements AutoCloseable {
   /// Only a suspended session can resume. Expiry and close end the session.

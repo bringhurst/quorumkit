@@ -253,18 +253,17 @@ public final class Simulation<S, C, R> implements AutoCloseable {
             if (receiver != null) {
               receiver
                   .receive(from, request)
-                  .whenComplete(
-                      (value, failure) ->
-                          deliver(
-                              to,
-                              from,
-                              () -> {
-                                if (failure == null) {
-                                  reply.complete(value);
-                                } else {
-                                  reply.completeExceptionally(failure);
-                                }
-                              }));
+                  .whenComplete((value, failure) ->
+                      deliver(
+                          to,
+                          from,
+                          () -> {
+                            if (failure == null) {
+                              reply.complete(value);
+                            } else {
+                              reply.completeExceptionally(failure);
+                            }
+                          }));
             }
           });
 

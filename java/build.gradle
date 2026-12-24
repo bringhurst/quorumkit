@@ -30,6 +30,8 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }
 
+// Applied scripts cannot import plugin classes from this build's classpath.
+ext.javaBlockFormat = com.diffplug.gradle.spotless.JavaExtension
 apply from: 'gradle/quality.gradle'
 apply from: 'gradle/native.gradle'
 apply from: 'gradle/standalone.gradle'

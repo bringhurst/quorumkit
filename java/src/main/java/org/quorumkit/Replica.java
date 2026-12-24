@@ -13,8 +13,8 @@ import org.jspecify.annotations.NullMarked;
 /// var state = follower.readAtLeast(order.position(), Duration.ofSeconds(2));
 /// ```
 ///
-/// The follower may have applied later orders too. Use [#read()] on the leader when the
-/// caller needs a linearizable answer.
+/// The follower may have applied later orders too. Use [#read()] on the leader when the caller
+/// needs a linearizable answer.
 @NullMarked
 public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoCloseable {
   Replica(Engine<S, C, R> engine) {

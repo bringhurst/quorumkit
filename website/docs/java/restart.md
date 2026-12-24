@@ -18,21 +18,21 @@ import java.time.Duration;
 import org.quorumkit.*;
 
 void main(String[] args) throws InterruptedException {
-    var shop = StateMachine.of("Moon", Codec.utf8(), (before, name) -> name)
-        .snapshotsWith(Codec.utf8());
-    var local = Raft.group("moon").localPeer("a").directory(Path.of(args[0]));
-    var wait = Duration.ofSeconds(5);
+  var shop =
+      StateMachine.of("Moon", Codec.utf8(), (before, name) -> name).snapshotsWith(Codec.utf8());
+  var local = Raft.group("moon").localPeer("a").directory(Path.of(args[0]));
+  var wait = Duration.ofSeconds(5);
 
-    try (var moon = local.bootstrap("a").open(shop)) {
-        var leader = moon.awaitLeadership(wait);
-        leader.submit("Steve");
-        moon.snapshot();
-        leader.submit("Shirley");
-    }
+  try (var moon = local.bootstrap("a").open(shop)) {
+    var leader = moon.awaitLeadership(wait);
+    leader.submit("Steve");
+    moon.snapshot();
+    leader.submit("Shirley");
+  }
 
-    try (var moon = local.open(shop)) {
-        IO.println(moon.awaitLeadership(wait).read());
-    }
+  try (var moon = local.open(shop)) {
+    IO.println(moon.awaitLeadership(wait).read());
+  }
 }
 ```
 

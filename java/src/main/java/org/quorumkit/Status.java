@@ -5,8 +5,8 @@ import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
 /// A local observation for diagnostics. A leader first commits a no-op in its own term. Once it
-/// applies that entry, [#leaderReady()] becomes true. Use [Replica#requireLeadership()]
-/// to tie a request to that term.
+/// applies that entry, [#leaderReady()] becomes true. Use [Replica#requireLeadership()] to tie a
+/// request to that term.
 // Copy the lists in the compact constructor. Keep Guava types out of the public API.
 @NullMarked
 @SuppressWarnings({"Var", "ImmutableMemberCollection"})

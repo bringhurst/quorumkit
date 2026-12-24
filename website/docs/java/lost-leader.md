@@ -20,23 +20,23 @@ import java.time.Duration;
 import org.quorumkit.*;
 
 void main() throws InterruptedException {
-    var shop = StateMachine.of("Moon", Codec.utf8(), (before, name) -> name);
-    var plan = Simulation.group("moon").voters("a", "b", "c").seed(42);
-    var wait = Duration.ofSeconds(2);
+  var shop = StateMachine.of("Moon", Codec.utf8(), (before, name) -> name);
+  var plan = Simulation.group("moon").voters("a", "b", "c").seed(42);
+  var wait = Duration.ofSeconds(2);
 
-    try (var group = plan.open(shop)) {
-        var first = group.awaitLeader();
-        var ada = first.submitWithPosition("Steve");
-        group.crash(first);
+  try (var group = plan.open(shop)) {
+    var first = group.awaitLeader();
+    var ada = first.submitWithPosition("Steve");
+    group.crash(first);
 
-        var next = group.awaitLeader();
-        IO.println(next.read());
-        var bo = next.submitWithPosition("Shirley");
+    var next = group.awaitLeader();
+    IO.println(next.read());
+    var bo = next.submitWithPosition("Shirley");
 
-        var back = group.restart(first.localPeer());
-        IO.println(back.readAtLeast(bo.position(), wait));
-        IO.println(back.readAtLeast(ada.position(), wait));
-    }
+    var back = group.restart(first.localPeer());
+    IO.println(back.readAtLeast(bo.position(), wait));
+    IO.println(back.readAtLeast(ada.position(), wait));
+  }
 }
 ```
 

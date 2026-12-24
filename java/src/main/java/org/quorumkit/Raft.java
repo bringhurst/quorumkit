@@ -155,14 +155,9 @@ public final class Raft {
     var loop = new EventLoop.Live(peer);
     try {
       var replica =
-          loop.start(
-              () ->
-                  Engine.open(
-                      this,
-                      machine,
-                      loop,
-                      ThreadLocalRandom.current().nextLong(),
-                      Optional.empty()));
+          loop.start(() ->
+              Engine.open(
+                  this, machine, loop, ThreadLocalRandom.current().nextLong(), Optional.empty()));
       if (memory) {
         try {
           replica.awaitLeadership(timeout);

@@ -15,8 +15,8 @@ import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Reply;
 
-/// Open a session on a replicated tree. A client only needs an endpoint. The service runs
-/// on ordinary replicas and looks up the current leader for each request.
+/// Open a session on a replicated tree. A client only needs an endpoint. The service runs on
+/// ordinary replicas and looks up the current leader for each request.
 ///
 /// ```
 /// var service = Coordination.serve(cluster, Duration.ofSeconds(30));
@@ -28,9 +28,9 @@ import org.quorumkit.coordination.Tree.Reply;
 /// }
 /// ```
 ///
-/// Run [Service#sweep] regularly and renew idle sessions before their timeout. Use an
-/// authenticated endpoint between trusted participants. The host must restrict each client to its
-/// own session. Session numbers are public identifiers.
+/// Run [Service#sweep] regularly and renew idle sessions before their timeout. Use an authenticated
+/// endpoint between trusted participants. The host must restrict each client to its own session.
+/// Session numbers are public identifiers.
 @NullMarked
 public final class Coordination {
   private Coordination() {}

@@ -7,13 +7,14 @@ Rename the Moon. Keep the old name on the receipt.
 import org.quorumkit.*;
 
 void main() throws InterruptedException {
-    var shop = StateMachine.withResults("Moon", Codec.utf8(),
-        (before, name) -> new Transition<>(name, before));
+  var shop =
+      StateMachine.withResults(
+          "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
 
-    try (var moon = Raft.inMemory("moon").open(shop)) {
-        IO.println(moon.submit("Steve"));  // Moon
-        IO.println(moon.read());           // Steve
-    }
+  try (var moon = Raft.inMemory("moon").open(shop)) {
+    IO.println(moon.submit("Steve")); // Moon
+    IO.println(moon.read()); // Steve
+  }
 }
 ```
 
@@ -50,14 +51,14 @@ Open `build/docs/javadoc/index.html` for the API. Start with
 
 ```java
 try (var group = Simulation.group("moon").voters("a", "b", "c").seed(42).open(shop)) {
-    var first = group.awaitLeader();
-    var receipt = first.submitWithPosition("Steve");
-    group.crash(first);
+  var first = group.awaitLeader();
+  var receipt = first.submitWithPosition("Steve");
+  group.crash(first);
 
-    var next = group.awaitLeader();
-    IO.println(next.read());  // Steve
-    var back = group.restart(first.localPeer());
-    back.readAtLeast(receipt.position(), java.time.Duration.ofSeconds(2));
+  var next = group.awaitLeader();
+  IO.println(next.read()); // Steve
+  var back = group.restart(first.localPeer());
+  back.readAtLeast(receipt.position(), java.time.Duration.ofSeconds(2));
 }
 ```
 
@@ -80,7 +81,7 @@ example. Each replica owns one platform thread. Callers can use virtual threads.
 ```java
 var local = Raft.group("moon").localPeer("a").directory(data).transport(network);
 try (var moon = local.bootstrap("a", "b", "c").open(shop)) {
-    serve(moon);
+  serve(moon);
 }
 ```
 
@@ -109,10 +110,10 @@ the timeout. A new leader allows each session a full renewal interval.
 
 ```java
 try (var shop = Coordination.connect(endpoint)) {
-    var name = shop.node("/name", Codec.utf8());
-    name.create("Moon");
-    var before = name.read();
-    name.compareAndSet(before.version(), "Steve");
+  var name = shop.node("/name", Codec.utf8());
+  name.create("Moon");
+  var before = name.read();
+  name.compareAndSet(before.version(), "Steve");
 }
 ```
 

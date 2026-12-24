@@ -5,20 +5,21 @@ import java.util.Optional;
 import java.util.function.BiFunction;
 import org.jspecify.annotations.NullMarked;
 
-/// Give every peer the same starting state and the same rule for a command. A rename can
-/// return the previous name while saving the new one:
+/// Give every peer the same starting state and the same rule for a command. A rename can return the
+/// previous name while saving the new one:
 ///
 /// ```
-/// var shop = StateMachine.withResults("Moon", Codec.utf8(),
-///     (before, name) -> new Transition<>(name, before));
+/// var shop =
+///     StateMachine.withResults(
+///         "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
 /// var order = shop.apply(shop.initialState(), "Steve");
 /// // order.result() is "Moon" and order.state() is "Steve".
 /// ```
 ///
-/// The driver may replay a command during recovery. Keep state, commands and results immutable.
-/// Put clocks and generated IDs in the command. Run external effects outside the transition.
-/// A transition runs on the replica's event thread. Calling a blocking operation on that
-/// replica, including `close`, throws [IllegalStateException]. An uncaught exception stops it.
+/// The driver may replay a command during recovery. Keep state, commands and results immutable. Put
+/// clocks and generated IDs in the command. Run external effects outside the transition. A
+/// transition runs on the replica's event thread. Calling a blocking operation on that replica,
+/// including `close`, throws [IllegalStateException]. An uncaught exception stops it.
 @NullMarked
 public final class StateMachine<S, C, R> {
   private final S initial;

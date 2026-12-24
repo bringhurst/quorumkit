@@ -28,36 +28,34 @@ import org.quorumkit.*;
 import org.quorumkit.coordination.*;
 
 void main() throws InterruptedException {
-    var plan = Simulation.group("art").voters("a", "b", "c").seed(42);
-    var wait = Duration.ofSeconds(2);
+  var plan = Simulation.group("art").voters("a", "b", "c").seed(42);
+  var wait = Duration.ofSeconds(2);
 
-    try (var group = plan.open(Tree.machine())) {
-        var service = Coordination.serve(group, Duration.ofSeconds(30));
+  try (var group = plan.open(Tree.machine())) {
+    var service = Coordination.serve(group, Duration.ofSeconds(30));
 
-        try (var shop = Coordination.connect(service);
-             var ada = Coordination.connect(service)) {
-            var sign = shop.node("/name", Codec.utf8());
-            sign.create("Steve");
+    try (var shop = Coordination.connect(service);
+        var ada = Coordination.connect(service)) {
+      var sign = shop.node("/name", Codec.utf8());
+      sign.create("Steve");
 
-            var name = ada.node("/name", Codec.utf8());
-            var cover = ada.node("/cover", Codec.utf8());
+      var name = ada.node("/name", Codec.utf8());
+      var cover = ada.node("/cover", Codec.utf8());
 
-            try (var changes = name.watch()) {
-                var first = changes.next(wait).current().orElseThrow();
+      try (var changes = name.watch()) {
+        var first = changes.next(wait).current().orElseThrow();
 
-                sign.compareAndSet(first.version(), "Shirley");
-                sign.compareAndSet(sign.read().version(), "Steve");
+        sign.compareAndSet(first.version(), "Shirley");
+        sign.compareAndSet(sign.read().version(), "Steve");
 
-                var last = changes.next(wait).current().orElseThrow();
-                IO.println(last.value());
-                IO.println(ada.transaction()
-                    .check(name, first.version())
-                    .create(cover, "portrait-1")
-                    .commit());
-                IO.println(cover.find().isEmpty());
-            }
-        }
+        var last = changes.next(wait).current().orElseThrow();
+        IO.println(last.value());
+        IO.println(
+            ada.transaction().check(name, first.version()).create(cover, "portrait-1").commit());
+        IO.println(cover.find().isEmpty());
+      }
     }
+  }
 }
 ```
 

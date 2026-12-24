@@ -14,10 +14,8 @@ import org.quorumkit.coordination.Tree.Result;
 ///
 /// ```
 /// var before = name.read();
-/// boolean saved = shop.transaction()
-///     .set(name, before.version(), "Steve")
-///     .create(receipt, "Steve")
-///     .commit();
+/// boolean saved =
+///     shop.transaction().set(name, before.version(), "Steve").create(receipt, "Steve").commit();
 /// ```
 @NullMarked
 public final class Transaction {

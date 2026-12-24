@@ -24,26 +24,26 @@ import org.quorumkit.*;
 import org.quorumkit.coordination.*;
 
 void main() throws InterruptedException {
-    var plan = Simulation.group("press").voters("a", "b", "c").seed(42);
-    var idle = Duration.ofSeconds(30);
-    var wait = Duration.ofSeconds(2);
+  var plan = Simulation.group("press").voters("a", "b", "c").seed(42);
+  var idle = Duration.ofSeconds(30);
+  var wait = Duration.ofSeconds(2);
 
-    try (var group = plan.open(Tree.machine())) {
-        var service = Coordination.serve(group, idle);
+  try (var group = plan.open(Tree.machine())) {
+    var service = Coordination.serve(group, idle);
 
-        try (var ada = Coordination.connect(service);
-             var first = ada.lock("/printer").acquire(wait)) {
-            service.sweep(group.nowMillis());
-            group.advance(idle);
-            service.sweep(group.nowMillis());
+    try (var ada = Coordination.connect(service);
+        var first = ada.lock("/printer").acquire(wait)) {
+      service.sweep(group.nowMillis());
+      group.advance(idle);
+      service.sweep(group.nowMillis());
 
-            try (var bo = Coordination.connect(service);
-                 var second = bo.lock("/printer").acquire(wait)) {
-                IO.println("Bo:  " + second.fence());
-                IO.println("Ada: " + first.fence());
-            }
-        }
+      try (var bo = Coordination.connect(service);
+          var second = bo.lock("/printer").acquire(wait)) {
+        IO.println("Bo:  " + second.fence());
+        IO.println("Ada: " + first.fence());
+      }
     }
+  }
 }
 ```
 

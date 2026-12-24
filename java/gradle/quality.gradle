@@ -44,9 +44,42 @@ spotbugs {
     toolVersion = libs.versions.spotbugs.get()
 }
 
+// Spotless targets files under java/. Stage the guide here and write it back only on apply.
+def guide = file('../website/docs/java')
+def stagedGuide = layout.buildDirectory.dir('guide')
+def stageGuide = tasks.register('stageGuide', Sync) {
+    from guide
+    include '*.md'
+    into stagedGuide
+}
+
+// Format both compact Java programs and excerpts from inside a method.
+def formatExample = { example ->
+    example.custom('wrapStatements') { code ->
+        code.startsWith('import ') ? code : "void example() {\n${code}}\n".toString()
+    }
+    example.googleJavaFormat(libs.versions.googleJavaFormat.get())
+    example.custom('unwrapStatements') { code ->
+        if (code.startsWith('void example()')) {
+            return code.readLines()[1..-2].join('\n').stripIndent() + '\n'
+        }
+        return code
+    }
+}
+
 spotless {
     java {
+        withinBlocksRegex('javadocExamples', /(?ms)^ *\/\/\/ ```(?:java)?\n(.*?)^ *\/\/\/ ```/, javaBlockFormat) { example ->
+            example.replaceRegex('stripComment', '(?m)^ */// ?', '')
+            formatExample(example)
+            example.replaceRegex('restoreComment', '(?m)^', '/// ')
+        }
         googleJavaFormat(libs.versions.googleJavaFormat.get())
+    }
+
+    format('examples') {
+        target 'README.md', fileTree(stagedGuide) { include '*.md' }
+        withinBlocks('javaExamples', '```java\n', '```', javaBlockFormat, formatExample)
     }
 
     groovyGradle {
@@ -62,4 +95,15 @@ javadoc {
     options.addBooleanOption('Werror', true)
 }
 
+tasks.named('spotlessExamples') {
+    dependsOn stageGuide
+}
+
+def updateGuide = tasks.register('updateGuide', Copy) {
+    dependsOn 'spotlessExamplesApply'
+    from stagedGuide
+    into guide
+}
+
+spotlessApply.dependsOn updateGuide
 check.dependsOn javadoc
