@@ -10,7 +10,8 @@ Only the ballot numbers affect the choice in `highest`.
 
 namespace QuorumKit.Paxos.Native
 
-private def group (size prepares accepts : UInt64) : Configuration :=
+/-- Peer numbers double as indexes into the host's command table. -/
+def group (size prepares accepts : UInt64) : Configuration :=
   ⟨(List.range size.toNat).map UInt64.ofNat, prepares.toNat, accepts.toNat⟩
 
 @[export quorumkit_lean_paxos_valid]
