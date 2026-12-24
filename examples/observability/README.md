@@ -27,15 +27,24 @@ Watch the role and term in the output. Each comes from a sample of
 the election. A reporting thread sends the samples to spdlog and
 OpenTelemetry on local streams. Only the example needs those dependencies.
 
-That makes a sample a good answer to questions about a particular
-instant. Here's how to read the gauges:
+## Plot one line per peer
 
-| Gauge | Read it as |
+Look for `ExampleApplication.QuorumKit.RaftTerm` in the output. The
+single voter at the counter just won its first election. You should see
+`Peer: counter` and a value of 1.
+
+For a Geneva MDM dashboard, replace `ExampleApplication` with your
+service name. Keep each name to three parts: application, library and
+measurement. Split by the `Peer` dimension to compare replicas. A new
+term changes the value on the same line.
+
+| Gauge under `ExampleApplication.QuorumKit` | What it measures |
 | --- | --- |
-| Apply lag | Committed entries waiting for apply |
-| Snapshot index | How far the image goes |
-| Peers with consecutive errors | How many peers are having trouble right now |
-| Leader | Was I leader when you looked? |
+| `RaftTerm` | The peer's current election term |
+| `RaftIsLeader` | 1 for a leader, 0 for any other role |
+| `RaftApplyLag` | Committed entries waiting for the state machine |
+| `RaftSnapshotIndex` | Last log index in the snapshot |
+| `RaftPeersWithErrors` | Peers with errors since their last valid append reply |
 
 ## Want a duration?
 
