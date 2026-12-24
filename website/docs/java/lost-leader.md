@@ -11,7 +11,7 @@ Can the other two computers tell Bo what he's about to rename?
 
 Save this as `Crash.java` beside `Moon.java` and run
 [`moon Crash.java`](./first-order.md#open-for-business). This time we use
-`StateMachine.of` to hand back the new state as the result.
+`StateMachine.returningNewState` so each customer gets the name they bought.
 `submitWithPosition` adds the spot in the log where the voters recorded
 the sale.
 
@@ -22,22 +22,25 @@ import org.quorumkit.Simulation;
 import org.quorumkit.StateMachine;
 
 void main() throws InterruptedException {
-  var shop = StateMachine.of("Moon", Codec.utf8(), (before, name) -> name);
-  var plan = Simulation.group("moon").voters("a", "b", "c").seed(42);
-  var wait = Duration.ofSeconds(2);
+  var moonNames =
+      StateMachine.returningNewState("Moon", Codec.utf8(), (previousName, newName) -> newName);
+  var crashTest = Simulation.group("moon").voters("a", "b", "c").seed(42);
+  var catchUpTimeout = Duration.ofSeconds(2);
 
-  try (var group = plan.open(shop)) {
-    var first = group.awaitLeader();
-    var ada = first.submitWithPosition("Steve");
-    group.crash(first);
+  try (var cluster = crashTest.open(moonNames)) {
+    var originalLeader = cluster.awaitLeader();
+    var adaReceipt = originalLeader.submitWithPosition("Steve");
+    cluster.crash(originalLeader);
 
-    var next = group.awaitLeader();
-    IO.println(next.read());
-    var bo = next.submitWithPosition("Shirley");
+    // Ask the survivors about Ada's sale before taking Bo's order.
+    var newLeader = cluster.awaitLeader();
+    IO.println(newLeader.readWithQuorum());
+    var boReceipt = newLeader.submitWithPosition("Shirley");
 
-    var back = group.restart(first.localPeer());
-    IO.println(back.readAtLeast(bo.position(), wait));
-    IO.println(back.readAtLeast(ada.position(), wait));
+    // Hand the restarted cashier the newer receipt first.
+    var restartedPeer = cluster.restart(originalLeader.localPeer());
+    IO.println(restartedPeer.readAtLeast(boReceipt.position(), catchUpTimeout));
+    IO.println(restartedPeer.readAtLeast(adaReceipt.position(), catchUpTimeout));
   }
 }
 ```
@@ -62,13 +65,13 @@ catch up. Once it can show us Shirley, it's already past Ada's order.
 Asking it to catch up to Ada takes no time at all.
 
 That's the **at least** in `readAtLeast`. To reprint Ada's receipt,
-keep `ada.result()` or [save the receipt in the shop](../recipes/versioned-value.md).
+keep `adaReceipt.result()` or [save the receipt in the shop](../recipes/versioned-value.md).
 
 | What do you want to know? | Whom do you ask? |
 | --- | --- |
 | What's on this computer's sign? | `readLocal()` on any replica. It can be stale. |
 | Has this computer applied my order yet? | `readAtLeast(position, timeout)` on any member of the same group. It waits, then returns the state. |
-| What's the name now? | `read()` on the leader. It [checks with a quorum](../reference/reads.md). |
+| What's the name now? | `readWithQuorum()` on the leader. [Here's how the check works](../reference/reads.md). |
 
 ## Move the crash one line up
 
@@ -89,13 +92,14 @@ when it sees that ID again. The replica never retries a write for you.
 `Simulation` runs the replica code on one platform thread. Each wait
 moves a virtual clock to the next packet or timer. Keep the seed, peer
 names and calls the same to replay a run. Add
-`group.trace().forEach(IO::println);` at the end of the `try` block to
+`cluster.trace().forEach(IO::println);` at the end of the `try` block to
 see the times and routes.
 
-Try `group.isolate(first.localPeer())` in place of `group.crash(first)`.
-Replace the restart line with `group.heal();` and `var back = first;`.
-Now the old leader is alive the whole time. What does `first.readLocal()`
-say just before you heal the network?
+Try `cluster.isolate(originalLeader.localPeer())` in place of
+`cluster.crash(originalLeader)`. Replace the restart line with
+`cluster.healNetwork();` and `var restartedPeer = originalLeader;`.
+Now the old leader is alive the whole time. What does
+`originalLeader.readLocal()` say just before you heal the network?
 
 Our simulated disks remember completed writes until the group closes.
 Let's [put one on a real disk](./restart.md).

@@ -25,23 +25,25 @@ import org.quorumkit.coordination.Coordination;
 import org.quorumkit.coordination.Tree;
 
 void main() throws InterruptedException {
-  var plan = Simulation.group("press").voters("a", "b", "c").seed(42);
-  var idle = Duration.ofSeconds(30);
-  var wait = Duration.ofSeconds(2);
+  var printShop = Simulation.group("press").voters("a", "b", "c").seed(42);
+  var sessionIdleTimeout = Duration.ofSeconds(30);
+  var acquisitionTimeout = Duration.ofSeconds(2);
 
-  try (var group = plan.open(Tree.machine())) {
-    var service = Coordination.serve(group, idle);
+  try (var cluster = printShop.open(Tree.stateMachine())) {
+    var service = Coordination.serve(cluster, sessionIdleTimeout);
 
-    try (var ada = Coordination.connect(service);
-        var first = ada.lock("/printer").acquire(wait)) {
-      service.sweep(group.nowMillis());
-      group.advance(idle);
-      service.sweep(group.nowMillis());
+    try (var adaSession = Coordination.connect(service);
+        var adaTicket = adaSession.fencedLock("/printer").acquire(acquisitionTimeout)) {
+      // Ada's laptop freezes. The service sees no renewal between checks.
+      service.expireIdleSessions(cluster.nowMillis());
+      cluster.advanceTime(sessionIdleTimeout);
+      service.expireIdleSessions(cluster.nowMillis());
 
-      try (var bo = Coordination.connect(service);
-          var second = bo.lock("/printer").acquire(wait)) {
-        IO.println("Bo:  " + second.fence());
-        IO.println("Ada: " + first.fence());
+      try (var boSession = Coordination.connect(service);
+          var boTicket = boSession.fencedLock("/printer").acquire(acquisitionTimeout)) {
+        // Ada still has her old number when the laptop wakes up.
+        IO.println("Bo:  " + boTicket.fencingToken());
+        IO.println("Ada: " + adaTicket.fencingToken());
       }
     }
   }
@@ -69,31 +71,31 @@ the same transaction that accepts the job.
 
 Now Ada's 3 fails. Move her job to just before the printer saves 6.
 What happens? [Walk the two jobs through the printer](../recipes/fenced-work.md).
-Even calling `first.live()` just before clicking Print would leave time
+Even calling `adaTicket.isLive()` just before clicking Print would leave time
 for Ada's laptop to freeze again.
 
 ## Why two clocks on the wall?
 
-The two seconds in `acquire(wait)` are how long we're willing to stand
-in line. Getting a ticket, checking the queue and waiting for the person
-ahead of us all use that time. Withdrawing the ticket after a timeout
-can take another trip to the service.
+`acquisitionTimeout` gives us two seconds to get a ticket, check the
+queue and wait for the person ahead of us. Withdrawing the ticket after
+a timeout can take another trip to the service.
 
-The thirty seconds in `serve(group, idle)` are how long the service
+The thirty seconds in `sessionIdleTimeout` are how long the service
 looks for signs of life. The first sweep notes Ada's last mutation.
 The second sees the same number a full interval later and proposes
 expiry. A renewal that gets in first saves her place. After a change of
 leader, everyone gets a fresh interval.
 
-In a running service, call `sweep` regularly with elapsed milliseconds
-from a monotonic clock. Call `renew()` before the idle interval runs out,
-even while waiting for a lock. Reads and watches don't renew a session.
+In a running service, call `expireIdleSessions` regularly with elapsed
+milliseconds from a monotonic clock. Call `renew()` before the idle
+interval runs out, even while waiting for a lock. Reads and watches
+don't renew a session.
 Closing the ticket normally lets the next worker through right away.
 Expiry handles the laptop that never comes back.
 
 ## Put the service on the network
 
-Run `Tree.machine()` on each replica. Pass a quick lookup of the current
+Run `Tree.stateMachine()` on each replica. Pass a quick lookup of the current
 leader to `Coordination.serve` in place of the simulation. The service
 implements [Coordination.Endpoint](https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/coordination/Coordination.java).
 A remote client needs only Java and an endpoint that carries one JSON
@@ -103,9 +105,10 @@ Session numbers are public.
 
 ## Who's at the head of the line?
 
-Try `bo.election("/printer").campaign("Bo", wait)` in place of Bo's
-lock acquisition. Now `bo.election("/printer").leader()` can tell you
-his name. A lock runs the same election with an empty name. Both use
+Try `boSession.election("/printer").campaign("Bo", acquisitionTimeout)`
+in place of Bo's lock acquisition. Now
+`boSession.election("/printer").leader()` can tell you his name.
+A lock runs the same election with an empty name. Both use
 `members` to register temporary children in creation order. Reserve a
 directory for each queue.
 
