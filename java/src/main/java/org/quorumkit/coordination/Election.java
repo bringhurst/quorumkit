@@ -23,31 +23,38 @@ public final class Election {
     return queue.isEmpty() ? Optional.empty() : queue.getFirst().find();
   }
 
-  /// Publish the worker name, wait for the first position and withdraw on timeout.
+  /// Publish the worker name and wait for the first position. The timeout covers registration,
+  /// queue reads and watches. Withdrawing a ticket after a timeout can take another round trip.
   public Registration campaign(String worker, Duration timeout) throws InterruptedException {
-    var remaining = session.deadline(timeout);
-    var turn = candidates.register(worker);
+    var deadline = session.deadline(timeout);
+    var turn = candidates.register(worker, deadline);
 
     try {
       while (true) {
-        var queue = candidates.list();
+        var queue = candidates.list(deadline);
         int rank = queue.stream().map(Node::path).toList().indexOf(turn.path());
-        if (rank == 0) {
+        if (rank == 0 && turn.live(deadline)) {
           return turn;
         }
 
-        if (rank < 0) {
+        if (rank <= 0) {
           throw new IllegalStateException("Ticket disappeared");
         }
 
         try (var changes = queue.get(rank - 1).watch()) {
-          while (changes.next(remaining.get()).current().isPresent()) {
+          while (changes.next(deadline.remaining()).current().isPresent()) {
             // Another path changed. Wait for this predecessor to leave.
           }
         }
       }
     } catch (RuntimeException | InterruptedException failure) {
-      turn.close();
+      try {
+        turn.close();
+      } catch (RuntimeException withdrawal) {
+        failure.addSuppressed(withdrawal);
+        session.abandon(failure);
+      }
+
       throw failure;
     }
   }

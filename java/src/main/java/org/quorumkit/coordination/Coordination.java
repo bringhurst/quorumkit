@@ -5,11 +5,12 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.Replica;
+import org.quorumkit.Simulation;
 import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Reply;
@@ -18,7 +19,7 @@ import org.quorumkit.coordination.Tree.Reply;
 /// on ordinary replicas and looks up the current leader for each request.
 ///
 /// ```
-/// var service = Coordination.serve(cluster::awaitLeader, Duration.ofSeconds(30));
+/// var service = Coordination.serve(cluster, Duration.ofSeconds(30));
 /// try (var shop = Coordination.connect(service)) {
 ///   var name = shop.node("/name", Codec.utf8());
 ///   name.create("Moon");
@@ -41,10 +42,11 @@ public final class Coordination {
   }
 
   public static Session connect(Endpoint endpoint) throws InterruptedException {
-    return connect(endpoint, () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
+    return connect(
+        endpoint, endpoint instanceof Service service ? service.clock : Deadline::systemMillis);
   }
 
-  /// Use the simulation clock for client timeouts with `connect(service, cluster::nowMillis)`.
+  /// Pass `cluster::nowMillis` when a test wraps the service to delay or drop replies.
   public static Session connect(Endpoint endpoint, LongSupplier nowMillis)
       throws InterruptedException {
     var open = new Command(Action.OPEN, 0, 0, List.of(), "/", -1);
@@ -57,9 +59,15 @@ public final class Coordination {
     return Tree.JSON.readValue(response, Reply.class);
   }
 
+  /// Look up the current leader without blocking. A request can fail during an election.
   public static Service serve(
       Supplier<Replica<Tree, Command, Reply>> leader, Duration idleTimeout) {
-    return new Service(leader, idleTimeout);
+    return new Service(ignored -> leader.get(), idleTimeout, Deadline::systemMillis);
+  }
+
+  /// Drive the service and its local sessions with the same virtual clock as the voters.
+  public static Service serve(Simulation<Tree, Command, Reply> cluster, Duration idleTimeout) {
+    return new Service(cluster::awaitLeader, idleTimeout, cluster::nowMillis);
   }
 
   /// Only the leader schedules expiry. After a change of term give every session a full renewal
@@ -69,13 +77,18 @@ public final class Coordination {
     private record Sample(long sequence, long since) {}
 
     private final Map<Long, Sample> observed = new HashMap<>();
-    private final Supplier<Replica<Tree, Command, Reply>> leader;
+    private final Function<Duration, Replica<Tree, Command, Reply>> leader;
+    private final LongSupplier clock;
     private final long timeoutMillis;
     private long term;
     private long lastSweep;
 
-    private Service(Supplier<Replica<Tree, Command, Reply>> leader, Duration timeout) {
+    private Service(
+        Function<Duration, Replica<Tree, Command, Reply>> leader,
+        Duration timeout,
+        LongSupplier clock) {
       this.leader = leader;
+      this.clock = clock;
       timeoutMillis = timeout.toMillis();
       if (timeoutMillis < 1) {
         throw new IllegalArgumentException("Choose a positive session timeout");
@@ -84,23 +97,26 @@ public final class Coordination {
 
     @Override
     public String exchange(String request, Duration timeout) throws InterruptedException {
+      var deadline = Deadline.after(clock, timeout);
       var command = Tree.JSON.readValue(request, Command.class);
       if (command.action() == Action.EXPIRE) {
         throw new IllegalArgumentException("Only the service can expire a session");
       }
 
-      var replica = leader.get();
+      var replica = leader.apply(deadline.remaining());
       var owner = replica.requireLeadership();
+
       @Var Reply reply;
       if (command.action() == Action.READ) {
         long before = replica.status().applied();
-        reply = owner.read(timeout).observe(command);
+        reply = owner.read(deadline.remaining()).observe(command);
+
         if (reply.result() == Tree.Result.OK && reply.revision() == command.after()) {
-          replica.awaitAppliedAfter(before, timeout);
-          reply = owner.read(timeout).observe(command);
+          replica.awaitAppliedAfter(before, deadline.remaining());
+          reply = owner.read(deadline.remaining()).observe(command);
         }
       } else {
-        reply = owner.submit(command, timeout);
+        reply = owner.submit(command, deadline.remaining());
       }
 
       return Tree.JSON.writeValueAsString(reply);
@@ -113,7 +129,7 @@ public final class Coordination {
       }
       lastSweep = now;
 
-      var owner = leader.get().requireLeadership();
+      var owner = leader.apply(Session.TIMEOUT).requireLeadership();
       var sessions = owner.read().image.sessions();
       if (owner.term() != term) {
         term = owner.term();

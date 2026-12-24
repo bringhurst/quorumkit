@@ -91,12 +91,13 @@ public final class Node<T> {
 
   /// A sequential create returns the actual path chosen by the replicated transition.
   public Node<T> createChild(String prefix, T value, Mode mode) throws InterruptedException {
-    var created = createChildVersion(prefix, value, mode);
+    var created = createChildVersion(prefix, value, mode, session.deadline(Session.TIMEOUT));
     return session.node(created.path(), codec);
   }
 
-  Version createChildVersion(String prefix, T value, Mode mode) throws InterruptedException {
-    var reply = session.mutate(List.of(child(prefix).createEdit(value, mode)));
+  Version createChildVersion(String prefix, T value, Mode mode, Deadline deadline)
+      throws InterruptedException {
+    var reply = session.mutate(List.of(child(prefix).createEdit(value, mode)), deadline);
     if (reply.result() != Result.OK) {
       throw new IllegalStateException("Cannot create " + reply.path());
     }

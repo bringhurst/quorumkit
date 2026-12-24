@@ -26,7 +26,16 @@ public final class Registration implements AutoCloseable {
 
   /// Confirm that this exact registration remains visible.
   public boolean live() throws InterruptedException {
-    return !closed && node.find().filter(current -> current.version().equals(version)).isPresent();
+    return live(node.session.deadline(Session.TIMEOUT));
+  }
+
+  boolean live(Deadline deadline) throws InterruptedException {
+    return !closed
+        && node.session
+            .observe(path(), -1, deadline.remaining())
+            .value()
+            .filter(current -> current.version().equals(version))
+            .isPresent();
   }
 
   /// Release the ticket once. If the session is suspended, resume it and retry the close.
