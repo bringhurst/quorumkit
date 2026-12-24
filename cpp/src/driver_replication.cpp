@@ -1,0 +1,247 @@
+#include <algorithm>
+#include <new>
+#include <utility>
+
+#include "driver_internal.hpp"
+#include "quorumkit/driver.hpp"
+
+namespace quorumkit {
+namespace {
+
+std::vector<LogEntryView> EntryViews(std::span<const LogEntry> entries) {
+  std::vector<LogEntryView> views;
+  views.reserve(entries.size());
+  for (const auto& entry : entries) {
+    views.push_back({entry.term, entry.kind, entry.data, entry.voters.peers, entry.voters.old_peers});
+  }
+
+  return views;
+}
+
+bool WithinAppendLimits(std::span<const LogEntryView> entries, const DriverOptions& options) {
+  if (entries.size() > options.max_entries_per_append) {
+    return false;
+  }
+
+  detail::ReplicaState::AppendLimits limits{.entries = options.max_entries_per_append,
+                                            .bytes = options.max_bytes_per_append,
+                                            .voters = options.max_voters_per_append};
+  for (const auto& entry : entries) {
+    if (!limits.TakePayload(entry)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+}  // namespace
+
+std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,
+                               const Appended& appended) {
+  return AppendProposal(now, expected_term, EntryKind::kData, payload, position, appended);
+}
+
+std::error_code Driver::AppendProposal(TimeMs now, uint64_t expected_term, EntryKind kind, std::string_view payload,
+                                       LogPosition& position, const Appended& appended) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  if (auto ec = CheckLeader(expected_term, before)) {
+    return ec;
+  }
+
+  if (payload.size() > options_.max_bytes_per_append) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  const auto ec = replica_->AppendLocal(kind, payload, position);
+  if (!ec && appended) {
+    appended(position);
+  }
+
+  if (auto result = EndEvent(before, ec)) {
+    return result;
+  }
+
+  return QueueAppends();
+}
+
+std::error_code Driver::QueueAppends() {
+  heartbeat_deadline_ = detail::After(now_, options_.heartbeat_ms);
+  const auto peers = replica_->ReplicationPeers();
+  std::erase_if(last_contact_,
+                [&](const auto& contact) { return !std::binary_search(peers.begin(), peers.end(), contact.first); });
+
+  const auto lease_send_time = options_.leader_lease_ms != 0 ? std::optional{now_} : std::nullopt;
+  for (const auto& peer : peers) {
+    detail::ReplicaState::AppendBatch batch;
+    const auto ec = replica_->BuildAppend(peer,
+                                          {.entries = options_.max_entries_per_append,
+                                           .bytes = options_.max_bytes_per_append,
+                                           .voters = options_.max_voters_per_append,
+                                           .target_bytes = options_.append_bytes_target,
+                                           .flights = options_.max_append_flights,
+                                           .pending_entries = options_.max_pending_append_entries},
+                                          batch, lease_send_time);
+    if (ec == std::errc::operation_in_progress) {
+      continue;
+    }
+
+    if (ec == std::errc::result_out_of_range) {
+      if (!options_.send_snapshots) {
+        continue;
+      }
+
+      protocol::SnapshotRequest request;
+      uint64_t id;
+      if (auto error = replica_->BuildSnapshot(peer, request, id)) {
+        return error;
+      }
+
+      outgoing_.push_back(
+          {.token = {.peer = peer, .kind = RequestKind::kSnapshot, .term = request.term, .id = id, .queued_at = now_},
+           .request = std::move(request)});
+      continue;
+    }
+
+    if (ec) {
+      Status status;
+      if (replica_->GetStatus(status)) {
+        stop_error_ = ec;
+        outgoing_.clear();
+      }
+      return ec;
+    }
+
+    outgoing_.push_back({.token = {.peer = peer,
+                                   .kind = RequestKind::kAppend,
+                                   .term = batch.request.header.term,
+                                   .id = batch.id,
+                                   .queued_at = now_},
+                         .request = std::move(batch.request)});
+  }
+
+  return {};
+}
+
+std::error_code Driver::ReceiveAppend(TimeMs now, const protocol::AppendHeader& header,
+                                      std::span<const LogEntryView> entries, protocol::AppendResponse& reply) {
+  if (!WithinAppendLimits(entries, options_)) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  protocol::AppendResponse response;
+  bool contact = false;
+  const auto result = replica_->ReceiveAppend(header, entries, response, contact);
+  if (contact) {
+    vote_wait_started_ = now;
+  }
+
+  if (auto ec = EndEvent(before, result, contact)) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
+AppendWrite::Completion::Completion(std::shared_ptr<const Ticket> ticket, std::error_code error)
+    : ticket_(std::move(ticket)), error_(error) {}
+
+AppendWrite::Completion AppendWrite::Run() && {
+  auto run = std::exchange(run_, {});
+  if (!run) {
+    return {std::exchange(ticket_, {}), std::make_error_code(std::errc::invalid_argument)};
+  }
+
+  std::error_code ec;
+  try {
+    ec = run();
+  } catch (const std::bad_alloc&) {
+    ec = std::make_error_code(std::errc::not_enough_memory);
+  }
+
+  return {std::exchange(ticket_, {}), ec};
+}
+
+AppendWrite::Completion AppendWrite::Cancel() && {
+  run_ = {};
+  return {std::exchange(ticket_, {}), std::make_error_code(std::errc::operation_canceled)};
+}
+
+std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest request, AppendWrite& write) {
+  if (write.ticket_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  // Check the count before allocating a view for each entry.
+  if (request.entries.size() > options_.max_entries_per_append) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  std::vector<LogEntryView> views;
+  try {
+    views = EntryViews(request.entries);
+  } catch (const std::bad_alloc&) {
+    return std::make_error_code(std::errc::not_enough_memory);
+  }
+
+  if (!WithinAppendLimits(views, options_)) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  std::error_code ec;
+  auto plan = replica_->PrepareReceiveAppend(request.header, views, ec);
+  if (!plan) {
+    return EndEvent(before, ec);
+  }
+
+  AppendWrite job;
+  job.ticket_ = std::make_shared<const AppendWrite::Ticket>();
+  job.run_ = [store = replica_->PinStorage(), writes = plan->writes, entries = std::move(request.entries)] {
+    return writes.Run(*store, EntryViews(entries));
+  };
+  pending_append_ =
+      std::make_unique<PendingAppend>(PendingAppend{job.ticket_, before, std::move(request.header), std::move(*plan)});
+  write = std::move(job);
+  return {};
+}
+
+std::error_code Driver::CompleteAppend(TimeMs now, const AppendWrite::Completion& completion,
+                                       protocol::AppendResponse& reply) {
+  if (!pending_append_ || pending_append_->ticket != completion.ticket_ || now < now_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  auto pending = std::move(pending_append_);
+  now_ = now;
+  protocol::AppendResponse response;
+  bool contact = false;
+  const auto result =
+      replica_->FinishReceiveAppend(pending->header, std::move(pending->plan), completion.error_, response, contact);
+  if (contact) {
+    vote_wait_started_ = now;
+  }
+
+  if (auto ec = EndEvent(pending->before, result, contact)) {
+    return ec;
+  }
+
+  reply = response;
+  return {};
+}
+
+}  // namespace quorumkit
