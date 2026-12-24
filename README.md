@@ -57,7 +57,8 @@ commands. Run each driver on one thread.
 | --- | --- |
 | See who does what | [Architecture](website/docs/explanation/architecture-overview.md) |
 | Install the library | [Build and test](website/docs/how-to/build-and-test.md) |
-| Run the shop from Java | [Java client and simulation](java/README.md) |
+| Run the shop from Java | [Take an order](website/docs/java/first-order.md), [crash the leader](website/docs/java/lost-leader.md), [reopen a store](website/docs/java/restart.md) |
+| Coordinate workers | [Check two paths together](website/docs/java/cover.md), [hand over the printer](website/docs/java/printer.md) |
 | Time a follower catching up | [Benchmarks](benchmarks/README.md) |
 | Read the rules | [Lean](lean/), [C ABI](c/include/quorumkit.h), [C++ wrapper](cpp/core/) |
 | Plug into an existing system | [C++ driver](cpp/), [compatibility adapters](compat/) |

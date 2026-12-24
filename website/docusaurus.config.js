@@ -28,6 +28,7 @@ module.exports = {
     ],
   ],
   themeConfig: {
+    prism: { additionalLanguages: ['java'] },
     navbar: {
       title: 'QuorumKit',
       items: [
@@ -36,6 +37,7 @@ module.exports = {
           label: 'Start here',
           activeBaseRegex: '^/docs/($|tutorials/|how-to/build-and-test|explanation/architecture-overview)',
         },
+        { to: '/docs/java/first-order', label: 'Java', activeBaseRegex: '^/docs/java/' },
         { to: '/docs/reference/library', label: 'Driver', activeBaseRegex: '^/docs/(reference|recipes)/' },
         {
           to: '/docs/explanation/testing-architecture',
