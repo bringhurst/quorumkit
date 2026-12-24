@@ -6,13 +6,20 @@ import BenchmarkHistory from '@site/src/components/BenchmarkHistory'
 
 # Native benchmark history
 
-How long does it take a follower to say **no**? Hand it 16,384 contacts
-and it has to wait for all of them to cross the C boundary first.
+Ask a follower, “Have you heard from enough voters to stay leader?”
+It can say **no** without looking at a single name. It's a follower.
+So why does handing it 16,384 names take longer than handing it none?
+
+Compare `ContactArray / 0` with `ContactArray / 16384` below. Before
+Lean can give that wonderfully cheap answer, the C binding has to build
+an array with every name in it. The difference gives you an idea of
+what the trip across the language boundary costs.
 
 Each row shows the latest **median time per operation** and the change
-from the previous measurement. Lower is faster. Each chart starts at zero
-and scales to that case's slowest run. Time runs left to right.
-**Open a row** for individual measurements and commit links.
+from the previous measurement. Lower is faster. **Open a row** to see
+which commit produced each measurement. Read the chart from left to
+right. The vertical scale runs from zero to that case's slowest run,
+so compare times across rows using the numbers.
 
 <BenchmarkHistory />
 
@@ -26,9 +33,10 @@ and scales to that case's slowest run. Time runs left to right.
   of 64-byte commands. Both drivers run in memory, with a virtual clock.
   A real disk and network will have opinions of their own.
 
-The number after the slash counts contacts or log entries. Linux CI runs
-five repetitions per case. The charts keep up to 100 measured commits on
-`master`. A rerun replaces the earlier measurement for that commit.
+The number after the slash counts contacts or log entries. To get one
+point on a chart, Linux CI runs that case five times and takes the
+middle time. The charts keep up to 100 measured commits on `master`.
+A rerun replaces the earlier measurement for that commit.
 
 Shared runners vary. Before blaming a change, [run the benchmark locally](https://github.com/bringhurst/quorumkit/tree/master/benchmarks)
 on the same machine with the same build flags. Find the raw results in the
