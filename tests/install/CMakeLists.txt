@@ -28,7 +28,12 @@ add_executable(installed_paxos ../cpp/paxos/driver_smoke.cpp)
 target_link_libraries(installed_paxos PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_paxos COMMAND installed_paxos)
 
-set(installed_tests installed_c installed_paxos_c installed_paxos installed_core)
+add_executable(installed_shop ../../examples/paxos/shop.cpp)
+target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
+add_test(NAME installed_shop COMMAND installed_shop)
+set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve")
+
+set(installed_tests installed_c installed_paxos_c installed_paxos installed_shop installed_core)
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
   add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)
