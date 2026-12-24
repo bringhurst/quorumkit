@@ -96,6 +96,9 @@ and implementation carried dependency information between ballots.
 When comparing proofs, write down exactly which recovery rule each
 one covers.
 
+Try swapping two spikes in the [Hilbert-Paxos experiment](./paxos/hilbert-paxos.md).
+Does the neuron still fire?
+
 ## What does a voter have to be?
 
 - [Disk Paxos][disk] lets processors communicate through shared disks.

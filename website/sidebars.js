@@ -72,6 +72,7 @@ module.exports = {
         'protocols/quorums',
         'protocols/logs',
         'protocols/paxos',
+        'protocols/paxos/hilbert-paxos',
         'protocols/faults',
         'protocols/membership',
         'protocols/termination',
