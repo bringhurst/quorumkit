@@ -108,7 +108,7 @@ spotless {
 
 javadoc {
     classpath += configurations.compileClasspath
-    options.addBooleanOption('Xdoclint:all,-missing', true)
+    options.addBooleanOption('Xdoclint:all', true)
     options.addBooleanOption('Werror', true)
 }
 

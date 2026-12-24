@@ -17,6 +17,10 @@ import org.jspecify.annotations.NullMarked;
 ///
 /// The follower may have applied later orders too. Use [#readWithQuorum()] on the leader when the
 /// caller needs a linearizable answer.
+///
+/// @param <S> state visible to readers
+/// @param <C> command written to the log
+/// @param <R> result of applying one command
 @NullMarked
 public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoCloseable {
   Replica(Engine<S, C, R> engine) {
@@ -28,43 +32,75 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.leaderTerm();
   }
 
-  /// The peer ID for this store, also available after a crash.
+  /// {@return the ID of this peer, available even after a crash}
   public String localPeer() {
     return engine.config.peer;
   }
 
   /// Inspect the last local observation without contacting other peers.
+  ///
+  /// @return a snapshot of this peer's role, voters and progress
+  /// @throws IllegalStateException if this replica has stopped
   public Status status() {
     return engine.status();
   }
 
   /// Read the last published local state. It may be stale.
+  ///
+  /// @return immutable state through the most recent local application batch
+  /// @throws IllegalStateException if this replica has stopped
   public S readLocal() {
     return engine.local();
   }
 
   /// Wait for local application through the receipt, including recovery from a snapshot.
+  ///
+  /// @param position receipt from this group, typically from [#submitWithPosition(Object)]
+  /// @param timeout time to wait for the local applied index to catch up
+  /// @return local state including the write and possibly later commands
+  /// @throws IllegalArgumentException if the receipt names another group
+  /// @throws RequestTimeoutException if the peer falls short of the index at the deadline
+  /// @throws InterruptedException if interrupted while waiting for the peer
   public S readAtLeast(CommitPosition position, Duration timeout) throws InterruptedException {
     return engine.readAtLeast(position, timeout);
   }
 
   /// Wait for local progress after a status sample. A watch can sample the index before reading,
   /// wait here if the value is unchanged and then repeat its quorum read.
+  ///
+  /// @param observedIndex last [Status#appliedIndex()] seen by the caller
+  /// @param timeout time to wait for at least one more entry to apply
+  /// @throws RequestTimeoutException if the index has yet to advance at the deadline
+  /// @throws InterruptedException if interrupted while waiting for progress
   public void awaitAppliedAfter(long observedIndex, Duration timeout) throws InterruptedException {
     engine.awaitIndex(Math.incrementExact(observedIndex), timeout);
   }
 
-  /// Fail immediately with [NotLeaderException] if this peer cannot lead now.
+  /// Check this peer's current term without waiting for an election.
+  ///
+  /// @return a handle tied to the current election term
+  /// @throws NotLeaderException if this peer is still waiting to lead or is handing off leadership
   public Leadership<S, C, R> requireLeadership() {
     return new Leadership<>(engine, expectedTerm());
   }
 
   /// Wait for this peer to lead. A different peer winning the election leaves this call waiting.
+  ///
+  /// @param timeout time to wait for this peer to accept leader operations
+  /// @return a handle for the term in which this peer became ready
+  /// @throws RequestTimeoutException if this peer is still waiting at the deadline
+  /// @throws InterruptedException if interrupted during the wait
   public Leadership<S, C, R> awaitLeadership(Duration timeout) throws InterruptedException {
     return new Leadership<>(engine, engine.awaitLeader(timeout));
   }
 
-  /// Save the current state and compact the log through its applied index.
+  /// Save the current state and compact the log through its applied index. Choose the snapshot
+  /// format with [StateMachine#snapshotsWith] before opening the replica.
+  ///
+  /// @throws IllegalStateException if the state machine has no snapshot codec
+  /// @throws RejectedException if the driver refuses the snapshot
+  /// @throws RequestTimeoutException if the configured deadline expires
+  /// @throws InterruptedException if interrupted while waiting for the snapshot
   public void saveSnapshot() throws InterruptedException {
     engine.snapshot();
   }

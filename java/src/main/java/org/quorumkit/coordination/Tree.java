@@ -70,6 +70,15 @@ public final class Tree {
   /// @param after last tree revision seen by a watch, or -1 for an immediate read
   public record Command(
       Action action, long session, long sequence, List<Edit> edits, String path, long after) {
+    /// Capture the request and take a copy of its edits.
+    ///
+    /// @param action tree operation to perform
+    /// @param session ID of the calling session, or zero to open one
+    /// @param sequence mutation number for replay and expiry checks
+    /// @param edits ordered checks and updates
+    /// @param path absolute path of the read, or `/` for other operations
+    /// @param after last revision observed by a watch, or -1 for an immediate read
+    /// @throws IllegalArgumentException if the path is invalid
     public Command(
         Action action, long session, long sequence, List<Edit> edits, String path, long after) {
       validate(path);
@@ -107,6 +116,13 @@ public final class Tree {
       String path,
       Optional<Value> value,
       @JsonProperty("children") List<String> childPaths) {
+    /// Capture the reply and take a copy of the child paths.
+    ///
+    /// @param result outcome of the request
+    /// @param revision tree revision at the time of the reply
+    /// @param path observed path or the path of the last attempted edit
+    /// @param value node contents and version for a successful lookup
+    /// @param childPaths full paths of immediate children in lexical order
     public Reply(
         Result result, long revision, String path, Optional<Value> value, List<String> childPaths) {
       this.result = result;
@@ -124,6 +140,8 @@ public final class Tree {
   }
 
   /// Open the same machine on every peer. Only the commands and snapshots cross the wire.
+  ///
+  /// @return a tree with an empty root and codecs for commands and snapshots
   public static StateMachine<Tree, Command, Reply> stateMachine() {
     var root = new Value("", new Version("/", 0, 0), 0);
     var initial = new Tree(new Image(0, Map.of("/", root), Map.of()));
@@ -176,6 +194,9 @@ public final class Tree {
     return new Reply(result, revision, path, Optional.empty(), List.of());
   }
 
+  /// Did Ada's sale commit before the reply went missing? A repeated sequence number gets the saved
+  /// receipt. A new request applies its edits to a private copy. Save the receipt even on a
+  /// conflict so a retry cannot change a failed comparison into a sale.
   private Transition<Tree, Reply> apply(Command command) {
     long revision = Math.incrementExact(image.revision);
     long id = command.session;

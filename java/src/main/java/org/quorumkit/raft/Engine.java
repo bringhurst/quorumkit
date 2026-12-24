@@ -17,8 +17,12 @@ import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
 import org.quorumkit.raft.NativeDriver.Response;
 
-/// Serialize all driver work on the owner. Each event yields a batch of committed entries, messages
-/// to send and the next deadline. Publish state and status together after applying the whole batch.
+/// What if Ada and Bo both get a receipt in the same heartbeat? The driver can commit both commands
+/// at once. Each customer needs the result at their own index. A reader can see the state after
+/// both commands.
+///
+/// Run one event at a time on the owner thread. Save each result until the callers have had a
+/// chance to claim it. Publish the state and status together after applying the whole batch.
 @NullMarked
 final class Engine<S, C, R> {
   private record View<S>(S state, Status status) {}
@@ -36,6 +40,8 @@ final class Engine<S, C, R> {
   private Runnable cancelTick = () -> {};
   private volatile View<S> view;
 
+  /// Replay the store before binding the network route. A simulation can pass the same native
+  /// handle across a restart because it owns the disk outside the lifetime of this engine.
   static <S, C, R> Replica<S, C, R> open(
       Raft config,
       StateMachine<S, C, R> machine,
@@ -105,6 +111,8 @@ final class Engine<S, C, R> {
     }
   }
 
+  /// Restore any snapshot first. Later commands in the batch start from that state. Once the new
+  /// view is visible, send the waiting packets and replace the election or heartbeat timer.
   private void accept(Response response) {
     @Var S state = view.state();
     var events = response.events;
@@ -136,6 +144,8 @@ final class Engine<S, C, R> {
             });
   }
 
+  /// Let every waiter inspect this batch before the next event clears its results. A failed
+  /// application callback can leave Java behind the driver, so stop the replica on failure.
   private Response event(Op op, Request request) {
     try {
       applied.clear();
@@ -163,6 +173,8 @@ final class Engine<S, C, R> {
     return result;
   }
 
+  /// Post even an immediate reply to the owner. Calling back here would start a new driver event in
+  /// the middle of publishing the current batch.
   private void send(long id, String peer, byte[] request) {
     var cancel = loop.schedule(loop.now() + 300, () -> complete(id, new byte[0]));
 
@@ -241,6 +253,9 @@ final class Engine<S, C, R> {
     }
   }
 
+  /// Start one request and check its progress after each event. The caller can time out while its
+  /// request is still in the queue. Once a write reaches the driver, losing the reply leaves the
+  /// result unknown. The caller must check the application receipt before trying again.
   private <T> T ask(Duration timeout, Function<Pending<T>, Supplier<Optional<T>>> start)
       throws InterruptedException {
     loop.checkBlocking();
