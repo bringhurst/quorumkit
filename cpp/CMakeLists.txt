@@ -2,6 +2,10 @@ if(NOT TARGET quorumkit_native)
   add_subdirectory(../c quorumkit-c)
 endif()
 
+# Binary records shared by the native drivers and the Java bridge.
+add_library(quorumkit_record_io INTERFACE)
+target_include_directories(quorumkit_record_io INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/bytes")
+
 add_subdirectory(src/raft/volatile)
 
 # The packet driver and follower receiver need these two private headers.
