@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
 import org.quorumkit.raft.NativeDriver.Response;

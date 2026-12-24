@@ -4,10 +4,10 @@ Rename the Moon. Keep the old name on the receipt.
 [What if Bo gets to the counter first?](../website/docs/java/first-order.md)
 
 ```java
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.machine.Transition;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.raft.StateMachine;
-import org.quorumkit.raft.Transition;
 
 void main() throws InterruptedException {
   var moonNames =
@@ -48,7 +48,7 @@ Jackson under `org.quorumkit.internal`. Both use the shared libraries in
 runs entirely in Java.
 
 Open `build/docs/javadoc/index.html` for the API. Start with
-[StateMachine](src/main/java/org/quorumkit/raft/StateMachine.java) and
+[StateMachine](src/main/java/org/quorumkit/machine/StateMachine.java) and
 [Raft](src/main/java/org/quorumkit/raft/Raft.java).
 
 ## Keep an order through a crash

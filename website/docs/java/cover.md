@@ -26,7 +26,7 @@ Save this as `Cover.java` and run [`moon Cover.java`](./first-order.md#open-for-
 import java.time.Duration;
 import org.quorumkit.coordination.Coordination;
 import org.quorumkit.coordination.Tree;
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
 import org.quorumkit.raft.Simulation;
 
 void main() throws InterruptedException {

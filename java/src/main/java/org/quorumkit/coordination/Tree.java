@@ -8,9 +8,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.raft.Codec;
-import org.quorumkit.raft.StateMachine;
-import org.quorumkit.raft.Transition;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.machine.Transition;
 import tools.jackson.databind.json.JsonMapper;
 
 /// The coordination service is an ordinary replicated state machine. A transaction edits a private

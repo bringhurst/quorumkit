@@ -16,6 +16,16 @@ import org.quorumkit.raft.Raft;
 class PackageTest {
   @Test
   void raftCanRunWithoutTheCoordinationService() throws URISyntaxException {
+    checkBoundary("raft", "coordination");
+  }
+
+  @Test
+  void replayNeedsOnlyTheApplicationRule() throws URISyntaxException {
+    checkBoundary("machine", "raft|coordination");
+  }
+
+  private static void checkBoundary(String sourcePackage, String forbidden)
+      throws URISyntaxException {
     // Check the compiled code. A fully qualified name can cross the boundary without an import.
     var source = Raft.class.getProtectionDomain().getCodeSource();
     if (source == null || source.getLocation() == null) {
@@ -35,9 +45,9 @@ class PackageTest {
                 "-q",
                 "-filter:none",
                 "-include",
-                "org\\.quorumkit\\.raft\\..*",
+                "org\\.quorumkit\\." + sourcePackage + "\\..*",
                 "-regex",
-                "org\\.quorumkit\\.coordination\\..*",
+                "org\\.quorumkit\\.(" + forbidden + ")\\..*",
                 classes.toString());
 
     assertEquals(0, status, dependencies::toString);

@@ -1,4 +1,4 @@
-package org.quorumkit.raft;
+package org.quorumkit.machine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;

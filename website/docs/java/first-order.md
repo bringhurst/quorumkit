@@ -19,10 +19,10 @@ them hand it back. Save this as `Moon.java` in the `java/` directory of
 [a QuorumKit checkout](https://github.com/bringhurst/quorumkit).
 
 ```java
-import org.quorumkit.raft.Codec;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.machine.Transition;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.raft.StateMachine;
-import org.quorumkit.raft.Transition;
 
 void main() throws InterruptedException {
   var moonNames =

@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.machine.StateMachine;
 
 /// Start with one voter. Each addition returns the sum at its own log entry.
 ///

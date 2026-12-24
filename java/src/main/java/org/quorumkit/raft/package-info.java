@@ -1,11 +1,8 @@
 /// Replicate immutable state with the QuorumKit driver.
 ///
-/// ## What should the customer get back?
-///
-/// A counter can return its new total with [StateMachine#returningNewState]. If Ada wants the
-/// previous name on her receipt, use [StateMachine#returningCustomResult]. A [Transition] pairs the
-/// state to keep with the result to hand back. A [Codec] turns commands or snapshots into bytes and
-/// back.
+/// Start with the [application state machine][org.quorumkit.machine]. Each peer runs it on the
+/// replica's event thread. Calling a blocking operation on that replica from a transition,
+/// including `close`, throws [IllegalStateException].
 ///
 /// ## Where does the order go?
 ///
