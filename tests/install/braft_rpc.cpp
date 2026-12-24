@@ -7,6 +7,7 @@
 
 #include "quorumkit/braft/cli_client.hpp"
 #include "quorumkit/braft/configuration_record.hpp"
+#include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 #include "quorumkit/braft/peer_id.hpp"
 
@@ -16,7 +17,8 @@ int main() {
       "127.0.0.1:1:0"
       "\x12\x0d"
       "127.0.0.1:2:0";
-  quorumkit::raft::VoterConfiguration voters;
+
+  quorumkit::braft::VoterConfiguration voters;
   assert(!quorumkit::braft::DecodeConfiguration(payload, voters));
   assert(voters.peers.size() == 1 && voters.peers.front() == "127.0.0.1:1:0");
   assert(voters.old_peers.size() == 1 && voters.old_peers.front() == "127.0.0.1:2:0");
