@@ -6,14 +6,14 @@
 #include <utility>
 
 #include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 #include "revision.hpp"
 
 namespace quorumkit::recipes {
 namespace {
 
-using quorumkit::test::Disk;
-using quorumkit::test::MemoryStorage;
+using quorumkit::raft::test::Disk;
+using quorumkit::raft::test::MemoryStorage;
 
 std::string Encode(const Update& request) {
   std::string bytes;
@@ -109,7 +109,7 @@ class Cluster {
 
  private:
   struct Saved {
-    SnapshotMetadata metadata;
+    raft::SnapshotMetadata metadata;
     Cell cell;
   };
 
@@ -118,36 +118,36 @@ class Cluster {
     Cell cell;
     std::map<uint64_t, std::optional<Outcome>> outcomes;
     std::optional<Saved> saved;
-    std::unique_ptr<Driver> driver;
+    std::unique_ptr<raft::Driver> driver;
     uint64_t generation = 0;
   };
 
   struct Packet {
-    TimeMs deliver_at;
+    raft::TimeMs deliver_at;
     std::size_t sender;
     uint64_t generation;
-    OutboundRequest outbound;
+    raft::OutboundRequest outbound;
   };
 
   void Open(std::size_t i) {
     auto& node = nodes_.at(i);
     ++node.generation;
-    const Startup startup{.find_snapshot =
-                              [&node](std::optional<SnapshotMetadata>& snapshot) {
-                                if (node.saved) {
-                                  snapshot = node.saved->metadata;
-                                }
+    const raft::Startup startup{.find_snapshot =
+                                    [&node](std::optional<raft::SnapshotMetadata>& snapshot) {
+                                      if (node.saved) {
+                                        snapshot = node.saved->metadata;
+                                      }
 
-                                return std::error_code{};
-                              },
-                          .prepare = {},
-                          .load_snapshot =
-                              [&node](const SnapshotMetadata&) {
-                                node.cell = node.saved->cell;
-                                return std::error_code{};
-                              }};
+                                      return std::error_code{};
+                                    },
+                                .prepare = {},
+                                .load_snapshot =
+                                    [&node](const raft::SnapshotMetadata&) {
+                                      node.cell = node.saved->cell;
+                                      return std::error_code{};
+                                    }};
     std::error_code error;
-    node.driver = Driver::Open(
+    node.driver = raft::Driver::Open(
         {.group_id = "cell", .local_peer = peers_.at(i), .initial_voters = {{peers_.begin(), peers_.end()}, {}}},
         {.election_timeout_ms = static_cast<uint32_t>(120 + 80 * i),
          .election_jitter_ms = 24,
@@ -155,8 +155,8 @@ class Cluster {
          .seed = seed_,
          .send_snapshots = false},
         std::make_unique<MemoryStorage>(node.disk), startup, now_,
-        [&node](uint64_t index, const LogEntry& entry) {
-          if (entry.kind == EntryKind::kData) {
+        [&node](uint64_t index, const raft::LogEntry& entry) {
+          if (entry.kind == raft::EntryKind::kData) {
             const auto request = Decode(entry.data);
             if (!request) {
               return std::make_error_code(std::errc::illegal_byte_sequence);
@@ -173,9 +173,9 @@ class Cluster {
 
   void Save(std::size_t i) {
     auto& node = nodes_.at(i);
-    assert(!node.driver->SaveSnapshot(now_, [&](const SnapshotMetadata& metadata) {
+    assert(!node.driver->SaveSnapshot(now_, [&](const raft::SnapshotMetadata& metadata) {
       node.saved = Saved{.metadata = metadata, .cell = node.cell};
-      return SnapshotPublication{.error = {}, .published = true};
+      return raft::SnapshotPublication{.error = {}, .published = true};
     }));
   }
 
@@ -195,15 +195,15 @@ class Cluster {
     }
   }
 
-  Reply Deliver(Driver& to, const OutboundRequest& message) const {
-    if (const auto* vote = std::get_if<protocol::VoteRequest>(&message.request)) {
-      protocol::VoteResponse reply;
-      assert(!to.ReceiveVote(now_, *vote, message.token.kind == RequestKind::kPreVote, reply));
+  raft::Reply Deliver(raft::Driver& to, const raft::OutboundRequest& message) const {
+    if (const auto* vote = std::get_if<raft::protocol::VoteRequest>(&message.request)) {
+      raft::protocol::VoteResponse reply;
+      assert(!to.ReceiveVote(now_, *vote, message.token.kind == raft::RequestKind::kPreVote, reply));
       return reply;
     }
 
-    const auto& append = std::get<protocol::AppendRequest>(message.request);
-    std::vector<LogEntryView> entries;
+    const auto& append = std::get<raft::protocol::AppendRequest>(message.request);
+    std::vector<raft::LogEntryView> entries;
     entries.reserve(append.entries.size());
     for (const auto& entry : append.entries) {
       entries.push_back({.term = entry.term,
@@ -213,7 +213,7 @@ class Cluster {
                          .old_voters = entry.voters.old_peers});
     }
 
-    protocol::AppendResponse reply;
+    raft::protocol::AppendResponse reply;
     assert(!to.ReceiveAppend(now_, append.header, entries, reply));
     return reply;
   }
@@ -242,7 +242,7 @@ class Cluster {
       const auto peer = std::ranges::find(peers_, packet.outbound.token.peer);
       assert(peer != peers_.end());
       const auto target = static_cast<std::size_t>(peer - peers_.begin());
-      std::optional<Reply> reply;
+      std::optional<raft::Reply> reply;
       if (auto& driver = nodes_[target].driver) {
         reply = Deliver(*driver, packet.outbound);
         Collect(target);
@@ -262,8 +262,8 @@ class Cluster {
     }
   }
 
-  ReplicaView View(std::size_t i) const {
-    ReplicaView view;
+  raft::ReplicaView View(std::size_t i) const {
+    raft::ReplicaView view;
     assert(!nodes_[i].driver->GetView(view));
     return view;
   }
@@ -285,7 +285,7 @@ class Cluster {
 
   std::optional<Outcome> Submit(std::size_t i, const Update& request) {
     auto& node = nodes_[i];
-    LogPosition position;
+    raft::LogPosition position;
     assert(!node.driver->Submit(now_, View(i).term, Encode(request), position));
     Collect(i);
     Wait([&] { return node.outcomes.contains(position.index); });
@@ -297,7 +297,7 @@ class Cluster {
   std::vector<Packet> network_;
   std::mt19937 rng_;
   uint32_t seed_;
-  TimeMs now_ = 0;
+  raft::TimeMs now_ = 0;
 };
 
 }  // namespace

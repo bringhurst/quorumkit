@@ -3,7 +3,7 @@
 #include "proto_file.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
-namespace quorumkit::java {
+namespace quorumkit::raft::java {
 namespace {
 
 namespace files = braft::detail;
@@ -88,4 +88,4 @@ std::string Store::Image() const {
   return options_.data_directory.empty() ? image_ : Load(options_.data_directory, "image");
 }
 
-}  // namespace quorumkit::java
+}  // namespace quorumkit::raft::java

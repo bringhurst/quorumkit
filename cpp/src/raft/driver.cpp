@@ -1,11 +1,11 @@
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
 #include <algorithm>
 #include <utility>
 
 #include "driver_internal.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 namespace detail {
 
 struct RequestOrigin {};
@@ -369,4 +369,4 @@ std::error_code Driver::SetReadOnly(bool read_only) {
   return replica_->SetReadOnly(read_only);
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

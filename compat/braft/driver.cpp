@@ -6,28 +6,28 @@
 #include "driver_access.hpp"
 #include "packets.hpp"
 #include "peer_lists.hpp"
-#include "storage/segment_storage.hpp"
 #include "snapshot_payload.hpp"
+#include "storage/segment_storage.hpp"
 
 namespace quorumkit::braft {
 namespace {
 
-using quorumkit::detail::DriverAccess;
+using raft::detail::DriverAccess;
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
 
-std::optional<RequestKind> Kind(RpcMethod method) {
+std::optional<raft::RequestKind> Kind(RpcMethod method) {
   switch (method) {
     case RpcMethod::kPreVote:
-      return RequestKind::kPreVote;
+      return raft::RequestKind::kPreVote;
     case RpcMethod::kRequestVote:
-      return RequestKind::kVote;
+      return raft::RequestKind::kVote;
     case RpcMethod::kAppendEntries:
-      return RequestKind::kAppend;
+      return raft::RequestKind::kAppend;
     case RpcMethod::kInstallSnapshot:
-      return RequestKind::kSnapshot;
+      return raft::RequestKind::kSnapshot;
     case RpcMethod::kTimeoutNow:
-      return RequestKind::kTransfer;
+      return raft::RequestKind::kTransfer;
     case RpcMethod::kGetFile:
     case RpcMethod::kGetLeader:
     case RpcMethod::kCaptureSnapshot:
@@ -42,7 +42,7 @@ std::optional<RequestKind> Kind(RpcMethod method) {
   return std::nullopt;
 }
 
-std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::filesystem::path& storage,
+std::error_code EncodeRequest(const raft::OutboundRequest& out, const std::filesystem::path& storage,
                               const StartSnapshotReader& start, SnapshotBackend* backend,
                               std::string_view snapshot_address, OutboundRequest& request) {
   request.token.peer = out.token.peer;
@@ -51,11 +51,11 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
   request.token.queued_at = out.token.queued_at;
   request.token.origin = out.token.origin;
 
-  if (out.token.kind != RequestKind::kSnapshot) {
+  if (out.token.kind != raft::RequestKind::kSnapshot) {
     request.token.vote_ticket = out.token.vote_ticket;
-    if (out.token.kind == RequestKind::kAppend) {
+    if (out.token.kind == raft::RequestKind::kAppend) {
       request.token.replication_id = out.token.id;
-    } else if (out.token.kind == RequestKind::kTransfer) {
+    } else if (out.token.kind == raft::RequestKind::kTransfer) {
       request.token.transfer_id = out.token.id;
     }
 
@@ -63,7 +63,7 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
   }
 
   SnapshotCall call{.id = out.token.id, .packet = {}, .reader = {}};
-  const auto& snapshot = std::get<protocol::SnapshotRequest>(out.request);
+  const auto& snapshot = std::get<raft::protocol::SnapshotRequest>(out.request);
   if (backend) {
     SnapshotExport offer;
     if (auto ec = backend->Export(snapshot.snapshot, offer)) {
@@ -86,8 +86,7 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
 
 }  // namespace
 
-Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory,
-               DriverOptions options)
+Driver::Driver(std::unique_ptr<raft::Driver> driver, std::filesystem::path snapshot_directory, DriverOptions options)
     : driver_(std::move(driver)),
       snapshot_directory_(std::move(snapshot_directory)),
       start_(std::move(options.start_snapshot_reader)),
@@ -124,13 +123,13 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     return {};
   }
 
-  Startup boot;
+  raft::Startup boot;
   std::optional<PublishedSnapshot> latest;
   if (backend) {
     boot.find_snapshot = [backend](auto& snapshot) { return backend->Find(snapshot); };
     boot.load_snapshot = [backend](const auto& snapshot) { return backend->Load(snapshot); };
   } else if (!paths.snapshot.empty() && (startup || replica.snapshot.index != 0 || replica.snapshot.term != 0)) {
-    boot.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) -> std::error_code {
+    boot.find_snapshot = [&](std::optional<raft::SnapshotMetadata>& snapshot) -> std::error_code {
       if (auto error = detail::LoadRestorableSnapshot(paths.snapshot, latest)) {
         return error;
       }
@@ -155,13 +154,15 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
     boot.prepare = startup->prepare;
     boot.following_changed = startup->following_changed;
     if (startup->load) {
-      boot.load_snapshot = [&](const SnapshotMetadata&) { return startup->load(latest->directory, latest->manifest); };
+      boot.load_snapshot = [&](const raft::SnapshotMetadata&) {
+        return startup->load(latest->directory, latest->manifest);
+      };
     }
   } else {
-    boot.load_snapshot = [](const SnapshotMetadata&) { return std::error_code{}; };
+    boot.load_snapshot = [](const raft::SnapshotMetadata&) { return std::error_code{}; };
   }
 
-  const quorumkit::DriverOptions timing{
+  const raft::DriverOptions timing{
       .election_timeout_ms = options.election_timeout_ms,
       .election_jitter_ms = options.election_jitter_ms,
       .heartbeat_ms = options.heartbeat_ms,
@@ -179,12 +180,12 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
       .max_pending_append_entries = options.max_pending_append_entries,
       .max_voters_per_append = options.max_voters_per_append};
 
-  auto driver = quorumkit::Driver::Open(
+  auto driver = raft::Driver::Open(
       {.group_id = std::move(replica.group_id),
        .local_peer = std::move(replica.local_peer),
        .initial_voters = replica.snapshot_voters},
       timing, std::move(storage), boot, now,
-      [apply = std::move(apply)](uint64_t index, LogEntry entry) {
+      [apply = std::move(apply)](uint64_t index, raft::LogEntry entry) {
         StoredLogRecord record;
         if (auto error = detail::ToStoredRecord(std::move(entry), record)) {
           return error;
@@ -213,7 +214,7 @@ std::error_code Driver::ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32
 }
 
 std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response) {
-  Status status;
+  raft::Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
@@ -232,12 +233,12 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
     return std::make_error_code(std::errc::operation_not_supported);
   }
 
-  const quorumkit::RequestToken request{
+  const raft::RequestToken request{
       .peer = token.peer,
       .kind = *kind,
       .term = token.term,
       .round = token.round,
-      .id = *kind == RequestKind::kTransfer ? token.transfer_id : token.replication_id,
+      .id = *kind == raft::RequestKind::kTransfer ? token.transfer_id : token.replication_id,
       .queued_at = token.queued_at,
       .origin = token.origin,
       .vote_ticket = token.vote_ticket};
@@ -245,7 +246,7 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const st
     return driver_->Complete(now, request, nullptr);
   }
 
-  Reply decoded;
+  raft::Reply decoded;
   if (auto ec = detail::DecodeReply(*kind, *reply, decoded)) {
     if (auto error = driver_->Complete(now, request, nullptr)) {
       return error;
@@ -282,13 +283,13 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& reques
     return ec;
   }
 
-  SnapshotAdmission admission;
+  raft::SnapshotAdmission admission;
   const auto prepare = [&] { return detail::MakeSnapshotDirectory(snapshot_directory_); };
   if (auto ec = driver_->BeginSnapshotInstall(now, std::move(offer.request), prepare, admission)) {
     return ec;
   }
 
-  if (const auto* reply = std::get_if<protocol::SnapshotResponse>(&admission)) {
+  if (const auto* reply = std::get_if<raft::protocol::SnapshotResponse>(&admission)) {
     download.reset();
     return detail::EncodeSnapshotReply(*reply, response);
   }
@@ -302,7 +303,7 @@ std::error_code Driver::BeginSnapshotInstall(TimeMs now, const RpcPacket& reques
 
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedSnapshot* stage,
                                                 const FollowerReceiver::LoadSnapshot& load, RpcPacket& response) {
-  std::optional<StagedInstall> install;
+  std::optional<raft::StagedInstall> install;
   if (stage && snapshot_backend_) {
     install =
         detail::StageInstall(snapshot_directory_, *stage,
@@ -312,7 +313,7 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, StagedS
     install = detail::StageInstall(snapshot_directory_, *stage, load);
   }
 
-  protocol::SnapshotResponse reply;
+  raft::protocol::SnapshotResponse reply;
   if (auto ec = driver_->CompleteSnapshotInstall(now, id, install ? &*install : nullptr, reply)) {
     return ec;
   }
@@ -330,24 +331,24 @@ std::error_code Driver::SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& 
 
 std::optional<TimeMs> Driver::NextDeadline() const { return driver_->NextDeadline(); }
 
-std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,
-                               const Appended& appended) {
+std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
+                               raft::LogPosition& position, const Appended& appended) {
   return driver_->Submit(now, expected_term, payload, position, appended);
 }
 
-std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier) {
+std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, raft::ReadBarrier& barrier) {
   return driver_->AppendReadBarrier(now, expected_term, barrier);
 }
 
-std::error_code Driver::CheckReadBarrier(const ReadBarrier& barrier) const {
+std::error_code Driver::CheckReadBarrier(const raft::ReadBarrier& barrier) const {
   return driver_->CheckReadBarrier(barrier);
 }
 
-std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read) {
+std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, raft::ReadQuorum& read) {
   return driver_->BeginReadQuorum(now, expected_term, read);
 }
 
-std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const { return driver_->CheckReadQuorum(read); }
+std::error_code Driver::CheckReadQuorum(const raft::ReadQuorum& read) const { return driver_->CheckReadQuorum(read); }
 
 std::error_code Driver::CheckReadLease(TimeMs now, uint64_t expected_term) {
   return driver_->CheckReadLease(now, expected_term);
@@ -372,12 +373,12 @@ std::error_code Driver::TransferLeadership(TimeMs now, uint64_t expected_term, s
 bool Driver::TransferInProgress() const { return driver_->TransferInProgress(); }
 
 std::error_code Driver::GetView(ReplicaView& view) const {
-  quorumkit::ReplicaView current;
+  raft::ReplicaView current;
   if (auto ec = driver_->GetView(current)) {
     return ec;
   }
 
-  Status status;
+  raft::Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
@@ -397,11 +398,11 @@ std::error_code Driver::GetView(ReplicaView& view) const {
   return {};
 }
 
-std::error_code Driver::GetStatus(Status& status) const { return DriverAccess::GetStatus(*driver_, status); }
+std::error_code Driver::GetStatus(raft::Status& status) const { return DriverAccess::GetStatus(*driver_, status); }
 
 uint64_t Driver::AppliedIndex() const { return driver_->AppliedIndex(); }
 
-std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
+std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<raft::AppliedData>& entry) const {
   return driver_->ReadAppliedData(index, entry);
 }
 

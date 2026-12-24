@@ -36,7 +36,7 @@ target_include_directories(quorumkit_braft_storage
   PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
 )
 target_link_libraries(quorumkit_braft_storage
-  PUBLIC quorumkit_braft_log quorumkit_braft_meta QuorumKit::Core
+  PUBLIC quorumkit_braft_log quorumkit_braft_meta QuorumKit::RaftCore
   PRIVATE protobuf::libprotobuf
 )
 
@@ -48,7 +48,7 @@ target_include_directories(quorumkit_braft_packets
   PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
 )
 target_link_libraries(quorumkit_braft_packets
-  PUBLIC quorumkit_braft_append quorumkit_braft_snapshot QuorumKit::Core
+  PUBLIC quorumkit_braft_append quorumkit_braft_snapshot QuorumKit::RaftCore
   PRIVATE protobuf::libprotobuf
 )
 protobuf_generate(TARGET quorumkit_braft_packets APPEND_PATH)
@@ -61,8 +61,8 @@ add_library(quorumkit_braft_follower STATIC
 )
 target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(
-  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
-  PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf $<BUILD_INTERFACE:quorumkit_raft_adapter>
+  quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::RaftCore
+  PRIVATE quorumkit_braft_append QuorumKit::Raft protobuf::libprotobuf $<BUILD_INTERFACE:quorumkit_raft_adapter>
 )
 
 if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
@@ -202,7 +202,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   find_package(gflags CONFIG REQUIRED)
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
-  target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::Core protobuf::libprotobuf
+  target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::RaftCore protobuf::libprotobuf
     $<BUILD_INTERFACE:${quorumkit_brpc}>
     $<INSTALL_INTERFACE:QuorumKit::BraftBrpc>
     $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>

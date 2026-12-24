@@ -132,7 +132,7 @@ void CheckAppendLimits() {
                     {1, compat::EntryType::kData, "x", {}, {}}};
   assert(receive() == std::errc::message_size);
 
-  quorumkit::Status status;
+  quorumkit::raft::Status status;
   assert(!driver->GetStatus(status) && status.last_log.index == 0);
 
   const std::string fits(bytes, 'x');
@@ -232,7 +232,7 @@ void RecoverAfterInterruptedSegmentCut() {
   applied.clear();
   driver = compat::Driver::Open(options, {}, 4, apply, ec);
   assert(driver && !ec && applied.empty());
-  quorumkit::Status status;
+  quorumkit::raft::Status status;
   assert(!driver->GetStatus(status) && status.last_log.index == 2 && status.last_log.term == 1);
   assert(!driver->Receive(5, compat::RpcMethod::kAppendEntries, request, response));
   compat::AppendEntriesResponse reply;
@@ -455,7 +455,7 @@ void RecoverAfterInterruptedSnapshotCut(std::size_t old_length) {
   const compat::Driver::StartupCallbacks startup{.prepare = {}, .load = load};
   driver = compat::Driver::Open(options, {}, 4, apply, ec, &startup);
   assert(driver && !ec && driver->AppliedIndex() == 2 && applied == std::vector<std::string>{"checkpoint"});
-  quorumkit::Status status;
+  quorumkit::raft::Status status;
   assert(!driver->GetStatus(status) && status.hard_state.term == 2 && status.last_log.index == 2 &&
          status.last_log.term == 2);
   compat::ReplicaView view;
@@ -519,7 +519,7 @@ void SyncSharedVoteBeforeReopen() {
   first = compat::Driver::Open(options(first_log, "first"), timing, 42, apply, ec);
   assert(first && !ec);
 
-  quorumkit::Status status;
+  quorumkit::raft::Status status;
   assert(!first->GetStatus(status) && status.hard_state.term == 1);
   assert(!second->GetStatus(status) && status.hard_state.term == 0);
   first.reset();

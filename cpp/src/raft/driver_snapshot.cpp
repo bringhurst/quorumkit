@@ -1,9 +1,9 @@
 #include <utility>
 
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 #include "replica_state.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 std::error_code Driver::BeginSnapshotInstall(TimeMs now, protocol::SnapshotRequest request,
                                              const std::function<std::error_code()>& prepare,
@@ -61,4 +61,4 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const S
   return {};
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

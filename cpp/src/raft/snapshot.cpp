@@ -1,8 +1,8 @@
-#include "quorumkit/snapshot.hpp"
+#include "quorumkit/raft/snapshot.hpp"
 
 #include <limits>
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 std::error_code CommitSnapshotInstall(LogStorage& log, LogPosition snapshot, bool keep_suffix,
                                       const SnapshotActions& actions) {
@@ -30,4 +30,4 @@ std::error_code CommitSnapshotInstall(LogStorage& log, LogPosition snapshot, boo
   return actions.load();
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

@@ -25,7 +25,7 @@ In `CMakeLists.txt`, after creating your executable:
 
 ```cmake
 find_package(QuorumKit CONFIG REQUIRED)
-target_link_libraries(my_replica PRIVATE QuorumKit::QuorumKit)
+target_link_libraries(my_replica PRIVATE QuorumKit::Raft)
 ```
 
 Set `VCPKG_ROOT` to your vcpkg checkout and `QUORUMKIT` to this repository.
@@ -47,8 +47,8 @@ shared libraries together and keep the notices in
 
 ## Choose a feature
 
-The default package includes `QuorumKit::RaftC`, `QuorumKit::Core`, and
-`QuorumKit::QuorumKit`. For the [braft packet driver](../compat/braft/docs/index.md),
+The default package includes `QuorumKit::RaftC`, `QuorumKit::RaftCore`, and
+`QuorumKit::Raft`. For the [braft packet driver](../compat/braft/docs/index.md),
 replace `"quorumkit"` in the dependency list with:
 
 ```json

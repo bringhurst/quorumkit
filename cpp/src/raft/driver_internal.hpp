@@ -6,7 +6,7 @@
 
 #include "replica_state.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 namespace detail {
 
 inline TimeMs After(TimeMs now, TimeMs delay) {
@@ -26,6 +26,6 @@ struct Driver::PendingAppend {
   detail::ReplicaState::PreparedAppend plan;
 };
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

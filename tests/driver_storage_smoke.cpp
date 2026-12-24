@@ -2,7 +2,7 @@
 
 #include "driver_fixture.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 namespace {
 
 void RecoverAfterSelfVoteWriteFailure(bool vote_survives) {
@@ -411,22 +411,22 @@ void AppendedBeforeApplyFailure() {
 }
 
 }  // namespace
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::test::RecoverAfterSelfVoteWriteFailure(false);
-  quorumkit::test::RecoverAfterSelfVoteWriteFailure(true);
-  quorumkit::test::RecoverAfterFollowerWriteFailure(false);
-  quorumkit::test::RecoverAfterFollowerWriteFailure(true);
-  quorumkit::test::CompleteFollowerWriteOffThread();
-  quorumkit::test::ReopenAfterFollowerApplyFailure(false);
-  quorumkit::test::ReopenAfterFollowerApplyFailure(true);
-  quorumkit::test::PinStoreWhileWriting();
+  quorumkit::raft::test::RecoverAfterSelfVoteWriteFailure(false);
+  quorumkit::raft::test::RecoverAfterSelfVoteWriteFailure(true);
+  quorumkit::raft::test::RecoverAfterFollowerWriteFailure(false);
+  quorumkit::raft::test::RecoverAfterFollowerWriteFailure(true);
+  quorumkit::raft::test::CompleteFollowerWriteOffThread();
+  quorumkit::raft::test::ReopenAfterFollowerApplyFailure(false);
+  quorumkit::raft::test::ReopenAfterFollowerApplyFailure(true);
+  quorumkit::raft::test::PinStoreWhileWriting();
   for (const bool final_entry : {false, true}) {
-    quorumkit::test::RecoverAfterMembershipWriteFailure(final_entry, false);
-    quorumkit::test::RecoverAfterMembershipWriteFailure(final_entry, true);
+    quorumkit::raft::test::RecoverAfterMembershipWriteFailure(final_entry, false);
+    quorumkit::raft::test::RecoverAfterMembershipWriteFailure(final_entry, true);
   }
-  quorumkit::test::RecoverAfterProposalWriteFailure(false);
-  quorumkit::test::RecoverAfterProposalWriteFailure(true);
-  quorumkit::test::AppendedBeforeApplyFailure();
+  quorumkit::raft::test::RecoverAfterProposalWriteFailure(false);
+  quorumkit::raft::test::RecoverAfterProposalWriteFailure(true);
+  quorumkit::raft::test::AppendedBeforeApplyFailure();
 }

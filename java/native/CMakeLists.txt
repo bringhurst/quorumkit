@@ -7,7 +7,7 @@ add_subdirectory(../../compat/braft braft)
 
 add_library(quorumkit_java SHARED bridge.cpp packets.cpp store.cpp)
 target_link_libraries(quorumkit_java PRIVATE
-  QuorumKit::QuorumKit quorumkit_volatile_storage
+  QuorumKit::Raft quorumkit_volatile_storage
   quorumkit_braft_packets quorumkit_braft_storage
 )
 

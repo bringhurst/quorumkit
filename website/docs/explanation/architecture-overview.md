@@ -46,5 +46,5 @@ We've followed a vote through B. Now let's [get the answer back to A](../referen
 
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/raft/driver_election.cpp
 [state]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/raft/replica_state.cpp
-[wrapper]: https://github.com/bringhurst/quorumkit/blob/master/cpp/core/include/quorumkit/replica.hpp
+[wrapper]: https://github.com/bringhurst/quorumkit/blob/master/cpp/core/include/quorumkit/raft/replica.hpp
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Vote.lean

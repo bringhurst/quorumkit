@@ -4,9 +4,9 @@
 #include <algorithm>
 #include <cassert>
 
-#include "quorumkit/storage.hpp"
+#include "quorumkit/raft/storage.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 
 // Keep the bytes separate so a simulator can reopen the same log after a crash.
 struct MemoryDisk {
@@ -89,6 +89,6 @@ class VolatileStorage : public Storage {
   MemoryDisk& disk_;
 };
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail
 
 #endif

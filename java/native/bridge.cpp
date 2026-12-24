@@ -2,7 +2,7 @@
 
 #include "transport.hpp"
 
-namespace quorumkit::java {
+namespace quorumkit::raft::java {
 namespace {
 
 // Keep these numbers in sync with NativeDriver. All calls run on the thread
@@ -241,9 +241,9 @@ class Bridge {
 };
 
 }  // namespace
-}  // namespace quorumkit::java
+}  // namespace quorumkit::raft::java
 
-using quorumkit::java::Bridge;
+using quorumkit::raft::java::Bridge;
 
 extern "C" {
 
@@ -262,7 +262,7 @@ extern "C" {
 [[gnu::visibility("default")]] int64_t qk_java_call(Bridge* bridge, int op, uint64_t now, const char* data,
                                                     int64_t size, const char** output) noexcept {
   try {
-    bridge->Run(static_cast<quorumkit::java::Op>(op), now, {std::string_view(data, size)});
+    bridge->Run(static_cast<quorumkit::raft::java::Op>(op), now, {std::string_view(data, size)});
     *output = bridge->output.data.data();
     return static_cast<int64_t>(bridge->output.data.size());
   } catch (const std::exception& e) {

@@ -5,7 +5,7 @@
 #include "peer_ids.hpp"
 #include "replica_state.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 namespace {
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -786,4 +786,4 @@ std::error_code ReplicaState::CheckLeaderQuorum(std::span<const std::string_view
   return {};
 }
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail

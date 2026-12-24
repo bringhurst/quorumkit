@@ -8,7 +8,7 @@ namespace quorumkit::braft {
 
 std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::string_view attachment,
                                                 std::string& response, bool* leader_contact) {
-  Status status;
+  raft::Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
@@ -18,12 +18,12 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
     return ec;
   }
 
-  std::vector<LogEntryView> views;
+  std::vector<raft::LogEntryView> views;
   if (auto ec = packet.Views(views)) {
     return ec;
   }
 
-  protocol::AppendResponse reply;
+  raft::protocol::AppendResponse reply;
   bool contact;
   if (auto ec = state_->ReceiveAppend(packet.header, views, reply, contact)) {
     return ec;
@@ -42,12 +42,11 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
 
 std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::size_t max_entries,
                                                     std::size_t max_bytes, AppendCall& call) {
-  const quorumkit::detail::ReplicaState::AppendLimits limits{
-      .entries = std::min(max_entries, append_limits_.max_entries),
-      .bytes = std::min(max_bytes, append_limits_.max_bytes),
-      .voters = append_limits_.max_voters};
+  const raft::detail::ReplicaState::AppendLimits limits{.entries = std::min(max_entries, append_limits_.max_entries),
+                                                        .bytes = std::min(max_bytes, append_limits_.max_bytes),
+                                                        .voters = append_limits_.max_voters};
 
-  quorumkit::detail::ReplicaState::AppendBatch batch;
+  raft::detail::ReplicaState::AppendBatch batch;
   if (auto ec = state_->BuildAppend(peer, limits, batch)) {
     return ec;
   }
@@ -75,7 +74,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     *contact = false;
   }
 
-  Status status;
+  raft::Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
@@ -84,7 +83,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return {};
   }
 
-  protocol::AppendResponse reply;
+  raft::protocol::AppendResponse reply;
   if (auto ec = detail::DecodeAppendReply(*response, reply)) {
     if (auto release = state_->CompleteAppend(peer, call_id, nullptr, contact)) {
       return release;

@@ -3,7 +3,7 @@
 #include <cassert>
 #include <thread>
 
-#include "quorumkit/replica.hpp"
+#include "quorumkit/raft/replica.hpp"
 
 int main() {
   constexpr int workers = 6;
@@ -13,7 +13,7 @@ int main() {
     for (unsigned peer = 0; peer < workers; ++peer) {
       threads[peer] = std::thread([&, peer] {
         start.arrive_and_wait();
-        auto replica = quorumkit::Replica::Create({.term = 1, .voted_for = 0, .has_vote = false}, {});
+        auto replica = quorumkit::raft::Replica::Create({.term = 1, .voted_for = 0, .has_vote = false}, {});
         assert(replica);
 
         const std::array<uint64_t, 1> voters{peer};

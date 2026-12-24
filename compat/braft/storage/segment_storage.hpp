@@ -5,7 +5,7 @@
 
 #include "file.hpp"
 #include "quorumkit/braft/follower_receiver.hpp"
-#include "quorumkit/storage.hpp"
+#include "quorumkit/raft/storage.hpp"
 
 namespace quorumkit::braft::detail {
 
@@ -28,10 +28,10 @@ struct ExternalStorage {
                                              std::vector<File>& locks, bool create_snapshot = false);
 enum class SharedMetadataStart { kRecover, kBootstrap };
 
-[[nodiscard]] std::unique_ptr<Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
-                                                   std::error_code& ec,
-                                                   SharedMetadataStart start = SharedMetadataStart::kRecover);
-[[nodiscard]] std::error_code ToStoredRecord(LogEntry entry, StoredLogRecord& record);
+[[nodiscard]] std::unique_ptr<raft::Storage> OpenStorage(const StorageDirectories& paths,
+                                                         const FollowerOptions& options, std::error_code& ec,
+                                                         SharedMetadataStart start = SharedMetadataStart::kRecover);
+[[nodiscard]] std::error_code ToStoredRecord(raft::LogEntry entry, StoredLogRecord& record);
 
 }  // namespace quorumkit::braft::detail
 

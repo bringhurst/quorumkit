@@ -1,12 +1,12 @@
-#ifndef QUORUMKIT_SNAPSHOT_HPP
-#define QUORUMKIT_SNAPSHOT_HPP
+#ifndef QUORUMKIT_RAFT_SNAPSHOT_HPP
+#define QUORUMKIT_RAFT_SNAPSHOT_HPP
 
 #include <functional>
 #include <system_error>
 
-#include "quorumkit/log_storage.hpp"
+#include "quorumkit/raft/log_storage.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 struct SnapshotActions {
   // Sync and publish the staged snapshot before returning success.
@@ -36,6 +36,6 @@ using CaptureSnapshot = std::function<SnapshotPublication(const SnapshotMetadata
 [[nodiscard]] std::error_code CommitSnapshotInstall(LogStorage& log, LogPosition snapshot, bool keep_suffix,
                                                     const SnapshotActions& actions);
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

@@ -1,8 +1,7 @@
 #include "dispatch.hpp"
-
 #include "transport.hpp"
 
-namespace quorumkit::java {
+namespace quorumkit::raft::java {
 namespace {
 
 namespace wire = braft::detail;
@@ -95,4 +94,4 @@ Reply DecodeReply(RequestKind kind, Reader input) {
   return result;
 }
 
-}  // namespace quorumkit::java
+}  // namespace quorumkit::raft::java

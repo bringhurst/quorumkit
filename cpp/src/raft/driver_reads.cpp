@@ -1,9 +1,9 @@
 #include <utility>
 
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 #include "replica_state.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
   if (auto ec = StoreReady()) {
@@ -163,4 +163,4 @@ std::error_code Driver::CheckReadLease(TimeMs now, uint64_t expected_term) {
   return {};
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

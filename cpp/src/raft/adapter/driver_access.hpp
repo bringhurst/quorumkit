@@ -1,9 +1,9 @@
 #ifndef QUORUMKIT_DRIVER_ACCESS_HPP
 #define QUORUMKIT_DRIVER_ACCESS_HPP
 
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 
 // Packet adapters check the request ticket before decoding a reply.
 struct DriverAccess {
@@ -12,6 +12,6 @@ struct DriverAccess {
   static void Drop(Driver& driver, const RequestToken& token);
 };
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail
 
 #endif

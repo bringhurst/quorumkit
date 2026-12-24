@@ -14,16 +14,14 @@
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
-#include "quorumkit/log_storage.hpp"
-#include "quorumkit/replica.hpp"
+#include "quorumkit/raft/log_storage.hpp"
+#include "quorumkit/raft/replica.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 class ReplicaState;
 }
 
 namespace quorumkit::braft {
-
-using quorumkit::VoterConfiguration;
 
 struct StorageDirectories {
   std::filesystem::path log;
@@ -36,8 +34,8 @@ struct FollowerOptions {
   std::filesystem::path data_directory;
   std::string group_id;
   std::string local_peer;
-  LogPosition snapshot{};
-  VoterConfiguration snapshot_voters;
+  raft::LogPosition snapshot{};
+  raft::VoterConfiguration snapshot_voters;
   SegmentLog::Options log_options{};
 
   // Use existing storage directories in place of the ones under data_directory.
@@ -52,7 +50,7 @@ struct FollowerOptions {
 
   // Replace the segment log. Set storage_directories and leave its log path
   // empty. The returned store owns its files and must sync required writes.
-  std::function<std::unique_ptr<LogStorage>(std::error_code&)> open_log{};
+  std::function<std::unique_ptr<raft::LogStorage>(std::error_code&)> open_log{};
 
   // Set storage_directories and leave both metadata paths and merged_meta_key
   // unset. The returned store owns its files and their locks.
@@ -90,22 +88,22 @@ class FollowerReceiver final {
 
   // Call after the election timeout and pre-vote. A successful campaign
   // status always follows a durable self vote.
-  [[nodiscard]] std::error_code BeginCampaign(Status& status);
-  [[nodiscard]] std::error_code GetStatus(Status& status) const;
+  [[nodiscard]] std::error_code BeginCampaign(raft::Status& status);
+  [[nodiscard]] std::error_code GetStatus(raft::Status& status) const;
 
   // A pre-vote round starts an election once it has a quorum. The returned
   // campaign status follows a durable self vote.
-  [[nodiscard]] std::error_code BeginPreCampaign(Status& status);
+  [[nodiscard]] std::error_code BeginPreCampaign(raft::Status& status);
   [[nodiscard]] std::error_code MakePreVoteRequest(std::string_view peer, VoteCall& call) const;
   [[nodiscard]] std::error_code ReceivePreVoteReply(std::string_view peer, uint64_t round, uint64_t request_term,
-                                                    std::string_view response, Status& status);
+                                                    std::string_view response, raft::Status& status);
   [[nodiscard]] std::error_code MakeVoteRequest(std::string_view peer, VoteCall& call) const;
   [[nodiscard]] std::error_code ReceiveVoteReply(std::string_view peer, uint64_t request_term,
-                                                 std::string_view response, Status& status);
+                                                 std::string_view response, raft::Status& status);
 
   // Append data or a no-op in the leader's term. Return the position only
   // after the log is durable.
-  [[nodiscard]] std::error_code AppendLocal(EntryType type, std::string_view payload, LogPosition& position);
+  [[nodiscard]] std::error_code AppendLocal(EntryType type, std::string_view payload, raft::LogPosition& position);
 
   // Catch up added peers before writing a joint record. Once that record
   // commits, write a final record. This call returns after starting the
@@ -152,26 +150,27 @@ class FollowerReceiver final {
 
   // The host reads and applies these entries in index order after the snapshot.
   [[nodiscard]] uint64_t CommitIndex() const;
-  [[nodiscard]] std::error_code ReadCommitted(uint64_t index, LogEntry& entry) const;
+  [[nodiscard]] std::error_code ReadCommitted(uint64_t index, raft::LogEntry& entry) const;
   [[nodiscard]] std::error_code ReadCommitted(int64_t index, StoredLogRecord& record) const;
-  [[nodiscard]] const VoterConfiguration& LatestVoters() const;
+  [[nodiscard]] const raft::VoterConfiguration& LatestVoters() const;
   [[nodiscard]] bool ChangingVoters() const;
   [[nodiscard]] bool CatchingUpVoters() const;
   [[nodiscard]] std::optional<std::string> KnownLeader() const;
   [[nodiscard]] std::optional<std::string> PreferredTransferTarget() const;
 
  private:
-  FollowerReceiver(std::filesystem::path snapshot_directory, std::unique_ptr<quorumkit::detail::ReplicaState> state,
+  FollowerReceiver(std::filesystem::path snapshot_directory, std::unique_ptr<raft::detail::ReplicaState> state,
                    AppendEntriesLimits append_limits);
 
   [[nodiscard]] std::error_code VotePacket(std::string_view request, std::string& response, bool pre_vote,
                                            bool* granted);
   [[nodiscard]] std::error_code MakeElectionPacket(std::string_view peer, bool pre_vote, VoteCall& call) const;
   [[nodiscard]] std::error_code ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
-                                                      uint64_t request_term, std::string_view response, Status& status);
+                                                      uint64_t request_term, std::string_view response,
+                                                      raft::Status& status);
 
   std::filesystem::path snapshot_directory_;
-  std::unique_ptr<quorumkit::detail::ReplicaState> state_;
+  std::unique_ptr<raft::detail::ReplicaState> state_;
   AppendEntriesLimits append_limits_;
 };
 

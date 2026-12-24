@@ -16,7 +16,8 @@ answer never arrives. That's your event loop.
 
 ## Replica events
 
-Link `QuorumKit::QuorumKit` and include `quorumkit/driver.hpp`. Give
+Link `QuorumKit::Raft` and include `quorumkit/raft/driver.hpp`.
+Start with `quorumkit::raft::Driver::Open`. Give
 each driver one owning thread. Every time that thread delivers an event,
 give the driver a nondecreasing time in milliseconds from a monotonic
 clock.

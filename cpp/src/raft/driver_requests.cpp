@@ -1,10 +1,10 @@
 #include <algorithm>
 #include <utility>
 
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 #include "replica_state.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 std::vector<OutboundRequest> Driver::TakeRequests() {
   if (pending_append_) {
@@ -130,4 +130,4 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
   return EndEvent(before, result);
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

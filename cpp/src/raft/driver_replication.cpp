@@ -3,9 +3,9 @@
 #include <utility>
 
 #include "driver_internal.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 namespace {
 
 std::vector<LogEntryView> EntryViews(std::span<const LogEntry> entries) {
@@ -250,4 +250,4 @@ std::error_code Driver::CompleteAppend(TimeMs now, const AppendWrite::Completion
   return {};
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

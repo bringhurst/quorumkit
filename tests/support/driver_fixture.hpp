@@ -5,9 +5,9 @@
 #include <utility>
 
 #include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 
 inline constexpr DriverOptions kTiming{.election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10};
 
@@ -52,6 +52,6 @@ inline void ReplicateToFollower(Driver& leader, Driver& follower, TimeMs receive
   assert(!leader.Complete(complete, requests.front().token, &reply));
 }
 
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 #endif

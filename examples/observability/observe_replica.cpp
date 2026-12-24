@@ -24,12 +24,12 @@
 #include <utility>
 
 #include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
 namespace {
 
 namespace otel = opentelemetry;
-using quorumkit::Role;
+using quorumkit::raft::Role;
 using namespace std::chrono_literals;
 
 struct Sample {
@@ -45,7 +45,7 @@ int64_t GaugeValue(uint64_t value) {
   return static_cast<int64_t>(std::min(value, max));
 }
 
-Sample Capture(const quorumkit::ReplicaView& view) {
+Sample Capture(const quorumkit::raft::ReplicaView& view) {
   return {.role = view.role,
           .term = GaugeValue(view.term),
           .apply_lag = GaugeValue(view.committed - std::min(view.committed, view.applied)),
@@ -90,15 +90,15 @@ void Check(std::error_code ec) {
 }
 
 std::array<Sample, 2> RunReplica() {
-  quorumkit::test::Disk disk;
+  quorumkit::raft::test::Disk disk;
   std::error_code ec;
-  auto driver = quorumkit::Driver::Open(
+  auto driver = quorumkit::raft::Driver::Open(
       {.group_id = "demo", .local_peer = "a", .initial_voters = {.peers = {"a"}, .old_peers = {}}}, {},
-      std::make_unique<quorumkit::test::MemoryStorage>(disk), {}, 0,
-      [](uint64_t, quorumkit::LogEntry) { return std::error_code{}; }, ec);
+      std::make_unique<quorumkit::raft::test::MemoryStorage>(disk), {}, 0,
+      [](uint64_t, quorumkit::raft::LogEntry) { return std::error_code{}; }, ec);
   Check(ec);
 
-  quorumkit::ReplicaView view;
+  quorumkit::raft::ReplicaView view;
   Check(driver->GetView(view));
   const auto follower = Capture(view);
 

@@ -2,7 +2,7 @@
 
 #include "driver_fixture.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 namespace {
 
 void RejectUnreadableConfiguration() {
@@ -576,26 +576,26 @@ void CheckAppendLimits() {
 }
 
 }  // namespace
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::test::RejectUnreadableConfiguration();
-  quorumkit::test::ObserveFollowingBeforeApply();
-  quorumkit::test::ChangeElectionTiming();
-  quorumkit::test::CatchupUsesElectionTimeout();
-  quorumkit::test::EndCatchupOnStepdown(false);
-  quorumkit::test::EndCatchupOnStepdown(true);
-  quorumkit::test::RenewCatchupWhileLearnersRespond(true);
-  quorumkit::test::RenewCatchupWhileLearnersRespond(false);
-  quorumkit::test::ScheduleCampaignDuringHeartbeats();
-  quorumkit::test::WaitForLearnerMatch(0);
-  quorumkit::test::WaitForLearnerMatch(1);
-  quorumkit::test::IgnorePreVoteFromClosedDriver();
-  quorumkit::test::ConsumeElectionReplyTickets();
-  quorumkit::test::ResumeAfterTransferRefusal();
-  quorumkit::test::WaitBeforeCampaigning();
-  quorumkit::test::HoldVotesAfterLeaderContact();
-  quorumkit::test::HoldVotesAfterSnapshotAndReopen();
-  quorumkit::test::CheckVoterChangeBudget();
-  quorumkit::test::CheckAppendLimits();
+  quorumkit::raft::test::RejectUnreadableConfiguration();
+  quorumkit::raft::test::ObserveFollowingBeforeApply();
+  quorumkit::raft::test::ChangeElectionTiming();
+  quorumkit::raft::test::CatchupUsesElectionTimeout();
+  quorumkit::raft::test::EndCatchupOnStepdown(false);
+  quorumkit::raft::test::EndCatchupOnStepdown(true);
+  quorumkit::raft::test::RenewCatchupWhileLearnersRespond(true);
+  quorumkit::raft::test::RenewCatchupWhileLearnersRespond(false);
+  quorumkit::raft::test::ScheduleCampaignDuringHeartbeats();
+  quorumkit::raft::test::WaitForLearnerMatch(0);
+  quorumkit::raft::test::WaitForLearnerMatch(1);
+  quorumkit::raft::test::IgnorePreVoteFromClosedDriver();
+  quorumkit::raft::test::ConsumeElectionReplyTickets();
+  quorumkit::raft::test::ResumeAfterTransferRefusal();
+  quorumkit::raft::test::WaitBeforeCampaigning();
+  quorumkit::raft::test::HoldVotesAfterLeaderContact();
+  quorumkit::raft::test::HoldVotesAfterSnapshotAndReopen();
+  quorumkit::raft::test::CheckVoterChangeBudget();
+  quorumkit::raft::test::CheckAppendLimits();
 }

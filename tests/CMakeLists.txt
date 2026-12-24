@@ -19,20 +19,20 @@ endif()
 
 foreach(name vote append election snapshot threads)
   add_executable(${name}_cpp ${name}_smoke.cpp)
-  target_link_libraries(${name}_cpp PRIVATE QuorumKit::Core Threads::Threads)
+  target_link_libraries(${name}_cpp PRIVATE QuorumKit::RaftCore Threads::Threads)
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
 foreach(name recovery driver driver_crash driver_reads driver_replication driver_snapshot driver_storage)
   list(APPEND driver_tests ${name}_cpp)
   add_executable(${name}_cpp ${name}_smoke.cpp)
-  target_link_libraries(${name}_cpp PRIVATE QuorumKit::QuorumKit quorumkit_test_support)
+  target_link_libraries(${name}_cpp PRIVATE QuorumKit::Raft quorumkit_test_support)
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
 add_executable(revision_simulation revision_simulation.cpp)
 target_include_directories(revision_simulation PRIVATE ../examples/recipes)
-target_link_libraries(revision_simulation PRIVATE QuorumKit::QuorumKit quorumkit_test_support)
+target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
 foreach(target vote_c vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} revision_simulation)

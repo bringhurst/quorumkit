@@ -46,7 +46,7 @@ namespace {
 
 namespace compat = quorumkit::braft;
 using compat::legacy::LocalPath;
-using quorumkit::LogPosition;
+using quorumkit::raft::LogPosition;
 
 thread_local bool in_callback = false;
 
@@ -651,7 +651,7 @@ class NodeImpl final {
     const ApplyingEntry applying(applying_index_, index);
 
     if (entry.type == compat::EntryType::kConfiguration) {
-      quorumkit::VoterConfiguration voters;
+      quorumkit::raft::VoterConfiguration voters;
       if (auto error = compat::DecodeConfiguration(entry.payload, voters)) {
         return error;
       }
@@ -733,7 +733,7 @@ class NodeImpl final {
     }
   }
 
-  void ObserveFollowing(const std::optional<quorumkit::Following>& leader) {
+  void ObserveFollowing(const std::optional<quorumkit::raft::Following>& leader) {
     CallbackScope callback;
     if (!leader) {
       EndFollowing({EPERM, "Node no longer follows the leader"});
@@ -904,7 +904,7 @@ void Node::get_leader_lease_status(LeaderLeaseStatus* status) { *status = Leader
 int Node::transfer_leadership_to(const PeerId& peer) {
   auto target = peer.is_empty() ? std::optional<std::string>{} : std::optional{peer.to_string()};
   const auto status = _impl->Run([target = std::move(target)](auto& driver, auto now) {
-    quorumkit::Status replica;
+    quorumkit::raft::Status replica;
     if (auto error = driver.GetStatus(replica)) {
       return ToStatus(error);
     }
@@ -920,7 +920,7 @@ butil::Status Node::read_committed_user_log(int64_t index, UserLog* log) {
   }
 
   return _impl->Run([index, log](auto& driver, auto) -> butil::Status {
-    std::optional<quorumkit::AppliedData> data;
+    std::optional<quorumkit::raft::AppliedData> data;
     const auto error = driver.ReadAppliedData(static_cast<uint64_t>(index), data);
     if (error == std::errc::result_out_of_range) {
       return {ELOGDELETED, "Log index was compacted"};

@@ -1,9 +1,9 @@
-#include "quorumkit/recovery.hpp"
+#include "quorumkit/raft/recovery.hpp"
 
 #include <limits>
 #include <utility>
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot, const VerifySnapshot& verify_snapshot,
                                        std::error_code& ec) {
@@ -84,4 +84,4 @@ std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot, c
   return RecoveredLog{.term_vote = std::move(durable), .last_log = last, .log_terms = std::move(terms)};
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

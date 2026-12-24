@@ -28,11 +28,12 @@ namespace {
 
 namespace compat = quorumkit::braft;
 
-std::error_code WriteBootstrap(quorumkit::Storage& storage, const compat::StorageDirectories& paths,
+std::error_code WriteBootstrap(quorumkit::raft::Storage& storage, const compat::StorageDirectories& paths,
                                const BootstrapOptions& options, const std::vector<std::string>& peers,
                                std::optional<uint64_t> existing_term, SnapshotStorage* registered) {
   const auto term = existing_term.value_or(1);
-  const quorumkit::LogEntryView record{.term = term, .kind = quorumkit::EntryKind::kConfiguration, .voters = peers};
+  const quorumkit::raft::LogEntryView record{
+      .term = term, .kind = quorumkit::raft::EntryKind::kConfiguration, .voters = peers};
   if (auto error = storage.Validate(record)) {
     return error;
   }
@@ -219,7 +220,7 @@ int bootstrap(const BootstrapOptions& options) {
 
   std::optional<uint64_t> existing_term;
   if (storage.open_hard_state || shared_metadata) {
-    quorumkit::TermVote state;
+    quorumkit::raft::TermVote state;
     if (opened->LoadTermVote(state)) {
       return -1;
     }

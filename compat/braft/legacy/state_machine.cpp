@@ -9,7 +9,7 @@ namespace braft {
 // one committed entry that the replica worker is applying.
 class IteratorImpl final {
  public:
-  quorumkit::LogPosition position;
+  quorumkit::raft::LogPosition position;
   const butil::IOBuf& data;
   Closure* done;
   bool consumed = false;
@@ -94,7 +94,7 @@ void StateMachine::on_start_following(const LeaderChangeContext&) {}
 
 namespace quorumkit::braft::legacy {
 
-ApplyResult ApplyOne(::braft::StateMachine& machine, LogPosition position, const butil::IOBuf& data,
+ApplyResult ApplyOne(::braft::StateMachine& machine, raft::LogPosition position, const butil::IOBuf& data,
                      ::braft::Closure* done) {
   constexpr auto max = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
   if (position.index == 0 || position.index >= max || position.term == 0 || position.term > max) {

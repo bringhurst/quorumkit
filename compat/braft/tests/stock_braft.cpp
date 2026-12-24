@@ -4,7 +4,7 @@ namespace stock_test {
 
 void VoteDisruptionWireFields() {
   namespace codec = compat::detail;
-  namespace protocol = quorumkit::protocol;
+  namespace protocol = quorumkit::raft::protocol;
   constexpr auto candidate = "127.0.0.1:8001:0";
   constexpr auto peer = "127.0.0.1:8002:0";
   constexpr auto leader = "127.0.0.1:8003:0";
@@ -52,9 +52,11 @@ void VoteDisruptionWireFields() {
 
 void ConflictHintWireField() {
   namespace codec = compat::detail;
-  namespace protocol = quorumkit::protocol;
-  const protocol::AppendResponse mismatch{
-      .term = 4, .success = false, .last_index = 32, .conflict_start = quorumkit::LogPosition{.term = 3, .index = 2}};
+  namespace protocol = quorumkit::raft::protocol;
+  const protocol::AppendResponse mismatch{.term = 4,
+                                          .success = false,
+                                          .last_index = 32,
+                                          .conflict_start = quorumkit::raft::LogPosition{.term = 3, .index = 2}};
   std::string body;
   Check(codec::EncodeAppendReply(mismatch, body), "encode append conflict");
   braft::AppendEntriesResponse stock;
@@ -77,7 +79,7 @@ void ConflictHintWireField() {
 
 void TransferReleaseWireField() {
   namespace codec = compat::detail;
-  namespace protocol = quorumkit::protocol;
+  namespace protocol = quorumkit::raft::protocol;
   constexpr auto leader = "127.0.0.1:8001:0";
   constexpr auto peer = "127.0.0.1:8002:0";
 
@@ -231,7 +233,7 @@ void MixedPeers() {
   RunCommand(
       *replica,
       [first_term](auto& driver, auto now) {
-        quorumkit::LogPosition position;
+        quorumkit::raft::LogPosition position;
         const auto error = driver.Submit(now, first_term, "read-only", position);
         return error == std::errc::read_only_file_system ? std::error_code{}
                                                          : std::make_error_code(std::errc::state_not_recoverable);
@@ -369,7 +371,7 @@ void OverlapAppendsToStock() {
   Require(view.leader_ready, "commit the leader barrier with stock braft");
 
   const std::vector<std::string> payloads{"one", "two", "three"};
-  quorumkit::LogPosition last;
+  quorumkit::raft::LogPosition last;
   for (const auto& data : payloads) {
     Check(driver->Submit(100, view.status.hard_state.term, data, last), "queue pipelined entry");
   }

@@ -1,5 +1,5 @@
-#ifndef QUORUMKIT_RECOVERY_HPP
-#define QUORUMKIT_RECOVERY_HPP
+#ifndef QUORUMKIT_RAFT_RECOVERY_HPP
+#define QUORUMKIT_RAFT_RECOVERY_HPP
 
 #include <cstdint>
 #include <functional>
@@ -7,9 +7,9 @@
 #include <system_error>
 #include <vector>
 
-#include "quorumkit/storage.hpp"
+#include "quorumkit/raft/storage.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 struct RecoveredLog {
   TermVote term_vote;
@@ -25,6 +25,6 @@ using VerifySnapshot = std::function<std::error_code(LogPosition)>;
 [[nodiscard]] std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot,
                                                      const VerifySnapshot& verify_snapshot, std::error_code& ec);
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

@@ -1,5 +1,5 @@
-#ifndef QUORUMKIT_REPLICA_HPP
-#define QUORUMKIT_REPLICA_HPP
+#ifndef QUORUMKIT_RAFT_REPLICA_HPP
+#define QUORUMKIT_RAFT_REPLICA_HPP
 
 #include <cstddef>
 #include <memory>
@@ -7,9 +7,9 @@
 #include <span>
 
 #include "quorumkit/raft.h"
-#include "quorumkit/types.hpp"
+#include "quorumkit/raft/types.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 using HardState = quorumkit_raft_hard_state;
 using VoteResult = quorumkit_raft_vote_result;
@@ -241,6 +241,6 @@ class Replica final {
   std::unique_ptr<quorumkit_raft_replica, decltype(&quorumkit_raft_replica_destroy)> replica_;
 };
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

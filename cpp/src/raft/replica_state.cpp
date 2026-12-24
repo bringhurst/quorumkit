@@ -7,7 +7,7 @@
 
 #include "peer_ids.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 namespace {
 
 constexpr auto kMaxIndex = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -134,7 +134,7 @@ std::error_code ReplicaState::ReadVotersThrough(uint64_t last, VoterConfiguratio
 
 uint64_t ReplicaState::PeerNumber(std::string_view peer) { return RememberPeer(peer_ids_, peer); }
 
-std::optional<TermVote> ReplicaState::NextTermVote(quorumkit::HardState state) const {
+std::optional<TermVote> ReplicaState::NextTermVote(quorumkit::raft::HardState state) const {
   TermVote next{.term = state.term, .voted_for = std::nullopt};
   if (state.has_vote) {
     next.voted_for = peer_ids_.at(state.voted_for);
@@ -147,7 +147,7 @@ std::optional<TermVote> ReplicaState::NextTermVote(quorumkit::HardState state) c
   return next;
 }
 
-std::error_code ReplicaState::Persist(quorumkit::HardState state) {
+std::error_code ReplicaState::Persist(quorumkit::raft::HardState state) {
   if (auto next = NextTermVote(state)) {
     if (auto ec = storage_->SaveTermVote(*next)) {
       return ec;
@@ -573,4 +573,4 @@ std::optional<std::string> ReplicaState::KnownLeader() const {
   return {};
 }
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail

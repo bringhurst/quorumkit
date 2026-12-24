@@ -9,7 +9,7 @@ add_subdirectory(../../tests/support support)
 
 add_executable(observe_replica observe_replica.cpp)
 target_compile_features(observe_replica PRIVATE cxx_std_20)
-target_link_libraries(observe_replica PRIVATE QuorumKit::QuorumKit quorumkit_test_support spdlog::spdlog
+target_link_libraries(observe_replica PRIVATE QuorumKit::Raft quorumkit_test_support spdlog::spdlog
   opentelemetry-cpp::ostream_metrics_exporter opentelemetry-cpp::ostream_span_exporter)
 
 include(CTest)

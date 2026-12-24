@@ -1,6 +1,6 @@
 #include "driver_fixture.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 namespace {
 
 enum class ConflictReply { kHint, kNoHint, kOutOfRange };
@@ -601,20 +601,20 @@ void RejectOversizedProposal() {
 }
 
 }  // namespace
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::test::ReadOnlyFollowers();
-  quorumkit::test::BacktrackAppend(quorumkit::test::ConflictReply::kHint, true);
-  quorumkit::test::BacktrackAppend(quorumkit::test::ConflictReply::kHint, false);
-  quorumkit::test::BacktrackAppend(quorumkit::test::ConflictReply::kNoHint, true);
-  quorumkit::test::BacktrackAppend(quorumkit::test::ConflictReply::kOutOfRange, true);
-  quorumkit::test::IgnoreAppendReplyFromClosedDriver();
-  quorumkit::test::ReportReplicationErrors();
-  quorumkit::test::CountOnlyTheSentAppendPrefix();
-  quorumkit::test::CompleteOverlappingAppends(3, 0);
-  quorumkit::test::CompleteOverlappingAppends(4, 3);
-  quorumkit::test::DrainAppendsBeforeSnapshotFallback();
-  quorumkit::test::BatchDataToTarget();
-  quorumkit::test::RejectOversizedProposal();
+  quorumkit::raft::test::ReadOnlyFollowers();
+  quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kHint, true);
+  quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kHint, false);
+  quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kNoHint, true);
+  quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kOutOfRange, true);
+  quorumkit::raft::test::IgnoreAppendReplyFromClosedDriver();
+  quorumkit::raft::test::ReportReplicationErrors();
+  quorumkit::raft::test::CountOnlyTheSentAppendPrefix();
+  quorumkit::raft::test::CompleteOverlappingAppends(3, 0);
+  quorumkit::raft::test::CompleteOverlappingAppends(4, 3);
+  quorumkit::raft::test::DrainAppendsBeforeSnapshotFallback();
+  quorumkit::raft::test::BatchDataToTarget();
+  quorumkit::raft::test::RejectOversizedProposal();
 }

@@ -44,7 +44,7 @@ You'll get an election and an order in fewer than 40 lines of C++.
 
 ## Library layout
 
-The shop links `QuorumKit::QuorumKit` and includes `quorumkit/driver.hpp`.
+The shop links `QuorumKit::Raft` and includes `quorumkit/raft/driver.hpp`.
 To run it on three computers, give each [driver](website/docs/reference/library.md)
 a clock, durable storage, a way to talk to peers, and a function to apply
 commands. Run each driver on one thread.

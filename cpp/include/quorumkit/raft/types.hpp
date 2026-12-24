@@ -1,11 +1,11 @@
-#ifndef QUORUMKIT_TYPES_HPP
-#define QUORUMKIT_TYPES_HPP
+#ifndef QUORUMKIT_RAFT_TYPES_HPP
+#define QUORUMKIT_RAFT_TYPES_HPP
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 struct LogPosition {
   uint64_t term;
@@ -29,6 +29,6 @@ struct SnapshotMetadata {
   VoterConfiguration voters;
 };
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

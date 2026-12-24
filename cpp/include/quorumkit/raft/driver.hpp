@@ -1,5 +1,5 @@
-#ifndef QUORUMKIT_DRIVER_HPP
-#define QUORUMKIT_DRIVER_HPP
+#ifndef QUORUMKIT_RAFT_DRIVER_HPP
+#define QUORUMKIT_RAFT_DRIVER_HPP
 
 #include <cstdint>
 #include <functional>
@@ -13,11 +13,11 @@
 #include <variant>
 #include <vector>
 
-#include "quorumkit/protocol.hpp"
-#include "quorumkit/snapshot.hpp"
-#include "quorumkit/storage.hpp"
+#include "quorumkit/raft/protocol.hpp"
+#include "quorumkit/raft/snapshot.hpp"
+#include "quorumkit/raft/storage.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 struct Status;
 
@@ -374,6 +374,6 @@ class Driver final {
   std::error_code stop_error_;
 };
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

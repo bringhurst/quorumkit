@@ -1,8 +1,8 @@
 #include "driver_access.hpp"
 
-#include "quorumkit/replica.hpp"
+#include "quorumkit/raft/replica.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 
 std::error_code DriverAccess::GetStatus(const Driver& driver, Status& status) { return driver.GetStatus(status); }
 
@@ -15,4 +15,4 @@ void DriverAccess::Drop(Driver& driver, const RequestToken& token) {
   (void)driver.Complete(driver.now_, token, nullptr);
 }
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail

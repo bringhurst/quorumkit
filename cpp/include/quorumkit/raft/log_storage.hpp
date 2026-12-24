@@ -1,5 +1,5 @@
-#ifndef QUORUMKIT_LOG_STORAGE_HPP
-#define QUORUMKIT_LOG_STORAGE_HPP
+#ifndef QUORUMKIT_RAFT_LOG_STORAGE_HPP
+#define QUORUMKIT_RAFT_LOG_STORAGE_HPP
 
 #include <cstdint>
 #include <optional>
@@ -8,9 +8,9 @@
 #include <string_view>
 #include <system_error>
 
-#include "quorumkit/types.hpp"
+#include "quorumkit/raft/types.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 enum class EntryKind { kNoOp, kData, kConfiguration };
 
@@ -58,6 +58,6 @@ class LogStorage {
   [[nodiscard]] virtual std::error_code CompactPrefix(uint64_t first_index) = 0;
 };
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

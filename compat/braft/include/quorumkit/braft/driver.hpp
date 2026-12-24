@@ -10,7 +10,7 @@
 #include "quorumkit/braft/follower_receiver.hpp"
 #include "quorumkit/braft/message.hpp"
 #include "quorumkit/braft/snapshot_backend.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
 namespace quorumkit::braft {
 
@@ -68,8 +68,8 @@ struct RequestToken {
   uint64_t transfer_id = 0;
   TimeMs queued_at = 0;
   std::shared_ptr<const void> snapshot_reader{};
-  std::shared_ptr<const quorumkit::detail::RequestOrigin> origin{};
-  std::shared_ptr<const quorumkit::detail::VoteTicket> vote_ticket{};
+  std::shared_ptr<const raft::detail::RequestOrigin> origin{};
+  std::shared_ptr<const raft::detail::VoteTicket> vote_ticket{};
 };
 
 struct OutboundRequest {
@@ -78,18 +78,18 @@ struct OutboundRequest {
 };
 
 struct ReplicaView {
-  Status status;
+  raft::Status status;
   std::optional<std::string> known_leader;
-  VoterConfiguration voters;
+  raft::VoterConfiguration voters;
   uint64_t configuration_index;
   uint64_t committed;
   uint64_t applied;
-  LogPosition snapshot;
+  raft::LogPosition snapshot;
   bool changing_voters;
   bool leader_ready;
   bool transferring;
   bool read_only = false;
-  std::vector<PeerReplication> replication{};
+  std::vector<raft::PeerReplication> replication{};
 };
 
 // Call on one thread. The host owns the clock, network, and application.
@@ -98,12 +98,12 @@ struct ReplicaView {
 class Driver final {
  public:
   using Apply = std::function<std::error_code(uint64_t index, const StoredLogRecord& record)>;
-  using Appended = std::function<void(LogPosition)>;
+  using Appended = std::function<void(raft::LogPosition)>;
 
   struct StartupCallbacks {
     std::function<std::error_code()> prepare;
     FollowerReceiver::LoadSnapshot load;
-    FollowingChanged following_changed{};
+    raft::FollowingChanged following_changed{};
   };
 
   // The live host passes startup callbacks to select and load the published
@@ -142,13 +142,13 @@ class Driver final {
   // Apply so a host can register the completion for a single-voter commit.
   // A matching term fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
-                                       LogPosition& position, const Appended& appended = {});
+                                       raft::LogPosition& position, const Appended& appended = {});
   // The catch-up timeout cancels a change only before the joint record.
   // Check the view to learn whether the target configuration committed.
-  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier);
-  [[nodiscard]] std::error_code CheckReadBarrier(const ReadBarrier& barrier) const;
-  [[nodiscard]] std::error_code BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read);
-  [[nodiscard]] std::error_code CheckReadQuorum(const ReadQuorum& read) const;
+  [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, raft::ReadBarrier& barrier);
+  [[nodiscard]] std::error_code CheckReadBarrier(const raft::ReadBarrier& barrier) const;
+  [[nodiscard]] std::error_code BeginReadQuorum(TimeMs now, uint64_t expected_term, raft::ReadQuorum& read);
+  [[nodiscard]] std::error_code CheckReadQuorum(const raft::ReadQuorum& read) const;
   [[nodiscard]] std::error_code CheckReadLease(TimeMs now, uint64_t expected_term);
 
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
@@ -161,14 +161,14 @@ class Driver final {
   [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer);
   [[nodiscard]] bool TransferInProgress() const;
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
-  [[nodiscard]] std::error_code GetStatus(Status& status) const;
+  [[nodiscard]] std::error_code GetStatus(raft::Status& status) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
-  [[nodiscard]] std::error_code ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const;
+  [[nodiscard]] std::error_code ReadAppliedData(uint64_t index, std::optional<raft::AppliedData>& entry) const;
 
  private:
-  Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory, DriverOptions options);
+  Driver(std::unique_ptr<raft::Driver> driver, std::filesystem::path snapshot_directory, DriverOptions options);
 
-  std::unique_ptr<quorumkit::Driver> driver_;
+  std::unique_ptr<raft::Driver> driver_;
   std::filesystem::path snapshot_directory_;
   StartSnapshotReader start_;
   AppendEntriesLimits append_limits_;

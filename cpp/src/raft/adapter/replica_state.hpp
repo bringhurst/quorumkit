@@ -8,13 +8,13 @@
 #include <string_view>
 #include <vector>
 
-#include "quorumkit/driver.hpp"
-#include "quorumkit/protocol.hpp"
-#include "quorumkit/recovery.hpp"
-#include "quorumkit/replica.hpp"
-#include "quorumkit/snapshot.hpp"
+#include "quorumkit/raft/driver.hpp"
+#include "quorumkit/raft/protocol.hpp"
+#include "quorumkit/raft/recovery.hpp"
+#include "quorumkit/raft/replica.hpp"
+#include "quorumkit/raft/snapshot.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 
 struct ReplicaOptions {
   std::string group_id;
@@ -185,8 +185,8 @@ class ReplicaState final {
   [[nodiscard]] std::error_code RecoverVoters();
   [[nodiscard]] std::error_code ReadVotersThrough(uint64_t index, VoterConfiguration& voters,
                                                   uint64_t& configuration_index) const;
-  [[nodiscard]] std::optional<TermVote> NextTermVote(quorumkit::HardState state) const;
-  [[nodiscard]] std::error_code Persist(quorumkit::HardState state);
+  [[nodiscard]] std::optional<TermVote> NextTermVote(quorumkit::raft::HardState state) const;
+  [[nodiscard]] std::error_code Persist(quorumkit::raft::HardState state);
   [[nodiscard]] std::error_code ObserveHigherTerm(uint64_t term);
   [[nodiscard]] uint64_t PeerNumber(std::string_view peer);
   void StartReplication(Status leader);
@@ -219,6 +219,6 @@ class ReplicaState final {
   bool failed_ = false;
 };
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail
 
 #endif

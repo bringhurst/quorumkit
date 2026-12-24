@@ -15,17 +15,17 @@ std::error_code FollowerReceiver::RequestVote(std::string_view request, std::str
 
 std::error_code FollowerReceiver::VotePacket(std::string_view request, std::string& response, bool pre_vote,
                                              bool* granted) {
-  Status status;
+  raft::Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
   }
 
-  protocol::VoteRequest vote;
+  raft::protocol::VoteRequest vote;
   if (auto ec = detail::DecodeVote(request, vote)) {
     return ec;
   }
 
-  protocol::VoteResponse reply;
+  raft::protocol::VoteResponse reply;
   if (auto ec = state_->Vote(vote, reply, pre_vote)) {
     return ec;
   }
@@ -50,7 +50,7 @@ std::error_code FollowerReceiver::MakePreVoteRequest(std::string_view peer, Vote
 }
 
 std::error_code FollowerReceiver::MakeElectionPacket(std::string_view peer, bool pre_vote, VoteCall& call) const {
-  protocol::VoteRequest request;
+  raft::protocol::VoteRequest request;
   uint64_t round;
   if (auto ec = state_->MakeElectionRequest(peer, pre_vote, request, round)) {
     return ec;
@@ -66,24 +66,24 @@ std::error_code FollowerReceiver::MakeElectionPacket(std::string_view peer, bool
 }
 
 std::error_code FollowerReceiver::ReceiveVoteReply(std::string_view peer, uint64_t request_term,
-                                                   std::string_view response, Status& status) {
+                                                   std::string_view response, raft::Status& status) {
   return ReceiveElectionPacket(peer, std::nullopt, request_term, response, status);
 }
 
 std::error_code FollowerReceiver::ReceivePreVoteReply(std::string_view peer, uint64_t round, uint64_t request_term,
-                                                      std::string_view response, Status& status) {
+                                                      std::string_view response, raft::Status& status) {
   return ReceiveElectionPacket(peer, round, request_term, response, status);
 }
 
 std::error_code FollowerReceiver::ReceiveElectionPacket(std::string_view peer, std::optional<uint64_t> round,
                                                         uint64_t request_term, std::string_view response,
-                                                        Status& status) {
-  Status current;
+                                                        raft::Status& status) {
+  raft::Status current;
   if (auto ec = GetStatus(current)) {
     return ec;
   }
 
-  protocol::VoteResponse vote;
+  raft::protocol::VoteResponse vote;
   if (auto ec = detail::DecodeVoteReply(response, vote)) {
     return ec;
   }

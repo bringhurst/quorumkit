@@ -35,7 +35,7 @@ std::error_code Encode(const google::protobuf::Message& message, RpcPacket& pack
 
 namespace detail {
 
-std::error_code DecodeTransfer(const RpcPacket& packet, protocol::TransferRequest& request) {
+std::error_code DecodeTransfer(const RpcPacket& packet, raft::protocol::TransferRequest& request) {
   wire::TimeoutNowRequest message;
   if (!Decode(packet, message) || message.term() <= 0) {
     return std::make_error_code(std::errc::invalid_argument);
@@ -49,7 +49,7 @@ std::error_code DecodeTransfer(const RpcPacket& packet, protocol::TransferReques
   return {};
 }
 
-std::error_code EncodeTransferReply(const protocol::TransferResponse& response, RpcPacket& packet) {
+std::error_code EncodeTransferReply(const raft::protocol::TransferResponse& response, RpcPacket& packet) {
   if (response.term > kMaxWireTerm) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -60,7 +60,7 @@ std::error_code EncodeTransferReply(const protocol::TransferResponse& response, 
   return Encode(message, packet);
 }
 
-std::error_code EncodeTransfer(const protocol::TransferRequest& request, RpcPacket& packet) {
+std::error_code EncodeTransfer(const raft::protocol::TransferRequest& request, RpcPacket& packet) {
   if (request.term == 0 || request.term > kMaxWireTerm) {
     return std::make_error_code(std::errc::invalid_argument);
   }
@@ -77,7 +77,7 @@ std::error_code EncodeTransfer(const protocol::TransferRequest& request, RpcPack
   return Encode(message, packet);
 }
 
-std::error_code DecodeTransferReply(const RpcPacket& packet, protocol::TransferResponse& response) {
+std::error_code DecodeTransferReply(const RpcPacket& packet, raft::protocol::TransferResponse& response) {
   wire::TimeoutNowResponse message;
   if (!Decode(packet, message) || message.term() < 0) {
     return std::make_error_code(std::errc::invalid_argument);

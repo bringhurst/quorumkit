@@ -5,7 +5,7 @@
 
 #include "volatile_storage.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 
 struct Disk : detail::MemoryDisk {
   bool fail_vote = false;
@@ -75,6 +75,6 @@ class MemoryStorage final : public detail::VolatileStorage {
   Disk& disk_;
 };
 
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 #endif

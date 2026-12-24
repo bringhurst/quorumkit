@@ -1,14 +1,14 @@
-#ifndef QUORUMKIT_STORAGE_HPP
-#define QUORUMKIT_STORAGE_HPP
+#ifndef QUORUMKIT_RAFT_STORAGE_HPP
+#define QUORUMKIT_RAFT_STORAGE_HPP
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <system_error>
 
-#include "quorumkit/log_storage.hpp"
+#include "quorumkit/raft/log_storage.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 
 struct TermVote {
   uint64_t term = 0;
@@ -27,6 +27,6 @@ class Storage : public LogStorage {
   [[nodiscard]] virtual std::error_code SaveTermVote(const TermVote& state) = 0;
 };
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft
 
 #endif

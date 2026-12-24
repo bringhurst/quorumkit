@@ -3,9 +3,9 @@
 #include <utility>
 
 #include "driver_internal.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
-namespace quorumkit {
+namespace quorumkit::raft {
 namespace detail {
 
 struct VoteTicket {};
@@ -204,4 +204,4 @@ std::error_code Driver::ReceiveVote(TimeMs now, const protocol::VoteRequest& req
   return {};
 }
 
-}  // namespace quorumkit
+}  // namespace quorumkit::raft

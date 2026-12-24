@@ -4,30 +4,30 @@
 #include <exception>
 
 #include "quorumkit/braft/log_record.hpp"
-#include "quorumkit/log_storage.hpp"
+#include "quorumkit/raft/log_storage.hpp"
 
 namespace quorumkit::braft::detail {
 
-[[nodiscard]] inline EntryKind ToEntryKind(EntryType type) {
+[[nodiscard]] inline raft::EntryKind ToEntryKind(EntryType type) {
   switch (type) {
     case EntryType::kNoOp:
-      return EntryKind::kNoOp;
+      return raft::EntryKind::kNoOp;
     case EntryType::kData:
-      return EntryKind::kData;
+      return raft::EntryKind::kData;
     case EntryType::kConfiguration:
-      return EntryKind::kConfiguration;
+      return raft::EntryKind::kConfiguration;
   }
 
   std::terminate();
 }
 
-[[nodiscard]] inline EntryType ToEntryType(EntryKind kind) {
+[[nodiscard]] inline EntryType ToEntryType(raft::EntryKind kind) {
   switch (kind) {
-    case EntryKind::kNoOp:
+    case raft::EntryKind::kNoOp:
       return EntryType::kNoOp;
-    case EntryKind::kData:
+    case raft::EntryKind::kData:
       return EntryType::kData;
-    case EntryKind::kConfiguration:
+    case raft::EntryKind::kConfiguration:
       return EntryType::kConfiguration;
   }
 

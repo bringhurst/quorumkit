@@ -22,14 +22,14 @@ std::error_code CorruptLog() { return std::make_error_code(std::errc::illegal_by
 std::error_code IoError() { return std::make_error_code(std::errc::io_error); }
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
 
-std::optional<EntryKind> KindOf(::braft::EntryType type) {
+std::optional<raft::EntryKind> KindOf(::braft::EntryType type) {
   switch (type) {
     case ::braft::ENTRY_TYPE_NO_OP:
-      return EntryKind::kNoOp;
+      return raft::EntryKind::kNoOp;
     case ::braft::ENTRY_TYPE_DATA:
-      return EntryKind::kData;
+      return raft::EntryKind::kData;
     case ::braft::ENTRY_TYPE_CONFIGURATION:
-      return EntryKind::kConfiguration;
+      return raft::EntryKind::kConfiguration;
     default:
       return std::nullopt;
   }
@@ -64,7 +64,7 @@ bool ValidVoters(std::span<const std::string> names) {
   });
 }
 
-std::error_code EncodeEntry(LogEntryView entry, std::size_t max_bytes, std::string& configuration) {
+std::error_code EncodeEntry(raft::LogEntryView entry, std::size_t max_bytes, std::string& configuration) {
   if (entry.term == 0 || entry.term > kMaxIndex) {
     return Invalid();
   }
@@ -73,7 +73,7 @@ std::error_code EncodeEntry(LogEntryView entry, std::size_t max_bytes, std::stri
     return std::make_error_code(std::errc::message_size);
   }
 
-  if (entry.kind == EntryKind::kConfiguration) {
+  if (entry.kind == raft::EntryKind::kConfiguration) {
     if (!entry.data.empty() || entry.voters.empty() || !ValidVoters(entry.voters) || !ValidVoters(entry.old_voters)) {
       return Invalid();
     }
@@ -82,14 +82,14 @@ std::error_code EncodeEntry(LogEntryView entry, std::size_t max_bytes, std::stri
   }
 
   if (!entry.voters.empty() || !entry.old_voters.empty() ||
-      (entry.kind != EntryKind::kData && (entry.kind != EntryKind::kNoOp || !entry.data.empty()))) {
+      (entry.kind != raft::EntryKind::kData && (entry.kind != raft::EntryKind::kNoOp || !entry.data.empty()))) {
     return Invalid();
   }
 
   return {};
 }
 
-class LegacyLog final : public LogStorage {
+class LegacyLog final : public raft::LogStorage {
  public:
   LegacyLog(std::shared_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes)
       : log_(std::move(log)), max_bytes_(max_entry_bytes) {}
@@ -120,12 +120,12 @@ class LegacyLog final : public LogStorage {
     return term > 0 ? std::optional{static_cast<uint64_t>(term)} : std::nullopt;
   }
 
-  std::optional<EntryKind> Kind(uint64_t index) const override {
+  std::optional<raft::EntryKind> Kind(uint64_t index) const override {
     const auto entry = Fetch(index);
     return entry ? KindOf(entry->type) : std::nullopt;
   }
 
-  std::error_code Read(uint64_t index, LogEntry& entry) const override {
+  std::error_code Read(uint64_t index, raft::LogEntry& entry) const override {
     const auto found = Fetch(index);
     if (!found) {
       return Contains(index) ? CorruptLog() : std::make_error_code(std::errc::result_out_of_range);
@@ -147,12 +147,12 @@ class LegacyLog final : public LogStorage {
                      .old_voters = entry.voters.old_peers});
   }
 
-  std::error_code Validate(LogEntryView entry) const override {
+  std::error_code Validate(raft::LogEntryView entry) const override {
     std::string configuration;
     return EncodeEntry(entry, max_bytes_, configuration);
   }
 
-  std::error_code ReplaceSuffix(uint64_t keep, std::span<const LogEntryView> entries) override {
+  std::error_code ReplaceSuffix(uint64_t keep, std::span<const raft::LogEntryView> entries) override {
     const auto first = FirstIndex();
     const auto last = LastIndex();
     if (keep < first - 1 || keep > last || entries.size() > kMaxIndex - keep ||
@@ -172,13 +172,13 @@ class LegacyLog final : public LogStorage {
 
       scoped_refptr<::braft::LogEntry> record = new ::braft::LogEntry;
       record->id = {static_cast<int64_t>(keep + append.size() + 1), static_cast<int64_t>(entry.term)};
-      if (entry.kind == EntryKind::kConfiguration) {
+      if (entry.kind == raft::EntryKind::kConfiguration) {
         record->type = ::braft::ENTRY_TYPE_CONFIGURATION;
         butil::IOBuf bytes;
         if (bytes.append(configuration) != 0 || !::braft::parse_configuration_meta(bytes, record.get()).ok()) {
           return Invalid();
         }
-      } else if (entry.kind == EntryKind::kData) {
+      } else if (entry.kind == raft::EntryKind::kData) {
         record->type = ::braft::ENTRY_TYPE_DATA;
         if (record->data.append(entry.data.data(), entry.data.size()) != 0) {
           return IoError();
@@ -247,8 +247,8 @@ class LegacyLog final : public LogStorage {
 
 }  // namespace
 
-std::unique_ptr<LogStorage> OpenLegacyLog(std::shared_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes,
-                                          std::error_code& ec) {
+std::unique_ptr<raft::LogStorage> OpenLegacyLog(std::shared_ptr<::braft::LogStorage> log, std::size_t max_entry_bytes,
+                                                std::error_code& ec) {
   auto opened = std::make_unique<LegacyLog>(std::move(log), max_entry_bytes);
   ec = opened->Open();
   if (ec) {
@@ -258,8 +258,8 @@ std::unique_ptr<LogStorage> OpenLegacyLog(std::shared_ptr<::braft::LogStorage> l
   return opened;
 }
 
-std::unique_ptr<LogStorage> OpenLegacyLog(const LogStorageExtension& extension, std::size_t max_entry_bytes,
-                                          std::error_code& ec) {
+std::unique_ptr<raft::LogStorage> OpenLegacyLog(const LogStorageExtension& extension, std::size_t max_entry_bytes,
+                                                std::error_code& ec) {
   std::shared_ptr<::braft::LogStorage> instance(extension.type->new_instance(extension.parameter));
   return OpenLegacyLog(std::move(instance), max_entry_bytes, ec);
 }

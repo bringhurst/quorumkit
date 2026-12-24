@@ -1,6 +1,6 @@
 #include "driver_fixture.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 namespace {
 
 void RejectReadQuorumFromAnotherDriver() {
@@ -273,12 +273,12 @@ void ReadWithinLeaderLease() {
 }
 
 }  // namespace
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::test::WaitForReadBarrier();
-  quorumkit::test::WaitForReadQuorum();
-  quorumkit::test::ReadAppliedData();
-  quorumkit::test::RejectReadQuorumFromAnotherDriver();
-  quorumkit::test::ReadWithinLeaderLease();
+  quorumkit::raft::test::WaitForReadBarrier();
+  quorumkit::raft::test::WaitForReadQuorum();
+  quorumkit::raft::test::ReadAppliedData();
+  quorumkit::raft::test::RejectReadQuorumFromAnotherDriver();
+  quorumkit::raft::test::ReadWithinLeaderLease();
 }

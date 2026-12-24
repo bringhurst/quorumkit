@@ -2,9 +2,9 @@
 #include <iostream>
 
 #include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 namespace {
 
 void Check(bool ok, std::string_view message) {
@@ -187,16 +187,16 @@ void RecoverVotersAfterInterruptedFinalAppend(bool final_survives) {
 }
 
 }  // namespace
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::test::RecoverAfterVoteWriteFailure(false);
-  quorumkit::test::RecoverAfterVoteWriteFailure(true);
+  quorumkit::raft::test::RecoverAfterVoteWriteFailure(false);
+  quorumkit::raft::test::RecoverAfterVoteWriteFailure(true);
 
   for (std::size_t written = 0; written <= 2; ++written) {
-    quorumkit::test::RecoverAfterPartialFollowerRepair(written);
+    quorumkit::raft::test::RecoverAfterPartialFollowerRepair(written);
   }
 
-  quorumkit::test::RecoverVotersAfterInterruptedFinalAppend(false);
-  quorumkit::test::RecoverVotersAfterInterruptedFinalAppend(true);
+  quorumkit::raft::test::RecoverVotersAfterInterruptedFinalAppend(false);
+  quorumkit::raft::test::RecoverVotersAfterInterruptedFinalAppend(true);
 }

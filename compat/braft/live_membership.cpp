@@ -34,7 +34,7 @@ std::error_code LiveReplica::Impl::TransferLeadership(const RpcPacket& packet) {
     peer = request.peer_id();
   }
 
-  Status status;
+  raft::Status status;
   if (auto ec = driver->GetStatus(status)) {
     return ec;
   }

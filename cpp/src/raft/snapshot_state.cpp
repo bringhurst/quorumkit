@@ -5,7 +5,7 @@
 #include "peer_ids.hpp"
 #include "replica_state.hpp"
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 namespace {
 
 constexpr auto kMaxPosition = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -296,4 +296,4 @@ std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t i
   return {};
 }
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail

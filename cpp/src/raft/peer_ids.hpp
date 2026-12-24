@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace quorumkit::detail {
+namespace quorumkit::raft::detail {
 
 inline bool ValidId(std::string_view id) { return !id.empty() && id.find('\0') == std::string_view::npos; }
 
@@ -21,6 +21,6 @@ inline bool ValidPeers(std::span<const std::string> peers) {
   return true;
 }
 
-}  // namespace quorumkit::detail
+}  // namespace quorumkit::raft::detail
 
 #endif

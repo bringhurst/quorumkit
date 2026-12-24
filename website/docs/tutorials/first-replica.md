@@ -21,10 +21,10 @@ many times we call `Submit`.
 #include <memory>
 
 #include "memory_storage.hpp"
-#include "quorumkit/driver.hpp"
+#include "quorumkit/raft/driver.hpp"
 
 int main() {
-  using namespace quorumkit;
+  using namespace quorumkit::raft;
 
   test::Disk disk;
   std::error_code ec;
@@ -66,7 +66,7 @@ find_package(QuorumKit CONFIG REQUIRED)
 add_subdirectory(../tests/support support)
 
 add_executable(moon main.cpp)
-target_link_libraries(moon PRIVATE QuorumKit::QuorumKit quorumkit_test_support)
+target_link_libraries(moon PRIVATE QuorumKit::Raft quorumkit_test_support)
 ```
 
 From the repository root, point CMake at the SDK and run the shop:

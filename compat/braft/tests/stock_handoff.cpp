@@ -54,7 +54,7 @@ void DiskHandoff() {
                                }),
           "capture a snapshot in the configured directory");
 
-    quorumkit::LogPosition position;
+    quorumkit::raft::LogPosition position;
     Check(driver->Submit(100, migrated_term, "quorumkit write", position), "write QuorumKit proposal");
     Require(driver->AppliedIndex() == position.index, "apply QuorumKit proposal");
   }
@@ -198,7 +198,7 @@ uint64_t WriteWithQuorumKit(const compat::FollowerOptions& options, uint64_t pri
   compat::ReplicaView view;
   Check(driver->GetView(view), "read the new term");
   Require(view.leader_ready && view.status.hard_state.term > prior_term, "advance from the persisted stock term");
-  quorumkit::LogPosition position;
+  quorumkit::raft::LogPosition position;
   Check(driver->Submit(100, view.status.hard_state.term, "quorumkit write", position), "write using QuorumKit");
   Require(applied == std::vector<std::string>{"stock write", "quorumkit write"}, "apply both writes");
   return view.status.hard_state.term;
@@ -251,7 +251,7 @@ void MergedMetaHandoff(char* binary) {
     auto follower = compat::FollowerReceiver::Open(options, error);
     Check(error, "recover stock braft vote");
     Require(follower != nullptr, "open stock braft follower");
-    quorumkit::Status status;
+    quorumkit::raft::Status status;
     Check(follower->GetStatus(status), "read stock braft vote");
     Require(status.hard_state.term > 1 && status.hard_state.has_vote, "recover term and vote from the merged store");
     term = status.hard_state.term;
@@ -263,7 +263,7 @@ void MergedMetaHandoff(char* binary) {
   auto isolated = compat::FollowerReceiver::Open(other, error);
   Check(error, "open another row in the merged store");
   Require(isolated != nullptr, "open another replica");
-  quorumkit::Status status;
+  quorumkit::raft::Status status;
   Check(isolated->BeginCampaign(status), "persist another replica's vote");
   Require(status.hard_state.term == 1 && status.hard_state.has_vote, "keep the rows separate");
 
@@ -384,14 +384,14 @@ void RecoverMixedMeta() {
     std::filesystem::create_directory(file);
     bool granted = false;
     Require(request_vote(*replica, 6, second, granted) && !granted, "do not grant a vote after a file write fails");
-    quorumkit::Status status;
+    quorumkit::raft::Status status;
     Require(bool(replica->GetStatus(status)), "stop after the required metadata write fails");
     std::filesystem::remove(file);
     std::filesystem::rename(backup, file);
   }
   {
     auto replica = open(merged);
-    quorumkit::Status status;
+    quorumkit::raft::Status status;
     Check(replica->GetStatus(status), "read the merged term after the failed write");
     Require(status.hard_state.term == 5, "leave LevelDB unchanged when the flat write fails");
   }

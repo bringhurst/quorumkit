@@ -2,18 +2,19 @@
 #include <cassert>
 #include <limits>
 
-#include "quorumkit/replica.hpp"
+#include "quorumkit/raft/replica.hpp"
 
 int main() {
   constexpr std::array<uint64_t, 3> local{2, 3, 4};
   constexpr std::array<uint64_t, 2> incoming{2, 5};
-  constexpr quorumkit::LogPosition last{.term = 4, .index = 7};
-  auto replica = quorumkit::Replica::Create({.term = 4, .voted_for = 11, .has_vote = true}, last);
+  constexpr quorumkit::raft::LogPosition last{.term = 4, .index = 7};
+  auto replica = quorumkit::raft::Replica::Create({.term = 4, .voted_for = 11, .has_vote = true}, last);
   assert(replica);
 
-  quorumkit::LogView log{.base = {.term = 2, .index = 4}, .terms = local, .committed = 5};
-  quorumkit::AppendRequest request{.term = 3, .previous = {.term = 2, .index = 4}, .terms = {}, .leader_commit = 9};
-  const auto same_status = [](quorumkit::Status a, quorumkit::Status b) {
+  quorumkit::raft::LogView log{.base = {.term = 2, .index = 4}, .terms = local, .committed = 5};
+  quorumkit::raft::AppendRequest request{
+      .term = 3, .previous = {.term = 2, .index = 4}, .terms = {}, .leader_commit = 9};
+  const auto same_status = [](quorumkit::raft::Status a, quorumkit::raft::Status b) {
     return a.hard_state.term == b.hard_state.term && a.hard_state.has_vote == b.hard_state.has_vote &&
            a.hard_state.voted_for == b.hard_state.voted_for && a.last_log.term == b.last_log.term &&
            a.last_log.index == b.last_log.index && a.role == b.role && a.pre_vote_term == b.pre_vote_term &&
@@ -22,7 +23,7 @@ int main() {
 
   const auto append = [&] {
     const auto before = replica->GetStatus();
-    quorumkit::AppendResult plan{};
+    quorumkit::raft::AppendResult plan{};
     const auto prepared = replica->PrepareAppend(log, request, plan);
     assert(same_status(before, replica->GetStatus()));
 

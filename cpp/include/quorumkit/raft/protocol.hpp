@@ -1,15 +1,15 @@
-#ifndef QUORUMKIT_PROTOCOL_HPP
-#define QUORUMKIT_PROTOCOL_HPP
+#ifndef QUORUMKIT_RAFT_PROTOCOL_HPP
+#define QUORUMKIT_RAFT_PROTOCOL_HPP
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "quorumkit/log_storage.hpp"
-#include "quorumkit/types.hpp"
+#include "quorumkit/raft/log_storage.hpp"
+#include "quorumkit/raft/types.hpp"
 
-namespace quorumkit::protocol {
+namespace quorumkit::raft::protocol {
 
 // The group and peer IDs name replicas. The transport chooses addresses.
 struct Route {
@@ -82,6 +82,6 @@ struct SnapshotResponse {
   bool success;
 };
 
-}  // namespace quorumkit::protocol
+}  // namespace quorumkit::raft::protocol
 
 #endif

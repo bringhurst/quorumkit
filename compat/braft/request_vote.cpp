@@ -35,20 +35,21 @@ std::error_code Encode(const Message& message, std::string& body) {
 
 namespace detail {
 
-std::error_code DecodeVote(std::string_view body, protocol::VoteRequest& request) {
+std::error_code DecodeVote(std::string_view body, raft::protocol::VoteRequest& request) {
   wire::RequestVoteRequest message;
   if (!Parse(body, message) || message.term() < 0 || message.last_log_term() < 0 || message.last_log_index() < 0) {
     return Invalid();
   }
 
-  std::optional<protocol::LeaderDisruption> disruption;
+  std::optional<raft::protocol::LeaderDisruption> disruption;
   if (message.has_disrupted_leader()) {
     const auto& leader = message.disrupted_leader();
     if (!ValidId(leader.peer_id()) || leader.term() < 0) {
       return Invalid();
     }
 
-    disruption = protocol::LeaderDisruption{.peer = leader.peer_id(), .term = static_cast<uint64_t>(leader.term())};
+    disruption =
+        raft::protocol::LeaderDisruption{.peer = leader.peer_id(), .term = static_cast<uint64_t>(leader.term())};
   }
 
   request = {.route = {.group = message.group_id(), .from = message.server_id(), .to = message.peer_id()},
@@ -59,7 +60,7 @@ std::error_code DecodeVote(std::string_view body, protocol::VoteRequest& request
   return {};
 }
 
-std::error_code EncodeVote(const protocol::VoteRequest& request, std::string& body) {
+std::error_code EncodeVote(const raft::protocol::VoteRequest& request, std::string& body) {
   if (request.term > kMaxWireNumber || request.last_log.term > kMaxWireNumber ||
       request.last_log.index > kMaxWireNumber) {
     return Invalid();
@@ -86,7 +87,7 @@ std::error_code EncodeVote(const protocol::VoteRequest& request, std::string& bo
   return Encode(encoded, body);
 }
 
-std::error_code EncodeVoteReply(const protocol::VoteResponse& response, std::string& body) {
+std::error_code EncodeVoteReply(const raft::protocol::VoteResponse& response, std::string& body) {
   if (response.term > kMaxWireNumber || response.previous_term.value_or(0) > kMaxWireNumber) {
     return Invalid();
   }
@@ -109,7 +110,7 @@ std::error_code EncodeVoteReply(const protocol::VoteResponse& response, std::str
   return Encode(encoded, body);
 }
 
-std::error_code DecodeVoteReply(std::string_view body, protocol::VoteResponse& response) {
+std::error_code DecodeVoteReply(std::string_view body, raft::protocol::VoteResponse& response) {
   wire::RequestVoteResponse message;
   if (!Parse(body, message) || message.term() < 0 || message.previous_term() < 0) {
     return Invalid();

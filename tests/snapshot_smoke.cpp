@@ -1,9 +1,10 @@
 #include <cassert>
 
-#include "quorumkit/replica.hpp"
+#include "quorumkit/raft/replica.hpp"
 
 int main() {
-  auto replica = quorumkit::Replica::Create({.term = 5, .voted_for = 2, .has_vote = true}, {.term = 4, .index = 8});
+  auto replica =
+      quorumkit::raft::Replica::Create({.term = 5, .voted_for = 2, .has_vote = true}, {.term = 4, .index = 8});
   assert(replica);
 
   auto status = replica->HearLeader(4);

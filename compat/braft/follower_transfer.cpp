@@ -6,12 +6,12 @@
 namespace quorumkit::braft {
 
 std::error_code FollowerReceiver::TimeoutNow(const RpcPacket& request, RpcPacket& response) {
-  protocol::TransferRequest transfer;
+  raft::protocol::TransferRequest transfer;
   if (auto ec = detail::DecodeTransfer(request, transfer)) {
     return ec;
   }
 
-  protocol::TransferResponse result;
+  raft::protocol::TransferResponse result;
   if (auto ec = state_->ReceiveTransfer(transfer, result)) {
     return ec;
   }
@@ -20,7 +20,7 @@ std::error_code FollowerReceiver::TimeoutNow(const RpcPacket& request, RpcPacket
 }
 
 std::error_code FollowerReceiver::MakeTimeoutNow(std::string_view peer, RpcPacket& request) const {
-  protocol::TransferRequest transfer;
+  raft::protocol::TransferRequest transfer;
   if (auto ec = state_->BuildTransfer(peer, transfer)) {
     return ec;
   }
@@ -29,7 +29,7 @@ std::error_code FollowerReceiver::MakeTimeoutNow(std::string_view peer, RpcPacke
 }
 
 std::error_code FollowerReceiver::FinishTimeoutNow(const RpcPacket& response) {
-  protocol::TransferResponse reply;
+  raft::protocol::TransferResponse reply;
   if (auto ec = detail::DecodeTransferReply(response, reply)) {
     return ec;
   }

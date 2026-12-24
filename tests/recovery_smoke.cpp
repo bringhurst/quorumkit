@@ -5,14 +5,14 @@
 #include <system_error>
 #include <vector>
 
-#include "quorumkit/recovery.hpp"
-#include "quorumkit/snapshot.hpp"
+#include "quorumkit/raft/recovery.hpp"
+#include "quorumkit/raft/snapshot.hpp"
 
 namespace {
 
 enum class Step { kPublish, kTruncate, kCompact, kLoad };
 
-class RecoveryFixture final : public quorumkit::Storage {
+class RecoveryFixture final : public quorumkit::raft::Storage {
  public:
   uint64_t FirstIndex() const override { return first; }
   uint64_t LastIndex() const override { return first - 1 + terms.size(); }
@@ -25,17 +25,18 @@ class RecoveryFixture final : public quorumkit::Storage {
     return terms[index - first];
   }
 
-  std::optional<quorumkit::EntryKind> Kind(uint64_t) const override { return std::nullopt; }
-  std::error_code Read(uint64_t, quorumkit::LogEntry&) const override { return Unsupported(); }
-  std::error_code Validate(quorumkit::LogEntryView) const override { return Unsupported(); }
-  std::error_code SaveTermVote(const quorumkit::TermVote&) override { return Unsupported(); }
+  std::optional<quorumkit::raft::EntryKind> Kind(uint64_t) const override { return std::nullopt; }
+  std::error_code Read(uint64_t, quorumkit::raft::LogEntry&) const override { return Unsupported(); }
+  std::error_code Validate(quorumkit::raft::LogEntryView) const override { return Unsupported(); }
+  std::error_code SaveTermVote(const quorumkit::raft::TermVote&) override { return Unsupported(); }
 
-  std::error_code LoadTermVote(quorumkit::TermVote& state) const override {
+  std::error_code LoadTermVote(quorumkit::raft::TermVote& state) const override {
     state = {.term = 3, .voted_for = "voter"};
     return {};
   }
 
-  std::error_code ReplaceSuffix(uint64_t keep_through, std::span<const quorumkit::LogEntryView> entries) override {
+  std::error_code ReplaceSuffix(uint64_t keep_through,
+                                std::span<const quorumkit::raft::LogEntryView> entries) override {
     assert(keep_through == first - 1);
     assert(entries.empty());
     if (auto ec = Record(Step::kTruncate)) {
@@ -67,7 +68,7 @@ class RecoveryFixture final : public quorumkit::Storage {
     return step == fail_at ? std::make_error_code(std::errc::io_error) : std::error_code{};
   }
 
-  quorumkit::SnapshotActions Actions() {
+  quorumkit::raft::SnapshotActions Actions() {
     return {.publish = [this] { return Record(Step::kPublish); }, .load = [this] { return Record(Step::kLoad); }};
   }
 
@@ -84,7 +85,7 @@ class RecoveryFixture final : public quorumkit::Storage {
 void KeepMatchingSuffix() {
   RecoveryFixture storage;
   std::error_code ec;
-  const auto recovered = quorumkit::RecoverLog(storage, {.term = 2, .index = 2}, {}, ec);
+  const auto recovered = quorumkit::raft::RecoverLog(storage, {.term = 2, .index = 2}, {}, ec);
   assert(recovered && !ec);
   assert(recovered->term_vote.term == 3);
   assert(recovered->term_vote.voted_for == "voter");
@@ -95,19 +96,19 @@ void KeepMatchingSuffix() {
 
 void RequirePublishedSnapshotBeforeDiscardingSuffix() {
   RecoveryFixture storage;
-  const quorumkit::LogPosition snapshot{.term = 3, .index = 2};
+  const quorumkit::raft::LogPosition snapshot{.term = 3, .index = 2};
   std::error_code ec;
-  assert(!quorumkit::RecoverLog(storage, snapshot, {}, ec));
+  assert(!quorumkit::raft::RecoverLog(storage, snapshot, {}, ec));
   assert(ec == std::errc::invalid_argument);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 
-  const auto verify = [&](quorumkit::LogPosition position) -> std::error_code {
+  const auto verify = [&](quorumkit::raft::LogPosition position) -> std::error_code {
     assert(position.term == snapshot.term && position.index == snapshot.index);
     assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
     return {};
   };
 
-  const auto recovered = quorumkit::RecoverLog(storage, snapshot, verify, ec);
+  const auto recovered = quorumkit::raft::RecoverLog(storage, snapshot, verify, ec);
   assert(recovered && !ec);
   assert(recovered->log_terms.empty());
   assert(recovered->last_log.term == 3 && recovered->last_log.index == 2);
@@ -116,25 +117,25 @@ void RequirePublishedSnapshotBeforeDiscardingSuffix() {
 
 void RequirePublishedSnapshotBeforeAdvancingLogBase() {
   RecoveryFixture storage;
-  const quorumkit::LogPosition snapshot{.term = 3, .index = 4};
+  const quorumkit::raft::LogPosition snapshot{.term = 3, .index = 4};
   std::error_code ec;
-  assert(!quorumkit::RecoverLog(storage, snapshot, {}, ec));
+  assert(!quorumkit::raft::RecoverLog(storage, snapshot, {}, ec));
   assert(ec == std::errc::invalid_argument);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 
-  const auto unavailable = [](quorumkit::LogPosition) {
+  const auto unavailable = [](quorumkit::raft::LogPosition) {
     return std::make_error_code(std::errc::no_such_file_or_directory);
   };
-  assert(!quorumkit::RecoverLog(storage, snapshot, unavailable, ec));
+  assert(!quorumkit::raft::RecoverLog(storage, snapshot, unavailable, ec));
   assert(ec == std::errc::no_such_file_or_directory);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 
-  const auto verify = [&](quorumkit::LogPosition position) -> std::error_code {
+  const auto verify = [&](quorumkit::raft::LogPosition position) -> std::error_code {
     assert(position.index == snapshot.index && position.term == snapshot.term);
     assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
     return {};
   };
-  const auto recovered = quorumkit::RecoverLog(storage, snapshot, verify, ec);
+  const auto recovered = quorumkit::raft::RecoverLog(storage, snapshot, verify, ec);
   assert(recovered && !ec);
   assert(recovered->last_log.term == 3 && recovered->last_log.index == 4);
   assert(storage.FirstIndex() == 5 && storage.LastIndex() == 4);
@@ -144,7 +145,7 @@ void RejectMissingTermAtSnapshotBoundary() {
   RecoveryFixture storage;
   storage.missing = 2;
   std::error_code ec;
-  assert(!quorumkit::RecoverLog(storage, {.term = 2, .index = 2}, {}, ec));
+  assert(!quorumkit::raft::RecoverLog(storage, {.term = 2, .index = 2}, {}, ec));
   assert(ec == std::errc::illegal_byte_sequence);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }
@@ -153,15 +154,15 @@ void RejectUnavailableTerm() {
   RecoveryFixture storage;
   storage.terms = {1, 4, 3};
   std::error_code ec;
-  assert(!quorumkit::RecoverLog(storage, {}, {}, ec));
+  assert(!quorumkit::raft::RecoverLog(storage, {}, {}, ec));
   assert(ec == std::errc::illegal_byte_sequence);
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }
 
 void KeepMatchingSuffixOnInstall() {
   RecoveryFixture storage;
-  const quorumkit::LogPosition snapshot{.term = 2, .index = 2};
-  assert(!quorumkit::CommitSnapshotInstall(storage, snapshot, true, storage.Actions()));
+  const quorumkit::raft::LogPosition snapshot{.term = 2, .index = 2};
+  assert(!quorumkit::raft::CommitSnapshotInstall(storage, snapshot, true, storage.Actions()));
   const std::vector<Step> expected{Step::kPublish, Step::kCompact, Step::kLoad};
   assert(storage.steps == expected);
   assert(storage.FirstIndex() == 3 && storage.LastIndex() == 3);
@@ -169,7 +170,7 @@ void KeepMatchingSuffixOnInstall() {
 }
 
 void StopSnapshotInstallAtFirstError() {
-  const quorumkit::LogPosition snapshot{.term = 3, .index = 2};
+  const quorumkit::raft::LogPosition snapshot{.term = 3, .index = 2};
   const std::vector<Step> order{Step::kPublish, Step::kTruncate, Step::kCompact, Step::kLoad};
   std::vector<Step> expected;
   for (auto step : order) {
@@ -177,12 +178,12 @@ void StopSnapshotInstallAtFirstError() {
     storage.fail_at = step;
     expected.push_back(step);
 
-    assert(quorumkit::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()) == std::errc::io_error);
+    assert(quorumkit::raft::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()) == std::errc::io_error);
     assert(storage.steps == expected);
   }
 
   RecoveryFixture storage;
-  assert(!quorumkit::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()));
+  assert(!quorumkit::raft::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()));
   assert(storage.steps == order);
   assert(storage.FirstIndex() == 3 && storage.LastIndex() == 2);
 }

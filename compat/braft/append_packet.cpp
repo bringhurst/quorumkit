@@ -7,9 +7,9 @@
 namespace quorumkit::braft {
 namespace detail {
 
-std::error_code DecodedAppend::Views(std::vector<LogEntryView>& views) const {
+std::error_code DecodedAppend::Views(std::vector<raft::LogEntryView>& views) const {
   try {
-    std::vector<LogEntryView> decoded;
+    std::vector<raft::LogEntryView> decoded;
     decoded.reserve(entries.size());
     for (const auto& entry : entries) {
       decoded.push_back({.term = static_cast<uint64_t>(entry.term),
@@ -44,7 +44,7 @@ std::error_code DecodeAppend(std::string_view body, std::string_view attachment,
   return {};
 }
 
-std::error_code EncodeAppend(const protocol::AppendRequest& request, std::string& body, std::string& attachment) {
+std::error_code EncodeAppend(const raft::protocol::AppendRequest& request, std::string& body, std::string& attachment) {
   const auto& header = request.header;
   AppendEntriesRequest packet{.group_id = header.route.group,
                               .server_id = header.route.from,
@@ -66,7 +66,7 @@ std::error_code EncodeAppend(const protocol::AppendRequest& request, std::string
   return EncodeAppendEntries(packet, body, attachment);
 }
 
-std::error_code EncodeAppendReply(const protocol::AppendResponse& response, std::string& body) {
+std::error_code EncodeAppendReply(const raft::protocol::AppendResponse& response, std::string& body) {
   AppendEntriesResponse packet{.term = static_cast<int64_t>(response.term),
                                .success = response.success,
                                .last_log_index = {},
@@ -83,7 +83,7 @@ std::error_code EncodeAppendReply(const protocol::AppendResponse& response, std:
   return EncodeAppendResponse(packet, body);
 }
 
-std::error_code DecodeAppendReply(std::string_view body, protocol::AppendResponse& response) {
+std::error_code DecodeAppendReply(std::string_view body, raft::protocol::AppendResponse& response) {
   constexpr std::size_t kMaxReplyBytes = 4096;
   if (body.size() > kMaxReplyBytes) {
     return std::make_error_code(std::errc::message_size);
@@ -103,8 +103,8 @@ std::error_code DecodeAppendReply(std::string_view body, protocol::AppendRespons
   }
 
   if (packet.conflict) {
-    response.conflict_start = LogPosition{.term = static_cast<uint64_t>(packet.conflict->term),
-                                          .index = static_cast<uint64_t>(packet.conflict->first_index)};
+    response.conflict_start = raft::LogPosition{.term = static_cast<uint64_t>(packet.conflict->term),
+                                                .index = static_cast<uint64_t>(packet.conflict->first_index)};
   }
 
   return {};

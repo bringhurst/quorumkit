@@ -1,6 +1,6 @@
 #include "driver_fixture.hpp"
 
-namespace quorumkit::test {
+namespace quorumkit::raft::test {
 namespace {
 
 const VoterConfiguration kVoters{.peers = {"a", "b", "c"}, .old_peers = {}};
@@ -441,17 +441,17 @@ void CaptureUpdatesSnapshotPosition() {
 }
 
 }  // namespace
-}  // namespace quorumkit::test
+}  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::test::RejectUnreadableSnapshotBoundary();
-  quorumkit::test::RetryAfterFollowerCompaction();
-  quorumkit::test::RestoreBeforeTraffic();
-  quorumkit::test::CheckQuorumAfterSlowSnapshot(0, true);
-  quorumkit::test::CheckQuorumAfterSlowSnapshot(0, false);
-  quorumkit::test::CheckQuorumAfterSlowSnapshot(55, true);
-  quorumkit::test::CheckQuorumAfterSlowSnapshot(55, false);
-  quorumkit::test::IgnoreSnapshotDownloadFromClosedDriver();
-  quorumkit::test::ReopenAfterSecondSnapshotLoadFailure();
-  quorumkit::test::CaptureUpdatesSnapshotPosition();
+  quorumkit::raft::test::RejectUnreadableSnapshotBoundary();
+  quorumkit::raft::test::RetryAfterFollowerCompaction();
+  quorumkit::raft::test::RestoreBeforeTraffic();
+  quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(0, true);
+  quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(0, false);
+  quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(55, true);
+  quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(55, false);
+  quorumkit::raft::test::IgnoreSnapshotDownloadFromClosedDriver();
+  quorumkit::raft::test::ReopenAfterSecondSnapshotLoadFailure();
+  quorumkit::raft::test::CaptureUpdatesSnapshotPosition();
 }
