@@ -33,6 +33,9 @@ def Configuration.valid (c : Configuration) : Bool :=
 def Configuration.count (c : Configuration) (replies : List Peer) : Nat :=
   c.peers.countP (replies.contains ·)
 
+def Configuration.hasAcceptQuorum (c : Configuration) (peers : List Peer) : Bool :=
+  c.valid && c.acceptCount ≤ c.count peers
+
 theorem Configuration.intersect {c : Configuration} (valid : c.valid = true)
     {promises accepts : List Peer} (prepared : c.prepareCount ≤ c.count promises)
     (chosen : c.acceptCount ≤ c.count accepts) :

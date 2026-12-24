@@ -1,0 +1,55 @@
+#ifndef QUORUMKIT_PAXOS_H
+#define QUORUMKIT_PAXOS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Who can still choose a winner after a crash? Keep a fixed group of 1 to
+// 64 peers numbered from zero. Each positive ballot belongs to one proposer
+// and names at most one command per slot. See Paxos Made Simple, section 2.2.
+typedef struct {
+  uint64_t size;
+  uint64_t prepare_count;
+  uint64_t accept_count;
+} quorumkit_paxos_configuration;
+
+// For a group of five, 3/3 and 4/2 both work. A 3/2 prepare could miss
+// every peer that accepted the old value.
+bool quorumkit_paxos_valid(quorumkit_paxos_configuration group);
+
+// Acceptor rules. On success, persist the incoming ballot as the promise
+// before replying. A prepare covers every slot. Report each slot's last
+// accepted ballot and command from that disk image.
+bool quorumkit_paxos_prepare(uint64_t promised, uint64_t ballot);
+
+// Also save the vote in this slot with the promise. Use zero for an empty
+// slot. For an equal ballot, compare the entire command to detect a retry.
+bool quorumkit_paxos_accept(uint64_t promised, uint64_t previous, uint64_t ballot, bool same_value);
+
+typedef struct {
+  uint64_t peer;
+  uint64_t ballot;
+  uint64_t accepted_ballot;
+} quorumkit_paxos_promise;
+
+// Pass one authenticated promise per peer for this ballot and slot. On
+// success, copy the command from *source. If *source equals group.size,
+// choose a fresh command. Failure leaves *source alone. Calls borrow the
+// arrays for their duration. Each calling thread joins the shared runtime.
+bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot,
+                            const quorumkit_paxos_promise* replies, size_t count, uint64_t* source);
+
+// Set bit i only for an authenticated acceptance from peer i for the same
+// ballot, slot and command. Replaying a reply leaves its bit set.
+bool quorumkit_paxos_learned(quorumkit_paxos_configuration group, uint64_t accepted_by);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
