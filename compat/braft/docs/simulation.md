@@ -4,9 +4,15 @@ sidebar_label: Replay a failure
 
 # Crash the same machine twice
 
-Even better, crash it at the same *instruction in the story*. You need
-[the build tools](./index.md#build), including protobuf. No listener. No spare
-machines. Your laptop is about to suffer a very localized network outage.
+Suppose a follower takes a snapshot just as the network eats its last
+reply. The cluster gets stuck. You turn on tracing, run it again, and
+everything works beautifully. How do you persuade the network to eat
+**that particular reply** again?
+
+Give the simulator a seed. It controls election jitter and packet delays,
+so we can replay the same events on one laptop. You'll need [the build
+tools](./index.md#build), including protobuf. You won't need a listener
+or spare machines.
 
 ```sh
 cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
@@ -14,20 +20,23 @@ cmake --build build --target quorumkit_driver_simulation
 ./build/quorumkit_driver_simulation 42 --snapshot --trace
 ```
 
-Watch a follower apply an entry and take a snapshot. Drop its reply.
-Isolate the other follower. Can the leader still commit the next write
-**in the same term**? [Here's the trick.](/docs/explanation/snapshots)
+Watch a follower apply an entry and take a snapshot. With its reply
+missing, the leader doesn't know how far it got. Now the other follower
+goes offline. Can the leader still commit the next write **in the same
+term**? Watch where it [tries the next append](/docs/explanation/snapshots).
 
-Next, a learner stages an image and the sender dies. The successor
-offers a newer one. The old completion must lose. The learner restores
-the new image once, joins the group, reopens, and applies another write.
+For the next failure in `--snapshot`, let a learner stage an image
+and kill the sender. Its successor offers a newer image. When the old
+download finally completes, it mustn't displace the new one. The
+learner restores the new image once, joins the group, reopens, and
+applies another write.
 
 ## Pick your disaster
 
-Replace `--snapshot` with one of these. The seed controls election jitter
-and packet delay. Each scenario runs twice and compares traces. A failure
-prints the seed and recent events. `--trace` shows the RPC numbers, delays,
-drops, and timeouts.
+Keep the seed and replace `--snapshot` with one of the flags below.
+Each scenario runs twice and compares traces. A failure prints the seed
+and recent events so you can rerun it with `--trace` to see the RPC
+numbers, delays, drops, and timeouts.
 
 | Flag | Look for |
 | --- | --- |
@@ -37,17 +46,23 @@ drops, and timeouts.
 | `--competing` | Two leaders in different terms try different changes. Repair the abandoned joint entry and check the client history. |
 | `--clients` | Mix barrier, quorum, and leased reads with writes to one register. A write with a lost reply may count. Can you [order the answers](/docs/explanation/client-history)? |
 
-`--clients` uses a 40 ms lease and 80 ms voter wait on one clock. Read
-immediately after isolation, let the lease expire, and leave a quorum
-read pending. The successor serves both kinds of read.
+Try `--clients` twice, first with the usual one request at a time.
+It gives the leader a 40 ms lease and the voters an 80 ms wait on one
+clock. Watch the leader serve a read immediately after isolation. Once
+the lease expires, a quorum read stays pending on the isolated leader.
+The successor serves both kinds of read.
 
-Add `--pipeline` for three outstanding one-entry appends per follower.
-The client test checks they overlap. Nightly CI tries 128 seeds × 5 modes
-× 2 pipeline settings. That's 1,280 chances to ruin somebody's evening.
+Now add `--pipeline` for three outstanding one-entry appends per follower.
+The client test checks they actually overlap. Nightly CI tries 128 seeds
+× 5 modes × 2 pipeline settings. That's 1,280 chances to ruin somebody's
+evening.
 
 ## Cut power during repair
 
-On Linux or macOS:
+So far we've moved messages around. Let's interrupt the disk instead.
+Suppose two old log segments conflict with the new leader. What if we
+remove the first and the sync fails before we can remove the second?
+On Linux or macOS, run:
 
 ```sh
 cmake --build build
@@ -55,8 +70,11 @@ ctest --test-dir build -R '^quorumkit-simulation-interrupted-cut$' -V
 ctest --test-dir build -L simulation --output-on-failure
 ```
 
-The first test fails a sync after removing one of two conflicting segments.
-No reply. Reopen, repair the other segment, and skip both abandoned writes.
-The suite also exercises torn headers and a stop between image publication
-and log editing. The simulator uses the live adapter's driver and disk
-codecs. Your disk decides which bytes actually survive a power cut.
+The first test checks that the failed repair sends no reply. On reopen
+the follower repairs the other segment and skips both abandoned writes.
+The full suite also exercises torn headers and a stop between image
+publication and log editing.
+
+The simulator uses the live adapter's driver and disk codecs. Your
+filesystem decides which bytes actually survive a power cut. That's why
+we [rehearse the handoff](./handoff.md) on a copy of the real stores.

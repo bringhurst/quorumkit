@@ -4,19 +4,28 @@ sidebar_label: Replication and voters
 
 # The second reply came first
 
-You sent a follower entries 1–10 and 11–20. The second append succeeds.
-Then the first one succeeds. How far has the follower matched?
+A is helping C catch up. Let's try a short log where A still has all
+20 entries. To save a round trip, A sends entries 1–10 and 11–20
+without waiting for the first reply. C accepts both batches in order.
+The network delivers the second reply first.
+
+What should A remember about C when the other reply finally arrives?
 
 ```text
 after reply 2:  max( 0, 20) = 20
 after reply 1:  max(20, 10) = 20
 ```
 
-Raft checks the previous entry on each append. Accepting 11–20 means
-entry 10 matched too. Count only through the end of the successful
-request, even if the follower reports a longer log.
+C checked entry 10 before accepting 11–20. That one check lets A count
+the whole prefix through 20 as soon as reply 2 arrives. Reply 1 adds
+nothing. Even if C reports a longer log, count only through the end of
+the successful request. A hasn't asked about entry 21 yet.
 
 ## Fill the pipe
+
+By default A waits for each reply, so you'll need to raise
+`max_append_flights` to see this race. Once you let A send several
+batches at a time, decide how much work it can leave waiting at C.
 
 | `DriverOptions` | What runs out first? |
 | --- | --- |
@@ -29,35 +38,47 @@ request, even if the follower reports a longer log.
 `Submit` rejects oversized data before writing. `ChangeVoters` checks both
 configuration records before catch-up. Leave room for old records on reopen.
 
-On a gap, drain calls and probe from the last known match. Report timeouts
-to `Complete` or you'll wait forever. Probes, heartbeats, and snapshot
-installs each run alone on that stream.
+Now swap the **requests** instead of the replies. If C hasn't got entry
+10 yet, it rejects 11–20. The driver drains outstanding calls and probes
+from the last known match. Report timeouts to `Complete` or the drain
+can wait forever. Probes, heartbeats, and snapshot installs each run
+alone on that stream.
 
-`last_append_send_ms` reports the newest send with a current-term reply.
-`Complete` uses queue time unless you pass transport send time. Use one
-clock for reporting. Raft timers use the driver's event clock.
+That rejection still tells you C is answering. `last_append_send_ms`
+reports the newest send with a current-term reply. `Complete` uses queue
+time unless you pass transport send time. Use one clock for reporting.
+Raft timers use the driver's event clock.
 
 ## Add a voter
 
-Wait for outstanding entries to commit. Otherwise `ChangeVoters` returns
-`operation_in_progress`. It catches up learners before writing the
-[joint and final entries](../explanation/changing-voters.md).
-`CancelVoterCatchup` works only before the joint entry.
+C already had a vote while it caught up. What if we want a fourth
+machine, D, to earn one? D starts as a **learner**. It receives entries
+while A, B, and C still make the decisions.
+
+Wait for outstanding entries to commit or `ChangeVoters` returns
+`operation_in_progress`. Once the learners catch up, the leader writes
+the [joint and final entries](../explanation/changing-voters.md) in turn.
+If D is taking too long, `CancelVoterCatchup` works only **before** the
+joint write. Here's how the driver decides whether to wait for D:
 
 - `voter_catchup_margin` is how many entries a confirmed learner may trail.
   Zero requires the tip. It must always match through the snapshot base.
 - `voter_catchup_timeout_ms = 0` uses the current election timeout.
   `renew_voter_catchup` renews while **every** lagging learner answers
   replication requests within the election window.
-- Tick on time. The first tick after the joint write opens a new election
-  window for quorum contact. Commit still needs both majorities.
+
+Keep ticking once D catches up. The first tick after the joint write
+opens a new election window for quorum contact. Commit still needs both
+majorities.
 
 ## Change leaders
 
-`SetElectionTiming` adjusts the timers. `ScheduleCampaign` also requests
-one pre-vote on a follower. `TransferLeadership` asks a caught-up voter
-to campaign. A current-term refusal ends the transfer and lets proposals
-resume. `SetReadOnly` pauses new data locally.
+Once D is a caught-up voter, `TransferLeadership` can ask it to campaign.
+A current-term refusal ends the transfer and lets proposals resume. If
+you just want to pause new data locally, use `SetReadOnly`.
+
+To adjust when an election starts, use `SetElectionTiming` for the timers
+or `ScheduleCampaign` to request one pre-vote on a follower as well.
 
 A nonzero `voter_holdoff_ms` delays votes, pre-votes, and campaigns after
 open or authorized leader contact. A refusal during the wait leaves term

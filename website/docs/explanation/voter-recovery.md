@@ -4,14 +4,14 @@ sidebar_label: Voters after a crash
 
 # Who votes when the disk says “maybe”?
 
-A leader writes a joint configuration. Sync fails. The leader stops.
+A is replacing A, B, C with X, Y, Z. It writes the joint entry, the
+sync fails, and A stops. When A comes back, does it need a vote from
+the new machines to win an election?
 
-Did the voters change?
-
-Open the log. If the complete record survived, the next campaign uses
-the joint list. If it vanished, the campaign uses the previous list.
-The [write model][membership-write] needs the host to encode the planned
-voters and recover complete records.
+Open A's log. If the complete record survived, A needs a majority from
+each list. If it vanished, A can campaign with the old list alone.
+That's why the [write model][membership-write] needs the host to encode
+the planned voters and recover complete records.
 
 That leaves us with a funny situation. Two machines can agree on every
 byte either one calls committed, and still disagree on who gets to vote.
@@ -24,16 +24,22 @@ old ... data ... data    | joint
 old ... data ... joint   | final
 ```
 
-How many pending configuration records can sit on the right? At most
-one. [MembershipDrain][membership-drain] tracks this line. The leader
-must commit the outstanding log before it appends another configuration.
-The proof can remember the line across restart. A replica still has to
-relearn commit.
+How many pending configuration records can sit on the right? Try to
+put `final` next to `joint` in the first row. To write `final`, the
+leader must first commit the outstanding log. That moves `joint` to
+the left. We can have at most one pending configuration.
 
-[MembershipCampaign][membership-campaign] compares cuts before and after
-one change, even two competing plans from the same prefix. Both ways
-into joint consensus need the old majority. Both ways out need the new
-one. [MembershipOverlap][membership-overlap] extends the comparison across
+[MembershipDrain][membership-drain] tracks this line. The proof can
+remember it across restart even when a replica has to relearn commit.
+
+Now give A and B different plans for the new machines. If they start
+from the same committed prefix, both plans still need the old majority
+to enter joint consensus. If they start from the same joint list, both
+ways out need the new majority. [MembershipCampaign][membership-campaign]
+compares the cuts on either side of that one pending change.
+
+What if A has compacted its log since then?
+[MembershipOverlap][membership-overlap] extends the comparison across
 different snapshot cuts when the shared logical prefix covers both
 commit boundaries. The [whole-history proof](./changing-voters.md)
 explains when we get to assume that overlap.
@@ -51,7 +57,10 @@ explains when we get to assume that overlap.
   index. Check the term window and each durable match. These storage
   lemmas use fixed-voter histories for the underlying votes and writes.
 
-[Crash during two competing changes](/compat/braft/simulation) with `--competing`.
+Try `--competing` to [crash during two competing changes](/compat/braft/simulation).
+The simulator also records what clients asked for and what they got
+back. Even if the voters sort themselves out, [can we explain every
+answer](./client-history.md)?
 
 [membership-write]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipWrite.lean
 [membership-drain]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/MembershipDrain.lean

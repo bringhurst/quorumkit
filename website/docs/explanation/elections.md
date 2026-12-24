@@ -4,21 +4,23 @@ sidebar_label: Elections
 
 # One term, two presidents?
 
-A, B, and C hold an election in term 8. A wins. C wins too.
+To put two different orders at index 7, I'd love to have two leaders
+writing there at once. Here's my election report for term 8:
 
 ```text
 A's votes: A B
 C's votes:   B C
 ```
 
-B has some explaining to do.
+A has a majority. So does C. Before you pay up, take a look at B.
 
 ## Give B an alibi
 
-B voted for A, crashed, and forgot. Then it voted for C.
+B says it voted for A, crashed, and forgot. By the time C asked for a
+vote, B had every reason to think it still had one to give.
 
-One way to fix this is to ask B to write its vote down. Where would
-you put the write?
+Let's make B write down its choice. Where would you put the write?
+I'll put the crash right between the two operations.
 
 ```text
 send yes → crash → write A      two presidents
@@ -26,20 +28,26 @@ write A  → crash → send yes     one rather disappointed A
 ```
 
 In the second case, a surviving vote ties B to A. If the write didn't
-survive, no grant went out. That's why the term **and** vote must come
-back as either the old pair or the new pair. A failed write stops B.
-[VoteStorage.lean][vote-storage] calls the argument `deliverVote_refines`.
+survive, no grant went out. Either way I can't collect two yeses from B.
+
+There's a detail hiding in “write A.” B has to remember **which term**
+that vote belongs to. After a crash the disk must give us the old pair
+or the new pair. A failed write stops B. That's the storage contract
+behind `deliverVote_refines` in [VoteStorage.lean][vote-storage].
 
 ## Unfortunately, it is now term 12
 
 We found two old replies in the network. B's disk only tells us who
 it voted for in term 12. Can we still settle the argument about term 8?
 
-Yes. Keep a [ledger of grants][grants] in the proof history.
+This is where we rewind the proof's [ledger of grants][grants].
 [VoteHistory.lean][vote-history] ties each queued yes to a durable vote.
-A new term can replace the pair on disk without erasing its history.
-Replaying a reply can't invent a second choice. The candidate's own vote
-counts too. A pre-vote makes no durable promise.
+Changing the pair on disk in term 12 leaves the record of term 8 in
+the ledger. Even if I deliver the same envelope twice, both copies
+lead back to the same choice.
+
+A's vote for itself goes in that ledger too. A pre-vote, the preliminary
+question about whether a campaign might succeed, makes no durable promise.
 
 `one_candidate_per_vote` gets us one choice per voter per term.
 [Two majorities][quorum] share a voter. Put the two facts together and
@@ -57,7 +65,9 @@ we get [election safety][election-safety]. Sorry, C.
   campaign start and the voter's tip at delivery. Those can be very
   different moments.
 
-Try the same argument after [replacing B](./changing-voters.md).
+We'll come back to that shared voter when we [replace B](./changing-voters.md).
+For now A has won term 8. B still has an old log. How much of it can A
+trust after [comparing just two integers](./log-matching.md)?
 
 [vote-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/VoteStorage.lean
 [grants]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/Grants.lean

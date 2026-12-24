@@ -29,5 +29,11 @@ This combines the artifact with the published history. Restore
 
 ## Add a page
 
-A useful test for a new page: what question would you type into a search
-box to find it? If you need two search boxes, write two pages.
+What question would you type into a search box to find this page?
+Start with the reader in that predicament. Give them a chance to guess
+what happens before you explain the rule.
+
+Then read two paragraphs at a time. Suppose the first one ends with B
+sending a vote. Why does the next one talk about disk sync? Pull the
+plug on B between the two. Now the reader has a reason to care about
+that write.

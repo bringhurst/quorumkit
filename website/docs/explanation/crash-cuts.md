@@ -4,8 +4,13 @@ sidebar_label: Interrupted writes
 
 # How much of a failed append succeeded?
 
-A follower needs to change `[a b c d e]` to `[a b x y]`.
-Imagine the store removes old records from the end, one at a time.
+So far I've been hiding successful replies. Let's get out the power
+strip and see how much damage I can do **before** a follower replies.
+
+Suppose the follower has five entries and knows the first two are
+committed. Call them `a` through `e`. A new leader agrees through `b`
+and sends `x y` to replace the rest. Imagine the store removes old
+records from the end, one at a time. Where would you cut the power?
 
 ```text
 [a b c d e]   original log
@@ -16,29 +21,42 @@ Imagine the store removes old records from the end, one at a time.
 [a b x y]     crash one instruction before replying
 ```
 
-“Append failed” is a surprisingly large family of logs.
+“Append failed” is a surprisingly large family of logs. In the last
+row every byte of the new log made it to disk.
 
 ## What survives every cut?
 
-In this example the follower already knew `a b` committed. Every row
-keeps `a b`. Every row is a prefix of the old log or the planned new
-log. The follower can forget its commit index on restart and still have
-all the committed commands.
+Run your finger down the first two columns. Every row keeps `a b`.
+Now look at the rest. Each row is a prefix of the old log or the
+planned new log. There's no row with a stray `e` after `x`. That's what
+we're asking the storage implementation to guarantee.
+
+Notice what the follower can afford to forget. It may have to relearn
+its commit index after a restart. It still has the committed commands.
 
 [AppendFailure.lean][append-failure] includes the term/vote write before
 the log edit. Even a rejected append can leave a higher term on disk.
 A failed call sends **no** success. A fully surviving write can be modeled
 as acceptance, a dropped reply, and a crash.
 
-[AppendStorage.lean][append-storage] lets this happen repeatedly.
-`StorageReached.log_matching` traces surviving records to their original
-proposals. `StorageReached.counted_match_is_durable` can still find a
-successful write behind an earlier reply. `StorageReached.leader_completeness`
-carries the prefix through the next election with fixed voters.
+What if I cut the power again during repair? [AppendStorage.lean][append-storage]
+lets me do this repeatedly. To see why our earlier arguments survive,
+pick the piece of evidence you're worried about:
+
+- A surviving record. `StorageReached.log_matching` traces it to its
+  original proposal.
+- An earlier reply. `StorageReached.counted_match_is_durable` can still
+  find the successful write behind it.
+- A new leader. `StorageReached.leader_completeness` carries the prefix
+  through the next election with fixed voters.
 
 ## Can we make the problem smaller?
 
-Yes. [AppendWindow][append-window] omits a known prefix through the earlier
+We drew `a b` six times and never touched either entry. Imagine that
+prefix is a million entries long. Do we need to hand all of it to Lean
+just to plan the cut?
+
+[AppendWindow][append-window] omits a known prefix through the earlier
 of the commit and previous indexes, respecting the snapshot base. Pass
 the correct boundary term. Add the omitted length to the keep count and
 you get the full edit back.
@@ -50,9 +68,12 @@ interrupted step, or a crash before any writes. `quorumkit_prepare_append`
 keeps the next Lean state separate until completion.
 
 An old ticket can't finish a new job. An old worker can still write to
-a file. Join it before reopening the store.
+a file. Join it before reopening the store. You can [cut a real segment
+in the simulator](/compat/braft/simulation#cut-power-during-repair) to
+see what the next worker finds.
 
-[Cut a real segment in the simulator.](/compat/braft/simulation#cut-power-during-repair)
+We've saved the trouble of reading `a b` to plan every edit. Could we
+[throw those entries away](./snapshots.md) and keep just their effect?
 
 [append-failure]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model/AppendFailure.lean
 [append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/AppendStorage.lean

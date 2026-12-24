@@ -4,33 +4,40 @@ sidebar_label: Storage and recovery
 
 # The write that failed successfully
 
-Your disk writes a vote. Sync reports an error. You stop, reopen the
-file, and there's the vote.
+B tries to save its vote for A. The sync reports an error, so B stops
+without replying. You reopen the file and there, plain as day, is A's
+name. Just then A asks again.
 
-May you tell the candidate it won your vote now?
+Would you send back a yes? Imagine the name is still sitting in the
+operating system's cache. The second request matches the vote you just
+read, so the driver can grant it without writing another byte. One power
+cut later B has forgotten a vote that A is counting.
 
-**First make the recovered vote durable.** The next identical request
-can match that vote without writing another byte. You might otherwise
-promise a vote that disappears in the next crash.
+That's why the store must **make the recovered vote durable** before it
+lets the driver see it. The same problem can hide in a recovered log.
 
 ## Open a replica
 
-Implement `Storage` for term, vote, and log. Sync required writes before
-returning success. A required write or apply failure stops the driver.
-Destroy it and reopen from disk. Make recovered entries and the term/vote
-pair durable before the new driver uses them.
+Implement `Storage` for the term, vote, and log. Sync required writes
+before returning success. If a required write or apply fails, the driver
+stops. Destroy it and reopen from disk. Here's how the application and
+Raft get back to the same place:
 
 1. `Startup::find_snapshot` returns the newest complete, published image,
    already safe to load, if any.
-2. Recover the Raft log and term. `Startup::prepare` gets the application
-   ready. `Startup::load_snapshot` restores the selected image. Without
-   one, start empty.
+2. Recover the log and the term/vote pair, making both durable before
+   use. `Startup::prepare` gets the application ready. If there's an image,
+   `Startup::load_snapshot` restores it. Otherwise start empty.
 3. Replay as Raft establishes commit. The tail on disk might still belong
-   to a losing leader.
+   to a losing leader. Applying everything you found could put Steve in
+   the almanac even if no majority ever agreed on the name.
 
 ## Move an append to a worker
 
-`ReceiveAppend` writes inline. To move the work:
+Once B is running, A can send it new entries. Normally `ReceiveAppend`
+writes them on B's driver thread. If that thread also serves other
+replicas, one slow sync can delay everybody's timers. Here's how to
+move just the disk work:
 
 ```text
 driver   PrepareAppend(move(request), empty AppendWrite)   [schematic]
@@ -42,7 +49,8 @@ Move the incoming `protocol::AppendRequest` into the job through
 `PrepareAppend`. The job writes term and vote before replacing the suffix.
 Send the reply only after `CompleteAppend` succeeds.
 
-Pause events and reads until completion. There's no outbox or deadline.
+While the worker is writing, B can't yet say which log it has. Pause
+B's events and reads until completion. It has no outbox or deadline.
 Defer requests, replies, and timers or let the transport retry. Storage
 calls can switch threads and never overlap for this replica.
 
@@ -53,11 +61,14 @@ The job pins the store. Drain or join the worker before reopening.
 
 ## Snapshots
 
-`SaveSnapshot` captures the applied index. Sync and publish the image
-before reporting success. Then the driver compacts the log.
+After a million orders, replaying the shop from opening day is getting
+expensive. `SaveSnapshot` gives you the applied index. Capture the state
+at that index, sync it, and publish the image before reporting success.
+Only then does the driver compact the log.
 
-For an outgoing offer, publish or open a reader for the requested image.
-For an incoming offer:
+Now suppose C has been offline since order six. A may have thrown away
+the entries C needs, so it offers an image instead. On the sending side,
+publish or open a reader for the requested image. On the receiving side:
 
 1. Call `BeginSnapshotInstall` with the metadata. You get a reply or a
    download ID. Stage the bytes off-thread for that ID.
@@ -68,5 +79,10 @@ For an incoming offer:
    local term at the cut. It publishes, edits the log, loads the image,
    then replies.
 
-A matching term keeps the suffix. A missing term **inside** the log stops
-the replica before publication. [Try losing the reply instead](../explanation/snapshots.md).
+C can keep the entries after the cut if its term there matches the
+image. If the term is unreadable **inside** the log, C stops before
+publication. Otherwise it might throw away the wrong entries.
+
+Even a perfect install leaves one more job for A. It has to work out
+[how far C got](./replication.md) from replies that can arrive out of
+order or [disappear altogether](../explanation/snapshots.md).

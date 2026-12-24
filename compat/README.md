@@ -1,6 +1,10 @@
 # Does the other end speak braft?
 
-If it does, start with the [braft adapter](braft/docs/index.md). It also
-knows how to read braft's files. That's handy when the other end is a disk.
+The other end might be a voter on the network. It might also be a disk
+full of files written by a voter you just stopped. If you're replacing
+one voter at a time, you'll meet both on your first day.
 
-For a new protocol, start with the [native driver](../website/docs/reference/library.md).
+The [braft adapter](braft/docs/index.md) understands both. Start by
+[opening a copy](braft/docs/handoff.md) and see if the old binary can
+read it again after QuorumKit writes to it. If you're designing your own
+protocol, start with the [native driver](../website/docs/reference/library.md).

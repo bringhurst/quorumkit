@@ -4,16 +4,22 @@ sidebar_label: Bootstrap and removal
 
 # The first and last writes on a disk
 
-Two operations deserve an unusually quiet afternoon. One invents the
-history of a group. The other removes the evidence.
+Suppose you've decided to [start a new group after quorum loss](./handoff.md#recover-after-quorum-loss).
+You've fenced the old group and picked a checkpoint. You still have two
+very different jobs for the afternoon: give the new voters the same past
+and make sure an old voter can never wake up and claim to be one of them.
 
 ## Start an empty replica
 
-Use `braft::bootstrap` **before** starting a group. Give every voter the
-same voter list and application state. Use empty log and snapshot stores.
-A lone `log_meta` at index 1 counts as empty. Create and sync separate
-directories first. Local URIs work. Registered logs need the custom log
-adapter and must start empty at index 1.
+Give the new group its own ID and call `braft::bootstrap` **before**
+starting it. Each voter needs the same voter list, checkpoint index,
+and application state. That's how we avoid one replica starting at red
+while the others remember green.
+
+Create and sync separate directories first. The log and snapshot stores
+must be empty. A lone `log_meta` at index 1 counts as empty. Local URIs
+work. Registered logs need the custom log adapter and must start empty
+at index 1.
 
 For nonzero `last_log_index`, the snapshot bridge calls application save
 at that index. A [registered snapshot store](./node-snapshots.md) gives
@@ -23,21 +29,30 @@ compaction. Bootstrap images use term 1.
 
 ### Why did it write `_0`?
 
-`BootstrapOptions` has no group or peer. Shared, mixed, and registered
-metadata use `_0`. A missing shared pair starts at term 1 with no vote.
-An existing zero term causes a write attempt for term 1 and no vote,
-then `-1` with no log entry. Check the row. Retry only on the still-empty
-stores. A nonzero term and vote survive. The initial configuration uses
-that term. Other rows stay put.
+You know the group ID and the peer index. Look at `BootstrapOptions`,
+though. Where would you put them? It has neither field. Shared, mixed,
+and registered metadata therefore use the key `_0`. Other rows stay put.
+
+What you find in that row decides how bootstrap starts. A missing
+shared pair starts at term 1 with no vote. A nonzero term and vote
+survive, and the initial configuration uses that term.
+
+An existing zero term is the odd case. Bootstrap tries to write term 1
+and no vote, then returns `-1` without a log entry. Check the row and
+retry only on still-empty stores.
 
 If a failed attempt published an image or wrote entries, keep the replica
 offline and retry on fresh empty stores.
 
 ## Remove a stopped replica
 
+Keep the old disks until you've finished reconciliation. When you're
+ready to retire a replica, close the node and all readers and prevent
+restart throughout removal.
+
 When `raft.h` declares `braft::gc_raft_data`, the shim implements it.
-Close the node and all readers. Prevent restart throughout removal.
-The shim locks local directories and syncs their parents after removal.
+It locks local directories and syncs their parents after removal. If
+one step fails, the order below tells you what might already be gone:
 
 1. Registered log `gc_instance` gets its URI parameter first.
 2. Registered snapshot `gc_instance` runs next. An error leaves local
@@ -49,6 +64,7 @@ The shim locks local directories and syncs their parents after removal.
 Registered stores own locking and durable deletion. Make retries safe.
 A later failure can leave earlier directories gone. Retry while stopped.
 
-For merged or mixed metadata use the existing URI and **real row key**
+That curious `_0` key belonged to bootstrap. For merged or mixed
+metadata use the stopped replica's existing URI and **real row key**
 `group_id + "_" + decimal peer index`. Stop all stock processes sharing
 the DB. Only that row goes away. Other QuorumKit rows can stay open.

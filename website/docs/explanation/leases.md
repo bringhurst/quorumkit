@@ -4,21 +4,31 @@ sidebar_label: Lease arithmetic
 
 # How long is 40 milliseconds?
 
-Let's give the leader a 40 ms lease and each voter an 80 ms wait.
-Our simulator has a single clock, which is cheating in a particularly
-convenient way.
+A minute is a long time to leave an election unattended. Let's shrink
+the [late reply problem](./fresh-reads.md) to milliseconds and ask the
+voters to make a promise. After hearing from the leader, each voter will
+wait 80 ms before helping to elect a replacement. The leader will trust
+that promise for just 40 ms.
+
+For now we'll cheat in the same convenient way as the simulator. Give
+everyone a single clock and watch one of the replies the leader needs
+for a quorum.
 
 ```text
- 0 ms   leader sends an append
+ 0 ms   leader queues an append
 10 ms   voter receives it and starts waiting
 37 ms   leader gets the reply
 40 ms   that contact expires at the leader
 90 ms   voter finishes waiting
 ```
 
-How much lease did the reply buy us? **Three milliseconds.** Starting
-the stopwatch at reply time would reward slow networks with extra time
-to serve old data. Try making the reply arrive at 100 ms.
+How much lease did the reply buy us? **Three milliseconds.** The clock
+started when the driver queued the request. Even the time it spent
+waiting for the network to send it came out of our 40 ms.
+
+Try starting the stopwatch when the reply arrives instead. Now delay
+the reply until 100 ms. We'd give the leader a brand-new lease on the
+strength of a promise that expired 10 ms ago.
 
 ## Now steal the shared clock
 
@@ -33,7 +43,8 @@ leader window × fastest voter rate + scaled clock error
     ≤ voter wait × slowest leader rate
 ```
 
-For example, with rates 101 and 99 and a scaled error of 100:
+Try rates of 101 and 99 with a scaled error of 100. How much of the
+80 ms wait can we shave off? Surely 41 ms will do for a 40 ms lease.
 
 ```text
 40 × 101 + 100 = 4140
@@ -47,12 +58,16 @@ can differ. The rate and error assumptions have to hold in the real world.
 
 ## Why can't somebody else win?
 
-`voter_waits_through_leader_window` gives the inequality teeth.
-`lease_delays_election_on_local_clocks` finds a voter shared by the
-contact quorum and a competing election. Both must require a majority
-of a common list. That voter is still waiting. A restart begins a full
-wait again. The reading leader can count itself if it hasn't voted in
-a competing election.
+The arithmetic buys us one waiting voter at a time.
+`voter_waits_through_leader_window` says that voter's wait covers the
+leader's window. A restart begins a full wait again. How does one
+patient voter stop an election?
+
+There's our old friend the shared voter. Both the contact quorum and a
+competing election must require a majority of a common list.
+`lease_delays_election_on_local_clocks` finds the voter who would have
+to be waiting and voting at the same time. The reading leader can count
+itself if it hasn't voted in a competing election.
 
 These are timing lemmas. Follow the [driver's lease rules](../reference/reads.md#leader-leases)
 for every voter or stick to a quorum round.

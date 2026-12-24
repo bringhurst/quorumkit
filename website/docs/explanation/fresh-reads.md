@@ -4,8 +4,11 @@ sidebar_label: Fresh quorum proofs
 
 # A reply from yesterday arrived today
 
-At noon a client asks for a read. A successful reply arrives at 12:01.
-Is it fresh?
+Ada asks for the Moon's name at noon. A minute later the leader gets
+a successful append reply from a follower. Counting the leader itself,
+that's two out of three. Can it answer Ada now?
+
+Before you say yes, turn the envelope over. Here's the postmark:
 
 ```text
 11:58   leader queues request #41
@@ -14,28 +17,36 @@ Is it fresh?
 12:01   reply #41 finally arrives
 ```
 
-The follower had a whole minute to elect someone else before the client
-asked. You're going to need request #42.
+The follower had a whole minute to help elect someone else before Ada
+asked. That leader could have sold the Moon to Bo. We'd like a reply
+that rules out that election. You're going to need request #42.
 
 ## Draw a fence at 41
 
-[ReadFlightScores][read-flight-scores] records the last issued number
-at the start of the round. Only a successful reply to a later request
-can lift a peer's score past it. A tardy #41 can't erase #42 either.
-The host has to pair each reply with its own ticket.
+When the read starts, [ReadFlightScores][read-flight-scores] draws a
+line after the last request the driver issued. Here that's #41. Only
+a successful reply to a later request can lift a peer's score past the
+line. Even if #41 arrives after #42, it can't undo #42. The host has
+to pair each reply with its own ticket for this trick to work.
 
-Why does this work? Suppose a higher-term leader had already won when
-the client asked. The vote and contact quorums share a voter. That voter
-would have to accept an older term after voting in a newer one.
+Now suppose #42 succeeds and the leader has its fresh quorum. Could a
+higher-term leader already have won when Ada asked? The election and
+our read would have a voter in common. That voter would have to accept
+an older term after voting in a newer one.
 [Read.lean][read] rules that out. [ReadContacts][read-contacts] follows
 the durable vote through crashes and interrupted appends.
 
 ## The answer lives on the other side of apply
 
+We know the leader was still in charge when Ada asked. What if Bo's
+order was already committed and the shop just hadn't got around to
+changing the sign?
+
 [ReadQuorum][read-quorum] checks the driver, term, and configuration.
-The leader must have applied its opening barrier. Its own-term commit
-covers older leaders' commits. Wait for apply through at least the commit
-index captured at the start of the round.
+The leader must have applied its opening barrier. That commit in its
+own term covers older leaders' commits. To include later orders like
+Bo's, wait for apply through at least the commit index captured at the
+start of the round.
 
 What if apply has already gone further? [ReadIndex][read-index] places
 the observation at invocation or at the first commit through the index
@@ -44,14 +55,20 @@ in the answer.
 
 ## Even after the voters change?
 
-[ChangingApplication][changing-apply] follows the cursor through replay.
-[ChangingReadQuorum][changing-read-quorum] recovers the same voters under
-a stable fence even when its native index names a snapshot base.
+If the configuration changes **during** the round, start again. Suppose
+instead the change finished before Ada asked. We still need to connect
+two facts: which order the shop has applied and which voters count for
+this read.
+
+[ChangingApplication][changing-apply] follows the apply cursor through
+replay. [ChangingReadQuorum][changing-read-quorum] recovers the same
+voters under a stable fence even when its native index names a snapshot base.
 `Changing.checked_local_read` puts the sampled value in `ReadInHistory`.
 [ChangingClients][changing-clients] can schedule it alongside writes.
 
-The host still has to read at that cursor on the same worker. Start a
-new round if the configuration changes. [See the driver calls](../reference/reads.md).
+The host still has to [read at that cursor on the same worker](../reference/reads.md).
+And we still owe Ada a round trip. Could we ever use #41? Only if we
+had some other way to rule out an election, such as [a promise to wait](./leases.md).
 
 [read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ReadFlightScores.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Read.lean

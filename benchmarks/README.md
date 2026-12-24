@@ -3,8 +3,10 @@
 Ask a follower if it has a leader quorum. No. Ask again with 16,384
 peer IDs. Still no. Why did the second answer take so long?
 
-The C binding built a Lean array, boxed every ID, and cleaned up after
-itself. The follower didn't even have a ballot to search.
+The follower didn't even have a ballot to search. To find the missing
+time, follow the question on its way *to* the follower. The C binding
+built a Lean array, boxed every ID, and cleaned up after the call.
+We can put a price on that work by timing the two questions side by side.
 
 ## Try it
 
@@ -22,6 +24,10 @@ size. Add `--benchmark_filter=ContactArray` to isolate the cost of “no.”
 Subtract the empty call for an estimate of the array conversion cost.
 
 ## Two more bets
+
+Now give the same peer the leadership. It has decisions to make about
+all those other voters. The next two benchmarks time one decision in
+isolation and then a whole conversation with a follower.
 
 - **`CommitSuffix`**. Three voters have 1,024, 512, and 0 entries. All
   are from the current term. How far can the leader commit? Entry 512.

@@ -7,13 +7,20 @@ sidebar_label: Copy a snapshot
 A `remote://` URI names a live reader. Email the URI to a friend, close
 the reader, and you've sent them a souvenir.
 
+Why does the reader have to stick around? Suppose the first half of
+our snapshot arrives, then the sender captures a newer one. The receiver
+still needs the second half of the **old** image. The reader pins that
+image for as long as the copy needs it.
+
 ## Make a local image available
 
-With snapshot protos, `braft::SnapshotStorage::create` and `destroy`
-accept `local://`. With `snapshot.h` and the matching service schemas
-you get the stock `braft::LocalSnapshotStorage`, `braft::LocalSnapshotWriter`,
-and `braft::LocalSnapshotReader` layouts. The factory uses POSIX. Custom filesystems
-and metadata-only witness copies aren't supported here.
+Let's follow the lifetime of one reader, starting with the writer
+that makes its files. With snapshot protos, `braft::SnapshotStorage::create`
+and `destroy` accept `local://`. Add `snapshot.h` and matching service
+schemas for the stock `braft::LocalSnapshotStorage`,
+`braft::LocalSnapshotWriter`, and `braft::LocalSnapshotReader` layouts.
+The factory uses POSIX. Custom filesystems and metadata-only witness
+copies aren't supported here.
 
 1. Write into the private staging directory. `add_file` takes relative
    names without empty, `.` or `..` components. Root metadata and its
@@ -31,15 +38,19 @@ and metadata-only witness copies aren't supported here.
    `get_reader` result and copier separately before closing the store.
    The role variant's `bool` constructor can also make an idle copier.
 
-With `snapshot.h`, `protobuf_file.h`, and both storage and file schemas,
-`braft::LocalSnapshotMetaTable` syncs local saves. Remote manifests are unframed
-protobuf without source markers. `braft::LocalSnapshot` describes those
-files and metadata. Its local path is empty.
+Curious what actually crossed the wire? The remote manifest is an
+unframed protobuf without source markers. `braft::LocalSnapshot`
+describes those files and metadata, so its local path is empty. On
+disk, `braft::LocalSnapshotMetaTable` syncs local saves when built with
+`snapshot.h`, `protobuf_file.h`, and both storage and file schemas.
 
 ## Two kinds of throttle
 
-Share `NodeOptions::snapshot_throttle` across nodes. They take a reference
-on open. `braft::ThroughputSnapshotThrottle` shares credit by time slice.
+The longer a copy takes, the longer the sender has to keep the reader
+alive. You can control how many copies run together and how fast they
+move. Share `NodeOptions::snapshot_throttle` across nodes. They take
+a reference on open. `braft::ThroughputSnapshotThrottle` shares credit
+by time slice.
 
 | Budget | What waits? |
 | --- | --- |
@@ -52,6 +63,8 @@ byte accounting. Slots still apply. Registered stores receive
 Use `set_snapshot_throttle` for standalone copies. Each takes the byte
 policy at start. You limit parallelism.
 
-To reuse regular files with matching names and content checksums, set
+The quickest byte is the one you already have. To reuse regular files
+with matching names and content checksums, set
 `NodeOptions::filter_before_copy_remote` or `set_filter_before_copy_remote`.
-Otherwise fetch them. Linked files share bytes. Copy before writing.
+Otherwise the receiver fetches them. Linked files share bytes, so copy
+before writing.

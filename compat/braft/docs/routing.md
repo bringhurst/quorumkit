@@ -4,21 +4,27 @@ sidebar_label: Peer IDs and IPv6
 
 # Two addresses. How many votes?
 
+Our replacement voter has inherited the old machine's IPv4 address.
+We'd like its neighbors to start calling it over IPv6. Here's the entry
+in their address book during the move:
+
 ```text
 peer:   192.0.2.1:8100:7
 routes: 192.0.2.1:8100
         [2001:db8::1]:8100
 ```
 
-One. Every route must reach that **same** replica.
+One vote. Either route has to reach the **same** replica. If we treated
+each address as a voter, one machine could help elect two leaders.
 
 Keep the full ID byte-for-byte in votes, storage, voter lists, and
-messages. Both `host:port:index` and `host:port:index:0` parse. Don't
-mix spellings for one voter. `ParseReplicaId` checks port, index, and
-role without resolving the host. A valid string is still just a claim.
-[Authorize it](./live.md).
+messages. Even a harmless-looking `:0` matters. Both `host:port:index`
+and `host:port:index:0` parse, so pick one spelling and stick to it.
+`ParseReplicaId` checks port, index, and role without resolving the
+host. A valid string is still just a claim. [Authorize it](./live.md).
 
-`LiveRuntime::Options::resolve_peer` maps group and ID to addresses. Read
+Where do the two routes go, then? `LiveRuntime::Options::resolve_peer`
+maps the group and ID to addresses. Read
 from a local table without blocking the worker. The runtime folds duplicate
 numeric endpoints and picks an address per request. An empty list means
 no route. Without a resolver it dials the embedded endpoint, as stock
@@ -26,7 +32,11 @@ peers may still do.
 
 ## The snapshot has its own address
 
-An offer names one FileService. Set `DriverOptions::snapshot_address` if
+So far the caller has been choosing an address. A snapshot reverses
+the conversation: the sender offers a file and asks the receiver to
+call back for it. The offer names one FileService.
+
+Set `DriverOptions::snapshot_address` if
 the reader lives somewhere other than the endpoint in the local ID.
 The receiver checks numeric address and port against the sender's routes,
 or its embedded endpoint without a resolver. For a separate file routing
@@ -34,6 +44,9 @@ table, set `DriverOptions::authorize_snapshot_source`. Routes never grant
 permission to impersonate a peer.
 
 ## Migrate from IPv4 to IPv6
+
+We now have three things to move: where we listen, where we dial, and
+where we ask peers to call back. Move them in that order.
 
 1. Keep IDs and IPv4 routes. Add a fixed-port dual-stack listener such as
    `[::]:8100` where the IPv6 wildcard accepts IPv4. Update authorization

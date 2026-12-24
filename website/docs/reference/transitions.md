@@ -4,14 +4,25 @@ sidebar_label: C ABI and C++ transitions
 
 # Bring your own driver
 
-Suppose you want to ask Raft “Would you vote for me?” a million times
-without writing to a disk. Perfectly reasonable. You're either writing a
-simulator or running for office.
+The shop and the printer can both use the standard driver. Suppose
+instead you're writing a simulator. You'd like to ask B “Would you vote
+for A?” a million times, each time moving the crash a little closer to
+the disk write. It would be nice to decide exactly when the disk gets
+involved.
+
+That's where the driver itself starts. It asks the Raft core what a
+request would change, then arranges the writes and replies. You can
+ask the same questions from your own event loop.
 
 For C++, link `QuorumKit::Core` and include `quorumkit/replica.hpp`.
 For a language binding, link `QuorumKit::C` and start with
 [`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit.h).
 `Replica` owns the C handle. Keep its entire lifetime on one thread.
+
+For example, start B with the term and vote you recovered. Give it A's
+request and inspect the result before deciding which writes your
+simulated disk will remember. Here are the calls for that election and
+the log traffic that follows it.
 
 | Question | C++ transition |
 | --- | --- |
@@ -24,5 +35,7 @@ For a language binding, link `QuorumKit::C` and start with
 | Who votes next? | `AppendMembership`, `MembershipCommitted` enter and finish a joint change. |
 | Can I keep the tail? | `InstallSnapshot` checks the cut and decides whether the suffix survives. |
 
-On a real network **sync the term, vote, and log edit before replying**.
-The [driver](./library.md) does that bookkeeping if you'd rather skip the election campaign.
+Once you own the writes, you also own the rule that kept B from voting
+twice: **sync the term, vote, and log edit before replying**. Whether
+you do that bookkeeping yourself or use the [driver](./library.md),
+there's a satisfying way to check the order. [Pull the plug](../explanation/testing-architecture.md).

@@ -4,16 +4,22 @@ sidebar_label: Start a live replica
 
 # The server is listening. Is the replica ready?
 
-A TCP connection succeeds. The disk is still loading yesterday's
-snapshot. What should the server do with a vote request?
+Take the [red, green, blue rehearsal](./handoff.md) to a three-voter
+cluster. The replacement has opened its listener. It's still loading
+red from the snapshot when a vote request arrives. Can it answer?
 
-Wait until the replica has a past.
+Think about everything the new worker needs before it can take calls.
+It has to recover the last vote and the log containing green. Its
+application also needs a chance to load red before it can replay green.
+The listener can be up long before the worker is ready.
 
 ## Bring the pieces up in order
 
-The packet `Driver` takes time and messages from you. `LiveReplica` runs
-it on a worker. Replicas can share a listener and a worker pool. You
-implement application, snapshot, and authorization callbacks.
+With the packet `Driver` you decide when to deliver the first message.
+`LiveReplica` runs that driver on a worker and opens its route for calls
+once recovery finishes. Replicas can share a listener and a worker pool,
+so one can be serving requests while its neighbor is still opening.
+You provide application, snapshot, and authorization callbacks.
 
 1. On a caller-owned brpc server, configure incoming credentials in
    `brpc::ServerOptions::auth`. Give `LiveRuntime::Options::server` the
@@ -24,10 +30,13 @@ implement application, snapshot, and authorization callbacks.
 3. On shutdown close replicas and runtime before destroying the server.
    Stop and join the server before clearing registered services.
 
-Set `LiveRuntime::Options::client_authenticator` for outgoing Raft and
-file calls. Every client on a protected listener must speak the same
-credential scheme. Authorize `RpcAddress::authenticated_user` for the
-claimed peer or requested file. You provide credentials and encryption.
+A replica will also be a **client** of other replicas. Set
+`LiveRuntime::Options::client_authenticator` for outgoing Raft and file
+calls. Every client on a protected listener must speak the same credential
+scheme. You provide credentials and encryption.
+
+Recognizing a client leaves one question: what may it do? Authorize
+`RpcAddress::authenticated_user` for the claimed peer or requested file.
 [Admin calls](./administration.md) have a separate policy.
 
 ## Three surprises on the worker
@@ -47,7 +56,9 @@ A required write or apply failure stops the replica.
 
 ## Can I read now?
 
-`Driver::ReadAppliedData()` searches the local log. A partitioned replica
-can do that too. For a current value, use a [read protocol](/docs/reference/reads).
+Suppose the worker is running and `Driver::ReadAppliedData()` finds
+green. Have we ruled out blue? We've only searched the local log. A
+partitioned replica can do that too. For a current value, use a
+[read protocol](/docs/reference/reads).
 The packet driver supports `CheckReadLease` with the native clock and
 voter rules. Keep leases off during a mixed rollout and on the Node shim.

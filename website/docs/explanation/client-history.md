@@ -4,6 +4,15 @@ sidebar_label: Client histories
 
 # I wrote Steve. I read Shirley. Is Raft broken?
 
+I've lost [the bet](./raft-proof-guide.md). Once Ada's order commits
+at index 7, I can't put Shirley at index 7. I can still put Shirley
+at **8**. Now suppose Ada reads back the name the instant she gets
+her receipt. Which name should she see?
+
+Keep the voters fixed for this experiment. Here's the whole afternoon
+as seen from two customers' laptops. Each pair of brackets marks the
+time from sending a request to getting an answer or giving up.
+
 ```text
 Ada:  write Steve  [-------ok]
 Ada:  read                         [------Shirley]
@@ -18,14 +27,21 @@ write Shirley
 read            → Shirley
 ```
 
-Sure. Bo lost a reply. Now slide the **start** of Bo's write past the
-**end** of Ada's read. Same answers. Same timeout. Suddenly impossible,
-assuming Shirley wasn't there already.
+That works if Bo's order committed and he lost the reply. His call
+overlaps Ada's read, so we can put the order just before it.
+
+Now slide the **start** of Bo's write past the **end** of Ada's read.
+Same answers. Same timeout. Suddenly our little program cheats. It has
+to know what Bo's going to order before he's asked for it.
 
 That's the game of linearizability. Find **one** execution that explains
-every answer and respects calls that didn't overlap.
+every answer and respects the order of calls that didn't overlap.
 
 ## Build the execution
+
+We got away with guessing where Bo's order went. To handle a whole
+shop full of customers we need a recipe. Start with reads that append
+a barrier. That puts both writes and reads in the log.
 
 1. [Apply][application] the next committed command. A restart can forget
    the cursor. [State machine safety][state-machine-safety] says replay
@@ -49,14 +65,20 @@ are an application rule.
 
 ## What if the read didn't add an entry?
 
-[Fresh reads](./fresh-reads.md) can share an index even when one finishes
-before the next starts. [FreshClient][fresh-client] gives them IDs.
-[FreshSchedule][fresh-schedule] puts them after the write they saw.
-[FreshOrder][fresh-order] proves `Fresh.Reached.linearizable`.
+Suppose Ada asks twice and nobody buys the Moon in between. With
+[fresh quorum reads](./fresh-reads.md), both calls can observe index 8
+even if she waits for the first answer before asking again. We can't
+use 8 as the name of the read. [FreshClient][fresh-client] gives each
+call its own ID. [FreshSchedule][fresh-schedule] puts them after the
+write they saw, and [FreshOrder][fresh-order] proves
+`Fresh.Reached.linearizable`.
 
 Both theorems use fixed voters and a pure state machine. The simulator
 [checks actual answers](/compat/braft/simulation) from all three read
 paths, including leases. A good run checks one history.
+
+We've given Ada's second call a new ID. Does it also need a new
+[reply from a voter](./fresh-reads.md)?
 
 [application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Application.lean
 [state-machine-safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/StateMachineSafety.lean

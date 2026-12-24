@@ -1,7 +1,12 @@
 # Does the SDK work on somebody else's computer?
 
-A library can pass every test on your machine thanks to a file you
-forgot to ship. Let's be somebody else for a minute.
+The shop passes its tests on your laptop. It even wins an election.
+Then somebody installs your SDK on a clean machine and discovers that
+the library needs a file you forgot to ship.
+
+Let's be that somebody before we send out the release. We'll make an
+archive, move it away from the build tree, and build a client using
+only what we unpack.
 
 [Build](./build-and-test.md) from a clean checkout. Record the commit,
 tree, platform, compiler, and dependency versions. In particular, the
@@ -18,8 +23,9 @@ package=$(mktemp -d)
 )
 ```
 
-Copy the archive and checksum to a clean directory. Set `package` to
-that directory if it changed. Check the bytes before unpacking:
+Copy the archive and checksum to a clean directory and set `package`
+to that directory. Check the bytes before unpacking so a damaged copy
+can't send us looking for a packaging bug:
 
 ```sh
 (
@@ -43,11 +49,13 @@ cmake --build "$package/consumer"
 ctest --test-dir "$package/consumer" --output-on-failure
 ```
 
-Check that `QuorumKit_DIR` points inside `relocated`. For a shim SDK add
+Look at the `QuorumKit_DIR` line. If it points anywhere outside
+`relocated`, we've just tested somebody else's SDK. For a shim SDK add
 `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and include brpc and protobuf
 prefixes in `CMAKE_PREFIX_PATH`.
 
-Keep the archive, checksum, and inputs together. Build and qualify the
-host with that archive. Linux stock interop CI publishes `quorumkit-stock-sdk`
-on `master`. Compare its `inputs.txt` with your build first. Different
+Keep the archive, checksum, and inputs together so you can build and
+qualify the host with the exact SDK you just tested. If you start with
+the `quorumkit-stock-sdk` archive from Linux stock interop CI on
+`master`, compare its `inputs.txt` with your build first. Different
 headers or system packages? Build and qualify a fresh SDK.

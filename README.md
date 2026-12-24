@@ -2,20 +2,29 @@
 
 A Raft library with a Lean core, a C ABI, and a C++20 driver.
 
-Here's a lousy way to run an election:
+Suppose you've promised a customer that the Moon is now called Steve.
+You'd like that promise to survive the loss of a computer. So you run
+three copies of your shop and have them elect a leader to take orders.
 
-1. Vote for Alice.
-2. Tell Alice.
-3. Write down “I voted for Alice.”
+Call the computers A, B, and C. Here's a lousy way for B to handle the
+election:
 
-Pull the plug between 2 and 3. When you come back, Bob would like a word.
+1. Vote for A.
+2. Tell A.
+3. Write down “I voted for A.”
 
-QuorumKit puts the write **before** the reply. You can [read the proof](website/docs/explanation/raft-proof-guide.md),
-[cut the power](compat/braft/docs/simulation.md), or [elect yourself](website/docs/tutorials/first-replica.md).
+Pull the plug between 2 and 3. When B comes back, C would like a word.
+With no record of its first vote, B can give both candidates a majority
+in the same term. Now two shops can sell the same Moon.
+
+QuorumKit puts the write **before** the reply. You can [follow that vote](website/docs/explanation/architecture-overview.md),
+[read the proof](website/docs/explanation/raft-proof-guide.md), or
+[cut the power](compat/braft/docs/simulation.md) yourself.
 
 ## Install with vcpkg
 
-Use the [QuorumKit overlay port](ports/README.md) in your application.
+If your application already uses vcpkg, add the [QuorumKit overlay port](ports/README.md).
+To try the shop from this checkout, build the SDK below.
 
 ## Build and test
 
@@ -29,12 +38,16 @@ ctest --test-dir build --output-on-failure
 ```
 
 This rechecks the Lean proofs, audits their axioms, and runs the native tests.
+Once they pass, [install the SDK](website/docs/how-to/build-and-test.md#install-the-library)
+and [run the shop with one voter](website/docs/tutorials/first-replica.md).
+You'll get an election and an order in fewer than 40 lines of C++.
 
 ## Library layout
 
-Link `QuorumKit::QuorumKit` and include `quorumkit/driver.hpp`. Give the
-[driver](website/docs/reference/library.md) a clock, durable storage, a way
-to talk to peers, and a function to apply commands. Run it on one thread.
+The shop links `QuorumKit::QuorumKit` and includes `quorumkit/driver.hpp`.
+To run it on three computers, give each [driver](website/docs/reference/library.md)
+a clock, durable storage, a way to talk to peers, and a function to apply
+commands. Run each driver on one thread.
 
 ## Documentation
 

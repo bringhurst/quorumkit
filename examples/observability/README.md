@@ -1,9 +1,12 @@
 # How long did that election take?
 
-Run this example and you'll get two spans. Try subtracting their durations.
+We take a look at a follower, let it win an election, and take another
+look. You get two spans, one for each look. Can you work out how long
+the election took?
 
-Congratulations! You've just measured how much longer it took to *look at*
-one replica than the other time you looked at the same replica.
+Try subtracting their durations. You've just compared the costs of
+reporting two samples. The entire election happened between the samples,
+before the reporter even started the first span.
 
 ## Try it
 
@@ -19,9 +22,13 @@ cmake --build build/observability
 ctest --test-dir build/observability -V
 ```
 
-We sample `ReplicaView`, jump the clock to an election, and sample again.
-A reporting thread writes role and term to spdlog and OpenTelemetry spans.
-Both go to local streams. Only the example needs those dependencies.
+Watch the role and term in the output. Each comes from a sample of
+`ReplicaView`. Between samples the program jumps the clock straight to
+the election. A reporting thread sends the samples to spdlog and
+OpenTelemetry on local streams. Only the example needs those dependencies.
+
+That makes a sample a good answer to questions about a particular
+instant. Here's how to read the gauges:
 
 | Gauge | Read it as |
 | --- | --- |
@@ -35,7 +42,11 @@ Both go to local streams. Only the example needs those dependencies.
 Time the operation itself with the host's elapsed clock. For a snapshot,
 measure the save or restore around the actual I/O and report the result.
 
-Copy fields on the driver thread. Pass them to a reporter through a small
-queue or a latest-sample slot. Drop samples if it falls behind. Keep
-loggers and exporters out of driver callbacks, and log entries and image
-contents out of telemetry. Never authorize a read from a gauge.
+There's a small trap here. Wait for a slow exporter inside the driver
+callback and you may end up measuring your exporter. Copy fields on the
+driver thread and pass them to a reporter through a small queue or a
+latest-sample slot. Drop samples if it falls behind.
+
+Keep loggers and exporters out of driver callbacks, and log entries and
+image contents out of telemetry. By the time you see a gauge the leader
+may have changed. Never use it to authorize a read.
