@@ -11,6 +11,7 @@ public final class RequestTimeoutException extends IllegalStateException {
     super("Request timed out", cause);
   }
 
+  /// Report a deadline that expired without an earlier failure.
   public RequestTimeoutException() {
     super("Request timed out");
   }

@@ -39,6 +39,10 @@ import org.jspecify.annotations.NullMarked;
 /// Run the scenario on one platform thread. A simulated disk keeps completed synchronous writes
 /// through a crash. The transport delays requests and replies independently. An isolated link drops
 /// packets until [#healNetwork()].
+///
+/// @param <S> state visible to readers
+/// @param <C> command written to the log
+/// @param <R> result of applying one command
 @NullMarked
 public final class Simulation<S, C, R> implements AutoCloseable {
   private final String group;
@@ -59,6 +63,10 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Choose the group name, initial voters and replay seed.
+  ///
+  /// @param groupId name for the simulated group, following the rules in [Raft#group]
+  /// @return a plan with seed 1. Choose its [Plan#voters] before opening it.
+  /// @throws IllegalArgumentException if the group name is invalid
   public static Plan group(String groupId) {
     return new Plan(Raft.id(groupId), List.of(), 1);
   }
@@ -76,16 +84,31 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     }
 
     /// Bootstrap the group with these peer IDs in the given order.
+    ///
+    /// @param initialVoters one to 512 distinct peer IDs
+    /// @return a plan that starts these voters on fresh disks
+    /// @throws IllegalArgumentException if the list is empty, too large or has invalid or duplicate
+    ///   IDs
     public Plan voters(String... initialVoters) {
       return new Plan(group, Raft.voters(initialVoters), seed);
     }
 
     /// Choose the random sequence for election timers and packet delays.
+    ///
+    /// @param replaySeed seed to record along with the workload and driver version
+    /// @return a plan with the same voters and the chosen random sequence
     public Plan seed(long replaySeed) {
       return new Plan(group, voters, replaySeed);
     }
 
     /// Start all voters with fresh stores and one virtual clock.
+    ///
+    /// @param <S> state visible to readers
+    /// @param <C> command written to the log
+    /// @param <R> result of applying one command
+    /// @param stateMachine application shared by every peer
+    /// @return a cluster owned by the calling platform thread. Close it after the run.
+    /// @throws IllegalStateException if the plan has no voters or the caller is a virtual thread
     public <S, C, R> Simulation<S, C, R> open(StateMachine<S, C, R> stateMachine) {
       if (voters.isEmpty()) {
         throw new IllegalStateException("Choose the initial voters");
@@ -123,6 +146,10 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Start an empty learner before asking the current leader to add it.
+  ///
+  /// @param peerId fresh ID for the new peer
+  /// @return a running learner ready for [Leadership#addVoter]
+  /// @throws IllegalArgumentException if the ID is invalid or a disk already exists for it
   public Replica<S, C, R> startLearner(String peerId) {
     if (stores.containsKey(peerId)) {
       throw new IllegalArgumentException("Peer already has a log");
@@ -132,6 +159,10 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Look up a running replica by its peer ID.
+  ///
+  /// @param peerId name of a voter or learner
+  /// @return the current handle, including a replacement after [#restart]
+  /// @throws IllegalArgumentException if the peer is absent or has crashed
   public Replica<S, C, R> peer(String peerId) {
     var replica = running.get(peerId);
     if (replica == null) {
@@ -142,11 +173,18 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Find a ready leader on a connected link. A subsequent read must still confirm a quorum.
+  ///
+  /// @return the first ready leader in peer ID order, skipping isolated peers
+  /// @throws RequestTimeoutException if none is ready within ten virtual seconds
   public Replica<S, C, R> awaitLeader() {
     return awaitLeader(Duration.ofSeconds(10));
   }
 
-  /// Stop waiting when the caller's remaining time runs out, even during an election.
+  /// Advance the clock until a connected leader is ready or the deadline arrives.
+  ///
+  /// @param timeout virtual time to spend processing timers and deliveries
+  /// @return a ready leader that the simulation can still reach
+  /// @throws RequestTimeoutException if no such leader appears by the deadline
   public Replica<S, C, R> awaitLeader(Duration timeout) {
     long deadline = Math.addExact(clock.now(), Raft.millis(timeout));
     clock.runUntil(deadline, () -> leader().isPresent());
@@ -164,6 +202,9 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Stop delivery and discard volatile state. Old replica and leadership handles stay closed.
+  ///
+  /// @param replica live handle to stop, leaving its disk for [#restart]
+  /// @throws IllegalArgumentException if this cluster has no such running replica
   public void crash(Replica<S, C, R> replica) {
     clock.checkBlocking();
     if (!running.remove(replica.localPeer(), replica)) {
@@ -175,6 +216,11 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Reopen a crashed peer on its original disk.
+  ///
+  /// @param peerId name of the stopped peer
+  /// @return a new handle that recovers the peer's log and snapshot
+  /// @throws IllegalArgumentException if the peer has no disk
+  /// @throws IllegalStateException if the peer is already running or the simulation is closed
   public Replica<S, C, R> restart(String peerId) {
     if (!stores.containsKey(peerId)) {
       throw new IllegalArgumentException("No disk for " + peerId);
@@ -184,6 +230,9 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Drop packets to and from a peer while its clock keeps running.
+  ///
+  /// @param peerId running peer to disconnect in both directions
+  /// @throws IllegalArgumentException if the peer is absent or has crashed
   public void isolate(String peerId) {
     network.isolated.add(peer(peerId).localPeer());
     record("isolate " + peerId);
@@ -196,16 +245,22 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   /// Process every event through the target time, including new deliveries scheduled along the way.
+  ///
+  /// @param elapsed amount to add to the clock, in whole milliseconds
+  /// @throws IllegalArgumentException if the duration is shorter than a millisecond
   public void advanceTime(Duration elapsed) {
     clock.runUntil(Math.addExact(clock.now(), Raft.millis(elapsed)), () -> false);
   }
 
-  /// Read the same virtual clock used for elections and message delivery.
+  /// {@return virtual milliseconds since the start of the run}
   public long nowMillis() {
     return clock.now();
   }
 
   /// Inspect the seed, virtual times and packet routes to compare two runs.
+  ///
+  /// @return a copy of the trace in event order. Keep the workload too so you can repeat the client
+  ///   calls.
   public List<String> trace() {
     return List.copyOf(trace);
   }
