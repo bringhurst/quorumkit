@@ -4,18 +4,25 @@ sidebar_label: Changing voters
 
 # Replace all three computers. Find the shared voter.
 
+The Moon shop has outgrown its three computers. We'd like to copy the
+shop onto three new ones and retire the originals. Here's what happens
+if everyone just switches lists when they get the memo:
+
 ```text
 old voters: A B C
 new voters:             X Y Z
 ```
 
-I'll wait.
-
-There isn't one. Our lovely [election argument](./elections.md) needs
-two majorities to share a voter. Now we've got two majorities that
-couldn't share a voter if they tried.
+Delay the memo to A and B. They can elect A while X and Y elect X.
+Our lovely [election argument](./elections.md) depended on finding a
+voter who must have voted twice. Go ahead and find one. I'll wait.
 
 ## Sneak a third configuration in the middle
+
+Give the new machines their copies first. Then, for a while, require
+every decision to pass **two** tests: a majority of the old list and
+a majority of the new one. That's a joint configuration. Pick a quorum
+from each row and see who has to show up twice.
 
 | Log says | One possible quorum |
 | --- | --- |
@@ -24,20 +31,23 @@ couldn't share a voter if they tried.
 | New | Y Z |
 
 Old and joint share B. Joint and new share Y. Every adjacent pair needs
-a majority of a common list. Two out of six plus two friends on the
-wrong side won't do. Try `A B C X` in the middle row. Four out of six,
-and still one vote short on the new side.
+a majority of a common list. Try `A B C X` in the middle row. Four
+out of six, and still one vote short on the new side.
 
-[Membership.lean][membership] makes the leader drain its log before
-writing a change. First [catch up the learners](../reference/replication.md#add-a-voter).
-Commit the joint entry under both majorities before writing the final
+How do we get everyone to visit the middle row? Put the lists in the
+log. [Membership.lean][membership] makes the leader wait for outstanding
+entries to commit before writing a change. The new machines [catch up
+as learners](../reference/replication.md#add-a-voter). The leader then
+commits the joint entry under both majorities before writing the final
 list. A later leader can finish an interrupted joint change.
 
 ## Did we just assume the hard part?
 
-Yes! What if one computer is two pages behind? Each voter campaigns
-with the latest configuration on **its own** disk. A winner keeps the
-ballot it won with and uses its latest log configuration for commit.
+Yes! We compared neighboring rows. What if one computer is two rows
+behind? Each candidate campaigns with the latest configuration on
+**its own** disk. A winner keeps the ballot it won with and uses its
+latest log configuration for commit. We need to know which two lists
+to compare before we go hunting for a shared voter.
 
 <span id="find-the-shared-voter-across-configurations">Take the first later winner missing a committed prefix.</span> Look at the
 longest prefix its log shares with the writer. A configuration entry on
@@ -65,12 +75,14 @@ is `QuorumKit.ClusterHistory.Changing`.
 | [Commit][voter-commit] | <span id="find-a-majority-for-a-committed-prefix">The majority that wrote the chosen prefix</span> |
 | [Safety][safety] | <span id="prove-election-safety-and-leader-completeness-together">`Reached.safe_history` proves one winner per term, unique writes, and leader completeness together.</span> |
 
-<span id="follow-apply-and-snapshot-recovery">This history includes replay, failed writes, crash, and reopen.</span>
-[Recovering voter lists](./voter-recovery.md) and [installing images](./snapshots.md)
-need their own arguments.
-
 <span id="order-client-writes-and-reads">What can we tell a client?</span>
-[Follow a read after a change](./fresh-reads.md#even-after-the-voters-change).
+We'll use that common voter again to [check a read after a change](./fresh-reads.md#even-after-the-voters-change).
+First there's a loose end in the argument about disks.
+
+<span id="follow-apply-and-snapshot-recovery">This history includes replay, failed writes, crash, and reopen.</span>
+We know how to [recover the voters from an image](./snapshots.md). If
+the power fails as we write the joint entry, [which list will we find
+beside it](./voter-recovery.md)?
 
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
 [changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Model.lean

@@ -4,8 +4,13 @@ sidebar_label: Papers worth arguing with
 
 # Change one rule
 
-Print Figure 2 of the [Raft paper][raft]. Find a rule that looks
-expensive. Cross it out. Now read the paper about what just broke.
+By now you've probably spotted a rule you'd love to get rid of. Why
+wait for two majorities to change a voter? Why pay a round trip to read
+a value sitting right here in memory?
+
+Print Figure 2 of the [Raft paper][raft]. Cross out an expensive rule.
+As you read, look for the new promise each design has to make to get
+away with it.
 
 ## Can we change who votes?
 
@@ -21,6 +26,10 @@ expensive. Cross it out. Now read the paper about what just broke.
 
 ## Can we do less waiting?
 
+The answer depends on who's waiting. A candidate waiting to try again,
+a leader waiting for a disk, and Ada waiting for her receipt have
+rather different ideas of what to speed up.
+
 - [Raft Refloated][refloated] experiments with election timing and backoff.
 - [PolarFS][polarfs] and [out-of-order Raft][out-of-order] let work pass
   other work. What happens to the hole when the leader dies?
@@ -32,14 +41,16 @@ expensive. Cross it out. Now read the paper about what just broke.
 
 ## How much of that can we prove?
 
-Read [Verdi][verdi] and [Planning for Change][planning] for the trip from
-network events to linearizability in Coq. Watch for the boundaries around
-membership and compaction. [Adore][adore] compares reconfiguration schemes
-using histories of elections and commits.
+Suppose a faster design passes every test you can think of. How do you
+get from a packet crossing the network to a guarantee about Ada's
+receipt? Follow [Verdi][verdi] and [Planning for Change][planning] on
+that trip to linearizability in Coq. Watch where membership and compaction
+enter the picture. For a comparison of reconfiguration schemes using
+histories of elections and commits, try [Adore][adore].
 
-Finally, let a replica lie. [ENGRAFT][engraft] changes the fault model
-with trusted execution. A signature on a lie still verifies. QuorumKit
-assumes crash faults.
+Finally, change the rules of our bet. Let a replica lie. A signature
+on a lie still verifies. QuorumKit assumes crash faults, so we'd need
+another defense. [ENGRAFT][engraft] explores one using trusted execution.
 
 These are alternative designs and proofs. For what runs here, see the
 [QuorumKit proof map](./raft-proof-guide.md).

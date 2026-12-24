@@ -4,40 +4,49 @@ sidebar_label: Commit and leader completeness
 
 # The late majority
 
-A leads term 7. A writes a command at index 12. B writes it too and
-sends a successful reply. Put that reply in a drawer.
+A leads term 8 and writes Ada's order, Steve, at index 7. B writes it
+too and sends a successful reply. Put that reply in a drawer.
 
-B and C elect B in term 8. A hasn't heard about the election.
+While it's in there, keep A out of the conversation. B and C elect B
+in term 9. A hasn't heard about the election.
 
-Open the drawer. A counts B's reply and records a commit at 12.
-
-Did B need a time machine to get the committed entry **before** A decided
-to commit it?
+Open the drawer. A counts B's reply and records a commit at 7. Raft
+says every later leader must have that entry. B won the election
+**before** A counted the reply. Did B need a time machine?
 
 ## Put the events in the right order
 
 ```text
-B's disk:  write A's entry → vote in term 8
+B's disk:  write A's entry → vote in term 9
 A's desk:  send the entry  → ................ → open drawer
 ```
 
-B couldn't accept a term 7 append after voting in term 8. The order
+B couldn't accept a term 8 append after voting in term 9. The order
 of the **writes** is what matters. The envelopes can take their time.
 
-[An acknowledgment][acknowledgment] proves the follower had the prefix
-through the end of that request when it accepted it. An empty heartbeat
-confirms through the previous index. [DurableMatches][durable-matches]
-traces each positive match to that write. [AppendFlights][append-flights]
-keeps the proof through reordered replies by pairing each with its own
-ticket. A new driver ignores old tickets. The host owns that pairing.
+To see why the envelope is still useful, ask exactly what it proves.
+[An acknowledgment][acknowledgment] says B had the prefix through the
+end of that request when it accepted it. Even an empty heartbeat
+confirms through the previous index.
+
+That last detail makes the address on the envelope important. A yes to
+a heartbeat at 6 won't do for Ada's order at 7. The host pairs each
+reply with its request ticket. [AppendFlights][append-flights] follows
+that ticket through reordered replies and [DurableMatches][durable-matches]
+traces each positive match to a write. A new driver ignores old tickets.
 
 ## What if C won instead?
 
-The write majority and election majority share B. Would B have voted
-for C? In the same last term, a shorter log loses. A newer tip has to
-come from an intervening leader. Apply the argument in increasing term
-order: every intervening winner already has the prefix. Matching appends
-can't erase it before B votes.
+Keep A isolated. Now suppose C wants to put Shirley at 7. It needs
+B's vote. If C's last entry is from an earlier term than B's, B
+refuses. If both end in term 8, a shorter log loses. A log just as
+long or longer already contains Steve by [log matching](./log-matching.md).
+
+What if C waits a few terms and shows up with a newer tip? Pick the
+**first** later winner missing Steve. Any intervening leader that wrote
+that newer tip already had Steve. Copying its entry brings Steve along,
+and matching appends can't erase Steve from B before the vote. There
+goes our first counterexample.
 
 This is [leader completeness][leader-completeness], Raft §5.4.3.
 `commit_prefixes_comparable` follows: two commits agree through the
@@ -45,9 +54,14 @@ shorter one. The model here has fixed voters.
 
 ## A trap in the arithmetic
 
-Take match indexes `[12, 12, 9]`. Can the leader commit 12 by counting?
-**Check the term at 12 first.** Figure 8 in the Raft paper explains why
-counting copies of an old-term entry can go wrong.
+Look again at the argument about C's last term. We used the fact that
+the entry at 7 **came from the term in which A counted the copies**.
+Change that detail. Suppose A inherited an uncommitted entry at 7 from
+an older term and only now got a second copy onto B.
+
+A and B both have the entry at 7. This time C could have a tip from
+an intervening term. B could vote for C even if C lacks that entry.
+Figure 8 in the Raft paper shows how the candidate can win.
 
 [Leader commit][commit] finds the highest quorum-backed index from the
 leader's current term. Earlier entries commit along with it.
