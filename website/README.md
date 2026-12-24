@@ -27,6 +27,14 @@ This combines the artifact with the published history. Restore
 `static/benchmarks.json` after previewing. CI generates it on each
 `master` deployment. A manual deployment keeps the published data.
 
+## Run the Java guide
+
+With the [Java build tools](docs/java/first-order.md#open-for-business)
+installed, run `cd ../java && ./gradlew build && ./test-guide.sh` from
+`website/`. The script runs each page's `java` block against the standalone
+jar and compares stdout with the `text` block. Add a `check` line to the
+script for each new program.
+
 ## Add a page
 
 What question would you type into a search box to find this page?

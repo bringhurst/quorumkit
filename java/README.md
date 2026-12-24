@@ -1,6 +1,7 @@
 # QuorumKit for Java
 
 Rename the Moon. Keep the old name on the receipt.
+[What if Bo gets to the counter first?](../website/docs/java/first-order.md)
 
 ```java
 import org.quorumkit.*;
@@ -41,7 +42,7 @@ Jackson under `org.quorumkit.internal`. Both use the shared libraries in
 `build/native` for replicas and simulation. A remote coordination client
 runs entirely in Java.
 
-Open `build/docs/javadoc/index.html` for the walkthroughs. Start with
+Open `build/docs/javadoc/index.html` for the API. Start with
 [StateMachine](src/main/java/org/quorumkit/StateMachine.java) and
 [Raft](src/main/java/org/quorumkit/Raft.java).
 
@@ -59,6 +60,9 @@ try (var group = Simulation.group("moon").voters("a", "b", "c").seed(42).open(sh
     back.readAtLeast(receipt.position(), java.time.Duration.ofSeconds(2));
 }
 ```
+
+[Try Bo's receipt first](../website/docs/java/lost-leader.md) to see what
+`readAtLeast` can tell you about yesterday's Moon.
 
 [Simulation](src/main/java/org/quorumkit/Simulation.java) runs the same replica,
 packet codecs and native driver on one platform thread. Each blocking call
@@ -80,10 +84,12 @@ try (var moon = local.bootstrap("a", "b", "c").open(shop)) {
 }
 ```
 
-Bootstrap once on each voter. Reopen with `local.open(shop)`. Use a new group
-name for a new history. `local.join().open(shop)` starts a learner. Add it
-through `leader.add(peer, timeout)` on a [Leadership](src/main/java/org/quorumkit/Leadership.java)
-handle. A handle belongs to one term. Close a replica to release its store.
+Bootstrap once on each voter. [Reopen the store](../website/docs/java/restart.md)
+with `local.open(shop)`. Use a new group name for a new history.
+
+`local.join().open(shop)` starts a learner. Add it through `leader.add(peer, timeout)`
+on a [Leadership](src/main/java/org/quorumkit/Leadership.java) handle. A handle
+belongs to one term. Close a replica to release its store.
 
 Keep transitions deterministic and safe to replay. Pass a state codec to
 `snapshotsWith` on all peers before calling `snapshot`. A snapshot travels as
@@ -110,11 +116,21 @@ try (var shop = Coordination.connect(endpoint)) {
 }
 ```
 
-Use `transaction` for related paths and `watch` for current state. Locks,
-elections, counters and registrations use the same public tree operations.
-A protected resource must [check each fence](../website/docs/recipes/fenced-work.md).
+Use a [transaction](../website/docs/java/cover.md) to change related paths.
+A watch shows current state and can skip intermediate changes. Locks,
+elections, counters and registrations use the same tree operations.
+[Hand over the printer](../website/docs/java/printer.md) to see why the
+printer itself must check every fence.
+
+In a simulation, use `Coordination.serve(group, idleTimeout)`. The service
+and its local sessions share the voters' clock. If a test wraps the service
+to lose a reply, pass `group::nowMillis` to `Coordination.connect` as its
+second argument.
 
 ## Check a change
+
+After `./gradlew build`, run `./test-guide.sh` to check the programs in the
+[Java guide](../website/docs/java/first-order.md) against the standalone jar.
 
 `./gradlew check` runs JUnit 5, seeded simulation, Javadoc, Error Prone, the
 Checker Framework nullness checker, SpotBugs and Spotless. It also inspects the
