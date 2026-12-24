@@ -54,6 +54,26 @@ Continue the Moon shop story in the guides. Ask the reader what happens
 when a message arrives late or the power fails. Run the example and check
 the output. See [website/README.md](website/README.md) for navigation.
 
+## Code style
+
+Follow the [Google style guides](https://google.github.io/styleguide/) where
+one covers the language. Use the repository's `.clang-format` for C and C++
+and Spotless with google-java-format for Java. Follow nearby Lean proofs
+for naming, indentation and tactic layout.
+
+For shell scripts, follow the [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html).
+Use Bash, two spaces per level and local variables inside functions. Quote
+expansions and run ShellCheck.
+
+- Start each file with a short comment that says what it does.
+- Give every library function a header comment. In scripts, add a header
+  unless the function is short and obvious. Describe its purpose. Include
+  `Globals:`, `Arguments:`, `Outputs:` and `Returns:` as they apply. Explain
+  unusual exit codes and any steps a reader might find surprising.
+- Group functions below the shell options, imports and constants. A script
+  with helpers defines `main` last and ends with `main "$@"`. A short
+  script that runs straight through can omit `main`.
+
 ## Commits and pull requests
 
 Keep each commit focused, buildable and easy to review. Give it a short

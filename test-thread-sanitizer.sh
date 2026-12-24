@@ -1,13 +1,16 @@
-#!/bin/sh
-set -eu
+#!/bin/bash
+# Look for data races in the C and C++ tests with ThreadSanitizer.
+
+set -euo pipefail
 
 cd "$(dirname "$0")"
-out=${1:-.lake/build/thread-sanitizer}
-flags='-fsanitize=thread -fno-omit-frame-pointer'
+readonly OUT="${1:-.lake/build/thread-sanitizer}"
+readonly FLAGS='-fsanitize=thread -fno-omit-frame-pointer'
+
 export CC="${CC:-clang}" CXX="${CXX:-clang++}"
-export CFLAGS="${CFLAGS:-} $flags" CXXFLAGS="${CXXFLAGS:-} $flags"
+export CFLAGS="${CFLAGS:-} ${FLAGS}" CXXFLAGS="${CXXFLAGS:-} ${FLAGS}"
 export LDFLAGS="${LDFLAGS:-} -fsanitize=thread"
 
-cmake -S tests -B "$out" -DCMAKE_BUILD_TYPE=Debug
-cmake --build "$out" --parallel 4
-ctest --test-dir "$out" --output-on-failure --no-tests=error
+cmake -S tests -B "${OUT}" -DCMAKE_BUILD_TYPE=Debug
+cmake --build "${OUT}" --parallel 4
+ctest --test-dir "${OUT}" --output-on-failure --no-tests=error
