@@ -56,7 +56,7 @@ Shirley
 
 It took an election to get that first line. At least two voters wrote
 down Ada's order. At least one of them lived to vote in the next election.
-[Here's why that voter can insist on keeping Steve](../explanation/commit.md).
+[Here's why that voter can insist on keeping Steve](../raft/commit.md).
 
 ## Can I have yesterday's Moon?
 

@@ -1,4 +1,5 @@
 ---
+slug: /explanation/changing-voters
 sidebar_label: Changing voters
 ---
 

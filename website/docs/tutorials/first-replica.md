@@ -99,4 +99,4 @@ turnaround for a dollar.
 Try running the program again with `{{"a", "b", "c"}, {}}` as the
 initial voters. This time it exits with status 1 and prints nothing.
 A can't win on its own, and nobody has delivered a single message to
-B or C. Let's [follow the request that B needs to hear](../explanation/architecture-overview.md).
+B or C. Let's [follow the request that B needs to hear](../raft/architecture-overview.md).

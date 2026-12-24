@@ -1,4 +1,5 @@
 ---
+slug: /explanation/snapshots
 sidebar_label: Snapshots
 ---
 

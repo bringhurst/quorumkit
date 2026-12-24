@@ -1,6 +1,6 @@
 ---
 title: What is QuorumKit?
-description: QuorumKit is a Raft library for C++20 and Java 25. It helps several copies of an application agree on the order of commands.
+description: QuorumKit is a library for experiments with consensus and replicated state machines.
 hide_table_of_contents: true
 ---
 
@@ -8,50 +8,40 @@ hide_table_of_contents: true
 
 # What is QuorumKit?
 
-QuorumKit is a **Raft library for C++20 and Java 25**. It helps several
-copies of an application agree on the order of commands.
+QuorumKit is a library for experiments with consensus and replicated
+state machines.
 
-Your shop runs on three servers. You have one telescope left. Ada and
-Bo both try to buy it. Their orders reach different servers. Who gets
-the telescope?
+Your shop has three servers and one telescope. Ada and Bo both try to
+buy it. Ada's order reaches one server first. Bo's reaches another.
+Who gets the telescope?
 
-The servers use Raft to elect a leader. The leader puts the orders in
-a log and copies them to the other servers. Once two of the three have
-saved the orders, the leader can commit them. If it crashes now, the
-next leader has both orders in its log.
+Give all three servers an identical list of orders. Now each can run
+the same little program. Sell the telescope to the
+first customer on the list. Tell the second one it's sold out.
 
-Each server runs your code on the committed orders in the same sequence.
-If Ada's order comes first, she gets the telescope and Bo gets a sold-out
-notice.
+That's a *replicated state machine*. The interesting part is getting
+three computers to agree on the list, especially if one dies halfway
+through a sale.
 
-## What do I have to write?
+## What can I try?
 
-You write the function that applies each command. That's where you
-check how many telescopes are left.
+[Open a shop](/docs/) where a dollar buys the right to name the Moon.
+Take your first order in [C++](/docs/tutorials/first-replica) or
+[Java](/docs/java/first-order). Then [cut the network](/docs/java/lost-leader)
+between the cashier and the other two servers. Predict what the cashier
+will tell the next customer.
 
-In [C++](/docs/tutorials/first-replica), give the [driver](/docs/reference/library)
-a clock, durable storage and a way to send messages. In
-[Java](/docs/java/first-order), give each server a directory and a
-transport. You can [try all three servers](/docs/java/lost-leader)
-on your laptop before you write any networking code.
-
-Sold out of telescopes? [Try selling names for the Moon](/docs/).
-
-## Why Lean?
-
-We write the Raft rules in Lean. The C++ driver calls them through a
-C API. You can [run the voting rule](/docs/explanation/first-vote)
-and [read the proof](/docs/explanation/elections) that two candidates
-can't both win the same election.
-
-[Follow a vote through the code](/docs/explanation/architecture-overview),
-then [fail the disk write](/docs/explanation/testing-architecture#run-three-crash-tests)
-to see why a voter has to save its choice before it replies.
+QuorumKit runs [Raft](/docs/raft). You can follow a decision all the way
+from a [vote in Lean](/docs/explanation/first-vote) to a
+[disk write you can interrupt](/docs/explanation/testing-architecture#run-three-crash-tests).
+The [proof guide](/docs/explanation/raft-proof-guide) asks what a customer
+can count on after a crash.
 
 ## Why a majority?
 
-Could two votes out of five settle a sale? [Try it with Paxos](/docs/protocols/quorums),
-then [compare the protocols](/docs/protocols) that choose a winner,
-recover a log or find a missing worker.
+Suppose you have five servers. Could you finish a sale with two votes?
+[Try it on paper with Paxos](/docs/protocols/quorums). Then
+[compare protocols](/docs/protocols) by asking what each one promises
+to the customer.
 
 </div>

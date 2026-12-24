@@ -142,7 +142,7 @@ Someone has to tell tomorrow's cashier where to look for Ada's order.
   rounds used. The proposer can then seek the evidence it needs from old
   acceptors. When can the matchmakers forget an old configuration?
 
-Compare all three with [Raft's two overlapping majorities](../explanation/changing-voters.md).
+Compare all three with [Raft's two overlapping majorities](../raft/changing-voters.md).
 Changing the list of voters is itself a distributed protocol.
 
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf

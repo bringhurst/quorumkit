@@ -92,7 +92,7 @@ Already running A with a transport? Start B on an empty store with
 call `leadership.addVoter("b", membershipTimeout)` on A. Repeat for C.
 [LiveGroupTest](https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/raft/LiveGroupTest.java)
 runs this sequence in one JVM. A leadership handle lasts one term. If
-the call times out, check the [voter list](../explanation/changing-voters.md)
+the call times out, check the [voter list](../raft/changing-voters.md)
 before trying again. Closing B releases its directory. Removing its vote
 takes a separate `leadership.removeVoter("b", membershipTimeout)`.
 

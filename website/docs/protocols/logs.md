@@ -25,7 +25,7 @@ an older prefix of B's. B says no. C can't win with its own vote.
 
 B can win, repair C's log and commit an entry from its own term. Even
 if B missed the news that order 7 committed, committing that later entry
-covers 7 too. Try [counting copies of an older entry](../explanation/commit.md)
+covers 7 too. Try [counting copies of an older entry](../raft/commit.md)
 to see why the term check matters.
 
 ### Multi-Paxos: while preparing the next ballot
@@ -125,7 +125,7 @@ commit across groups that each use Paxos for replication.
 We've kept A, B and C in the shop all day. Replace C with D and look
 for the record of that change after a crash.
 
-[Raft's joint consensus](../explanation/changing-voters.md) puts the
+[Raft's joint consensus](../raft/changing-voters.md) puts the
 configuration in the log. [MongoRaftReconfig][mongo] keeps a separate
 versioned configuration. The word *logless* in that paper refers to
 membership. The orders still go in a log. In [the proof][mongo-proof],

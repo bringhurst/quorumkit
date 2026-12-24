@@ -32,10 +32,39 @@ Give the test a clock you can advance and a seeded queue of events.
 When something awful happens at 3:04:05, you can have 3:04:05 again.
 [Try it in Java](../java/lost-leader.md) with three voters on one thread.
 
-Use that control to test your host's actual disk format, transport,
-timers, and apply order. `./test.sh` covers the library side of the
-bargain: it rechecks the compiled Lean proofs, audits their axioms, and
-exercises the C ABI and C++ interfaces.
+## What do I need for a replay?
+
+You send me the number 42. I run the Java shop with seed 42 and wait
+for the missing reply. It turns up on time. What did we forget?
+
+You ran the C++ snapshot scenario. It draws numbers for different
+events. Even a new timer in the same program can change which packet
+gets the next random delay.
+
+Start with the [exact command and flags](/compat/braft/simulation).
+Save the driver and workload revisions, the starting voter list and
+the initial disks. An empty directory counts as a starting disk. Record
+the seed and the sequence of client calls. Keep a trace with virtual
+times, delivery order for events at the same time, dropped packets,
+failed writes, crashes and restarts. Compare the first event where the
+two runs differ.
+
+## What did we learn?
+
+- **Run an example.** One run shows what happened to Ada's order.
+- **Simulate failures.** A seed lets us revisit a particular schedule.
+- **Explore a finite model.** List every way to deliver two replies and
+  crash B once. That covers the choices in this little model. Adding a
+  third reply gives us a new question.
+- **Check a proof.** Lean checks a statement about every history allowed
+  by its assumptions. [Look for those assumptions](../raft/raft-proof-guide.md#end-to-end-proof-work)
+  before applying the result to a running shop.
+- **Test the integration.** `./test.sh` checks the Lean proofs and runs
+  the C and C++ callers. Exercise your host's real timers, transport,
+  disk format and application callbacks too.
+- **Try another implementation.** [Hand a store to stock braft](/compat/braft/handoff)
+  and ask it to continue the log. That tests whether the two programs
+  understand each other's files.
 
 ## Run three crash tests
 
@@ -66,7 +95,7 @@ answers to C and then to A.
 The test puts 99 in the reply's term field before calling `ReceiveVote`.
 Both failures leave it there. The host gets an error and sends no reply.
 Imagine B had already sent A a yes in the first row. Add A's and C's
-self votes. [Who won the election?](./elections.md)
+self votes. [Who won the election?](../raft/elections.md)
 
 ### How much of the repair survived?
 
@@ -83,7 +112,7 @@ to keep `committed` at index 1 and replace `old` with `new` and `next`.
 Try the last row. What should A apply when it opens the log? Nothing
 yet. A needs to learn the commit index again. B retries the same batch
 with `leader_commit = 3`. A applies all three commands in order. The
-[log repair proof](./crash-cuts.md) follows the same cuts.
+[log repair proof](../raft/crash-cuts.md) follows the same cuts.
 
 ### Which list can elect a leader?
 
@@ -94,7 +123,7 @@ the final list DEF at index 4. Stop the write after each entry.
 On restart A uses the latest configuration on disk. If it finds entry
 3 at the end, both groups still vote. If it finds entry 4, DEF can
 elect a leader on its own. Look at `view.configuration_index` before
-D retries. That's where you can see [which list survived](./voter-recovery.md).
+D retries. That's where you can see [which list survived](../raft/voter-recovery.md).
 
 [crash]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_crash_smoke.cpp
 [memory]: https://github.com/bringhurst/quorumkit/blob/master/tests/support/memory_storage.hpp

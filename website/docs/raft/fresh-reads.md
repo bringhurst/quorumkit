@@ -1,4 +1,5 @@
 ---
+slug: /explanation/fresh-reads
 sidebar_label: Fresh quorum proofs
 ---
 

@@ -89,4 +89,4 @@ For a longer comparison, van Renesse, Schiper and Schneider's
 [*Vive la différence!*](https://arxiv.org/abs/1309.5671) follows Paxos,
 Viewstamped Replication and Zab from a common specification down to
 concrete steps. To see where our Raft proofs start and stop, follow
-[one sale through the Lean model](../explanation/raft-proof-guide.md).
+[one sale through the Lean model](../raft/raft-proof-guide.md).

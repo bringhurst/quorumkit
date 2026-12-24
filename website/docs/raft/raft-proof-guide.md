@@ -1,4 +1,5 @@
 ---
+slug: /explanation/raft-proof-guide
 sidebar_label: Start with a bet
 ---
 
@@ -96,7 +97,7 @@ Did the C and C++ objects live long enough to return the answer? Did we
 authenticate the peer, pair the RPC with its request, and run callbacks
 in the right order before replying to the client? Those connections
 still need checking. The proofs don't guarantee progress in a real
-cluster either. Keep the power strip for [the tests](./testing-architecture.md).
+cluster either. Keep the power strip for [the tests](../explanation/testing-architecture.md).
 
 ## Verification and alternative designs
 

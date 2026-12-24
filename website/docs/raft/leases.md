@@ -1,4 +1,5 @@
 ---
+slug: /explanation/leases
 sidebar_label: Lease arithmetic
 ---
 

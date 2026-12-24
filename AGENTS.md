@@ -1,6 +1,6 @@
 # Working on QuorumKit
 
-Start with [one vote](website/docs/explanation/architecture-overview.md).
+Start with [one vote](website/docs/raft/architecture-overview.md).
 Follow it from the host to Lean and back to disk. A grant can leave the
 machine only after the vote survives a crash.
 
@@ -46,7 +46,7 @@ In a proof, say where a witness comes from or why a case matters. Leave
 obvious steps to the code.
 
 State the fault model, voter assumptions and clock assumptions. Keep safety
-and progress claims separate. Use the [proof guide](website/docs/explanation/raft-proof-guide.md)
+and progress claims separate. Use the [proof guide](website/docs/raft/raft-proof-guide.md)
 to find related results. Prove every step. The audit allows only `propext`,
 `Classical.choice` and `Quot.sound`.
 

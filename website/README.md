@@ -11,7 +11,13 @@ npm run serve
 Edit `docs/` for the library or [the adapter pages](../compat/braft/docs/)
 for braft. Put each new page on one path in `sidebars.js` or
 `braft-sidebars.js`. Order pages by what the reader needs to do next.
-Both trees end up in `site-build/`. A broken link fails the build.
+Both trees end up in `site-build/`. The build checks links between pages
+and GitHub links into this checkout. Link to the Lean file that explains
+the rule. A file that only imports its replacement fails the check.
+
+Put Raft walkthroughs in `docs/raft/`. Give readers a way to find the
+next step from the [Raft section](docs/raft/index.md). The [protocol
+guide](docs/protocols/index.md) compares the papers.
 
 ## Preview the benchmark charts
 

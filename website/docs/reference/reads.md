@@ -76,7 +76,7 @@ you can enforce **all** of these:
 - Set `leader_lease_ms` below `voter_holdoff_ms` or `Open` fails.
   Measure elapsed time across suspend. Even on the fastest voter clock,
   the wait must outlast the longest possible leader window. Allow for
-  rate error and resolution. [Check the arithmetic](../explanation/leases.md).
+  rate error and resolution. [Check the arithmetic](../raft/leases.md).
 - Apply the opening no-op and catch up locally. No voter change or
   leadership transfer can be in progress.
 
