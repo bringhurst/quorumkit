@@ -3,7 +3,7 @@ package org.quorumkit.coordination;
 import java.time.Duration;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Codec;
+import org.quorumkit.raft.Codec;
 
 /// Elect one application worker. The first live registration wins. Waiters watch their immediate
 /// predecessor, then read the queue again. A worker keeps its place across a Raft election.

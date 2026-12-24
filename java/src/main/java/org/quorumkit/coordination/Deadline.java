@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.RequestTimeoutException;
+import org.quorumkit.raft.RequestTimeoutException;
 
 /// Spend one timeout across the calls needed to observe a change or claim a ticket.
 @NullMarked

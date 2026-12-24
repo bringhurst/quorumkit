@@ -7,12 +7,12 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Codec;
 import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Edit;
 import org.quorumkit.coordination.Tree.Reply;
 import org.quorumkit.coordination.Tree.Result;
+import org.quorumkit.raft.Codec;
 
 /// One session owns its temporary nodes and serializes mutations. A lost reply suspends writes.
 /// [#resume()] resends the same request number and recovers its receipt. A session can have at most

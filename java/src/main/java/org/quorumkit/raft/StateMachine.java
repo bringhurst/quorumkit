@@ -1,4 +1,4 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import com.google.errorprone.annotations.InlineMe;
 import java.util.Objects;
@@ -69,7 +69,7 @@ public final class StateMachine<S, C, R> {
   /// @deprecated Use [#returningNewState].
   @InlineMe(
       replacement = "StateMachine.returningNewState(initialState, commandCodec, applyCommand)",
-      imports = "org.quorumkit.StateMachine")
+      imports = "org.quorumkit.raft.StateMachine")
   @Deprecated
   public static <S, C> StateMachine<S, C, S> of(
       S initialState, Codec<C> commandCodec, BiFunction<S, C, S> applyCommand) {
@@ -79,7 +79,7 @@ public final class StateMachine<S, C, R> {
   /// @deprecated Use [#returningCustomResult].
   @InlineMe(
       replacement = "StateMachine.returningCustomResult(initialState, commandCodec, applyCommand)",
-      imports = "org.quorumkit.StateMachine")
+      imports = "org.quorumkit.raft.StateMachine")
   @Deprecated
   public static <S, C, R> StateMachine<S, C, R> withResults(
       S initialState, Codec<C> commandCodec, BiFunction<S, C, Transition<S, R>> applyCommand) {

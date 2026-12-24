@@ -15,9 +15,9 @@ Pick a fresh directory each time you run the whole program.
 ```java
 import java.nio.file.Path;
 import java.time.Duration;
-import org.quorumkit.Codec;
-import org.quorumkit.Raft;
-import org.quorumkit.StateMachine;
+import org.quorumkit.raft.Codec;
+import org.quorumkit.raft.Raft;
+import org.quorumkit.raft.StateMachine;
 
 void main(String[] args) throws InterruptedException {
   var moonNames =
@@ -81,7 +81,7 @@ with `"a", "b", "c"`. A durable `open` can return while the other two
 are still out to lunch. `awaitLeadership` waits for **this** voter to
 win. If B wins, waiting on A won't find B.
 
-Your [Transport](https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/Transport.java)
+Your [Transport](https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/raft/Transport.java)
 registers routes by group and peer. Authenticate the sender before
 handing a packet to the receiver. Return promptly and complete the reply
 asynchronously. Each replica runs on one platform thread. Callers can
@@ -90,7 +90,7 @@ use virtual threads.
 Already running A with a transport? Start B on an empty store with
 `peerConfigB.joinAsLearner().open(moonNames)`. Once B can receive packets,
 call `leadership.addVoter("b", membershipTimeout)` on A. Repeat for C.
-[LiveGroupTest](https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/LiveGroupTest.java)
+[LiveGroupTest](https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/raft/LiveGroupTest.java)
 runs this sequence in one JVM. A leadership handle lasts one term. If
 the call times out, check the [voter list](../explanation/changing-voters.md)
 before trying again. Closing B releases its directory. Removing its vote

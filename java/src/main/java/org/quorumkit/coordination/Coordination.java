@@ -10,11 +10,11 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Replica;
-import org.quorumkit.Simulation;
 import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Reply;
+import org.quorumkit.raft.Replica;
+import org.quorumkit.raft.Simulation;
 
 /// Open a session on a replicated tree. A client only needs an endpoint. The service runs on
 /// ordinary replicas and looks up the current leader for each request.

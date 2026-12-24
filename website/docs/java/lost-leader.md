@@ -17,9 +17,9 @@ the sale.
 
 ```java
 import java.time.Duration;
-import org.quorumkit.Codec;
-import org.quorumkit.Simulation;
-import org.quorumkit.StateMachine;
+import org.quorumkit.raft.Codec;
+import org.quorumkit.raft.Simulation;
+import org.quorumkit.raft.StateMachine;
 
 void main() throws InterruptedException {
   var moonNames =

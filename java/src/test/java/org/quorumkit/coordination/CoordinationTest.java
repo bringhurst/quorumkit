@@ -11,9 +11,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.quorumkit.Codec;
-import org.quorumkit.RequestTimeoutException;
-import org.quorumkit.Simulation;
+import org.quorumkit.raft.Codec;
+import org.quorumkit.raft.RequestTimeoutException;
+import org.quorumkit.raft.Simulation;
 
 @NullMarked
 @Timeout(20)

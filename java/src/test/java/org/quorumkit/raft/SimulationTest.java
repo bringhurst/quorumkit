@@ -1,11 +1,11 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.quorumkit.ReplicaTest.SUMS;
-import static org.quorumkit.ReplicaTest.WAIT;
+import static org.quorumkit.raft.ReplicaTest.SUMS;
+import static org.quorumkit.raft.ReplicaTest.WAIT;
 
 import java.time.Duration;
 import java.util.List;

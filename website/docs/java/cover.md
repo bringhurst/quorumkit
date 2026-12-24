@@ -24,10 +24,10 @@ Save this as `Cover.java` and run [`moon Cover.java`](./first-order.md#open-for-
 
 ```java
 import java.time.Duration;
-import org.quorumkit.Codec;
-import org.quorumkit.Simulation;
 import org.quorumkit.coordination.Coordination;
 import org.quorumkit.coordination.Tree;
+import org.quorumkit.raft.Codec;
+import org.quorumkit.raft.Simulation;
 
 void main() throws InterruptedException {
   var artDepartment = Simulation.group("art").voters("a", "b", "c").seed(42);

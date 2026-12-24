@@ -1,4 +1,4 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import java.util.PriorityQueue;
 import java.util.concurrent.CompletableFuture;

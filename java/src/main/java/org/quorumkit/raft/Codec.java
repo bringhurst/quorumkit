@@ -1,4 +1,4 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
