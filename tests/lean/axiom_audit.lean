@@ -16,15 +16,24 @@ open Lean
 private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
-  let raft := Name.isPrefixOf `QuorumKit.Raft
-  let history := Name.isPrefixOf `QuorumKit.Raft.History
 
   if foundation source then foundation target
   else if specification source then foundation target || specification target
-  else if history source then raft target || foundation target || specification target
-  else if source == `QuorumKit then target == `QuorumKit.Raft || target == `QuorumKit.Raft.Native
-  else if raft source then foundation target || (raft target && !history target && target != `QuorumKit.Raft.Native)
-  else false
+  else [`QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
+    let native := protocol ++ `Native
+    let history := Name.isPrefixOf (protocol ++ `History)
+    let localRule := Name.isPrefixOf protocol
+
+    if source == `QuorumKit then target == protocol || target == native
+    else if history source then localRule target || foundation target || specification target
+    else localRule source && (foundation target ||
+      (localRule target && !history target && !native.isPrefixOf target))
+
+-- Both protocols can use the same math. Neither can borrow the other's rules or proofs.
+#guard !allowedImport `QuorumKit.Paxos.Acceptor `QuorumKit.Raft.Vote
+#guard !allowedImport `QuorumKit.Raft.History `QuorumKit.Paxos.History
+#guard !allowedImport `QuorumKit.Paxos.Native `QuorumKit.Paxos.History.Agreement
+#guard !allowedImport `QuorumKit.Paxos.Proposer `QuorumKit.Specification.ReplicatedLog
 
 run_cmd do
   let env ← getEnv
