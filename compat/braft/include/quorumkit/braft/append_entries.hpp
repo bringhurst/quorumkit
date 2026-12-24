@@ -1,12 +1,22 @@
 #ifndef QUORUMKIT_BRAFT_APPEND_ENTRIES_HPP
 #define QUORUMKIT_BRAFT_APPEND_ENTRIES_HPP
 
+#include <cstddef>
 #include <optional>
 #include <vector>
 
 #include "quorumkit/braft/log_record.hpp"
 
 namespace quorumkit::braft {
+
+// Count voter IDs in both lists. Their bytes share the limit with the attachment.
+struct AppendEntriesLimits {
+  std::size_t max_entries = 128;
+  std::size_t max_bytes = 64 * 1024 * 1024;
+  std::size_t max_voters = 1024;
+
+  [[nodiscard]] bool Valid() const { return max_entries != 0 && max_bytes != 0 && max_voters != 0; }
+};
 
 struct AppendEntry {
   int64_t term;
@@ -43,7 +53,7 @@ struct AppendEntriesResponse {
 // Decode a braft protobuf body and its brpc attachment. Entry data aliases
 // the attachment. A failed decode leaves the output unchanged.
 [[nodiscard]] std::error_code DecodeAppendEntries(std::string_view body, std::string_view attachment,
-                                                  AppendEntriesRequest& request);
+                                                  AppendEntriesRequest& request, AppendEntriesLimits limits = {});
 [[nodiscard]] std::error_code EncodeAppendEntries(const AppendEntriesRequest& request, std::string& body,
                                                   std::string& attachment);
 

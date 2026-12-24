@@ -15,25 +15,6 @@ std::error_code NotLeader() { return std::make_error_code(std::errc::operation_n
 
 std::error_code CorruptLog() { return std::make_error_code(std::errc::state_not_recoverable); }
 
-std::optional<std::size_t> PayloadBytes(LogEntryView entry, std::size_t limit) {
-  if (entry.data.size() > limit) {
-    return std::nullopt;
-  }
-
-  auto remaining = limit - entry.data.size();
-  for (const auto voters : {entry.voters, entry.old_voters}) {
-    for (const auto& peer : voters) {
-      if (peer.size() > remaining) {
-        return std::nullopt;
-      }
-
-      remaining -= peer.size();
-    }
-  }
-
-  return limit - remaining;
-}
-
 bool Contains(std::span<const std::string> peers, std::string_view peer) {
   return std::find(peers.begin(), peers.end(), peer) != peers.end();
 }
@@ -238,7 +219,30 @@ std::error_code ReplicaState::CompleteTransfer(const protocol::TransferResponse&
   return {};
 }
 
-std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes) {
+bool ReplicaState::AppendLimits::TakePayload(LogEntryView entry) {
+  if (entry.data.size() > bytes || entry.voters.size() > voters ||
+      entry.old_voters.size() > voters - entry.voters.size()) {
+    return false;
+  }
+
+  auto remaining = bytes - entry.data.size();
+  for (const auto peers : {entry.voters, entry.old_voters}) {
+    for (const auto& peer : peers) {
+      if (peer.size() > remaining) {
+        return false;
+      }
+
+      remaining -= peer.size();
+    }
+  }
+
+  bytes = remaining;
+  voters -= entry.voters.size() + entry.old_voters.size();
+  return true;
+}
+
+std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes,
+                                           std::size_t max_voters) {
   Status leader;
   if (auto ec = GetStatus(leader)) {
     return ec;
@@ -265,7 +269,8 @@ std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::
   }
 
   const auto validate = [&](LogEntryView entry) {
-    if (!PayloadBytes(entry, max_bytes)) {
+    AppendLimits limits{.entries = 1, .bytes = max_bytes, .voters = max_voters};
+    if (!limits.TakePayload(entry)) {
       return std::make_error_code(std::errc::message_size);
     }
 
@@ -566,8 +571,7 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
                             .data = entry.data,
                             .voters = entry.voters.peers,
                             .old_voters = entry.voters.old_peers};
-    const auto bytes = PayloadBytes(view, limits.bytes);
-    if (!bytes) {
+    if (!limits.TakePayload(view)) {
       if (request.entries.empty()) {
         return std::make_error_code(std::errc::message_size);
       }
@@ -575,7 +579,6 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
       break;
     }
 
-    limits.bytes -= *bytes;
     data_bytes += entry.data.size();
     request.entries.push_back(std::move(entry));
     if (limits.target_bytes != 0 && data_bytes >= limits.target_bytes) {

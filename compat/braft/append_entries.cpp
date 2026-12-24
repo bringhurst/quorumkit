@@ -1,9 +1,11 @@
 #include "quorumkit/braft/append_entries.hpp"
 
 #include <limits>
+#include <new>
 #include <utility>
 
 #include "append_entries.pb.h"
+#include "append_limits.hpp"
 #include "peer_lists.hpp"
 
 namespace quorumkit::braft {
@@ -14,6 +16,8 @@ namespace wire = compat::wire;
 constexpr auto kMaxBodySize = static_cast<std::size_t>(std::numeric_limits<int>::max());
 
 std::error_code Invalid() { return std::make_error_code(std::errc::invalid_argument); }
+
+std::error_code TooLarge() { return std::make_error_code(std::errc::message_size); }
 
 using detail::ValidId;
 using detail::ValidPeers;
@@ -64,10 +68,61 @@ std::error_code Serialize(const Message& message, std::string& body) {
 
 }  // namespace
 
-std::error_code DecodeAppendEntries(std::string_view body, std::string_view attachment, AppendEntriesRequest& request) {
+bool detail::FitsAppendLimits(const google::protobuf::Message& request, std::size_t attachment_bytes,
+                              AppendEntriesLimits limits) {
+  const auto* fields = request.GetReflection();
+  const auto* entries = request.GetDescriptor()->FindFieldByName("entries");
+  const int count = fields->FieldSize(request, entries);
+  if (static_cast<std::size_t>(count) > limits.max_entries || attachment_bytes > limits.max_bytes) {
+    return false;
+  }
+
+  auto bytes = limits.max_bytes - attachment_bytes;
+  auto voters = limits.max_voters;
+  const auto* type = entries->message_type();
+  const auto lists = {type->FindFieldByName("peers"), type->FindFieldByName("old_peers")};
+  std::string scratch;
+  for (int i = 0; i < count; ++i) {
+    const auto& entry = fields->GetRepeatedMessage(request, entries, i);
+    const auto* meta = entry.GetReflection();
+    for (const auto* list : lists) {
+      const int size = meta->FieldSize(entry, list);
+      if (static_cast<std::size_t>(size) > voters) {
+        return false;
+      }
+
+      voters -= static_cast<std::size_t>(size);
+      for (int j = 0; j < size; ++j) {
+        const auto& peer = meta->GetRepeatedStringReference(entry, list, j, &scratch);
+        if (peer.size() > bytes) {
+          return false;
+        }
+
+        bytes -= peer.size();
+      }
+    }
+  }
+
+  return true;
+}
+
+std::error_code DecodeAppendEntries(std::string_view body, std::string_view attachment, AppendEntriesRequest& request,
+                                    AppendEntriesLimits limits) try {
+  if (!limits.Valid()) {
+    return Invalid();
+  }
+
+  if (attachment.size() > limits.max_bytes) {
+    return TooLarge();
+  }
+
   wire::AppendEntriesRequest message;
   if (!Parse(body, message)) {
     return Invalid();
+  }
+
+  if (!detail::FitsAppendLimits(message, attachment.size(), limits)) {
+    return TooLarge();
   }
 
   AppendEntriesRequest decoded{.group_id = message.group_id(),
@@ -110,6 +165,8 @@ std::error_code DecodeAppendEntries(std::string_view body, std::string_view atta
 
   request = std::move(decoded);
   return {};
+} catch (const std::bad_alloc&) {
+  return std::make_error_code(std::errc::not_enough_memory);
 }
 
 std::error_code EncodeAppendEntries(const AppendEntriesRequest& request, std::string& body, std::string& attachment) {

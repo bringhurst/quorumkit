@@ -46,6 +46,23 @@ std::vector<LogEntryView> EntryViews(std::span<const LogEntry> entries) {
   return views;
 }
 
+bool WithinAppendLimits(std::span<const LogEntryView> entries, const DriverOptions& options) {
+  if (entries.size() > options.max_entries_per_append) {
+    return false;
+  }
+
+  detail::ReplicaState::AppendLimits limits{.entries = options.max_entries_per_append,
+                                            .bytes = options.max_bytes_per_append,
+                                            .voters = options.max_voters_per_append};
+  for (const auto& entry : entries) {
+    if (!limits.TakePayload(entry)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 std::error_code AppendPending() { return std::make_error_code(std::errc::operation_in_progress); }
 
 }  // namespace
@@ -103,7 +120,8 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
                                      const Startup& startup, TimeMs now, Apply apply, std::error_code& ec) {
   const bool valid_lease = options.leader_lease_ms == 0 || options.leader_lease_ms < options.voter_holdoff_ms;
   if (!apply || !storage || !ValidTiming(options.election_timeout_ms, options.heartbeat_ms) || !valid_lease ||
-      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 || options.max_append_flights == 0) {
+      options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 || options.max_voters_per_append == 0 ||
+      options.max_append_flights == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
@@ -490,6 +508,7 @@ std::error_code Driver::QueueAppends() {
     const auto ec = replica_->BuildAppend(peer,
                                           {.entries = options_.max_entries_per_append,
                                            .bytes = options_.max_bytes_per_append,
+                                           .voters = options_.max_voters_per_append,
                                            .target_bytes = options_.append_bytes_target,
                                            .flights = options_.max_append_flights,
                                            .pending_entries = options_.max_pending_append_entries},
@@ -694,6 +713,10 @@ std::error_code Driver::ReceiveVote(TimeMs now, const protocol::VoteRequest& req
 
 std::error_code Driver::ReceiveAppend(TimeMs now, const protocol::AppendHeader& header,
                                       std::span<const LogEntryView> entries, protocol::AppendResponse& reply) {
+  if (!WithinAppendLimits(entries, options_)) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -719,13 +742,29 @@ std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest reques
     return std::make_error_code(std::errc::invalid_argument);
   }
 
+  // Check the count before allocating a view for each entry.
+  if (request.entries.size() > options_.max_entries_per_append) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
+  std::vector<LogEntryView> views;
+  try {
+    views = EntryViews(request.entries);
+  } catch (const std::bad_alloc&) {
+    return std::make_error_code(std::errc::not_enough_memory);
+  }
+
+  if (!WithinAppendLimits(views, options_)) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
   }
 
   std::error_code ec;
-  auto plan = replica_->PrepareReceiveAppend(request.header, EntryViews(request.entries), ec);
+  auto plan = replica_->PrepareReceiveAppend(request.header, views, ec);
   if (!plan) {
     return EndEvent(before, ec);
   }
@@ -1169,7 +1208,8 @@ std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::ve
     return ec;
   }
 
-  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers), options_.max_bytes_per_append))) {
+  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers), options_.max_bytes_per_append,
+                                                        options_.max_voters_per_append))) {
     return ec;
   }
 

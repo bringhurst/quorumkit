@@ -1,6 +1,5 @@
 #include "quorumkit/braft/follower_receiver.hpp"
 
-#include <limits>
 #include <utility>
 
 #include "peer_lists.hpp"
@@ -33,14 +32,16 @@ std::error_code CheckPublishedSnapshot(const FollowerOptions& options, const std
 }  // namespace
 
 FollowerReceiver::FollowerReceiver(std::filesystem::path snapshot_directory,
-                                   std::unique_ptr<quorumkit::detail::ReplicaState> state)
-    : snapshot_directory_(std::move(snapshot_directory)), state_(std::move(state)) {}
+                                   std::unique_ptr<quorumkit::detail::ReplicaState> state,
+                                   AppendEntriesLimits append_limits)
+    : snapshot_directory_(std::move(snapshot_directory)), state_(std::move(state)), append_limits_(append_limits) {}
 
 FollowerReceiver::~FollowerReceiver() = default;
 
-std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options, std::error_code& ec) {
+std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options, std::error_code& ec,
+                                                         AppendEntriesLimits append_limits) {
   if (!detail::ValidReplica(options.local_peer) || !detail::ValidPeers(options.snapshot_voters.peers) ||
-      !detail::ValidPeers(options.snapshot_voters.old_peers)) {
+      !detail::ValidPeers(options.snapshot_voters.old_peers) || !append_limits.Valid()) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
@@ -71,12 +72,17 @@ std::unique_ptr<FollowerReceiver> FollowerReceiver::Open(FollowerOptions options
     return {};
   }
 
-  return std::unique_ptr<FollowerReceiver>(new FollowerReceiver(std::move(paths.snapshot), std::move(state)));
+  return std::unique_ptr<FollowerReceiver>(
+      new FollowerReceiver(std::move(paths.snapshot), std::move(state), append_limits));
 }
 
 std::error_code FollowerReceiver::AppendLocal(EntryType type, std::string_view payload, LogPosition& position) {
   if (type != EntryType::kData && type != EntryType::kNoOp) {
     return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (payload.size() > append_limits_.max_bytes) {
+    return std::make_error_code(std::errc::message_size);
   }
 
   return state_->AppendLocal(detail::ToEntryKind(type), payload, position);
@@ -93,8 +99,7 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  // This receiver has no fixed append budget. Its caller sets one per request.
-  return state_->ChangeVoters(std::move(peers), std::numeric_limits<std::size_t>::max());
+  return state_->ChangeVoters(std::move(peers), append_limits_.max_bytes, append_limits_.max_voters);
 }
 
 std::error_code FollowerReceiver::CancelVoterCatchup() { return state_->CancelVoterCatchup(); }

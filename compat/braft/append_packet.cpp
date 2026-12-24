@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <new>
 #include <utility>
 
 #include "packets.hpp"
@@ -7,23 +9,29 @@
 namespace quorumkit::braft {
 namespace detail {
 
-std::vector<LogEntryView> DecodedAppend::Views() const {
-  std::vector<LogEntryView> views;
-  views.reserve(entries.size());
-  for (const auto& entry : entries) {
-    views.push_back({.term = static_cast<uint64_t>(entry.term),
-                     .kind = ToEntryKind(entry.type),
-                     .data = entry.data,
-                     .voters = entry.peers,
-                     .old_voters = entry.old_peers});
-  }
+std::error_code DecodedAppend::Views(std::vector<LogEntryView>& views) const {
+  try {
+    std::vector<LogEntryView> decoded;
+    decoded.reserve(entries.size());
+    for (const auto& entry : entries) {
+      decoded.push_back({.term = static_cast<uint64_t>(entry.term),
+                         .kind = ToEntryKind(entry.type),
+                         .data = entry.data,
+                         .voters = entry.peers,
+                         .old_voters = entry.old_peers});
+    }
 
-  return views;
+    views = std::move(decoded);
+    return {};
+  } catch (const std::bad_alloc&) {
+    return std::make_error_code(std::errc::not_enough_memory);
+  }
 }
 
-std::error_code DecodeAppend(std::string_view body, std::string_view attachment, DecodedAppend& request) {
+std::error_code DecodeAppend(std::string_view body, std::string_view attachment, DecodedAppend& request,
+                             AppendEntriesLimits limits) {
   AppendEntriesRequest packet;
-  if (auto ec = DecodeAppendEntries(body, attachment, packet)) {
+  if (auto ec = DecodeAppendEntries(body, attachment, packet, limits)) {
     return ec;
   }
 
@@ -114,13 +122,18 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
   }
 
   detail::DecodedAppend packet;
-  if (auto ec = detail::DecodeAppend(request, attachment, packet)) {
+  if (auto ec = detail::DecodeAppend(request, attachment, packet, append_limits_)) {
+    return ec;
+  }
+
+  std::vector<LogEntryView> views;
+  if (auto ec = packet.Views(views)) {
     return ec;
   }
 
   protocol::AppendResponse reply;
   bool contact;
-  if (auto ec = state_->ReceiveAppend(packet.header, packet.Views(), reply, contact)) {
+  if (auto ec = state_->ReceiveAppend(packet.header, views, reply, contact)) {
     return ec;
   }
 
@@ -137,8 +150,13 @@ std::error_code FollowerReceiver::AppendEntries(std::string_view request, std::s
 
 std::error_code FollowerReceiver::MakeAppendRequest(std::string_view peer, std::size_t max_entries,
                                                     std::size_t max_bytes, AppendCall& call) {
+  const quorumkit::detail::ReplicaState::AppendLimits limits{
+      .entries = std::min(max_entries, append_limits_.max_entries),
+      .bytes = std::min(max_bytes, append_limits_.max_bytes),
+      .voters = append_limits_.max_voters};
+
   quorumkit::detail::ReplicaState::AppendBatch batch;
-  if (auto ec = state_->BuildAppend(peer, {.entries = max_entries, .bytes = max_bytes}, batch)) {
+  if (auto ec = state_->BuildAppend(peer, limits, batch)) {
     return ec;
   }
 

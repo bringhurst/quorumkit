@@ -21,8 +21,8 @@ struct DriverOptions {
   uint32_t election_jitter_ms = 1000;
   uint32_t heartbeat_ms = 100;
   uint64_t seed = 0;
-  std::size_t max_entries_per_append = 128;
-  std::size_t max_bytes_per_append = 64 * 1024 * 1024;
+  std::size_t max_entries_per_append = AppendEntriesLimits{}.max_entries;
+  std::size_t max_bytes_per_append = AppendEntriesLimits{}.max_bytes;
   std::size_t append_bytes_target = 0;
   StartSnapshotReader start_snapshot_reader{};
   // Zero uses the election timeout at the start of the change.
@@ -51,6 +51,12 @@ struct DriverOptions {
   // and provide a separate snapshot directory for staging downloads.
   // Leave start_snapshot_reader unset when using a backend.
   std::shared_ptr<SnapshotBackend> snapshot_backend{};
+
+  std::size_t max_voters_per_append = AppendEntriesLimits{}.max_voters;
+
+  [[nodiscard]] AppendEntriesLimits AppendLimits() const {
+    return {max_entries_per_append, max_bytes_per_append, max_voters_per_append};
+  }
 };
 
 struct RequestToken {
@@ -165,6 +171,7 @@ class Driver final {
   std::unique_ptr<quorumkit::Driver> driver_;
   std::filesystem::path snapshot_directory_;
   StartSnapshotReader start_;
+  AppendEntriesLimits append_limits_;
   std::string snapshot_address_;
   AuthorizeSnapshotSource authorize_snapshot_source_;
   std::shared_ptr<SnapshotBackend> snapshot_backend_;
