@@ -1,0 +1,30 @@
+package org.quorumkit;
+
+import org.jspecify.annotations.NullMarked;
+
+/// A receipt for a committed entry. Pass it to [Replica#readAtLeast] on another member of this
+/// group. Give a replacement group a fresh name so old receipts cannot cross histories.
+@NullMarked
+public final class CommitPosition {
+  private final String group;
+  private final long term;
+  private final long index;
+
+  CommitPosition(String group, long term, long index) {
+    this.group = group;
+    this.term = term;
+    this.index = index;
+  }
+
+  String group() {
+    return group;
+  }
+
+  public long term() {
+    return term;
+  }
+
+  public long index() {
+    return index;
+  }
+}
