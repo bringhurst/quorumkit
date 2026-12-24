@@ -62,13 +62,23 @@ foreach(test abd_history abd_explore)
 endforeach()
 
 # The oracle reads saved votes directly, including votes whose replies were lost.
-add_executable(paxos_simulation simulation/paxos/simulation.cpp)
+add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
+execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT revision)
+  set(revision archive)
+endif()
+target_compile_definitions(paxos_simulation PRIVATE QUORUMKIT_SOURCE="${revision}")
 target_include_directories(paxos_simulation PRIVATE ../cpp/src/paxos)
 target_link_libraries(paxos_simulation PRIVATE QuorumKit::Paxos)
 foreach(seed 1 2 7 21 42 100 1729 65537)
   add_test(NAME paxos_simulation_${seed} COMMAND paxos_simulation ${seed})
   set_tests_properties(paxos_simulation_${seed} PROPERTIES LABELS simulation TIMEOUT 60)
 endforeach()
+
+add_test(NAME paxos_replay COMMAND "${CMAKE_COMMAND}"
+  "-Dsimulator=$<TARGET_FILE:paxos_simulation>" -P "${CMAKE_CURRENT_SOURCE_DIR}/simulation/paxos/replay.cmake")
+set_tests_properties(paxos_replay PROPERTIES LABELS simulation TIMEOUT 60)
 
 add_executable(revision_simulation simulation/raft/revision_simulation.cpp)
 target_include_directories(revision_simulation PRIVATE ../examples/recipes)
