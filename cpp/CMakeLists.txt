@@ -3,9 +3,19 @@ if(NOT TARGET quorumkit_native)
 endif()
 
 add_library(quorumkit_cpp STATIC
-  src/driver.cpp src/driver_election.cpp src/driver_membership.cpp src/driver_reads.cpp
-  src/driver_replication.cpp src/driver_requests.cpp src/driver_snapshot.cpp
-  src/recovery.cpp src/replica_state.cpp src/replication.cpp src/snapshot.cpp src/snapshot_state.cpp
+  src/raft/driver.cpp
+  src/raft/driver_election.cpp
+  src/raft/driver_membership.cpp
+  src/raft/driver_reads.cpp
+  src/raft/driver_replication.cpp
+  src/raft/driver_requests.cpp
+  src/raft/driver_snapshot.cpp
+
+  src/raft/recovery.cpp
+  src/raft/replica_state.cpp
+  src/raft/replication.cpp
+  src/raft/snapshot.cpp
+  src/raft/snapshot_state.cpp
 )
 set_target_properties(quorumkit_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME QuorumKit)
 target_compile_features(quorumkit_cpp PUBLIC cxx_std_20)
