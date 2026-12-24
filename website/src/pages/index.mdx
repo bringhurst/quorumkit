@@ -1,0 +1,47 @@
+---
+title: What is QuorumKit?
+description: QuorumKit is a Raft library for C++20. It helps several copies of an application agree on the order of commands.
+hide_table_of_contents: true
+---
+
+<div style={{maxWidth: '68ch', margin: '2rem auto'}}>
+
+# What is QuorumKit?
+
+QuorumKit is a **Raft library for C++20**. It helps several copies of
+an application agree on the order of commands.
+
+Your shop runs on three servers. You have one telescope left. Ada and
+Bo both try to buy it. Their orders reach different servers. Who gets
+the telescope?
+
+The servers use Raft to elect a leader. The leader puts the orders in
+a log and copies them to the other servers. Once two of the three have
+saved the orders, the leader can commit them. If it crashes now, the
+next leader has both orders in its log.
+
+Each server runs your code on the committed orders in the same sequence.
+If Ada's order comes first, she gets the telescope and Bo gets a sold-out
+notice.
+
+## What do I have to write?
+
+You link QuorumKit into your program and give the [driver](/docs/reference/library)
+a clock, durable storage, and a way to send messages. You write the
+function that applies each command. That's where you check how many
+telescopes are left.
+
+[Start with the Moon shop](/docs/), or [run your first replica in C++](/docs/tutorials/first-replica).
+
+## Why Lean?
+
+We write the Raft rules in Lean. The C++ driver calls them through a
+C API. You can [run the voting rule](/docs/explanation/first-vote)
+and [read the proof](/docs/explanation/elections) that two candidates
+can't both win the same election.
+
+[Follow a vote through the code](/docs/explanation/architecture-overview),
+then [fail the disk write](/docs/explanation/testing-architecture#run-three-crash-tests)
+to see why a voter has to save its choice before it replies.
+
+</div>
