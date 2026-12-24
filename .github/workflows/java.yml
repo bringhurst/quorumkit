@@ -34,7 +34,7 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
-      - name: Check Javadoc, JUnit 5, simulation, Error Prone, nullness, SpotBugs and Spotless
+      - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: java
         run: ./gradlew build
       - name: Run the Java guide and check its output

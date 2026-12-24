@@ -149,10 +149,13 @@ the service to lose a reply, pass `cluster::nowMillis` to
 After `./gradlew build`, run `./test-guide.sh` to check the programs in the
 [Java guide](../website/docs/java/first-order.md) against the standalone jar.
 
-`./gradlew check` runs JUnit 5, seeded simulation, Javadoc, Error Prone, the
-Checker Framework nullness checker, SpotBugs and Spotless. It also inspects the
-standalone jar and reruns the tree tests against that jar. `./gradlew spotlessApply`
-formats the sources and Java examples in this README, the guide and Javadoc.
+`./gradlew check` runs the JUnit tests and seeded simulations. It checks
+Javadoc and runs Error Prone, the Checker Framework nullness checker,
+SpotBugs and Spotless. It also inspects the standalone jar and reruns the
+tree tests against that jar.
+
+`./gradlew spotlessApply` formats the sources and Java examples in this
+README, the guide and Javadoc.
 Import each class or static member by name. Spotless rejects wildcard imports
 in both source files and examples.
 
