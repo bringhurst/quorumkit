@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,32 @@ class ReplicaTest {
         var b = Raft.inMemory("b").open(SUMS)) {
       var order = a.submitWithPosition(7L);
       assertThrows(IllegalArgumentException.class, () -> b.readAtLeast(order.position(), WAIT));
+    }
+  }
+
+  @Test
+  void aTransitionCannotCloseItsOwnReplica() throws InterruptedException {
+    var close = new AtomicReference<Runnable>(() -> {});
+    var machine =
+        StateMachine.of(
+            0L,
+            Codec.int64(),
+            (state, delta) -> {
+              assertThrows(IllegalStateException.class, close.get()::run);
+              return state + delta;
+            });
+
+    try (var replica = Raft.inMemory("sums").open(machine)) {
+      close.set(replica::close);
+      assertEquals(3L, replica.submit(3L));
+      assertEquals(3L, replica.read());
+    }
+
+    try (var group = Simulation.group("sums").voters("a").open(machine)) {
+      var replica = group.awaitLeader();
+      close.set(replica::close);
+      assertEquals(3L, replica.submit(3L));
+      assertEquals(3L, replica.read());
     }
   }
 

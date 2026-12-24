@@ -19,24 +19,38 @@ public final class Members<T> {
     this.codec = codec;
   }
 
+  /// Create the directory if its parent exists. A lost ticket reply leaves a possible queue
+  /// entry with no handle. Close the session in that case so the service removes the entry.
   public Registration register(T value) throws InterruptedException {
-    if (directory.find().isEmpty()) {
-      directory.create("");
+    return register(value, session.deadline(Session.TIMEOUT));
+  }
+
+  Registration register(T value, Deadline deadline) throws InterruptedException {
+    if (directory.observe(-1, deadline.remaining()).current().isEmpty()) {
+      session.mutate(List.of(directory.createEdit("", Mode.PERSISTENT)), deadline);
     }
 
     var parent = session.node(directory.path(), codec);
     try {
-      var child = parent.createChild("member-", value, Mode.EPHEMERAL_SEQUENTIAL);
-      return new Registration(child, child.read().version());
+      var created =
+          parent.createChildVersion("member-", value, Mode.EPHEMERAL_SEQUENTIAL, deadline);
+      return new Registration(session.node(created.path(), codec), created);
     } catch (RuntimeException | InterruptedException failure) {
-      // A lost sequential create can leave an invisible contender in the queue.
-      session.close();
+      if (session.state() == Session.State.SUSPENDED) {
+        session.abandon(failure);
+      }
+
       throw failure;
     }
   }
 
   /// List handles in creation order. A member can leave before the caller reads its value.
   public List<Node<T>> list() throws InterruptedException {
-    return directory.children().stream().map(path -> session.node(path, codec)).toList();
+    return list(session.deadline(Session.TIMEOUT));
+  }
+
+  List<Node<T>> list(Deadline deadline) throws InterruptedException {
+    var paths = session.observe(directory.path(), -1, deadline.remaining()).children();
+    return paths.stream().map(path -> session.node(path, codec)).toList();
   }
 }

@@ -5,10 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.Codec;
-import org.quorumkit.RequestTimeoutException;
 import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Edit;
@@ -42,16 +40,8 @@ public final class Session implements AutoCloseable {
     this.nowMillis = nowMillis;
   }
 
-  Supplier<Duration> deadline(Duration timeout) {
-    long until = Math.addExact(nowMillis.getAsLong(), timeout.toMillis());
-    return () -> {
-      long left = until - nowMillis.getAsLong();
-      if (left <= 0) {
-        throw new RequestTimeoutException();
-      }
-
-      return Duration.ofMillis(left);
-    };
+  Deadline deadline(Duration timeout) {
+    return Deadline.after(nowMillis, timeout);
   }
 
   public State state() {
@@ -104,15 +94,20 @@ public final class Session implements AutoCloseable {
     return exchange(new Command(Action.READ, id, 0, List.of(), path, after), timeout);
   }
 
-  synchronized Reply mutate(List<Edit> edits) throws InterruptedException {
-    requireConnected();
-    pending = Optional.of(new Command(Action.MUTATE, id, ++sequence, edits, "/", -1));
-    return finish();
+  Reply mutate(List<Edit> edits) throws InterruptedException {
+    return mutate(edits, deadline(TIMEOUT));
   }
 
-  private Reply finish() throws InterruptedException {
+  synchronized Reply mutate(List<Edit> edits, Deadline deadline) throws InterruptedException {
+    requireConnected();
+    var timeout = deadline.remaining();
+    pending = Optional.of(new Command(Action.MUTATE, id, ++sequence, edits, "/", -1));
+    return finish(timeout);
+  }
+
+  private Reply finish(Duration timeout) throws InterruptedException {
     try {
-      var reply = exchange(pending.orElseThrow(), TIMEOUT);
+      var reply = exchange(pending.orElseThrow(), timeout);
       pending = Optional.empty();
       state.compareAndSet(State.SUSPENDED, State.CONNECTED);
       return reply;
@@ -128,13 +123,23 @@ public final class Session implements AutoCloseable {
       throw new IllegalStateException("No suspended request");
     }
 
-    var reply = finish();
+    var reply = finish(TIMEOUT);
     return reply.result() == Result.OK ? Optional.of(reply.path()) : Optional.empty();
   }
 
   /// Advance the session generation during an idle period. Every mutation also renews it.
   public void renew() throws InterruptedException {
     mutate(List.of());
+  }
+
+  // A caller that never got a ticket cannot retry its release. Stop renewing the session
+  // so even a lost close request leaves the sweep free to remove the ticket.
+  void abandon(Throwable failure) {
+    try {
+      close();
+    } catch (RuntimeException cleanup) {
+      failure.addSuppressed(cleanup);
+    }
   }
 
   /// End local use. If the service is unreachable its expiry sweep will remove temporary nodes.

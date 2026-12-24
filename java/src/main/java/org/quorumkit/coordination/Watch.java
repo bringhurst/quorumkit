@@ -42,10 +42,10 @@ public final class Watch<T> implements AutoCloseable {
     }
 
     try {
-      var remaining = node.session.deadline(timeout);
+      var deadline = node.session.deadline(timeout);
       @Var Observation<T> update;
       do {
-        update = node.observe(revision, remaining.get());
+        update = node.observe(revision, deadline.remaining());
       } while (revision == update.revision());
 
       revision = update.revision();

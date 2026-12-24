@@ -133,7 +133,14 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
   /// Find a ready leader on a connected link. A subsequent read must still confirm a quorum.
   public Replica<S, C, R> awaitLeader() {
-    clock.runUntil(clock.now() + 10000, () -> leader().isPresent());
+    return awaitLeader(Duration.ofSeconds(10));
+  }
+
+  /// Stop waiting when the caller's remaining time runs out, even during an election.
+  public Replica<S, C, R> awaitLeader(Duration timeout) {
+    long deadline = Math.addExact(clock.now(), Raft.millis(timeout));
+    clock.runUntil(deadline, () -> leader().isPresent());
+
     var result = leader().orElseThrow(RequestTimeoutException::new);
     record("leader " + result.localPeer() + " term " + result.status().term());
     return result;
@@ -148,6 +155,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
   /// Stop delivery and discard volatile state. Old replica and leadership handles stay closed.
   public void crash(Replica<S, C, R> replica) {
+    clock.checkBlocking();
     if (!running.remove(replica.localPeer(), replica)) {
       throw new IllegalArgumentException("Replica is not running in this group");
     }
@@ -195,6 +203,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
   @Override
   public void close() {
+    clock.checkBlocking();
     if (closed) {
       return;
     }

@@ -20,13 +20,17 @@ final class Timeline implements EventLoop {
   private final PriorityQueue<Event> queue = new PriorityQueue<>();
   private long now;
   private long sequence;
+  private boolean dispatching;
 
-  @Override
-  public long now() {
+  private void checkOwner() {
     if (Thread.currentThread() != owner) {
       throw new IllegalStateException("Run a simulation on its opening thread");
     }
+  }
 
+  @Override
+  public long now() {
+    checkOwner();
     return now;
   }
 
@@ -42,7 +46,16 @@ final class Timeline implements EventLoop {
     return () -> queue.remove(event);
   }
 
+  @Override
+  public void checkBlocking() {
+    checkOwner();
+    if (dispatching) {
+      throw new IllegalStateException("A simulation event cannot run the clock recursively");
+    }
+  }
+
   void runUntil(long deadline, BooleanSupplier done) {
+    checkBlocking();
     while (!done.getAsBoolean()) {
       var next = queue.peek();
       if (next == null || next.at() > deadline) {
@@ -52,7 +65,12 @@ final class Timeline implements EventLoop {
 
       queue.remove();
       now = next.at();
-      next.action().run();
+      dispatching = true;
+      try {
+        next.action().run();
+      } finally {
+        dispatching = false;
+      }
     }
   }
 
