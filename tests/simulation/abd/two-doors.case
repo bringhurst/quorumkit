@@ -1,0 +1,20 @@
+# One of two doors cannot finish a sale. Repeat the same name after restart.
+group 2
+write first 0 Steve
+waiting 0 copy
+deliver a 1 first
+deliver sold 0 a
+receipt sold 1
+stop 0
+restart 0
+write again 0 Steve
+deliver b 1 again
+deliver done 0 b
+receipt done 2
+
+read readBack 1
+deliver fromA 0 readBack
+deliver copy 1 fromA
+deliver saved 0 copy
+deliver last 1 saved
+answer last Steve

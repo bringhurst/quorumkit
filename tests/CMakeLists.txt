@@ -61,6 +61,16 @@ foreach(test abd_history abd_explore)
   set_tests_properties(${test} PROPERTIES LABELS simulation TIMEOUT 60)
 endforeach()
 
+add_executable(abd_schedule simulation/abd/schedule.cpp)
+target_compile_options(abd_schedule PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(abd_schedule PRIVATE QuorumKit::Abd)
+add_test(NAME abd_fanout COMMAND abd_schedule --fanout)
+set_tests_properties(abd_fanout PROPERTIES LABELS simulation TIMEOUT 60)
+foreach(story one-door two-doors interrupted-write interrupted-reader old-copy minority power-cuts)
+  add_test(NAME abd_${story} COMMAND abd_schedule --replay "${CMAKE_CURRENT_SOURCE_DIR}/simulation/abd/${story}.case")
+  set_tests_properties(abd_${story} PROPERTIES LABELS simulation TIMEOUT 60)
+endforeach()
+
 # The oracle reads saved votes directly, including votes whose replies were lost.
 add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

@@ -72,6 +72,46 @@ usable number is `INT64_MAX`. Stop on exhaustion or conflicting bytes
 for one tag. Only count a reply after its server has saved the pair
 or a newer one.
 
+## Take a door offline in C++
+
+What if Bo loses power after painting B? Open [the interrupted read][reader].
+The line `deliver copy 1 fromA` takes A's answer from step `fromA` and
+delivers it to peer 1. Bo's [register] saves Steve in B's local image.
+We keep the packets that Bo would have sent in step `copy`. Try stopping
+Bo before that line. Where can Charlie find Steve now?
+
+```sh
+cmake -S tests -B build/sign
+cmake --build build/sign --target abd_schedule
+./build/sign/abd_schedule --replay tests/simulation/abd/interrupted-reader.case
+./build/sign/abd_schedule --replay tests/simulation/abd/power-cuts.case
+./build/sign/abd_schedule --fanout
+```
+
+Each [schedule] drives the C++ peer and checks the resulting calls and
+replies with the [customer's checker][checker]. Repeat a `deliver` line
+with a new step name to deliver a duplicate. Omit a delivery to lose the
+packet. The [minority][minority] tries both. `--fanout` checks the last
+reply needed at 2, 3, 4, 5 and 64 peers.
+
+Link `QuorumKit::Abd`. Use `Register::Create` with an empty store. Each
+peer needs its own store and one host thread at a time. `BeginWrite`
+accepts up to 65,536 bytes from the designated writer. `BeginRead` works
+at any peer. Keep serving incoming packets with `Receive` while a local
+call waits. Only `Step.completed` carries a result. It can arrive in the
+first step at a one-peer shop.
+
+A retry resends the outstanding request to peers that haven't answered.
+Save the entire new image and generation atomically before returning
+from `Store::Save`. On error, throw and discard the handle. Use
+`Register::Reopen` with the latest durable image. The host must stop a
+peer that has lost its disk or fallen back to an older generation.
+
+In [the power cuts][cuts], compare a failure just before a save with
+one just after. The second spends a request number even if the client
+never sees a receipt. A write with a lost reply can still take effect.
+Starting another write gives the shop a new order.
+
 ## Put the day back in order
 
 A **register** acts like one variable that readers and writers share.
@@ -166,6 +206,11 @@ Now [try a drawing](../paxos/index.md). What changes when Bo and Ada each
 want to pick a winner that nobody else can replace?
 
 [abd]: https://groups.csail.mit.edu/tds/papers/Attiya/JACM95.pdf
+[register]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/abd/register.hpp
+[schedule]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/schedule.cpp
+[reader]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/interrupted-reader.case
+[cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/power-cuts.case
+[minority]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/minority.case
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/explore.cpp
 [search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/support/explore.hpp
 [checker]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/history.hpp

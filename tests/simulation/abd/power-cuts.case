@@ -1,0 +1,25 @@
+# An unpublished reservation sends nothing. A published one burns an ID.
+group 3
+cut 0 before
+write lost 0 Moon
+restart 0
+cut 0 after
+write reserved 0 Steve
+restart 0
+write first 0 Shirley
+sequence first 2
+deliver delayed 1 first
+stop 0
+restart 0
+
+write second 0 Shirley
+sequence second 3
+deliver obsolete 0 delayed
+waiting 0 copy
+cut 1 after
+deliver interrupted 1 second
+restart 1
+retry resend 0
+deliver ack 1 resend
+deliver done 0 ack
+receipt done 3
