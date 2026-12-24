@@ -65,6 +65,9 @@ void LiveWorker::Run() {
 
     auto task = std::move(first->second);
     jobs_.erase(first);
+
+    // Both the callback and the destructors of its captures can post work
+    // to this queue. Release the captures before taking the lock again.
     lock.unlock();
     task();
     task = {};
@@ -89,6 +92,7 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
   impl->resolve_peer = std::move(options.resolve_peer);
   impl->outbound_family = options.outbound_family;
   impl->cli_enabled = static_cast<bool>(options.authorize_cli);
+
   try {
     for (std::size_t i = 0; i < options.replica_workers; ++i) {
       impl->replicas.push_back(std::make_unique<detail::LiveWorker>());

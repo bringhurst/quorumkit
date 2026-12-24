@@ -66,6 +66,8 @@ static pthread_once_t init_once = PTHREAD_ONCE_INIT;
 static pthread_key_t worker_key;
 static bool initialized;
 
+// Each Lean call consumes a reference, even when it only reads a field.
+// Give it another reference if the caller still needs the object.
 static lean_obj_arg copy_ref(lean_object* object) {
   lean_inc(object);
   return object;
@@ -110,6 +112,8 @@ bool quorumkit_initialize(void) {
     return false;
   }
 
+  // Each host thread needs its own Lean state. A non-null key also
+  // tells pthreads to run finalize_worker when this thread exits.
   if (pthread_getspecific(worker_key) == NULL) {
     if (pthread_setspecific(worker_key, &worker_key) != 0) {
       return false;
@@ -150,6 +154,8 @@ bool quorumkit_pre_vote(const quorumkit_replica* replica, uint64_t term, quorumk
 quorumkit_vote_result quorumkit_request_vote(quorumkit_replica* replica, quorumkit_vote_request request) {
   lean_object* result = quorumkit_lean_request_vote(replica->state, request.term, request.candidate,
                                                     request.last_log.term, request.last_log.index);
+
+  // Read the grant first. Extracting the new state uses the last reference.
   bool granted = quorumkit_lean_result_granted(copy_ref(result));
   replica->state = quorumkit_lean_result_state(result);
 

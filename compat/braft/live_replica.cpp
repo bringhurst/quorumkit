@@ -20,6 +20,9 @@ std::error_code Canceled() { return std::make_error_code(std::errc::operation_ca
 
 bool LiveReplica::Impl::Enqueue(Event event, bool completion, std::size_t rpc_bytes) {
   std::scoped_lock lock(ingress);
+
+  // A reply frees an outstanding request. Dropping it when the queue
+  // fills could leave the driver waiting for that request forever.
   if (!accepting || closing || (!completion && queued >= options.max_queued) ||
       rpc_bytes > options.max_queued_rpc_bytes - queued_rpc_bytes) {
     return false;
@@ -37,6 +40,7 @@ bool LiveReplica::Impl::Enqueue(Event event, bool completion, std::size_t rpc_by
       self->AfterEvent();
     }
   });
+
   ++queued;
   queued_rpc_bytes += rpc_bytes;
   return true;
@@ -327,6 +331,8 @@ void LiveReplica::Impl::FinishStop() {
     callbacks.before_close();
   }
 
+  // A stop callback can reopen this replica. Close the files and
+  // release the directory locks before calling it.
   driver.reset();
   options.driver.snapshot_backend.reset();
   directory_locks.clear();

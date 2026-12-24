@@ -193,6 +193,8 @@ std::unique_ptr<Reader> LocalSnapshots::OpenLatest(butil::EndPoint address) {
     return nullptr;
   }
 
+  // Pruning needs an exclusive lock. Keep this shared lock in the reader
+  // so it can still open files after a newer snapshot arrives.
   detail::File directory(::open(snapshot->directory.c_str(), kDirectory));
   if (directory.Get() < 0 || directory.Lock(LOCK_SH | LOCK_NB) != 0) {
     return nullptr;

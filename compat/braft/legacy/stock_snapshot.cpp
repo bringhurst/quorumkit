@@ -36,6 +36,8 @@ class SnapshotHandles {
   }
 
   void Remove(const Base* key) {
+    // Destroying a copier can wait for its worker. Drop the handle
+    // after unlocking so other copies can make progress.
     typename decltype(handles_)::node_type closing;
     {
       std::scoped_lock lock(mutex_);

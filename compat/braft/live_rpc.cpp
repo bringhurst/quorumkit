@@ -56,6 +56,8 @@ std::shared_ptr<brpc::Channel> Connect(const std::string& address, int timeout_m
     return {};
   }
 
+  // The channel borrows the authenticator. Share ownership of the whole
+  // connection so an RPC can outlive its entry in the channel cache.
   return {connection, &connection->channel};
 }
 
