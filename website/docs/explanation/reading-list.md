@@ -12,6 +12,11 @@ Print Figure 2 of the [Raft paper][raft]. Cross out an expensive rule.
 As you read, look for the new promise each design has to make to get
 away with it.
 
+Want to start with a different rulebook? [Compare Raft, Multi-Paxos,
+Viewstamped Replication and Zab](../protocols/logs.md) at the instant a
+cashier loses power. Or [pick a problem](../protocols/index.md) and work
+back to the papers.
+
 ## Can we change who votes?
 
 - Start with §6, then [Ongaro's correction][erratum] on single-server

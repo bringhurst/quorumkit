@@ -64,6 +64,19 @@ module.exports = {
         'explanation/reading-list',
       ],
     },
+    {
+      type: 'category',
+      label: 'Compare protocols',
+      link: { type: 'doc', id: 'protocols/index' },
+      items: [
+        'protocols/quorums',
+        'protocols/logs',
+        'protocols/paxos',
+        'protocols/faults',
+        'protocols/membership',
+        'protocols/termination',
+      ],
+    },
     { type: 'link', label: 'Use braft', href: '/compat/braft/' },
   ],
 }
