@@ -104,6 +104,10 @@ both. Mention a test when it explains the bug, a risk or a gap in coverage.
 
 Run commands from the repository root unless a command changes directory.
 
+- Run `ctest --test-dir .lake/build/smoke-cmake -V -R '^abd_'` for the
+  register histories after `./test.sh`. Keep `tests/simulation/abd/history.hpp`
+  independent of protocol tags. State the limits of each finite model and
+  check that weakening a rule produces the expected failure.
 - Build each protocol's history, for example `lake build QuorumKit.ABD.History`.
   A history can use its own rules, specifications and shared mathematics.
   `lake build HistoryTests` checks the scenarios.

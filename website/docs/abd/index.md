@@ -90,10 +90,60 @@ With a majority reachable, working disks and eventual delivery of retries
 and replies, even a server that has moved on to Shirley can help Bo finish.
 A partition can leave him waiting.
 
+## Find the shortest bad morning
+
+How many messages does it take to catch the missing write-back? Try
+[this small model][model]. A server can read its disk now and send an
+answer that reaches the customer several steps later.
+
+```sh
+cmake -S tests -B build/sign
+cmake --build build/sign --target abd_history abd_explore
+ctest --test-dir build/sign -V -R '^abd_(history|explore)$'
+```
+
+In `sign`, the first event puts Steve on any one of three disks and
+stops the writer. Bo starts a read. Charlie starts his when Bo finishes.
+In `race`, two writers start together. Each asks a majority and adds
+one to the highest counter it sees. Its own number breaks ties. Charlie
+reads after both finish.
+
+Each phase sends once to each server. A step delivers one request or
+one reply. Two replies end the phase. Late queries and replies have no
+effect and leave the model. Late copies can still change a disk. Each
+of the three clients has room for one message per server. There are no
+timers, retries, duplicates or further failures in these two runs.
+
+| Run | States | Steps explored | Greatest depth | Final states | Cutoffs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `sign` | 1,191 | 3,480 | 19 | 5 | 0 |
+| `race` | 10,010 | 39,438 | 27 | 6 | 0 |
+
+The [search][search] visits states in order of distance from the start.
+It compares complete states. Hitting the limit of 250,000 states makes
+the run incomplete and fails the test. These counts cover the two
+schedules above with every possible delivery order in the model.
+
+Look for `skip-copy` in the output. After the first event, four deliveries
+let Bo read Steve and four more let Charlie read Moon. That's a shortest
+counterexample in this graph. `duplicate-ack` lets each reader count one
+reply twice. `reuse-tag` lets both writers give different names the same
+number. Each test checks for its own failure.
+
+The [customer's checker][checker] sees calls and replies. It tries each
+legal next call on one variable, remembering the set of calls it has
+placed and the current name. It can include a write that lost its reply.
+A rejected write has no effect. The result gives an order or the first
+prefix with no explanation. The race also checks that Charlie read the
+higher tag. That extra check needs the protocol's view of the disks.
+
 Now [try a drawing](../paxos/index.md). What changes when Bo and Ada each
 want to pick a winner that nobody else can replace?
 
 [abd]: https://groups.csail.mit.edu/tds/papers/Attiya/JACM95.pdf
+[model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/explore.cpp
+[search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/support/explore.hpp
+[checker]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/history.hpp
 [example]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/Sign.lean
 [server]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Server.lean
 [spec]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AtomicRegister.lean
