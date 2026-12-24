@@ -4,9 +4,10 @@ Choose a C++20 driver from CMake:
     target_link_libraries(main PRIVATE QuorumKit::Paxos)
 
 Include quorumkit/paxos/driver.hpp. For Raft, link QuorumKit::Raft
-and include quorumkit/raft/driver.hpp.
+and include quorumkit/raft/driver.hpp. For an atomic register, link
+QuorumKit::Abd and include quorumkit/abd/register.hpp.
 
-The C targets are QuorumKit::PaxosC and QuorumKit::RaftC.
+The C targets are QuorumKit::AbdC, QuorumKit::PaxosC and QuorumKit::RaftC.
 QuorumKit::RaftCore wraps individual Raft transitions in C++.
 Deploy the Lean shared library next to the QuorumKit shared library.
 
