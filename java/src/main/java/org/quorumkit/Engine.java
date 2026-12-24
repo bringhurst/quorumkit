@@ -1,0 +1,462 @@
+package org.quorumkit;
+
+import com.google.errorprone.annotations.Var;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.jspecify.annotations.NullMarked;
+import org.quorumkit.NativeDriver.Op;
+import org.quorumkit.NativeDriver.Request;
+import org.quorumkit.NativeDriver.Response;
+
+/// Serialize all driver work on the owner. Each event yields a batch of committed entries, messages
+/// to send and the next deadline. Publish state and status together after applying the whole batch.
+@NullMarked
+final class Engine<S, C, R> {
+  private record View<S>(S state, Status status) {}
+
+  final Raft config;
+  final NativeDriver driver;
+  private final StateMachine<S, C, R> machine;
+  private final EventLoop loop;
+  private final List<Pending<?>> waiting = new ArrayList<>();
+  private final Map<Long, Applied<R>> applied = new HashMap<>();
+  private final AtomicBoolean closing = new AtomicBoolean();
+  private final CompletableFuture<Boolean> stopped = new CompletableFuture<>();
+  private final boolean simulated;
+  private Transport.Registration registration = () -> {};
+  private Runnable cancelTick = () -> {};
+  private volatile View<S> view;
+
+  static <S, C, R> Replica<S, C, R> open(
+      Raft config,
+      StateMachine<S, C, R> machine,
+      EventLoop loop,
+      long seed,
+      Optional<NativeDriver> restart) {
+    var driver = restart.orElseGet(NativeDriver::new);
+    try {
+      var request = new Request();
+      boolean simulated = config.directory.isEmpty() && config.transport.isPresent();
+      if (restart.isEmpty()) {
+        request
+            .text(config.group)
+            .text(config.peer)
+            .peers(config.initial.orElse(List.of()))
+            .text(config.directory);
+        request.write(config.initial.isPresent() ? 1 : 0);
+        request.write(machine.snapshots().isPresent() ? 1 : 0);
+
+        boolean solo = config.directory.isEmpty() && !simulated;
+        request.number(seed).count(solo ? 10 : 500).count(solo ? 0 : 500).count(solo ? 2 : 50);
+      }
+
+      var first = driver.call(loop.now(), restart.isPresent() ? Op.RESTART : Op.OPEN, request);
+      var engine = new Engine<>(config, machine, loop, driver, simulated, first.status);
+      engine.accept(first);
+      config.transport.ifPresent(
+          network ->
+              engine.registration = network.bind(config.group, config.peer, engine::receive));
+      return new Replica<>(engine);
+    } catch (RuntimeException | Error failure) {
+      if (restart.isEmpty()) {
+        driver.close();
+      }
+
+      throw failure;
+    }
+  }
+
+  private Engine(
+      Raft config,
+      StateMachine<S, C, R> machine,
+      EventLoop loop,
+      NativeDriver driver,
+      boolean simulated,
+      Status initial) {
+    this.config = config;
+    this.machine = machine;
+    this.loop = loop;
+    this.driver = driver;
+    this.simulated = simulated;
+    view = new View<>(machine.initialState(), initial);
+  }
+
+  Status status() {
+    ensureOpen();
+    return view.status();
+  }
+
+  S local() {
+    ensureOpen();
+    return view.state();
+  }
+
+  private void ensureOpen() {
+    if (closing.get()) {
+      throw new IllegalStateException("Replica closed");
+    }
+  }
+
+  private void accept(Response response) {
+    @Var S state = view.state();
+    var events = response.events;
+    for (int kind = events.tag(); kind != 0; kind = events.tag()) {
+      var position = new CommitPosition(config.group, events.number(), events.number());
+      var bytes = events.bytes();
+      if (kind == 2) {
+        state = machine.snapshots().orElseThrow().decode(bytes);
+      } else {
+        var next = machine.apply(state, machine.commands().decode(bytes));
+        state = next.state();
+        applied.put(position.index(), new Applied<>(position, next.result()));
+      }
+    }
+
+    view = new View<>(state, response.status);
+    for (int left = events.count(); left > 0; left--) {
+      send(events.number(), events.text(), events.bytes());
+    }
+
+    cancelTick.run();
+    cancelTick =
+        loop.schedule(
+            response.deadline,
+            () -> {
+              if (!closing.get()) {
+                event(Op.TICK, new Request());
+              }
+            });
+  }
+
+  private Response event(Op op, Request request) {
+    try {
+      applied.clear();
+      var response = driver.call(loop.now(), op, request);
+      accept(response);
+      waiting.removeIf(Pending::check);
+      return response;
+    } catch (Throwable failure) {
+      stop(failure);
+      throw failure;
+    }
+  }
+
+  private CompletionStage<byte[]> receive(String sender, byte[] bytes) {
+    var result = new CompletableFuture<byte[]>();
+    var packet = new Request().text(sender).payload(bytes);
+    enqueue(
+        result,
+        () -> {
+          var response = event(Op.RECEIVE, packet);
+          requireSuccess(response);
+          result.complete(response.reply);
+        });
+
+    return result;
+  }
+
+  private void send(long id, String peer, byte[] request) {
+    var cancel = loop.schedule(loop.now() + 300, () -> complete(id, new byte[0]));
+
+    try {
+      config
+          .transport
+          .orElseThrow()
+          .send(config.group, config.peer, peer, request)
+          .whenComplete(
+              (bytes, failure) -> {
+                if (!closing.get()) {
+                  loop.post(
+                      () -> {
+                        cancel.run();
+                        complete(id, failure == null && bytes != null ? bytes : new byte[0]);
+                      });
+                }
+              });
+    } catch (RuntimeException unavailable) {
+      cancel.run();
+      loop.post(() -> complete(id, new byte[0]));
+    }
+  }
+
+  // The bridge consumes each id once. A reply racing a timeout is harmless.
+  private void complete(long id, byte[] bytes) {
+    if (!closing.get()) {
+      event(Op.COMPLETE, new Request().number(id).payload(bytes));
+    }
+  }
+
+  private void enqueue(CompletableFuture<?> result, Runnable work) {
+    ensureOpen();
+    loop.post(
+        () -> {
+          try {
+            ensureOpen();
+            work.run();
+          } catch (Throwable failure) {
+            result.completeExceptionally(failure);
+          }
+        });
+  }
+
+  // A waiter only inspects the published view or checks an existing read token.
+  // It cannot advance the driver and invalidate another waiter's observation.
+  private static final class Pending<T> {
+    final CompletableFuture<T> result = new CompletableFuture<>();
+    private Supplier<Optional<T>> observe = Optional::empty;
+    private Runnable cancel = () -> {};
+    private volatile boolean admitted;
+
+    boolean check() {
+      if (!result.isDone()) {
+        try {
+          observe.get().ifPresent(result::complete);
+        } catch (RuntimeException failure) {
+          fail(failure);
+        }
+      }
+
+      if (result.isDone()) {
+        cancel.run();
+        return true;
+      }
+
+      return false;
+    }
+
+    void admit() {
+      admitted = true;
+      if (result.isDone()) {
+        throw new RequestTimeoutException();
+      }
+    }
+
+    void fail(Throwable failure) {
+      result.completeExceptionally(admitted ? new OutcomeUnknownException(failure) : failure);
+    }
+  }
+
+  private <T> T ask(Duration timeout, Function<Pending<T>, Supplier<Optional<T>>> start)
+      throws InterruptedException {
+    long deadline = Math.addExact(loop.now(), Raft.millis(timeout));
+    var pending = new Pending<T>();
+    enqueue(
+        pending.result,
+        () -> {
+          if (pending.result.isDone() || loop.now() >= deadline) {
+            pending.fail(new RequestTimeoutException());
+            return;
+          }
+
+          try {
+            pending.observe = start.apply(pending);
+            if (!pending.check()) {
+              waiting.add(pending);
+            }
+          } catch (Throwable failure) {
+            pending.fail(failure);
+          }
+        });
+
+    try {
+      return loop.await(pending.result, deadline);
+    } catch (RequestTimeoutException timeoutFailure) {
+      pending.result.cancel(false);
+      throw pending.admitted ? new OutcomeUnknownException(timeoutFailure) : timeoutFailure;
+    } finally {
+      pending.result.cancel(false);
+    }
+  }
+
+  private static void requireSuccess(Response response) {
+    if (response.code != 0) {
+      throw new RejectedException(response.error);
+    }
+  }
+
+  long leaderTerm() {
+    var status = status();
+    if (!status.leaderReady() || status.transferring()) {
+      throw new NotLeaderException();
+    }
+
+    return status.term();
+  }
+
+  private void checkTerm(long term) {
+    if (leaderTerm() != term) {
+      throw new NotLeaderException();
+    }
+  }
+
+  long awaitLeader(Duration timeout) throws InterruptedException {
+    return ask(
+        timeout,
+        ignored ->
+            () ->
+                status().leaderReady() && !status().transferring()
+                    ? Optional.of(status().term())
+                    : Optional.empty());
+  }
+
+  S readAtLeast(CommitPosition position, Duration timeout) throws InterruptedException {
+    if (!config.group.equals(position.group())) {
+      throw new IllegalArgumentException("Receipt belongs to another group");
+    }
+
+    return awaitIndex(position.index(), timeout);
+  }
+
+  S awaitIndex(long index, Duration timeout) throws InterruptedException {
+    return ask(
+        timeout,
+        ignored -> () -> status().applied() >= index ? Optional.of(local()) : Optional.empty());
+  }
+
+  Applied<R> submit(long term, C command, Duration timeout) throws InterruptedException {
+    return ask(
+        timeout,
+        pending -> {
+          checkTerm(term);
+          var request = new Request().number(term).payload(machine.commands().encode(command));
+          pending.admit();
+          var response = event(Op.SUBMIT, request);
+          pending.admitted = response.id != 0;
+          requireSuccess(response);
+
+          return () -> {
+            var result = applied.get(response.id);
+            if (result != null && result.position().term() == term) {
+              return Optional.of(result);
+            }
+
+            checkTerm(term);
+            return Optional.empty();
+          };
+        });
+  }
+
+  S read(long term, Duration timeout) throws InterruptedException {
+    return ask(
+        timeout,
+        pending -> {
+          checkTerm(term);
+          var response = event(Op.READ, new Request().number(term));
+          requireSuccess(response);
+
+          var token = new Request().number(response.id);
+          pending.cancel = () -> driver.call(loop.now(), Op.CANCEL_READ, token);
+          return () -> {
+            var check = driver.call(loop.now(), Op.CHECK_READ, token);
+            if (check.code == 1) {
+              return Optional.empty();
+            }
+
+            pending.cancel = () -> {};
+            requireSuccess(check);
+            return Optional.of(local());
+          };
+        });
+  }
+
+  void snapshot() throws InterruptedException {
+    ask(
+        config.timeout,
+        ignored -> {
+          var codec =
+              machine
+                  .snapshots()
+                  .orElseThrow(() -> new IllegalStateException("Configure a snapshot codec"));
+          requireSuccess(event(Op.SNAPSHOT, new Request().payload(codec.encode(local()))));
+          return () -> Optional.of(true);
+        });
+  }
+
+  void change(long term, String peer, boolean add, Duration timeout) throws InterruptedException {
+    ask(
+        timeout,
+        pending -> {
+          checkTerm(term);
+          var voters = new ArrayList<>(status().voters());
+          if (voters.contains(peer) == add || status().changingVoters()) {
+            throw new RejectedException("Check the current voter list");
+          }
+
+          if (add) {
+            voters.add(Raft.id(peer));
+          } else {
+            voters.remove(peer);
+          }
+
+          var target = Raft.voters(voters.toArray(String[]::new));
+          pending.admit();
+          var change = event(Op.VOTERS, new Request().number(term).peers(target));
+          pending.admitted = change.code == 0;
+          requireSuccess(change);
+
+          return () -> {
+            var status = status();
+            if (!status.changingVoters()
+                && status.applied() >= status.configurationIndex()
+                && status.oldVoters().isEmpty()
+                && status.voters().size() == target.size()
+                && status.voters().containsAll(target)) {
+              return Optional.of(true);
+            }
+
+            checkTerm(term);
+            return Optional.empty();
+          };
+        });
+  }
+
+  void transfer(long term, String peer, Duration timeout) throws InterruptedException {
+    ask(
+        timeout,
+        ignored -> {
+          checkTerm(term);
+          requireSuccess(event(Op.TRANSFER, new Request().number(term).text(Raft.id(peer))));
+          return () ->
+              status().term() > term && status().knownLeader().filter(peer::equals).isPresent()
+                  ? Optional.of(true)
+                  : Optional.empty();
+        });
+  }
+
+  void close() {
+    if (closing.compareAndSet(/* expectedValue= */ false, /* newValue= */ true)) {
+      loop.post(() -> stop(new IllegalStateException("Replica closed")));
+    }
+
+    loop.awaitStop(stopped);
+  }
+
+  private void stop(Throwable failure) {
+    closing.set(true);
+    if (stopped.isDone()) {
+      return;
+    }
+
+    cancelTick.run();
+    waiting.forEach(waiter -> waiter.fail(failure));
+    waiting.clear();
+    try {
+      registration.close();
+    } finally {
+      if (!simulated) {
+        driver.close();
+        loop.shutdown();
+      }
+      stopped.complete(true);
+    }
+  }
+}

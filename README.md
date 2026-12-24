@@ -1,6 +1,6 @@
 # QuorumKit
 
-A Raft library with a Lean core, a C ABI, and a C++20 driver.
+A Raft library with a Lean core, a C ABI, a C++20 driver and a [Java 25 client](java/).
 
 Suppose you've promised a customer that the Moon is now called Steve.
 You'd like that promise to survive the loss of a computer. So you run
@@ -57,6 +57,7 @@ commands. Run each driver on one thread.
 | --- | --- |
 | See who does what | [Architecture](website/docs/explanation/architecture-overview.md) |
 | Install the library | [Build and test](website/docs/how-to/build-and-test.md) |
+| Run the shop from Java | [Java client and simulation](java/README.md) |
 | Time a follower catching up | [Benchmarks](benchmarks/README.md) |
 | Read the rules | [Lean](lean/), [C ABI](c/include/quorumkit.h), [C++ wrapper](cpp/core/) |
 | Plug into an existing system | [C++ driver](cpp/), [compatibility adapters](compat/) |

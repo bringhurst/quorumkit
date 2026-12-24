@@ -1,0 +1,17 @@
+package org.quorumkit;
+
+import org.jspecify.annotations.NullMarked;
+
+/// The deadline passed before a read, wait or unstarted request could finish.
+@NullMarked
+public final class RequestTimeoutException extends IllegalStateException {
+  private static final long serialVersionUID = 1L;
+
+  RequestTimeoutException(Throwable cause) {
+    super("Request timed out", cause);
+  }
+
+  public RequestTimeoutException() {
+    super("Request timed out");
+  }
+}
