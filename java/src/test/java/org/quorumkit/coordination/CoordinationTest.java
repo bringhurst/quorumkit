@@ -1,0 +1,136 @@
+package org.quorumkit.coordination;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.quorumkit.Codec;
+import org.quorumkit.RequestTimeoutException;
+import org.quorumkit.Simulation;
+
+@NullMarked
+@Timeout(20)
+class CoordinationTest {
+  private static final Duration TTL = Duration.ofSeconds(5);
+  private static final Simulation.Plan PLAN =
+      Simulation.group("shop").voters("a", "b", "c").seed(42);
+
+  @Test
+  void transactionsCompareBothCreationAndChange() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      try (var shop = Coordination.connect(service);
+          var other = Coordination.connect(service)) {
+        var name = shop.node("/name", Codec.utf8());
+        var receipt = shop.node("/receipt", Codec.utf8());
+        assertTrue(name.create("Moon"));
+        var first = name.read();
+        assertTrue(
+            shop.transaction()
+                .set(name, first.version(), "Steve")
+                .create(receipt, "Steve")
+                .commit());
+
+        var before = name.read();
+        assertFalse(
+            shop.transaction().set(name, before.version(), "Sam").create(receipt, "Sam").commit());
+        assertEquals(before, name.read());
+        assertTrue(name.delete(before.version()));
+        assertTrue(name.create("Steve"));
+        assertFalse(name.compareAndSet(before.version(), "Sam"));
+        assertThrows(
+            IllegalArgumentException.class, () -> other.transaction().create(receipt, "Sam"));
+      }
+    }
+  }
+
+  @Test
+  void recoverLostSequentialCreateAfterElection() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      var drop = new AtomicBoolean();
+      try (var shop =
+          Coordination.connect(
+              (request, timeout) -> {
+                var reply = service.exchange(request, timeout);
+                if (drop.getAndSet(false)) {
+                  throw new IllegalStateException("lost reply");
+                }
+                return reply;
+              })) {
+        var peers = shop.node("/peers", Codec.utf8());
+        assertTrue(peers.create(""));
+        drop.set(true);
+        assertThrows(
+            IllegalStateException.class,
+            () -> peers.createChild("p-", "Ada", Node.Mode.EPHEMERAL_SEQUENTIAL));
+        assertEquals(Session.State.SUSPENDED, shop.state());
+
+        var first = cluster.awaitLeader();
+        first.snapshot();
+        cluster.crash(first);
+        String path = shop.resume().orElseThrow();
+        assertEquals(List.of(path), peers.children());
+        assertEquals("Ada", shop.node(path, Codec.utf8()).read().value());
+
+        var recovered = cluster.restart(first.localPeer());
+        assertTrue(recovered.status().snapshotIndex() > 0);
+        assertEquals(1L, shop.counter("/count").add(1));
+        assertEquals(3L, shop.counter("/count").add(2));
+      }
+    }
+  }
+
+  @Test
+  void expiryRespectsRenewalAndAdvancesTheFence() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      try (var ada = Coordination.connect(service);
+          var bo = Coordination.connect(service, cluster::nowMillis);
+          var first = ada.lock("/printer").acquire(TTL)) {
+        service.sweep(0);
+        assertThrows(
+            RequestTimeoutException.class,
+            () -> bo.lock("/printer").acquire(Duration.ofMillis(100)));
+        bo.renew();
+        service.sweep(TTL.toMillis());
+
+        var election = bo.election("/printer");
+        try (var second = election.campaign("Bo", TTL)) {
+          assertEquals("Bo", election.leader().orElseThrow().value());
+          assertTrue(second.fence() > first.fence());
+          assertThrows(IllegalStateException.class, first::live);
+          assertEquals(Session.State.EXPIRED, ada.state());
+          assertTrue(second.live());
+        }
+      }
+    }
+  }
+
+  @Test
+  void watchTracksRegistrationAndRemoval() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.machine())) {
+      var service = Coordination.serve(cluster::awaitLeader, TTL);
+      try (var shop = Coordination.connect(service);
+          var changes = shop.node("/printers", Codec.utf8()).watch()) {
+        var initial = changes.next(TTL);
+        assertTrue(initial.current().isEmpty());
+
+        try (var registration = shop.members("/printers", Codec.utf8()).register("press-7")) {
+          var live = changes.next(TTL);
+          assertTrue(live.revision() > initial.revision());
+          assertEquals(List.of(registration.path()), live.children());
+        }
+
+        assertTrue(changes.next(TTL).children().isEmpty());
+      }
+    }
+  }
+}
