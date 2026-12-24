@@ -55,9 +55,17 @@ is gone? The proof keeps a history. Imagine a security camera the
 replicas can't see. It can tell us who wrote entry 7 after everyone has
 forgotten. It can never help a replica decide how to vote.
 
-Run `./test.sh` to recheck the declarations. Try the
-[fixed-voter examples](https://github.com/bringhurst/quorumkit/blob/master/tests/cluster_history.lean)
-and [changing-voter examples](https://github.com/bringhurst/quorumkit/blob/master/tests/changing_voters.lean).
+Run `lake build HistoryTests` to check the [examples][examples].
+Pick a file and move a crash one step earlier. Which check fails first?
+
+| File | What to try |
+| --- | --- |
+| `FixedVoters.lean` | Crash a voter after it sends a grant. |
+| `SnapshotRecovery.lean` | Reopen with part of the old log. |
+| `VoterRecovery.lean` | Lose the final voter list during a write. |
+| `JointCampaign.lean` | Restart a candidate during a joint election. |
+| `Handoff.lean` | Delay a reply until the new voters elect a leader. |
+| `HandoffRecovery.lean` | Install a snapshot and replay the remaining orders. |
 
 ## Read the local rules
 
@@ -91,6 +99,7 @@ cluster either. Keep the power strip for [the tests](./testing-architecture.md).
 Once you've seen why a rule works, [try changing it](./reading-list.md).
 For our first round we'll keep the rules and give B a very short memory.
 
+[examples]: https://github.com/bringhurst/quorumkit/tree/master/tests/HistoryTests
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Model.lean
 [cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory.lean
 [raft]: https://raft.github.io/raft.pdf
