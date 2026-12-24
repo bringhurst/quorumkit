@@ -2,6 +2,8 @@ if(NOT TARGET quorumkit_native)
   add_subdirectory(../c quorumkit-c)
 endif()
 
+add_subdirectory(src/raft/volatile)
+
 # The packet driver and follower receiver need these two private headers.
 add_library(quorumkit_raft_adapter INTERFACE)
 target_include_directories(quorumkit_raft_adapter INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/raft/adapter")

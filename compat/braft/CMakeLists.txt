@@ -94,7 +94,9 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
 
   add_executable(quorumkit_snapshot_recovery tests/snapshot_recovery.cpp)
   target_include_directories(quorumkit_snapshot_recovery PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_link_libraries(quorumkit_snapshot_recovery PRIVATE quorumkit_braft_follower protobuf::libprotobuf)
+  target_link_libraries(quorumkit_snapshot_recovery PRIVATE
+    quorumkit_braft_follower quorumkit_test_support protobuf::libprotobuf
+  )
   target_compile_options(quorumkit_snapshot_recovery PRIVATE -UNDEBUG)
   add_test(NAME quorumkit-snapshot-recovery COMMAND quorumkit_snapshot_recovery)
   set_tests_properties(quorumkit-snapshot-recovery PROPERTIES LABELS simulation TIMEOUT 20)

@@ -56,16 +56,17 @@ int main() {
 }
 ```
 
-The driver comes from the SDK. Our borrowed disk lives in `tests/`,
-which explains the extra include path in `first/CMakeLists.txt`:
+The driver comes from the SDK. Our borrowed disk lives in `tests/support/`.
+Give the shop both in `first/CMakeLists.txt`:
 
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(Moon LANGUAGES C CXX)
 find_package(QuorumKit CONFIG REQUIRED)
+add_subdirectory(../tests/support support)
+
 add_executable(moon main.cpp)
-target_include_directories(moon PRIVATE ../tests)
-target_link_libraries(moon PRIVATE QuorumKit::QuorumKit)
+target_link_libraries(moon PRIVATE QuorumKit::QuorumKit quorumkit_test_support)
 ```
 
 From the repository root, point CMake at the SDK and run the shop:

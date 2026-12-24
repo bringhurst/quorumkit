@@ -3,7 +3,7 @@
 
 #include <functional>
 
-#include "../cpp/src/volatile_storage.hpp"
+#include "volatile_storage.hpp"
 
 namespace quorumkit::test {
 

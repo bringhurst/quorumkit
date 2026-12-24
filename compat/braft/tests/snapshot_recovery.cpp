@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "../../../tests/memory_storage.hpp"
+#include "memory_storage.hpp"
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
 #include "../proto_file.hpp"

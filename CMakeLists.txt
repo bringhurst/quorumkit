@@ -32,6 +32,10 @@ endif()
 add_subdirectory(c)
 add_subdirectory(cpp)
 
+if(QUORUMKIT_BUILD_BENCHMARKS OR (BUILD_TESTING AND QUORUMKIT_BUILD_BRAFT_COMPAT))
+  add_subdirectory(tests/support)
+endif()
+
 if(QUORUMKIT_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)
 endif()
