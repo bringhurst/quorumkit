@@ -144,6 +144,44 @@ The service and its local sessions share the voters' clock. If a test wraps
 the service to lose a reply, pass `cluster::nowMillis` to
 `Coordination.connect` as its second argument.
 
+## Observe the shop with OpenTelemetry
+
+How long did Ada wait for her receipt? Time `submit` on the caller's
+thread. The same command can run again during recovery. A span inside the
+state machine would count that replay as another sale.
+
+Copy [ShopTelemetry](examples/org/quorumkit/shop/ShopTelemetry.java) into
+your application and pass it your `OpenTelemetry` instance. Import
+`AttributeKey` and `Attributes` from `io.opentelemetry.api.common`. Give
+each replica a stable label. Here `moonNames` is the machine from the
+first example.
+
+```java
+var shop = new ShopTelemetry(telemetry);
+var labels = Attributes.of(AttributeKey.stringKey("shop.peer"), "counter");
+
+try (var replica = Raft.inMemory("moon").open(moonNames);
+    var gauges = shop.observe(replica, labels)) {
+  var receipt = shop.trace("shop.sell", () -> replica.submit("Steve"));
+  IO.println(receipt); // Moon
+}
+```
+
+The metrics reader calls `replica.status()` once per collection. The term,
+leader flag, apply lag and snapshot index come from that one observation.
+Closing `gauges` unregisters the callback before the replica stops.
+
+For coordination, pass `shop.traceExchanges(endpoint)` to
+`Coordination.connect`. Each exchange runs in the caller's trace. Use
+fixed operation names. Keep order IDs, commands, replies and exception
+messages out of telemetry. A failed span means the caller saw a failure.
+The order may still commit.
+
+The client jars have no OpenTelemetry dependency. The
+[example tests](src/test/java/org/quorumkit/shop/ShopTelemetryTest.java)
+collect spans and metrics in memory. Run them from `java/` with
+`./gradlew test --tests org.quorumkit.shop.ShopTelemetryTest`.
+
 ## Check a change
 
 After `./gradlew build`, run `./test-guide.sh` to check the programs in the

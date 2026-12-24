@@ -40,6 +40,9 @@ public final class Coordination {
   private Coordination() {}
 
   /// Carry one JSON request and reply. Forward interruption and the remaining deadline.
+  ///
+  /// To trace a session, wrap the endpoint before calling [Coordination#connect(Endpoint)]. Start a
+  /// span for each exchange on the calling thread. Keep the request and reply out of the span.
   @FunctionalInterface
   public interface Endpoint {
     /// Return one JSON reply or fail the request before its deadline.

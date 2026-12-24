@@ -2,6 +2,7 @@
 java = "25"
 jackson = "3.3.1"
 junit = "6.1.3"
+openTelemetry = "1.69.1"
 
 checker = "4.5.0"
 errorProne = "2.54.0"
@@ -20,6 +21,10 @@ jackson = { module = "tools.jackson.core:jackson-databind", version.ref = "jacks
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+opentelemetry-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "openTelemetry" }
+opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
 
 annotations = { module = "com.google.errorprone:error_prone_annotations", version.ref = "errorProne" }
 checker-processor = { module = "org.checkerframework:checker", version.ref = "checker" }
