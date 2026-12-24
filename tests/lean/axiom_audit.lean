@@ -1,6 +1,7 @@
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
+import QuorumKit.ABD.History
 import QuorumKit.Paxos.History
 import QuorumKit.Raft.History
 
@@ -20,7 +21,7 @@ private def allowedImport (source target : Name) : Bool :=
 
   if foundation source then foundation target
   else if specification source then foundation target || specification target
-  else [`QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
+  else [`QuorumKit.ABD, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -30,7 +31,11 @@ private def allowedImport (source target : Name) : Bool :=
     else localRule source && (foundation target ||
       (localRule target && !history target && !native.isPrefixOf target))
 
--- Both protocols can use the same math. Neither can borrow the other's rules or proofs.
+-- Each protocol can use the same math. Its rules and proofs stay local.
+#guard !allowedImport `QuorumKit.ABD.Client `QuorumKit.ABD.History.Read
+#guard !allowedImport `QuorumKit.ABD.Server `QuorumKit.Specification.AtomicRegister
+#guard !allowedImport `QuorumKit.ABD.History.Read `QuorumKit.Paxos.Quorum
+#guard !allowedImport `QuorumKit.Raft.Vote `QuorumKit.ABD.Server
 #guard !allowedImport `QuorumKit.Paxos.Acceptor `QuorumKit.Raft.Vote
 #guard !allowedImport `QuorumKit.Raft.History `QuorumKit.Paxos.History
 #guard !allowedImport `QuorumKit.Paxos.Native `QuorumKit.Paxos.History.Agreement

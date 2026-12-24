@@ -1,0 +1,9 @@
+import QuorumKit.ABD.Client
+
+/-!
+# An atomic register
+
+Can Bo announce a name that only one server has seen? Run
+`examples/abd/Sign.lean` and follow the write-back in `ABD.Client`.
+Import `QuorumKit.ABD.History` to check what reaches the next reader.
+-/
