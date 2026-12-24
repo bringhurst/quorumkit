@@ -10,6 +10,9 @@ machine only after the vote survives a crash.
   Keep the participant type general. Check voter IDs and duplicates in Raft.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
+- `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
+  and write-back. Read `Specification/AtomicRegister.lean` for the caller's
+  contract and `ABD/History/Read.lean` for the quorum witness.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.
@@ -100,8 +103,8 @@ both. Mention a test when it explains the bug, a risk or a gap in coverage.
 
 Run commands from the repository root unless a command changes directory.
 
-- `lake build QuorumKit.Paxos.History QuorumKit.Raft.History` checks both
-  protocols. Each history can use its own rules and the shared mathematics.
+- Build each protocol's history, for example `lake build QuorumKit.ABD.History`.
+  A history can use its own rules, specifications and shared mathematics.
   `lake build HistoryTests` checks the scenarios.
 - `./test.sh` builds the native archive, replays the proofs, audits imports
   and axioms, runs the Lean examples and tests the C ABI and C++ driver.
