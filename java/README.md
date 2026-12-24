@@ -82,9 +82,12 @@ leaders, partitions, stale terms, snapshot transfer and membership changes.
 
 ## Try the same sale on Paxos
 
-[Run the shop on both logs](../website/docs/java/lost-receipt.md). Both
-use `org.quorumkit.machine.StateMachine`. In the Paxos run, let two peers
-write down Steve, then crash the proposer before it hears the second vote.
+Give [two tills](../website/docs/java/two-tills.md) the same
+`org.quorumkit.machine.StateMachine`. Each keeps its own total.
+
+Now [lose the receipt](../website/docs/java/lost-receipt.md). Let two
+Paxos peers write down Steve, then crash the proposer before it hears
+the second vote.
 
 Start with [Paxos.majority](src/main/java/org/quorumkit/paxos/Paxos.java)
 or choose separate prepare and accept counts. Open one peer per store.
