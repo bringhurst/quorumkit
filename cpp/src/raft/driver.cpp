@@ -122,9 +122,9 @@ std::error_code Driver::GetView(ReplicaView& view) const {
   }
 
   Role role = Role::kFollower;
-  if (status.role == QUORUMKIT_LEADER) {
+  if (status.role == QUORUMKIT_RAFT_LEADER) {
     role = Role::kLeader;
-  } else if (status.role == QUORUMKIT_CANDIDATE) {
+  } else if (status.role == QUORUMKIT_RAFT_CANDIDATE) {
     role = Role::kCandidate;
   }
 
@@ -138,7 +138,7 @@ std::error_code Driver::GetView(ReplicaView& view) const {
           .applied = applied_,
           .snapshot = replica_->SnapshotPosition(),
           .changing_voters = replica_->ChangingVoters(),
-          .leader_ready = status.role == QUORUMKIT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
+          .leader_ready = status.role == QUORUMKIT_RAFT_LEADER && leader_barrier_ != 0 && applied_ >= leader_barrier_,
           .transferring = TransferInProgress(),
           .read_only = replica_->ReadOnly(status),
           .replication = role == Role::kLeader ? replica_->ReplicationView() : std::vector<PeerReplication>{}};
@@ -201,7 +201,7 @@ void Driver::ObserveFollowing(const Status& status) {
   }
 
   std::optional<Following> current;
-  if (status.role == QUORUMKIT_FOLLOWER) {
+  if (status.role == QUORUMKIT_RAFT_FOLLOWER) {
     if (auto peer = replica_->KnownLeader()) {
       current = Following{.peer = std::move(*peer), .term = status.hard_state.term};
     }
@@ -214,7 +214,7 @@ void Driver::ObserveFollowing(const Status& status) {
 }
 
 void Driver::ObserveRoleChange(const Status& before, const Status& after, bool reset_election) {
-  const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
+  const bool stepped_down = before.role == QUORUMKIT_RAFT_LEADER && after.role != QUORUMKIT_RAFT_LEADER;
   if (stepped_down) {
     leader_barrier_ = 0;
     transfer_.reset();
@@ -230,11 +230,11 @@ void Driver::ObserveRoleChange(const Status& before, const Status& after, bool r
     catchup_deadline_.reset();
   }
 
-  if (after.role != QUORUMKIT_FOLLOWER) {
+  if (after.role != QUORUMKIT_RAFT_FOLLOWER) {
     campaign_deadline_.reset();
   }
 
-  if (after.role != QUORUMKIT_CANDIDATE && after.pre_vote_term == 0) {
+  if (after.role != QUORUMKIT_RAFT_CANDIDATE && after.pre_vote_term == 0) {
     pending_votes_.clear();
   }
 
@@ -292,14 +292,14 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     return result;
   }
 
-  const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
+  const bool became_leader = before.role != QUORUMKIT_RAFT_LEADER && after.role == QUORUMKIT_RAFT_LEADER;
   if (became_leader) {
     if (auto ec = StartLeadership()) {
       return ec;
     }
   }
 
-  if (after.role == QUORUMKIT_LEADER) {
+  if (after.role == QUORUMKIT_RAFT_LEADER) {
     UpdateQuorumDeadline(became_leader);
   }
 
@@ -315,7 +315,7 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
     return QueueTransfer(after.hard_state.term);
   }
 
-  if (after.role == QUORUMKIT_CANDIDATE &&
+  if (after.role == QUORUMKIT_RAFT_CANDIDATE &&
       (before.role != after.role || before.hard_state.term != after.hard_state.term)) {
     return QueueVotes(false);
   }
@@ -350,7 +350,7 @@ std::error_code Driver::ApplyCommitted() {
 }
 
 std::error_code Driver::CheckLeader(uint64_t expected_term, Status before) const {
-  if (before.role != QUORUMKIT_LEADER || before.hard_state.term != expected_term) {
+  if (before.role != QUORUMKIT_RAFT_LEADER || before.hard_state.term != expected_term) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 

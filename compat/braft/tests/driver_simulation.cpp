@@ -184,7 +184,7 @@ void Cluster::RunDisjointVoterHandoff() {
   }
 
   for (std::size_t i = 0; i < initial.size(); ++i) {
-    Check(View(i).status.role != QUORUMKIT_LEADER, "a removed voter stayed leader");
+    Check(View(i).status.role != QUORUMKIT_RAFT_LEADER, "a removed voter stayed leader");
     Check(!Applied("new quorum", i), "a removed voter applied a command across the partition");
   }
 

@@ -1,7 +1,7 @@
 #include <lean/lean.h>
 #include <pthread.h>
 
-#include "quorumkit.h"
+#include "quorumkit/runtime.h"
 
 // Lean generates this entry point from the QuorumKit root module.
 lean_obj_res initialize_quorumkit_QuorumKit(uint8_t builtin);

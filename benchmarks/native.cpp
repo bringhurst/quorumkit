@@ -46,7 +46,7 @@ void CommitSuffix(benchmark::State& state) {
   }
 
   const auto elected = leader.ReceiveVoteReply({.peer = 2, .request_term = 1, .term = 1, .granted = true});
-  if (elected.role != QUORUMKIT_LEADER) {
+  if (elected.role != QUORUMKIT_RAFT_LEADER) {
     throw std::runtime_error("election failed");
   }
 

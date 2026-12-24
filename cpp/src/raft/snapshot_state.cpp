@@ -61,7 +61,7 @@ std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
   heard_leader_ = std::move(request.route.from);
   result.contact = true;
 
-  if (before.role == QUORUMKIT_LEADER) {
+  if (before.role == QUORUMKIT_RAFT_LEADER) {
     StopReplication();
   }
 
@@ -101,7 +101,7 @@ std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* 
 
   auto pending = std::move(*pending_snapshot_);
   pending_snapshot_.reset();
-  if (pending.term != durable_.term || status.role != QUORUMKIT_FOLLOWER) {
+  if (pending.term != durable_.term || status.role != QUORUMKIT_RAFT_FOLLOWER) {
     return reply(false);
   }
 
@@ -213,7 +213,7 @@ std::error_code ReplicaState::BuildSnapshot(std::string_view peer, protocol::Sna
     return ec;
   }
 
-  if (leader.role != QUORUMKIT_LEADER) {
+  if (leader.role != QUORUMKIT_RAFT_LEADER) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
@@ -255,7 +255,7 @@ std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t i
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER || !HasPendingSnapshot(peer, id)) {
+  if (status.role != QUORUMKIT_RAFT_LEADER || !HasPendingSnapshot(peer, id)) {
     return {};
   }
 

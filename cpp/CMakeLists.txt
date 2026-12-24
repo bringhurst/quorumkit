@@ -40,7 +40,7 @@ target_include_directories(quorumkit_core INTERFACE
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
-target_link_libraries(quorumkit_core INTERFACE QuorumKit::C)
+target_link_libraries(quorumkit_core INTERFACE QuorumKit::RaftC)
 add_library(QuorumKit::Core ALIAS quorumkit_core)
 
 target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::Core $<BUILD_INTERFACE:quorumkit_raft_adapter>)

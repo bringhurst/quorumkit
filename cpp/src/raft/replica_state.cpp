@@ -400,7 +400,7 @@ std::error_code ReplicaState::ReceiveTransfer(const protocol::TransferRequest& r
     if (auto ec = ObserveHigherTerm(request.term)) {
       return ec;
     }
-  } else if (!hold_vote && request.term == durable_.term && status.role == QUORUMKIT_FOLLOWER &&
+  } else if (!hold_vote && request.term == durable_.term && status.role == QUORUMKIT_RAFT_FOLLOWER &&
              heard_leader_term_ == request.term && heard_leader_ == request.route.from && durable_.term < kMaxTerm &&
              HasVoter(voters_, options_.local_peer)) {
     if (auto ec = BeginCampaign(status)) {
@@ -449,7 +449,7 @@ std::error_code ReplicaState::StartCampaign(std::optional<uint64_t> round, Statu
     return ec;
   }
 
-  if (next->role == QUORUMKIT_LEADER) {
+  if (next->role == QUORUMKIT_RAFT_LEADER) {
     StartReplication(*next);
   }
 
@@ -483,7 +483,7 @@ std::error_code ReplicaState::MakeElectionRequest(std::string_view peer, bool pr
     return ec;
   }
 
-  const bool active = pre_vote ? status.pre_vote_term != 0 : status.role == QUORUMKIT_CANDIDATE;
+  const bool active = pre_vote ? status.pre_vote_term != 0 : status.role == QUORUMKIT_RAFT_CANDIDATE;
   if (!active || peer == options_.local_peer || !HasVoter(voters_, peer)) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
@@ -521,9 +521,9 @@ std::error_code ReplicaState::ReceiveElectionReply(std::string_view peer, std::o
   }
 
   if (previous_role != next.role) {
-    if (next.role == QUORUMKIT_LEADER) {
+    if (next.role == QUORUMKIT_RAFT_LEADER) {
       StartReplication(next);
-    } else if (previous_role == QUORUMKIT_LEADER) {
+    } else if (previous_role == QUORUMKIT_RAFT_LEADER) {
       StopReplication();
     }
   }
@@ -561,11 +561,11 @@ std::optional<std::string> ReplicaState::KnownLeader() const {
     return {};
   }
 
-  if (status.role == QUORUMKIT_LEADER) {
+  if (status.role == QUORUMKIT_RAFT_LEADER) {
     return options_.local_peer;
   }
 
-  if (status.role == QUORUMKIT_FOLLOWER && status.pre_vote_term == 0 && heard_leader_term_ == durable_.term &&
+  if (status.role == QUORUMKIT_RAFT_FOLLOWER && status.pre_vote_term == 0 && heard_leader_term_ == durable_.term &&
       !heard_leader_.empty()) {
     return heard_leader_;
   }

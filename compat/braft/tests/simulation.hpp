@@ -253,7 +253,8 @@ class Cluster {
           return voter != peers_.end() && Applied(payload, static_cast<std::size_t>(voter - peers_.begin()));
         });
         const auto status = View(leader).status;
-        return applied || status.role != QUORUMKIT_LEADER || status.hard_state.term != before.status.hard_state.term;
+        return applied || status.role != QUORUMKIT_RAFT_LEADER ||
+               status.hard_state.term != before.status.hard_state.term;
       });
       if (applied) {
         return;
@@ -552,7 +553,7 @@ class Cluster {
       }
 
       const auto& status = view.status;
-      if (status.role != QUORUMKIT_LEADER) {
+      if (status.role != QUORUMKIT_RAFT_LEADER) {
         continue;
       }
 

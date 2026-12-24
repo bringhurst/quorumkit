@@ -80,7 +80,7 @@ std::error_code FollowerReceiver::FinishAppend(std::string_view peer, uint64_t c
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER || !state_->HasPendingAppend(peer, call_id)) {
+  if (status.role != QUORUMKIT_RAFT_LEADER || !state_->HasPendingAppend(peer, call_id)) {
     return {};
   }
 

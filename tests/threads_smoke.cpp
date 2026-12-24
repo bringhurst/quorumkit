@@ -18,7 +18,7 @@ int main() {
 
         const std::array<uint64_t, 1> voters{peer};
         auto status = replica->BeginCampaign({.voters = voters}, peer, 100);
-        assert(status && status->role == QUORUMKIT_LEADER);
+        assert(status && status->role == QUORUMKIT_RAFT_LEADER);
         assert(status->hard_state.term == 2 && status->hard_state.voted_for == peer);
 
         for (uint64_t index = 1; index <= 64; ++index) {

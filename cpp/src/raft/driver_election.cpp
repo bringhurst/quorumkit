@@ -28,7 +28,7 @@ std::optional<TimeMs> Driver::NextDeadline() const {
     return std::nullopt;
   }
 
-  if (status.role != QUORUMKIT_LEADER) {
+  if (status.role != QUORUMKIT_RAFT_LEADER) {
     return ElectionDeadline();
   }
 
@@ -81,7 +81,7 @@ std::error_code Driver::Tick(TimeMs now) {
     return ec;
   }
 
-  if (before.role == QUORUMKIT_LEADER) {
+  if (before.role == QUORUMKIT_RAFT_LEADER) {
     if (!quorum_deadline_) {
       quorum_deadline_ = detail::After(now, options_.election_timeout_ms);
       return QueueAppends();
@@ -97,7 +97,7 @@ std::error_code Driver::Tick(TimeMs now) {
       }
     }
 
-    return before.role == QUORUMKIT_LEADER && now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
+    return before.role == QUORUMKIT_RAFT_LEADER && now >= heartbeat_deadline_ ? QueueAppends() : std::error_code{};
   }
 
   if (now < ElectionDeadline() || HoldingVotes()) {
@@ -133,14 +133,14 @@ std::error_code Driver::UpdateElectionTiming(TimeMs now, uint32_t timeout_ms, ui
     return ec;
   }
 
-  if (campaign && status.role != QUORUMKIT_FOLLOWER) {
+  if (campaign && status.role != QUORUMKIT_RAFT_FOLLOWER) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
   options_.election_timeout_ms = timeout_ms;
   options_.election_jitter_ms = jitter_ms;
   options_.heartbeat_ms = heartbeat_ms;
-  if (status.role == QUORUMKIT_LEADER) {
+  if (status.role == QUORUMKIT_RAFT_LEADER) {
     const auto deadline = detail::After(now, heartbeat_ms);
     heartbeat_deadline_ = std::min(heartbeat_deadline_, deadline);
 

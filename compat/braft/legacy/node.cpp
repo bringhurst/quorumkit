@@ -711,10 +711,10 @@ class NodeImpl final {
 
       view_ = view;
       switch (view.status.role) {
-        case QUORUMKIT_LEADER:
+        case QUORUMKIT_RAFT_LEADER:
           state_ = view.transferring ? STATE_TRANSFERRING : STATE_LEADER;
           break;
-        case QUORUMKIT_CANDIDATE:
+        case QUORUMKIT_RAFT_CANDIDATE:
           state_ = STATE_CANDIDATE;
           break;
         default:

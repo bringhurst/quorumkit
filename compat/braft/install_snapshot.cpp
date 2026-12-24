@@ -3,10 +3,10 @@
 
 #include <utility>
 
-#include "storage/file.hpp"
 #include "packets.hpp"
 #include "peer_endpoint.hpp"
 #include "replica_state.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -266,7 +266,7 @@ std::error_code FollowerReceiver::FinishSnapshot(std::string_view peer, uint64_t
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER || !state_->HasPendingSnapshot(peer, call_id)) {
+  if (status.role != QUORUMKIT_RAFT_LEADER || !state_->HasPendingSnapshot(peer, call_id)) {
     return {};
   }
 

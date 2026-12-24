@@ -36,15 +36,15 @@ bool Driver::ExpectsReply(const RequestToken& token, TimeMs now, const Status& s
         return status.pre_vote_term != 0 && status.pre_vote_term == token.term && status.pre_vote_round == token.round;
       }
 
-      return status.role == QUORUMKIT_CANDIDATE && status.hard_state.term == token.term;
+      return status.role == QUORUMKIT_RAFT_CANDIDATE && status.hard_state.term == token.term;
     }
     case RequestKind::kAppend:
-      return status.role == QUORUMKIT_LEADER && replica_->HasPendingAppend(token.peer, token.id);
+      return status.role == QUORUMKIT_RAFT_LEADER && replica_->HasPendingAppend(token.peer, token.id);
     case RequestKind::kSnapshot:
-      return status.role == QUORUMKIT_LEADER && replica_->HasPendingSnapshot(token.peer, token.id);
+      return status.role == QUORUMKIT_RAFT_LEADER && replica_->HasPendingSnapshot(token.peer, token.id);
     case RequestKind::kTransfer:
-      return status.role == QUORUMKIT_LEADER && transfer_ && now < transfer_->deadline && token.id == transfer_->id &&
-             token.peer == transfer_->peer && token.term == status.hard_state.term;
+      return status.role == QUORUMKIT_RAFT_LEADER && transfer_ && now < transfer_->deadline &&
+             token.id == transfer_->id && token.peer == transfer_->peer && token.term == status.hard_state.term;
   }
 
   return false;

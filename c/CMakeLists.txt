@@ -49,9 +49,9 @@ add_library(quorumkit_native SHARED
 add_dependencies(quorumkit_native quorumkit_lean_build)
 set_target_properties(quorumkit_native PROPERTIES
   C_STANDARD 11
-  SOVERSION 1
+  SOVERSION 2
   BUILD_RPATH "${lean_libdir}"
-  EXPORT_NAME C
+  EXPORT_NAME RaftC
 )
 target_include_directories(quorumkit_native PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
@@ -59,7 +59,7 @@ target_include_directories(quorumkit_native PUBLIC
 )
 target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/include")
 target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
-add_library(QuorumKit::C ALIAS quorumkit_native)
+add_library(QuorumKit::RaftC ALIAS quorumkit_native)
 
 # The Lean archive is an implementation detail of the C library.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")

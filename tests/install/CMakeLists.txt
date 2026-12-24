@@ -6,12 +6,12 @@ add_subdirectory(../support support)
 
 add_executable(installed_c ../vote_smoke.c)
 set_target_properties(installed_c PROPERTIES C_STANDARD 11)
-target_link_libraries(installed_c PRIVATE QuorumKit::C)
+target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
 add_test(NAME installed_c COMMAND installed_c)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
-    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::C>"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::RaftC>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
 endif()
 

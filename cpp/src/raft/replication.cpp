@@ -101,7 +101,7 @@ void ReplicaState::PruneReplicationPeers() {
 }
 
 std::vector<std::string> ReplicaState::ReplicationPeers() const {
-  if (failed_ || replica_.GetStatus().role != QUORUMKIT_LEADER) {
+  if (failed_ || replica_.GetStatus().role != QUORUMKIT_RAFT_LEADER) {
     return {};
   }
 
@@ -136,7 +136,7 @@ std::vector<PeerReplication> ReplicaState::ReplicationView() const {
 }
 
 bool ReplicaState::ReadOnly(Status status) const {
-  if (local_read_only_ || status.role != QUORUMKIT_LEADER) {
+  if (local_read_only_ || status.role != QUORUMKIT_RAFT_LEADER) {
     return local_read_only_;
   }
 
@@ -155,7 +155,7 @@ uint64_t ReplicaState::ConfigurationIndex() const { return configuration_index_;
 
 std::optional<std::string> ReplicaState::PreferredTransferTarget() const {
   Status status;
-  if (GetStatus(status) || status.role != QUORUMKIT_LEADER || ChangingVoters()) {
+  if (GetStatus(status) || status.role != QUORUMKIT_RAFT_LEADER || ChangingVoters()) {
     return {};
   }
 
@@ -177,7 +177,7 @@ std::error_code ReplicaState::BuildTransfer(std::string_view peer, protocol::Tra
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER) {
+  if (status.role != QUORUMKIT_RAFT_LEADER) {
     return NotLeader();
   }
 
@@ -248,7 +248,7 @@ std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::
     return ec;
   }
 
-  if (leader.role != QUORUMKIT_LEADER) {
+  if (leader.role != QUORUMKIT_RAFT_LEADER) {
     return NotLeader();
   }
 
@@ -321,7 +321,7 @@ std::error_code ReplicaState::CancelVoterCatchup() {
     return ec;
   }
 
-  if (leader.role != QUORUMKIT_LEADER || !catching_up_) {
+  if (leader.role != QUORUMKIT_RAFT_LEADER || !catching_up_) {
     return NotLeader();
   }
 
@@ -358,7 +358,7 @@ std::error_code ReplicaState::AdvanceCommit(Status leader) {
     }
 
     leader = replica_.MembershipCommitted(committed_);
-    if (leader.role != QUORUMKIT_LEADER) {
+    if (leader.role != QUORUMKIT_RAFT_LEADER) {
       StopReplication();
       return {};
     }
@@ -437,7 +437,7 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER) {
+  if (status.role != QUORUMKIT_RAFT_LEADER) {
     return NotLeader();
   }
 
@@ -494,7 +494,7 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER) {
+  if (status.role != QUORUMKIT_RAFT_LEADER) {
     return NotLeader();
   }
 
@@ -620,7 +620,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
   }
 
   const auto remote = progress_.find(peer);
-  if (status.role != QUORUMKIT_LEADER || remote == progress_.end()) {
+  if (status.role != QUORUMKIT_RAFT_LEADER || remote == progress_.end()) {
     return {};
   }
 
@@ -707,7 +707,8 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
 
   const auto follower_next = response->last_index ? *response->last_index + 1 : 0;
   const auto conflict_next = ConflictNext(*response, sent.previous, options_.snapshot, terms_);
-  const auto next = quorumkit_append_retry_index(sent.previous + 1, progress.matched, follower_next, conflict_next);
+  const auto next =
+      quorumkit_raft_append_retry_index(sent.previous + 1, progress.matched, follower_next, conflict_next);
   if (next == 0) {
     failed_ = true;
     return CorruptLog();
@@ -761,7 +762,7 @@ std::error_code ReplicaState::CheckLeaderQuorum(std::span<const std::string_view
     return ec;
   }
 
-  if (status.role != QUORUMKIT_LEADER) {
+  if (status.role != QUORUMKIT_RAFT_LEADER) {
     return NotLeader();
   }
 
@@ -778,7 +779,7 @@ std::error_code ReplicaState::CheckLeaderQuorum(std::span<const std::string_view
     return CorruptLog();
   }
 
-  if (after->role != QUORUMKIT_LEADER) {
+  if (after->role != QUORUMKIT_RAFT_LEADER) {
     StopReplication();
   }
 

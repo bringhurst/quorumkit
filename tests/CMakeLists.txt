@@ -8,7 +8,7 @@ find_package(Threads REQUIRED)
 
 add_executable(vote_c vote_smoke.c)
 set_target_properties(vote_c PROPERTIES C_STANDARD 11)
-target_link_libraries(vote_c PRIVATE QuorumKit::C)
+target_link_libraries(vote_c PRIVATE QuorumKit::RaftC)
 add_test(NAME vote_c COMMAND vote_c)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")

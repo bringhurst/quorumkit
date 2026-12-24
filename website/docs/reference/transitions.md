@@ -15,8 +15,8 @@ request would change, then arranges the writes and replies. You can
 ask the same questions from your own event loop.
 
 For C++, link `QuorumKit::Core` and include `quorumkit/replica.hpp`.
-For a language binding, link `QuorumKit::C` and start with
-[`quorumkit.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit.h).
+For a language binding, link `QuorumKit::RaftC` and start with
+[`quorumkit/raft.h`](https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/raft.h).
 `Replica` owns the C handle. Keep its entire lifetime on one thread.
 
 For example, start B with the term and vote you recovered. Give it A's

@@ -47,7 +47,7 @@ shared libraries together and keep the notices in
 
 ## Choose a feature
 
-The default package includes `QuorumKit::C`, `QuorumKit::Core`, and
+The default package includes `QuorumKit::RaftC`, `QuorumKit::Core`, and
 `QuorumKit::QuorumKit`. For the [braft packet driver](../compat/braft/docs/index.md),
 replace `"quorumkit"` in the dependency list with:
 
