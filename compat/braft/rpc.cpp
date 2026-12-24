@@ -11,14 +11,17 @@
 #include <atomic>
 #include <cerrno>
 #include <future>
+#include <new>
 #include <optional>
 #include <utility>
 
 #include "append_entries.pb.h"
+#include "append_limits.hpp"
 #include "cli.pb.h"
 #include "ip_address.hpp"
 #include "request_vote.pb.h"
 #include "rpc_call.hpp"
+#include "rpc_route.hpp"
 #include "snapshot_transfer.pb.h"
 #include "storage_meta.pb.h"
 
@@ -152,8 +155,12 @@ class IncomingCall final {
 
 class Service final : public pb::Service {
  public:
-  Service(const pb::ServiceDescriptor& descriptor, std::size_t method_base, AddressedRpcDispatch dispatch)
-      : descriptor_(descriptor), method_base_(method_base), dispatch_(std::move(dispatch)) {}
+  Service(const pb::ServiceDescriptor& descriptor, std::size_t method_base, AddressedRpcDispatch dispatch,
+          detail::ResolveRoute resolve)
+      : descriptor_(descriptor),
+        method_base_(method_base),
+        dispatch_(std::move(dispatch)),
+        resolve_(std::move(resolve)) {}
 
   const pb::ServiceDescriptor* GetDescriptor() override { return &descriptor_; }
 
@@ -174,16 +181,16 @@ class Service final : public pb::Service {
       return;
     }
 
-    RpcPacket packet;
-    if (!request->SerializeToString(&packet.body)) {
-      controller->SetFailed("Invalid QuorumKit RPC request");
+    std::shared_ptr<IncomingCall> call;
+    try {
+      call = std::make_shared<IncomingCall>(brpc_controller, *response, done);
+    } catch (const std::bad_alloc&) {
+      brpc_controller.SetFailed(ENOMEM, "Could not allocate the RPC call");
       return;
     }
 
-    packet.attachment = brpc_controller.request_attachment().to_string();
-    const auto id = static_cast<RpcMethod>(method_base_ + static_cast<std::size_t>(method->index()));
-    auto call = std::make_shared<IncomingCall>(brpc_controller, *response, done);
     guard.release();
+    const auto id = static_cast<RpcMethod>(method_base_ + static_cast<std::size_t>(method->index()));
     try {
       RpcAddress address{
           .remote_ip = detail::IpAddress(brpc_controller.remote_side()), .group = {}, .sender = {}, .recipient = {}};
@@ -211,8 +218,38 @@ class Service final : public pb::Service {
         }
       }
 
-      dispatch_(id, address, std::move(packet),
-                [call](std::error_code ec, RpcPacket reply) { call->Complete(ec, reply); });
+      std::shared_ptr<const detail::ReplicaRoute> route;
+      if (resolve_) {
+        if (auto ec = resolve_(id, address, route)) {
+          call->Complete(ec, {});
+          return;
+        }
+      }
+
+      const auto& attachment = brpc_controller.request_attachment();
+      if (id == RpcMethod::kAppendEntries) {
+        const auto limits = route ? route->append_limits : AppendEntriesLimits{};
+        if (!detail::FitsAppendLimits(*request, attachment.size(), limits)) {
+          call->Complete(std::make_error_code(std::errc::message_size), {});
+          return;
+        }
+      }
+
+      RpcPacket packet;
+      if (!request->SerializeToString(&packet.body)) {
+        call->Complete(std::make_error_code(std::errc::invalid_argument), {});
+        return;
+      }
+
+      packet.attachment = attachment.to_string();
+      auto reply = [call](std::error_code ec, RpcPacket response) { call->Complete(ec, response); };
+      if (route) {
+        route->dispatch(id, std::move(packet), std::move(reply));
+      } else {
+        dispatch_(id, address, std::move(packet), std::move(reply));
+      }
+    } catch (const std::bad_alloc&) {
+      call->Complete(std::make_error_code(std::errc::not_enough_memory), {});
     } catch (...) {
       call->Complete(std::make_error_code(std::errc::io_error), {});
     }
@@ -222,6 +259,7 @@ class Service final : public pb::Service {
   const pb::ServiceDescriptor& descriptor_;
   std::size_t method_base_;
   AddressedRpcDispatch dispatch_;
+  detail::ResolveRoute resolve_;
 };
 
 class OutgoingCall final : public pb::Closure {
@@ -256,13 +294,15 @@ class OutgoingCall final : public pb::Closure {
   RpcReply reply_;
 };
 
-std::unique_ptr<pb::Service> MakeService(RpcMethod first_method, AddressedRpcDispatch dispatch) {
+std::unique_ptr<pb::Service> MakeService(RpcMethod first_method, AddressedRpcDispatch dispatch,
+                                         detail::ResolveRoute resolve = {}) {
   const auto* method = RpcSchema().Method(first_method);
-  if (method == nullptr || !dispatch) {
+  if (method == nullptr || (!dispatch && !resolve)) {
     return nullptr;
   }
 
-  return std::make_unique<Service>(*method->service(), static_cast<std::size_t>(first_method), std::move(dispatch));
+  return std::make_unique<Service>(*method->service(), static_cast<std::size_t>(first_method), std::move(dispatch),
+                                   std::move(resolve));
 }
 
 AddressedRpcDispatch IgnoreAddress(RpcDispatch dispatch) {
@@ -287,6 +327,10 @@ std::unique_ptr<pb::Service> MakeFileRpcService(RpcDispatch dispatch) {
 
 std::unique_ptr<pb::Service> MakeAddressedRaftRpcService(AddressedRpcDispatch dispatch) {
   return MakeService(RpcMethod::kPreVote, std::move(dispatch));
+}
+
+std::unique_ptr<pb::Service> detail::MakeRoutedRaftRpcService(ResolveRoute resolve) {
+  return MakeService(RpcMethod::kPreVote, {}, std::move(resolve));
 }
 
 std::unique_ptr<pb::Service> MakeAddressedFileRpcService(AddressedRpcDispatch dispatch) {

@@ -457,7 +457,7 @@ void LimitWaitingRpcBytes() {
                                                         .group_id = kGroup,
                                                         .local_peer = local,
                                                         .snapshot_voters = {.peers = {sender, local}, .old_peers = {}}},
-                                            .driver = {.election_timeout_ms = 30000},
+                                            .driver = {.election_timeout_ms = 30000, .max_entries_per_append = 1},
                                             .max_queued_rpc_bytes = packet.body.size() + packet.attachment.size()},
                                            {.apply = [](auto, const auto&) { return std::error_code{}; }}, error);
   Check(error, "open replica with room for one packet");
@@ -496,6 +496,18 @@ void LimitWaitingRpcBytes() {
   auto a = send();
   auto b = send();
   const auto early = first_reply.wait_for(kWait);
+
+  // A full queue returns ENOBUFS. Check the route's entry limit first.
+  auto* extra = append.add_entries();
+  extra->set_term(5);
+  extra->set_type(braft::ENTRY_TYPE_NO_OP);
+
+  const compat::RpcPacket oversized{.body = append.SerializeAsString(), .attachment = payload};
+  compat::RpcPacket response;
+  Require(compat::detail::CallRpc(channel, compat::RpcMethod::kAppendEntries, oversized, response) ==
+              std::errc::message_size,
+          "reject two entries before queueing the append");
+
   release.set_value();
   Require(early == std::future_status::ready && first_reply.get() == std::errc::no_buffer_space,
           "reject the excess packet while the worker is busy");

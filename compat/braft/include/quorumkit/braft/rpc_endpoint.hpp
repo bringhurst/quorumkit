@@ -3,6 +3,7 @@
 
 #include <optional>
 
+#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/rpc.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
@@ -40,9 +41,11 @@ class RpcEndpoint final {
   // the callback can still call it. Dispatch should hold only a weak link
   // to the replica queue. Release all queued replies before destruction.
   // The optional leader callback can run concurrently on RPC workers.
-  // A route with accept_cli off still serves Raft RPCs.
+  // A route with accept_cli off still serves Raft RPCs. Check append limits
+  // before copying the request into a packet for the replica queue.
   [[nodiscard]] Lease Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
-                               LookupLeader leader = {}, bool accept_cli = true);
+                               LookupLeader leader = {}, bool accept_cli = true,
+                               AppendEntriesLimits append_limits = {});
 
   // The request token holds the returned reader lease. The host keeps the
   // snapshot directory while a reader can use it.

@@ -14,17 +14,14 @@
 #include "cli.pb.h"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
+#include "rpc_route.hpp"
 
 namespace quorumkit::braft {
 namespace {
 
 using ReplicaKey = std::pair<std::string, std::string>;
 
-struct ReplicaRoute {
-  RpcDispatch dispatch;
-  RpcEndpoint::LookupLeader leader;
-  bool accept_cli;
-};
+using detail::ReplicaRoute;
 
 struct Routes {
   std::atomic<bool> closed = false;
@@ -210,27 +207,22 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Attach(brpc::Server& server, Authorize
   impl->server = &server;
   const std::weak_ptr<Routes> weak = impl->routes;
   auto policy = std::make_shared<const Authorize>(std::move(authorize));
-  auto raft = MakeAddressedRaftRpcService(
-      [weak, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
+
+  auto raft = detail::MakeRoutedRaftRpcService(
+      [weak, policy](RpcMethod method, const RpcAddress& from, std::shared_ptr<const ReplicaRoute>& route) {
         const auto routes = weak.lock();
         if (!routes || routes->closed) {
-          done(Closed(), {});
-          return;
+          return Closed();
         }
 
         if (!(*policy)(method, from)) {
-          done(Denied(), {});
-          return;
+          return Denied();
         }
 
-        const auto route = Find(*routes, &Routes::replicas, ReplicaKey{from.group, from.recipient});
-        if (!route) {
-          done(NotFound(), {});
-          return;
-        }
-
-        route->dispatch(method, std::move(packet), std::move(done));
+        route = Find(*routes, &Routes::replicas, ReplicaKey{from.group, from.recipient});
+        return route ? std::error_code{} : NotFound();
       });
+
   auto files = MakeAddressedFileRpcService(
       [weak, policy](RpcMethod method, const RpcAddress& from, RpcPacket packet, RpcReply done) {
         const auto routes = weak.lock();
@@ -290,15 +282,15 @@ std::unique_ptr<RpcEndpoint> RpcEndpoint::Attach(brpc::Server& server, Authorize
 std::string RpcEndpoint::Address() const { return butil::endpoint2str(impl_->server->listen_address()).c_str(); }
 
 RpcEndpoint::Lease RpcEndpoint::Register(std::string group, std::string peer, RpcDispatch dispatch, std::error_code& ec,
-                                         LookupLeader leader, bool accept_cli) {
-  if (!detail::ValidId(group) || !detail::ValidId(peer) || !dispatch) {
+                                         LookupLeader leader, bool accept_cli, AppendEntriesLimits append_limits) {
+  if (!detail::ValidId(group) || !detail::ValidId(peer) || !dispatch || !append_limits.Valid()) {
     ec = Invalid();
     return {};
   }
 
-  auto lease =
-      Add(impl_->routes, &Routes::replicas, ReplicaKey{std::move(group), std::move(peer)},
-          std::make_shared<const ReplicaRoute>(ReplicaRoute{std::move(dispatch), std::move(leader), accept_cli}));
+  auto route = std::make_shared<const ReplicaRoute>(
+      ReplicaRoute{std::move(dispatch), std::move(leader), accept_cli, append_limits});
+  auto lease = Add(impl_->routes, &Routes::replicas, ReplicaKey{std::move(group), std::move(peer)}, std::move(route));
   ec = lease ? std::error_code{} : std::make_error_code(std::errc::address_in_use);
   return lease;
 }
