@@ -1,11 +1,14 @@
-Use the Raft driver from CMake:
+Choose a C++20 driver from CMake:
 
     find_package(QuorumKit CONFIG REQUIRED)
-    target_link_libraries(main PRIVATE QuorumKit::Raft)
+    target_link_libraries(main PRIVATE QuorumKit::Paxos)
 
-Include quorumkit/raft/driver.hpp. For individual transitions, link
-QuorumKit::RaftC from C or QuorumKit::RaftCore from C++. Deploy the
-Lean shared library next to the QuorumKit shared library.
+Include quorumkit/paxos/driver.hpp. For Raft, link QuorumKit::Raft
+and include quorumkit/raft/driver.hpp.
+
+The C targets are QuorumKit::PaxosC and QuorumKit::RaftC.
+QuorumKit::RaftCore wraps individual Raft transitions in C++.
+Deploy the Lean shared library next to the QuorumKit shared library.
 
 With the braft feature:
 

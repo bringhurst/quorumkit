@@ -1,11 +1,11 @@
-# The C ABI loads the Lean runtime. The C++ driver is a static archive.
+# The C ABI loads the Lean runtime. Each C++ driver ships as a static archive.
 vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)
 
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO bringhurst/quorumkit
-    REF 91844601d72c4869c17d5e89baadf69f8262b67e
-    SHA512 7f7f2b421efcc309d37d765bc25f9a64dccbcc3ac2a34d2147058cb85eef226c114a90a38a46f590b264e3e45e870c767f609ba99a9b3de59cf01ffe295668f8
+    REF 7232e3021d3058d7dea62fc4ec5920229849872a
+    SHA512 062131d215c2b7c0a83dd5b4560790dd7cc4e87c79ab4edcf44f37322a7e0b2d8439031ddb454f9207648446a5196e22913ab538c37214fb4cfb6e3234105fb1
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS feature_options
