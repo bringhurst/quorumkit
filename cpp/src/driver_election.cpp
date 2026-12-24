@@ -41,11 +41,13 @@ std::optional<TimeMs> Driver::NextDeadline() const {
 }
 
 void Driver::ResetElection() {
+  // SplitMix64 gives each peer a repeatable sequence for replaying elections.
   random_state_ += 0x9e3779b97f4a7c15ULL;
   auto sample = random_state_;
   sample = (sample ^ (sample >> 30)) * 0xbf58476d1ce4e5b9ULL;
   sample = (sample ^ (sample >> 27)) * 0x94d049bb133111ebULL;
   sample ^= sample >> 31;
+
   const auto jitter = sample % (static_cast<uint64_t>(options_.election_jitter_ms) + 1);
   election_deadline_ = detail::After(now_, options_.election_timeout_ms + jitter);
 }
@@ -191,6 +193,9 @@ std::error_code Driver::ReceiveVote(TimeMs now, const protocol::VoteRequest& req
 
   protocol::VoteResponse response{};
   const auto result = replica_->Vote(request, response, pre_vote, HoldingVotes());
+
+  // A pre-vote promises nothing. Resetting the timer for one would let
+  // a peer postpone elections without ever starting a real campaign.
   if (auto ec = EndEvent(before, result, !pre_vote && response.granted)) {
     return ec;
   }

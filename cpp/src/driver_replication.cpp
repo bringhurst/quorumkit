@@ -58,6 +58,9 @@ std::error_code Driver::AppendProposal(TimeMs now, uint64_t expected_term, Entry
   }
 
   const auto ec = replica_->AppendLocal(kind, payload, position);
+
+  // A single voter can apply this entry in EndEvent. Give the host the
+  // index first so it can match the apply callback to the proposal.
   if (!ec && appended) {
     appended(position);
   }
@@ -209,11 +212,14 @@ std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest reques
     return EndEvent(before, ec);
   }
 
+  // The worker can outlive the driver. It owns the entries and holds
+  // the store open until the write finishes. The driver keeps the plan.
   AppendWrite job;
   job.ticket_ = std::make_shared<const AppendWrite::Ticket>();
   job.run_ = [store = replica_->PinStorage(), writes = plan->writes, entries = std::move(request.entries)] {
     return writes.Run(*store, EntryViews(entries));
   };
+
   pending_append_ =
       std::make_unique<PendingAppend>(PendingAppend{job.ticket_, before, std::move(request.header), std::move(*plan)});
   write = std::move(job);

@@ -46,6 +46,9 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const S
   protocol::SnapshotResponse response;
   const auto old_commit = replica_->CommitIndex();
   const auto result = replica_->InstallSnapshot(id, stage, response);
+
+  // Loading the image already applied this prefix. Skip it when
+  // EndEvent delivers the remaining entries to the application.
   if (!result && replica_->CommitIndex() > old_commit) {
     applied_ = replica_->CommitIndex();
   }

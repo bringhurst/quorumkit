@@ -334,7 +334,12 @@ class Driver final {
   [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
   [[nodiscard]] std::error_code CheckQuorum();
   [[nodiscard]] std::error_code ApplyCommitted();
+
+  void ObserveRoleChange(const Status& before, const Status& after, bool reset_election);
   void ObserveFollowing(const Status& status);
+  [[nodiscard]] std::error_code StartLeadership();
+  void UpdateQuorumDeadline(bool became_leader);
+
   void ResetElection();
   [[nodiscard]] TimeMs ElectionDeadline() const;
   [[nodiscard]] bool HoldingVotes() const;

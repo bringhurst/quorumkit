@@ -213,17 +213,7 @@ void Driver::ObserveFollowing(const Status& status) {
   }
 }
 
-std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
-  Status after;
-  if (auto ec = GetStatus(after)) {
-    stop_error_ = result ? result : ec;
-    transfer_.reset();
-    catchup_deadline_.reset();
-    outgoing_.clear();
-    pending_votes_.clear();
-    return stop_error_;
-  }
-
+void Driver::ObserveRoleChange(const Status& before, const Status& after, bool reset_election) {
   const bool stepped_down = before.role == QUORUMKIT_LEADER && after.role != QUORUMKIT_LEADER;
   if (stepped_down) {
     leader_barrier_ = 0;
@@ -249,36 +239,68 @@ std::error_code Driver::EndEvent(Status before, std::error_code result, bool res
   }
 
   ObserveFollowing(after);
+}
+
+std::error_code Driver::StartLeadership() {
+  last_contact_.clear();
+
+  // Committing an entry in our term also commits the prefix we inherited.
+  // Reads wait until the application has reached this entry.
+  LogPosition noop;
+  if (auto ec = replica_->AppendLocal(EntryKind::kNoOp, {}, noop)) {
+    stop_error_ = ec;
+    outgoing_.clear();
+    return ec;
+  }
+
+  leader_barrier_ = noop.index;
+  return {};
+}
+
+void Driver::UpdateQuorumDeadline(bool became_leader) {
+  const auto configuration = replica_->ConfigurationIndex();
+  const bool entered_joint =
+      configuration != quorum_configuration_index_ && !replica_->LatestVoters().old_peers.empty();
+
+  if (entered_joint) {
+    // We sampled the clock before writing the joint entry. Start the timeout
+    // on the next tick so both sets of voters get a full interval to reply.
+    quorum_deadline_.reset();
+  } else if (became_leader) {
+    quorum_deadline_ = detail::After(now_, options_.election_timeout_ms);
+  }
+
+  quorum_configuration_index_ = configuration;
+}
+
+std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
+  Status after;
+  if (auto ec = GetStatus(after)) {
+    // A failed write can leave memory and disk out of sync. Drop every
+    // queued request and report the original error until the host reopens.
+    stop_error_ = result ? result : ec;
+    transfer_.reset();
+    catchup_deadline_.reset();
+    outgoing_.clear();
+    pending_votes_.clear();
+    return stop_error_;
+  }
+
+  // A request can advance the term even if the operation fails.
+  ObserveRoleChange(before, after, reset_election);
   if (result) {
     return result;
   }
 
   const bool became_leader = before.role != QUORUMKIT_LEADER && after.role == QUORUMKIT_LEADER;
   if (became_leader) {
-    last_contact_.clear();
-    LogPosition noop;
-    if (auto ec = replica_->AppendLocal(EntryKind::kNoOp, {}, noop)) {
-      stop_error_ = ec;
-      outgoing_.clear();
+    if (auto ec = StartLeadership()) {
       return ec;
     }
-
-    leader_barrier_ = noop.index;
   }
 
   if (after.role == QUORUMKIT_LEADER) {
-    const auto configuration = replica_->ConfigurationIndex();
-    const bool entered_joint =
-        configuration != quorum_configuration_index_ && !replica_->LatestVoters().old_peers.empty();
-    if (entered_joint) {
-      // The call's clock sample predates the joint write. Arm the check
-      // on the next tick, when the new quorum can answer fresh appends.
-      quorum_deadline_.reset();
-    } else if (became_leader) {
-      quorum_deadline_ = detail::After(now_, options_.election_timeout_ms);
-    }
-
-    quorum_configuration_index_ = configuration;
+    UpdateQuorumDeadline(became_leader);
   }
 
   if (auto ec = ApplyCommitted()) {
@@ -309,6 +331,7 @@ std::error_code Driver::ApplyCommitted() {
   while (applied_ < replica_->CommitIndex()) {
     const auto index = applied_ + 1;
     LogEntry record;
+
     auto ec = replica_->ReadCommitted(index, record);
     if (!ec) {
       ec = apply_(index, std::move(record));

@@ -93,6 +93,8 @@ std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, Read
     return std::make_error_code(std::errc::resource_unavailable_try_again);
   }
 
+  // An old reply can arrive during this read. Count only requests
+  // numbered after this point so each voter heard from us during the read.
   const auto sent_through = replica_->ReplicationSequence();
   if (auto ec = QueueAppends()) {
     return ec;

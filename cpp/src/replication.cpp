@@ -683,6 +683,8 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
       }
     }
 
+    // The follower may have a longer suffix from another leader. This
+    // reply confirms only the entries covered by our request.
     progress.confirmed = true;
     progress.probing = false;
     progress.matched = std::max(progress.matched, sent.last);
@@ -690,6 +692,7 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     return AdvanceCommit(status);
   }
 
+  // A later batch can succeed before this rejection arrives.
   if (progress.confirmed && sent.last <= progress.matched) {
     return {};
   }

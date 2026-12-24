@@ -55,6 +55,8 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Reply* reply, TimeMs transport_send_ms) {
+  // A reopened driver can reuse a term and request number. Discard a
+  // previous driver's reply before its timestamp can advance our clock.
   if (token.origin != origin_) {
     return {};
   }
@@ -100,6 +102,8 @@ std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const Re
       }
 
       if (!result && contact) {
+        // A delayed reply tells us the peer was alive when it processed
+        // the request. Use the queue time as the earliest possible contact.
         auto& contact_at = last_contact_[token.peer];
         contact_at = std::max(contact_at, token.queued_at);
       }

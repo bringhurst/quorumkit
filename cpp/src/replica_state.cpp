@@ -182,9 +182,13 @@ std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protoco
       granted = replica_.PreVote(request.term, request.last_log);
     } else {
       const auto candidate = PeerNumber(request.route.from);
+
+      // RequestVote changes the in-memory vote. A failed sync can leave
+      // either vote on disk. Only recovery can tell us which one to honor.
       failed_ = true;
       const auto result =
           replica_.RequestVote({.term = request.term, .candidate = candidate, .last_log = request.last_log});
+
       if (auto ec = Persist(result.hard_state)) {
         return ec;
       }
@@ -438,6 +442,8 @@ std::error_code ReplicaState::StartCampaign(std::optional<uint64_t> round, Statu
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
+  // A single voter can win here. Its self vote must reach disk before
+  // the driver can act as leader or ask another voter for a grant.
   failed_ = true;
   if (auto ec = Persist(next->hard_state)) {
     return ec;
