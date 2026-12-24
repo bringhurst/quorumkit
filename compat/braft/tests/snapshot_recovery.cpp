@@ -146,6 +146,17 @@ void CheckSnapshotTransferLimits() {
   std::filesystem::remove_all(pattern);
 }
 
+std::shared_ptr<const compat::SnapshotRateLimit> CountSnapshotBytes(std::size_t& charged) {
+  auto limit = std::make_shared<compat::SnapshotRateLimit>();
+  limit->reserve = [&charged](std::size_t requested) {
+    charged += requested;
+    return requested;
+  };
+
+  limit->return_unused = [&charged](std::size_t reserved, std::size_t used, auto) { charged -= reserved - used; };
+  return limit;
+}
+
 void ServeExternalPayload() {
   const compat::SnapshotManifest manifest{
       .index = 4,
@@ -153,23 +164,33 @@ void ServeExternalPayload() {
       .peers = {"127.0.0.1:5000:0"},
       .old_peers = {},
       .files = {{.name = "nested/payload", .user_meta = "file metadata", .source = {}, .checksum = {}}}};
+
   auto bytes = std::make_shared<const std::string>("snapshot data");
   std::weak_ptr<const std::string> pinned = bytes;
   unsigned opened = 0;
+  bool fail_read = true;
+  std::size_t charged = 0;
+
   std::error_code ec;
   auto reader = compat::SnapshotFiles::Open(
       manifest,
-      [bytes, &opened](std::string_view name, compat::SnapshotFiles::Payload& file) {
+      [bytes, &opened, &fail_read](std::string_view name, compat::SnapshotFiles::Payload& file) {
         assert(name == "nested/payload");
         ++opened;
-        file = {.size = bytes->size(), .read = [bytes](uint64_t offset, std::span<char> out) {
-                  assert(offset <= bytes->size() && out.size() <= bytes->size() - offset);
-                  std::ranges::copy(std::string_view(*bytes).substr(offset, out.size()), out.begin());
-                  return std::error_code{};
-                }};
+
+        file.size = bytes->size();
+        file.read = [bytes, &fail_read](uint64_t offset, std::span<char> out) {
+          if (fail_read) {
+            return std::make_error_code(std::errc::io_error);
+          }
+
+          assert(offset <= bytes->size() && out.size() <= bytes->size() - offset);
+          std::ranges::copy(std::string_view(*bytes).substr(offset, out.size()), out.begin());
+          return std::error_code{};
+        };
         return std::error_code{};
       },
-      {.reader_id = 5, .max_chunk_bytes = 4}, ec);
+      {.reader_id = 5, .max_chunk_bytes = 4, .rate_limit = CountSnapshotBytes(charged)}, ec);
   assert(reader && !ec);
   bytes.reset();
   assert(!pinned.expired());
@@ -191,10 +212,17 @@ void ServeExternalPayload() {
     result.append(piece.data);
     return std::error_code{};
   };
+
   uint64_t size = 0;
+  assert(stream.ReadFile("nested/payload", 32, write, size) == std::errc::io_error);
+  assert(charged == 0 && opened == 1);
+
+  fail_read = false;
   assert(!stream.ReadFile("nested/payload", 32, write, size));
-  assert(result == "snapshot data" && size == result.size() && opened == 4);
-  assert(stream.ReadFile("other-file", 32, write, size) == std::errc::operation_not_permitted && opened == 4);
+  assert(result == "snapshot data" && size == result.size() && opened == 5);
+  assert(charged == size);
+
+  assert(stream.ReadFile("other-file", 32, write, size) == std::errc::operation_not_permitted && opened == 5);
 
   reader.reset();
   assert(pinned.expired());
@@ -206,9 +234,12 @@ void ServeStreamingPayload() {
                                           .peers = {"127.0.0.1:5000:0"},
                                           .old_peers = {},
                                           .files = {{.name = "stream", .user_meta = {}, .source = {}, .checksum = {}}}};
+
   constexpr std::string_view payload = "image";
   bool stalled = false;
   std::vector<uint64_t> offsets;
+  std::size_t charged = 0;
+
   std::error_code ec;
   auto reader = compat::SnapshotFiles::Open(
       manifest,
@@ -233,7 +264,7 @@ void ServeStreamingPayload() {
         };
         return std::error_code{};
       },
-      {.reader_id = 6, .max_chunk_bytes = 4}, ec);
+      {.reader_id = 6, .max_chunk_bytes = 4, .rate_limit = CountSnapshotBytes(charged)}, ec);
   assert(reader && !ec);
 
   const compat::SnapshotDownloadOptions options{.chunk_bytes = 8};
@@ -252,10 +283,11 @@ void ServeStreamingPayload() {
   uint64_t size = 0;
   assert(!stream.ReadFile("stream", 32, write, size));
   assert(result == payload && size == 5 && (offsets == std::vector<uint64_t>{0, 0, 4}));
+  assert(charged == size);
 
   stalled = true;
   assert(stream.ReadFile("stream", 32, write, size) == std::errc::io_error);
-  assert(result == payload);
+  assert(result == payload && charged == payload.size());
 }
 
 void OpenExternalLog() {
