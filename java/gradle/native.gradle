@@ -1,0 +1,23 @@
+def nativeDir = layout.buildDirectory.dir('native').get().asFile
+
+def configureNative = tasks.register('configureNative', Exec) {
+    group = 'build'
+    description = 'Configure the Java bridge and its native dependencies.'
+
+    commandLine 'cmake', '-S', 'native', '-B', nativeDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release'
+}
+
+def buildNative = tasks.register('buildNative', Exec) {
+    group = 'build'
+    description = 'Build the Java bridge with the native driver.'
+    dependsOn configureNative
+
+    commandLine 'cmake', '--build', nativeDir, '--parallel', '4', '--target', 'quorumkit_java'
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn buildNative
+    inputs.files(fileTree(nativeDir) { include '**/*.dylib', '**/*.so*' })
+
+    jvmArgs '--enable-native-access=ALL-UNNAMED', "-Djava.library.path=$nativeDir"
+}

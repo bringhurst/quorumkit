@@ -1,0 +1,65 @@
+import com.google.errorprone.scanner.BuiltInCheckerSuppliers
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath project.libs.errorProne
+    }
+}
+
+dependencies {
+    errorprone libs.errorProne
+
+    compileOnly libs.annotations
+    compileOnly libs.jspecify
+    compileOnly libs.checker.qual
+    testCompileOnly libs.jspecify
+    testCompileOnly libs.checker.qual
+
+    annotationProcessor libs.checker.processor
+    testAnnotationProcessor libs.checker.processor
+}
+
+// Pick up new checks whenever the catalog moves to a newer release.
+def checks = BuiltInCheckerSuppliers.allChecks().getAllChecks().keySet().sort() as String[]
+
+tasks.withType(JavaCompile).configureEach {
+    options.errorprone.error(checks)
+    options.errorprone.disable('Java8ApiChecker') // The API uses Java 25.
+    options.compilerArgs.add('-Werror')
+
+    // The nullness checker reads javac's type model in the compiler worker.
+    options.compilerArgs.addAll(['-processor', 'org.checkerframework.checker.nullness.NullnessChecker'])
+    options.fork = true
+    options.forkOptions.jvmArgs += ['api', 'code', 'file', 'main', 'model', 'processing', 'tree', 'util'].collect {
+        "--add-exports=jdk.compiler/com.sun.tools.javac.${it}=ALL-UNNAMED".toString()
+    }
+    options.forkOptions.jvmArgs += '--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED'
+}
+
+spotbugs {
+    toolVersion = libs.versions.spotbugs.get()
+}
+
+spotless {
+    java {
+        googleJavaFormat(libs.versions.googleJavaFormat.get())
+    }
+
+    groovyGradle {
+        target '*.gradle', 'gradle/*.gradle'
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+javadoc {
+    classpath += configurations.compileClasspath
+    options.addBooleanOption('Xdoclint:all,-missing', true)
+    options.addBooleanOption('Werror', true)
+}
+
+check.dependsOn javadoc

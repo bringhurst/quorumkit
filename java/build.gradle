@@ -1,0 +1,35 @@
+plugins {
+    id 'java-library'
+    alias(libs.plugins.errorProne)
+    alias(libs.plugins.shadow)
+    alias(libs.plugins.spotbugs)
+    alias(libs.plugins.spotless)
+}
+
+group = 'org.quorumkit'
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(libs.versions.java.get())
+    withSourcesJar()
+    withJavadocJar()
+}
+
+dependencies {
+    implementation libs.jackson
+
+    testImplementation platform(libs.junit.bom)
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.launcher
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+apply from: 'gradle/quality.gradle'
+apply from: 'gradle/native.gradle'
+apply from: 'gradle/standalone.gradle'

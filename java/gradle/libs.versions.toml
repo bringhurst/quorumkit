@@ -1,0 +1,34 @@
+[versions]
+java = "25"
+jackson = "3.3.1"
+junit = "5.13.4"
+
+checker = "4.5.0"
+errorProne = "2.52.0"
+googleJavaFormat = "1.31.0"
+jspecify = "1.0.0"
+spotbugs = "4.10.5"
+
+errorPronePlugin = "5.2.0"
+shadow = "9.6.1"
+spotbugsPlugin = "6.5.13"
+spotless = "8.11.0"
+
+[libraries]
+jackson = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
+
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+annotations = { module = "com.google.errorprone:error_prone_annotations", version.ref = "errorProne" }
+checker-processor = { module = "org.checkerframework:checker", version.ref = "checker" }
+checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checker" }
+errorProne = { module = "com.google.errorprone:error_prone_core", version.ref = "errorProne" }
+jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+
+[plugins]
+errorProne = { id = "net.ltgt.errorprone", version.ref = "errorPronePlugin" }
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+spotbugs = { id = "com.github.spotbugs", version.ref = "spotbugsPlugin" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

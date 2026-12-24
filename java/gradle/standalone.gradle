@@ -1,0 +1,32 @@
+shadowJar {
+    relocate 'tools.jackson', 'org.quorumkit.internal.jackson'
+    relocate 'com.fasterxml.jackson', 'org.quorumkit.internal.fasterxml.jackson'
+
+    filesMatching('META-INF/services/**') {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+    mergeServiceFiles()
+}
+
+def shadedTest = tasks.register('shadedTest', Test) {
+    group = 'verification'
+    description = 'Exercise the standalone jar without the original dependencies.'
+
+    def testLibraries = configurations.testRuntimeClasspath - configurations.runtimeClasspath
+    classpath = sourceSets.test.output + files(shadowJar) + testLibraries
+    testClassesDirs = sourceSets.test.output.classesDirs
+    include '**/coordination/*Test.class'
+
+    doFirst {
+        def classes = zipTree(shadowJar.archiveFile).matching {
+            include '**/*.class'
+            exclude 'org/quorumkit/**', 'META-INF/versions/*/org/quorumkit/**'
+        }
+
+        if (!classes.empty) {
+            throw new GradleException("Unshaded classes: ${classes.files.take(5)}")
+        }
+    }
+}
+
+check.dependsOn shadedTest
