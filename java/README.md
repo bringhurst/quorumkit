@@ -80,7 +80,29 @@ advances virtual time. Repeat the seed and calls to replay the packet schedule.
 [SimulationTest](src/test/java/org/quorumkit/raft/SimulationTest.java) covers lost
 leaders, partitions, stale terms, snapshot transfer and membership changes.
 
-## Run a group
+## Try the same sale on Paxos
+
+[Run the shop on both logs](../website/docs/java/lost-receipt.md). Both
+use `org.quorumkit.machine.StateMachine`. In the Paxos run, let two peers
+write down Steve, then crash the proposer before it hears the second vote.
+
+Start with [Paxos.majority](src/main/java/org/quorumkit/paxos/Paxos.java)
+or choose separate prepare and accept counts. Open one peer per store.
+Use `Store.file(path)` for an atomic replacement on disk and `Store.memory()`
+for a simulation. Keep a single writer and the same store for every restart.
+
+The [Paxos peer](src/main/java/org/quorumkit/paxos/Replica.java) runs on
+one platform thread. Choose when to call `prepare` and `retry`. Deliver
+each `Step.outgoing()` packet to `receive` with the authenticated sender.
+A prepared leader can `submit` several commands. Match the slot and order
+number in `Step.applied()` before handing over a receipt. `readLocal()`
+shows the last state this peer has applied. It can lag the other peers.
+
+Membership stays fixed. Each promise covers the whole log. A takeover
+replays up to 65,536 slots from the initial state. The driver writes a
+complete image at each change. Keep experiments small.
+
+## Run a Raft group
 
 Give each peer its own data directory and an authenticated
 [Transport](src/main/java/org/quorumkit/raft/Transport.java). See

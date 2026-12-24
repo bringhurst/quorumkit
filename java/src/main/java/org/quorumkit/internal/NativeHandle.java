@@ -1,0 +1,129 @@
+package org.quorumkit.internal;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.invoke.MethodHandle;
+import java.nio.ByteBuffer;
+import org.jspecify.annotations.NullMarked;
+
+/// Who owns the bytes after a downcall? Each handle keeps its last reply until the next call. Copy
+/// the bytes before Java can run another event. Keep the handle on its opening thread so the Lean
+/// runtime always sees the same worker.
+@NullMarked
+public final class NativeHandle implements AutoCloseable {
+  private static final SymbolLookup SYMBOLS = load();
+  private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle PAXOS_CREATE =
+      bind("paxos_create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle CLOSE = bind("close", FunctionDescriptor.ofVoid(ADDRESS));
+  private static final MethodHandle CALL =
+      bind(
+          "call",
+          FunctionDescriptor.of(
+              JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS));
+
+  private static SymbolLookup load() {
+    System.loadLibrary("quorumkit_java");
+    return SymbolLookup.loaderLookup();
+  }
+
+  private static MethodHandle bind(String name, FunctionDescriptor signature) {
+    var symbol = SYMBOLS.find("qk_java_" + name).orElseThrow();
+    return Linker.nativeLinker().downcallHandle(symbol, signature);
+  }
+
+  private final Thread owner = Thread.currentThread();
+  private final MemorySegment handle;
+  private boolean closed;
+
+  /// {@return an unopened handle for the Raft bridge}
+  public static NativeHandle raft() {
+    return new NativeHandle(CREATE);
+  }
+
+  /// {@return an unopened handle for the Paxos bridge}
+  public static NativeHandle paxos() {
+    return new NativeHandle(PAXOS_CREATE);
+  }
+
+  private NativeHandle(MethodHandle create) {
+    if (owner.isVirtual()) {
+      throw new IllegalStateException("Run the driver on a platform thread");
+    }
+
+    try {
+      handle = (MemorySegment) create.invokeExact();
+    } catch (Throwable failure) {
+      throw new IllegalStateException(failure);
+    }
+
+    if (handle.equals(MemorySegment.NULL)) {
+      throw new IllegalStateException("Could not allocate a replica");
+    }
+  }
+
+  private void checkOwner() {
+    if (Thread.currentThread() != owner || closed) {
+      throw new IllegalStateException("Driver closed or called from another thread");
+    }
+  }
+
+  /// Free the native handle on the thread that created it.
+  @Override
+  public void close() {
+    checkOwner();
+    closed = true;
+
+    try {
+      CLOSE.invokeExact(handle);
+    } catch (Throwable failure) {
+      throw new IllegalStateException(failure);
+    }
+  }
+
+  /// Send one event. A positive size counts response bytes. A negative size gives the length of a
+  /// UTF-8 error message.
+  ///
+  /// @param operation operation number in the matching native bridge
+  /// @param argument scalar field for this operation
+  /// @param request encoded fields for this operation
+  /// @return a Java copy of the reply in network byte order
+  /// @throws IllegalStateException on a native failure or use outside the handle's lifetime or
+  ///   thread
+  public ByteBuffer call(int operation, long argument, byte[] request) {
+    checkOwner();
+
+    try (var arena = Arena.ofConfined()) {
+      var input = arena.allocateFrom(JAVA_BYTE, request);
+      var output = arena.allocate(ADDRESS);
+      long size;
+
+      try {
+        size =
+            (long) CALL.invokeExact(handle, operation, argument, input, input.byteSize(), output);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+
+      if (size == 0) {
+        throw new IllegalStateException("Native driver failed");
+      }
+
+      var bytes = output.get(ADDRESS, 0).reinterpret(Math.abs(size)).toArray(JAVA_BYTE);
+      if (size < 0) {
+        throw new IllegalStateException(new String(bytes, UTF_8));
+      }
+
+      return ByteBuffer.wrap(bytes);
+    }
+  }
+}

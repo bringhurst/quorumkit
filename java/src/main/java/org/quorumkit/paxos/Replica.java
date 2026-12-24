@@ -1,0 +1,196 @@
+package org.quorumkit.paxos;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.function.Supplier;
+import org.jspecify.annotations.NullMarked;
+import org.quorumkit.internal.NativeHandle;
+import org.quorumkit.machine.StateMachine;
+
+/// Can the next leader tell whether the shop sold Steve? A promise carries every vote on that
+/// peer's disk. The leader recovers each slot and fills gaps before assigning new orders.
+///
+/// One platform thread owns this peer. Each call finishes its writes and applies any newly learned
+/// prefix before returning packets to the host. Keep callbacks out of the replica until the call
+/// returns. Reopen from the same store after a write, codec or application failure.
+///
+/// @param <S> application state
+/// @param <C> command type
+/// @param <R> receipt type
+@NullMarked
+public final class Replica<S, C, R> implements AutoCloseable {
+  // Operation numbers in java/native/paxos/bridge.cpp.
+  private static final int OPEN = 0;
+  private static final int PREPARE = 1;
+  private static final int SUBMIT = 2;
+  private static final int RECEIVE = 3;
+  private static final int RETRY = 4;
+
+  private final Thread owner = Thread.currentThread();
+  private final NativeHandle handle;
+  private final Store store;
+  private final StateMachine<S, C, R> machine;
+  private S state;
+  private Status status;
+  private boolean running;
+  private boolean closed;
+
+  Replica(Paxos group, int peer, Store store, StateMachine<S, C, R> machine) throws IOException {
+    this.store = store;
+    this.machine = machine;
+    state = machine.initialState();
+    var request = openRequest(group, store);
+
+    handle = NativeHandle.paxos();
+    try {
+      var reply = handle.call(OPEN, peer, request);
+      if (reply.getInt() != 0) {
+        throw new IllegalStateException("Opening a store changed its contents");
+      }
+      status = readStatus(reply);
+    } catch (RuntimeException | Error failure) {
+      handle.close();
+      throw failure;
+    }
+  }
+
+  private static byte[] openRequest(Paxos group, Store store) throws IOException {
+    var name = group.group().getBytes(UTF_8);
+    var image = store.load();
+    var bytes = image.orElseGet(() -> new byte[0]);
+    var request =
+        ByteBuffer.allocate(Integer.BYTES + name.length + 3 * Long.BYTES + 1 + bytes.length);
+    request.putInt(name.length).put(name);
+    request.putLong(group.size()).putLong(group.prepareCount()).putLong(group.acceptCount());
+    request.put((byte) (image.isPresent() ? 1 : 0)).put(bytes);
+    return request.array();
+  }
+
+  /// {@return local ballot and replay progress}
+  public Status status() {
+    checkOpen();
+    return status;
+  }
+
+  /// {@return the last locally applied state, which may lag the chosen log}
+  public S readLocal() {
+    checkOpen();
+    return state;
+  }
+
+  /// Start a fresh ballot. Wait for [Status.Phase#LEADER] before submitting an order.
+  ///
+  /// @return packets and any results recovered in this step
+  /// @throws IOException if the promise or a recovered vote could not be saved
+  public Step<C, R> prepare() throws IOException {
+    return event(PREPARE, 0, () -> new byte[0]);
+  }
+
+  /// Assign the next slot. A receipt requires a matching command in [Step#applied].
+  ///
+  /// @param command order to replicate
+  /// @return the assigned slot, outgoing packets and any newly applied commands
+  /// @throws IllegalStateException if this peer has no prepared ballot
+  /// @throws IOException if the local vote could not be saved
+  public Step<C, R> submit(C command) throws IOException {
+    if (status().phase() != Status.Phase.LEADER) {
+      throw new IllegalStateException("Prepare a ballot before submitting commands");
+    }
+
+    return event(SUBMIT, 0, () -> machine.commands().encode(command));
+  }
+
+  /// Deliver a single packet. The transport authenticates the peer before calling this method.
+  ///
+  /// @param sender authenticated source peer number
+  /// @param packet bytes from [Step.Packet#bytes]
+  /// @return outgoing replies and any orders now ready in slot order
+  /// @throws IOException if the reply required a write that failed
+  public Step<C, R> receive(int sender, byte[] packet) throws IOException {
+    return event(RECEIVE, sender, () -> packet);
+  }
+
+  /// Repeat accepts and decisions as leader. A proposer awaiting promises starts a fresh ballot.
+  ///
+  /// @return packets and results from the retry, or an empty step on a follower
+  /// @throws IOException if the new ballot could not be saved
+  public Step<C, R> retry() throws IOException {
+    return event(RETRY, 0, () -> new byte[0]);
+  }
+
+  private Step<C, R> event(int operation, int sender, Supplier<byte[]> request) throws IOException {
+    checkOpen();
+    running = true;
+    try {
+      var reply = handle.call(operation, sender, request.get());
+      var image = bytes(reply);
+      if (image.length != 0) {
+        // The native call staged the whole step. Publish nothing until its last write survives.
+        store.save(image);
+      }
+
+      status = readStatus(reply);
+      long slot = reply.getLong();
+      var applied = new ArrayList<Step.Applied<C, R>>();
+      for (int left = reply.getInt(); left > 0; left--) {
+        long position = reply.getLong();
+        if (reply.get() == 0) {
+          continue; // A no-op closes a hole without running a command.
+        }
+
+        C command = machine.commands().decode(bytes(reply));
+        var next = machine.apply(state, command);
+        state = next.state();
+        applied.add(new Step.Applied<>(position, command, next.result()));
+      }
+
+      var outgoing = new ArrayList<Step.Packet>();
+      for (int left = reply.getInt(); left > 0; left--) {
+        outgoing.add(new Step.Packet(Math.toIntExact(reply.getLong()), bytes(reply)));
+      }
+      return new Step<>(slot, outgoing, applied);
+    } catch (IOException | RuntimeException | Error failure) {
+      closed = true;
+      handle.close();
+      throw failure;
+    } finally {
+      running = false;
+    }
+  }
+
+  private static Status readStatus(ByteBuffer reply) {
+    var phase =
+        switch (reply.get()) {
+          case 0 -> Status.Phase.FOLLOWER;
+          case 1 -> Status.Phase.PREPARING;
+          case 2 -> Status.Phase.LEADER;
+          default -> throw new IllegalStateException("Unknown Paxos phase");
+        };
+    return new Status(phase, reply.getLong(), reply.getLong(), reply.getLong());
+  }
+
+  private static byte[] bytes(ByteBuffer reply) {
+    var bytes = new byte[reply.getInt()];
+    reply.get(bytes);
+    return bytes;
+  }
+
+  private void checkOpen() {
+    if (Thread.currentThread() != owner || running || closed) {
+      throw new IllegalStateException("Wrong thread, nested call or closed Paxos replica");
+    }
+  }
+
+  /// Release the native peer on its opening thread. The caller keeps the store.
+  @Override
+  public void close() {
+    if (!closed) {
+      checkOpen();
+      closed = true;
+      handle.close();
+    }
+  }
+}

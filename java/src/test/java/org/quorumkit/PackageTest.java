@@ -16,12 +16,18 @@ import org.quorumkit.raft.Raft;
 class PackageTest {
   @Test
   void raftCanRunWithoutTheCoordinationService() throws URISyntaxException {
-    checkBoundary("raft", "coordination");
+    checkBoundary("raft", "coordination|paxos");
+  }
+
+  @Test
+  void paxosCanRunWithoutRaftOrCoordination() throws URISyntaxException {
+    checkBoundary("paxos", "raft|coordination");
   }
 
   @Test
   void replayNeedsOnlyTheApplicationRule() throws URISyntaxException {
-    checkBoundary("machine", "raft|coordination");
+    checkBoundary("machine", "raft|paxos|coordination|internal");
+    checkBoundary("internal", "raft|paxos|coordination|machine");
   }
 
   private static void checkBoundary(String sourcePackage, String forbidden)

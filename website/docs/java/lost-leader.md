@@ -78,6 +78,7 @@ keep `adaReceipt.result()` or [save the receipt in the shop](../recipes/versione
 Now the order goes to a closed replica. Move it back down and we know
 Ada got her receipt. The expensive case is a crash **inside** the call.
 The order might have committed just before the reply went missing.
+[Try that sale on both Raft and Paxos](./lost-receipt.md).
 
 `RejectedException` means the driver turned down the order. A
 `NotLeaderException` is one such rejection. Look up the leader again.

@@ -25,7 +25,11 @@ machine only after the vote survives a crash.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
 - `compat/braft/` owns braft formats and peer behavior. `java/native/`
   connects the Java FFM client to the driver. Reuse the codecs and stores.
-  Coordination is a Java application of the replicated state machine.
+  `java/native/ffi/` owns the reply buffer contract. Each protocol decodes
+  its own events. Keep application code outside the native call.
+- `org.quorumkit.machine` holds Java codecs and the application rule.
+  `org.quorumkit.raft` and `org.quorumkit.paxos` run it on their own logs.
+  Coordination uses Raft. `PackageTest` checks compiled dependencies.
 
 ## Write for the next reader
 
