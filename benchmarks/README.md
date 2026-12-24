@@ -38,6 +38,14 @@ isolation and then a whole conversation with a follower.
   Batches carry up to 128 entries. Both drivers run in memory. A virtual
   clock skips the waits.
 
+## Which peer has the winning vote?
+
+`PaxosSelect` asks every acceptor for a promise. The first peer reports
+its vote at ballot 5, the next at 4 and so on. Which peer has the command
+the new cashier needs? Peer zero. Try 3, 5 and 64 replies. Each iteration
+times the C call that checks the replies and selects one source for a
+single slot. The host already has the command bytes.
+
 ## Compare runs
 
 [Open the benchmark history](https://quorumkit.org/docs/benchmarks/)
