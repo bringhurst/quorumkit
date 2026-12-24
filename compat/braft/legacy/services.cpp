@@ -7,8 +7,6 @@
 #include <mutex>
 #include <utility>
 
-#include "../ip_address.hpp"
-#include "../peer_endpoint.hpp"
 #include "quorumkit/braft/node_services.hpp"
 
 namespace quorumkit::braft::legacy {
@@ -93,33 +91,17 @@ std::error_code AttachNodeServices(brpc::Server& server, const butil::EndPoint& 
 }  // namespace quorumkit::braft
 
 namespace braft {
-namespace {
-
-bool MatchSourceAddress(quorumkit::braft::RpcMethod method, const quorumkit::braft::RpcAddress& from) {
-  if (method == quorumkit::braft::RpcMethod::kGetFile) {
-    return true;
-  }
-
-  const std::string address(quorumkit::braft::detail::PeerEndpoint(from.sender));
-  butil::EndPoint sender;
-  return !address.empty() && !from.remote_ip.empty() && butil::str2endpoint(address.c_str(), &sender) == 0 &&
-         quorumkit::braft::detail::IpAddress(sender) == from.remote_ip;
-}
-
-}  // namespace
 
 int add_service(brpc::Server* server, const butil::EndPoint& address) {
-  if (!server) {
+  if (!server || address.port <= 0 || address.port > 65535) {
     errno = EINVAL;
     return -1;
   }
 
-  if (const auto ec = quorumkit::braft::AttachNodeServices(*server, address, {.authorize = MatchSourceAddress})) {
-    errno = ec.value();
-    return -1;
-  }
-
-  return 0;
+  // A source IP can't identify a Raft peer. AttachNodeServices lets the
+  // caller check the peer's credentials.
+  errno = EACCES;
+  return -1;
 }
 
 int add_service(brpc::Server* server, int port) { return add_service(server, butil::EndPoint(butil::IP_ANY, port)); }

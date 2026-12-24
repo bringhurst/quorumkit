@@ -36,6 +36,7 @@
 
 #include "quorumkit/braft/election_timing.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "quorumkit/braft/node_services.hpp"
 #include "quorumkit/braft/node_startup.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #ifdef QUORUMKIT_BRAFT_LOG_ENTRIES
@@ -104,7 +105,9 @@ class Server {
         assert(socket >= 0 && butil::get_local_side(socket, &address_) == 0);
       }
 
-      assert(braft::add_service(&server_, address_) == 0);
+      const auto allow_loopback = [](auto, const auto& from) { return from.remote_ip == "127.0.0.1"; };
+      assert(!quorumkit::braft::AttachNodeServices(server_, address_, {.listen = {}, .authorize = allow_loopback}));
+
       if (attempt == 0 && before_first_listen) {
         before_first_listen(address_);
       }

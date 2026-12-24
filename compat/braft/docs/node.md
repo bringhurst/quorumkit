@@ -21,14 +21,18 @@ Rewind to startup and follow the callbacks through a successful run.
 Where can we prepare the application for red? When is it safe to tell
 the client about blue?
 
-1. Register services before starting the server. `braft::add_service()`
-  uses a fixed port on a private network, checks the claimed address
-  against the source IP, and leaves CLI off. For credentials and policies
-  use `quorumkit::braft::AttachNodeServices()` from
-  `quorumkit/braft/node_services.hpp`. Set incoming authentication in
-  `brpc::ServerOptions`. Authorize Raft, files, and CLI separately.
-  An empty CLI policy keeps it off. `NodeOptions::disable_cli` can exclude
-  one node on a shared listener.
+1. Call `quorumkit::braft::AttachNodeServices()` from
+   `quorumkit/braft/node_services.hpp` before starting the server.
+   The shim's `braft::add_service()` has no way to check who can call
+   these services. It returns `-1` and sets `errno` to `EACCES`.
+
+   Set the server authenticator in `brpc::ServerOptions` and
+   `client_authenticator` for outgoing calls. In `authorize`, check that
+   `authenticated_user` may act as the named sender for this group,
+   recipient and method. For file reads, check access to the reader ID.
+
+   Leave `authorize_cli` empty to keep the CLI off. Use
+   `NodeOptions::disable_cli` to exclude one node on a shared listener.
 2. To rebuild application files, implement `quorumkit::braft::NodeStartup`
   from `quorumkit/braft/node_startup.hpp`. `PrepareApplication` runs with
   the store locked, before snapshot load or apply. An error stops open.

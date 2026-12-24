@@ -26,10 +26,10 @@ copies aren't supported here.
    names without empty, `.` or `..` components. Root metadata and its
    temporary names are reserved. List and close every payload file.
    `sync` writes file metadata. Closing the writer syncs and publishes.
-2. Register `braft::add_service` or `AttachNodeServices`. Call
-   `set_server_addr` before opening the reader. `generate_uri_for_copy`
-   registers it under the server's access policy. The reader pins the
-   directory. Keep both reader and service alive through the copy.
+2. Call `AttachNodeServices` [before starting the server](./node.md).
+   Check that the authenticated user may read from the requested reader ID.
+   Call `set_server_addr` before opening the reader. `generate_uri_for_copy`
+   registers the reader. Keep the reader and service alive through the copy.
 3. From a trusted source use `copy_from` or `start_to_copy_from`. The
    factory stages and syncs before publishing. It refuses older images.
    `cancel` can stop a transfer before publication begins.
