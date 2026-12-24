@@ -1,0 +1,20 @@
+/// Can the shop recover a sale after losing the receipt? Give each peer its own [Store]. Run one
+/// drawing in slot 1 or use the prepared ballot for a whole log.
+///
+/// Start with [Paxos#majority]. Call [Replica#prepare] on one peer. Deliver the packets in each
+/// [Step] to [Replica#receive] on their destinations. Once the proposer becomes a leader, it can
+/// [submit orders][Replica#submit]. A customer can collect a receipt when the matching order
+/// appears in [Step#applied]. Use unique order numbers to recognize retries.
+///
+/// The host chooses when to retry, who should try to lead and how to authenticate packets. Peers
+/// can crash and messages can arrive late or twice. Keep membership fixed and give each disk one
+/// writer. The log holds up to 65,536 slots. Recovery replays it from the initial application
+/// state.
+@NullMarked
+@DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.UPPER_BOUND)
+package org.quorumkit.paxos;
+
+import org.checkerframework.checker.nullness.qual.NonNull;
+import org.checkerframework.framework.qual.DefaultQualifier;
+import org.checkerframework.framework.qual.TypeUseLocation;
+import org.jspecify.annotations.NullMarked;

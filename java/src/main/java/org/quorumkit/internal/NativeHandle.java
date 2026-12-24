@@ -22,6 +22,8 @@ import org.jspecify.annotations.NullMarked;
 public final class NativeHandle implements AutoCloseable {
   private static final SymbolLookup SYMBOLS = load();
   private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle PAXOS_CREATE =
+      bind("paxos_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle CLOSE = bind("close", FunctionDescriptor.ofVoid(ADDRESS));
   private static final MethodHandle CALL =
       bind(
@@ -46,6 +48,11 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// {@return an unopened handle for the Paxos bridge}
+  public static NativeHandle paxos() {
+    return new NativeHandle(PAXOS_CREATE);
   }
 
   private NativeHandle(MethodHandle create) {

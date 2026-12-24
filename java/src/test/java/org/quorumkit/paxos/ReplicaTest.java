@@ -1,0 +1,170 @@
+package org.quorumkit.paxos;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.machine.Transition;
+
+@NullMarked
+class ReplicaTest {
+  private static final StateMachine<String, String, String> NAMES =
+      StateMachine.returningCustomResult(
+          "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
+
+  private static byte[] to(Step<String, String> step, int destination) {
+    return step.outgoing().stream()
+        .filter(packet -> packet.to() == destination)
+        .findFirst()
+        .orElseThrow()
+        .bytes();
+  }
+
+  @Test
+  void recoverAChoiceBeforeTheCustomerGetsAReceipt() throws IOException {
+    var group = Paxos.majority("drawing", 3);
+    var disk = Store.memory();
+    try (var second = group.open(1, Store.memory(), NAMES);
+        var third = group.open(2, Store.memory(), NAMES)) {
+      byte[] delayed;
+      try (var first = group.open(0, disk, NAMES)) {
+        assertThrows(IllegalStateException.class, () -> first.submit("Steve"));
+        var promise = second.receive(0, to(first.prepare(), 1));
+        first.receive(1, to(promise, 0));
+        var order = first.submit("Steve");
+        assertEquals(1, order.submittedSlot());
+        assertTrue(order.applied().isEmpty());
+        delayed = to(second.receive(0, to(order, 1)), 0);
+      }
+
+      var promise = second.receive(2, to(third.prepare(), 1));
+      var recovered = third.receive(1, to(promise, 2));
+      var votes = second.receive(2, to(recovered, 1));
+      var result = third.receive(1, to(votes, 2));
+      assertEquals(List.of(new Step.Applied<>(1, "Steve", "Moon")), result.applied());
+      assertEquals("Steve", third.readLocal());
+
+      try (var back = group.open(0, disk, NAMES)) {
+        assertTrue(back.receive(1, delayed).applied().isEmpty());
+        assertEquals("Moon", back.readLocal());
+        assertEquals(result.applied(), back.receive(2, to(third.retry(), 0)).applied());
+        assertTrue(back.receive(2, to(result, 0)).applied().isEmpty());
+        assertEquals("Steve", back.readLocal());
+      }
+    }
+  }
+
+  @Test
+  void fourPromisesLetTwoOfFiveKeepSelling() throws IOException {
+    assertThrows(IllegalArgumentException.class, () -> new Paxos("moon", 5, 3, 2));
+    var group = new Paxos("moon", 5, 4, 2);
+    try (var a = group.open(0, Store.memory(), NAMES);
+        var b = group.open(1, Store.memory(), NAMES);
+        var c = group.open(2, Store.memory(), NAMES);
+        var d = group.open(3, Store.memory(), NAMES)) {
+      var prepare = a.prepare();
+      var promise = to(b.receive(0, to(prepare, 1)), 0);
+      a.receive(1, promise);
+      a.receive(1, promise);
+      a.receive(3, promise);
+      a.receive(2, to(c.receive(0, to(prepare, 2)), 0));
+      assertEquals(Status.Phase.PREPARING, a.status().phase());
+      a.receive(3, to(d.receive(0, to(prepare, 3)), 0));
+
+      var first = a.submit("Shirley");
+      var second = a.submit("");
+      var early = b.receive(0, to(second, 1));
+      assertTrue(a.receive(1, to(early, 0)).applied().isEmpty());
+      var late = b.receive(0, to(first, 1));
+      assertEquals(
+          List.of(new Step.Applied<>(1, "Shirley", "Moon"), new Step.Applied<>(2, "", "Shirley")),
+          a.receive(1, to(late, 0)).applied());
+      assertEquals(2, a.status().delivered());
+    }
+  }
+
+  @Test
+  void reopenTheDiskAndCheckItsOwner(@TempDir Path directory) throws IOException {
+    var path = directory.resolve("peer");
+    var group = Paxos.majority("moon", 1);
+    try (var first = group.open(0, Store.file(path), NAMES)) {
+      first.prepare();
+      first.submit("Steve");
+      first.submit("Shirley");
+    }
+
+    var image = Files.readAllBytes(path);
+    var other = Paxos.majority("sun", 1);
+    assertThrows(IllegalStateException.class, () -> other.open(0, Store.file(path), NAMES));
+    assertArrayEquals(image, Files.readAllBytes(path));
+    try (var recovered = group.open(0, Store.file(path), NAMES)) {
+      assertEquals(1, recovered.status().promised());
+      assertEquals(2, recovered.prepare().applied().size());
+      assertEquals("Shirley", recovered.readLocal());
+      assertEquals(2, recovered.status().ballot());
+    }
+
+    Files.write(path, new byte[0]);
+    assertThrows(IllegalStateException.class, () -> group.open(0, Store.file(path), NAMES));
+  }
+
+  @Test
+  void failedWriteStopsThePeerOnEitherSideOfTheRename() throws IOException {
+    var group = Paxos.majority("moon", 1);
+    for (boolean after : List.of(false, true)) {
+      var disk = Store.memory();
+      var failing =
+          new Store() {
+            @Override
+            public Optional<byte[]> load() throws IOException {
+              return disk.load();
+            }
+
+            @Override
+            public void save(byte[] image) throws IOException {
+              if (load().isEmpty()) {
+                disk.save(image);
+                return;
+              }
+
+              if (after) {
+                disk.save(image);
+              }
+              throw new IOException("Power cut");
+            }
+          };
+
+      try (var peer = group.open(0, failing, NAMES)) {
+        peer.prepare();
+        assertThrows(IOException.class, () -> peer.submit("Steve"));
+        assertThrows(IllegalStateException.class, peer::retry);
+      }
+      try (var back = group.open(0, disk, NAMES)) {
+        back.prepare();
+        assertEquals(after ? "Steve" : "Moon", back.readLocal());
+      }
+    }
+  }
+
+  @Test
+  void aForeignThreadCannotCloseTheHandle() throws Exception {
+    try (var peer = Paxos.majority("moon", 1).open(0, Store.memory(), NAMES);
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      executor.submit(() -> assertThrows(IllegalStateException.class, peer::close)).get();
+      peer.prepare();
+      assertEquals(Status.Phase.LEADER, peer.status().phase());
+    }
+  }
+}
