@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import org.jspecify.annotations.NullMarked;
 
 /// A shared long. The first addition creates the value. Later additions compare the observed
@@ -11,13 +10,6 @@ public final class Counter {
 
   Counter(Node<Long> node) {
     this.node = node;
-  }
-
-  /// @deprecated Use [#addAndGet].
-  @InlineMe(replacement = "this.addAndGet(delta)")
-  @Deprecated
-  public long add(long delta) throws InterruptedException {
-    return addAndGet(delta);
   }
 
   /// Add the signed delta and return the new total. A missing counter starts at zero.

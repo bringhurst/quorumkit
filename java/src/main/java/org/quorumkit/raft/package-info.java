@@ -27,7 +27,7 @@
 /// started. After [OutcomeUnknownException], the order may already have committed.
 @NullMarked
 @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.UPPER_BOUND)
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.framework.qual.DefaultQualifier;

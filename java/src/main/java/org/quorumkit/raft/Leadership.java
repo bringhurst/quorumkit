@@ -1,6 +1,5 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 
@@ -44,20 +43,6 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
   /// Remove a voter and wait for the final configuration.
   public void removeVoter(String voterId, Duration timeout) throws InterruptedException {
     engine.change(term, voterId, /* add= */ false, timeout);
-  }
-
-  /// @deprecated Use [#addVoter].
-  @InlineMe(replacement = "this.addVoter(learnerId, timeout)")
-  @Deprecated
-  public void add(String learnerId, Duration timeout) throws InterruptedException {
-    addVoter(learnerId, timeout);
-  }
-
-  /// @deprecated Use [#removeVoter].
-  @InlineMe(replacement = "this.removeVoter(voterId, timeout)")
-  @Deprecated
-  public void remove(String voterId, Duration timeout) throws InterruptedException {
-    removeVoter(voterId, timeout);
   }
 
   /// Wait until this peer observes the target leading a later term.

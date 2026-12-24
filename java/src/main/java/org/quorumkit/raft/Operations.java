@@ -1,6 +1,5 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
@@ -50,19 +49,5 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   /// Confirm leadership with a quorum and wait for local application within the timeout.
   public final S readWithQuorum(Duration timeout) throws InterruptedException {
     return engine.read(expectedTerm(), timeout);
-  }
-
-  /// @deprecated Use [#readWithQuorum()].
-  @InlineMe(replacement = "this.readWithQuorum()")
-  @Deprecated
-  public final S read() throws InterruptedException {
-    return readWithQuorum();
-  }
-
-  /// @deprecated Use [#readWithQuorum(Duration)].
-  @InlineMe(replacement = "this.readWithQuorum(timeout)")
-  @Deprecated
-  public final S read(Duration timeout) throws InterruptedException {
-    return readWithQuorum(timeout);
   }
 }

@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -8,10 +7,10 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Codec;
 import org.quorumkit.coordination.Tree.Edit;
 import org.quorumkit.coordination.Tree.Kind;
 import org.quorumkit.coordination.Tree.Result;
+import org.quorumkit.raft.Codec;
 
 /// A typed path in one session. Store the codec with the handle so every comparison and observation
 /// uses the same byte format. Create parents first. An ephemeral node lives until deletion, session
@@ -127,23 +126,9 @@ public final class Node<T> {
     return observe(-1, Session.DEFAULT_REQUEST_TIMEOUT).current();
   }
 
-  /// @deprecated Use [#readIfPresent()].
-  @InlineMe(replacement = "this.readIfPresent()")
-  @Deprecated
-  public Optional<Versioned<T>> find() throws InterruptedException {
-    return readIfPresent();
-  }
-
   /// List full child paths in lexical order.
   public List<String> childPaths() throws InterruptedException {
     return session.observe(path, -1, Session.DEFAULT_REQUEST_TIMEOUT).childPaths();
-  }
-
-  /// @deprecated Use [#childPaths()].
-  @InlineMe(replacement = "this.childPaths()")
-  @Deprecated
-  public List<String> children() throws InterruptedException {
-    return childPaths();
   }
 
   /// Start observing the value and child paths on the first call to [Watch#next].

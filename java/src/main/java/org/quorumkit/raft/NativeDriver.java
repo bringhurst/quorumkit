@@ -1,4 +1,4 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;

@@ -1,4 +1,4 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;

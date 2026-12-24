@@ -1,18 +1,17 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Codec;
 import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Edit;
 import org.quorumkit.coordination.Tree.Reply;
 import org.quorumkit.coordination.Tree.Result;
+import org.quorumkit.raft.Codec;
 
 /// One session owns its temporary nodes and serializes mutations. A lost reply suspends writes.
 /// [#resume()] resends the same request number and recovers its receipt. A session can have at most
@@ -67,13 +66,6 @@ public final class Session implements AutoCloseable {
   /// Choose the queue for a lock. [FencedLock#acquire] takes a ticket.
   public FencedLock fencedLock(String queuePath) {
     return new FencedLock(election(queuePath));
-  }
-
-  /// @deprecated Use [#fencedLock].
-  @InlineMe(replacement = "this.fencedLock(queuePath)")
-  @Deprecated
-  public FencedLock lock(String queuePath) {
-    return fencedLock(queuePath);
   }
 
   /// Elect an application worker from a queue of named candidates.

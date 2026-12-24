@@ -1,6 +1,6 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.errorprone.annotations.Var;
 import java.util.HashMap;
 import java.util.List;
@@ -8,9 +8,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Codec;
-import org.quorumkit.StateMachine;
-import org.quorumkit.Transition;
+import org.quorumkit.raft.Codec;
+import org.quorumkit.raft.StateMachine;
+import org.quorumkit.raft.Transition;
 import tools.jackson.databind.json.JsonMapper;
 
 /// The coordination service is an ordinary replicated state machine. A transaction edits a private
@@ -100,21 +100,20 @@ public final class Tree {
   /// @param revision tree revision at which the service answered the request
   /// @param path path read, last path edited or path that failed a check
   /// @param value stored value and version for a read of an existing node
-  /// @param children absolute paths of the node's immediate children, in lexical order
+  /// @param childPaths absolute paths of the node's immediate children, in lexical order
   public record Reply(
-      Result result, long revision, String path, Optional<Value> value, List<String> children) {
+      Result result,
+      long revision,
+      String path,
+      Optional<Value> value,
+      @JsonProperty("children") List<String> childPaths) {
     public Reply(
-        Result result, long revision, String path, Optional<Value> value, List<String> children) {
+        Result result, long revision, String path, Optional<Value> value, List<String> childPaths) {
       this.result = result;
       this.revision = revision;
       this.path = path;
       this.value = value;
-      this.children = List.copyOf(children);
-    }
-
-    /// The same absolute paths a watch reports through [Watch.Observation#childPaths()].
-    public List<String> childPaths() {
-      return children;
+      this.childPaths = List.copyOf(childPaths);
     }
   }
 
@@ -122,13 +121,6 @@ public final class Tree {
 
   private Tree(Image image) {
     this.image = image;
-  }
-
-  /// @deprecated Use [#stateMachine()].
-  @InlineMe(replacement = "Tree.stateMachine()", imports = "org.quorumkit.coordination.Tree")
-  @Deprecated
-  public static StateMachine<Tree, Command, Reply> machine() {
-    return stateMachine();
   }
 
   /// Open the same machine on every peer. Only the commands and snapshots cross the wire.

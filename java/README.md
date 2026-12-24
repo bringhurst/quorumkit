@@ -4,10 +4,10 @@ Rename the Moon. Keep the old name on the receipt.
 [What if Bo gets to the counter first?](../website/docs/java/first-order.md)
 
 ```java
-import org.quorumkit.Codec;
-import org.quorumkit.Raft;
-import org.quorumkit.StateMachine;
-import org.quorumkit.Transition;
+import org.quorumkit.raft.Codec;
+import org.quorumkit.raft.Raft;
+import org.quorumkit.raft.StateMachine;
+import org.quorumkit.raft.Transition;
 
 void main() throws InterruptedException {
   var moonNames =
@@ -48,8 +48,8 @@ Jackson under `org.quorumkit.internal`. Both use the shared libraries in
 runs entirely in Java.
 
 Open `build/docs/javadoc/index.html` for the API. Start with
-[StateMachine](src/main/java/org/quorumkit/StateMachine.java) and
-[Raft](src/main/java/org/quorumkit/Raft.java).
+[StateMachine](src/main/java/org/quorumkit/raft/StateMachine.java) and
+[Raft](src/main/java/org/quorumkit/raft/Raft.java).
 
 ## Keep an order through a crash
 
@@ -74,17 +74,17 @@ try (var cluster = crashTest.open(moonNames)) {
 [Try Bo's receipt first](../website/docs/java/lost-leader.md) to see what
 `readAtLeast` can tell you about yesterday's Moon.
 
-[Simulation](src/main/java/org/quorumkit/Simulation.java) runs the same replica,
+[Simulation](src/main/java/org/quorumkit/raft/Simulation.java) runs the same replica,
 packet codecs and native driver on one platform thread. Each blocking call
 advances virtual time. Repeat the seed and calls to replay the packet schedule.
-[SimulationTest](src/test/java/org/quorumkit/SimulationTest.java) covers lost
+[SimulationTest](src/test/java/org/quorumkit/raft/SimulationTest.java) covers lost
 leaders, partitions, stale terms, snapshot transfer and membership changes.
 
 ## Run a group
 
 Give each peer its own data directory and an authenticated
-[Transport](src/main/java/org/quorumkit/Transport.java). See
-[LiveGroupTest](src/test/java/org/quorumkit/LiveGroupTest.java) for an in-process
+[Transport](src/main/java/org/quorumkit/raft/Transport.java). See
+[LiveGroupTest](src/test/java/org/quorumkit/raft/LiveGroupTest.java) for an in-process
 example. Each replica owns one platform thread. Callers can use virtual threads.
 
 ```java
@@ -102,7 +102,7 @@ with `peerConfig.open(moonNames)`. Use a new group name for a new history.
 
 On a fresh peer, `peerConfig.joinAsLearner().open(moonNames)` starts a
 learner. Call `leadership.addVoter(learnerId, membershipTimeout)` on the
-leader. A [Leadership](src/main/java/org/quorumkit/Leadership.java) handle
+leader. A [Leadership](src/main/java/org/quorumkit/raft/Leadership.java) handle
 belongs to one term. Close a replica to release its store.
 
 Keep transitions deterministic and safe to replay. Pass a state codec to

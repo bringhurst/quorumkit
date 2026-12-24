@@ -1,6 +1,5 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -132,13 +131,6 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     return start(peerId, List.of());
   }
 
-  /// @deprecated Use [#startLearner].
-  @InlineMe(replacement = "this.startLearner(peerId)")
-  @Deprecated
-  public Replica<S, C, R> join(String peerId) {
-    return startLearner(peerId);
-  }
-
   /// Look up a running replica by its peer ID.
   public Replica<S, C, R> peer(String peerId) {
     var replica = running.get(peerId);
@@ -206,20 +198,6 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// Process every event through the target time, including new deliveries scheduled along the way.
   public void advanceTime(Duration elapsed) {
     clock.runUntil(Math.addExact(clock.now(), Raft.millis(elapsed)), () -> false);
-  }
-
-  /// @deprecated Use [#healNetwork()].
-  @InlineMe(replacement = "this.healNetwork()")
-  @Deprecated
-  public void heal() {
-    healNetwork();
-  }
-
-  /// @deprecated Use [#advanceTime].
-  @InlineMe(replacement = "this.advanceTime(elapsed)")
-  @Deprecated
-  public void advance(Duration elapsed) {
-    advanceTime(elapsed);
   }
 
   /// Read the same virtual clock used for elections and message delivery.

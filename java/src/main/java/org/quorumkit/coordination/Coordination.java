@@ -1,6 +1,5 @@
 package org.quorumkit.coordination;
 
-import com.google.errorprone.annotations.InlineMe;
 import com.google.errorprone.annotations.Var;
 import java.time.Duration;
 import java.util.HashMap;
@@ -10,11 +9,11 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.Replica;
-import org.quorumkit.Simulation;
 import org.quorumkit.coordination.Tree.Action;
 import org.quorumkit.coordination.Tree.Command;
 import org.quorumkit.coordination.Tree.Reply;
+import org.quorumkit.raft.Replica;
+import org.quorumkit.raft.Simulation;
 
 /// Open a session on a replicated tree. A client only needs an endpoint. The service runs on
 /// ordinary replicas and looks up the current leader for each request.
@@ -129,13 +128,6 @@ public final class Coordination {
       }
 
       return Tree.JSON.writeValueAsString(reply);
-    }
-
-    /// @deprecated Use [#expireIdleSessions].
-    @InlineMe(replacement = "this.expireIdleSessions(nowMillis)")
-    @Deprecated
-    public void sweep(long nowMillis) throws InterruptedException {
-      expireIdleSessions(nowMillis);
     }
 
     /// Propose expiry for sessions idle for a full interval. Call regularly with elapsed

@@ -1,7 +1,6 @@
 package org.quorumkit.coordination;
 
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
-import com.google.errorprone.annotations.InlineMe;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -59,14 +58,6 @@ public final class Transaction {
   @CanIgnoreReturnValue
   public Transaction checkVersion(Node<?> node, Version expectedVersion) {
     return append(node, node.compare(Kind.CHECK, expectedVersion, Optional.empty()));
-  }
-
-  /// @deprecated Use [#checkVersion].
-  @InlineMe(replacement = "this.checkVersion(node, expectedVersion)")
-  @Deprecated
-  @CanIgnoreReturnValue
-  public Transaction check(Node<?> node, Version expectedVersion) {
-    return checkVersion(node, expectedVersion);
   }
 
   /// Delete a leaf if its version still matches at commit.

@@ -1,4 +1,4 @@
-package org.quorumkit;
+package org.quorumkit.raft;
 
 import com.google.errorprone.annotations.Var;
 import java.time.Duration;
@@ -13,9 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.NativeDriver.Op;
-import org.quorumkit.NativeDriver.Request;
-import org.quorumkit.NativeDriver.Response;
+import org.quorumkit.raft.NativeDriver.Op;
+import org.quorumkit.raft.NativeDriver.Request;
+import org.quorumkit.raft.NativeDriver.Response;
 
 /// Serialize all driver work on the owner. Each event yields a batch of committed entries, messages
 /// to send and the next deadline. Publish state and status together after applying the whole batch.
