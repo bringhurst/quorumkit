@@ -32,10 +32,15 @@ batches at a time, decide how much work it can leave waiting at C.
 | `max_append_flights` | Outstanding data requests per follower. Default 1. |
 | `max_pending_append_entries` | Entries across those calls. Zero leaves this off. |
 | `max_entries_per_append` | Entries in one batch. Default 128. |
+| `max_voters_per_append` | Voter IDs across configuration entries in one batch. Default 1,024. |
 | `append_bytes_target` | Finish the batch once data reaches this size. One entry can take it over. Zero disables it. |
 | `max_bytes_per_append` | Hard cap on data and voter ID bytes per batch. Default 64 MiB. |
 
-`Submit` rejects oversized data before writing. `ChangeVoters` checks both
+Use the same limits on every peer. A follower rejects a batch that exceeds
+its entry, byte, or voter limit before it touches the log. A joint
+configuration counts each voter ID in both lists, including repeats.
+
+`Submit` checks the data size before writing. `ChangeVoters` checks both
 configuration records before catch-up. Leave room for old records on reopen.
 
 Now swap the **requests** instead of the replies. If C hasn't got entry

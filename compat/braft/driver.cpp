@@ -119,6 +119,7 @@ Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path 
     : driver_(std::move(driver)),
       snapshot_directory_(std::move(snapshot_directory)),
       start_(std::move(options.start_snapshot_reader)),
+      append_limits_(options.AppendLimits()),
       snapshot_address_(std::move(options.snapshot_address)),
       authorize_snapshot_source_(std::move(options.authorize_snapshot_source)),
       snapshot_backend_(std::move(options.snapshot_backend)) {}
@@ -127,7 +128,7 @@ Driver::~Driver() = default;
 
 std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions options, TimeMs now, Apply apply,
                                      std::error_code& ec, const StartupCallbacks* startup) {
-  if (!apply || options.max_bytes_per_append < replica.log_options.max_entry_bytes ||
+  if (!apply || !options.AppendLimits().Valid() || options.max_bytes_per_append < replica.log_options.max_entry_bytes ||
       !detail::ValidReplica(replica.local_peer) || !detail::ValidPeers(replica.snapshot_voters.peers) ||
       !detail::ValidPeers(replica.snapshot_voters.old_peers)) {
     ec = Invalid();
@@ -203,7 +204,9 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
       .voter_holdoff_ms = options.voter_holdoff_ms,
       .leader_lease_ms = options.leader_lease_ms,
       .max_append_flights = options.max_append_flights,
-      .max_pending_append_entries = options.max_pending_append_entries};
+      .max_pending_append_entries = options.max_pending_append_entries,
+      .max_voters_per_append = options.max_voters_per_append};
+
   auto driver = quorumkit::Driver::Open(
       {.group_id = std::move(replica.group_id),
        .local_peer = std::move(replica.local_peer),
@@ -268,12 +271,17 @@ std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& r
     }
     case RpcMethod::kAppendEntries: {
       detail::DecodedAppend append;
-      if (auto ec = detail::DecodeAppend(request.body, request.attachment, append)) {
+      if (auto ec = detail::DecodeAppend(request.body, request.attachment, append, append_limits_)) {
+        return ec;
+      }
+
+      std::vector<LogEntryView> views;
+      if (auto ec = append.Views(views)) {
         return ec;
       }
 
       protocol::AppendResponse reply;
-      if (auto ec = driver_->ReceiveAppend(now, append.header, append.Views(), reply)) {
+      if (auto ec = driver_->ReceiveAppend(now, append.header, views, reply)) {
         return ec;
       }
 

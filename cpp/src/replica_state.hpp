@@ -46,7 +46,8 @@ class ReplicaState final {
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] std::error_code BeginPreCampaign(Status& status);
   [[nodiscard]] std::error_code AppendLocal(EntryKind kind, std::string_view payload, LogPosition& position);
-  [[nodiscard]] std::error_code ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes);
+  [[nodiscard]] std::error_code ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes,
+                                             std::size_t max_voters);
   [[nodiscard]] std::error_code CancelVoterCatchup();
   [[nodiscard]] uint64_t ConfigurationIndex() const;
   [[nodiscard]] std::vector<std::string> ReplicationPeers() const;
@@ -107,9 +108,12 @@ class ReplicaState final {
   struct AppendLimits {
     std::size_t entries;
     std::size_t bytes;
+    std::size_t voters;
     std::size_t target_bytes = 0;
     std::size_t flights = 1;
     std::size_t pending_entries = 0;
+
+    [[nodiscard]] bool TakePayload(LogEntryView entry);
   };
 
   [[nodiscard]] std::error_code BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,

@@ -78,6 +78,84 @@ void SyncLogBeforeReopen() {
   std::filesystem::remove_all(directory);
 }
 
+void CheckAppendLimits() {
+  const auto directory = TempDirectory();
+  for (const auto* name : {"log", "raft_meta", "snapshot"}) {
+    std::filesystem::create_directory(directory / name);
+  }
+
+  const std::string local = "127.0.0.1:5000:0";
+  const std::string leader = "127.0.0.1:5001:0";
+  const auto bytes = local.size() + leader.size();
+  const compat::FollowerOptions replica{.data_directory = directory,
+                                        .group_id = "g",
+                                        .local_peer = local,
+                                        .snapshot_voters = {.peers = {local, leader}, .old_peers = {}},
+                                        .log_options = {.max_entry_bytes = bytes}};
+  const compat::DriverOptions limits{
+      .max_entries_per_append = 2, .max_bytes_per_append = bytes, .max_voters_per_append = 2};
+
+  std::error_code ec;
+  auto driver = compat::Driver::Open(
+      replica, limits, 0, [](uint64_t, const compat::StoredLogRecord&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  compat::AppendEntriesRequest append{.group_id = "g",
+                                      .server_id = leader,
+                                      .peer_id = local,
+                                      .term = 1,
+                                      .prev_log_term = 0,
+                                      .prev_log_index = 0,
+                                      .committed_index = 0,
+                                      .entries = {}};
+
+  const auto receive = [&] {
+    compat::RpcPacket packet, response;
+    assert(!compat::EncodeAppendEntries(append, packet.body, packet.attachment));
+    return driver->Receive(1, compat::RpcMethod::kAppendEntries, packet, response);
+  };
+
+  const compat::AppendEntry noop{1, compat::EntryType::kNoOp, {}, {}, {}};
+  append.entries = {noop, noop, noop};
+  assert(receive() == std::errc::message_size);
+
+  const std::string oversized(bytes + 1, 'x');
+  append.entries = {{1, compat::EntryType::kData, oversized, {}, {}}};
+  assert(receive() == std::errc::message_size);
+
+  // Count both voter lists even when all the names fit.
+  append.entries = {{1, compat::EntryType::kConfiguration, {}, {"a:1:0", "b:2:0"}, {"a:1:0"}}};
+  assert(receive() == std::errc::message_size);
+
+  // The two names use the entire byte budget.
+  append.entries = {{1, compat::EntryType::kConfiguration, {}, {local}, {leader}},
+                    {1, compat::EntryType::kData, "x", {}, {}}};
+  assert(receive() == std::errc::message_size);
+
+  quorumkit::Status status;
+  assert(!driver->GetStatus(status) && status.last_log.index == 0);
+
+  const std::string fits(bytes, 'x');
+  append.entries = {noop, {1, compat::EntryType::kData, fits, {}, {}}};
+  assert(!receive());
+  assert(!driver->GetStatus(status) && status.last_log.index == 2);
+  driver.reset();
+
+  auto follower = compat::FollowerReceiver::Open(replica, ec, limits.AppendLimits());
+  assert(follower && !ec);
+
+  append.entries = {noop, noop, noop};
+  compat::RpcPacket packet;
+  assert(!compat::EncodeAppendEntries(append, packet.body, packet.attachment));
+
+  std::string response;
+  assert(follower->AppendEntries(packet.body, packet.attachment, response) == std::errc::message_size);
+  assert(!follower->GetStatus(status) && status.last_log.index == 2);
+
+  follower.reset();
+  std::filesystem::remove_all(directory);
+}
+
 void RecoverAfterInterruptedSegmentCut() {
   const auto directory = TempDirectory();
   const auto log_path = directory / "log";
@@ -455,6 +533,7 @@ void SyncSharedVoteBeforeReopen() {
 int main() {
   ReleaseDirectoryLock();
   SyncLogBeforeReopen();
+  CheckAppendLimits();
   RecoverAfterInterruptedSegmentCut();
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();

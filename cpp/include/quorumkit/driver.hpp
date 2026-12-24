@@ -60,6 +60,9 @@ struct DriverOptions {
   std::size_t max_append_flights = 1;
   // Total entries in outstanding appends per follower. Zero leaves it unset.
   std::size_t max_pending_append_entries = 0;
+
+  // Count both voter lists across all configuration entries in a batch.
+  std::size_t max_voters_per_append = 1024;
 };
 
 struct ReplicaConfig {

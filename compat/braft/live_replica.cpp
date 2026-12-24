@@ -346,7 +346,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
             reply(Busy(), {});
           }
         },
-        ec, std::move(lookup), cli_enabled);
+        ec, std::move(lookup), cli_enabled, options.driver.AppendLimits());
   }
 
   std::error_code Open() {

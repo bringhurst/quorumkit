@@ -1,3 +1,5 @@
+#include <array>
+
 #include "driver_fixture.hpp"
 
 namespace quorumkit::test {
@@ -479,7 +481,9 @@ void HoldVotesAfterSnapshotAndReopen() {
 void CheckVoterChangeBudget() {
   Disk disk;
   auto options = kTiming;
-  options.max_bytes_per_append = 3;
+  options.max_bytes_per_append = 4;
+  options.max_voters_per_append = 3;
+
   std::error_code ec;
   auto driver = Driver::Open(
       Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
@@ -487,7 +491,8 @@ void CheckVoterChangeBudget() {
   assert(driver && !ec && !driver->Tick(40));
 
   ReplicaView view;
-  assert(driver->ChangeVoters(41, 1, {"a", "bc"}) == std::errc::message_size);
+  assert(driver->ChangeVoters(41, 1, {"a", "bcd"}) == std::errc::message_size);
+  assert(driver->ChangeVoters(41, 1, {"a", "b", "c"}) == std::errc::message_size);
   assert(!driver->GetView(view) && view.leader_ready && !view.changing_voters);
   assert(view.configuration_index == 0 && view.replication.empty());
   assert(disk.log.size() == 1 && driver->TakeRequests().empty());
@@ -526,6 +531,50 @@ void CheckVoterChangeBudget() {
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
 }
 
+void CheckAppendLimits() {
+  Disk disk;
+  auto options = kTiming;
+  options.max_entries_per_append = 1;
+  options.max_bytes_per_append = 4;
+  options.max_voters_per_append = 2;
+
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), options, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec);
+
+  const protocol::AppendHeader header{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 1, .previous = {}, .leader_commit = 0};
+  protocol::AppendResponse reply;
+
+  const LogEntryView noop{.term = 1, .kind = EntryKind::kNoOp};
+  const std::array too_many{noop, noop};
+  assert(driver->ReceiveAppend(1, header, too_many, reply) == std::errc::message_size);
+
+  const LogEntryView too_large{.term = 1, .kind = EntryKind::kData, .data = "large"};
+  assert(driver->ReceiveAppend(1, header, {&too_large, 1}, reply) == std::errc::message_size);
+
+  const std::vector<std::string> voters{"a", "b"};
+  const std::vector<std::string> old_voters{"a"};
+  const LogEntryView joint{.term = 1, .kind = EntryKind::kConfiguration, .voters = voters, .old_voters = old_voters};
+  assert(driver->ReceiveAppend(1, header, {&joint, 1}, reply) == std::errc::message_size);
+
+  const LogEntry empty{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}};
+  AppendWrite write;
+  assert(driver->PrepareAppend(1, {header, {empty, empty}}, write) == std::errc::message_size);
+
+  const LogEntry config{.term = 1, .kind = EntryKind::kConfiguration, .data = {}, .voters = {voters, old_voters}};
+  assert(driver->PrepareAppend(1, {header, {config}}, write) == std::errc::message_size);
+  assert(disk.log.empty() && disk.term_vote.term == 0 && driver->NextDeadline() == 40);
+
+  assert(!driver->ReceiveAppend(1, header, {}, reply) && reply.success);
+
+  const LogEntryView accepted{.term = 1, .kind = EntryKind::kData, .data = "fits"};
+  assert(!driver->ReceiveAppend(1, header, {&accepted, 1}, reply) && reply.success);
+  assert(disk.log.size() == 1 && disk.log.front().data == "fits");
+}
+
 }  // namespace
 }  // namespace quorumkit::test
 
@@ -548,4 +597,5 @@ int main() {
   quorumkit::test::HoldVotesAfterLeaderContact();
   quorumkit::test::HoldVotesAfterSnapshotAndReopen();
   quorumkit::test::CheckVoterChangeBudget();
+  quorumkit::test::CheckAppendLimits();
 }

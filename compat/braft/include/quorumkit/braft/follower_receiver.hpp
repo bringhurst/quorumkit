@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
@@ -75,7 +76,9 @@ struct AppendCall {
 // loads the snapshot and passes its position and voter lists on open.
 class FollowerReceiver final {
  public:
-  [[nodiscard]] static std::unique_ptr<FollowerReceiver> Open(FollowerOptions options, std::error_code& ec);
+  // Use the same limits for incoming batches, outgoing batches and local writes.
+  [[nodiscard]] static std::unique_ptr<FollowerReceiver> Open(FollowerOptions options, std::error_code& ec,
+                                                              AppendEntriesLimits append_limits = {});
 
   ~FollowerReceiver();
 
@@ -158,7 +161,8 @@ class FollowerReceiver final {
   [[nodiscard]] std::optional<std::string> PreferredTransferTarget() const;
 
  private:
-  FollowerReceiver(std::filesystem::path snapshot_directory, std::unique_ptr<quorumkit::detail::ReplicaState> state);
+  FollowerReceiver(std::filesystem::path snapshot_directory, std::unique_ptr<quorumkit::detail::ReplicaState> state,
+                   AppendEntriesLimits append_limits);
 
   [[nodiscard]] std::error_code VotePacket(std::string_view request, std::string& response, bool pre_vote,
                                            bool* granted);
@@ -168,6 +172,7 @@ class FollowerReceiver final {
 
   std::filesystem::path snapshot_directory_;
   std::unique_ptr<quorumkit::detail::ReplicaState> state_;
+  AppendEntriesLimits append_limits_;
 };
 
 }  // namespace quorumkit::braft

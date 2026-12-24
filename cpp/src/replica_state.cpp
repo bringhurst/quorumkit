@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <new>
 #include <utility>
 
 #include "peer_ids.hpp"
@@ -206,7 +207,7 @@ std::error_code ReplicaState::Vote(const protocol::VoteRequest& request, protoco
 
 std::optional<ReplicaState::PreparedAppend> ReplicaState::PrepareReceiveAppend(const protocol::AppendHeader& header,
                                                                                std::span<const LogEntryView> entries,
-                                                                               std::error_code& ec) {
+                                                                               std::error_code& ec) try {
   if (failed_) {
     ec = Stopped();
     return std::nullopt;
@@ -291,6 +292,9 @@ std::optional<ReplicaState::PreparedAppend> ReplicaState::PrepareReceiveAppend(c
                         .keep_terms = cut + edit.keep,
                         .recover_voters = update_voters,
                         .heartbeat = entries.empty()};
+} catch (const std::bad_alloc&) {
+  ec = std::make_error_code(std::errc::not_enough_memory);
+  return std::nullopt;
 }
 
 std::error_code ReplicaState::AppendWrites::Run(Storage& storage, std::span<const LogEntryView> entries) const {

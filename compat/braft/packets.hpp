@@ -12,10 +12,11 @@ struct DecodedAppend {
   protocol::AppendHeader header;
   std::vector<AppendEntry> entries;
 
-  [[nodiscard]] std::vector<LogEntryView> Views() const;
+  [[nodiscard]] std::error_code Views(std::vector<LogEntryView>& views) const;
 };
 
-[[nodiscard]] std::error_code DecodeAppend(std::string_view body, std::string_view attachment, DecodedAppend& request);
+[[nodiscard]] std::error_code DecodeAppend(std::string_view body, std::string_view attachment, DecodedAppend& request,
+                                           AppendEntriesLimits limits = {});
 [[nodiscard]] std::error_code EncodeAppend(const protocol::AppendRequest& request, std::string& body,
                                            std::string& attachment);
 [[nodiscard]] std::error_code EncodeAppendReply(const protocol::AppendResponse& response, std::string& body);
