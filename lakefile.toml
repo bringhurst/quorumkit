@@ -6,3 +6,8 @@ moreLeanArgs = ["-DwarningAsError=true"]
 name = "QuorumKit"
 srcDir = "lean"
 defaultFacets = ["static"]
+
+[[lean_lib]]
+name = "HistoryTests"
+srcDir = "tests"
+globs = ["HistoryTests.+"]

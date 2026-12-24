@@ -1,0 +1,537 @@
+import QuorumKit.ClusterHistory
+
+namespace QuorumKit.ClusterHistory.Examples
+
+def voters : List Peer := [1, 2, 3]
+
+def run (actions : List Action) : Option Cluster :=
+  actions.foldlM (step voters) {}
+
+theorem run_reaches (actions : List Action) {before after : Cluster} (start : Reached voters before)
+    (done : actions.foldlM (step voters) before = some after) : Reached voters after := by
+  induction actions generalizing before with
+  | nil =>
+    have same : before = after := by simpa using done
+    exact same ▸ start
+  | cons action rest ih =>
+    cases taken : step voters before action with
+    | none => simp [List.foldlM_cons, taken] at done
+    | some next => exact ih (.next start action taken) (by simpa [List.foldlM_cons, taken] using done)
+
+/-- A heartbeat sent in the read interval can count after its recipient
+restarts. The successful reply still comes from this send. -/
+example :
+    let arrived := (run [.timeout 1, .request 0, .reply 0]).getD {}
+    let sent := (step voters arrived (.sendAppend 1 2 0 0)).getD {}
+    let crashed := (step voters sent (.crash 2)).getD {}
+    let reopened := (step voters crashed (.restart 2)).getD {}
+    let written := (step voters reopened (.append 0)).getD {}
+    let checked := (step voters written (.appendReply 0)).getD {}
+    FreshAppendContact voters arrived checked 1 2 1 := by
+  dsimp only
+  let arrived := (run [.timeout 1, .request 0, .reply 0]).getD {}
+  let append : Append := ⟨1, 2, 1, { prevIndex := 0, prevTerm := 0, entries := [], leaderCommit := 0 }⟩
+  let sent := (step voters arrived (.sendAppend 1 2 0 0)).getD {}
+  let crashed := (step voters sent (.crash 2)).getD {}
+  let reopened := (step voters crashed (.restart 2)).getD {}
+  let written := (step voters reopened (.append 0)).getD {}
+  have restart : StorageContinues voters sent reopened :=
+    .next (.next .here (.crash 2) (show _ = some crashed from rfl)) (.restart 2) rfl
+  exact ⟨append, sent, written, rfl, rfl, rfl, ⟨arrived, 0, 0, .here, rfl, rfl⟩,
+    ⟨reopened, 0, restart, rfl, rfl, rfl, rfl⟩, ⟨written, _, 0, .here, rfl, rfl, rfl, .here⟩⟩
+
+private def winners (cluster : Cluster) : List (Peer × UInt64) :=
+  cluster.winners.map fun c => (c.candidate, c.term)
+
+/-- Both candidates start in term one. Deliver candidate one's request to
+voter two ahead of the requests from candidate three. Voter two crashes
+after sending its grant. The unseen request from candidate three reaches
+it after restart. Replay the delayed grant and drop the conflicting request. -/
+private def competing : List Action :=
+  [.timeout 1, .timeout 3, .request 2, .crash 2, .restart 2, .request 2, .reply 0, .reply 0, .drop 2]
+
+example : (run competing).map winners = some [(1, 1)] := by decide
+
+example : (run competing).map (fun c => (c.nodes 2).hard.votedFor) = some (some 1) := by decide
+
+/-- Both writes return an error and send no reply. After reopen, voter
+two can choose three only if the vote for one was lost. -/
+private def reopenAfterVote (write : VoteWrite) : Option Cluster := do
+  let before ← run [.timeout 1, .timeout 3]
+  let stopped ← deliverVote before 2 write
+  let reopened ← step voters stopped (.restart 2)
+  deliverVote reopened 1 .written
+
+private def voteAndPackets (cluster : Cluster) : Option Peer × Nat :=
+  ((cluster.nodes 2).hard.votedFor, cluster.network.length)
+
+example : (reopenAfterVote .lost).map voteAndPackets = some (some 3, 5) := by decide
+
+example : (reopenAfterVote .survived).map voteAndPackets = some (some 1, 4) := by decide
+
+/-- A leader can crash, start a new campaign, and receive a grant from its
+first term. That grant cannot finish the new campaign. A fresh grant can. -/
+private def staleReply : List Action :=
+  competing ++ [.crash 1, .restart 1, .timeout 1, .reply 2]
+
+example : (run staleReply).map winners = some [(1, 1)] := by decide
+
+example : (run (staleReply ++ [.request 1, .reply 0])).map winners = some [(1, 2), (1, 1)] := by decide
+
+/-- Replica one orders a command and sends it to replica two. The packet
+stays in flight when replica one crashes. A lone entry is not committed. -/
+private def oldLeader : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .crash 1]
+
+/-- Three wins in term two with a vote from two. It orders a different
+command at index one. Two gets the new append before the old one. -/
+private def newLeader : List Action :=
+  oldLeader ++ [.timeout 3, .timeout 3, .request 1, .reply 0, .propose 3 202,
+    .sendAppend 3 2 0 1, .append 0, .append 7, .crash 2, .restart 2]
+
+private def entriesAt (peer : Peer) (cluster : Cluster) : List Entry :=
+  (cluster.nodes peer).entries
+
+example : (run newLeader).map winners = some [(3, 2), (1, 1)] := by decide
+
+example : (run newLeader).map (entriesAt 2) = some [⟨2, 202⟩] := by decide
+
+example : (run newLeader).map (entriesAt 1) = some [⟨1, 101⟩] := by decide
+
+/-- The same last index does not make an older tip current. A request
+in a fresh election raises the voter's term without getting its vote. -/
+example : (run (newLeader ++ [.restart 1, .timeout 1, .timeout 1, .request 0])).map (fun cluster =>
+    let hard := (cluster.nodes 2).hard
+    (hard.term, hard.votedFor)) = some (3, none) := by decide
+
+/-- The old command is still on disk after restart. Only the new leader's
+append repairs it. The receiver takes the command from the new message. -/
+example : (run (newLeader ++ [.restart 1, .sendAppend 3 1 0 1, .append 0])).map (entriesAt 1) =
+    some [⟨2, 202⟩] := by decide
+
+/-- A packet that starts after an existing entry must put its command at
+the sender's second index. The history still records both original writes
+at the first index, including the one superseded in term two. -/
+private def secondBatch : List Action := newLeader ++ [.propose 3 303, .sendAppend 3 2 1 1, .append 0]
+
+example : (run secondBatch).map (entriesAt 2) = some [⟨2, 202⟩, ⟨2, 303⟩] := by decide
+
+example : (run secondBatch).map (fun c => c.proposals.map fun p => (p.prior.length, p.entry)) =
+    some [(1, ⟨2, 303⟩), (0, ⟨2, 202⟩), (0, ⟨1, 101⟩)] := by decide
+
+/-- One still has its term-one entry when three sends two replacements.
+Stop before the cut, after the cut, or after writing either record. -/
+private def stopDuringRepair (disk : AppendDisk) : Option Cluster := do
+  let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 0 2])
+  failAppend before 0 disk
+
+private def repairDisk (cluster : Cluster) : UInt64 × UInt64 × UInt64 × List Entry :=
+  let node := cluster.nodes 1
+  (node.hard.term, node.hard.lastLogTerm, node.hard.lastLogIndex, node.entries)
+
+example : (stopDuringRepair .unchanged).map repairDisk = some (1, 1, 1, [⟨1, 101⟩]) := by decide
+example : (stopDuringRepair .termAndVote).map repairDisk = some (2, 1, 1, [⟨1, 101⟩]) := by decide
+example : (stopDuringRepair (.suffix 0)).map repairDisk = some (2, 0, 0, []) := by decide
+example : (stopDuringRepair (.suffix 1)).map repairDisk = some (2, 2, 1, [⟨2, 202⟩]) := by decide
+example : (stopDuringRepair (.suffix 2)).map repairDisk = some (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+example : (stopDuringRepair (.suffix 3)).map repairDisk = none := by decide
+
+/-- A partial edit leaves the packet queued. The offline replica cannot
+answer a replay. Reopen and deliver the same packet to finish the edit. -/
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    step voters stopped (.append 0)).map repairDisk = none := by decide
+
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    let reopened ← step voters stopped (.restart 1)
+    step voters reopened (.append 0)).map repairDisk = some (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+
+/-- The next attempt also stops at the cut. Restart still sees the first
+replacement. Replaying the same request can add the missing record. -/
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    let reopened ← step voters stopped (.restart 1)
+    let stoppedAgain ← failAppend reopened 0 (.suffix 0)
+    let reopenedAgain ← step voters stoppedAgain (.restart 1)
+    let delivered ← step voters reopenedAgain (.append 0)
+    some (repairDisk reopenedAgain, repairDisk delivered)) =
+    some ((2, 2, 1, [⟨2, 202⟩]), (2, 2, 2, [⟨2, 202⟩, ⟨2, 303⟩])) := by decide
+
+/-- One restarts with the first replacement and votes for two, whose
+log has both entries. The old append arrives after the vote. -/
+example : (do
+    let stopped ← stopDuringRepair (.suffix 1)
+    let elected ← [Action.restart 1, .timeout 2, .request 0, .append 3, .reply 0].foldlM (step voters) stopped
+    some (winners elected, (elected.nodes 1).hard.votedFor, entriesAt 1 elected)) =
+    some ([(2, 3), (3, 2), (1, 1)], some 2, [⟨2, 202⟩]) := by decide
+
+/-- A worker reports a failed write with one surviving replacement.
+After reopen, the old completion cannot finish the retry. Only the
+retry's own ticket can release the acknowledgment. -/
+private def deferredRepair : Option Bool := do
+  let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 0 2])
+  let .append packet ← before.network[0]? | none
+  let receiver : AppendReceiver := { node := before.nodes 1 }
+  let pending ← receiver.prepare packet
+  let (failed, reply) ← pending.complete 0 (.failed (.suffix 1))
+  let reopened ← failed.reopen
+  let retry ← reopened.prepare packet
+  let (written, accepted) ← retry.complete 1 .synced
+  let staged := decide (pending.node.entries = [⟨1, 101⟩]) && (pending.prepare packet).isNone
+  let stopped := decide (failed.node.entries = [⟨2, 202⟩]) && reply.isNone
+  let recovered := decide (written.node.entries = [⟨2, 202⟩, ⟨2, 303⟩]) && accepted.isSome
+
+  let torn ← pending.finishIn before 0 (.failed (.suffix 1))
+  let reopenedCluster ← step voters torn (.restart 1)
+  let repaired ← retry.finishIn reopenedCluster 1 .synced
+  let canceled ← pending.finishIn before 0 .canceled
+  let matching := (retry.finishIn reopenedCluster 0 .synced).isNone &&
+    decide ((repaired.nodes 1).entries = written.node.entries) && repaired.network.length == before.network.length + 1
+  let unchanged := !((canceled.nodes 1).online) && decide ((canceled.nodes 1).entries = receiver.node.entries) &&
+    canceled.network.length == before.network.length
+  some (staged && stopped && recovered && matching && unchanged)
+
+example : deferredRepair = some true := by decide
+
+/-- A mismatch can still write a higher term. No suffix write follows it. -/
+private def stopDuringMismatch (disk : AppendDisk) : Option Cluster := do
+  let before ← run (secondBatch ++ [.restart 1, .sendAppend 3 1 1 1])
+  failAppend before 0 disk
+
+example : (stopDuringMismatch .termAndVote).map repairDisk = some (2, 1, 1, [⟨1, 101⟩]) := by decide
+example : (stopDuringMismatch (.suffix 0)).map repairDisk = none := by decide
+
+/-- A heartbeat that matches can also raise the term without writing the
+log. The new term survives, with the same disk tip and no positive reply. -/
+example : (do
+    let before ← run (secondBatch ++ [Action.restart 1, Action.sendAppend 3 1 0 0])
+    let stopped ← failAppend before 0 .termAndVote
+    some (repairDisk stopped, stopped.network.length == before.network.length)) =
+    some ((2, 1, 1, [⟨1, 101⟩]), true) := by decide
+
+/-- Two never learns a commit. A retry starts at index zero and matches
+the first two entries. The cut leaves both in place even when the third
+entry never reaches disk. -/
+private def stopDuringExtension : Option Cluster := do
+  let before ← run (secondBatch ++ [.propose 3 404, .sendAppend 3 2 0 3])
+  failAppend before 0 (.suffix 0)
+
+example : stopDuringExtension.map (fun cluster => ((cluster.nodes 2).committed, entriesAt 2 cluster)) =
+    some (0, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+
+example : (do
+    let stopped ← stopDuringExtension
+    let reopened ← step voters stopped (.restart 2)
+    let stoppedAgain ← failAppend reopened 0 (.suffix 0)
+    some ((stoppedAgain.nodes 2).committed, entriesAt 2 stoppedAgain)) =
+    some (0, [⟨2, 202⟩, ⟨2, 303⟩]) := by decide
+
+/-- Two wins with the prefix from term two. When three comes back, its
+third entry differs. The batch skips the matching second entry and
+replaces the third. A replay after the fourth entry keeps the longer log. -/
+private def repairedPrefix : List Action :=
+  secondBatch ++ [.restart 1, .sendAppend 3 1 0 2, .append 0, .propose 3 404, .crash 3,
+    .timeout 2, .request 0, .reply 0, .propose 2 505, .propose 2 606, .restart 3,
+    .sendAppend 2 3 1 2, .append 0, .sendAppend 2 3 3 1, .append 0, .append 3, .crash 3, .restart 3]
+
+example : (run repairedPrefix).map winners = some [(2, 3), (3, 2), (1, 1)] := by decide
+
+example : (run repairedPrefix).map (entriesAt 3) =
+    some [⟨2, 202⟩, ⟨2, 303⟩, ⟨3, 505⟩, ⟨3, 606⟩] := by decide
+
+example : (run repairedPrefix).map (fun cluster =>
+    let hard := (cluster.nodes 3).hard
+    (hard.lastLogTerm, hard.lastLogIndex)) = some (3, 4) := by decide
+
+private def acknowledgments (cluster : Cluster) : List (Nat × Nat) :=
+  cluster.network.filterMap fun packet => match packet with
+    | .acknowledged append => some (append.through, append.request.entries.length)
+    | _ => none
+
+/-- A heartbeat at a missing index gets no positive reply. After an
+append and disk reopen, a replay of that heartbeat can confirm the entry. -/
+private def missingBoundary : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 1 0, .append 0]
+
+example : (run missingBoundary).map acknowledgments = some [] := by decide
+
+example : (run (missingBoundary ++ [.sendAppend 1 2 0 1, .append 0, .crash 2, .restart 2, .append 2])).map
+    acknowledgments = some [(1, 0), (1, 1)] := by decide
+
+private def firstMatch : List Action :=
+  missingBoundary ++ [.sendAppend 1 2 0 1, .append 0, .appendReply 0]
+
+/-- An older reply and a duplicate cannot lower a voter match. Replies
+from term one cannot count after the same replica wins in term two. -/
+example : (run (firstMatch ++ [.propose 1 102, .sendAppend 1 2 1 1, .append 0,
+    .appendReply 0, .appendReply 2, .appendReply 0])).map (fun c => (c.nodes 1).matchIndex 2) = some 2 := by decide
+
+example : (run (firstMatch ++ [.crash 1, .restart 1, .timeout 1, .request 0, .reply 0, .appendReply 3])).map
+    (fun c => (winners c, (c.nodes 1).matchIndex 2)) = some ([(1, 2), (1, 1)], 0) := by decide
+
+/-- One commits the first entry and writes two more. Two takes over
+with only the first entry. The edit cuts to index one and writes a new
+second entry. A stop while removing the old tail leaves index two from
+the old term, which no other failure outcome can produce. -/
+private def beforeSegmentCut : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .append 0, .appendReply 0,
+    .advanceCommit 1, .propose 1 102, .propose 1 103, .timeout 2, .request 1, .reply 0, .propose 2 202,
+    .sendAppend 2 1 1 1]
+
+private def stopDuringCut (disk : AppendDisk) : Option Cluster := do
+  let before ← run beforeSegmentCut
+  failAppend before 0 disk
+
+example : (stopDuringCut (.cut 2)).map repairDisk = some (2, 1, 2, [⟨1, 101⟩, ⟨1, 102⟩]) := by decide
+example : (stopDuringCut (.cut 1)).map repairDisk = none := by decide
+example : (stopDuringCut (.cut 3)).map repairDisk = none := by decide
+
+example : (do
+    let before ← run beforeSegmentCut
+    let stopped ← failAppend before 0 (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let replayed ← step voters reopened (.append 0)
+    some ((before.nodes 1).committed, stopped.network.length == before.network.length, entriesAt 1 replayed)) =
+    some (1, true, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+/-- Before the repair is replayed, one votes from the shorter old log.
+Two wins the next term with the committed first entry. -/
+example : (do
+    let stopped ← stopDuringCut (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let started ← step voters reopened (.timeout 2)
+    let voted ← step voters started (.request 0)
+    let elected ← step voters voted (.reply 0)
+    let win ← elected.victories[0]?
+    some (win.campaign.term, win.campaign.votes, win.entries)) =
+    some ((3 : UInt64), ([1, 2] : List Peer), [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+/-- Replay can fail in a later phase. This time the cut survives and no
+replacement survives. A final replay gives both peers the same prefix. -/
+example : (do
+    let stopped ← stopDuringCut (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let stoppedAgain ← failAppend reopened 0 (.suffix 0)
+    let reopenedAgain ← step voters stoppedAgain (.restart 1)
+    let delivered ← step voters reopenedAgain (.append 0)
+    some (entriesAt 1 stoppedAgain, entriesAt 1 delivered, entriesAt 2 delivered)) =
+    some ([⟨1, 101⟩], [⟨1, 101⟩, ⟨2, 202⟩], [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+/-- The repaired log puts two terms' commits in the same history.
+A later failed extension clears the follower's index. It learns the
+committed prefix again from the heartbeat already in flight. -/
+example : (do
+    let stopped ← stopDuringCut (.cut 2)
+    let reopened ← step voters stopped (.restart 1)
+    let repaired ← step voters reopened (.append 0)
+    let matched ← step voters repaired (.appendReply 0)
+    let committed ← step voters matched (.advanceCommit 2)
+    let notice ← step voters committed (.sendAppend 2 1 2 0)
+    let proposed ← step voters notice (.propose 2 203)
+    let extending ← step voters proposed (.sendAppend 2 1 2 1)
+    let interrupted ← failAppend extending 0 (.suffix 0)
+    let restarted ← step voters interrupted (.restart 1)
+    let learned ← step voters restarted (.append 1)
+    some (learned.commits.map CommitRecord.entries, (interrupted.nodes 1).committed, (learned.nodes 1).committed)) =
+    some ([[⟨1, 101⟩, ⟨2, 202⟩], [⟨1, 101⟩]], 0, 2) := by decide
+
+/-- A failed extension sends no reply. The live leader can still count
+an older reply for the first write. After restart the extension can
+succeed and the new reply can advance the match. -/
+example : (do
+    let before ← run [.timeout 1, .request 0, .reply 0, .propose 1 101,
+      .sendAppend 1 2 0 1, .append 0, .propose 1 102, .sendAppend 1 2 1 1]
+    let stopped ← failAppend before 0 (.suffix 0)
+    let matched ← step voters stopped (.appendReply 1)
+    let committed ← step voters matched (.advanceCommit 1)
+    let reopened ← step voters committed (.restart 2)
+    let delivered ← step voters reopened (.append 0)
+    let advanced ← step voters delivered (.appendReply 0)
+    let done ← step voters advanced (.advanceCommit 1)
+    some (acknowledgments stopped, (matched.nodes 1).matchIndex 2, (advanced.nodes 1).matchIndex 2,
+      done.commits.map CommitRecord.entries)) =
+    some ([(1, 1)], 1, 2, [[⟨1, 101⟩, ⟨1, 102⟩], [⟨1, 101⟩]]) := by decide
+
+private def beforeQuorum : List Action := [.timeout 1, .request 0, .reply 0, .propose 1 101, .advanceCommit 1]
+
+example : (run beforeQuorum).map (fun c => c.commits.length) = some 0 := by decide
+
+/-- Two has the command from term one when it takes over. Even after
+three matches that command, two needs a match on an entry from its own
+term to advance commit. Both commands then commit together. -/
+private def oldTermMatch : List Action :=
+  beforeQuorum ++ [.sendAppend 1 2 0 1, .append 0, .crash 1,
+    .timeout 2, .request 1, .reply 0, .sendAppend 2 3 0 1, .append 0, .appendReply 0, .advanceCommit 2]
+
+example : (run oldTermMatch).map (fun c => (c.nodes 2).matchIndex 3) = some 1 := by decide
+
+example : (run oldTermMatch).map (fun c => c.commits.length) = some 0 := by decide
+
+private def beforeCommitPoint : List Action :=
+  oldTermMatch ++ [.propose 2 202, .sendAppend 2 3 1 1, .append 0, .appendReply 0]
+
+example : (run beforeCommitPoint).map (fun c => (entriesAt 3 c, committedEntries c.commits)) =
+    some ([⟨1, 101⟩, ⟨2, 202⟩], []) := by decide
+
+private def committedPrefix : List Action := beforeCommitPoint ++ [.advanceCommit 2]
+
+example : (run committedPrefix).map (fun c => c.commits.map fun record => (record.term, record.index, record.entries)) =
+    some [(2, 2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
+
+private def notified : List Action := committedPrefix ++ [.sendAppend 2 3 2 0, .append 0]
+
+example : (run notified).map (fun c => (c.nodes 3).committed) = some 2 := by decide
+
+example : (run (notified ++ [.crash 3, .restart 3])).map (fun c => ((c.nodes 3).committed, entriesAt 3 c)) =
+    some (0, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+/-- The old commit notification still describes the matching log after
+both the sender and receiver crash. -/
+example : (run (notified ++ [.crash 2, .crash 3, .restart 3, .append 1])).map
+    (fun c => ((c.nodes 3).committed, entriesAt 3 c)) = some (2, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+/-- A short batch can teach the restarted follower only the index it
+covers. Matching the short batch keeps the longer prefix on disk. -/
+example : (run (notified ++ [.sendAppend 2 3 0 1, .crash 3, .restart 3, .append 0])).map
+    (fun c => ((c.nodes 3).committed, entriesAt 3 c)) = some (1, [⟨1, 101⟩, ⟨2, 202⟩]) := by decide
+
+/-- Both surviving peers have the committed entry. Three has another
+entry from the same term. It refuses the shorter log and wins later
+with the same command at the committed index. -/
+private def sameTermTips : List Action :=
+  firstMatch ++ [.advanceCommit 1, .propose 1 102, .sendAppend 1 3 0 2, .append 0, .crash 1,
+    .timeout 2, .request 1]
+
+example : (run sameTermTips).map (fun cluster =>
+    let hard := (cluster.nodes 3).hard
+    (hard.term, hard.votedFor)) = some (2, none) := by decide
+
+example : (run (sameTermTips ++ [.timeout 3, .request 1, .reply 0])).map (fun cluster =>
+    (winners cluster, (cluster.nodes 3).entries.take 1, cluster.commits.map CommitRecord.entries)) =
+    some ([(3, 3), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
+
+/-- A heartbeat sent before the first proposal can arrive after that
+command commits and the follower restarts. It matches the empty prefix
+without removing the newly written entry. -/
+private def replayBeforeWrite : List Action :=
+  [.timeout 1, .request 0, .reply 0, .sendAppend 1 2 0 0, .propose 1 101,
+    .sendAppend 1 2 0 1, .append 0, .appendReply 0, .advanceCommit 1, .crash 2, .restart 2, .append 2]
+
+example : (run replayBeforeWrite).map (fun c => ((c.nodes 2).committed, entriesAt 2 c, acknowledgments c)) =
+    some (0, [⟨1, 101⟩], [(0, 0), (1, 1)]) := by decide
+
+/-- The voter writes in term one and later wins in term two. The first
+leader can count the delayed reply and record its commit after the win. -/
+private def winWithMatchInFlight : List Action :=
+  [.timeout 1, .request 0, .reply 0, .propose 1 101, .sendAppend 1 2 0 1, .append 0,
+    .crash 2, .restart 2, .timeout 2, .request 1, .reply 0]
+
+private def delayedCommit : List Action := winWithMatchInFlight ++ [.appendReply 3, .advanceCommit 1]
+
+example : (run delayedCommit).map (fun c => (winners c, entriesAt 2 c, c.commits.map CommitRecord.entries)) =
+    some ([(2, 2), (1, 1)], [⟨1, 101⟩], [[⟨1, 101⟩]]) := by decide
+
+/-- The third leader starts with the committed command and a newer
+uncommitted command. The win still names that exact log after a crash. -/
+example : (run (delayedCommit ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0, .crash 2,
+    .timeout 3, .request 0, .reply 0, .crash 3])).map (fun c =>
+      c.victories.map fun win => (win.campaign.term, win.entries)) =
+    some [(3, [⟨1, 101⟩, ⟨2, 202⟩]), (2, [⟨1, 101⟩]), (1, [])] := by decide
+
+/-- Term two commits before the old acknowledgment reaches the term one
+leader. The two commits cover the same command at the first index. -/
+private def shorterCommitArrivesLast : List Action :=
+  winWithMatchInFlight ++ [.propose 2 202, .sendAppend 2 3 0 2, .append 0, .appendReply 0,
+    .advanceCommit 2, .appendReply 5, .advanceCommit 1]
+
+example : (run shorterCommitArrivesLast).map (fun c => c.commits.map fun record => (record.term, record.entries)) =
+    some [(1, [⟨1, 101⟩]), (2, [⟨1, 101⟩, ⟨2, 202⟩])] := by decide
+
+example : (run shorterCommitArrivesLast).map (fun c => committedEntries c.commits) =
+    some [⟨1, 101⟩, ⟨2, 202⟩] := by decide
+
+private def runApplication (actions : List Application.Action) : Option Application :=
+  actions.foldlM (Application.step voters) {}
+
+example : (runApplication (beforeQuorum.map .raft ++ [.apply 1])).isNone = true := by decide
+
+example : (runApplication (notified.map .raft ++ [.raft (.crash 3), .apply 3])).isNone = true := by decide
+
+example : (runApplication (notified.map .raft ++ [.raft (.crash 3), .raft (.restart 3), .apply 3])).isNone = true := by decide
+
+/-- Apply in order on the leader and follower. A reopened follower
+learns the prefix again and replays the same commands. -/
+example : (runApplication (notified.map .raft ++ [.apply 2, .apply 2, .apply 3, .apply 3, .raft (.crash 3),
+    .raft (.restart 3), .raft (.append 1), .apply 3, .apply 3])).map
+    (fun app => app.history.map fun event => (event.peer, event.index, event.entry)) =
+    some [(3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩), (3, 2, ⟨2, 202⟩), (3, 1, ⟨1, 101⟩),
+      (2, 2, ⟨2, 202⟩), (2, 1, ⟨1, 101⟩)] := by decide
+
+/-- The first command has already applied when the cut stops the replica.
+After restart, repair and a commit notice allow it to replay that command
+and apply the replacement. No invocation uses either old suffix entry. -/
+private def applyBeforeCut : List Application.Action :=
+  beforeSegmentCut.map .raft ++ [.apply 1, .appendFailure 0 (.cut 2)]
+
+private def replayAfterCut : List Application.Action :=
+  applyBeforeCut ++ [.raft (.restart 1), .raft (.append 0), .raft (.appendReply 0), .raft (.advanceCommit 2),
+    .raft (.sendAppend 2 1 2 0), .raft (.append 0), .apply 1, .apply 1]
+
+example : (runApplication replayAfterCut).map (fun app => app.history.map fun event => (event.peer, event.index, event.entry)) =
+    some [(1, 2, ⟨2, 202⟩), (1, 1, ⟨1, 101⟩), (1, 1, ⟨1, 101⟩)] := by decide
+
+private def orderedValue (app : Application) (peer : Peer) : Nat :=
+  app.machineState peer 0 fun value entry => value * 1000 + entry.command
+
+example : (runApplication applyBeforeCut).map (fun app => orderedValue app 1) = some 0 := by decide
+
+example : (runApplication replayAfterCut).map (fun app => orderedValue app 1) = some 101202 := by decide
+
+/-- The leader samples index two for a read. A follower can apply through
+that index after the fresh heartbeat, then apply a newer write before
+serving. The client can observe either prefix. -/
+private def readContact : List Application.Action :=
+  committedPrefix.map .raft ++ [.raft (.sendAppend 2 3 2 0), .raft (.append 0), .raft (.appendReply 0)]
+
+example : (runApplication (readContact ++ [.apply 3, .apply 3])).map (fun app =>
+    ((app.cluster.nodes 2).committed, app.applied 3, orderedValue app 3)) = some (2, 2, 101202) := by decide
+
+example : (runApplication (readContact ++ [.raft (.propose 2 303), .raft (.sendAppend 2 3 2 1), .raft (.append 0),
+    .raft (.appendReply 0), .raft (.advanceCommit 2), .raft (.sendAppend 2 3 3 0), .raft (.append 0),
+    .apply 3, .apply 3, .apply 3])).map (fun app => (app.applied 3, orderedValue app 3)) = some (3, 101202303) := by decide
+
+example : (runApplication (readContact ++ [.apply 3, .apply 3])).map (fun app =>
+    Client.replyFromReplica app { initial := 0, write := fun _ value => value } 3 7) =
+    some ⟨7, 2, .value 201⟩ := by decide
+
+/-- The source applies through index two. The destination then writes a
+third entry and crashes. On reopen it can keep that entry when it loads
+an image with the matching boundary. -/
+private def replaySnapshotSuffix (imageTerm : UInt64) : Option (Bool × Nat) := do
+  let source ← runApplication (committedPrefix.map .raft ++ [.apply 2, .apply 2])
+  let target ← run (committedPrefix ++ [.propose 2 303, .sendAppend 2 3 2 1, .append 0, .crash 3, .restart 3])
+  let node := target.nodes 3
+  let (_, keep) ← installSnapshot { hard := node.hard, role := .follower } (UInt64.ofNat node.committed) 2 imageTerm
+    (node.entries[1]?.map Entry.term)
+  let tail := if keep then node.entries.drop 2 else []
+  some (keep, tail.foldl (fun value entry => value * 1000 + entry.command) (orderedValue source 2))
+
+example : replaySnapshotSuffix 2 = some (true, 101202303) := by decide
+example : replaySnapshotSuffix 1 = some (false, 101202) := by decide
+
+/-- Command zero is a no-op for this machine. Its offset is at the old
+commit length. Applying it increases the observed index without changing
+what the machine returns. -/
+private def beforeReadMarker : List Application.Action := notified.map .raft ++ [.apply 2, .apply 2]
+
+private def withReadMarker : List Application.Action := beforeReadMarker ++ [.raft (.propose 2 0)]
+
+example : (runApplication (withReadMarker ++ [.apply 2])).isNone = true := by decide
+
+example : (runApplication (withReadMarker ++ [.raft (.sendAppend 2 3 2 1), .raft (.append 0),
+    .raft (.appendReply 0), .raft (.advanceCommit 2), .apply 2])).map (fun app =>
+      (app.applied 2, app.machineState 2 0 fun value entry =>
+        if entry.command == 0 then value else value * 1000 + entry.command)) = some (3, 101202) := by decide
+
+end QuorumKit.ClusterHistory.Examples

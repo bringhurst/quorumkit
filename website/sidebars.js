@@ -39,6 +39,7 @@ module.exports = {
       label: 'Raft by example',
       link: { type: 'doc', id: 'explanation/raft-proof-guide' },
       items: [
+        'explanation/first-vote',
         'explanation/elections',
         'explanation/log-matching',
         'explanation/commit',

@@ -22,7 +22,7 @@ foreach(name vote append election snapshot threads)
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
-foreach(name recovery driver driver_reads driver_replication driver_snapshot driver_storage)
+foreach(name recovery driver driver_crash driver_reads driver_replication driver_snapshot driver_storage)
   list(APPEND driver_tests ${name}_cpp)
   add_executable(${name}_cpp ${name}_smoke.cpp)
   target_link_libraries(${name}_cpp PRIVATE QuorumKit::QuorumKit)

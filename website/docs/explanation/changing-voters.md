@@ -68,11 +68,13 @@ is `QuorumKit.ClusterHistory.Changing`.
 
 | File | Evidence to follow |
 | --- | --- |
-| [Model][changing-voters] | A ballot's disk voters, self vote, and grant ledger |
+| [Ballots][ballots] | The voters on disk and the candidate's self vote |
+| [Model][changing-voters] | The events a replica can process and the grants they record |
 | [Votes][votes] | <span id="trace-a-vote-to-the-logs-it-compared">The two logs compared for a vote</span> |
 | [Replication][replication] | <span id="trace-a-match-index-to-a-follower-write">The accepted append behind a match score</span> |
 | [Writes][writes] | <span id="trace-a-log-entry-to-its-writer">The original write behind a copied entry</span> |
 | [Commit][voter-commit] | <span id="find-a-majority-for-a-committed-prefix">The majority that wrote the chosen prefix</span> |
+| [Winners][winners] | The log each voter compared with the winner's log |
 | [Safety][safety] | <span id="prove-election-safety-and-leader-completeness-together">`Reached.safe_history` proves one winner per term, unique writes, and leader completeness together.</span> |
 
 <span id="order-client-writes-and-reads">What can we tell a client?</span>
@@ -85,9 +87,11 @@ the power fails as we write the joint entry, [which list will we find
 beside it](./voter-recovery.md)?
 
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Membership.lean
+[ballots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Ballots.lean
 [changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Model.lean
 [votes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Votes.lean
 [replication]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Replication.lean
 [writes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Writes.lean
 [voter-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Commit.lean
+[winners]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Winners.lean
 [safety]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ClusterHistory/Runtime/ChangingVoters/Safety.lean
