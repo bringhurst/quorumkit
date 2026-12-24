@@ -1,0 +1,20 @@
+# Only A saved Steve. Bo asks A and B. Charlie later asks B and C.
+group 3
+write sale 0 Steve
+stop 0
+restart 0
+read bo 1
+deliver fromA 0 bo
+stop 0
+deliver copy 1 fromA
+waiting 1 copy
+deliver saved 2 copy
+deliver first 1 saved
+answer first Steve
+
+read charlie 2
+deliver fromB 1 charlie
+deliver repeat 2 fromB
+deliver ack 1 repeat
+deliver second 2 ack
+answer second Steve

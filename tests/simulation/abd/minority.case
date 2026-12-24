@@ -1,0 +1,45 @@
+# Two peers and two copies of B's reply. A still needs a third server.
+group 5
+write first 0 Steve
+deliver b 1 first
+deliver one 0 b
+deliver duplicate 0 b
+retry attempt 0
+waiting 0 copy
+deliver c 2 attempt
+deliver done 0 c
+receipt done 1
+
+# The minority can keep querying. Reconnect C to finish.
+read isolated 3
+deliver e 4 isolated
+deliver report 3 e
+deliver twice 3 e
+retry ask 3
+waiting 3 query
+deliver fromC 2 ask
+deliver copy 3 fromC
+deliver wrongPhase 3 e
+waiting 3 copy
+deliver saved 4 copy
+deliver counted 3 saved
+deliver repeated 3 saved
+waiting 3 copy
+deliver third 2 copy
+deliver answer 3 third
+answer answer Steve
+
+# A delayed acknowledgment and an old report meet the next query.
+read later 3
+deliver oldAck 3 third
+deliver oldReport 3 fromC
+deliver fresh 4 later
+deliver partial 3 fresh
+waiting 3 query
+deliver last 2 later
+deliver writeBack 3 last
+deliver savedC 2 writeBack
+deliver savedE 4 writeBack
+deliver part 3 savedC
+deliver complete 3 savedE
+answer complete Steve

@@ -1,0 +1,24 @@
+# Hold Bo's write-back while the second write finishes.
+group 3
+write first 0 Steve
+deliver a 1 first
+deliver sold 0 a
+receipt sold 1
+read bo 1
+deliver fromA 0 bo
+deliver old 1 fromA
+
+write second 0 Shirley
+deliver b 2 second
+deliver changed 0 b
+receipt changed 2
+deliver newer 2 old
+deliver done 1 newer
+answer done Steve
+
+read charlie 2
+deliver fromB 1 charlie
+deliver copy 2 fromB
+deliver saved 1 copy
+deliver latest 2 saved
+answer latest Shirley
