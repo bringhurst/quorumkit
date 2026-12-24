@@ -1,0 +1,6 @@
+{
+  "name": "quorumkit-no-blog",
+  "private": true,
+  "description": "The classic preset and theme require the blog plugin even when blog is false.",
+  "exports": {}
+}
