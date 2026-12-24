@@ -6,6 +6,16 @@ endif()
 add_library(quorumkit_record_io INTERFACE)
 target_include_directories(quorumkit_record_io INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/bytes")
 
+add_library(quorumkit_paxos STATIC src/paxos/driver.cpp src/paxos/records.cpp)
+set_target_properties(quorumkit_paxos PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME Paxos)
+target_compile_features(quorumkit_paxos PUBLIC cxx_std_20)
+target_include_directories(quorumkit_paxos PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
+target_link_libraries(quorumkit_paxos PUBLIC QuorumKit::PaxosC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
+add_library(QuorumKit::Paxos ALIAS quorumkit_paxos)
+
 add_subdirectory(src/raft/volatile)
 
 # The packet driver and follower receiver need these two private headers.
@@ -50,6 +60,6 @@ add_library(QuorumKit::RaftCore ALIAS quorumkit_core)
 target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::RaftCore $<BUILD_INTERFACE:quorumkit_raft_adapter>)
 
 if(QUORUMKIT_INSTALL)
-  install(TARGETS quorumkit_cpp quorumkit_core EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(TARGETS quorumkit_cpp quorumkit_core quorumkit_paxos EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 endif()
