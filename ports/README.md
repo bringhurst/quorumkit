@@ -38,10 +38,12 @@ cmake -S . -B build \
 cmake --build build
 ```
 
-The C++ driver is a static archive. The C ABI and Lean runtime travel
-as shared libraries, even on `x64-linux` and `arm64-osx`. Ship both
-shared libraries together. Your users don't need Elan. Keep the notices
-in `share/quorumkit/copyright`.
+Once the application links, try running it on a machine without your
+vcpkg tree. There's a small surprise here. The driver is a static
+archive, so it went into the executable. The C ABI and Lean runtime
+are shared libraries, even on `x64-linux` and `arm64-osx`. Ship both
+shared libraries together and keep the notices in
+`share/quorumkit/copyright`. Your users can leave Elan at home.
 
 ## Choose a feature
 
@@ -53,8 +55,10 @@ replace `"quorumkit"` in the dependency list with:
 { "name": "quorumkit", "features": ["braft"] }
 ```
 
-Use `merged-meta` instead to include the packet driver and LevelDB.
-Both options bring in protobuf. Request the adapter in CMake:
+If the voter keeps its term and vote in a shared LevelDB database,
+choose `merged-meta` instead. That pulls in the packet driver too.
+Both options bring in protobuf, and both expose the same adapter target
+to your application:
 
 ```cmake
 find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)

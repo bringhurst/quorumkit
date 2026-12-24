@@ -5,31 +5,44 @@ description: Follow a vote from a network packet to a disk write and back.
 
 # Who gets to say yes?
 
-A packet arrives. “Hi! It's Bob. Can I have your vote in term 8?”
+With three voters, A needs one neighbor to agree that it should take
+Ada's order. Imagine we've wired up the network and A has already asked
+around to see whether an election is worth starting. Now it sends B a
+real vote request: “It's A. Can I have your vote in term 8?”
 
-Count the questions hiding in that packet.
+A *term* is an election number. B can vote for one candidate in term 8.
+It gets a fresh choice in term 9. That makes the number just as important
+as the name on the ballot.
+
+B has to answer four questions before it can send back a yes. Here's
+where each question lands as the packet travels through QuorumKit.
 
 ![The host wraps the C++ library, which wraps the C ABI and Lean core](./layers.svg)
 
-1. **Is it Bob?** The host authenticates the sender and checks that Bob
-   may speak for this peer. It owns transport, storage, time, snapshot
-   transfers, and the application.
+1. **Is it A?** B's host authenticates the sender and checks that it's
+   allowed to speak for A. The host owns the transport, so it can do
+   that before it hands the request to the driver.
 2. **What have we already promised?** The C++ driver recovered the term,
    vote, and log when it opened. [Driver::ReceiveVote][driver] passes the
    request to [ReplicaState::Vote][state]. The C++ [Replica][wrapper]
-   owns a C handle. Create, use, and destroy it on the same thread.
-3. **Can Bob have the vote?** The C ABI carries the question into Lean.
-   [The core][vote] checks the term, prior vote, and log. Language
-   bindings can [ask it directly](../reference/transitions.md).
-4. **Can we tell Bob yet?** The driver makes the new term and vote
-   durable first. If the write fails, it stops. Reopen from disk.
+   owns the C handle for that state. If you're [writing a binding](../reference/transitions.md),
+   keep the handle on one thread from creation through destruction.
+3. **Can A have the vote?** The C ABI carries the question into Lean.
+   [The core][vote] checks the term, B's prior vote, and how A's log
+   compares with B's. Suppose the answer is yes.
+4. **Can we tell A yet?** The driver asks the host to make the new term
+   and vote durable first. If the write fails, the driver stops. The host
+   has to reopen it from disk.
 
-Now try removing question 4. Vote for Bob, send the reply, crash, forget
-Bob. Alice asks for your vote in term 8. Oops.
+Try leaving out that last question. B votes for A, sends the reply,
+crashes, and forgets A. Along comes C, also campaigning in term 8. B
+sees no reason to refuse. Now A and C each have two votes. Which one
+gets to name the Moon?
 
-That last question is why the [proofs](./raft-proof-guide.md) and
-[crash tests](./testing-architecture.md) both matter. A theorem about
-durable votes can't flush your disk for you.
+That's why the host has a job at **both** ends of the trip. It checks
+who's asking on the way in and makes the promise stick on the way out.
+The host also provides the clock, moves snapshots, and applies orders.
+We've followed a vote through B. Now let's [get the answer back to A](../reference/library.md).
 
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/driver.cpp
 [state]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/replica_state.cpp

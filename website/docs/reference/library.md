@@ -4,15 +4,22 @@ sidebar_label: The driver loop
 
 # A Raft server that just sits there
 
-Link `QuorumKit::QuorumKit`, include `quorumkit/driver.hpp`, call
-`Driver::Open`, and wait a minute.
+Open three drivers with `Driver::Open`, one each for A, B, and C. Wait
+an entire minute. Who won the election?
 
-Nothing happened? Good. You haven't told it a minute went by.
+Nobody. You haven't told any of them a minute went by.
+
+In the [one-voter shop](../tutorials/first-replica.md) we jumped straight
+to A's first deadline and called `Tick`. Now A needs B's vote. Somebody
+has to deliver the question, bring back the answer, and notice if the
+answer never arrives. That's your event loop.
 
 ## Replica events
 
-One thread owns a driver. Your event loop gives it nondecreasing times
-from a monotonic clock, in milliseconds. Here's the whole conversation:
+Link `QuorumKit::QuorumKit` and include `quorumkit/driver.hpp`. Give
+each driver one owning thread. Every time that thread delivers an event,
+give the driver a nondecreasing time in milliseconds from a monotonic
+clock.
 
 ```text
                    timer due → Tick
@@ -24,59 +31,81 @@ from a monotonic clock, in milliseconds. Here's the whole conversation:
                             → NextDeadline → arm the timer if there's a deadline
 ```
 
-`Tick` drives elections, heartbeats, quorum checks, and timeouts. On a
-quiet network, the timer may be the only thing that gets another event
-into the loop.
+Follow one vote around the loop. A's timer fires. `Tick` runs and
+`TakeRequests` hands you the outgoing requests. To get one to B, look
+up B's stable peer ID in your transport's address book. Use that same
+ID in `ReplicaConfig`, voter lists, and request headers. Moving B to a
+new address doesn't earn it another vote.
 
-Keep the original token with each outbound call. Pass it unchanged to
-`Complete`, with a reply or `nullptr` on failure or timeout. The first
-completion consumes a vote or pre-vote ticket, even on failure. A reopened
-driver ignores the previous driver's tokens.
+A first asks whether B would vote for it. This preliminary **pre-vote**
+lets A test the waters without starting a new term. Both the pre-vote
+and the real ballot take the same trip through your loop.
 
-Use the same stable peer IDs in `ReplicaConfig`, voter lists, and request
-headers. Map them to addresses in the transport. Moving a peer to a new
-address doesn't earn it another vote.
+Keep each request's token at A. When B's `ReceiveVote` produces a reply,
+return it to A's thread and call `Complete` with that original token.
+On failure or timeout pass `nullptr`. The first completion consumes a
+vote or pre-vote ticket even on failure. A reopened driver ignores its
+predecessor's tokens.
+
+A reply can produce more work. For instance, the deciding vote lets A
+send out its opening no-op. That's why the last two lines of the loop
+run after **every** event. Even on a silent network, `Tick` has work to
+do: heartbeats, quorum checks, timeouts, and eventually another election.
 
 ## When can I tell the client?
 
-Give `Submit` the term you expect. `Appended` means “on my disk.” Use it
-to register the pending call. Apply can run before `Submit` returns!
+Once A is ready to lead, give `Submit` the term you expect and Ada's
+order. The order passes two landmarks on the way to her receipt.
 
-Reply after the matching command **applies locally**. A new leader can
-replace an uncommitted proposal. A failed call can also leave a write
-behind. [Save a receipt](../recipes/versioned-value.md) before you trust
-a retry.
+1. **Appended.** The entry is on A's disk. Use the `Appended` callback
+   to register the pending call. Waiting for `Submit` to return can be
+   too late, as we saw in the one-voter shop.
+2. **Applied.** Raft has committed the entry and your application has
+   processed it. Reply to Ada after the matching command applies locally.
+
+Until the entry commits, a new leader might replace the proposal.
+Even a failed call can leave a write behind. If Ada asks again, you'll need a
+[saved receipt](../recipes/versioned-value.md) to tell her what happened.
 
 Callbacks and ordinary storage calls run on the driver thread. Never
 throw or call back into the driver from either one.
 
 ## Linearizable reads
 
-[Choose a read protocol](./reads.md). `GetView` tells you the role, term,
-known leader, voters, snapshot, commit, apply, and leader-side replication
-progress. The leader you see there may already have lost the election.
+A receipt tells Ada what she bought. What if she wants to know the
+Moon's name **now**? `GetView` shows the local role, term, known leader,
+voters, snapshot, commit, apply, and leader-side replication progress.
+A might have lost an election without hearing about it. Use a
+[read protocol](./reads.md) before answering her.
 
 ### Leader leases
 
-[Check the clock requirements](./reads.md#leader-leases) before enabling
-local reads. Leases are off by default.
+Could you answer a new read with replies you received **before** the
+question arrived? A lease lets you do that for a short time. It's off
+by default because [every voter's clock matters](./reads.md#leader-leases).
 
 ## Storage and recovery
 
-`Open` needs a [durable store and an application](./storage.md). Use
-`Startup::following_changed` to learn who you're following before apply.
-An empty value clears the leader. The host handles failure and stop.
+The promises behind both reads and writes have to survive a restart.
+To remember votes and orders, `Open` needs a [durable store
+and an application](./storage.md). `Startup::following_changed` tells
+the application who it's following before apply. An empty value clears
+the leader. The host handles failure and stop.
 
 ### Follower append on a storage worker
 
-`PrepareAppend` and `CompleteAppend` let a worker handle disk I/O.
-[Pause the replica while it works](./storage.md#move-an-append-to-a-worker).
+If B's disk is slow, `PrepareAppend` and `CompleteAppend` let a worker
+do the write. [Pause B while it works](./storage.md#move-an-append-to-a-worker).
+The thread can use that time to serve other replicas.
 
 ### Snapshots
 
-[Capture or install an image](./storage.md#snapshots) before throwing
-away log entries. For slow followers see [replication](./replication.md).
+If B's disk is filling up, [capture or install an image](./storage.md#snapshots)
+before throwing away log entries. That changes [how a lagging peer
+catches up](./replication.md).
 
 ## Low-level interfaces
 
-Writing your own driver? [Call Lean from C or C++](./transitions.md).
+You can also [call Lean from C or C++](./transitions.md) and build your
+own driver. The vote still has to reach disk before the reply goes out.
+Let's see what that promise costs when the disk reports an error.

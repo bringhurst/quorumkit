@@ -4,19 +4,31 @@ sidebar_label: Linearizable reads
 
 # The leader says it's the leader
 
-Unplug the leader's network cable. Ask it who the leader is.
+Back in our three-voter shop, A has just committed Ada's order. The
+Moon is called Steve. Unplug A's network cable and pause its event loop
+while B and C elect B. Bo pays B a dollar to rename the Moon Shirley.
+B and C commit the change.
 
-Plug your laptop into the other half of the network. Wait for an
-election. Ask again.
+Now check `GetView` on A before its next tick and on B. Each points to
+itself. Two answers, zero liars. Imagine which name each would give the
+almanac.
 
-Two answers. Zero liars. Where can we read the current value?
+The shop needs a rule for answering a read that starts **after** Bo got
+his receipt. Let's try three ways to make sure A can't answer Steve.
+In each case, once the check succeeds, **read the application on the
+driver thread before the next event**.
 
 ## Pay with a log entry
 
-After a read arrives, call `AppendReadBarrier`. It appends a no-op. Once
-a quorum commits it and the local application catches up,
-`CheckReadBarrier` succeeds. The driver advances the apply position
-even if the application ignores the no-op.
+The shop already knows how to agree on an order. What if we put the
+question in line with the orders? After the read arrives, call
+`AppendReadBarrier`. It appends a no-op. Even if A writes one on its
+own disk, it can't get a majority to commit it.
+
+B can get that majority with C's help. Once the no-op commits and the
+local application catches up, `CheckReadBarrier` succeeds. The driver
+advances the apply position even if the application ignores the no-op.
+By then B has applied Shirley.
 
 A barrier works during joint consensus. While a learner is still catching
 up, `AppendReadBarrier` returns `operation_in_progress`. Keep driving
@@ -24,9 +36,15 @@ replication and retry once catch-up ends.
 
 ## Pay with a round trip
 
-`BeginReadQuorum` queues ordinary replication requests. It needs stable
-voters and the leader's opening no-op applied. `CheckReadQuorum` waits
-for a fresh quorum and local apply without adding a log entry.
+If astronomers check the name a thousand times a second, that's a lot
+of blank lines in the log. With stable voters and the leader's opening
+no-op applied, try `BeginReadQuorum` instead. It queues ordinary
+replication requests. `CheckReadQuorum` waits for a fresh quorum and
+local apply without adding an entry.
+
+What counts as fresh? A might have a perfectly good reply from B in
+its inbox, sent just before we pulled the cable. Check when the driver
+queued the **request**:
 
 ```text
 queue append  →  client asks  →  successful reply    too old
@@ -37,19 +55,19 @@ client asks   →  queue append →  rejection           can't count
 A configuration change ends the round. Keep ticking and completing RPCs
 while you wait, especially with the default one call in flight per peer.
 
-For either method, batch only reads already waiting when you start. Keep
-the token with that driver and batch. Check after each event. On
-`resource_unavailable_try_again`, wait for another event. Set a client
-deadline. Stop on term change, leadership loss, or failure. Start fresh
-after retry or reopen.
-
-**On success, read the application on the driver thread before the next
-event.** That goes for all three methods.
+The same timing rule explains why both methods can batch only reads
+already waiting when you start. Keep the token with that driver and
+batch. Set a client deadline and check after each event. On
+`resource_unavailable_try_again`, wait for another event. Stop on term
+change, leadership loss, or failure. Start fresh on retry or reopen.
 
 ## Leader leases
 
-Pay with a clock guarantee. Leave `leader_lease_ms` at zero unless you
-can enforce **all** of these:
+Could A ever use a reply it already has? Suppose the voters promise to
+wait before electing anyone else. If A can prove that enough of them
+are still waiting, then B couldn't possibly have taken Bo's dollar yet.
+That's the idea behind a lease. Leave `leader_lease_ms` at zero unless
+you can enforce **all** of these:
 
 - Authenticate and authorize peer traffic. Set `voter_holdoff_ms` on
   every possible voter, including future voters, before enabling leases.
@@ -69,6 +87,9 @@ After the client asks, call `CheckReadLease` with fresh time and the
 leader term. It advances the clock without running timers. If the lease
 is unavailable, start a quorum round or append a barrier.
 
-`ReadAppliedData` just searches the local applied log from an index
-(starting at 1) for the next data entry. Compacted? `result_out_of_range`.
-No data in range? Empty. It can't tell you who's leader either.
+One tempting shortcut is `ReadAppliedData`. It searches the local
+applied log from an index (starting at 1) for the next data entry. A
+compacted index gives `result_out_of_range` and an empty range gives
+an empty result. On A it might find Steve. That tells us what was in
+the log at one point. For today's name we still need a read check.
+For the outcome of Ada's order we need [her receipt](../recipes/versioned-value.md).

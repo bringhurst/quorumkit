@@ -4,12 +4,17 @@ sidebar_label: Elect yourself in C++
 
 # An election you can't lose
 
-You're the entire electorate. Please vote responsibly.
+Ada wants to name the Moon Steve. Our shop has one computer, A, with
+peer ID `"a"`. To accept the order it needs a leader. As luck would
+have it, A is the entire electorate.
 
-[Build and install the SDK](../how-to/build-and-test.md#install-the-library).
-From the repository root, make a directory called `first`. Save this as
-`first/main.cpp`. We'll borrow the tests' in-memory disk. Its contents
-last exactly as long as the program.
+With the [SDK installed](../how-to/build-and-test.md#install-the-library),
+make a directory called `first` in the repository root. Save the program
+below as `first/main.cpp`. It borrows the tests' in-memory disk, so the
+Moon gets its old name back when the program exits.
+
+Before you run it, guess what number the `printf` will print. Count how
+many times we call `Submit`.
 
 ```cpp
 #include <cstdio>
@@ -51,7 +56,8 @@ int main() {
 }
 ```
 
-And this as `first/CMakeLists.txt`:
+The driver comes from the SDK. Our borrowed disk lives in `tests/`,
+which explains the extra include path in `first/CMakeLists.txt`:
 
 ```cmake
 cmake_minimum_required(VERSION 3.24)
@@ -61,6 +67,8 @@ add_executable(moon main.cpp)
 target_include_directories(moon PRIVATE ../tests)
 target_link_libraries(moon PRIVATE QuorumKit::QuorumKit)
 ```
+
+From the repository root, point CMake at the SDK and run the shop:
 
 ```sh
 cmake -S first -B build/first -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
@@ -74,13 +82,20 @@ cmake --build build/first
 
 ## Hang on. Two?
 
-We submitted **one** command. Where'd the other one come from?
+We submitted **one** command. So what took the first spot in the log?
+Look at the call to `Tick` just before `GetView`.
 
-At the first deadline, `Tick` starts an election. A votes for itself,
-wins 100% of the vote, and commits a no-op at index 1. The callback
-prints only data entries. Steve gets index 2.
+We gave `Tick` the exact time the election timer would ring. A votes
+for itself, wins 100% of the vote, and opens its term with a **no-op**.
+That's a real log entry with no order for the shop to fill. It takes
+index 1. Our callback prints only data entries, so the first thing we
+see is Ada's order at index 2.
 
-One voter is a majority here, so the callback runs before `Submit`
-returns. Try adding `"b"` to the voter list. Now you need a second vote.
-Time to [connect the network](../reference/library.md#replica-events)
-and replace the toy disk with [durable storage](../reference/library.md#storage-and-recovery).
+A can also commit that order all by itself. By the time `Submit`
+returns, the callback has already printed Steve. That's a pretty good
+turnaround for a dollar.
+
+Try running the program again with `{{"a", "b", "c"}, {}}` as the
+initial voters. This time it exits with status 1 and prints nothing.
+A can't win on its own, and nobody has delivered a single message to
+B or C. Let's [follow the request that B needs to hear](../explanation/architecture-overview.md).
