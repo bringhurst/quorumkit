@@ -13,7 +13,6 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class Watch<T> implements AutoCloseable {
   /// A snapshot of the node and its immediate children at one tree revision.
-  @SuppressWarnings("ImmutableMemberCollection") // Keep the immutable JDK list in the public API.
   public record Observation<T>(
       long revision, Optional<Versioned<T>> current, List<String> children) {
     public Observation(long revision, Optional<Versioned<T>> current, List<String> children) {

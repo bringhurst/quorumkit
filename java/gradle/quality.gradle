@@ -23,12 +23,22 @@ dependencies {
     testAnnotationProcessor libs.checker.processor
 }
 
-// Pick up new checks whenever the catalog moves to a newer release.
-def checks = BuiltInCheckerSuppliers.allChecks().getAllChecks().keySet().sort() as String[]
+// New Error Prone checks start at ERROR on both production and test sources.
+def offChecks = [
+    // Our records take defensive copies with List.copyOf. Keep JDK collection types in the
+    // public API so callers never have to import Guava or a relocated copy of it.
+    'ImmutableMemberCollection',
+
+    // The client targets Java 25 and uses its foreign function and memory API.
+    'Java8ApiChecker',
+]
+
+def allChecks = BuiltInCheckerSuppliers.allChecks().getAllChecks().keySet()
+def errorChecks = (allChecks - offChecks).sort() as String[]
 
 tasks.withType(JavaCompile).configureEach {
-    options.errorprone.error(checks)
-    options.errorprone.disable('Java8ApiChecker') // The API uses Java 25.
+    options.errorprone.error(errorChecks)
+    options.errorprone.disable(offChecks as String[])
     options.compilerArgs.add('-Werror')
 
     // The nullness checker reads javac's type model in the compiler worker.

@@ -87,7 +87,6 @@ public final class Tree {
   }
 
   /// A receipt or an observation at a single tree revision.
-  @SuppressWarnings("ImmutableMemberCollection") // Keep the immutable JDK list in the public API.
   public record Reply(
       Result result, long revision, String path, Optional<Value> value, List<String> children) {
     public Reply(

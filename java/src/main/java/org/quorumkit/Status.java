@@ -7,9 +7,7 @@ import org.jspecify.annotations.NullMarked;
 /// A local observation for diagnostics. A leader first commits a no-op in its own term. Once it
 /// applies that entry, [#leaderReady()] becomes true. Use [Replica#requireLeadership()] to tie a
 /// request to that term.
-// Copy the lists in the compact constructor. Keep Guava types out of the public API.
 @NullMarked
-@SuppressWarnings({"Var", "ImmutableMemberCollection"})
 public record Status(
     Role role,
     long term,
@@ -24,6 +22,7 @@ public record Status(
     boolean transferring,
     List<String> voters,
     List<String> oldVoters) {
+  @SuppressWarnings("Var") // A compact constructor copies the lists before the fields are assigned.
   public Status {
     voters = List.copyOf(voters);
     oldVoters = List.copyOf(oldVoters);
