@@ -3,13 +3,11 @@ package org.quorumkit.paxos;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
-import java.util.SplittableRandom;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.internal.PacketSchedule;
 import org.quorumkit.machine.StateMachine;
 
 /// Can a new cashier recover an order before anyone gets a receipt? Prepare peer 0, drain the
@@ -25,23 +23,14 @@ import org.quorumkit.machine.StateMachine;
 /// @param <R> receipt type
 @NullMarked
 public final class Simulation<S, C, R> implements AutoCloseable {
-  private record Delivery(long time, long sequence, int sender, Step.Packet packet) {}
-
   private final Thread owner = Thread.currentThread();
   private final Paxos group;
   private final StateMachine<S, C, R> machine;
-  private final SplittableRandom delays;
+  private final PacketSchedule network;
   private final List<Store> disks = new ArrayList<>();
   private final Map<Integer, Replica<S, C, R>> running = new HashMap<>();
   private final List<List<Step.Applied<C, R>>> receipts = new ArrayList<>();
   private final Map<Long, byte[]> chosen = new HashMap<>();
-  private final boolean[] isolated;
-  private final PriorityQueue<Delivery> network =
-      new PriorityQueue<>(
-          Comparator.comparingLong(Delivery::time).thenComparingLong(Delivery::sequence));
-  private final List<String> events = new ArrayList<>();
-  private long now;
-  private long next;
   private boolean closed;
 
   /// Open every peer with its own simulated disk.
@@ -53,9 +42,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   public Simulation(Paxos group, long seed, StateMachine<S, C, R> machine) throws IOException {
     this.group = group;
     this.machine = machine;
-    delays = new SplittableRandom(seed);
-    isolated = new boolean[group.size()];
-    events.add("seed " + seed + " " + group);
+    network = new PacketSchedule(group.size(), seed, group.toString());
 
     try {
       for (int peer = 0; peer < group.size(); peer++) {
@@ -75,7 +62,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @throws IOException if the local promise cannot be saved
   public void prepare(int peer) throws IOException {
     var replica = active(peer);
-    events.add(now + " prepare " + peer);
+    network.record("prepare " + peer);
     record(peer, replica.prepare());
   }
 
@@ -87,7 +74,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @throws IOException if the leader cannot save its vote
   public long submit(int peer, C command) throws IOException {
     var replica = active(peer);
-    events.add(now + " submit " + peer);
+    network.record("submit " + peer);
     var step = replica.submit(command);
     record(peer, step);
     return step.submittedSlot();
@@ -99,30 +86,24 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @throws IOException if a fresh ballot cannot be saved
   public void retry(int peer) throws IOException {
     var replica = active(peer);
-    events.add(now + " retry " + peer);
+    network.record("retry " + peer);
     record(peer, replica.retry());
   }
 
   private void record(int peer, Step<C, R> step) {
     for (var result : step.applied()) {
-      events.add(now + " apply " + peer + " " + result.slot());
+      network.record("apply " + peer + " " + result.slot());
       var bytes = machine.commands().encode(result.command());
       var earlier = chosen.putIfAbsent(result.slot(), bytes.clone());
       if (earlier != null && !Arrays.equals(earlier, bytes)) {
-        throw new IllegalStateException("Conflicting receipts: " + events);
+        throw new IllegalStateException("Conflicting receipts: " + network.trace());
       }
       receipts.get(peer).add(result);
     }
 
     for (var packet : step.outgoing()) {
-      schedule(peer, packet);
+      network.send(peer, packet.to(), packet::bytes);
     }
-  }
-
-  private void schedule(int sender, Step.Packet packet) {
-    long time = now + delays.nextLong(1, 13);
-    events.add(now + " send " + next + " " + sender + " -> " + packet.to() + " at " + time);
-    network.add(new Delivery(time, next++, sender, packet));
   }
 
   /// Give a copy of the next packet its own delivery time.
@@ -130,9 +111,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @throws java.util.NoSuchElementException if the network is empty
   public void duplicateNext() {
     checkOpen();
-    var first = network.element();
-    events.add(now + " duplicate " + first.sequence());
-    schedule(first.sender(), first.packet());
+    network.duplicateNext();
   }
 
   /// Discard the next packet.
@@ -140,8 +119,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @throws java.util.NoSuchElementException if the network is empty
   public void dropNext() {
     checkOpen();
-    var first = network.remove();
-    events.add(now + " drop " + first.sequence());
+    network.dropNext();
   }
 
   /// Run the next delivery in virtual time. Break ties in send order. A stopped sender's packets
@@ -151,21 +129,9 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @throws IOException if the recipient cannot save its reply
   public boolean deliverNext() throws IOException {
     checkOpen();
-    var first = network.poll();
-    if (first == null) {
-      return false;
-    }
-
-    now = first.time();
-    int to = first.packet().to();
-    var destination = running.get(to);
-    if (destination == null || isolated[first.sender()] || isolated[to]) {
-      events.add(now + " drop " + first.sequence());
-    } else {
-      events.add(now + " deliver " + first.sequence());
-      record(to, destination.receive(first.sender(), first.packet().bytes()));
-    }
-    return true;
+    return network.deliverNext(
+        running::containsKey,
+        (to, sender, packet) -> record(to, active(to).receive(sender, packet)));
   }
 
   /// Deliver all queued packets and the replies they generate.
@@ -182,15 +148,13 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @param peer endpoint to isolate
   public void isolate(int peer) {
     checkOpen();
-    isolated[peer] = true;
-    events.add(now + " isolate " + peer);
+    network.isolate(peer);
   }
 
   /// Reconnect the group. Lost messages stay lost until a peer retries.
   public void healNetwork() {
     checkOpen();
-    Arrays.fill(isolated, /* val= */ false);
-    events.add(now + " heal");
+    network.heal();
   }
 
   /// Discard a peer's volatile state. Keep its disk and packets already sent.
@@ -199,7 +163,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   public void crash(int peer) {
     active(peer).close();
     running.remove(peer);
-    events.add(now + " crash " + peer);
+    network.record("crash " + peer);
   }
 
   /// Recover a stopped peer as a follower with a fresh application state.
@@ -214,7 +178,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
     running.put(peer, group.open(peer, disks.get(peer), machine));
     receipts.get(peer).clear();
-    events.add(now + " start " + peer);
+    network.record("start " + peer);
   }
 
   /// Inspect local progress.
@@ -245,7 +209,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// {@return seed, group and ordered events through the last delivery}
   public List<String> trace() {
     checkOpen();
-    return List.copyOf(events);
+    return network.trace();
   }
 
   private Replica<S, C, R> active(int peer) {
