@@ -18,8 +18,11 @@ machine only after the vote survives a crash.
 - `Raft/History/` models executions and proves properties across steps.
   Only the proof can see the history. Keep the native import graph free of
   history modules and specifications.
-- `c/` owns the Lean runtime and C handles. `cpp/core/` wraps the C API.
-  `cpp/` drives elections, replication, storage and application callbacks.
+- `c/` owns the Lean runtime. The Raft and Paxos calls have separate
+  headers and targets. `cpp/core/` wraps the Raft C API.
+- `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
+  `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
+  Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
 - `compat/braft/` owns braft formats and peer behavior. `java/native/`
   connects the Java FFM client to the driver. Reuse the codecs and stores.
   Coordination is a Java application of the replicated state machine.
@@ -98,6 +101,9 @@ Run commands from the repository root unless a command changes directory.
   `lake build HistoryTests` checks the scenarios.
 - `./test.sh` builds the native archive, replays the proofs, audits imports
   and axioms, runs the Lean examples and tests the C ABI and C++ driver.
+- Replay a Paxos failure with `.lake/build/smoke-cmake/paxos_simulation 42 --trace`.
+  Keep the seed and checkout together. Each run starts with empty disks and
+  compares every packet, saved image and event with a second run.
 - For storage, transport or driver work, build with
   `cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON`, then run
   `cmake --build build --parallel` and
