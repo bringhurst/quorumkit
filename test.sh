@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-lake build QuorumKit QuorumKit.Raft.History
+lake build QuorumKit QuorumKit.Paxos.History QuorumKit.Raft.History
 
 # leanchecker visits every built module under this prefix.
 lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit
