@@ -40,9 +40,23 @@ target_link_libraries(quorumkit_braft_storage
   PRIVATE protobuf::libprotobuf
 )
 
+add_library(quorumkit_braft_packets OBJECT
+  append_packet.cpp dispatch.cpp request_vote.cpp request_vote.proto timeout_now.cpp
+)
+target_include_directories(quorumkit_braft_packets
+  PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/packets"
+  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+)
+target_link_libraries(quorumkit_braft_packets
+  PUBLIC quorumkit_braft_append quorumkit_braft_snapshot QuorumKit::Core
+  PRIVATE protobuf::libprotobuf
+)
+protobuf_generate(TARGET quorumkit_braft_packets APPEND_PATH)
+
 add_library(quorumkit_braft_follower STATIC
-  append_packet.cpp driver.cpp follower_receiver.cpp install_snapshot.cpp
-  message.cpp peer_id.cpp request_vote.cpp timeout_now.cpp request_vote.proto
+  driver.cpp follower_append.cpp follower_receiver.cpp follower_transfer.cpp follower_vote.cpp
+  install_snapshot.cpp message.cpp peer_id.cpp
+  $<TARGET_OBJECTS:quorumkit_braft_packets>
   $<TARGET_OBJECTS:quorumkit_braft_storage>
 )
 target_include_directories(quorumkit_braft_follower PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
@@ -50,7 +64,6 @@ target_link_libraries(
   quorumkit_braft_follower PUBLIC quorumkit_braft_log quorumkit_braft_snapshot QuorumKit::Core
   PRIVATE quorumkit_braft_append QuorumKit::QuorumKit protobuf::libprotobuf $<BUILD_INTERFACE:quorumkit_raft_adapter>
 )
-protobuf_generate(TARGET quorumkit_braft_follower APPEND_PATH)
 
 if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
   find_package(leveldb CONFIG REQUIRED)

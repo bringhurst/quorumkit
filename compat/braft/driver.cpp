@@ -86,45 +86,6 @@ std::error_code EncodeRequest(const quorumkit::OutboundRequest& out, const std::
 
 }  // namespace
 
-std::error_code detail::EncodePacket(const quorumkit::OutboundRequest& out, RpcMethod& method, RpcPacket& packet) {
-  switch (out.token.kind) {
-    case RequestKind::kPreVote:
-    case RequestKind::kVote:
-      method = out.token.kind == RequestKind::kPreVote ? RpcMethod::kPreVote : RpcMethod::kRequestVote;
-      return EncodeVote(std::get<protocol::VoteRequest>(out.request), packet.body);
-    case RequestKind::kAppend:
-      method = RpcMethod::kAppendEntries;
-      return EncodeAppend(std::get<protocol::AppendRequest>(out.request), packet.body, packet.attachment);
-    case RequestKind::kTransfer:
-      method = RpcMethod::kTimeoutNow;
-      return EncodeTransfer(std::get<protocol::TransferRequest>(out.request), packet);
-    case RequestKind::kSnapshot:
-      return std::make_error_code(std::errc::operation_not_supported);
-  }
-
-  return Invalid();
-}
-
-std::error_code detail::DecodeReply(RequestKind kind, const RpcPacket& packet, Reply& reply) {
-  if (kind != RequestKind::kSnapshot && !packet.attachment.empty()) {
-    return std::make_error_code(std::errc::bad_message);
-  }
-
-  switch (kind) {
-    case RequestKind::kPreVote:
-    case RequestKind::kVote:
-      return detail::DecodeVoteReply(packet.body, reply.emplace<protocol::VoteResponse>());
-    case RequestKind::kAppend:
-      return detail::DecodeAppendReply(packet.body, reply.emplace<protocol::AppendResponse>());
-    case RequestKind::kSnapshot:
-      return detail::DecodeSnapshotReply(packet, reply.emplace<protocol::SnapshotResponse>());
-    case RequestKind::kTransfer:
-      return detail::DecodeTransferReply(packet, reply.emplace<protocol::TransferResponse>());
-  }
-
-  return Invalid();
-}
-
 Driver::Driver(std::unique_ptr<quorumkit::Driver> driver, std::filesystem::path snapshot_directory,
                DriverOptions options)
     : driver_(std::move(driver)),
@@ -258,89 +219,6 @@ std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& r
   }
 
   return detail::ReceivePacket(*driver_, now, method, request, response, append_limits_);
-}
-
-std::error_code detail::ReceivePacket(quorumkit::Driver& driver, TimeMs now, RpcMethod method, const RpcPacket& request,
-                                      RpcPacket& response, AppendEntriesLimits limits,
-                                      std::optional<std::string_view> sender) {
-  if (method != RpcMethod::kAppendEntries && !request.attachment.empty()) {
-    return Invalid();
-  }
-
-  RpcPacket packet;
-  switch (method) {
-    case RpcMethod::kPreVote:
-    case RpcMethod::kRequestVote: {
-      protocol::VoteRequest vote;
-      if (auto ec = detail::DecodeVote(request.body, vote)) {
-        return ec;
-      }
-
-      if (sender && vote.route.from != *sender) {
-        return Invalid();
-      }
-
-      protocol::VoteResponse reply;
-      if (auto ec = driver.ReceiveVote(now, vote, method == RpcMethod::kPreVote, reply)) {
-        return ec;
-      }
-
-      if (auto ec = detail::EncodeVoteReply(reply, packet.body)) {
-        return ec;
-      }
-      break;
-    }
-    case RpcMethod::kAppendEntries: {
-      detail::DecodedAppend append;
-      if (auto ec = detail::DecodeAppend(request.body, request.attachment, append, limits)) {
-        return ec;
-      }
-
-      if (sender && append.header.route.from != *sender) {
-        return Invalid();
-      }
-
-      std::vector<LogEntryView> views;
-      if (auto ec = append.Views(views)) {
-        return ec;
-      }
-
-      protocol::AppendResponse reply;
-      if (auto ec = driver.ReceiveAppend(now, append.header, views, reply)) {
-        return ec;
-      }
-
-      if (auto ec = detail::EncodeAppendReply(reply, packet.body)) {
-        return ec;
-      }
-      break;
-    }
-    case RpcMethod::kTimeoutNow: {
-      protocol::TransferRequest transfer;
-      if (auto ec = detail::DecodeTransfer(request, transfer)) {
-        return ec;
-      }
-
-      if (sender && transfer.route.from != *sender) {
-        return Invalid();
-      }
-
-      protocol::TransferResponse reply;
-      if (auto ec = driver.ReceiveTransfer(now, transfer, reply)) {
-        return ec;
-      }
-
-      if (auto ec = detail::EncodeTransferReply(reply, packet)) {
-        return ec;
-      }
-      break;
-    }
-    default:
-      return std::make_error_code(std::errc::operation_not_supported);
-  }
-
-  response = std::move(packet);
-  return {};
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply) {

@@ -137,20 +137,6 @@ std::error_code EncodeSnapshotOffer(const protocol::SnapshotRequest& request, Sn
   return {};
 }
 
-std::error_code EncodeSnapshotReply(const protocol::SnapshotResponse& response, RpcPacket& packet) {
-  return EncodeInstallResponse({.term = static_cast<int64_t>(response.term), .success = response.success}, packet);
-}
-
-std::error_code DecodeSnapshotReply(const RpcPacket& packet, protocol::SnapshotResponse& response) {
-  InstallSnapshotResponse reply;
-  if (auto ec = DecodeInstallResponse(packet, reply)) {
-    return ec;
-  }
-
-  response = {.term = static_cast<uint64_t>(reply.term), .success = reply.success};
-  return {};
-}
-
 StagedInstall StageInstall(const std::filesystem::path& directory, StagedSnapshot& stage,
                            const FollowerReceiver::LoadSnapshot& load) {
   SnapshotActions actions{.publish = [&stage] { return stage.Publish(); }, .load = {}};
