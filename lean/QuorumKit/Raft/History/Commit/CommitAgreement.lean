@@ -1,4 +1,5 @@
 import QuorumKit.Raft.History.Commit.LeaderCompleteness
+import QuorumKit.Specification.ReplicatedLog
 
 /-!
 # Leader commits agree on commands
@@ -43,6 +44,9 @@ theorem StorageReached.commit_prefix_before_term {voters cluster a b} (reached :
       rw [certB.chosen]
       apply List.mem_of_getElem? (i := b.index - 1)
       rw [List.getElem?_take_of_lt (by have := certB.positive; omega), present]
+
+    -- Suppose the earlier leader's log already contained the later commit. Look up the
+    -- entry that ended that commit and check its term against the earlier disk.
     have inA := reverse.subset inB
     rw [certA.chosen] at inA
     have disk := (reachedA.disk_terms a.leader).past entry ((List.take_prefix _ _).subset inA)
@@ -76,21 +80,23 @@ theorem commit_prefixes_comparable {voters cluster} (reached : Reached voters cl
     a.entries <+: b.entries ∨ b.entries <+: a.entries :=
   reached.with_storage.commit_prefixes_comparable a b first second
 
-private theorem matching_prefix_entries {a b : List Entry} {offset : Nat} {x y : Entry}
-    (shared : a <+: b) (first : a[offset]? = some x) (second : b[offset]? = some y) : x = y := by
-  have fits := (List.getElem?_eq_some_iff.mp first).choose
-  obtain ⟨suffix, split⟩ := shared
-  rw [← split, List.getElem?_append_left fits, first] at second
-  exact Option.some.inj second
+/-- Project the commit records onto the logs a reader could compare.
+Each entry carries both the term and the command. -/
+theorem StorageReached.committed_prefix_agreement {voters cluster}
+    (reached : StorageReached voters cluster) :
+    Specification.PrefixAgreement (cluster.commits.map CommitRecord.entries) := by
+  intro left first right second
+  obtain ⟨a, storedA, rfl⟩ := List.mem_map.mp first
+  obtain ⟨b, storedB, rfl⟩ := List.mem_map.mp second
+  exact reached.commit_prefixes_comparable a b storedA storedB
 
 /-- Two leaders cannot commit different commands at the same index,
 even if they record their commits in reverse term order. -/
 theorem StorageReached.committed_commands_agree {voters cluster} (reached : StorageReached voters cluster)
     (a b : CommitRecord) (first : a ∈ cluster.commits) (second : b ∈ cluster.commits)
     {offset : Nat} {x y : Entry} (atA : a.entries[offset]? = some x) (atB : b.entries[offset]? = some y) : x = y := by
-  rcases reached.commit_prefixes_comparable a b first second with before | after
-  · exact matching_prefix_entries before atA atB
-  · exact (matching_prefix_entries after atB atA).symm
+  exact reached.committed_prefix_agreement.entries_agree
+    (List.mem_map_of_mem first) (List.mem_map_of_mem second) atA atB
 
 theorem committed_commands_agree {voters cluster} (reached : Reached voters cluster)
     (a b : CommitRecord) (first : a ∈ cluster.commits) (second : b ∈ cluster.commits)
@@ -132,6 +138,8 @@ theorem committedEntries_length {commits : List CommitRecord} {record : CommitRe
 theorem StorageReached.commit_prefix_of_entries {voters cluster} (reached : StorageReached voters cluster)
     {record : CommitRecord} (member : record ∈ cluster.commits) :
     record.entries <+: committedEntries cluster.commits := by
+  -- A longest recorded prefix covers this record's length. Comparability then tells us
+  -- which way the prefix goes.
   have length := committedEntries_length member
   rcases committedEntries_source cluster.commits with empty | ⟨source, logged, same⟩
   · rw [empty] at length ⊢
