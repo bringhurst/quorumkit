@@ -16,6 +16,7 @@ module.exports = {
       items: [
         'java/first-order',
         'java/lost-leader',
+        'java/two-tills',
         'java/lost-receipt',
         'java/restart',
         'java/cover',
