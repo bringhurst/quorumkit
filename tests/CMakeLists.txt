@@ -72,6 +72,11 @@ foreach(story one-door two-doors interrupted-write interrupted-reader old-copy m
 endforeach()
 
 # The oracle reads saved votes directly, including votes whose replies were lost.
+add_executable(paxos_oracle simulation/paxos/oracle_test.cpp)
+target_link_libraries(paxos_oracle PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_oracle COMMAND paxos_oracle)
+set_tests_properties(paxos_oracle PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -79,7 +84,6 @@ if(NOT revision)
   set(revision archive)
 endif()
 target_compile_definitions(paxos_simulation PRIVATE QUORUMKIT_SOURCE="${revision}")
-target_include_directories(paxos_simulation PRIVATE ../cpp/src/paxos)
 target_link_libraries(paxos_simulation PRIVATE QuorumKit::Paxos)
 foreach(seed 1 2 7 21 42 100 1729 65537)
   add_test(NAME paxos_simulation_${seed} COMMAND paxos_simulation ${seed})
@@ -95,6 +99,6 @@ target_include_directories(revision_simulation PRIVATE ../examples/recipes)
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
-foreach(target vote_c paxos_c paxos_cpp vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} paxos_simulation revision_simulation)
+foreach(target vote_c paxos_c paxos_cpp vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} paxos_oracle paxos_simulation revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()
