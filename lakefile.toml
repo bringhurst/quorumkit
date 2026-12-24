@@ -9,5 +9,5 @@ defaultFacets = ["static"]
 
 [[lean_lib]]
 name = "HistoryTests"
-srcDir = "tests"
+srcDir = "tests/lean"
 globs = ["HistoryTests.+"]

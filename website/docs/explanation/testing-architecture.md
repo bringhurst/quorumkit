@@ -96,7 +96,7 @@ On restart A uses the latest configuration on disk. If it finds entry
 elect a leader on its own. Look at `view.configuration_index` before
 D retries. That's where you can see [which list survived](./voter-recovery.md).
 
-[crash]: https://github.com/bringhurst/quorumkit/blob/master/tests/driver_crash_smoke.cpp
+[crash]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_crash_smoke.cpp
 [memory]: https://github.com/bringhurst/quorumkit/blob/master/tests/support/memory_storage.hpp
 
 ## Before shipping

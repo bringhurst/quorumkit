@@ -103,7 +103,7 @@ cluster either. Keep the power strip for [the tests](./testing-architecture.md).
 Once you've seen why a rule works, [try changing it](./reading-list.md).
 For our first round we'll keep the rules and give B a very short memory.
 
-[examples]: https://github.com/bringhurst/quorumkit/tree/master/tests/HistoryTests
+[examples]: https://github.com/bringhurst/quorumkit/tree/master/tests/lean/HistoryTests
 [cluster-model]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model.lean
 [cluster-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History.lean
 [raft]: https://raft.github.io/raft.pdf
