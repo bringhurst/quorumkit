@@ -1,5 +1,6 @@
 ---
-sidebar_label: Checking the cashier
+sidebar_label: The BPCon proof
+description: Follow the Lean proof from two witnesses for a name to agreement between two customers.
 ---
 
 # Who else remembers Shirley?
@@ -11,6 +12,10 @@ use this story to clear Shirley in ballot five?
 With one faulty voter among four, three replies include at least two
 honest ones. A particular fact on just one of those pages could still
 be a lie. Ask for another witness.
+
+[Run the Moon drawing](../bpcon/index.md) to try this with four
+notebooks. Here we'll follow the evidence from one page to a pair of
+receipts. Which parts can the cashier make up?
 
 ## What goes on a page?
 
@@ -24,8 +29,9 @@ one instruction that [PCon](./pcon.md) allows in a ballot.
 - Three matching approvals in this shop let a voter **vote** for Steve.
   This message is called 2b. Count the votes when deciding who won.
 - On a new prepare, each voter sends a **report** called 1b. It includes
-  the latest vote and the latest approval **for each name**. The voter
-  can remember approving Steve even if it never voted for Steve.
+  one vote, the latest, if the voter ever voted. It also includes the
+  latest approval **for each name**. C can remember approving Steve
+  even if it never voted for Steve.
 
 ## Try to clear Shirley
 
@@ -127,6 +133,8 @@ Let D and A vote for Steve. B signs for Steve too. Hide all three
 votes from the customers. B goes home and takes its notebook. Can the
 next cashier settle the drawing with just A, C and D?
 
+### Can the shop replace a lost receipt?
+
 [Run the two ballots][drawing] with `lake build HistoryTests.BPCon`.
 Look at what the three voters report:
 
@@ -139,9 +147,10 @@ Look at what the three voters report:
 C has the approval we need. A and C witnessed Steve. Both votes in
 the table say Steve. That lets the new cashier clear Steve under BP3c.
 ACD approve, vote and settle the drawing again. Now deliver the two
-sets of votes to different customers. Both learn Steve.
+sets of votes to different customers. Both learn Steve. [Make the two
+receipts in C](../bpcon/receipt.md) to see which signatures change.
 
-### Who signed the page?
+## Who signed the page?
 
 Read A's answer to a prepare for ballot three. A last voted for Steve
 in ballot two. It also approved Steve in ballot two and Shirley in
@@ -229,66 +238,14 @@ do with those bytes.
 [actions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native/Save.lean
 [publication]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Save.lean
 
-### Can the shop replace a lost receipt?
+### What if the power fails inside Save?
 
-The cashier gets three votes in ballot 258. The printer eats the
-receipt. B leaves. Can the next cashier print the winning name with
-A, C and D? Guess which of those three never voted in ballot 258.
+Suppose D's disk saved the vote and the call never returned. The next
+cashier can see a vote that D never got to sign. Recovery has to allow
+for that vote. [Interrupt the C++ voter](../bpcon/receipt.md#what-if-the-power-fails-inside-save)
+on both sides of the write. Which report will the new cashier get?
 
-Run [the C voters][cashiers] with OpenSSL 3 or later:
-
-```sh
-cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
-cmake --build build/receipt --target bpcon_voter bpcon_full
-./build/receipt/bpcon_voter
-./build/receipt/bpcon_full
-```
-
-```text
-Ballot 258: 6 bytes for Steve
-Ballot 259: 6 bytes for Steve
-Voter 63: 19935 bytes on disk, 19934 bytes to sign
-```
-
-C promised ballot 259 before the last approvals arrived. The cashier
-still got a vote from D, who had approved Shirley. Look at `settle`.
-The votes from ABD give us the exact [Go receipt][fixture], down to
-the last signature. For ballot 259 we need C's approval from 258.
-A and C back Steve. This time ACD vote and the cashier checks a new
-receipt with the [offline verifier](#check-a-receipt-offline).
-
-To follow one [voter][voter] through those calls, include
-`quorumkit/bpcon.h` and link `QuorumKit::BPConC`:
-
-1. Give each signing identity one writer. Save the result of
-   `quorumkit_bpcon_create` once for a new drawing. Use
-   `quorumkit_bpcon_reopen` on the latest image to check the owner and
-   drawing and read the ballot numbers. A missing disk stops the voter.
-2. Ask `quorumkit_bpcon_prepare` for a higher ballot. Collect signed
-   reports and check the customer proposal. Pass both to
-   `quorumkit_bpcon_approve`. Use prior ballot zero for BP3a or the
-   ballot you want to cite for BP3c. The voter checks every signature
-   and the meaning of every page. Try sending the Moon pages to Mars.
-3. Pass matching approval signatures to `quorumkit_bpcon_cast` in
-   increasing voter order. Each voter checks them against the same
-   drawing, ballot and name. A higher promise can still stop the vote.
-
-Only `QUORUMKIT_BPCON_READY` gives you a new result. For each promise,
-approval and vote, publish the first `save.image.size` bytes of
-`save.image.bytes`. Then sign the first `save.size` bytes of `save.text`.
-Stop if the save fails. The example keeps the disk in memory and uses
-public test seeds. A deployment needs durable storage and private keys.
-
-[Fill a page][full] with 16 names that differ only in the last byte.
-A seventeenth name gets no approval. The voter can still approve a
-known name in a later ballot. A permission carries at most one signed
-page per voter. A page holds no other signed statements.
-
-[cashiers]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/voter.c
-[voter]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/voter.c
-[full]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/full.c
-
-### What does the proof erase?
+## What does the proof erase?
 
 In the [step model][steps], the faulty identities can sign anything
 in their own names. The cashier can try any prepare or permission,
@@ -342,7 +299,7 @@ valid set of votes.
 [one]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Consensus.lean
 [learn]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Consensus.lean
 
-### Could Bo use the same signatures on Mars?
+## Could Bo use the same signatures on Mars?
 
 A cashier hands Bo the votes from the Moon shop. Bo checks all three
 signatures. They pass. What if he asked about the Mars drawing?
@@ -386,131 +343,18 @@ account still needs an order and a receipt from the till.
 
 ### Check a receipt offline
 
-Ada goes home with a copy of the Moon receipt. She knows the name of
-the shop, the configuration number, the list of voter keys and the slot
-she entered. Can she check the result with the network unplugged?
-
-Install the OpenSSL development package (version 3 or later). Run
-[the C example][verify] from the checkout root:
-
-```sh
-cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
-cmake --build build/receipt --target bpcon_c bpcon_sign
-./build/receipt/bpcon_c
-./build/receipt/bpcon_sign
-```
-
-```text
-Moon ballot 258: Steve
-Two copies of B: rejected
-```
-
-The [test receipt][fixture] comes from Go's `crypto/ed25519`. The
-winning name includes a final zero. The C example changes each byte in
-turn and tries every shorter length. Then it replaces D's signed vote
-with another copy of B's. The [second example][sign] signs a receipt
-with all 64 voters. Try sending four real approvals to the learner.
-Which check fails?
-
-To use the [installed library](../how-to/build-and-test.md#check-a-signed-decision),
-link `QuorumKit::BPConC` and include `quorumkit/bpcon.h`. Pass the
-trusted drawing, the untrusted receipt and space for the answer to
-[`quorumkit_bpcon_verify`][c]. Use the answer only on
-`QUORUMKIT_BPCON_VERIFIED`. The verifier copies the ballot and value
-into the answer. You can release the inputs after the call.
-
-A receipt starts with one signer count byte. Next come the shared bytes
-above. The final `65 × count` bytes hold pairs in increasing order of
-voter number. Each pair carries one voter byte and 64 bytes of Ed25519
-signature on the shared bytes followed by that voter byte. A receipt
-can use up to 7,539 bytes. It contains no other receipts.
-
-[The verifier][checker] checks the lengths before reading the ballot
-or the name. Lean rebuilds the body and checks the quorum. OpenSSL
-checks every signature, including any beyond the first quorum. The shop
-must enroll valid, distinct keys and protect the signing keys. A signed
-decision tells Ada who won. It cannot tell her whether the shop has
-already charged her.
+Who chose the keys? If Bo trusts a list of keys chosen by the cashier,
+the cashier can sign the whole thing alone. Start with the list
+Bo trusted when he entered. [Run the C verifier](../bpcon/receipt.md#check-a-receipt-offline)
+or [try both shops in Java](../java/verify.md).
 
 ### Which bytes can Ada throw away?
 
-Give a [C++ cashier][cpp] a `Drawing` from the shop and a `Certificate`
-pointing into a network buffer. When can the network reuse the buffer?
+The proof talks about the name that passed the check. What happens if
+Ada reads it from a buffer the network has already filled again? [Try
+reusing the buffer in C++](../bpcon/receipt.md#which-bytes-can-ada-throw-away).
 
-```sh
-cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
-cmake --build build/receipt --target bpcon_cpp
-./build/receipt/bpcon_cpp
-```
-
-```text
-moon slot 3: 6 verified bytes
-```
-
-Link `QuorumKit::BPCon` and include `quorumkit/bpcon/verifier.hpp`.
-Call `quorumkit::bpcon::Verify(drawing, certificate)`. Once the call
-returns, the network can overwrite the buffer. Use `std::get_if` on
-the result to look for a `VerifiedDecision`. It owns a copy of the
-drawing, ballot and winning name. A `Rejection` tells you which check
-failed. [The example][take] clears the key list and fills the network
-buffer with zeros. Ada still has all six bytes, including the final zero.
-
-[Try it in Java](../java/verify.md). What happens when the same four
-voters work at the Mars shop?
-
-### What if the power fails inside Save?
-
-A is ready to vote. Its disk reports an error. The last write might
-already have reached the disk. Should A sign? What will A tell the next
-cashier if the new vote survived?
-
-Run [the C++ voters][desk] with the build from the previous example:
-
-```sh
-cmake --build build/receipt --target bpcon_desk
-./build/receipt/bpcon_desk
-```
-
-```text
-ABD: 385 bytes match the Go receipt
-ACD: Steve after all 12 power cuts
-```
-
-Follow `PowerCut`. A promises, approves and votes. Try losing power
-before and after each save and before and after each signature. For all
-four cuts during the vote, C and D have already voted for Steve. A
-reopens its disk and joins them in ballot 259. The new cashier can
-clear Steve whether A reports the old vote or an empty vote column.
-
-Include [`quorumkit/bpcon/voter.hpp`][voter-cpp] and link `QuorumKit::BPCon`.
-Give `Voter::Create` a drawing, an `Identity` and a function that checks
-the name against authenticated orders for that drawing. Try dropping
-the last zero from Steve. The blank pages still pass. The order check
-returns false and A refuses to approve.
-
-`Identity` ties the disk to one signing key. `Voter` borrows it until
-close. The host must prevent a second writer from using the same key
-and disk, including in another process. `Save` must wait for stable
-storage. Only then can `Sign` run. An exception stops the voter. Use
-`Voter::Reopen` only when `Load` can return the latest complete image.
-Keep the voter offline if the disk went missing or may have rolled back.
-
-`GetStatus` shows the floor, the last approval and vote ballots and the
-number of approval entries. `Pack` puts the votes into one receipt. Try
-packing B's vote twice. `Verify` rejects the receipt. Check every receipt
-before showing a customer the winner.
-
-[desk]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/voter.cpp
-[voter-cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/voter.hpp
-[cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/verifier.hpp
-[take]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/verifier.cpp
-[c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h
-[checker]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/verify.c
-[verify]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/verify.c
-[fixture]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.h
-[sign]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/sign.c
-
-### Where does the argument stop?
+## Where does the argument stop?
 
 [Section 8][paper] compares the sets of chosen values in TLA+. The
 authors report a TLAPS proof of the BPCon to PCon refinement and
@@ -534,111 +378,18 @@ approvals and votes. A system using timeouts for this needs eventual
 limits on delay and processing time. A faulty cashier that can keep
 opening higher ballots can keep the shop waiting. See §6, BL1 and BL2.
 
-## What if A forgets a promise?
+### What if A forgets a promise?
 
-A signs a blank page for ballot two. Power fails. A comes back with
-its old disk. A delayed instruction for ballot one arrives. Can the
-cashier still trust that blank page?
-
-Run [the two-ballot search][race]. It uses symbolic signatures. It
-links no driver code.
-
-```sh
-cmake -S tests -B build/drawing
-cmake --build build/drawing --target byzantine_drawing
-./build/drawing/byzantine_drawing
-```
-
-Start with three blank reports from ACD in ballot one. The cashier can
-clear Steve and Shirley. B can sign either name or both throughout the
-drawing. A, C and D each have one approval and one vote in each ballot.
-The search can interleave a second prepare with any of these actions.
-
-- A step can save an approval, a vote or a promise for ballot two.
-  Signing the page goes with the save. A higher ballot closes the first
-  one at that voter. A signed page stays available even after the voter
-  moves on.
-- Try every relay of three distinct matching approvals to a voter and
-  every relay of three matching votes to a customer. A relay takes one
-  step with its delivery. Ada collects a receipt for Steve and Bo for
-  Shirley. Each can finish once. Any delivery can wait or go missing.
-- In ballot two, ask whether **any** set of available pages lets the
-  voter approve a name. B can always help most by reporting no vote
-  and an approval for that name. Check this shortcut against all 12
-  combinations of B's vote and approvals, plus silence. Give each honest
-  voter nine possible pages. Try all eight sets of honest respondents
-  and both names. That's `9 × 9 × 9 × 8 × 2 = 11,664` comparisons.
-
-The checker counts honest signatures on disk after every step. Two
-honest votes for a name could let B complete a receipt. The search
-checks for competing choices even when no customer has seen a vote.
-It visits 55,972 states, 213,280 transitions and 1,844 terminal states.
-The greatest depth is 16. There are zero cutoffs.
-
-Break one rule at a time. Keep going until both customers have receipts:
-
-1. **Count B twice.** C and D vote for Steve. B signs too. The next
-   cashier uses the blank pages A, B, B to clear Shirley. A and C vote
-   for her and B signs again. Bo learns Shirley in step 11.
-2. **Forget one promise.** A and C report no vote for ballot two.
-   A forgets the promise and votes for Steve in ballot one. D votes
-   for Steve too. Ada gets ABD. The cashier still has the blank pages
-   ABC. A and C can vote for Shirley in ballot two. Bo gets ABC in
-   step 12.
-
-These are shortest paths in the two faulty graphs. The search compares
-whole states and stops at 200,000 states per graph. Hitting that limit
-means the search is incomplete. Each proof of the same permission has
-the same effect on disk. Keep one such proof. Repeated deliveries that
-change nothing need no step. There are no queues, timers, retries or
-other crashes. The search checks safety in this small model.
+A signs a blank page, reboots and votes in a ballot it promised to
+skip. Which part of `View.permits` fails now? [Search for the first
+double sale](../bpcon/replay.md) with one old disk.
 
 ### What would the signatures tell Ada?
 
-Play the [same two schedules][replay] on the C voters. Use the test
-keys from the Moon drawing. Predict which receipts will pass the
-verifier when A comes back with last week's disk.
+The old disk still belongs to A. Its key still works. [Replay the
+sale with signed votes](../bpcon/replay.md#what-would-the-signatures-tell-ada)
+and predict how many receipts will pass.
 
-```sh
-cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
-cmake --build build/receipt --target bpcon_replay
-./build/receipt/bpcon_replay
-```
-
-```text
-Repeated B: rejected. Both receipts say Steve.
-Latest disk: only Shirley.
-Old disk: Steve and Shirley.
-```
-
-The first schedule stops at the permission with B's page twice. The
-cashier tries again with ACD and recovers Steve. Deliver the old receipt
-after the new one. Both still pass.
-
-The second schedule reaches A with an instruction for ballot one.
-A's latest disk says two. A refuses. D votes for Steve. B and D alone
-cannot settle the drawing. A and C go on to vote for Shirley in two.
-
-Now break just the store. Give A the earlier image it really wrote.
-A votes for Steve in one. A's signed page for two is still in flight.
-That page says A never voted. Ada can get three votes for Steve and Bo
-can get three for Shirley. Both receipts pass. The host broke the rule
-that protects an honest voter's memory. Leave A offline if the store
-cannot establish which image is current.
-
-[A second observer][observer] knows B can lie. It rebuilds each image
-and signed message from the calls, checks each Ed25519 signature and
-keeps every honest vote across saves. It spots A's lower ballot at the
-save and the two possible winners before C sends the last vote. Try
-hiding a save from the observer, passing off approvals as votes,
-repeating a signer or changing a signature. Each check fails.
-
-These are three scripted runs with two names and two ballots. The
-search above counts the states in the symbolic model.
-
-[replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/replay.cpp
-[observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/history.hpp
-[race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/drawing.cpp
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Steps.lean
 [mapping]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Mapping.lean
