@@ -1,4 +1,5 @@
 import QuorumKit.BPCon.Acceptor
+import QuorumKit.Foundation.BigEndian
 
 /-!
 # What did A sign?
@@ -44,16 +45,13 @@ def Drawing.valid (d : Drawing) : Bool :=
   decide (0 < d.group.size ∧ d.group.size ≤ 255 ∧ d.keys.size = fingerprintBytes * d.size ∧
     d.size ≤ 64 ∧ 0 < d.configuration ∧ 0 < d.slot) && d.roster.valid
 
-/-- Most significant byte first. -/
-def Subject.bytes : Nat → Nat → List UInt8
-  | 0, _ => []
-  | n + 1, x => Subject.bytes n (x / 256) ++ [UInt8.ofNat x]
+open Foundation.BigEndian (bytes)
 
 /-- Keep the drawing and the message kind under every signature. -/
 def Drawing.message (d : Drawing) (kind : UInt8) (round : UInt64) (fields : List UInt8) : List UInt8 :=
   "QuorumKit/BPCon/2/voter/".toUTF8.data.toList ++ [kind, UInt8.ofNat d.group.size] ++
-    d.group.data.toList ++ Subject.bytes 8 d.configuration.toNat ++ [UInt8.ofNat d.size] ++
-    d.keys.data.toList ++ Subject.bytes 8 d.slot.toNat ++ Subject.bytes 8 round.toNat ++ fields
+    d.group.data.toList ++ bytes 8 d.configuration.toNat ++ [UInt8.ofNat d.size] ++
+    d.keys.data.toList ++ bytes 8 d.slot.toNat ++ bytes 8 round.toNat ++ fields
 
 namespace Subject
 
@@ -113,7 +111,7 @@ def valid (a : Answer) : Bool :=
 
 def encode : List (Choice ByteArray) → List UInt8
   | [] => []
-  | v :: rest => Subject.bytes 8 v.ballot ++ Subject.bytes 2 v.name.size ++
+  | v :: rest => bytes 8 v.ballot ++ bytes 2 v.name.size ++
       v.name.data.toList ++ encode rest
 
 /-- One byte tells the reader whether the first entry is a vote.
