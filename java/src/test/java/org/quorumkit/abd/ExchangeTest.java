@@ -4,8 +4,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
@@ -49,6 +51,66 @@ class ExchangeTest {
         assertEquals(new Request(0, 4L * turn + 4), answer.request());
       }
     }
+  }
+
+  @Test
+  void carryTwoWritersAndTheirLatePacketsAcrossRestarts(@TempDir Path directory) throws Exception {
+    var first = Files.createDirectory(directory.resolve("first"));
+    var second = Files.createDirectory(directory.resolve("second"));
+    var group = Abd.multiWriter("doors", 2);
+
+    try (var firstDisk = new FileStore(first);
+        var secondDisk = new FileStore(second);
+        var a = group.create(0, firstDisk, MOON, BYTES);
+        var b = group.create(1, secondDisk, MOON, BYTES)) {
+      // Both reports see Moon. Each writer gets counter one.
+      var askA = a.beginWrite(new byte[0]);
+      var askB = b.beginWrite("星".getBytes(UTF_8));
+      var reportA = a.receive(1, packet(askB));
+      var reportB = b.receive(0, packet(askA));
+      var copyA = a.receive(1, packet(reportB));
+      var copyB = b.receive(0, packet(reportA));
+      assertEquals(new Tag(1, 0), a.status().local());
+      assertEquals(new Tag(1, 1), b.status().local());
+
+      var ack = a.receive(1, packet(copyB));
+      assertEquals(new Tag(1, 1), b.receive(0, packet(ack)).written().orElseThrow().tag());
+      Files.write(directory.resolve("late-ack"), packet(b.receive(0, packet(copyA))));
+    }
+
+    exchange(directory, "writers");
+
+    try (var firstDisk = new FileStore(first);
+        var secondDisk = new FileStore(second);
+        var a = group.reopen(0, firstDisk, MOON, BYTES);
+        var b = group.reopen(1, secondDisk, MOON, BYTES)) {
+      assertEquals(new Tag(2, 0), a.status().local());
+      assertEquals(new Tag(3, 1), b.status().local());
+      var late = a.receive(1, Files.readAllBytes(directory.resolve("late-copy")));
+      assertEquals(new Tag(3, 1), a.status().local());
+
+      var read = a.beginRead();
+      var report = b.receive(0, packet(read));
+      var copy = a.receive(1, packet(report));
+      var ack = b.receive(0, packet(copy));
+      var answer = a.receive(1, packet(ack)).read().orElseThrow();
+      assertEquals(new Request(0, 3), answer.request());
+      assertArrayEquals(new byte[] {0, -1}, answer.value());
+
+      var query = b.beginWrite(new byte[0]);
+      var reply = a.receive(1, packet(query));
+      var next = b.receive(0, packet(reply));
+      assertTrue(b.receive(0, packet(late)).written().isEmpty());
+      var saved = a.receive(1, packet(next));
+      var receipt = b.receive(0, packet(saved)).written().orElseThrow();
+      assertEquals(new Request(1, 3), receipt.request());
+      assertEquals(new Tag(4, 1), receipt.tag());
+    }
+  }
+
+  private static byte[] packet(Step<byte[]> step) {
+    assertEquals(1, step.outgoing().size());
+    return step.outgoing().getFirst().bytes();
   }
 
   private static void exchange(Path directory, String turn)
