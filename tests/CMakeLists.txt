@@ -88,13 +88,15 @@ foreach(story one-door two-doors interrupted-write interrupted-reader old-copy m
   set_tests_properties(abd_${story} PROPERTIES LABELS simulation TIMEOUT 60)
 endforeach()
 
-# Enumerate both proposers, every packet order and the cuts around a save.
-add_executable(paxos_ballots simulation/paxos/ballots.cpp)
-target_include_directories(paxos_ballots PRIVATE simulation/support)
-target_compile_features(paxos_ballots PRIVATE cxx_std_20)
-target_compile_options(paxos_ballots PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
-add_test(NAME paxos_ballots COMMAND paxos_ballots)
-set_tests_properties(paxos_ballots PROPERTIES LABELS simulation TIMEOUT 180)
+# Enumerate message orders and power cuts in each small Paxos model.
+foreach(model ballots checkpoint)
+  add_executable(paxos_${model} simulation/paxos/${model}.cpp)
+  target_include_directories(paxos_${model} PRIVATE simulation/support)
+  target_compile_features(paxos_${model} PRIVATE cxx_std_20)
+  target_compile_options(paxos_${model} PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
+  add_test(NAME paxos_${model} COMMAND paxos_${model})
+  set_tests_properties(paxos_${model} PROPERTIES LABELS simulation TIMEOUT 180)
+endforeach()
 
 # The oracle reads saved votes directly, including votes whose replies were lost.
 add_executable(paxos_oracle simulation/paxos/oracle_test.cpp)

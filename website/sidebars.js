@@ -60,6 +60,7 @@ module.exports = {
       link: { type: 'doc', id: 'paxos/index' },
       items: [
         'paxos/shop',
+        'paxos/power',
       ],
     },
     {
