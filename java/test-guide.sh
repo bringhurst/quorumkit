@@ -32,6 +32,10 @@ block() {
 check() {
   local page="../website/docs/java/$1.md"
   local source="${WORK_DIR}/$2.java"
+  local classpath='build/libs/quorumkit-all.jar'
+  if [[ "$1" == retry ]]; then
+    classpath+=':build/classes/java/test'
+  fi
   shift 2
 
   echo "Running ${page}"
@@ -40,7 +44,7 @@ check() {
   [[ -s "${WORK_DIR}/expected" ]]
 
   java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar "${source}" "$@" > "${WORK_DIR}/actual"
+    -cp "${classpath}" "${source}" "$@" > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
 
@@ -64,6 +68,7 @@ main() {
   check writers Writers
   check doors Doors
   check lost-receipt Receipt
+  check retry Copy
   check restart Lunch "${WORK_DIR}/lunch"
   check cover Cover
   check printer Printer

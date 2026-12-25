@@ -95,6 +95,5 @@ After the first `drain`, isolate peers 2, 3 and 4. The original cashier
 can still sell a name with peer 1. How many peers must reconnect to
 elect a replacement? [Count the promises](../protocols/quorums.md#one-drawing).
 
-The example has one Ada and one Bo. A real shop needs a unique order
-number and a [saved receipt](../recipes/versioned-value.md). A customer
-who never got the first receipt can ask for a copy.
+What if Ada asks again after Bo pays? [Give each customer an order
+number](./retry.md) and see which balance goes on Ada's receipt.
