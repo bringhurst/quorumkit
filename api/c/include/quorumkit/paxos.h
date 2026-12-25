@@ -39,6 +39,23 @@ typedef enum {
 quorumkit_paxos_vote_action quorumkit_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised,
                                                        uint64_t previous, uint64_t ballot, bool same_entry);
 
+// Start a new journal at {1, 1, 0}. The base covers all changes through
+// its sequence. Replay exactly the published bytes that follow it.
+typedef struct {
+  uint64_t base;
+  uint64_t sequence;
+  uint64_t bytes;
+} quorumkit_paxos_cursor;
+
+// Check the counters before reading the segment. The host still needs
+// to verify the base and every complete record through sequence.
+bool quorumkit_paxos_cursor_valid(quorumkit_paxos_cursor cursor);
+
+// Pass the size of the new batch, or zero to install a checkpoint. If
+// next->bytes is zero, write a new base including the pending changes.
+// Otherwise append at current.bytes. A failure leaves *next alone.
+bool quorumkit_paxos_plan_save(quorumkit_paxos_cursor current, uint64_t batch_bytes, quorumkit_paxos_cursor* next);
+
 typedef struct {
   uint64_t peer;
   uint64_t ballot;

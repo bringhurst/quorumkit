@@ -115,6 +115,21 @@ command. Slot 4 carries a read from ballot 1. Slot 5 starts with `B`,
 then a zero byte, then `o`. Try changing the marker's origin to ballot 7
 and fixing the checksum. The reader rejects a read from a future ballot.
 
+## Where does the next batch go?
+
+B wrote all 259 bytes and published only the promise. Its
+[cursor](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Journal/Cursor.lean)
+reads `(7, 8, 102)`: base 7, sequence 8, 102 published bytes. Start the
+next write at byte 102. A successful four-vote batch moves the cursor
+to `(7, 9, 259)`.
+
+What if the next batch would push the file past 128 MiB or 65,536
+batches? `quorumkit_paxos_plan_save` asks for a new base. Include the
+pending changes and start an empty segment. A checkpoint does the same
+thing. Installing one after the four votes gives `(10, 10, 0)`.
+[The proof][journal-proof] checks that every save advances one sequence.
+A voter at the last sequence must stop before another save.
+
 ## What's in one generation?
 
 Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).
