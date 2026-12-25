@@ -25,6 +25,8 @@ public final class NativeHandle implements AutoCloseable {
   private static final MethodHandle ABD_CREATE = bind("abd_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle PAXOS_CREATE =
       bind("paxos_create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle FAST_CREATE =
+      bind("fast_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle RING_CREATE =
       bind("ring_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle CLOSE = bind("close", FunctionDescriptor.ofVoid(ADDRESS));
@@ -61,6 +63,11 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Paxos bridge}
   public static NativeHandle paxos() {
     return new NativeHandle(PAXOS_CREATE);
+  }
+
+  /// {@return an unopened handle for the Fast Paxos bridge}
+  public static NativeHandle fast() {
+    return new NativeHandle(FAST_CREATE);
   }
 
   /// {@return an unopened handle for the unicast Ring Paxos bridge}

@@ -135,6 +135,9 @@ machine only after the vote survives a crash.
   `paxos.Replica` uses the machine's state codec for checkpoint groups.
   Publish the generation in Java before restoring the till or applying the
   suffix. Check both owners in `paxos.ExchangeTest`.
+  `paxos.fast.Replica` opens a fast round for direct customer orders.
+  Follow the fourth matching vote from C++ to Java in `paxos.ExchangeTest`.
+  `FastPaxosTest` cuts power before and after Java saves a winning vote.
   `paxos.ring.Replica` drives one unicast drawing. The Paxos bridges
   stage the last image in `java/native/paxos/staging.hpp`. Follow the
   disk lease and save in `paxos.internal.DrawingHost` before handing a

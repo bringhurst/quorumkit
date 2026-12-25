@@ -25,8 +25,13 @@ class PackageTest {
   }
 
   @Test
-  void directPaxosCanRunWithoutTheRing() throws URISyntaxException {
+  void onlyTheRingCanUseRingPackets() throws URISyntaxException {
     checkBoundary("paxos(?!\\.ring\\.)", "paxos\\.ring");
+  }
+
+  @Test
+  void onlyFastPaxosCanOpenDirectVoting() throws URISyntaxException {
+    checkBoundary("paxos(?!\\.fast\\.)", "paxos\\.fast");
   }
 
   @Test
