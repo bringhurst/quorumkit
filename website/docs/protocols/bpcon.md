@@ -203,6 +203,32 @@ back the same drawing, voter, floor, last vote and approvals.
 [cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Images.lean
 [reopen]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Records.lean
 
+### Which bytes can D sign after a restart?
+
+D approved Shirley. Before it votes, the shop closes for lunch.
+A, B and C signed approvals for Steve. Can D use those three approvals
+when it comes back?
+
+Run `lake build HistoryTests.Saves`. [The cashier][saves] reopens the
+voter after every save. D can vote for Steve. It still has Shirley in
+its approval column. C promises ballot two before it can vote. The
+same three approvals arrive at C too late.
+
+Each [voter action][actions] gives the host two byte strings. Save
+`image.bytes` first. Then sign `text` with the local voter's key. A
+failed check produces neither. Keep the drawing fixed, check the
+customer's proposal and authenticate every incoming signature.
+
+[`promise_save`, `approval_save` and `vote_save`][publication] show
+which steps add the new image and the matching statement to the same
+history. `Published.reopen` connects the next disk read to those steps.
+The test assumes the signatures verify. It checks what the voter can
+do with those bytes.
+
+[saves]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Saves.lean
+[actions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native/Save.lean
+[publication]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Save.lean
+
 ### What does the proof erase?
 
 In the [step model][steps], the faulty identities can sign anything

@@ -43,7 +43,10 @@ machine only after the vote survives a crash.
   record, including the drawing and seat. `History/Records.lean` proves
   `reopen` for a store that returns its latest complete image. Run
   `HistoryTests.Images` to cut a vote and two approvals at every byte.
-  Keep the C entry points in `BPCon/Native.lean`.
+  `BPCon/Native/Save.lean` pairs a new image with the text to sign.
+  `History/Save.lean` connects the pair to the same step in the proof.
+  Run `HistoryTests.Saves` to reopen D between its approval for Shirley
+  and its vote for Steve. Keep the C entry points in `BPCon/Native.lean`.
   `sameSubject` in `BPCon/History/Native.lean` proves that
   one body has one meaning. `Signatures.learned` connects a successful
   check to the learner. Follow the byte fixture in `HistoryTests.Signed`.
