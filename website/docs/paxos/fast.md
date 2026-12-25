@@ -107,6 +107,48 @@ the customers propose directly. Only matching votes in one round count
 toward a decision. `Quorums.learned` checks four votes in round one
 and three in round two in this shop.
 
+## Race the two rounds
+
+Can D vote for Ada after the new cashier has heard from ABC? Try it
+in [the five-voter model][model]. From the root of the checkout run:
+
+```sh
+./test.sh
+.lake/build/smoke-cmake/paxos_fast
+```
+
+Start right after a fast invitation. Lose every reply to the customers.
+Each voter can save either name once. A classic prepare can interrupt
+at any point. One step saves a promise and reports that voter's last
+vote. Freeze the first three answers. Try both customers' proposals for
+recovery. Any three voters can then save the classic proposal. D can
+still vote in the fast round until D promises or votes in the new round.
+
+The checker tries all nine pairs of missing reports before each proposal.
+Then it counts actual saves in each round, including votes that a later
+save erased. With four votes to win the fast round, the search visits
+85,878 states and takes 243,555 steps between them. It reaches 30,600
+terminal states at depths up to 12 with zero cutoffs.
+
+Now break one rule at a time. The search prints a shortest double sale
+in each of these two graphs:
+
+- Allow three fast votes. A reports Steve. B and C report Shirley.
+  D votes for Shirley. Counting both missing voters for Steve would
+  give him three. The cashier picks Steve and ABC save it. Bo had
+  already won with BCD. This takes 11 steps.
+- Forget to count the missing voters. ABCD choose Steve. ABE report
+  Steve, Steve, Shirley. The cashier sees no four matching answers and
+  lets Bo pick Shirley. ABC save Shirley in step 12.
+
+Each edge costs one step. The search stops at the third classic vote.
+It covers one slot, two names, a fast round and a classic round. It
+tries all sets of three responders, including sets that leave out the
+coordinator. It combines each save and report into one event. There
+are no queues, timers, retries, duplicates or crashes in this model.
+Each run has room for 200,000 states. Hitting that limit makes the
+search incomplete.
+
 ## Follow the proof
 
 In [the quorum proof][quorums], `triple` finds the shared voter.
@@ -139,6 +181,7 @@ replies for a fresh prepare and a classic decision.
 
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Fast.lean
+[model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/fast.cpp
 [quorums]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Quorum.lean
 [pick]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Selection.lean
 [proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast.lean
