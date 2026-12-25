@@ -47,8 +47,8 @@ void GoldenImage() {
   const std::string golden(kImage, sizeof(kImage) - 1);
   const auto disk = Reference::Image(kOptions, golden);
   assert(disk.promised == 1 && disk.accepted.size() == 2);
-  assert(disk.accepted.at(1).command == "Steve");
-  assert(disk.accepted.at(2).command == "");
+  assert(disk.accepted.at(1).value.command == "Steve");
+  assert(disk.accepted.at(2).value.command == "");
 
   Notebook saved;
   auto shop = Driver::Create(kOptions, saved);
@@ -59,7 +59,7 @@ void GoldenImage() {
 
   // Replace the final command flag and omit the length. This is a hole.
   const auto skip = golden.substr(0, golden.size() - 5) + '\0';
-  assert(!Reference::Image(kOptions, skip).accepted.at(2).command);
+  assert(!Reference::Image(kOptions, skip).accepted.at(2).value.command);
   Notebook with_hole;
   with_hole.image = skip;
   auto recovered = Driver::Reopen(kOptions, with_hole);
@@ -67,6 +67,29 @@ void GoldenImage() {
   assert(step.ready.size() == 2 && !step.ready.at(1).command);
   Reject("Short Paxos record", [&] { Reference::Image(kOptions, skip.substr(0, skip.size() - 1)); });
   Reject("Trailing data in Paxos record", [&] { Reference::Image(kOptions, golden + '\0'); });
+}
+
+void ReadTickets() {
+  Notebook disk;
+  auto shop = Driver::Create(kOptions, disk);
+  (void)shop.Prepare();
+  Oracle oracle;
+  oracle.Saved(kOptions, disk.image.value());
+  const auto marker = shop.BeginReadBarrier();
+  Reject("Marker without a read", [&] { oracle.Saved(kOptions, disk.image.value()); });
+
+  const auto ticket = oracle.Read(kOptions);
+  assert(marker.started_read == ticket);
+  Reject("Read ticket reused", [&] { (void)oracle.Read(kOptions); });
+  const std::string tag("\2\0\0\0\0\0\0\0\1", 9);
+  assert(disk.image->ends_with(tag));
+  oracle.Saved(kOptions, disk.image.value());
+
+  auto delivered = marker.ready.at(0);
+  oracle.Delivered("g", delivered, 0);
+  Reject("Wrong ticket finished a read", [&] { oracle.Delivered("other", delivered, 0); });
+  delivered.barrier.reset();
+  Reject("Wrong ticket finished a read", [&] { oracle.Delivered("g", delivered, 0); });
 }
 
 void ForgetAChoice() {
@@ -83,9 +106,12 @@ void ForgetAChoice() {
   oracle.Offered("Steve");
   oracle.Offered("Frank");
   oracle.Saved(kOptions, writes[0]);
-  Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered(sale.ready.at(0), 0); });
+  Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", sale.ready.at(0), 0); });
   oracle.Saved(kOptions, writes[1]);
-  oracle.Delivered(sale.ready.at(0), 0);
+  oracle.Delivered("g", sale.ready.at(0), 0);
+  auto wrong_ticket = sale.ready.at(0);
+  wrong_ticket.barrier = ReadBarrier{"g", 1, 1};
+  Reject("Read finished on an order or hole", [&] { oracle.Delivered("g", wrong_ticket, 0); });
 
   auto missing = writes[0];
   missing[missing.size() - 5] = 2;  // New promise, empty vote table.
@@ -104,5 +130,6 @@ void ForgetAChoice() {
 
 int main() {
   quorumkit::paxos::test::GoldenImage();
+  quorumkit::paxos::test::ReadTickets();
   quorumkit::paxos::test::ForgetAChoice();
 }

@@ -47,6 +47,7 @@ class Simulation {
       Submit(0);
     }
 
+    Read(0);
     faults_ = true;
     while (workload_.Tick()) {
       ++now_;
@@ -75,6 +76,11 @@ class Simulation {
         case 5:
           if (Leader(peer)) {
             Submit(peer);
+          }
+          break;
+        case 6:
+          if (Leader(peer)) {
+            Read(peer);
           }
           break;
         default:
@@ -170,8 +176,12 @@ class Simulation {
     auto& peer = peers_[id];
     journal_.Expect("slot " + std::to_string(step.submitted));
     for (const auto& decision : step.ready) {
-      Log(now_, " apply ", id, ' ', decision.slot, ' ', decision.command ? Hex(*decision.command) : "skip");
-      oracle_.Delivered(decision, peer.applied);
+      if (decision.barrier) {
+        Log(now_, " marker ", id, ' ', decision.slot, " origin=", decision.barrier->ballot);
+      } else {
+        Log(now_, " apply ", id, ' ', decision.slot, ' ', decision.command ? Hex(*decision.command) : "skip");
+      }
+      oracle_.Delivered("drawing", decision, peer.applied);
       ++peer.applied;
     }
     Check(peer.driver->GetStatus().delivered == peer.applied, "Mismatched delivery cursor");
@@ -224,6 +234,17 @@ class Simulation {
     Act(peer, [&](Driver& driver) { return driver.Submit(order); });
   }
 
+  ReadBarrier Read(Peer peer) {
+    const auto expected = oracle_.Read({"drawing", peer, quorum_});
+    Log(now_, " read ", peer, " call=", ++calls_, " slot=", expected.slot, " ballot=", expected.ballot);
+    Act(peer, [&](Driver& driver) {
+      auto step = driver.BeginReadBarrier();
+      Check(step.started_read == expected && step.submitted == 0, "Wrong ticket at read admission");
+      return step;
+    });
+    return expected;
+  }
+
   void RecoverGroup() {
     // Safety holds throughout the partition. For progress, reconnect
     // everyone, deliver old messages and give one proposer a clear run.
@@ -250,6 +271,9 @@ class Simulation {
     Submit(candidate);
     Drain();
     Check(oracle_.LastChoice() == recovered + 1, "No new command after recovery");
+    const auto read = Read(candidate);
+    Drain();
+    Check(oracle_.Chosen(read) && read.slot == recovered + 2, "No fresh read after recovery");
     for (const auto& peer : peers_) {
       Check(peer.applied == oracle_.LastChoice(), "A learner still has a hole");
     }
@@ -271,7 +295,7 @@ class Simulation {
 };
 
 void Run(Journal& journal, uint64_t seed, std::ostream& trace) {
-  journal.Expect("workload drawing/2 features=create,delay,loss,duplicate,partition,crash,retry,power-cut");
+  journal.Expect("workload drawing/3 features=create,delay,loss,duplicate,partition,crash,retry,power-cut,read");
   for (const auto group : {quorumkit_paxos_configuration{1, 1, 1}, {3, 2, 2}, {5, 3, 3}, {5, 4, 2}, {5, 5, 1}}) {
     Simulation(seed, group, journal, trace).Run();
   }

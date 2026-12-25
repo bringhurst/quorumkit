@@ -21,11 +21,18 @@ inline void Check(bool condition, const char* problem) {
   }
 }
 
-using Command = std::optional<std::string>;
+// A zero origin means no read. A missing command with a zero origin
+// fills a hole. Keep the two cases distinct in every comparison.
+struct Value {
+  std::optional<std::string> command;
+  Ballot origin = 0;
+
+  bool operator==(const Value&) const = default;
+};
 
 struct Vote {
   Ballot ballot;
-  Command command;
+  Value value;
 
   bool operator==(const Vote&) const = default;
 };
@@ -95,16 +102,20 @@ class Reference {
     for (uint64_t i = 0; i < count; ++i) {
       const auto slot = Integer(8);
       const auto ballot = Integer(8);
-      const auto present = Integer(1);
+      const auto tag = Integer(1);
       Check(slot > 0 && slot <= 65536 && !votes.contains(slot), "Invalid slot on disk");
       Check(ballot > 0 && ballot <= limit, "Invalid vote ballot");
-      Check(present <= 1, "Invalid command flag");
+      Check(tag <= 2, "Invalid entry tag");
 
-      Command command;
-      if (present == 1) {
-        command.emplace(Bytes());
+      Value value;
+      if (tag == 1) {
+        value.command.emplace(Bytes());
+        Check(value.command->size() <= 1024, "Oversized order");
+      } else if (tag == 2) {
+        value.origin = Integer(8);
+        Check(value.origin > 0 && value.origin <= ballot, "Invalid read origin");
       }
-      votes.emplace(slot, Vote{ballot, std::move(command)});
+      votes.emplace(slot, Vote{ballot, std::move(value)});
     }
     Check(bytes_.empty(), "Trailing data in Paxos record");
     return votes;

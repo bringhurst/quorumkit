@@ -182,8 +182,15 @@ in slot 1? Check the highest vote among the first distinct promises.
 Keep the old votes in the test even after the disks change.
 
 The test checks every choice, including the ones no peer learned about.
+Find a `read` event. Before the call the checker predicts a ticket from
+that peer's disk. It also remembers the longest prefix anyone has already
+applied. A marker that wins must come after that prefix, even if every
+reply goes missing. Each `marker` event must name the ticket that won.
+A hole and an empty order both fail this check.
+
 At `heal`, new failures stop. We let old packets finish, restart everyone,
-prepare one leader and check that the whole shop can take another order.
+prepare one leader and check that the whole shop can take another order
+and finish a fresh read.
 
 Open `drawing.replay`. Find `order 6f7264657231`. That's the first
 customer's request, `order1`, in hex. The next `image` line predicts
