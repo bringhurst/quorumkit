@@ -124,5 +124,13 @@ now starts at the checkpoint. Prepare a fresh ballot to recover the
 suffix. A missing page can stall takeover. `retry()` asks for it again.
 Call `prepare()` for a new quorum if the source goes away.
 
+What if the network loses the first copy of every page? A new ballot
+changes the page identity. Starting a new ballot on every timeout can
+leave B asking for the first page all afternoon. The [managed cashier](./cashiers.md)
+repeats a missing page request on the same ballot. If that retry also
+times out, a new ballot can find another copy. [Try losing the page][timer]
+once and then losing every copy in the first ballot.
+
+[timer]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/paxos/PageTimerTest.java
 [till]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/Till.java
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/Replica.java
