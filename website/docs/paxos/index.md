@@ -126,6 +126,48 @@ Try delivering Shirley to B now. The promise for 3 rules it out. See
 `LatePromise` for a restart that leaves two replies for A in flight.
 One belongs to an old ballot. The other arrives after A froze its table.
 
+## What if C forgets a vote?
+
+Give A one chance to sell *Steve* in ballot 1. Give B one chance to
+sell *Shirley* in ballot 2. Can both names get two votes? Try every
+packet order in [the small model][ballots].
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target paxos_ballots
+./build/drawing/paxos_ballots
+```
+
+The first run visits 582,381 states and 3,642,158 transitions. It reaches
+632 terminal states. The greatest distance from the start is 18 events.
+There are no cutoffs and no conflicting choices in this graph.
+
+The model starts with three empty disks, one slot and two proposers.
+Each counts its own promise and vote. A save and its two sends take
+one step. A receiving voter can save and answer in one step. Try a
+restart just before or just after any one save. The reply disappears
+in both cases. A restarted proposer loses its turn once it has started.
+Old packets can still arrive. Allow one drop and one extra copy, taken
+anywhere. The queue holds at most seven packets. There are no timers,
+retries, rejection replies or learner broadcasts. A proposer prints
+when it gets a matching second vote.
+
+The observer remembers each saved vote, even after a higher ballot
+replaces it. The second run makes a restarting voter forget its vote.
+Here is a shortest failure in this graph:
+
+1. A and B each save a local promise and send prepares.
+2. C promises A. A gets the reply and votes for *Steve*.
+3. C votes for *Steve* and loses power before answering. A and C have
+   chosen *Steve*. C forgets the vote when it comes back.
+4. C promises B. B hears about an empty slot and votes for *Shirley*.
+5. A votes for *Shirley* too. Both names have won.
+
+[The native driver test][driver-tests] loses the same reply in
+`LostDecision`. The second disk keeps its vote. The new owner recovers
+*Steve*. The third model run lets a voter reply before saving. Look
+for a receipt after just one save. Both broken rules live in the test.
+
 ## What did we prove?
 
 Start at `Reached.start` in [the step model][steps]. The group passes
@@ -168,6 +210,7 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [delivery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Delivery.lean
 [takeover]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Takeover.lean
 [driver-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/driver_smoke.cpp
+[ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ballots.cpp
 [prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Paxos.lean
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
