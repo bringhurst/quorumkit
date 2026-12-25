@@ -76,22 +76,34 @@ theorem voter {c : Families} (check : c.valid = true) {votes : List Peer}
   obtain ⟨peer, _, present⟩ := intersect check prepared chosen
   exact ⟨peer, present⟩
 
+/-- A host checks every pair of sets once when it opens the group. -/
+structure Checked where
+  group : Families
+  valid : group.valid = true
+
 variable {α : Type}
 
 /-- Use the same highest vote as the count rule. Check every responder,
 including those outside the first complete prepare set. -/
-def propose (ballot : Ballot) (replies : List (Promise α)) (fresh : α) : Option (Vote α) :=
-  let current := replies.all fun r => r.ballot == ballot && c.peers.contains r.peer
-  if c.valid && ballot != 0 && current && c.covers c.prepares (replies.map Promise.peer) then
+def Checked.propose (policy : Checked) (ballot : Ballot) (replies : List (Promise α)) (fresh : α) :
+    Option (Vote α) :=
+  let group := policy.group
+  let current := replies.all fun r => r.ballot == ballot && group.peers.contains r.peer
+  if ballot != 0 && current && group.covers group.prepares (replies.map Promise.peer) then
     let best := highest (replies.filterMap Promise.accepted)
     some ⟨ballot, (best.map Vote.value).getD fresh⟩
   else none
+
+def propose (ballot : Ballot) (replies : List (Promise α)) (fresh : α) : Option (Vote α) :=
+  if valid : c.valid then Checked.propose ⟨c, valid⟩ ballot replies fresh else none
 
 theorem proposal_source {c : Families} {replies : List (Promise α)} {fresh : α} {p : Vote α}
     (issued : c.propose p.ballot replies fresh = some p) :
     c.covers c.prepares (replies.map Promise.peer) = true ∧
     p.value = ((highest (replies.filterMap Promise.accepted)).map Vote.value).getD fresh := by
-  simp [propose] at issued
+  unfold propose at issued
+  split at issued <;> try contradiction
+  simp [Checked.propose] at issued
   exact ⟨issued.1.2, (congrArg Vote.value issued.2).symm⟩
 
 def learned [DecidableEq α] (proposal : Vote α) (replies : List (Peer × Vote α)) : Bool :=

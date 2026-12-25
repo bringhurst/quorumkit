@@ -19,6 +19,11 @@ private def lookupVote (vote : Vote Peer) : Vote α :=
 def lookupPromise (reply : Promise Peer) : Promise α :=
   ⟨reply.peer, reply.ballot, reply.accepted.map (lookupVote command)⟩
 
+private theorem lookup_answers (answers : Array (Promise Peer)) :
+    (answers.toList.map (lookupPromise command)).filterMap Promise.accepted =
+      (answers.toList.filterMap Promise.accepted).map (lookupVote command) := by
+  simp [List.filterMap_map, List.map_filterMap, Function.comp_def, lookupPromise]
+
 private theorem highest_lookup (votes : List (Vote Peer)) :
     highest (votes.map (lookupVote command)) = (highest votes).map (lookupVote command) := by
   induction votes with
@@ -38,10 +43,7 @@ theorem select_command (size prepares accepts ballot : UInt64) (answers : Array 
     (small : size ≤ 64) (success : Native.select size prepares accepts ballot answers ≤ size) :
     propose (Native.group size prepares accepts) ballot (answers.toList.map (lookupPromise command))
       (command size) = some ⟨ballot, command (Native.select size prepares accepts ballot answers)⟩ := by
-  have lookup : (answers.toList.map (lookupPromise command)).filterMap Promise.accepted =
-      (answers.toList.filterMap Promise.accepted).map (lookupVote command) := by
-    simp [List.filterMap_map, List.map_filterMap, Function.comp_def, lookupPromise]
-
+  have lookup := lookup_answers command answers
   simp only [Native.select] at success ⊢
   cases issued : propose (Native.group size prepares accepts) ballot answers.toList size with
   | none =>
@@ -54,6 +56,31 @@ theorem select_command (size prepares accepts ballot : UInt64) (answers : Array 
     simp only [propose, lookup, highest_lookup, List.all_map, List.map_map,
       Function.comp_def, lookupPromise]
     simp only [propose] at issued
+    split at issued
+    · rename_i enough
+      cases Option.some.inj issued
+      rw [ite_eq_left enough]
+      cases highest (answers.toList.filterMap Promise.accepted) <;> rfl
+    · contradiction
+
+/-- The cached intersection check and a peer index give the same
+proposal as checking both families with the full commands. -/
+theorem select_family_command (policy : Families.Checked) (ballot : UInt64)
+    (answers : Array (Promise Peer)) (size : UInt64) (identity : size.toNat = policy.group.size)
+    (small : size ≤ 64) (success : Native.Family.select policy ballot answers ≤ size) :
+    policy.group.propose ballot (answers.toList.map (lookupPromise command)) (command size) =
+      some ⟨ballot, command (Native.Family.select policy ballot answers)⟩ := by
+  have lookup := lookup_answers command answers
+  simp only [Native.Family.select, ← identity, UInt64.ofNat_toNat] at success ⊢
+  cases issued : policy.propose ballot answers.toList size with
+  | none =>
+    rw [issued] at success
+    have impossible : ¬ UInt64.ofNat (UInt64.size - 1) ≤ 64 := by decide
+    exact (impossible (UInt64.le_trans success small)).elim
+  | some vote =>
+    simp only [Families.propose, dite_eq_left policy.valid, Families.Checked.propose, lookup,
+      highest_lookup, List.all_map, List.map_map, Function.comp_def, lookupPromise]
+    simp only [Families.Checked.propose] at issued
     split at issued
     · rename_i enough
       cases Option.some.inj issued

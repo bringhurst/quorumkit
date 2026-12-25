@@ -27,7 +27,10 @@ machine only after the vote survives a crash.
   traces a follower's vote to the owner's prepare. Both quorum rules
   use `Protected.preserves` in `History/Agreement.lean`. Check each
   failure set in `HistoryTests.Grid` and both choices in `HistoryTests.Columns`.
-  Keep count thresholds on their own fast path.
+  `quorumkit_paxos_families_create` copies the masks and checks the policy
+  once. `History.select_family_command` verifies the command lookup.
+  `paxos_grid_c` checks all pairs of three-peer tables against a partition
+  test. Keep count thresholds on their own fast path.
   `Steps.lean` models saves and restarts. `Reachable.lean` builds an
   `Execution` from those steps. Compare `HistoryTests/Takeover.lean` with
   `HoleBeforeAChosenSlot` in `tests/cpp/paxos/driver_smoke.cpp`.
