@@ -23,9 +23,51 @@ the rules. In a common Byzantine fault model with `3f + 1` replicas and
 at most `f` faulty ones, two sets of `2f + 1` overlap in at least
 `f + 1`. We can still assemble one such set if all `f` stay silent.
 
-That arithmetic only finds a witness. What is an honest witness allowed
-to sign in a **later** round? Can a new leader discover the earlier
-decision? That's where these protocols do much of their work.
+## Try forgetting one vote
+
+[Count the names in Lean][overlap]. Each authorized member has one
+position on the list. A signature fills that position once, even if a
+hundred copies arrive. `honest_overlap` finds a shared honest voter.
+`same_round` takes one more premise. That voter signs at most one value
+in this round. Which premise would a blank disk break?
+
+```sh
+lake build HistoryTests.Overlap
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target byzantine_receipts
+./build/drawing/byzantine_receipts
+```
+
+The [experiment][receipts] gives two honest customers one drawing and
+two authorized proposals. Ada collects signatures for *Steve*. Bo
+collects them for *Shirley*. Each can announce their own proposal once,
+as soon as they see enough distinct signatures for it. Agreement means
+they never announce different winners.
+
+B can lie from the start. Anyone can delay, omit or relay a signed
+statement, even after a restart. A relay has to show the statement.
+Knowing who spoke on a connection gives the next customer no proof of
+what they said. The model records which statements each member issued.
+No one can add a signature in someone else's name. Repeated deliveries
+have the same effect as the first. We skip steps that change nothing.
+
+| Rule | What the search finds |
+| --- | --- |
+| Two signatures out of three | Four signatures and four deliveries give the two customers different winners. |
+| Three out of four, one restart from disk | All 2,241 states pass. The search visits 11,034 transitions. |
+| Three out of four, one restart with a blank disk | A signs Steve, restarts and signs Shirley. B backs both names too. Both customers can finish in 13 steps. |
+
+The search tries every order of signing, delivery and one honest
+signer's restart after voting. Each edge costs one step. The first
+failure has a shortest trace in this model. In the working run a signer
+saves its choice before releasing the signature. The disk survives the
+restart. We assume fixed identities and no stolen keys.
+
+This one-round experiment has no clock and no leader. Split the honest
+votes and let B stay silent. Both customers can wait forever. Progress
+would need a way to bring the voters together again. What may the
+shared voter sign in a **later** round? How does a new leader discover
+the earlier decision? Follow [Lamport's example][byzantizing] in §3.
 
 | Paper | What to follow through a change of leader |
 | --- | --- |
@@ -97,6 +139,9 @@ One useful distinction: Ben-Or uses probability to answer **when will
 we decide?** The Snow family also asks **how likely is disagreement?**
 Those are different bets to offer Ada.
 
+[overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Foundation/Overlap.lean
+[receipts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/receipts.cpp
+[byzantizing]: https://lamport.azurewebsites.net/pubs/web-byzpaxos.pdf
 [pbft]: https://doi.org/10.1145/571637.571640
 [tendermint]: https://arxiv.org/abs/1807.04938
 [hotstuff]: https://arxiv.org/abs/1803.05069
