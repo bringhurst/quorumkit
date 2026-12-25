@@ -141,6 +141,42 @@ the table say Steve. That lets the new cashier clear Steve under BP3c.
 ACD approve, vote and settle the drawing again. Now deliver the two
 sets of votes to different customers. Both learn Steve.
 
+### Who signed the page?
+
+Read A's answer to a prepare for ballot three. A last voted for Steve
+in ballot two. It also approved Steve in ballot two and Shirley in
+ballot one. C only approved Steve. What if the cashier moves C's one
+entry into the vote column?
+
+Run `lake build HistoryTests.Reports`. [C's page][report-test] has a
+zero just before its first entry. Change the zero to a one and check
+the old signature. The bytes no longer match. The model checks the
+bytes and assumes the host authenticates the signature.
+
+A signed report uses the [same header as a vote](#could-bo-use-the-same-signatures-on-mars)
+through the ballot number. Use kind 3 and the new prepare ballot.
+Then write these fields:
+
+1. Write a one if the page has a vote, a zero otherwise.
+2. Write the last vote if present, then the last approval for each name,
+   newest approval first. Each entry starts with an eight-byte ballot and
+   a two-byte length. Copy exactly that many bytes of the name.
+3. Append the voter's number in one byte. Sign the whole page.
+
+Use up to 16 different names per drawing and 1,024 bytes per name in
+this profile. That leaves room for all the approvals and the last vote.
+A longer history needs a different format. Never drop an approval to
+make the page fit.
+
+[`sameAnswer`][report-proof] proves that every valid signed page has
+one reading. A voter uses the same key for reports, approvals and votes.
+The message kind keeps those uses separate. `Pages.reports` checks that
+every honest page in a permission came from its voter's disk. B can
+still sign any story under B's own key.
+
+[report-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Reports.lean
+[report-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Reports.lean
+
 ### What does the proof erase?
 
 In the [step model][steps], the faulty identities can sign anything

@@ -2,7 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
-import QuorumKit.BPCon.History.Native
+import QuorumKit.BPCon.History.Reports
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
