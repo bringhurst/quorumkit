@@ -282,6 +282,48 @@ Try delivering Shirley to B now. The promise for 3 rules it out. See
 `LatePromise` for a restart that leaves two replies for A in flight.
 One belongs to an old ballot. The other arrives after A froze its table.
 
+### Which packet reaches B first?
+
+Leave A's first order in the network. Give C ballot 3 and send its
+prepare to B. Now cut B's power once. Will the first slot hold Shirley
+or a no-op? Will the second slot still run an empty command?
+
+```sh
+cmake --build build/drawing --target paxos_holes
+./build/drawing/paxos_holes
+```
+
+[The search][holes] starts after A and B have chosen the empty command
+in slot 2. A has heard the answer. Its two announcements, the order for
+Shirley at B and C's prepare at B can arrive in any order. If B saves
+Shirley first, A and B have chosen her. B must tell C about that vote
+even if B restarts before answering either leader. If B promises ballot
+3 first, C can fill the hole with a no-op.
+
+There are three peers and two slots. C prepares and votes with B.
+Each save and its sends take one step. A and C announce decisions to
+both other peers. We drop the other prepare and accept requests, the
+rejections and the delivery acknowledgments. There are at most eight
+packets in flight, no extra copies and no timers. Restart B once between
+steps, including at the start or after the last delivery. Keep every
+packet in flight. Once the queue empties after the restart, C retries
+both decisions at B once.
+
+The observer keeps both sets of votes and the prefix B printed before
+the restart. It checks every prefix against the choices after each
+step. All three printers finish in each of the six terminal states.
+The search visits 4,191 states and 15,824 transitions, reaches depth 19
+and cuts off no paths.
+
+Try the three broken rules. Printing on arrival skips slot 1 in one
+step. Forgetting the first vote on restart gives Shirley and a no-op
+in five steps. Treating the empty command as a hole gives two choices
+in slot 2 in three steps. `RestartBehindAHole` in the [driver test][driver-tests]
+tries both orders of the race and loses C's first announcements. B
+recovers both slots from a retry delivered in reverse order.
+
+[holes]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/holes.cpp
+
 ## What if C forgets a vote?
 
 Give A one chance to sell *Steve* in ballot 1. Give B one chance to
