@@ -4,6 +4,7 @@ import QuorumKit
 import QuorumKit.ABD.History
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
+import QuorumKit.Paxos.History.Fast
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
 
@@ -17,18 +18,18 @@ its imports. Then inspect the declarations each module contributed.
 
 open Lean
 
--- The direct log must build without a ring. Keep each variant's proof
--- and native entry points under the corresponding family root.
-private def ringModule (name : Name) : Bool :=
-  [`QuorumKit.Paxos.Ring, `QuorumKit.Paxos.History.Ring, `QuorumKit.Paxos.Native.Ring].any
-    (·.isPrefixOf name)
+-- The direct log must build on its own. Match the variant in all
+-- three places where it can appear in a module name.
+private def variant (kind name : Name) : Bool :=
+  [`QuorumKit.Paxos, `QuorumKit.Paxos.History, `QuorumKit.Paxos.Native].any
+    fun root => (root ++ kind).isPrefixOf name
 
 private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
 
   if source == `QuorumKit && target == `QuorumKit.Paxos.Native.Ring then true
-  else if ringModule target && !ringModule source then false
+  else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if foundation source then foundation target
   else if specification source then foundation target || specification target
   else [`QuorumKit.ABD, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
@@ -61,6 +62,19 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Paxos.Native.Ring `QuorumKit.Paxos.History.Ring
 #guard !allowedImport `QuorumKit.Paxos.Ring `QuorumKit.Paxos.Native.Ring
 #guard allowedImport `QuorumKit.Paxos.History.Ring `QuorumKit.Paxos.History.Reachable
+
+#guard !allowedImport `QuorumKit `QuorumKit.Paxos.Fast
+#guard !allowedImport `QuorumKit `QuorumKit.Paxos.History.Fast
+#guard !allowedImport `QuorumKit.Paxos `QuorumKit.Paxos.Fast
+#guard !allowedImport `QuorumKit.Paxos.History `QuorumKit.Paxos.History.Fast
+#guard !allowedImport `QuorumKit.Paxos.Native `QuorumKit.Paxos.Native.Fast
+#guard !allowedImport `QuorumKit.Paxos.Fast `QuorumKit.Paxos.History.Fast
+#guard !allowedImport `QuorumKit.Paxos.Fast `QuorumKit.Paxos.Native.Fast
+#guard !allowedImport `QuorumKit.Paxos.Ring `QuorumKit.Paxos.Fast
+#guard !allowedImport `QuorumKit.Paxos.History.Fast `QuorumKit.Paxos.History.Ring
+#guard !allowedImport `QuorumKit.Paxos.History.Ring `QuorumKit.Paxos.History.Fast
+#guard allowedImport `QuorumKit.Paxos.Fast `QuorumKit.Paxos.Quorum
+#guard allowedImport `QuorumKit.Paxos.History.Fast `QuorumKit.Paxos.Fast
 
 run_cmd do
   let env ← getEnv

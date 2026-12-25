@@ -1,0 +1,73 @@
+import QuorumKit.Paxos.History.Fast
+
+/-!
+# Which vote can D and E hide?
+
+Try every ordered pair of fast quorums on five voters. For each pair
+ask every possible prepare quorum who voted in both. Include the case
+where the two lists are identical.
+-/
+
+namespace FastTests
+
+open QuorumKit.Paxos QuorumKit.Paxos.Fast
+
+private def members (mask : Nat) : List Nat := (List.range 5).filter mask.testBit
+private def sets (n : Nat) := (List.range 32).filter fun mask => (members mask).length == n
+
+private def misses (prepare fast : Nat) : Nat := Id.run do
+  let mut missed := 0
+  for p in sets prepare do
+    for x in sets fast do
+      for y in sets fast do
+        if (members p).all (fun id => !(x.testBit id && y.testBit id)) then
+          missed := missed + 1
+  return missed
+
+#guard (sets 3).length == 10 && (sets 4).length == 5
+#guard misses 3 3 == 180
+#guard misses 3 4 == 0
+
+-- ABC versus ADE and BDE. Each pair meets. Nobody is on all three lists.
+example : members 7 = [0, 1, 2] := by decide
+example : members 25 = [0, 3, 4] := by decide
+example : members 26 = [1, 3, 4] := by decide
+example : 7 &&& 25 &&& 26 = (0 : Nat) := by decide
+
+private def shop (prepare classic fast : Nat) : Quorums :=
+  ⟨⟨[0, 1, 2, 3, 4], prepare, classic⟩, fast⟩
+
+-- Check both inequalities against enumeration, including one vote
+-- too few in either phase. Outsiders cannot fill a missing position.
+private def crosses (prepare classic : Nat) : Bool :=
+  (sets prepare).all fun p => (sets classic).all fun c => (members p).any c.testBit
+
+#guard (List.range 6).all fun p => (List.range 6).all fun f =>
+  (List.range 6).all fun c => (shop p c f).valid == (crosses p c && misses p f == 0)
+
+example : (shop 3 3 6).valid = false := by decide
+example : (shop 5 1 3).valid = true := by decide
+example : (Quorums.mk ⟨[0, 0, 1], 2, 2⟩ 3).valid = false := by decide
+example : (shop 3 3 4).classic.count [0, 0, 1, 9] = 2 := by decide
+
+private def steve : Vote String := ⟨1, "Steve"⟩
+private def shirley : Vote String := ⟨1, "Shirley"⟩
+private def split (peer : Peer) : Option (Vote String) :=
+  if peer == 0 then some steve else if peer == 1 then some shirley else none
+
+-- Give every missing vote to each customer in turn. Three votes let
+-- both pass. Four votes rule out both. A reply is different from silence.
+example : (shop 3 3 3).possible [0, 1, 2] split steve = true := by decide
+example : (shop 3 3 3).possible [0, 1, 2] split shirley = true := by decide
+example : (shop 3 3 4).possible [0, 1, 2] split steve = false := by decide
+example : (shop 3 3 4).possible [0, 1, 2] split shirley = false := by decide
+
+private def withC (peer : Peer) := if peer == 2 then some steve else split peer
+example : (shop 3 3 4).possible [0, 1, 2] withC steve = true := by decide
+example : (shop 3 3 4).possible [0, 1, 2] withC ⟨2, "Steve"⟩ = false := by decide
+
+example {other : Vote String} (possible : (shop 3 3 4).possible [0, 1, 2] withC other = true) :
+    other = steve :=
+  History.Fast.unique (by decide) (by decide) possible (by decide)
+
+end FastTests

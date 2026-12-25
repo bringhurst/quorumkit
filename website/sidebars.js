@@ -64,6 +64,7 @@ module.exports = {
         'paxos/shop',
         'paxos/power',
         'paxos/ring',
+        'paxos/fast',
       ],
     },
     {

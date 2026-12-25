@@ -62,7 +62,8 @@ Missing          D             E
 If D and E both heard Steve first, A, D and E could have chosen Steve.
 If both heard Shirley first, B, D and E could have chosen Shirley.
 Every pair of these three sets intersects. Their **triple** intersection
-is empty. Try four votes for the fast decision instead.
+is empty. [Try four votes in Lean](../paxos/fast.md). Then let C
+vote for Steve. Can anyone still promise Shirley to Bo?
 
 ## Which orders conflict?
 
