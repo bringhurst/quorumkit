@@ -1,5 +1,11 @@
 package org.quorumkit.shop;
 
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.Signature;
+import java.security.spec.EdECPrivateKeySpec;
+import java.security.spec.NamedParameterSpec;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
@@ -20,6 +26,23 @@ public final class MoonVotes {
             new VoterKey("ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"),
             new VoterKey("ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"));
     return new Drawing("moon", 7, voters, 3);
+  }
+
+  /// Sign a test statement with the public fixture seeds in tests/c/bpcon/keys.h. Anyone can sign
+  /// with these keys. Use them only for this example.
+  ///
+  /// @param peer seat number starting at zero
+  /// @param text exact bytes to sign
+  /// @return the test signature
+  /// @throws GeneralSecurityException if the JDK cannot sign
+  public static byte[] sign(int peer, byte[] text) throws GeneralSecurityException {
+    var seed = new byte[32];
+    Arrays.fill(seed, (byte) (peer + 1));
+    var spec = new EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed);
+    var signature = Signature.getInstance("Ed25519");
+    signature.initSign(KeyFactory.getInstance("Ed25519").generatePrivate(spec));
+    signature.update(text);
+    return signature.sign();
   }
 
   /// {@return an untrusted copy of the votes from A, B and D}

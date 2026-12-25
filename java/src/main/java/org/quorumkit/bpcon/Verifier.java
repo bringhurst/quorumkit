@@ -1,7 +1,5 @@
 package org.quorumkit.bpcon;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Objects;
@@ -80,21 +78,8 @@ public final class Verifier<T> {
   }
 
   private static byte[] request(Drawing drawing, byte[] receipt) {
-    var group = drawing.group().getBytes(UTF_8);
-    int count = drawing.voters().size();
-    var request =
-        ByteBuffer.allocate(
-            Integer.BYTES + group.length + 2 * Long.BYTES + 1 + count * 32 + receipt.length);
-    request
-        .putInt(group.length)
-        .put(group)
-        .putLong(drawing.configuration())
-        .putLong(drawing.slot())
-        .put((byte) count);
-    for (var voter : drawing.voters()) {
-      request.put(voter.bytes());
-    }
-    return request.put(receipt).array();
+    var header = drawing.header();
+    return ByteBuffer.allocate(header.length + receipt.length).put(header).put(receipt).array();
   }
 
   @NullMarked

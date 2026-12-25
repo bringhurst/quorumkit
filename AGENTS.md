@@ -72,7 +72,10 @@ machine only after the vote survives a crash.
   JDK and Go signatures in `VerifierTest`. `bpcon.Client` asks each
   cashier for a receipt under one deadline. Check each reply with the
   same verifier. `ClientTest` leaves one cashier silent and passes the
-  good receipt over a loopback socket. With OpenSSL 3, run
+  good receipt over a loopback socket. `java/native/bpcon/voter.cpp`
+  returns the image and text from C. Keep the order check, disk write
+  and signature in Java. `bpcon.VoterTest` checks the Go receipt and
+  restarts at each save and signature. With OpenSSL 3, run
   `cd java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.

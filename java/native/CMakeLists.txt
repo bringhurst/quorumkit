@@ -39,8 +39,9 @@ target_link_libraries(quorumkit_java PRIVATE
 )
 
 if(TARGET QuorumKit::BPCon)
-  target_sources(quorumkit_java PRIVATE bpcon/verify.cpp)
-  target_link_libraries(quorumkit_java PRIVATE QuorumKit::BPCon quorumkit_record_io)
+  target_sources(quorumkit_java PRIVATE bpcon/verify.cpp bpcon/voter.cpp)
+  target_include_directories(quorumkit_java PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../cpp/src/bpcon")
+  target_link_libraries(quorumkit_java PRIVATE QuorumKit::BPCon QuorumKit::BPConC quorumkit_record_io)
 endif()
 
 foreach(target quorumkit_java quorumkit_java_abd quorumkit_java_raft

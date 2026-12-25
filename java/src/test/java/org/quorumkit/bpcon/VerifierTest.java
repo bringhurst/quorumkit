@@ -10,10 +10,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
-import java.security.Signature;
-import java.security.spec.EdECPrivateKeySpec;
-import java.security.spec.NamedParameterSpec;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.concurrent.Executors;
@@ -55,16 +51,11 @@ class VerifierTest {
     receipt.write(voters.length);
     body.writeTo(receipt);
     for (int voter : voters) {
-      var seed = new byte[32];
-      Arrays.fill(seed, (byte) (voter + 1));
-      var spec = new EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed);
-      var signature = Signature.getInstance("Ed25519");
-      signature.initSign(KeyFactory.getInstance("Ed25519").generatePrivate(spec));
-      signature.update(body.toByteArray());
-      signature.update((byte) voter);
+      var text = Arrays.copyOf(body.toByteArray(), body.size() + 1);
+      text[body.size()] = (byte) voter;
 
       receipt.write(voter);
-      receipt.write(signature.sign());
+      receipt.write(MoonVotes.sign(voter, text));
     }
     return receipt.toByteArray();
   }
