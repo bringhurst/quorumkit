@@ -370,6 +370,9 @@ drawing, ballot and winning name. A `Rejection` tells you which check
 failed. [The example][take] clears the key list and fills the network
 buffer with zeros. Ada still has all six bytes, including the final zero.
 
+[Try it in Java](../java/verify.md). What happens when the same four
+voters work at the Mars shop?
+
 [cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/verifier.hpp
 [take]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/verifier.cpp
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h

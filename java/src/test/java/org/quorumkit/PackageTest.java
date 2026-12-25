@@ -25,6 +25,12 @@ class PackageTest {
   }
 
   @Test
+  void onlyBpconCanVerifyByzantineVotes() throws URISyntaxException {
+    checkBoundary("bpcon", "abd|raft|coordination|paxos");
+    checkBoundary("(abd|coordination|internal|machine|paxos|raft|transport)", "bpcon");
+  }
+
+  @Test
   void onlyTheRingCanUseRingPackets() throws URISyntaxException {
     checkBoundary("paxos(?!\\.ring\\.)", "paxos\\.ring");
   }

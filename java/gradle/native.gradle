@@ -1,10 +1,12 @@
 def nativeDir = layout.buildDirectory.dir('native').get().asFile
+def bpcon = providers.gradleProperty('bpcon').map { it.toBoolean() }.getOrElse(false)
 
 def configureNative = tasks.register('configureNative', Exec) {
     group = 'build'
     description = 'Configure the Java bridge and its native dependencies.'
 
-    commandLine 'cmake', '-S', 'native', '-B', nativeDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release'
+    commandLine 'cmake', '-S', 'native', '-B', nativeDir, '-G', 'Ninja',
+        '-DCMAKE_BUILD_TYPE=Release', "-DQUORUMKIT_BUILD_BPCON=${bpcon ? 'ON' : 'OFF'}"
 }
 
 def buildNative = tasks.register('buildNative', Exec) {
@@ -28,6 +30,7 @@ def buildExchange = tasks.register('buildExchange', Exec) {
 tasks.withType(Test).configureEach {
     dependsOn buildExchange
     inputs.files register, paxos
+    systemProperty 'quorumkit.bpcon', bpcon
     systemProperty 'quorumkit.exchange', register.absolutePath
     systemProperty 'quorumkit.paxos.exchange', paxos.absolutePath
     inputs.files(fileTree(nativeDir) { include '**/*.dylib', '**/*.so*' })

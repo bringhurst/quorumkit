@@ -38,6 +38,11 @@ target_link_libraries(quorumkit_java PRIVATE
   quorumkit_braft_packets quorumkit_braft_storage
 )
 
+if(TARGET QuorumKit::BPCon)
+  target_sources(quorumkit_java PRIVATE bpcon/verify.cpp)
+  target_link_libraries(quorumkit_java PRIVATE QuorumKit::BPCon quorumkit_record_io)
+endif()
+
 foreach(target quorumkit_java quorumkit_java_abd quorumkit_java_raft
                quorumkit_java_paxos quorumkit_java_fast quorumkit_java_ring)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ffi")

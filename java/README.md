@@ -51,6 +51,15 @@ Open `build/docs/javadoc/index.html` for the API. Start with
 [StateMachine](src/main/java/org/quorumkit/machine/StateMachine.java) and
 [Raft](src/main/java/org/quorumkit/raft/Raft.java).
 
+## Check a signed decision
+
+[Check Ada's receipt](../website/docs/java/verify.md) with
+`org.quorumkit.bpcon.Verifier`. Install OpenSSL 3 or later with its
+headers. Use `./gradlew build -Pbpcon=true` to include the verifier in
+the native bridge. Run `./test-guide.sh` to check the Moon drawing
+and try the same signatures on Mars. The default build leaves out
+OpenSSL. Verification then reports `UNAVAILABLE`.
+
 ## Keep an order through a crash
 
 ```java

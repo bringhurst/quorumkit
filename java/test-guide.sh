@@ -33,9 +33,9 @@ check() {
   local page="../website/docs/java/$1.md"
   local source="${WORK_DIR}/$2.java"
   local classpath='build/libs/quorumkit-all.jar'
-  if [[ "$1" == retry || "$1" == checkpoint || "$1" == cashiers || "$1" == checkout ]]; then
-    classpath+=':build/classes/java/test'
-  fi
+  case "$1" in
+    retry|checkpoint|cashiers|checkout|verify) classpath+=':build/classes/java/test' ;;
+  esac
   shift 2
 
   echo "Running ${page}"
@@ -113,6 +113,10 @@ main() {
   check grid Grid
   check fast Race
   check ring Drawing
+  if grep -qx 'QUORUMKIT_BUILD_BPCON:BOOL=ON' build/native/CMakeCache.txt; then
+    check verify Check
+  fi
+
   check checkout CounterSale
   check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"

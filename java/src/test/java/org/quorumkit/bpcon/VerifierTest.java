@@ -1,0 +1,156 @@
+package org.quorumkit.bpcon;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.Signature;
+import java.security.spec.EdECPrivateKeySpec;
+import java.security.spec.NamedParameterSpec;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.concurrent.Executors;
+import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.quorumkit.bpcon.VerificationException.Reason;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.shop.MoonVotes;
+
+@NullMarked
+@EnabledIfSystemProperty(named = "quorumkit.bpcon", matches = "true")
+class VerifierTest {
+  private static final Drawing MOON = MoonVotes.drawing();
+  private static final Verifier<String> NAMES = new Verifier<>(Codec.utf8());
+
+  // Recreate the Go test vector with the JDK. Each fixed test seed consists of 32 copies of the
+  // seat number plus one. No shop uses these keys.
+  private static byte[] signed(Drawing drawing, int kind, long round, byte[] value, int... voters)
+      throws IOException, GeneralSecurityException {
+    var body = new ByteArrayOutputStream();
+    try (var out = new DataOutputStream(body)) {
+      var group = drawing.group().getBytes(UTF_8);
+      out.write("QuorumKit/BPCon/1/voter/".getBytes(UTF_8));
+      out.writeByte(kind);
+      out.writeByte(group.length);
+      out.write(group);
+      out.writeLong(drawing.configuration());
+      out.writeByte(drawing.voters().size());
+      for (var voter : drawing.voters()) {
+        out.write(HexFormat.of().parseHex(voter.hex()));
+      }
+      out.writeLong(drawing.slot());
+      out.writeLong(round);
+      out.write(value);
+    }
+
+    var receipt = new ByteArrayOutputStream();
+    receipt.write(voters.length);
+    body.writeTo(receipt);
+    for (int voter : voters) {
+      var seed = new byte[32];
+      Arrays.fill(seed, (byte) (voter + 1));
+      var spec = new EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed);
+      var signature = Signature.getInstance("Ed25519");
+      signature.initSign(KeyFactory.getInstance("Ed25519").generatePrivate(spec));
+      signature.update(body.toByteArray());
+      signature.update((byte) voter);
+
+      receipt.write(voter);
+      receipt.write(signature.sign());
+    }
+    return receipt.toByteArray();
+  }
+
+  private static void reject(Reason expected, Drawing drawing, byte[] bytes) {
+    var receipt = new Certificate(bytes);
+    var failure = assertThrows(VerificationException.class, () -> NAMES.verify(drawing, receipt));
+    assertEquals(expected, failure.reason());
+  }
+
+  @Test
+  void theJdkAndGoSignTheSameBytes() throws Exception {
+    var bytes = signed(MOON, 2, 258, "Steve\0".getBytes(UTF_8), 0, 1, 3);
+    assertArrayEquals(MoonVotes.receipt(), bytes);
+    var receipt = new Certificate(bytes);
+    Arrays.fill(bytes, (byte) 0);
+    Arrays.fill(receipt.bytes(), (byte) 0);
+
+    try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = workers.submit(() -> NAMES.verify(MOON, receipt));
+      var second = workers.submit(() -> NAMES.verify(MOON, receipt));
+      var winner = first.get();
+      assertEquals(MOON, winner.drawing());
+      assertEquals(258L, winner.round());
+      assertEquals("Steve\0", winner.value());
+      assertEquals(winner.value(), second.get().value());
+    }
+  }
+
+  @Test
+  void theKeysCanSignForAnotherDrawing() throws Exception {
+    var mars = new Drawing("mars", 7, MOON.voters(), 3);
+    var other = signed(mars, 2, 258, "Bo".getBytes(UTF_8), 0, 1, 2);
+    assertEquals("Bo", NAMES.verify(mars, new Certificate(other)).value());
+    reject(Reason.WRONG_STATEMENT, MOON, other);
+    reject(Reason.WRONG_STATEMENT, new Drawing("moon", 8, MOON.voters(), 3), MoonVotes.receipt());
+    reject(Reason.WRONG_STATEMENT, new Drawing("moon", 7, MOON.voters(), 4), MoonVotes.receipt());
+  }
+
+  @Test
+  void countOnlyDistinctVotesInOrder() throws Exception {
+    var name = "Shirley".getBytes(UTF_8);
+    reject(Reason.WRONG_STATEMENT, MOON, signed(MOON, 1, 1, name, 0, 1, 2, 3));
+    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1, 1));
+    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1));
+    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 2, 1));
+    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1, 4));
+    reject(Reason.MALFORMED, MOON, new byte[] {3});
+  }
+
+  @Test
+  void checkEverySignatureBeforeDecoding() throws Exception {
+    var bytes = signed(MOON, 2, 1, new byte[0], 0, 1, 2, 3);
+    assertEquals("", NAMES.verify(MOON, new Certificate(bytes)).value());
+    bytes[bytes.length - 1] ^= 1;
+
+    var receipt = new Certificate(bytes);
+    var codec = Codec.<String>of(name -> fail(), value -> fail());
+    var verifier = new Verifier<>(codec);
+    var failure = assertThrows(VerificationException.class, () -> verifier.verify(MOON, receipt));
+    assertEquals(Reason.BAD_SIGNATURE, failure.reason());
+  }
+
+  @Test
+  void rejectAChangedValueEvenWhenTheSignaturesPass() throws Exception {
+    reject(Reason.INVALID_VALUE, MOON, signed(MOON, 2, 1, new byte[] {-1}, 0, 1, 2));
+    var verifier =
+        new Verifier<>(
+            Codec.of(
+                Codec.utf8()::encode,
+                bytes -> {
+                  Arrays.fill(bytes, (byte) 'x');
+                  return new String(bytes, UTF_8);
+                }));
+    var receipt = new Certificate(MoonVotes.receipt());
+    var failure = assertThrows(VerificationException.class, () -> verifier.verify(MOON, receipt));
+    assertEquals(Reason.INVALID_VALUE, failure.reason());
+  }
+
+  @Test
+  void fullCommandAndUnsignedNumbers() throws Exception {
+    var drawing = new Drawing("月".repeat(85), -1, MOON.voters(), Long.MIN_VALUE);
+    var name = "s".repeat(1024);
+    var receipt = new Certificate(signed(drawing, 2, -1, name.getBytes(UTF_8), 0, 2, 3));
+    var decision = NAMES.verify(drawing, receipt);
+    assertEquals(-1L, decision.round());
+    assertEquals(name, decision.value());
+  }
+}

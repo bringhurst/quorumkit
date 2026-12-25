@@ -28,6 +28,7 @@ module.exports = {
         'java/grid',
         'java/fast',
         'java/ring',
+        'java/verify',
         'java/checkout',
         'java/restart',
         'java/cover',
