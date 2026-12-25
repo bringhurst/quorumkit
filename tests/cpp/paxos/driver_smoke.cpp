@@ -13,6 +13,7 @@ using quorumkit::paxos::Options;
 using quorumkit::paxos::Peer;
 using quorumkit::paxos::Phase;
 using quorumkit::paxos::Step;
+using quorumkit::paxos::Stopped;
 using quorumkit::paxos::test::Notebook;
 
 // Hold onto a Step to duplicate a packet or deliver it after a crash.
@@ -183,14 +184,18 @@ void FailedWrite(bool after) {
     auto a = Driver::Create(options, disk);
     assert(a.Prepare().outgoing.empty());
     disk.publish = [&](std::string image) {
-      Reject<std::logic_error>([&] { (void)a.Retry(); });
+      Reject<Stopped>([&] { (void)a.Retry(); });
       if (after) {
         disk.image = std::move(image);
       }
       throw std::runtime_error("Power cut");
     };
     Reject<std::runtime_error>([&] { (void)a.Submit("Steve"); });
-    Reject<std::logic_error>([&] { (void)a.Retry(); });
+    Reject<Stopped>([&] { (void)a.Retry(); });
+    Reject<Stopped>([&] { (void)a.GetStatus(); });
+    Reject<Stopped>([&] { (void)a.Submit("Shirley"); });
+    Reject<Stopped>([&] { (void)a.Receive(0, ""); });
+    Reject<Stopped>([&] { (void)a.Prepare(); });
     disk.publish = {};
   }
 

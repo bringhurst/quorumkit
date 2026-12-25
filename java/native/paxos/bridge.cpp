@@ -23,10 +23,23 @@ class Bridge final : public quorumkit::java::Handle {
  public:
   const std::string& Call(int op, uint64_t peer, std::string_view request) override {
     store_.image.reset();
-    const Step step = Run(static_cast<Op>(op), peer, request);
-    const auto status = driver_->GetStatus();
-
     output_ = {};
+
+    // A limit rejects the call before a save. Keep the voter available
+    // for new packets. Other failures close the handle in Java.
+    Step step;
+    try {
+      step = Run(static_cast<Op>(op), peer, request);
+    } catch (const BallotsExhausted&) {
+      output_.Byte(1);
+      return output_.data;
+    } catch (const LogFull&) {
+      output_.Byte(2);
+      return output_.data;
+    }
+
+    const auto status = driver_->GetStatus();
+    output_.Byte(0);
     output_.Bytes(store_.image ? std::string_view(*store_.image) : std::string_view{});
     output_.Byte(static_cast<uint8_t>(status.phase));
     output_.Long(status.ballot);

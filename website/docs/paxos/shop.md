@@ -104,6 +104,24 @@ Use the same limits on every peer. Check existing orders against the
 command limit before deploying. A peer rejects an image that exceeds
 these limits. Never clear an unreadable disk to get a peer running.
 
+## Can the voter still answer?
+
+A has spent its last ballot. B asks A for a promise. Keep A running.
+A can answer B even though it cannot start another ballot of its own.
+Likewise, a full log can still deliver the last order.
+
+| Call refused | C++ | Java |
+| --- | --- | --- |
+| Bad group or oversized command | `std::invalid_argument` | `IllegalArgumentException` |
+| No higher local ballot | `BallotsExhausted` | `LimitException` with `limit() == Limit.BALLOTS` |
+| No free slot | `LogFull` | `LimitException` with `limit() == Limit.SLOTS` |
+| Another call after a failed save | `Stopped` | `StoppedException` |
+
+Java's `Limit` lives inside `LimitException`. The first three refusals
+come before a save. A failed save leaves the outcome unknown. The host
+gets its store exception and no packets or receipts from the step.
+Reopen the peer before trying again. The new image may already be on disk.
+
 ## Call the rules from C
 
 Link `QuorumKit::PaxosC` and include [`quorumkit/paxos.h`][c]. The C

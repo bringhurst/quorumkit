@@ -60,7 +60,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
     try {
       var request = openRequest(group, store);
-      var reply = handle.call(create ? CREATE : REOPEN, peer, request);
+      var reply = call(handle, create ? CREATE : REOPEN, peer, request);
       var image = bytes(reply);
       if (image.length != 0) {
         store.save(image);
@@ -111,6 +111,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// Start a fresh ballot. Wait for [Status.Phase#LEADER] before submitting an order.
   ///
   /// @return packets and any results recovered in this step
+  /// @throws LimitException if no higher local ballot remains
   /// @throws IOException if the promise or a recovered vote could not be saved
   public Step<C, R> prepare() throws IOException {
     return event(PREPARE, 0, () -> new byte[0]);
@@ -121,6 +122,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// @param command order to replicate
   /// @return the assigned slot, outgoing packets and any newly applied commands
   /// @throws IllegalArgumentException if the order exceeds [Paxos#MAX_COMMAND_BYTES]
+  /// @throws LimitException if every slot has been assigned
   /// @throws IllegalStateException if this peer has no prepared ballot
   /// @throws IOException if the local vote could not be saved
   public Step<C, R> submit(C command) throws IOException {
@@ -158,6 +160,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// packets and call this method again. A proposer waiting for promises starts a fresh ballot.
   ///
   /// @return packets and results from the retry, or an empty step on a follower
+  /// @throws LimitException if a fresh prepare needs a higher ballot than this peer can use
   /// @throws IOException if the new ballot could not be saved
   public Step<C, R> retry() throws IOException {
     return event(RETRY, 0, () -> new byte[0]);
@@ -175,9 +178,29 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
   }
 
+  // The leading byte in java/native/paxos/bridge.cpp separates a full reply from a refusal.
+  private static ByteBuffer call(NativeHandle handle, int operation, int sender, byte[] request) {
+    var reply = handle.call(operation, sender, request);
+    return switch (reply.get()) {
+      case 0 -> reply;
+      case 1 -> throw new LimitException(LimitException.Limit.BALLOTS);
+      case 2 -> throw new LimitException(LimitException.Limit.SLOTS);
+      default -> throw new IllegalStateException("Unknown Paxos reply");
+    };
+  }
+
   private Step<C, R> admitted(int operation, int sender, byte[] request) throws IOException {
+    ByteBuffer reply;
     try {
-      var reply = handle.call(operation, sender, request);
+      reply = call(handle, operation, sender, request);
+    } catch (LimitException refused) {
+      throw refused;
+    } catch (RuntimeException | Error failure) {
+      stop();
+      throw failure;
+    }
+
+    try {
       var image = bytes(reply);
       if (image.length != 0) {
         // The native call staged the whole step. Publish nothing until its last write survives.
@@ -206,8 +229,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
       }
       return new Step<>(slot, outgoing, applied, more);
     } catch (IOException | RuntimeException | Error failure) {
-      closed = true;
-      release(handle, lease);
+      stop();
       throw failure;
     }
   }
@@ -230,9 +252,17 @@ public final class Replica<S, C, R> implements AutoCloseable {
   }
 
   private void checkOpen() {
-    if (Thread.currentThread() != owner || running || closed) {
-      throw new IllegalStateException("Wrong thread, nested call or closed Paxos replica");
+    if (Thread.currentThread() != owner || running) {
+      throw new IllegalStateException("Wrong thread or nested call");
     }
+    if (closed) {
+      throw new StoppedException();
+    }
+  }
+
+  private void stop() {
+    closed = true;
+    release(handle, lease);
   }
 
   /// Release the native peer on its opening thread. The caller keeps the store.
@@ -240,8 +270,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   public void close() {
     if (!closed) {
       checkOpen();
-      closed = true;
-      release(handle, lease);
+      stop();
     }
   }
 }

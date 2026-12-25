@@ -1,6 +1,7 @@
 #include "quorumkit/paxos/driver.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -17,7 +18,7 @@ Ballot NextBallot(const Options& options, Ballot floor) {
   const auto size = options.quorum.size;
   const auto offset = (options.peer + size - floor % size) % size + 1;
   if (offset > std::numeric_limits<Ballot>::max() - floor) {
-    throw std::overflow_error("Paxos ballots exhausted");
+    throw BallotsExhausted();
   }
   return floor + offset;
 }
@@ -67,6 +68,8 @@ class Driver::State {
   Step Prepare() {
     CheckRunning();
     const auto next = NextBallot(options_, highest_);
+
+    Change change(running_);
     Observe(next);
     ballot_ = next;
     phase_ = Phase::kPreparing;
@@ -92,9 +95,10 @@ class Driver::State {
       throw std::invalid_argument("Paxos command exceeds 1024 bytes");
     }
     if (proposals_.size() == kMaxSlots) {
-      throw std::length_error("Paxos log full");
+      throw LogFull();
     }
 
+    Change change(running_);
     Step step;
     step.submitted = proposals_.size() + 1;
     Issue(step, step.submitted, std::string(command), SendTime::kNow);
@@ -109,6 +113,7 @@ class Driver::State {
       return {};
     }
 
+    Change change(running_);
     auto& message = *incoming;
     Step step;
     switch (message.kind) {
@@ -187,19 +192,26 @@ class Driver::State {
     Store& store;
   };
 
+  // What if the host runs out of memory while we build a reply? A
+  // half-built step can have votes in memory that never reached disk.
+  // Refuse reentry and keep the handle stopped on any such failure.
+  class Change {
+   public:
+    explicit Change(bool& running) : running_(running) { running_ = false; }
+    ~Change() { running_ = std::uncaught_exceptions() == exceptions_; }
+
+   private:
+    bool& running_;
+    const int exceptions_ = std::uncaught_exceptions();
+  };
+
   void CheckRunning() const {
     if (!running_) {
-      throw std::logic_error("Reopen the Paxos store after a failed write");
+      throw Stopped();
     }
   }
 
-  void Persist() {
-    // If Save throws, no caller can use the uncertain image for another
-    // promise. Reopening the store tells us which image survived.
-    running_ = false;
-    lease_.store.Save(EncodeImage(options_, disk_));
-    running_ = true;
-  }
+  void Persist() { lease_.store.Save(EncodeImage(options_, disk_)); }
 
   void Observe(Ballot ballot) {
     if (ballot > highest_) {
