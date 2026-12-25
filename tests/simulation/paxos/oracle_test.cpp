@@ -92,6 +92,62 @@ void ReadTickets() {
   Reject("Wrong ticket finished a read", [&] { oracle.Delivered("g", delivered, 0); });
 }
 
+// B knows that Ada won. Withhold B's vote from the observer, then
+// claim to have a checkpoint through slot one. Can the observer tell?
+void CloseWithoutAChoice() {
+  const Options a{"moon", 0, {3, 2, 2}, "till/1"};
+  const Options b{"moon", 1, a.quorum, "till/1"};
+  const Options c{"moon", 2, a.quorum, "till/1"};
+  Oracle oracle;
+  Notebook first, second, third;
+  auto leader = Driver::Create(a, first);
+  auto voter = Driver::Create(b, second);
+  auto next = Driver::Create(c, third);
+  oracle.Saved(a, *first.image);
+  oracle.Saved(b, *second.image);
+  oracle.Saved(c, *third.image);
+
+  const auto prepare = leader.Prepare();
+  oracle.Saved(a, *first.image);
+  const auto reply = voter.Receive(0, To(prepare, 1));
+  oracle.Saved(b, *second.image);
+  oracle.Received(a, 1, To(reply, 0));
+  (void)leader.Receive(1, To(reply, 0));
+
+  oracle.Offered("Ada");
+  const auto sale = leader.Submit("Ada");
+  oracle.Saved(a, *first.image);
+  const auto receipt = voter.Receive(0, To(sale, 1));
+  (void)leader.Receive(1, To(receipt, 0));
+  leader.SaveCheckpoint({1, "Ada"});
+  Reject("Checkpoint skipped an unchosen slot", [&] { oracle.Saved(a, *first.image); });
+  oracle.Saved(b, *second.image);
+  oracle.Saved(a, *first.image);
+  Reject("Disk skipped or repeated a generation", [&] { oracle.Saved(a, *first.image); });
+
+  auto damaged = *first.image;
+  damaged[damaged.find("Ada")] = 'E';
+  Reject("Wrong generation checksum", [&] { Reference::Image(a, damaged); });
+  const auto takeover = next.Prepare();
+  oracle.Saved(c, *third.image);
+  const auto offer = leader.Receive(2, To(takeover, 0));
+  oracle.Saved(a, *first.image);
+  auto wrong = To(offer, 2);
+  wrong[wrong.size() - 5] ^= 1;  // Last checksum byte before the empty vote count.
+  Reject("Promise names the wrong checkpoint", [&] { oracle.Received(c, 0, wrong); });
+  oracle.Received(c, 0, To(offer, 2));
+
+  // Show C an empty promise in place of the genuine one. C tries to
+  // sell the same drawing. Its first vote already breaks the cut rule.
+  Notebook blank;
+  auto forgetful = Driver::Create(a, blank);
+  const auto empty = forgetful.Receive(2, To(takeover, 0));
+  (void)next.Receive(0, To(empty, 2));
+  oracle.Offered("Bo");
+  assert(next.Submit("Bo").submitted == 1);
+  Reject("Proposal before installing the greatest cut", [&] { oracle.Saved(c, *third.image); });
+}
+
 void ForgetAChoice() {
   std::vector<std::string> writes;
   Notebook disk;
@@ -132,4 +188,5 @@ int main() {
   quorumkit::paxos::test::GoldenImage();
   quorumkit::paxos::test::ReadTickets();
   quorumkit::paxos::test::ForgetAChoice();
+  quorumkit::paxos::test::CloseWithoutAChoice();
 }
