@@ -89,9 +89,10 @@ own record of the customer and order numbers it has printed.
 
 ## What survives a restart?
 
-The Paxos peer replays the log. A Raft peer can [save a snapshot](./restart.md)
-with the same rule. The snapshot carries each order and the balance at
-the time of sale. [Run the two recovery tests][tests] and look for
+This Paxos peer replays the log. A new group can [save the till](./checkpoint.md)
+with a checkpoint. Raft can [save a snapshot](./restart.md) with the same
+rule. Each copy carries every order and the balance at the time of sale.
+[Run the recovery tests][tests] and look for
 Ada's $99 after Bo has spent another dollar. See [Ongaro's dissertation,
 section 6.3][clients] for the cost of keeping old answers.
 

@@ -184,9 +184,16 @@ A prepared leader can `submit` several commands. Match the slot and order
 number in `Step.applied()` before handing over a receipt. `readLocal()`
 shows the last state this peer has applied. It can lag the other peers.
 
-Membership stays fixed. Each promise covers the whole log. A takeover
-replays up to 65,536 slots from the initial state. The driver writes a
-complete image at each change. Keep experiments small.
+Membership stays fixed. A full log replays up to 65,536 slots from
+the initial state. The driver writes a complete image at each change.
+Keep experiments small.
+
+For a new group, [save the till](../website/docs/java/checkpoint.md)
+with `group.withCheckpoints("till/1")` and `machine.snapshotsWith(codec)`.
+`replica.saveCheckpoint()` saves the state and receipts through the
+last applied slot. A takeover copies the greatest checkpoint in the
+prepare quorum and replays the suffix. Keep the same encoding on every
+peer. Finish reads before closing the slots with their tickets.
 
 ## Run a Raft group
 

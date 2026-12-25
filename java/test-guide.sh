@@ -33,7 +33,7 @@ check() {
   local page="../website/docs/java/$1.md"
   local source="${WORK_DIR}/$2.java"
   local classpath='build/libs/quorumkit-all.jar'
-  if [[ "$1" == retry || "$1" == cashiers || "$1" == checkout ]]; then
+  if [[ "$1" == retry || "$1" == checkpoint || "$1" == cashiers || "$1" == checkout ]]; then
     classpath+=':build/classes/java/test'
   fi
   shift 2
@@ -107,6 +107,7 @@ main() {
   check doors Doors
   check lost-receipt Receipt
   check retry Copy
+  check checkpoint SavedTill
   check balance Balance
   check cashiers Cashiers
   check checkout CounterSale
