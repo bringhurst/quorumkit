@@ -3,31 +3,12 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "keys.h"
 #include "quorumkit/bpcon.h"
 
 // Let all 64 voters sign. What if the round and slot use every bit?
 // Build the receipt here, independently of the Lean encoder. These
 // predictable keys belong only to this test.
-static EVP_PKEY* voter(uint8_t id, quorumkit_bpcon_key* public_key) {
-  uint8_t seed[32];
-  memset(seed, id + 1, sizeof(seed));
-  EVP_PKEY* key = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seed, sizeof(seed));
-  assert(key);
-
-  size_t size = sizeof(public_key->bytes);
-  assert(EVP_PKEY_get_raw_public_key(key, public_key->bytes, &size) == 1 && size == 32);
-  return key;
-}
-
-static void sign_vote(EVP_PKEY* key, const uint8_t* message, size_t size, uint8_t* signature) {
-  EVP_MD_CTX* context = EVP_MD_CTX_new();
-  assert(context && EVP_DigestSignInit(context, NULL, NULL, NULL, key) == 1);
-
-  size_t bytes = 64;
-  assert(EVP_DigestSign(context, signature, &bytes, message, size) == 1 && bytes == 64);
-  EVP_MD_CTX_free(context);
-}
-
 static void drawing(uint8_t voters, size_t size, uint8_t kind) {
   uint8_t group[255];
   memset(group, 'M', sizeof(group));
@@ -64,7 +45,7 @@ static void drawing(uint8_t voters, size_t size, uint8_t kind) {
   for (uint8_t i = 0; i < voters; ++i) {
     message[length] = i;
     *pair++ = i;
-    sign_vote(private_keys[i], message, length + 1, pair);
+    sign_text(private_keys[i], message, length + 1, pair);
     EVP_PKEY_free(private_keys[i]);
     pair += 64;
   }

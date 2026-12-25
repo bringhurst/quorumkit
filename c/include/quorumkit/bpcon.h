@@ -16,6 +16,8 @@ extern "C" {
 #define QUORUMKIT_BPCON_MAX_GROUP 255
 #define QUORUMKIT_BPCON_MAX_VALUE 1024
 #define QUORUMKIT_BPCON_MAX_CERTIFICATE 7539
+#define QUORUMKIT_BPCON_MAX_IMAGE 19935
+#define QUORUMKIT_BPCON_MAX_TEXT 19934
 
 typedef struct {
   uint8_t bytes[32];  // Ed25519 public key, RFC 8032 section 5.1.
@@ -65,6 +67,92 @@ typedef enum {
 quorumkit_bpcon_result quorumkit_bpcon_verify(const quorumkit_bpcon_drawing* expected,
                                               quorumkit_bpcon_certificate certificate,
                                               quorumkit_bpcon_decision* decision);
+
+// What must a voter save before it signs? Each successful step gives
+// the host one complete replacement and the exact text to sign. Publish
+// the image first. A failed save stops the voter. Keep one writer per
+// signing identity and refuse to reopen if the latest image is in doubt.
+// See Lamport, sections 5 and 6.1. Limit each drawing to 16 names.
+typedef struct {
+  size_t size;
+  uint8_t bytes[QUORUMKIT_BPCON_MAX_IMAGE];
+} quorumkit_bpcon_image;
+
+typedef struct {
+  const quorumkit_bpcon_drawing* drawing;
+  uint8_t peer;
+  const quorumkit_bpcon_image* saved;
+} quorumkit_bpcon_voter;
+
+// A zero round means the voter has no record of that action.
+typedef struct {
+  uint64_t floor;
+  uint64_t last_approval;
+  uint64_t last_vote;
+  size_t approval_count;
+} quorumkit_bpcon_status;
+
+typedef struct {
+  quorumkit_bpcon_image image;
+  size_t size;
+  uint8_t text[QUORUMKIT_BPCON_MAX_TEXT];  // Includes the local voter byte.
+} quorumkit_bpcon_save;
+
+typedef struct {
+  uint64_t round;
+  const uint8_t* value;
+  size_t size;
+} quorumkit_bpcon_proposal;
+
+// One 1b. Keep each voter's full answer with its signature.
+typedef struct {
+  const uint8_t* text;
+  size_t size;
+  uint8_t signature[64];
+} quorumkit_bpcon_report;
+
+// One 2av. Each signature covers the proposed drawing, ballot and
+// value in the approval format, followed by the signer's voter byte.
+typedef struct {
+  uint8_t peer;
+  uint8_t signature[64];
+} quorumkit_bpcon_approval;
+
+typedef enum {
+  QUORUMKIT_BPCON_READY,
+  QUORUMKIT_BPCON_INVALID_INPUT,
+  QUORUMKIT_BPCON_INVALID_IMAGE,
+  QUORUMKIT_BPCON_INVALID_EVIDENCE,
+  QUORUMKIT_BPCON_REFUSED,
+  QUORUMKIT_BPCON_VOTER_UNAVAILABLE
+} quorumkit_bpcon_action;
+
+// The host owns the output. Only READY changes it. Keep all inputs
+// unchanged during the call. No pointer survives the call. Create an
+// image only for a new identity in this drawing. Never recreate a lost
+// image for a voter that may already have signed.
+quorumkit_bpcon_action quorumkit_bpcon_create(const quorumkit_bpcon_drawing* drawing, uint8_t peer,
+                                              quorumkit_bpcon_image* image);
+
+// Check the image against the drawing and voter. The store must check
+// freshness. An image alone cannot tell us about a later save.
+quorumkit_bpcon_action quorumkit_bpcon_reopen(quorumkit_bpcon_voter voter, quorumkit_bpcon_status* status);
+
+// Promise a higher round and stage a 1b report.
+quorumkit_bpcon_action quorumkit_bpcon_prepare(quorumkit_bpcon_voter voter, uint64_t round, quorumkit_bpcon_save* save);
+
+// Authenticate the customer proposal before calling. Pass zero for
+// prior to ask for blank votes or a positive prior ballot for BP3c.
+// A successful call stages a 2av approval.
+quorumkit_bpcon_action quorumkit_bpcon_approve(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
+                                               uint64_t prior, const quorumkit_bpcon_report* reports, size_t count,
+                                               quorumkit_bpcon_save* save);
+
+// List matching 2av approvals in increasing voter order. A successful
+// call stages a 2b vote. Only a quorum of votes can settle the drawing.
+quorumkit_bpcon_action quorumkit_bpcon_cast(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
+                                            const quorumkit_bpcon_approval* approvals, size_t count,
+                                            quorumkit_bpcon_save* save);
 
 #ifdef __cplusplus
 }

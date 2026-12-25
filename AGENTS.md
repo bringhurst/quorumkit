@@ -52,6 +52,9 @@ machine only after the vote survives a crash.
   check to the learner. Follow the byte fixture in `HistoryTests.Signed`.
   `QUORUMKIT_BUILD_BPCON=ON ./test.sh` adds the `BPConNative` archive
   and OpenSSL to the C library. Keep the crash protocols independent.
+  `c/src/bpcon/voter.c` checks signed pages and approvals before asking
+  Lean for the next save. Run `bpcon_voter` to recover the Moon drawing
+  with B offline. Run `bpcon_full` to fill voter 63's approval column.
   `c/src/bpcon/verify.c` checks every Ed25519 signature with the trusted
   voter keys. `bpcon_c` reads a Go fixture and `bpcon_sign` signs a
   full 64-voter receipt. Check the optional exports in `c/bpcon-abi.txt`.

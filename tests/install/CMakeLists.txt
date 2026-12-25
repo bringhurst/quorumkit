@@ -84,6 +84,13 @@ set(installed_tests installed_c installed_abd_c installed_abd installed_sign
     installed_shop installed_core)
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)
+  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+  add_executable(installed_bpcon_voter ../c/bpcon/voter.c)
+  set_target_properties(installed_bpcon_voter PROPERTIES C_STANDARD 11)
+  target_link_libraries(installed_bpcon_voter PRIVATE QuorumKit::BPConC OpenSSL::Crypto)
+  add_test(NAME installed_bpcon_voter COMMAND installed_bpcon_voter)
+  list(APPEND installed_tests installed_bpcon_voter)
+
   add_executable(installed_bpcon_c ../c/bpcon/verify.c)
   set_target_properties(installed_bpcon_c PROPERTIES C_STANDARD 11)
   target_link_libraries(installed_bpcon_c PRIVATE QuorumKit::BPConC)

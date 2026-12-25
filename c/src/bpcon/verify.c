@@ -1,9 +1,7 @@
-#include <lean/lean.h>
 #include <openssl/evp.h>
-#include <stdbool.h>
 #include <string.h>
 
-#include "quorumkit/bpcon.h"
+#include "evidence.h"
 #include "quorumkit/runtime.h"
 
 // How much of a receipt must we trust to find the name? Only the shop
@@ -24,7 +22,7 @@ _Static_assert(sizeof(quorumkit_bpcon_key) == 32, "The key list has no padding")
 _Static_assert(QUORUMKIT_BPCON_MAX_CERTIFICATE == 1 + kBodyLimit + QUORUMKIT_BPCON_MAX_VOTERS * kPair,
                "Count, body and all signatures must fit");
 
-static bool valid(const quorumkit_bpcon_drawing* d) {
+bool bpcon_valid(const quorumkit_bpcon_drawing* d) {
   if (!d || !d->group || d->group_size == 0 || d->group_size > QUORUMKIT_BPCON_MAX_GROUP || !d->configuration ||
       !d->slot || !d->voters || d->voter_count > QUORUMKIT_BPCON_MAX_VOTERS || d->voter_count % 3 != 1) {
     return false;
@@ -41,7 +39,7 @@ static bool valid(const quorumkit_bpcon_drawing* d) {
   return true;
 }
 
-static lean_obj_res copy_bytes(const void* source, size_t size) {
+lean_obj_res bpcon_bytes(const void* source, size_t size) {
   lean_object* bytes = lean_alloc_sarray(1, size, size);
   if (size != 0) {
     memcpy(lean_sarray_cptr(bytes), source, size);
@@ -51,8 +49,8 @@ static lean_obj_res copy_bytes(const void* source, size_t size) {
 
 // Ed25519 verifies the whole message in one call. Select the voter's
 // public key from the trusted roster.
-static quorumkit_bpcon_result signature(const quorumkit_bpcon_key* voter, const uint8_t* message, size_t size,
-                                        const uint8_t* proof) {
+quorumkit_bpcon_result bpcon_signature(const quorumkit_bpcon_key* voter, const uint8_t* message, size_t size,
+                                       const uint8_t* proof) {
   EVP_PKEY* key = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, voter->bytes, sizeof(voter->bytes));
   EVP_MD_CTX* context = EVP_MD_CTX_new();
   quorumkit_bpcon_result result = QUORUMKIT_BPCON_UNAVAILABLE;
@@ -74,7 +72,7 @@ static quorumkit_bpcon_result signature(const quorumkit_bpcon_key* voter, const 
 quorumkit_bpcon_result quorumkit_bpcon_verify(const quorumkit_bpcon_drawing* expected,
                                               quorumkit_bpcon_certificate certificate,
                                               quorumkit_bpcon_decision* decision) {
-  if (!valid(expected)) {
+  if (!bpcon_valid(expected)) {
     return QUORUMKIT_BPCON_INVALID_DRAWING;
   }
   if (!decision || !certificate.bytes || !certificate.size || certificate.size > QUORUMKIT_BPCON_MAX_CERTIFICATE) {
@@ -116,17 +114,17 @@ quorumkit_bpcon_result quorumkit_bpcon_verify(const quorumkit_bpcon_drawing* exp
     return QUORUMKIT_BPCON_UNAVAILABLE;
   }
 
-  if (!quorumkit_lean_bpcon_decision(copy_bytes(expected->group, expected->group_size), expected->configuration,
-                                     copy_bytes(expected->voters, keys), expected->slot, round,
-                                     copy_bytes(message + header, size), copy_bytes(message, body),
-                                     copy_bytes(signers, count))) {
+  if (!quorumkit_lean_bpcon_decision(bpcon_bytes(expected->group, expected->group_size), expected->configuration,
+                                     bpcon_bytes(expected->voters, keys), expected->slot, round,
+                                     bpcon_bytes(message + header, size), bpcon_bytes(message, body),
+                                     bpcon_bytes(signers, count))) {
     return QUORUMKIT_BPCON_WRONG_STATEMENT;
   }
 
   for (size_t i = 0; i < count; ++i) {
     message[body] = signers[i];
     const quorumkit_bpcon_result result =
-        signature(&expected->voters[signers[i]], message, body + 1, pairs + i * kPair + 1);
+        bpcon_signature(&expected->voters[signers[i]], message, body + 1, pairs + i * kPair + 1);
     if (result != QUORUMKIT_BPCON_VERIFIED) {
       return result;
     }
