@@ -284,17 +284,22 @@ ballot four. How many bytes of the till changed? None. The current
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks \
-  --benchmark_filter='Paxos((Named)?(Vote|Promise)|Marker)' \
+  --benchmark_filter='Paxos((Named)?(Vote|Promise|Repeat|Replace)|Marker)' \
   --benchmark_min_time=100x --benchmark_repetitions=3
 ```
 
 Read the three arguments as live votes, checkpoint slot and checkpoint
 bytes. Zero for the slot selects the full log. Each order has 64 bytes.
-Reopen the same disk before each call. Time `Receive` from the arrival
-of A's packet through the save and the construction of B's reply.
-`disk_bytes` counts bytes passed to the in-memory store. `reply_bytes`
-counts the encoded reply. File sync and network delivery happen outside
-this experiment.
+Reopen the same disk before each new promise or vote. Time `Receive`
+from the arrival of A's packet through the save and the construction of
+B's reply. `saves` counts calls to the in-memory store and `disk_bytes`
+counts the bytes passed to it. `reply_bytes` counts the encoded reply.
+File sync and network delivery happen outside this experiment.
+
+How much time did setup take? `reopen_ns` gives the mean time per
+`Driver::Reopen`, including the copy from `Load`. `reopen_bytes` gives
+the size of that copy. The benchmark builds the starting image before
+either clock starts.
 
 These are the middle results of three Release runs on Apple silicon.
 Each run reports the 50th and 99th of 100 calls sorted by elapsed time.
@@ -316,6 +321,31 @@ A vote adds 85 bytes: a slot, a ballot, an entry tag, a length and
 older vote and the checkpoint. Try `PaxosNamedPromise` and
 `PaxosNamedVote` to list the same majorities by name. Encoding AB, AC
 and BC for both phases adds 43 bytes to each image and reply.
+
+## What if B takes over with the same orders?
+
+A loses B's reply for the last order. `PaxosRepeat` keeps B open and
+resends that accept. Each retry reads the same vote. B sends the same
+answer and writes zero bytes.
+
+Now A goes offline. `PaxosReplace` reopens B before each takeover.
+Start the clock at `Prepare`. B saves a promise for ballot two. Give B
+an empty promise from C. B votes again for every order in one save.
+Stop when B has built the first batch of accepts. Check all the votes
+on disk, including any that B has yet to send.
+
+| Call | Live votes | Checkpoint at slot 1,024 | Bytes read at open | Bytes written | p50 (µs) | p99 (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Repeat | 8 | None | 746 | 0 | 0.208 | 0.292 |
+| Repeat | 8 | 8 MiB | 8,389,396 | 0 | 0.209 | 0.417 |
+| Replace | 8 | None | 746 | 1,492 | 9.83 | 31.67 |
+| Replace | 8 | 8 MiB | 8,389,396 | 16,778,792 | 37,160 | 39,355 |
+| Replace | 65,536 | None | 5,570,626 | 11,141,252 | 64,537 | 73,704 |
+
+These are the middle results of three Release runs of 100 calls each
+on Apple silicon. The two saves write the checkpoint twice. List the
+same majorities by name with `PaxosNamedRepeat` and `PaxosNamedReplace`.
+Where do the extra 43 bytes per image show up?
 
 ## Compare runs
 
