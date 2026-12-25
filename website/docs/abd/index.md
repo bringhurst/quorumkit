@@ -96,6 +96,24 @@ Now shut down A again. Charlie can reach only C and B. Look at the two
 `Deliver` calls after `copy` in `Read`. Which door has to remember Steve
 when Bo goes home?
 
+## What if B changes the name before replying?
+
+Bo picks Steve from C's reply. B saves Steve, then gets another order
+for Shirley. What happens if B replies with Shirley's tag? Give the
+[Python shop](https://github.com/bringhurst/quorumkit/tree/master/python)
+the same [installed SDK](../how-to/package.md). Run this with Python
+3.11 or later, `venv` and pip.
+
+```sh
+./python/test.sh "$CMAKE_PREFIX_PATH/lib"
+```
+
+Look for `Bo: Steve`. Find `tag, name = doors[source]` in
+[the example](https://github.com/bringhurst/quorumkit/blob/master/python/examples/sign.py).
+Bo keeps that pair through the second trip. `Group.acknowledged` asks
+whether B and C have saved that tag or a later one. Give B the initial
+tag in its answer. Why does that raise `ValueError`?
+
 ## Take a door offline in C++
 
 What if Bo loses power after painting B? Open [the interrupted read][reader].

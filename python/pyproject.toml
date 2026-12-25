@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quorumkit"
+version = "0.0.0"
+description = "Python bindings for QuorumKit's compiled Lean rules"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+
+[project.urls]
+Repository = "https://github.com/bringhurst/quorumkit"
+
+[tool.ruff]
+line-length = 80
