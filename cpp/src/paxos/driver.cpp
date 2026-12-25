@@ -1,29 +1,17 @@
 #include "quorumkit/paxos/driver.hpp"
 
 #include <algorithm>
-#include <exception>
-#include <limits>
 #include <map>
 #include <stdexcept>
 #include <utility>
 
+#include "host.hpp"
 #include "pages.hpp"
 #include "records.hpp"
 #include "transfer.hpp"
 
 namespace quorumkit::paxos {
 namespace {
-
-// A owns 1, 4, 7 in a three-peer group. If B has promised 5, which
-// ballot should A try? Jump to 7 and check for exhaustion before adding.
-Ballot NextBallot(const Options& options, Ballot floor) {
-  const auto size = options.quorum.size;
-  const auto offset = (options.peer + size - floor % size) % size + 1;
-  if (offset > std::numeric_limits<Ballot>::max() - floor) {
-    throw BallotsExhausted();
-  }
-  return floor + offset;
-}
 
 // Each slot has its own set of replies. A peer can accept slot 2 before
 // it hears about slot 1. See Paxos Made Simple, section 3.
@@ -100,7 +88,7 @@ class Driver::State {
 
   Step Prepare() {
     CheckRunning();
-    const auto next = NextBallot(options_, highest_);
+    const auto next = NextBallot(options_.peer, options_.quorum.size, highest_);
 
     Change change(running_);
     Observe(next);
@@ -294,29 +282,6 @@ class Driver::State {
 
  private:
   enum class SendTime { kNow, kOnRetry };
-
-  struct Lease {
-    explicit Lease(Store& store) : store(store) {
-      if (store.open_.test_and_set()) {
-        throw std::logic_error("Paxos store already open");
-      }
-    }
-    ~Lease() { store.open_.clear(); }
-    Store& store;
-  };
-
-  // What if the host runs out of memory while we build a reply? A
-  // half-built step can have votes in memory that never reached disk.
-  // Refuse reentry and keep the handle stopped on any such failure.
-  class Change {
-   public:
-    explicit Change(bool& running) : running_(running) { running_ = false; }
-    ~Change() { running_ = std::uncaught_exceptions() == exceptions_; }
-
-   private:
-    bool& running_;
-    const int exceptions_ = std::uncaught_exceptions();
-  };
 
   void CheckRunning() const {
     if (!running_) {
@@ -682,7 +647,7 @@ class Driver::State {
   }
 
   const Options options_;
-  Lease lease_;
+  StoreLease lease_;
   bool running_ = true;
   Disk disk_;
   uint64_t generation_ = 0;
