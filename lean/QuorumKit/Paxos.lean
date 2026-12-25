@@ -3,6 +3,7 @@ import QuorumKit.Paxos.Checkpoint
 import QuorumKit.Paxos.Entry
 import QuorumKit.Paxos.Learner
 import QuorumKit.Paxos.Proposer
+import QuorumKit.Paxos.Recovery
 
 /-!
 # Who won the drawing?

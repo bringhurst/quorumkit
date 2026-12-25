@@ -5,6 +5,7 @@ import QuorumKit.Paxos.History.Log
 import QuorumKit.Paxos.History.Native
 import QuorumKit.Paxos.History.Delivery
 import QuorumKit.Paxos.History.Checkpoint
+import QuorumKit.Paxos.History.Recovery
 import QuorumKit.Paxos.History.Read
 
 /-!
@@ -18,4 +19,5 @@ Follow one disk through `Recorded.report`, then follow a vote through
 `Delivery.prefix_agreement` checks the order a learner can show to its customers.
 `Tagged.read_after` places every earlier receipt before a fresh read marker.
 `Published.resume` replays the chosen suffix between two checkpoints.
+`offers.intersect` locates a vote or the checkpoint covering its slot.
 -/

@@ -227,6 +227,37 @@ The C++ driver still saves the full log. See [Paxos Made Moderately
 Complex, §4.2][collection] for the slot rule and [Paxos Made Live,
 §5.5][snapshots] for the timing of a snapshot.
 
+## What if the promise beats the checkpoint?
+
+Try five peers. Let A, B and C vote for Ada. E takes over with replies
+from C, D and E. Predict C's answer if the checkpoint finishes just
+before C saves its promise. Now reverse those two saves.
+
+```sh
+lake build HistoryTests.Recovery
+```
+
+1. **Checkpoint first.** C reports the cut. E must catch up through
+   that slot before proposing anything. C can send the till separately.
+2. **Promise first.** C reports a vote. Even if the packet spends a week
+   in the network, E sees the vote as it stood at the promise.
+
+[Change the counts][recovery-test] to four promises and two votes,
+then five promises and one vote. B and A take C's place. In each run,
+`unsafeChoice` ignores the cut and proposes Bo in Ada's slot.
+
+Look at `intersect` in [the recovery proof][recovery-proof]. The common
+voter reports a checkpoint covering Ada's order or a vote at least as
+recent as Ada's. A checkpoint through that slot already includes Ada's
+order. For each higher slot, `selection` shows that E sees exactly the
+votes it would have used with full notebooks.
+
+[The takeover rule][recovery] checks E's own cut and promise too.
+A higher promise ends E's turn, even if the last piece of the till
+arrives a moment later. E needs a reachable source for the greatest
+cut it still lacks. If a source goes away, try another copy or start a
+higher ballot. Leave new orders waiting until recovery succeeds.
+
 ## What did we prove?
 
 Start at `Reached.start` in [the step model][steps]. The group passes
@@ -278,6 +309,9 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Paxos.lean
 [checkpoint]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Checkpoint.lean
 [checkpoint-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Checkpoint.lean
+[recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Recovery.lean
+[recovery-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Recovery.lean
+[recovery-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Recovery.lean
 [collection]: https://www.cs.cornell.edu/courses/cs7412/2011sp/paxos.pdf
 [snapshots]: https://research.google.com/archive/paxos_made_live.pdf
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
