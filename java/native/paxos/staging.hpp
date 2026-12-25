@@ -3,8 +3,10 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "quorumkit/paxos/driver.hpp"
+#include "record_io.hpp"
 
 namespace quorumkit::paxos::java {
 
@@ -18,5 +20,21 @@ class Staging final : public Store {
 
   std::optional<std::string> image;
 };
+
+// One slot gives the application at most one command. The driver
+// writes any protocol progress before these fields.
+inline void WriteDrawing(bytes::Writer& out, const std::vector<Decision>& ready, const std::vector<Packet>& outgoing) {
+  out.Count(ready.size());
+  for (const auto& decision : ready) {
+    out.Long(decision.slot);
+    out.Bytes(decision.command.value());
+  }
+
+  out.Count(outgoing.size());
+  for (const auto& packet : outgoing) {
+    out.Byte(packet.to);
+    out.Bytes(packet.bytes);
+  }
+}
 
 }  // namespace quorumkit::paxos::java
