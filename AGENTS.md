@@ -31,6 +31,11 @@ machine only after the vote survives a crash.
   approval issues an instruction. `Run.move` in `Refinement.lean`
   checks each event against PCon. `HistoryTests.BPCon` loses the
   votes and recovers without the faulty signer.
+  `BPCon/Native.lean` rebuilds the bytes a learner expects each voter
+  to sign. `sameSubject` in `BPCon/History/Native.lean` proves that
+  one body has one meaning. `Signatures.learned` connects a successful
+  check to the learner. Follow the byte fixture in `HistoryTests.Signed`.
+  Keep these rules out of the crash protocols' native archive.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
   `Specification/Consensus.lean` asks what two learners can announce

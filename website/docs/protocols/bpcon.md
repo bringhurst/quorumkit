@@ -195,6 +195,48 @@ valid set of votes.
 [one]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Consensus.lean
 [learn]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Consensus.lean
 
+### Could Bo use the same signatures on Mars?
+
+A cashier hands Bo the votes from the Moon shop. Bo checks all three
+signatures. They pass. What if he asked about the Mars drawing?
+
+Run `lake build HistoryTests.Signed`. [The example][signed] gives A,
+B and D the same bytes to sign, followed by each voter's own number.
+The test uses labels for public keys. It assumes the signatures check
+out. Change `moon` to `mars`, switch two keys or drop the last zero
+byte of the name. Each change fails the [learner's check][native].
+
+Here's how to read the shared bytes, in order. Write integers most
+significant byte first.
+
+| Field | Bytes |
+| --- | --- |
+| Domain, version and role | The 24 ASCII bytes `QuorumKit/BPCon/1/voter/` |
+| Message kind | One byte, 1 for approval or 2 for vote |
+| Group | One length byte and 1 to 255 bytes |
+| Configuration number | Eight bytes |
+| Voters | One count byte and 32 bytes per public key, in voter order |
+| Slot, then ballot | Eight bytes each |
+| Name | All remaining bytes, up to 1,024. An empty name is legal. |
+
+Use positive configuration, slot and ballot numbers. Each slot is a
+separate drawing. Number the `3f + 1` voters from zero, up to 64 voters.
+The shop must know which key belongs to each voter. Enroll one distinct
+key per identity. Take the group, configuration, keys and slot from
+Bo's request and the shop's trusted records.
+
+[`sameSubject`][bytes] proves that a valid body has only one reading.
+The host checks a signature on that body plus one byte naming the
+signer. An honest signer saves before signing. `Signatures.learned`
+uses those assumptions to turn a successful check into a BPCon decision.
+The signer numbers must come in increasing order. A second copy of B's
+signature can't help. This proves who won. Charging the customer's
+account still needs an order and a receipt from the till.
+
+[signed]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Signed.lean
+[native]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native.lean
+[bytes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Native.lean
+
 ### Where does the argument stop?
 
 [Section 8][paper] compares the sets of chosen values in TLA+. The

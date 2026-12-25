@@ -2,7 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
-import QuorumKit.BPCon.History.Consensus
+import QuorumKit.BPCon.History.Native
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
@@ -48,6 +48,11 @@ private def allowedImport (source target : Name) : Bool :=
 -- Each protocol can use the same math. Its rules and proofs stay local.
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon.History.PCon
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon
+#guard !allowedImport `QuorumKit `QuorumKit.BPCon.Native
+#guard !allowedImport `QuorumKit.BPCon.Native `QuorumKit.BPCon.History.Native
+#guard !allowedImport `QuorumKit.BPCon.Acceptor `QuorumKit.BPCon.Native
+#guard allowedImport `QuorumKit.BPCon.Native `QuorumKit.BPCon.Acceptor
+#guard allowedImport `QuorumKit.BPCon.History.Native `QuorumKit.BPCon.Native
 #guard !allowedImport `QuorumKit.BPCon.Justification `QuorumKit.BPCon.History.PCon
 #guard !allowedImport `QuorumKit.BPCon.Justification `QuorumKit.Paxos.Quorum
 #guard !allowedImport `QuorumKit.BPCon.Quorum `QuorumKit.Specification.Consensus
