@@ -350,6 +350,45 @@ The client jars have no OpenTelemetry dependency. The
 collect spans and metrics in memory. Run them from `java/` with
 `./gradlew test --tests org.quorumkit.shop.ShopTelemetryTest`.
 
+### Did the shop sell two names?
+
+Ada waits 250 ms for a receipt. She leaves after the cashier takes the
+order. She tries again with the same ticket and gets the receipt in
+50 ms. Count two calls, one `Unknown` and one `Success`. The till charges
+one dollar. A packet retry inside the first call adds no sample.
+
+Use [CheckoutMetrics](examples/org/quorumkit/shop/CheckoutMetrics.java)
+with the sign, orders and printer from [checkout](../website/docs/java/checkout.md).
+The shop owns the meter and clients. The adapters borrow them.
+
+```java
+var metrics = new CheckoutMetrics(telemetry);
+var checkout = new Checkout(metrics.sign(sign), metrics.orders(orders), printer::printOnce);
+```
+
+Both instruments use `ExampleApplication.QuorumKit.` followed by the name
+below. Collect totals over the life of the meter provider. Reopening a
+peer keeps the totals. Starting a new process starts a new series.
+
+| Name | Instrument | Unit | Sample |
+| --- | --- | --- | --- |
+| `Calls` | Counter | `{call}` | Add one when the adapter returns or throws. |
+| `CallDuration` | Histogram | `s` | Elapsed time from entry through that same result, including queueing and internal retries. |
+
+Split by `Protocol`, `Operation` and `Outcome`. ABD has `Read` and `Write`.
+Call `metrics.write(sign, name, time)` to count a sign change. Raft has
+`Read` and `Submit`. Paxos has `Submit`. Both reads ask a quorum. Five
+pairs and six outcomes give at most 30 series per instrument across all
+groups. The [tests](src/test/java/org/quorumkit/shop/CheckoutMetricsTest.java)
+check the labels, counts and elapsed seconds with a clock the shop controls.
+
+- `Success` means the caller got a result. A till can answer “out of credit.”
+- `Refused` covers a busy queue, a Raft rejection or a Paxos limit.
+- `Timeout` and `Interrupted` end a read or stop a write before admission.
+- `Unknown` means a write can still take effect. This includes an
+  interruption after admission and a lost disk reply.
+- `Failed` covers other errors such as a call on a closed client.
+
 ## Check a change
 
 After `./gradlew build`, run `./test-guide.sh` to check the programs in the
