@@ -21,6 +21,11 @@ machine only after the vote survives a crash.
   proof knows who can lie. `View.permits` projects a checked report set
   onto PCon. `HistoryTests.Justification` uses a later approval from a
   voter outside the three replies that pass the vote check.
+  `BPCon/Acceptor.lean` separates approvals (2av) from votes (2b).
+  Follow `HistoryTests.Approvals` through a promise between the two.
+  `Recorded.page` checks a delayed report against all earlier saves.
+  `View.one_instruction` in `BPCon/History/Certificate.lean` follows the
+  honest voter shared by two sets of approvals.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
