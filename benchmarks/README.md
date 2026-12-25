@@ -117,6 +117,45 @@ median of five Release runs with `--benchmark_min_time=0.15s`.
 A sent 2,048 packets for the longest log. B wrote 87,106 bytes to
 answer with 67. Its idle retry took about 2 ns at both lengths tested.
 
+## What did the checkpoint save?
+
+Keep eight live orders. Put the checkpoint at slot 8, then at slot
+1,024. Use the same 64-byte name both times. Which operation should
+notice the extra thousand sales?
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='Paxos(Window|Publish)' --benchmark_min_time=0.1s \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+`PaxosWindowRetry`, `PaxosWindowIdle`, `PaxosWindowDuplicate` and
+`PaxosWindowTakeover` run the four calls above. The two numbers after
+each name give the cut and the size of the saved state in bytes. A and
+B save their checkpoints before timing starts. C has an empty disk.
+Count both directions of each checkpoint transfer and the votes C
+writes before sending accepts. These are medians from five Release runs
+on Apple silicon with the command above.
+
+| Cut | State bytes | A retry | B idle | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 64 | 2.13 µs | 3.45 ns | 2.92 µs | 852 | 49.4 µs | 1,984 | 3,549 |
+| 1,024 | 64 | 2.02 µs | 3.50 ns | 2.94 µs | 852 | 49.5 µs | 1,984 | 3,549 |
+| 1,024 | 65,537 | 1.98 µs | 3.45 ns | 147 µs | 66,325 | 814 µs | 198,403 | 69,252 |
+
+The extra sales cost no bytes in these calls. A sends 16 packets and
+2,336 bytes on every retry. Each copy of the saved state costs space
+and time. Pad the name to 65,537 bytes. C now needs a second page for
+the last byte. The takeover grows from 21 packets to 23. B rewrites the
+state even for a duplicate accept with a 77-byte reply.
+
+`PaxosPublish` times `SaveCheckpoint` at one voter. Start with two
+64-byte orders. Save the first name and keep the vote for the second.
+The application has already encoded the name. With 64 bytes of state,
+publication wrote 257 bytes in 1.00 µs. With 65,537 bytes it wrote
+65,730 bytes in 146 µs. The store counts bytes in memory. Include the
+cost of encoding receipts and syncing files when sizing a real till.
+
 ## Compare runs
 
 [Open the benchmark history](https://quorumkit.org/docs/benchmarks/)

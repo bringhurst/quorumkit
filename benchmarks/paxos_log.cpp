@@ -36,22 +36,55 @@ struct Disk final : Store {
 
 constexpr quorumkit_paxos_configuration kQuorum{3, 2, 2};
 
+// Keep eight live orders after either 8 or 1,024 sales. The third run
+// pads the last name until a takeover needs two checkpoint pages.
+struct Log {
+  Slot live;
+  Slot cut = 0;
+  size_t state_bytes = 0;
+
+  Options At(Peer peer) const {
+    Options options{"moon", peer, kQuorum};
+    if (state_bytes != 0) {
+      options.checkpoint_format = "name/1";
+    }
+    return options;
+  }
+};
+
+Log Full(const benchmark::State& state) { return {static_cast<Slot>(state.range(0))}; }
+
+Log Window(const benchmark::State& state) {
+  return {8, static_cast<Slot>(state.range(0)), static_cast<size_t>(state.range(1))};
+}
+
 struct Shop {
   Disk a;
   Disk b;
-  Driver leader = Driver::Create({"moon", 0, kQuorum}, a);
-  Driver voter = Driver::Create({"moon", 1, kQuorum}, b);
+  Driver leader;
+  Driver voter;
   std::string last;
 
-  explicit Shop(Slot count) {
+  explicit Shop(Log log) : leader(Driver::Create(log.At(0), a)), voter(Driver::Create(log.At(1), b)) {
+    const Slot count = log.cut + log.live;
     const auto promise = voter.Receive(0, To(leader.Prepare(), 1));
     (void)leader.Receive(1, To(promise, 0));
 
     for (Slot slot = 1; slot <= count; ++slot) {
       last = To(leader.Submit(std::string(64, 'x')), 1);
       const auto ack = voter.Receive(0, last);
-      if (slot != count) {
-        (void)leader.Receive(1, To(ack, 0));
+      if (slot == count) {
+        break;
+      }
+
+      const auto decision = leader.Receive(1, To(ack, 0));
+      if (slot <= log.cut) {
+        (void)voter.Receive(0, To(decision, 1));
+      }
+      if (slot == log.cut) {
+        const Checkpoint copy{slot, std::string(log.state_bytes, 'x')};
+        leader.SaveCheckpoint(copy);
+        voter.SaveCheckpoint(copy);
       }
     }
 
@@ -69,8 +102,8 @@ size_t Bytes(const Step& step) {
   return bytes;
 }
 
-void PaxosRetry(benchmark::State& state) {
-  Shop shop(state.range(0));
+void Retry(benchmark::State& state, Log log) {
+  Shop shop(log);
   for (auto _ : state) {
     auto step = shop.leader.Retry();
     benchmark::DoNotOptimize(step);
@@ -81,8 +114,8 @@ void PaxosRetry(benchmark::State& state) {
   state.counters["wire_bytes"] = Bytes(retry);
 }
 
-void PaxosIdle(benchmark::State& state) {
-  Shop shop(state.range(0));
+void Idle(benchmark::State& state, Log log) {
+  Shop shop(log);
   for (auto _ : state) {
     auto step = shop.voter.Retry();
     benchmark::DoNotOptimize(step);
@@ -90,8 +123,8 @@ void PaxosIdle(benchmark::State& state) {
 }
 
 // Repeat the accept whose reply got lost. How much does B rewrite?
-void PaxosDuplicate(benchmark::State& state) {
-  Shop shop(state.range(0));
+void Duplicate(benchmark::State& state, Log log) {
+  Shop shop(log);
   shop.b.written = 0;
   for (auto _ : state) {
     auto step = shop.voter.Receive(0, shop.last);
@@ -104,41 +137,100 @@ void PaxosDuplicate(benchmark::State& state) {
 
 // Start the clock at C's prepare. Stop when C has saved the recovered
 // votes and can send accepts. The next exchange chooses those orders.
-void PaxosTakeover(benchmark::State& state) {
+void Takeover(benchmark::State& state, Log log) {
   using Clock = std::chrono::steady_clock;
-  const auto count = static_cast<Slot>(state.range(0));
-  const auto image = Shop(count).b.image;
+  const auto image = Shop(log).b.image;
   size_t disk_bytes = 0;
   size_t wire_bytes = 0;
+  size_t packets = 0;
 
   for (auto _ : state) {
     Disk b, c;
     b.image = image;
-    auto voter = Driver::Reopen({"moon", 1, kQuorum}, b);
-    auto next = Driver::Create({"moon", 2, kQuorum}, c);
+    auto voter = Driver::Reopen(log.At(1), b);
+    auto next = Driver::Create(log.At(2), c);
     c.written = 0;
 
     const auto start = Clock::now();
     const auto prepare = next.Prepare();
     const auto report = voter.Receive(2, To(prepare, 1));
-    const auto recovered = next.Receive(1, To(report, 2));
+    auto recovered = next.Receive(1, To(report, 2));
+    size_t transfer = 0;
+    size_t pages = 0;
+    while (next.GetStatus().phase == Phase::kPreparing) {
+      if (pages == 2) {
+        throw std::runtime_error("Unexpected third page");
+      }
+      const auto page = voter.Receive(2, To(recovered, 1));
+      transfer += Bytes(recovered) + Bytes(page);
+      recovered = next.Receive(1, To(page, 2));
+      ++pages;
+    }
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
 
     if (next.GetStatus().phase != Phase::kLeader || c.image->size() != image->size() || recovered.outgoing.empty()) {
       throw std::runtime_error("Missing takeover votes");
     }
+    if (log.cut && (!recovered.restored || recovered.restored->cut != log.cut ||
+                    recovered.restored->state != std::string(log.state_bytes, 'x'))) {
+      throw std::runtime_error("Missing checkpoint");
+    }
     disk_bytes = b.written + c.written;
-    wire_bytes = Bytes(prepare) + Bytes(report) + Bytes(recovered);
+    wire_bytes = Bytes(prepare) + Bytes(report) + transfer + Bytes(recovered);
+    packets = prepare.outgoing.size() + report.outgoing.size() + 2 * pages + recovered.outgoing.size();
   }
 
   state.counters["disk_bytes"] = disk_bytes;
   state.counters["wire_bytes"] = wire_bytes;
+  state.counters["packets"] = packets;
 }
+
+// Use a single voter so we can repeat publication without running a
+// network. Close the first sale and keep the second vote on disk. The
+// host has already encoded the first name when the clock starts.
+void PaxosPublish(benchmark::State& state) {
+  using Clock = std::chrono::steady_clock;
+  const auto bytes = static_cast<size_t>(state.range(0));
+  size_t written = 0;
+  for (auto _ : state) {
+    Disk disk;
+    auto seller = Driver::Create({"moon", 0, {1, 1, 1}, "name/1"}, disk);
+    (void)seller.Prepare();
+    (void)seller.Submit(std::string(64, 'x'));
+    (void)seller.Submit(std::string(64, 'y'));
+    Checkpoint copy{1, std::string(bytes, 'x')};
+    disk.written = 0;
+
+    const auto start = Clock::now();
+    seller.SaveCheckpoint(std::move(copy));
+    state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
+    written = disk.written;
+  }
+  state.counters["disk_bytes"] = written;
+}
+
+void PaxosRetry(benchmark::State& state) { Retry(state, Full(state)); }
+void PaxosIdle(benchmark::State& state) { Idle(state, Full(state)); }
+void PaxosDuplicate(benchmark::State& state) { Duplicate(state, Full(state)); }
+void PaxosTakeover(benchmark::State& state) { Takeover(state, Full(state)); }
 
 BENCHMARK(PaxosRetry)->Arg(8)->Arg(256)->Arg(1024);
 BENCHMARK(PaxosIdle)->Arg(8)->Arg(1024);
 BENCHMARK(PaxosDuplicate)->Arg(8)->Arg(256)->Arg(1024);
 BENCHMARK(PaxosTakeover)->Arg(8)->Arg(256)->Arg(1024)->UseManualTime();
+
+void PaxosWindowRetry(benchmark::State& state) { Retry(state, Window(state)); }
+void PaxosWindowIdle(benchmark::State& state) { Idle(state, Window(state)); }
+void PaxosWindowDuplicate(benchmark::State& state) { Duplicate(state, Window(state)); }
+void PaxosWindowTakeover(benchmark::State& state) { Takeover(state, Window(state)); }
+
+void Windows(benchmark::internal::Benchmark* cases) { cases->Args({8, 64})->Args({1024, 64})->Args({1024, 65537}); }
+
+BENCHMARK(PaxosWindowRetry)->Apply(Windows);
+BENCHMARK(PaxosWindowIdle)->Apply(Windows);
+BENCHMARK(PaxosWindowDuplicate)->Apply(Windows);
+BENCHMARK(PaxosWindowTakeover)->Apply(Windows)->UseManualTime();
+BENCHMARK(PaxosPublish)->Arg(64)->Arg(65537)->UseManualTime();
 
 }  // namespace
 }  // namespace quorumkit::paxos
