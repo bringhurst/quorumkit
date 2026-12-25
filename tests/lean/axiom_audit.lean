@@ -2,6 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
+import QuorumKit.BPCon.History.Certificate
 import QuorumKit.BPCon.History.Justification
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
