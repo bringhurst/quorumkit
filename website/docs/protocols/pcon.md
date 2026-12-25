@@ -87,6 +87,8 @@ a model check of how PCon implements Voting. This Lean proof goes from
 PCon sends straight to agreement for one drawing. It makes no claim
 about a running Byzantine service.
 
+Now let B lie about the last vote. [Who else remembers Shirley?](./bpcon.md)
+
 [paper]: https://lamport.azurewebsites.net/pubs/web-byzpaxos.pdf
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/PCon/Steps.lean
 [proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/PCon.lean

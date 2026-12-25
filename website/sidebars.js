@@ -101,6 +101,7 @@ module.exports = {
         'protocols/paxos/hilbert-paxos',
         'protocols/faults',
         'protocols/pcon',
+        'protocols/bpcon',
         'protocols/membership',
         'protocols/termination',
       ],

@@ -16,6 +16,11 @@ machine only after the vote survives a crash.
   separate. `PCon.Run.safe` follows a chain of permissions. Run
   `HistoryTests.PCon` to skip a ballot's vote. Keep these proofs out of
   the native archive and independent of ordinary Paxos histories.
+  `BPCon/Justification.lean` checks BP3a and BP3c with condition (b′).
+  Keep the fixed faulty set in `BPCon/History/Quorum.lean`. Only the
+  proof knows who can lie. `View.permits` projects a checked report set
+  onto PCon. `HistoryTests.Justification` uses a later approval from a
+  voter outside the three replies that pass the vote check.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
