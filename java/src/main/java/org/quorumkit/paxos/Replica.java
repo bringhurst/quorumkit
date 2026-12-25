@@ -5,7 +5,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
@@ -30,9 +33,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private static final int RECEIVE = 3;
   private static final int RETRY = 4;
   private static final int REOPEN = 5;
+  private static final int READ = 6;
 
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
+  private final String groupName;
+  private final Set<ReadBarrier> markers = new HashSet<>();
   private final Store store;
   private final StoreLease lease;
   private final StateMachine<S, C, R> machine;
@@ -47,6 +53,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
       throw new IllegalArgumentException("Peer outside the group");
     }
 
+    groupName = group.group();
     this.store = store;
     this.machine = machine;
     state = machine.initialState();
@@ -142,6 +149,40 @@ public final class Replica<S, C, R> implements AutoCloseable {
         });
   }
 
+  /// Start a fresh read on a prepared leader. Save [Step#startedRead] and handle every packet and
+  /// applied order. A single voter can apply the marker in this step. A later leader can also
+  /// recover it. Use [#readThrough] to check the exact ticket before answering the caller.
+  ///
+  /// @return the new ticket and the results of this step
+  /// @throws LimitException if every slot has been assigned
+  /// @throws IllegalStateException if this peer has no prepared ballot
+  /// @throws IOException if saving the marker failed
+  public Step<C, R> beginReadBarrier() throws IOException {
+    if (status().phase() != Status.Phase.LEADER) {
+      throw new IllegalStateException("Prepare a ballot before starting a read");
+    }
+
+    return event(READ, 0, () -> new byte[0]);
+  }
+
+  /// Capture the current state once this learner has applied the exact marker. The result covers
+  /// every order completed before the ticket was issued. Start a new barrier after each new read
+  /// request. A ticket from a previous request can give a stale answer.
+  ///
+  /// @param ticket marker issued for the pending read
+  /// @return state through the marker, or empty if the marker has not applied here or lost its slot
+  /// @throws IllegalArgumentException if the ticket belongs to another group
+  public Optional<ReadResult<S>> readThrough(ReadBarrier ticket) {
+    checkOpen();
+    if (!groupName.equals(ticket.group())) {
+      throw new IllegalArgumentException("Ticket from another Paxos group");
+    }
+
+    return markers.contains(ticket)
+        ? Optional.of(new ReadResult<>(ticket, status.delivered(), state))
+        : Optional.empty();
+  }
+
   /// Deliver a single packet. The transport authenticates the peer before calling this method.
   ///
   /// @param sender authenticated source peer number
@@ -210,24 +251,37 @@ public final class Replica<S, C, R> implements AutoCloseable {
       status = readStatus(reply);
       long slot = reply.getLong();
       boolean more = reply.get() != 0;
+      long readSlot = reply.getLong();
+      Optional<ReadBarrier> started =
+          readSlot == 0
+              ? Optional.empty()
+              : Optional.of(new ReadBarrier(groupName, readSlot, reply.getLong()));
+
       var applied = new ArrayList<Step.Applied<C, R>>();
+      var barriers = new ArrayList<ReadBarrier>();
       for (int left = reply.getInt(); left > 0; left--) {
         long position = reply.getLong();
-        if (reply.get() == 0) {
-          continue; // A no-op closes a hole without running a command.
+        switch (reply.get()) {
+          case 0 -> {
+            /* A hole has no effect on the till. */
+          }
+          case 1 -> {
+            C command = machine.commands().decode(bytes(reply));
+            var next = machine.apply(state, command);
+            state = next.state();
+            applied.add(new Step.Applied<>(position, command, next.result()));
+          }
+          case 2 -> barriers.add(new ReadBarrier(groupName, position, reply.getLong()));
+          default -> throw new IllegalStateException("Unknown Paxos entry");
         }
-
-        C command = machine.commands().decode(bytes(reply));
-        var next = machine.apply(state, command);
-        state = next.state();
-        applied.add(new Step.Applied<>(position, command, next.result()));
       }
+      markers.addAll(barriers);
 
       var outgoing = new ArrayList<Step.Packet>();
       for (int left = reply.getInt(); left > 0; left--) {
         outgoing.add(new Step.Packet(Math.toIntExact(reply.getLong()), bytes(reply)));
       }
-      return new Step<>(slot, outgoing, applied, more);
+      return new Step<>(slot, outgoing, applied, more, started, barriers);
     } catch (IOException | RuntimeException | Error failure) {
       stop();
       throw failure;

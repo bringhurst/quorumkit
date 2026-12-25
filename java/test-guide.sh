@@ -69,6 +69,7 @@ main() {
   check doors Doors
   check lost-receipt Receipt
   check retry Copy
+  check balance Balance
   check restart Lunch "${WORK_DIR}/lunch"
   check cover Cover
   check printer Printer

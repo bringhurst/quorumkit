@@ -22,6 +22,7 @@ module.exports = {
         'java/doors',
         'java/lost-receipt',
         'java/retry',
+        'java/balance',
         'java/restart',
         'java/cover',
         'java/printer',

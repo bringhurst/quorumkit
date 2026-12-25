@@ -47,13 +47,22 @@ class Bridge final : public quorumkit::java::Handle {
     output_.Long(status.delivered);
     output_.Long(step.submitted);
     output_.Byte(step.more);
+    output_.Long(step.started_read ? step.started_read->slot : 0);
+    if (step.started_read) {
+      output_.Long(step.started_read->ballot);
+    }
 
     output_.Count(step.ready.size());
     for (const auto& decision : step.ready) {
       output_.Long(decision.slot);
-      output_.Byte(decision.command.has_value());
       if (decision.command) {
+        output_.Byte(1);
         output_.Bytes(*decision.command);
+      } else if (decision.barrier) {
+        output_.Byte(2);
+        output_.Long(decision.barrier->ballot);
+      } else {
+        output_.Byte(0);
       }
     }
 
@@ -67,7 +76,7 @@ class Bridge final : public quorumkit::java::Handle {
 
  private:
   // Operation numbers in org.quorumkit.paxos.Replica.
-  enum class Op : int { kCreate, kPrepare, kSubmit, kReceive, kRetry, kReopen };
+  enum class Op : int { kCreate, kPrepare, kSubmit, kReceive, kRetry, kReopen, kRead };
 
   Step Run(Op op, Peer peer, std::string_view request) {
     if ((op == Op::kCreate || op == Op::kReopen) && !driver_) {
@@ -94,6 +103,8 @@ class Bridge final : public quorumkit::java::Handle {
         return driver_->Submit(request);
       case Op::kReceive:
         return driver_->Receive(peer, request);
+      case Op::kRead:
+        return driver_->BeginReadBarrier();
       case Op::kRetry:
         return driver_->Retry();
       default:

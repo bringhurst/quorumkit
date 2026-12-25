@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.PacketSchedule;
 import org.quorumkit.machine.StateMachine;
@@ -31,6 +32,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   private final Map<Integer, Replica<S, C, R>> running = new HashMap<>();
   private final List<List<Step.Applied<C, R>>> receipts = new ArrayList<>();
   private final Map<Long, byte[]> chosen = new HashMap<>();
+  private final Map<Long, ReadBarrier> markers = new HashMap<>();
   private boolean closed;
 
   /// Open every peer with its own simulated disk.
@@ -82,6 +84,28 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     return step.submittedSlot();
   }
 
+  /// Ask for a fresh read without delivering the request packets.
+  ///
+  /// @param peer prepared leader
+  /// @return ticket for this read
+  /// @throws IOException if the marker could not be saved
+  public ReadBarrier beginReadBarrier(int peer) throws IOException {
+    var replica = active(peer);
+    network.record("read " + peer);
+    var step = replica.beginReadBarrier();
+    record(peer, step);
+    return step.startedRead().orElseThrow();
+  }
+
+  /// Check whether a peer applied a read marker.
+  ///
+  /// @param peer running learner
+  /// @param ticket ticket from [#beginReadBarrier]
+  /// @return the current state if the marker has applied here
+  public Optional<ReadResult<S>> readThrough(int peer, ReadBarrier ticket) {
+    return active(peer).readThrough(ticket);
+  }
+
   /// Give one peer a timeout. A leader repeats its accepts and decisions.
   ///
   /// @param peer peer whose timer fired
@@ -106,10 +130,19 @@ public final class Simulation<S, C, R> implements AutoCloseable {
       network.record("apply " + peer + " " + result.slot());
       var bytes = machine.commands().encode(result.command());
       var earlier = chosen.putIfAbsent(result.slot(), bytes.clone());
-      if (earlier != null && !Arrays.equals(earlier, bytes)) {
+      if (markers.containsKey(result.slot())
+          || (earlier != null && !Arrays.equals(earlier, bytes))) {
         throw new IllegalStateException("Conflicting receipts: " + network.trace());
       }
       receipts.get(peer).add(result);
+    }
+
+    for (var marker : step.barriers()) {
+      network.record("marker " + peer + " " + marker.slot() + " " + marker.ballot());
+      var earlier = markers.putIfAbsent(marker.slot(), marker);
+      if (chosen.containsKey(marker.slot()) || (earlier != null && !earlier.equals(marker))) {
+        throw new IllegalStateException("Conflicting read markers: " + network.trace());
+      }
     }
 
     for (var packet : step.outgoing()) {
