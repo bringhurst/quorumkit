@@ -223,7 +223,12 @@ final class Engine<S, C, R> {
     final CompletableFuture<T> result = new CompletableFuture<>();
     private Supplier<Optional<T>> observe = Optional::empty;
     private Runnable cancel = () -> {};
+    private final long deadline;
     private volatile boolean admitted;
+
+    Pending(long deadline) {
+      this.deadline = deadline;
+    }
 
     boolean check() {
       if (!result.isDone()) {
@@ -242,11 +247,18 @@ final class Engine<S, C, R> {
       return false;
     }
 
-    void admit() {
-      admitted = true;
-      if (result.isDone()) {
+    // A caller can leave while the owner encodes the command. Take the same lock to withdraw
+    // the request or hand it to the driver. Release it before any disk or application work.
+    synchronized void admit(long now) {
+      if (result.isDone() || now >= deadline) {
         throw new RequestTimeoutException();
       }
+      admitted = true;
+    }
+
+    synchronized boolean withdraw() {
+      result.cancel(false);
+      return admitted;
     }
 
     void fail(Throwable failure) {
@@ -260,8 +272,12 @@ final class Engine<S, C, R> {
   private <T> T ask(Duration timeout, Function<Pending<T>, Supplier<Optional<T>>> start)
       throws InterruptedException {
     loop.checkBlocking();
+    if (Thread.currentThread().isInterrupted()) {
+      throw new InterruptedException("Interrupted before queueing a Raft request");
+    }
+
     long deadline = Math.addExact(loop.now(), Raft.millis(timeout));
-    var pending = new Pending<T>();
+    var pending = new Pending<T>(deadline);
     enqueue(
         pending.result,
         () -> {
@@ -282,9 +298,14 @@ final class Engine<S, C, R> {
 
     try {
       return loop.await(pending.result, deadline);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      if (pending.withdraw()) {
+        throw new InterruptedWriteException(interrupted);
+      }
+      throw interrupted;
     } catch (RequestTimeoutException timeoutFailure) {
-      pending.result.cancel(false);
-      throw pending.admitted ? new OutcomeUnknownException(timeoutFailure) : timeoutFailure;
+      throw pending.withdraw() ? new OutcomeUnknownException(timeoutFailure) : timeoutFailure;
     } finally {
       pending.result.cancel(false);
     }
@@ -342,7 +363,7 @@ final class Engine<S, C, R> {
         pending -> {
           checkTerm(term);
           var request = new Request().number(term).payload(machine.commands().encode(command));
-          pending.admit();
+          pending.admit(loop.now());
           var response = event(Op.SUBMIT, request);
           pending.admitted = response.id != 0;
           requireSuccess(response);
@@ -412,7 +433,7 @@ final class Engine<S, C, R> {
           }
 
           var target = Raft.voters(voters.toArray(String[]::new));
-          pending.admit();
+          pending.admit(loop.now());
           var change = event(Op.VOTERS, new Request().number(term).peers(target));
           pending.admitted = change.code == 0;
           requireSuccess(change);

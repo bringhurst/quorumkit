@@ -14,8 +14,8 @@ import org.jspecify.annotations.NullMarked;
 /// leadership.removeVoter("b", Duration.ofSeconds(30));
 /// ```
 ///
-/// Each change takes effect separately. Check membership after a timeout. The change can finish
-/// after the caller stops waiting.
+/// Each change takes effect separately. Check membership after [OutcomeUnknownException] or
+/// [InterruptedWriteException]. The change can finish after the caller stops waiting.
 ///
 /// @param <S> state visible to readers
 /// @param <C> command written to the log
