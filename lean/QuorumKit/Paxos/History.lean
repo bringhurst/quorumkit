@@ -1,6 +1,7 @@
 import QuorumKit.Paxos.History.Acceptor
 import QuorumKit.Paxos.History.Selection
 import QuorumKit.Paxos.History.Agreement
+import QuorumKit.Paxos.History.Families
 import QuorumKit.Paxos.History.Log
 import QuorumKit.Paxos.History.Native
 import QuorumKit.Paxos.History.Delivery
@@ -15,6 +16,7 @@ import QuorumKit.Paxos.History.Read
 Follow one disk through `Recorded.report`, then follow a vote through
 `Execution.preserves`. `Execution.agreement` settles a single drawing.
 `Execution.prefix_agreement` applies it across the shop's log.
+`Family.Run.agreement` uses the same induction with named sets.
 `select_command` explains how the host finds the command to propose.
 `Reached.execution` builds the agreement premises from disk events.
 `Delivery.prefix_agreement` checks the order a learner can show to its customers.

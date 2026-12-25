@@ -113,6 +113,28 @@ working disks and delivery of the required packets. A driver that saves
 its own vote needs the proposer's disk even when another pair votes.
 The native log uses count thresholds. This example runs in Lean.
 
+### Can two different columns choose different names?
+
+[Replay two ballots][columns] with `lake build HistoryTests.Columns`.
+A gets promises from ABC and saves Ada at ballot 1. BE chooses Ada.
+Then E takes over at ballot 5. E draws Bo. Ask DEF for promises and
+look at the vote E reports to itself. E has to propose Ada. Now CF
+can choose Ada without either of the first two votes on its disks.
+
+[Follow the saves][family-proof] into `Family.Run.protects`. Every
+accept comes from an owner who saved the proposal. Each prepare
+reports real disk images. E's promise links the second proposal to the
+first choice. `Protected.preserves` follows those links back through
+as many ballots as it takes. `Family.Run.agreement` shows that any
+two choices for one slot in the run agree.
+
+This proof assumes honest voters, one owner per ballot, authentic
+messages, durable saves and a fixed policy. A restart leaves the last
+saved image in place. The model lets the owner pick genuine promises
+separately for each slot. It makes no timing or progress guarantee.
+
+[columns]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Columns.lean
+[family-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Families.lean
 [grid]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Grid.lean
 [families]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Families.lean
 [grid-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Grid.lean

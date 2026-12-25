@@ -61,6 +61,21 @@ theorem intersect {c : Families} (valid : c.valid = true) {promises votes : List
   exact ⟨peer, List.contains_iff_mem.mp (List.all_eq_true.mp asked peer upstairs),
     List.contains_iff_mem.mp (List.all_eq_true.mp voted peer (List.contains_iff_mem.mp across))⟩
 
+/-- Every accept set meets at least one prepare set. A learner can
+therefore trace a choice to a real voter, even if every reply was lost. -/
+theorem voter {c : Families} (check : c.valid = true) {votes : List Peer}
+    (chosen : c.covers c.accepts votes = true) : ∃ peer, peer ∈ votes := by
+  have prepared : c.covers c.prepares c.peers = true := by
+    cases rows : c.prepares with
+    | nil => simp [valid, minimal, rows] at check
+    | cons row rest =>
+      refine List.any_eq_true.mpr ⟨row, List.mem_cons_self, List.all_eq_true.mpr ?_⟩
+      intro peer present
+      exact List.contains_iff_mem.mpr (List.mem_filter.mp present).1
+
+  obtain ⟨peer, _, present⟩ := intersect check prepared chosen
+  exact ⟨peer, present⟩
+
 variable {α : Type}
 
 /-- Use the same highest vote as the count rule. Check every responder,
@@ -71,6 +86,13 @@ def propose (ballot : Ballot) (replies : List (Promise α)) (fresh : α) : Optio
     let best := highest (replies.filterMap Promise.accepted)
     some ⟨ballot, (best.map Vote.value).getD fresh⟩
   else none
+
+theorem proposal_source {c : Families} {replies : List (Promise α)} {fresh : α} {p : Vote α}
+    (issued : c.propose p.ballot replies fresh = some p) :
+    c.covers c.prepares (replies.map Promise.peer) = true ∧
+    p.value = ((highest (replies.filterMap Promise.accepted)).map Vote.value).getD fresh := by
+  simp [propose] at issued
+  exact ⟨issued.1.2, (congrArg Vote.value issued.2).symm⟩
 
 def learned [DecidableEq α] (proposal : Vote α) (replies : List (Peer × Vote α)) : Bool :=
   c.valid && proposal.ballot != 0 && c.covers c.accepts (supporters proposal replies)

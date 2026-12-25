@@ -23,8 +23,11 @@ machine only after the vote survives a crash.
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.
   `Families.lean` names minimal prepare and accept sets with bit masks.
-  `Families.intersect` finds a common voter. Check each failure set in
-  `HistoryTests.Grid`. Keep count thresholds on their own fast path.
+  `Families.intersect` finds a common voter. `History/Families.lean`
+  traces a follower's vote to the owner's prepare. Both quorum rules
+  use `Protected.preserves` in `History/Agreement.lean`. Check each
+  failure set in `HistoryTests.Grid` and both choices in `HistoryTests.Columns`.
+  Keep count thresholds on their own fast path.
   `Steps.lean` models saves and restarts. `Reachable.lean` builds an
   `Execution` from those steps. Compare `HistoryTests/Takeover.lean` with
   `HoleBeforeAChosenSlot` in `tests/cpp/paxos/driver_smoke.cpp`.
