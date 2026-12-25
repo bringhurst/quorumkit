@@ -264,6 +264,12 @@ roster, message kind and voter. Reject either key repeated across seats,
 a missing or invalid signature, an old format or an unavailable provider.
 Test each refusal and check the same fixtures across languages.
 
+Run `go run fixture.go` in `tests/c/bpcon/` with Go 1.27 or later to
+rebuild `moon.keys` and `moon.votes`. Check the ordered SHA3-512 key
+fingerprints and both signatures in `bpcon_pair` with OpenSSL 3.5 or
+later and in `SignaturePairTest` with JDK 25. These fixtures use the
+v2 domain. The v1 verifier cannot read them.
+
 Use maintained libraries. Keep signing keys with the host and separate
 keys by purpose. Never deploy example keys. Check sizes before allocation.
 Keep disk checksums out of authentication decisions.
