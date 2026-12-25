@@ -9,7 +9,8 @@
 #include <utility>
 #include <variant>
 
-#include "../../c/bpcon/fixture.h"
+#include "../../c/bpcon/vector.h"
+#include "quorumkit/bpcon/voter.hpp"
 
 namespace {
 
@@ -28,7 +29,7 @@ Drawing Moon() {
   Drawing shop{"moon", 7, {}, 3};
   for (unsigned i = 0; i < 4; ++i) {
     PublicKey key;
-    std::copy_n(kReceipt + 40 + i * key.size(), key.size(), key.begin());
+    std::copy_n(kRoster[i], key.size(), key.begin());
     shop.voters.push_back(key);
   }
   return shop;
@@ -37,7 +38,7 @@ Drawing Moon() {
 // Destroy both inputs before the caller inspects the result.
 VerifiedDecision TakeHome() {
   auto shop = Moon();
-  auto copy = std::to_array(kReceipt);
+  auto copy = std::to_array(kVotes);
   auto answer = Verify(shop, Certificate{copy});
   shop.group.clear();
   shop.voters.clear();
@@ -46,7 +47,7 @@ VerifiedDecision TakeHome() {
 }
 
 void WrongDrawing() {
-  const Certificate receipt{kReceipt};
+  const Certificate receipt{kVotes};
   auto other = Moon();
   other.group = "mars";
   assert(std::get<Rejection>(Verify(other, receipt)) == Rejection::kWrongStatement);
@@ -69,19 +70,20 @@ void WrongDrawing() {
 }
 
 void WrongReceipt() {
-  auto copy = std::to_array(kReceipt);
+  auto copy = std::to_array(kVotes);
   const auto moon = Moon();
   assert(std::get<Rejection>(Verify(moon, {})) == Rejection::kMalformed);
 
   copy.back() ^= 1;
   assert(std::get<Rejection>(Verify(moon, {copy})) == Rejection::kBadSignature);
-  copy[copy.size() - 65] = 1;
+  copy[copy.size() - 1 - quorumkit::bpcon::Signature{}.size()] = 1;
   assert(std::get<Rejection>(Verify(moon, {copy})) == Rejection::kBadSigners);
 }
 
 }  // namespace
 
 int main() {
+  read_moon();
   auto ada = TakeHome();
   const auto winner = std::move(ada);
   assert(winner.drawing() == Moon());

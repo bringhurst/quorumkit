@@ -17,15 +17,14 @@ inline Drawing ReadDrawing(bytes::Reader& in) {
   drawing.slot = in.Number();
 
   const auto count = in.Byte();
-  if (count > 64) {
+  if (count > 64 || count * PublicKey{}.size() > in.data.size()) {
     throw bytes::InvalidPacket();
   }
 
   drawing.voters.resize(count);
   for (auto& key : drawing.voters) {
-    for (auto& byte : key) {
-      byte = in.Byte();
-    }
+    std::memcpy(key.data(), in.data.data(), key.size());
+    in.data.remove_prefix(key.size());
   }
   return drawing;
 }

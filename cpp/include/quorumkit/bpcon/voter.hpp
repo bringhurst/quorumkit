@@ -15,12 +15,12 @@
 
 #include "quorumkit/bpcon/verifier.hpp"
 
-namespace quorumkit::bpcon {
+namespace quorumkit::bpcon::inline v2 {
 
 // Can D vote for Steve after approving Shirley? Pass D the approvals
 // from A, B and C. Check what D remembers after a restart. See Lamport,
 // Byzantizing Paxos by Refinement, sections 5 and 6.1.
-using Signature = std::array<uint8_t, 64>;
+using Signature = std::array<uint8_t, 64 + 3309>;
 
 struct Proposal {
   uint64_t round;
@@ -49,7 +49,7 @@ struct Vote {
 // the drawing, signer order, quorum and signatures.
 [[nodiscard]] std::optional<std::vector<uint8_t>> Pack(std::span<const Vote> votes);
 
-// One writer owns the disk and signing key for this voter and drawing.
+// One writer owns the disk and both signing keys for this voter and drawing.
 // Enforce that rule across processes and protect the disk from rollback.
 // Throw on any failure, including doubt about the latest image. Only a
 // new identity may start with no image. Never recreate a lost voter.
@@ -63,7 +63,9 @@ class Identity {
   virtual std::optional<std::vector<uint8_t>> Load() = 0;
   // Atomically replace the image and wait for stable storage.
   virtual void Save(std::span<const uint8_t> image) = 0;
-  // Sign exactly these bytes with the enrolled Ed25519 key.
+
+  // Sign the same text twice. Return Ed25519 followed by pure ML-DSA-65
+  // with an empty context. Throw if either signature fails.
   virtual Signature Sign(std::span<const uint8_t> text) = 0;
 
  private:
@@ -117,4 +119,4 @@ class Voter {
   std::unique_ptr<State> state_;
 };
 
-}  // namespace quorumkit::bpcon
+}  // namespace quorumkit::bpcon::inline v2

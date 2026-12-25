@@ -42,7 +42,7 @@ public final class Voter implements AutoCloseable {
   /// drawing. Admit at most 16 distinct names across all ballots.
   ///
   /// @param drawing trusted drawing
-  /// @param identity enrolled signing key and its disk
+  /// @param identity enrolled signing keys and their disk
   /// @param proposed check the exact command against authenticated customer orders
   /// @return the voter after its first save
   /// @throws IOException if the disk already has an image or a disk operation fails
@@ -55,7 +55,7 @@ public final class Voter implements AutoCloseable {
   /// Recover the same voter. Keep the voter offline if the latest image is in doubt.
   ///
   /// @param drawing the original drawing
-  /// @param identity the same signing key and its latest disk
+  /// @param identity the same signing keys and the latest disk
   /// @param proposed check the exact command against authenticated customer orders
   /// @return the voter after checking the disk against the drawing and seat
   /// @throws IOException if the image is missing or unreadable
@@ -86,7 +86,7 @@ public final class Voter implements AutoCloseable {
         identity.save(image.clone());
       } else {
         var bytes = saved.orElseThrow(() -> new IOException("Missing BPCon image"));
-        if (bytes.length == 0 || bytes.length > 19935) {
+        if (bytes.length == 0 || bytes.length > Identity.MAX_IMAGE_BYTES) {
           throw new IOException("Invalid BPCon image size");
         }
 
@@ -141,8 +141,8 @@ public final class Voter implements AutoCloseable {
           return save;
         });
 
-    // The receiver rebuilds the common body from the proposal. Send just the seat and signature.
-    return new Approval(Arrays.copyOfRange(signed, signed.length - 65, signed.length));
+    // The receiver rebuilds the common body. Send the seat and both signatures.
+    return new Approval(Arrays.copyOfRange(signed, signed.length - Approval.BYTES, signed.length));
   }
 
   /// Vote after checking a quorum of matching approvals.
@@ -172,11 +172,12 @@ public final class Voter implements AutoCloseable {
       image = next;
 
       var signature = identity.sign(text.clone());
-      if (signature.length != 64) {
-        throw new GeneralSecurityException("Expected an Ed25519 signature");
+      if (signature.length != Identity.SIGNATURE_BYTES) {
+        throw new GeneralSecurityException("Expected Ed25519 and ML-DSA-65 signatures");
       }
 
-      var signed = ByteBuffer.allocate(text.length + 64).put(text).put(signature).array();
+      var signed =
+          ByteBuffer.allocate(text.length + signature.length).put(text).put(signature).array();
       stopped = false;
       return signed;
     } finally {
@@ -197,7 +198,7 @@ public final class Voter implements AutoCloseable {
     }
   }
 
-  /// Release the identity on the opening thread. The host owns the signing key and disk.
+  /// Release the identity on the opening thread. The host owns the signing keys and disk.
   @Override
   public void close() {
     checkOwner();

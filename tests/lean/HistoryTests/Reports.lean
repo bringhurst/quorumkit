@@ -14,7 +14,7 @@ open QuorumKit.BPCon QuorumKit.BPCon.Native
 
 set_option maxRecDepth 8192
 
-private def key (n : UInt8) : ByteArray := ⟨Array.replicate 32 n⟩
+private def key (n : UInt8) : ByteArray := ⟨Array.replicate 64 n⟩
 private def keys := key 1 ++ key 2 ++ key 3 ++ key 4
 private def moon : Drawing := ⟨"moon".toUTF8, 7, keys, 3⟩
 private def name := "Steve".toUTF8 ++ ⟨#[0]⟩
@@ -26,7 +26,7 @@ private def c : Report ByteArray := ⟨2, 3, none, [steve]⟩
 
 -- Spell out the bytes independently. Each ballot takes eight bytes.
 -- The two bytes before a name give its length, including any zeros.
-private def header := "QuorumKit/BPCon/1/voter/".toUTF8 ++ ⟨#[3, 4]⟩ ++ "moon".toUTF8 ++
+private def header := "QuorumKit/BPCon/2/voter/".toUTF8 ++ ⟨#[3, 4]⟩ ++ "moon".toUTF8 ++
   ⟨#[0, 0, 0, 0, 0, 0, 0, 7, 4]⟩ ++ keys ++
   ⟨#[0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3]⟩
 private def entry : ByteArray := ⟨#[0, 0, 0, 0, 0, 0, 0, 2, 0, 6]⟩ ++ name

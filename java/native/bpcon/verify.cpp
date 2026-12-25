@@ -33,8 +33,8 @@ uint8_t Reason(Rejection error) {
 // Can a virtual thread check a receipt without owning a replica? Run
 // the whole check in one call. The caller owns both buffers. No Lean
 // object or native pointer crosses back into Java.
-extern "C" [[gnu::visibility("default")]] int32_t qk_java_bpcon_verify(const char* input, int64_t size, char* output,
-                                                                       int64_t capacity) noexcept {
+extern "C" [[gnu::visibility("default")]] int32_t qk_java_bpcon_v2_verify(const char* input, int64_t size, char* output,
+                                                                          int64_t capacity) noexcept {
   try {
     if (!input || size < 0 || !output || capacity < 1) {
       return 0;

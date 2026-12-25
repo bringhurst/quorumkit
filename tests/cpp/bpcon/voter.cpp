@@ -10,8 +10,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "../../c/bpcon/fixture.h"
-#include "../../c/bpcon/keys.h"
+#include "../../c/bpcon/pair.h"
+#include "../../c/bpcon/vector.h"
 
 namespace {
 
@@ -66,13 +66,13 @@ class Notebook final : public Identity {
   Voter* reenter = nullptr;
 
  private:
-  using Signer = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+  using Signer = std::unique_ptr<TestSigner, decltype(&free_signer)>;
   using KeyPair = std::pair<PublicKey, Signer>;
 
   static KeyPair Key(uint8_t peer) {
-    quorumkit_bpcon_key key;
-    auto* signer = voter(peer, &key);
-    return {std::to_array(key.bytes), Signer(signer, EVP_PKEY_free)};
+    PublicKey key;
+    auto* signer = test_signer(peer, key.data());
+    return {key, Signer(signer, free_signer)};
   }
 
   Notebook(uint8_t peer, KeyPair pair)
@@ -108,7 +108,7 @@ class Notebook final : public Identity {
     }
 
     Signature signature;
-    sign_text(signer_.get(), text.data(), text.size(), signature.data());
+    sign_pair(signer_.get(), text.data(), text.size(), signature.data());
     events += static_cast<char>('0' + text[24]);
     if (cut == Cut::kAfterSign) {
       throw PowerLoss{};
@@ -202,7 +202,7 @@ void Receipt() {
   assert(shop.a.events == "SS3S1S2" && shop.d.events == "SS3S2");
 
   const auto receipt = Pack(votes);
-  assert(receipt && std::ranges::equal(*receipt, kReceipt));
+  assert(receipt && std::ranges::equal(*receipt, kVotes));
   const auto winner = std::get<VerifiedDecision>(Verify(shop.moon, {*receipt}));
   assert(winner.value() == kSteve.value && winner.round() == 258);
   std::cout << "ABD: " << receipt->size() << " bytes match the Go receipt\n";
@@ -280,6 +280,7 @@ void PowerCut(int step, Cut cut) {
 }  // namespace
 
 int main() {
+  read_moon();
   Ownership();
   InterruptedOrderCheck();
   Receipt();

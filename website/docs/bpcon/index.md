@@ -98,9 +98,9 @@ The approval check above needs `f + 1` witnesses.
 The Lean example starts with the three disks and assumes each page
 came from its owner. [Follow both ballots][ballots] with
 `lake build HistoryTests.BPCon` to check how those disks got there.
-The native examples check Ed25519 signatures with OpenSSL 3. Give each
-honest voter one writer and its latest disk. Keep it offline if that
-disk might be stale.
+The native examples use OpenSSL 3.5 or later to check Ed25519 and
+ML-DSA-65 signatures on each page. Give each honest voter one writer
+and its latest disk. Keep it offline if that disk might be stale.
 
 The argument for one winner needs no clock. Getting a receipt takes
 more. An honest cashier needs a turn long enough to collect the pages,

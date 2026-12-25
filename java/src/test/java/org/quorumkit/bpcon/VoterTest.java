@@ -1,7 +1,6 @@
 package org.quorumkit.bpcon;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,6 +43,7 @@ class VoterTest {
     private Optional<byte[]> disk = Optional.empty();
     private Cut cut = Cut.NONE;
     private Runnable reenter = () -> {};
+    private boolean incomplete;
 
     Notebook(int peer) {
       super(MOON.voters().get(peer));
@@ -86,13 +86,30 @@ class VoterTest {
       if (cut == Cut.AFTER_SIGN) {
         throw new GeneralSecurityException("Signature lost");
       }
-      return signature;
+      return incomplete ? Arrays.copyOf(signature, 64) : signature;
     }
   }
 
   private static boolean ordered(Drawing drawing, Proposal proposal) {
     return (drawing.equals(MOON) || drawing.equals(ONE))
         && Arrays.equals(STEVE.value(), proposal.value());
+  }
+
+  @Test
+  void missingSecondSignatureStopsTheVoterAfterTheSave() throws Exception {
+    var disk = new Notebook(0);
+    disk.incomplete = true;
+    try (var voter = Voter.create(ONE, disk, VoterTest::ordered)) {
+      assertThrows(GeneralSecurityException.class, () -> voter.prepare(258));
+      assertThrows(IllegalStateException.class, voter::status);
+    }
+
+    disk.incomplete = false;
+    try (var voter = Voter.reopen(ONE, disk, VoterTest::ordered)) {
+      assertEquals(258, voter.status().floor());
+      assertThrows(RefusalException.class, () -> voter.prepare(258));
+      voter.prepare(259);
+    }
   }
 
   @Test
@@ -129,8 +146,12 @@ class VoterTest {
       var dee = d.cast(STEVE, approvals);
       assertEquals("SS3S1S2", disk.events.toString());
       var receipt = Certificate.pack(List.of(alice, bo, dee));
-      assertArrayEquals(MoonVotes.receipt(), receipt.bytes());
-      assertEquals("Steve\0", NAMES.verify(MOON, receipt).value());
+      var expected = NAMES.verify(MOON, new Certificate(MoonVotes.receipt()));
+      var winner = NAMES.verify(MOON, receipt);
+      assertEquals(expected.drawing(), winner.drawing());
+      assertEquals(expected.round(), winner.round());
+      assertEquals(expected.value(), winner.value());
+      assertEquals("Steve\0", winner.value());
 
       var repeated = Certificate.pack(List.of(alice, bo, bo));
       var failure = assertThrows(VerificationException.class, () -> NAMES.verify(MOON, repeated));
@@ -274,7 +295,7 @@ class VoterTest {
 
       var full = voter.prepare(17);
       assertEquals(16, voter.status().approvalCount());
-      assertEquals(1024 * 16 + 10 * 16 + 64 + 89, full.bytes().length);
+      assertEquals(1024 * 16 + 10 * 16 + 3373 + 121, full.bytes().length);
       var pages = List.of(full);
       var fresh = new Proposal(17, value);
       assertThrows(RefusalException.class, () -> voter.approve(fresh, 0, pages));
@@ -288,15 +309,28 @@ class VoterTest {
     }
   }
 
+  // The largest receipt no longer fits in a buffer sized for a disk and report.
+  @Test
+  void packAllSixtyFourSignatures() {
+    var vote = new Vote(new byte[Vote.MAX_TEXT_BYTES + Identity.SIGNATURE_BYTES]);
+    var receipt = Certificate.pack(Collections.nCopies(64, vote));
+    assertEquals(221363, receipt.bytes().length);
+    assertEquals(64, receipt.bytes()[0]);
+    assertThrows(VerificationException.class, () -> NAMES.verify(MOON, receipt));
+  }
+
   @Test
   void checkSizesBeforeDelivery() {
     assertThrows(IllegalArgumentException.class, () -> new Proposal(0, new byte[0]));
     assertThrows(IllegalArgumentException.class, () -> new Proposal(1, new byte[1025]));
-    assertThrows(IllegalArgumentException.class, () -> new Report(new byte[19934 + 65]));
-    assertThrows(IllegalArgumentException.class, () -> new Approval(new byte[64]));
-    assertThrows(IllegalArgumentException.class, () -> new Vote(new byte[64]));
+    int signatures = Identity.SIGNATURE_BYTES;
+    assertThrows(
+        IllegalArgumentException.class, () -> new Report(new byte[21982 + signatures + 1]));
+    assertThrows(IllegalArgumentException.class, () -> new Approval(new byte[signatures]));
+    assertThrows(IllegalArgumentException.class, () -> new Vote(new byte[signatures]));
+    assertThrows(IllegalArgumentException.class, () -> new Vote(new byte[5427 + signatures + 1]));
     assertThrows(RefusalException.class, () -> Certificate.pack(List.of()));
-    var vote = new Vote(new byte[65]);
+    var vote = new Vote(new byte[1 + signatures]);
     assertThrows(RefusalException.class, () -> Certificate.pack(Collections.nCopies(65, vote)));
   }
 }

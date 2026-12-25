@@ -62,13 +62,14 @@ void main() throws Exception {
 }
 ```
 
-Install OpenSSL 3 or later with its development headers. Run from `java/`
-with JDK 25. The second class path entry holds `MoonVotes`.
+Install OpenSSL 3.5 or later with its development headers. Run from `java/`
+with JDK 25. The last two class path entries hold `MoonVotes`, the test
+roster and the receipt.
 
 ```sh
 ./gradlew build -Pbpcon=true
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test Check.java
+    -cp build/libs/quorumkit-all.jar:build/classes/java/test:build/resources/test Check.java
 ```
 
 ```text
@@ -83,7 +84,7 @@ all the votes before Java decodes the name. Java encodes it again to
 catch a codec that drops the zero. That would give `INVALID_VALUE`.
 Use a deterministic codec and an immutable value.
 
-`Certificate` copies up to 7,539 bytes. You can reuse the input buffer
+`Certificate` copies up to 221,363 bytes. You can reuse the input buffer
 right away. Only a successful check gives you a `VerifiedDecision<String>`.
 Keep its `drawing()` with the name. Checking it again needs no network,
 clock or disk. A build without the verifier reports `UNAVAILABLE`.
@@ -113,10 +114,12 @@ amount she paid, ask the till for [the sale receipt](lost-receipt.md).
 
 Follow [the four Java voters][voters] through ballot 258. A, C and D
 promise to skip earlier ballots. Their `Report` pages show no votes.
-A, B and C approve Steve. D can now check those three `Approval`
-signatures and cast a `Vote` for Steve. Pack the votes from A, B and D
-with `Certificate.pack`. Can you tell that Java made this receipt? All
-385 bytes match Ada's copy from Go.
+A, B and C approve Steve. D checks both signatures on each `Approval`
+and casts a `Vote` for Steve. Pack the votes from A, B and D with
+`Certificate.pack`. Do all 10,440 bytes have to match Ada's copy from Go?
+
+ML-DSA can use fresh randomness each time it signs. Check both receipts
+with `Verifier.verify`. Compare the drawing, ballot and exact name.
 
 `Voter.create` borrows one [identity][identity] and a function that
 checks proposals against authenticated customer orders. Give each
@@ -124,8 +127,9 @@ voter one owner thread. Run `prepare`, `approve` and `cast` on it.
 A `RefusalException` leaves the disk alone. Try presenting the three
 approvals in reverse order. Which check fails?
 
-The native call gives A a new image and the text for its signature.
-A waits for `save` to return before calling `sign`. Both run in Java.
+The native call gives A a new image and the text to sign. A waits for
+`save` to return before calling `sign`. Both run in Java. Sign that text
+with Ed25519 and ML-DSA-65. Return the two signatures in that order.
 After an error, close the voter. If you have the latest complete disk,
 use `Voter.reopen` and try a higher ballot. Keep A offline if the disk
 might have rolled back. [Why does the last write matter?](../bpcon/receipt.md#what-if-the-power-fails-inside-save)
@@ -134,4 +138,4 @@ might have rolled back. [Why does the last write matter?](../bpcon/receipt.md#wh
 [voters]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/VoterTest.java
 [online]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/ClientTest.java
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/MoonVotes.java
-[go]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.h
+[go]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.go

@@ -34,7 +34,8 @@ check() {
   local source="${WORK_DIR}/$2.java"
   local classpath='build/libs/quorumkit-all.jar'
   case "$1" in
-    retry|checkpoint|cashiers|checkout|verify) classpath+=':build/classes/java/test' ;;
+    retry|checkpoint|cashiers|checkout) classpath+=':build/classes/java/test' ;;
+    verify) classpath+=':build/classes/java/test:build/resources/test' ;;
   esac
   shift 2
 

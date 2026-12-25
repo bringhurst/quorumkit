@@ -52,7 +52,7 @@ public final class NativeHandle implements AutoCloseable {
   private static Optional<MethodHandle> bpcon(String operation) {
     var call = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG);
     return SYMBOLS
-        .find("qk_java_bpcon_" + operation)
+        .find("qk_java_bpcon_v2_" + operation)
         .map(symbol -> Linker.nativeLinker().downcallHandle(symbol, call));
   }
 
@@ -97,10 +97,10 @@ public final class NativeHandle implements AutoCloseable {
   /// Stage one BPCon action. Only Java can publish the image and sign the text.
   ///
   /// @param request encoded action and its evidence
+  /// @param capacity maximum reply size for this action, including the result byte
   /// @return a refusal, a save, the voter's status or a packed receipt
-  public static ByteBuffer voterAction(ByteBuffer request) {
-    // One status byte, the image length, the largest image and the longest report.
-    return bpconCall(VOTER, request, 1 + Integer.BYTES + 19935 + 19934);
+  public static ByteBuffer voterAction(ByteBuffer request, int capacity) {
+    return bpconCall(VOTER, request, capacity);
   }
 
   private static ByteBuffer bpconCall(

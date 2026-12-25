@@ -1,6 +1,6 @@
-quorumkit_bpcon_approve
-quorumkit_bpcon_cast
-quorumkit_bpcon_create
-quorumkit_bpcon_prepare
-quorumkit_bpcon_reopen
-quorumkit_bpcon_verify
+quorumkit_bpcon_v2_approve
+quorumkit_bpcon_v2_cast
+quorumkit_bpcon_v2_create
+quorumkit_bpcon_v2_prepare
+quorumkit_bpcon_v2_reopen
+quorumkit_bpcon_v2_verify

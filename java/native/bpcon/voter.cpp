@@ -54,9 +54,10 @@ size_t Count(bytes::Reader& in) {
   return count;
 }
 
-// Each message ends in a 64-byte signature. Borrow the text directly
+// Each message ends in two signatures. Borrow the text directly
 // from the request until the C call returns. Even a full report fits.
-std::span<const uint8_t> Text(bytes::Reader& in, std::span<uint8_t, 64> signature, size_t limit) {
+std::span<const uint8_t> Text(bytes::Reader& in, std::span<uint8_t, QUORUMKIT_BPCON_SIGNATURE_BYTES> signature,
+                              size_t limit) {
   const auto size = in.Number(4);
   if (size <= signature.size() || size > limit + signature.size() || size > in.data.size()) {
     throw bytes::InvalidPacket();
@@ -72,7 +73,7 @@ std::span<const uint8_t> Text(bytes::Reader& in, std::span<uint8_t, 64> signatur
 void Receipt(bytes::Reader& in, bytes::Writer& out) {
   std::vector<Vote> votes(Count(in));
   for (auto& vote : votes) {
-    const auto text = Text(in, vote.signature, QUORUMKIT_BPCON_MAX_CERTIFICATE);
+    const auto text = Text(in, vote.signature, QUORUMKIT_BPCON_MAX_VOTE_TEXT);
     vote.text.assign(text.begin(), text.end());
   }
   in.End();
@@ -91,7 +92,7 @@ quorumkit_bpcon_action Stage(uint8_t op, bytes::Reader& in, quorumkit_bpcon_vote
   const auto round = in.Number();
   if (op == kPrepare) {
     in.End();
-    return quorumkit_bpcon_prepare(voter, round, save);
+    return quorumkit_bpcon_v2_prepare(voter, round, save);
   }
 
   const auto name = in.Bytes(QUORUMKIT_BPCON_MAX_VALUE);
@@ -106,7 +107,7 @@ quorumkit_bpcon_action Stage(uint8_t op, bytes::Reader& in, quorumkit_bpcon_vote
     }
     in.End();
 
-    return quorumkit_bpcon_approve(voter, proposal, prior, reports.data(), reports.size(), save);
+    return quorumkit_bpcon_v2_approve(voter, proposal, prior, reports.data(), reports.size(), save);
   }
   if (op == kCast) {
     std::vector<quorumkit_bpcon_approval> approvals(Count(in));
@@ -115,7 +116,7 @@ quorumkit_bpcon_action Stage(uint8_t op, bytes::Reader& in, quorumkit_bpcon_vote
     }
     in.End();
 
-    return quorumkit_bpcon_cast(voter, proposal, approvals.data(), approvals.size(), save);
+    return quorumkit_bpcon_v2_cast(voter, proposal, approvals.data(), approvals.size(), save);
   }
   throw bytes::InvalidPacket();
 }
@@ -133,7 +134,7 @@ void Act(bytes::Reader& in, bytes::Writer& out) {
   quorumkit_bpcon_image image;
   if (op == kCreate) {
     in.End();
-    if (Ready(out, quorumkit_bpcon_create(&native.view, peer, &image))) {
+    if (Ready(out, quorumkit_bpcon_v2_create(&native.view, peer, &image))) {
       out.data.append(View(image.bytes, image.size));
     }
     return;
@@ -146,7 +147,7 @@ void Act(bytes::Reader& in, bytes::Writer& out) {
   if (op == kStatus) {
     in.End();
     quorumkit_bpcon_status status;
-    if (Ready(out, quorumkit_bpcon_reopen(voter, &status))) {
+    if (Ready(out, quorumkit_bpcon_v2_reopen(voter, &status))) {
       out.Long(status.floor);
       out.Long(status.last_approval);
       out.Long(status.last_vote);
@@ -164,8 +165,8 @@ void Act(bytes::Reader& in, bytes::Writer& out) {
 
 }  // namespace
 
-extern "C" [[gnu::visibility("default")]] int32_t qk_java_bpcon_voter(const char* input, int64_t size, char* output,
-                                                                      int64_t capacity) noexcept {
+extern "C" [[gnu::visibility("default")]] int32_t qk_java_bpcon_v2_voter(const char* input, int64_t size, char* output,
+                                                                         int64_t capacity) noexcept {
   try {
     if (!input || size < 1 || !output || capacity < 1) {
       return 0;

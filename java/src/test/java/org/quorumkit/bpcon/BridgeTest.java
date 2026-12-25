@@ -20,7 +20,7 @@ class BridgeTest {
   void theBridgeNeedsTheWholeBallot() {
     var header = MoonVotes.drawing().header();
     var create = ByteBuffer.allocate(2 + header.length).put((byte) 0).put(header).put((byte) 3);
-    var image = NativeHandle.voterAction(create.flip());
+    var image = NativeHandle.voterAction(create.flip(), 1 + Identity.MAX_IMAGE_BYTES);
     assertEquals(0, image.get());
     assertEquals(3, image.get(image.position()));
 
@@ -29,14 +29,18 @@ class BridgeTest {
     frame.put((byte) 2).put(header).put((byte) 3);
     frame.putInt(image.remaining()).put(image).putLong(258);
     var request = frame.array();
+    int capacity = 1 + Integer.BYTES + Identity.MAX_IMAGE_BYTES + Report.MAX_TEXT_BYTES;
     for (int size = 1; size < request.length; size++) {
       var shortFrame = ByteBuffer.wrap(request, 0, size);
-      assertThrows(IllegalStateException.class, () -> NativeHandle.voterAction(shortFrame));
+      assertThrows(
+          IllegalStateException.class, () -> NativeHandle.voterAction(shortFrame, capacity));
     }
 
     var extra = ByteBuffer.wrap(Arrays.copyOf(request, request.length + 1));
-    assertThrows(IllegalStateException.class, () -> NativeHandle.voterAction(extra));
-    var reply = NativeHandle.voterAction(frame.flip());
+    assertThrows(IllegalStateException.class, () -> NativeHandle.voterAction(extra, capacity));
+    frame.flip();
+    assertThrows(IllegalStateException.class, () -> NativeHandle.voterAction(frame, 1));
+    var reply = NativeHandle.voterAction(frame, capacity);
     assertEquals(0, reply.get());
     int saved = reply.getInt();
     assertEquals(3, reply.get(reply.position()));

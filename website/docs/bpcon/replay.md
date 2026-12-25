@@ -73,7 +73,7 @@ other crashes. The search checks safety in this small model.
 ## What would the signatures tell Ada?
 
 Play the [same two schedules][replay] on the [C voters](./receipt.md).
-Install the OpenSSL development package, version 3 or later. Use the
+Install the OpenSSL development package, version 3.5 or later. Use the
 test keys from the Moon drawing. Predict which receipts will pass the
 verifier when A comes back with last week's disk.
 
@@ -105,7 +105,7 @@ that protects an honest voter's memory. Leave A offline if the store
 cannot establish which image is current.
 
 [A second observer][observer] knows B can lie. It rebuilds each image
-and signed message from the calls, checks each Ed25519 signature and
+and signed message from the calls, checks both signatures and
 keeps every honest vote across saves. It spots A's lower ballot at the
 save and the two possible winners before C sends the last vote. Try
 hiding a save from the observer, passing off approvals as votes,

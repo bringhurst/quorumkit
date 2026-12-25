@@ -1,4 +1,3 @@
-#include <openssl/evp.h>
 #include <string.h>
 
 #include "evidence.h"
@@ -13,31 +12,14 @@ uint8_t quorumkit_lean_bpcon_decision(lean_obj_arg group, uint64_t configuration
 enum {
   // Domain, kind, group length, configuration, key count, slot and ballot.
   kFixed = 24 + 1 + 1 + 8 + 1 + 8 + 8,
-  kBodyLimit = kFixed + QUORUMKIT_BPCON_MAX_GROUP + 32 * QUORUMKIT_BPCON_MAX_VOTERS + QUORUMKIT_BPCON_MAX_VALUE,
-  kSignature = 64,
-  kPair = 1 + kSignature,
+  kBodyLimit = kFixed + QUORUMKIT_BPCON_MAX_GROUP + kFingerprint * QUORUMKIT_BPCON_MAX_VOTERS +
+      QUORUMKIT_BPCON_MAX_VALUE,
+  kPair = 1 + QUORUMKIT_BPCON_SIGNATURE_BYTES,
 };
 
-_Static_assert(sizeof(quorumkit_bpcon_key) == 32, "The key list has no padding");
+_Static_assert(QUORUMKIT_BPCON_MAX_VOTE_TEXT == kBodyLimit + 1, "Include the voter byte");
 _Static_assert(QUORUMKIT_BPCON_MAX_CERTIFICATE == 1 + kBodyLimit + QUORUMKIT_BPCON_MAX_VOTERS * kPair,
                "Count, body and all signatures must fit");
-
-bool bpcon_valid(const quorumkit_bpcon_drawing* d) {
-  if (!d || !d->group || d->group_size == 0 || d->group_size > QUORUMKIT_BPCON_MAX_GROUP || !d->configuration ||
-      !d->slot || !d->voters || d->voter_count > QUORUMKIT_BPCON_MAX_VOTERS || d->voter_count % 3 != 1) {
-    return false;
-  }
-
-  // A second seat for one key would let one voter sign twice.
-  for (size_t i = 0; i < d->voter_count; ++i) {
-    for (size_t j = 0; j < i; ++j) {
-      if (!memcmp(&d->voters[i], &d->voters[j], sizeof(quorumkit_bpcon_key))) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
 
 lean_obj_res bpcon_bytes(const void* source, size_t size) {
   lean_object* bytes = lean_alloc_sarray(1, size, size);
@@ -47,34 +29,15 @@ lean_obj_res bpcon_bytes(const void* source, size_t size) {
   return bytes;
 }
 
-// Ed25519 verifies the whole message in one call. Select the voter's
-// public key from the trusted roster.
-quorumkit_bpcon_result bpcon_signature(const quorumkit_bpcon_key* voter, const uint8_t* message, size_t size,
-                                       const uint8_t* proof) {
-  EVP_PKEY* key = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, voter->bytes, sizeof(voter->bytes));
-  EVP_MD_CTX* context = EVP_MD_CTX_new();
-  quorumkit_bpcon_result result = QUORUMKIT_BPCON_UNAVAILABLE;
-
-  if (key && context && EVP_DigestVerifyInit(context, NULL, NULL, NULL, key) == 1) {
-    const int ok = EVP_DigestVerify(context, proof, kSignature, message, size);
-    if (ok == 1) {
-      result = QUORUMKIT_BPCON_VERIFIED;
-    } else if (ok == 0) {
-      result = QUORUMKIT_BPCON_BAD_SIGNATURE;
-    }
+quorumkit_bpcon_result quorumkit_bpcon_v2_verify(const quorumkit_bpcon_drawing* expected,
+                                                 quorumkit_bpcon_certificate certificate,
+                                                 quorumkit_bpcon_decision* decision) {
+  Fingerprints roster;
+  const quorumkit_bpcon_result enrolled = bpcon_enroll(expected, &roster);
+  if (enrolled != QUORUMKIT_BPCON_VERIFIED) {
+    return enrolled;
   }
 
-  EVP_MD_CTX_free(context);
-  EVP_PKEY_free(key);
-  return result;
-}
-
-quorumkit_bpcon_result quorumkit_bpcon_verify(const quorumkit_bpcon_drawing* expected,
-                                              quorumkit_bpcon_certificate certificate,
-                                              quorumkit_bpcon_decision* decision) {
-  if (!bpcon_valid(expected)) {
-    return QUORUMKIT_BPCON_INVALID_DRAWING;
-  }
   if (!decision || !certificate.bytes || !certificate.size || certificate.size > QUORUMKIT_BPCON_MAX_CERTIFICATE) {
     return QUORUMKIT_BPCON_MALFORMED;
   }
@@ -84,7 +47,7 @@ quorumkit_bpcon_result quorumkit_bpcon_verify(const quorumkit_bpcon_drawing* exp
     return QUORUMKIT_BPCON_BAD_SIGNERS;
   }
 
-  const size_t keys = sizeof(quorumkit_bpcon_key) * expected->voter_count;
+  const size_t keys = kFingerprint * expected->voter_count;
   const size_t header = kFixed + expected->group_size + keys;
   const size_t envelope = 1 + header + count * kPair;
   if (certificate.size < envelope || certificate.size - envelope > QUORUMKIT_BPCON_MAX_VALUE) {
@@ -115,7 +78,7 @@ quorumkit_bpcon_result quorumkit_bpcon_verify(const quorumkit_bpcon_drawing* exp
   }
 
   if (!quorumkit_lean_bpcon_decision(bpcon_bytes(expected->group, expected->group_size), expected->configuration,
-                                     bpcon_bytes(expected->voters, keys), expected->slot, round,
+                                     bpcon_bytes(roster.bytes, keys), expected->slot, round,
                                      bpcon_bytes(message + header, size), bpcon_bytes(message, body),
                                      bpcon_bytes(signers, count))) {
     return QUORUMKIT_BPCON_WRONG_STATEMENT;

@@ -20,7 +20,7 @@ public record Drawing(String group, long configuration, List<VoterKey> voters, l
   ///
   /// @param group shop name
   /// @param configuration configuration number
-  /// @param voters 3f + 1 distinct keys, up to 64 voters
+  /// @param voters 3f + 1 key pairs, up to 64 voters. Give each key one seat.
   /// @param slot drawing number
   /// @throws IllegalArgumentException for an invalid name, number or roster
   public Drawing(String group, long configuration, List<VoterKey> voters, long slot) {
@@ -40,8 +40,13 @@ public record Drawing(String group, long configuration, List<VoterKey> voters, l
     this.configuration = configuration;
     this.voters = List.copyOf(voters);
     this.slot = slot;
-    if (new HashSet<>(this.voters).size() != this.voters.size()) {
-      throw new IllegalArgumentException("Repeated BPCon voter key");
+
+    var ed = new HashSet<String>();
+    var ml = new HashSet<String>();
+    for (var voter : this.voters) {
+      if (!ed.add(voter.ed25519()) || !ml.add(voter.mlDsa65())) {
+        throw new IllegalArgumentException("Repeated BPCon voter key");
+      }
     }
   }
 
@@ -49,7 +54,8 @@ public record Drawing(String group, long configuration, List<VoterKey> voters, l
   byte[] header() {
     var name = group.getBytes(UTF_8);
     var header =
-        ByteBuffer.allocate(Integer.BYTES + name.length + 2 * Long.BYTES + 1 + voters.size() * 32);
+        ByteBuffer.allocate(
+            Integer.BYTES + name.length + 2 * Long.BYTES + 1 + voters.size() * VoterKey.BYTES);
     header
         .putInt(name.length)
         .put(name)

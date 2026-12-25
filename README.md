@@ -72,7 +72,11 @@ Tests explore small failure schedules, replay seeded runs and check
 recovery across languages. Each search covers its stated model. The
 network, disk, native bindings and cryptographic libraries sit outside
 the proofs. Progress needs enough peers to communicate and a chance to
-finish a round. BPCon v1 uses Ed25519 alone and lacks post-quantum protection.
+finish a round.
+
+[Check a BPCon receipt offline][receipt] with OpenSSL 3.5 or later. Each
+voter signs the same statement with Ed25519 and ML-DSA-65. Both signatures
+must pass. The host protects the keys and authenticates peer connections.
 
 ## Build and test
 
@@ -112,4 +116,5 @@ on after you unplug one of them.
 [paxos]: https://quorumkit.org/docs/paxos
 [proof]: https://quorumkit.org/docs/explanation/raft-proof-guide
 [raft]: https://quorumkit.org/docs/raft
+[receipt]: https://quorumkit.org/docs/bpcon/receipt#check-a-receipt-offline
 [ring]: https://quorumkit.org/docs/paxos/ring

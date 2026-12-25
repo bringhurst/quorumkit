@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "../../c/bpcon/keys.h"
+#include "../../c/bpcon/pair.h"
 #include "history.hpp"
 #include "quorumkit/bpcon.h"
 
@@ -31,25 +31,25 @@ quorumkit_bpcon_proposal Proposal(const Choice& choice) {
 
 struct Keys {
   std::array<quorumkit_bpcon_key, 4> roster;
-  std::vector<std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>> keys;
+  std::vector<std::unique_ptr<TestSigner, decltype(&free_signer)>> keys;
 
   Keys() {
     for (Peer p : {A, B, C, D}) {
-      keys.emplace_back(voter(p, &roster[p]), EVP_PKEY_free);
+      keys.emplace_back(test_signer(p, roster[p].bytes), free_signer);
     }
   }
 
   std::string Public() const {
     std::string bytes;
     for (const auto& key : roster) {
-      bytes += View(key.bytes, 32);
+      bytes += View(key.bytes, sizeof(key.bytes));
     }
     return bytes;
   }
 
   Signature Sign(Peer p, std::string_view text) const {
     Signature signature{p, {}};
-    sign_text(keys.at(p).get(), Bytes(text), text.size(), signature.bytes.data());
+    sign_pair(keys.at(p).get(), Bytes(text), text.size(), signature.bytes.data());
     return signature;
   }
 };
@@ -78,7 +78,7 @@ class Shop {
   Shop() {
     for (Peer p : {A, C, D}) {
       auto& disk = disks_.at(p);
-      assert(quorumkit_bpcon_create(&drawing_, p, &disk) == QUORUMKIT_BPCON_READY);
+      assert(quorumkit_bpcon_v2_create(&drawing_, p, &disk) == QUORUMKIT_BPCON_READY);
       assert(View(disk.bytes, disk.size) == history_.Disk(p, {}));
     }
   }
@@ -92,7 +92,7 @@ class Shop {
     next.floor = round;
     const auto text = history_.Report(p, next);
     quorumkit_bpcon_save save;
-    assert(quorumkit_bpcon_prepare(Reopen(p), round, &save) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_prepare(Reopen(p), round, &save) == QUORUMKIT_BPCON_READY);
     return {next, text, Publish(p, next, text, save)};
   }
 
@@ -122,7 +122,7 @@ class Shop {
 
     quorumkit_bpcon_save save;
     const auto action =
-        quorumkit_bpcon_approve(Reopen(p), Proposal(sale), prior, reports.data(), reports.size(), &save);
+        quorumkit_bpcon_v2_approve(Reopen(p), Proposal(sale), prior, reports.data(), reports.size(), &save);
     if (!allowed) {
       assert(action == QUORUMKIT_BPCON_INVALID_EVIDENCE || action == QUORUMKIT_BPCON_REFUSED);
       return std::nullopt;
@@ -158,7 +158,7 @@ class Shop {
     }
 
     quorumkit_bpcon_save save;
-    const auto action = quorumkit_bpcon_cast(voter, Proposal(sale), proof.data(), proof.size(), &save);
+    const auto action = quorumkit_bpcon_v2_cast(voter, Proposal(sale), proof.data(), proof.size(), &save);
     if (!allowed) {
       assert(action == QUORUMKIT_BPCON_INVALID_EVIDENCE || action == QUORUMKIT_BPCON_REFUSED);
       return std::nullopt;
@@ -179,7 +179,7 @@ class Shop {
     }
 
     quorumkit_bpcon_decision result;
-    const auto checked = quorumkit_bpcon_verify(&drawing_, {Bytes(receipt), receipt.size()}, &result);
+    const auto checked = quorumkit_bpcon_v2_verify(&drawing_, {Bytes(receipt), receipt.size()}, &result);
     assert((checked == QUORUMKIT_BPCON_VERIFIED) == learned);
     if (learned) {
       assert(result.round == sale.round && View(result.value, result.size) == sale.name);
@@ -211,6 +211,9 @@ void RepeatedPage() {
 
   auto changed = votes;
   changed.back().bytes.back() ^= 1;
+  assert(!shop.Learn(kSteve, changed));
+  changed = votes;
+  changed.front().bytes.front() ^= 1;
   assert(!shop.Learn(kSteve, changed));
 
   assert(!shop.Approve(A, kShirley, {a, b, b}));

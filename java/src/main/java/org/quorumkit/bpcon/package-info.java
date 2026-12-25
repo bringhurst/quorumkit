@@ -4,8 +4,8 @@
 ///
 /// Each drawing has 3f + 1 fixed voters. At most f identities may lie throughout the drawing. An
 /// honest voter protects its key and saves its vote before signing. Use the customer's trusted
-/// drawing and enroll a distinct Ed25519 key per voter. A decision says who won. Charging the
-/// customer needs a separate receipt from the till.
+/// drawing and enroll distinct Ed25519 and ML-DSA-65 keys per voter. A decision says who won.
+/// Charging the customer needs a separate receipt from the till.
 @NullMarked
 @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.UPPER_BOUND)
 package org.quorumkit.bpcon;
