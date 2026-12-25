@@ -7,7 +7,9 @@ Include quorumkit/paxos/driver.hpp. For Raft, link QuorumKit::Raft
 and include quorumkit/raft/driver.hpp. For an atomic register, link
 QuorumKit::Abd and include quorumkit/abd/register.hpp.
 
-The C targets are QuorumKit::AbdC, QuorumKit::PaxosC and QuorumKit::RaftC.
+For a single drawing, link QuorumKit::FastPaxos or QuorumKit::RingPaxos.
+The C targets are QuorumKit::AbdC, QuorumKit::PaxosC, QuorumKit::FastPaxosC,
+QuorumKit::RingPaxosC and QuorumKit::RaftC.
 QuorumKit::RaftCore wraps individual Raft transitions in C++.
 Deploy the Lean shared library next to the QuorumKit shared library.
 

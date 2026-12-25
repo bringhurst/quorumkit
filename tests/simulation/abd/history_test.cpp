@@ -9,7 +9,7 @@ namespace quorumkit::abd::test {
 namespace {
 
 // How many names can one interrupted write explain? Run the two trips
-// in examples/abd/Sign.lean again using only calls and their answers.
+// in lean/examples/abd/Sign.lean again using only calls and their answers.
 constexpr Request kAda{0, 1};
 constexpr Request kBo{1, 1};
 constexpr Request kCharlie{2, 1};

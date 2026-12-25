@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(QuorumKitSmoke LANGUAGES C CXX)
 enable_testing()
 
-add_subdirectory(../cpp quorumkit-native)
+add_subdirectory(../api/cpp quorumkit-native)
 add_subdirectory(support)
 find_package(Threads REQUIRED)
 
@@ -81,7 +81,7 @@ target_compile_options(fast_paxos_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME fast_paxos_cpp COMMAND fast_paxos_cpp)
 
 add_executable(fast_paxos_records cpp/paxos/fast/records.cpp)
-target_include_directories(fast_paxos_records PRIVATE ../cpp/src/paxos/fast)
+target_include_directories(fast_paxos_records PRIVATE ../api/cpp/src/paxos/fast)
 target_link_libraries(fast_paxos_records PRIVATE QuorumKit::FastPaxos QuorumKit::Paxos)
 target_compile_options(fast_paxos_records PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME fast_paxos_records COMMAND fast_paxos_records)
@@ -97,14 +97,14 @@ target_compile_options(ring_paxos_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME ring_paxos_cpp COMMAND ring_paxos_cpp)
 
 add_executable(ring_paxos_records cpp/paxos/ring/records.cpp)
-target_include_directories(ring_paxos_records PRIVATE ../cpp/src/paxos/ring)
+target_include_directories(ring_paxos_records PRIVATE ../api/cpp/src/paxos/ring)
 target_link_libraries(ring_paxos_records PRIVATE QuorumKit::RingPaxos QuorumKit::Paxos)
 target_compile_options(ring_paxos_records PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME ring_paxos_records COMMAND ring_paxos_records)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
-    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../api/c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
     "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
 endif()
 
@@ -123,11 +123,10 @@ foreach(name catch_up compact generation grid limits progress publication read t
   target_link_libraries(paxos_${name} PRIVATE QuorumKit::Paxos)
   add_test(NAME paxos_${name} COMMAND paxos_${name})
 endforeach()
-target_include_directories(paxos_generation PRIVATE ../cpp/src/paxos)
-target_include_directories(paxos_progress PRIVATE ../cpp/src/paxos)
-target_include_directories(paxos_publication PRIVATE ../cpp/src/paxos)
-target_include_directories(paxos_transfer PRIVATE ../cpp/src/paxos)
-target_include_directories(paxos_window PRIVATE ../cpp/src/paxos)
+
+foreach(name generation progress publication transfer window)
+  target_include_directories(paxos_${name} PRIVATE ../api/cpp/src/paxos)
+endforeach()
 
 foreach(name vote append election snapshot threads)
   add_executable(${name}_cpp cpp/raft/${name}_smoke.cpp)
@@ -264,7 +263,7 @@ add_test(NAME paxos_reduce COMMAND "${CMAKE_COMMAND}"
 set_tests_properties(paxos_reduce PROPERTIES LABELS simulation TIMEOUT 60)
 
 add_executable(revision_simulation simulation/raft/revision_simulation.cpp)
-target_include_directories(revision_simulation PRIVATE ../examples/recipes)
+target_include_directories(revision_simulation PRIVATE ../api/cpp/examples/recipes)
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 

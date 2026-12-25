@@ -29,8 +29,8 @@ if(QUORUMKIT_BUILD_BRAFT_MERGED_META AND NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
   message(FATAL_ERROR "Merged metadata requires QUORUMKIT_BUILD_BRAFT_COMPAT")
 endif()
 
-add_subdirectory(c)
-add_subdirectory(cpp)
+add_subdirectory(api/c)
+add_subdirectory(api/cpp)
 
 if(QUORUMKIT_BUILD_BENCHMARKS OR (BUILD_TESTING AND QUORUMKIT_BUILD_BRAFT_COMPAT))
   add_subdirectory(tests/support)

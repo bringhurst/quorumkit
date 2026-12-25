@@ -46,7 +46,7 @@ Authorize both assignment changes and fence installation. Anyone can guess
 what comes after 8. If the resource can't check and write atomically,
 this recipe won't work. It also won't unprint anything.
 
-See the [single-threaded example](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp),
-`revision_simulation`, and the [Lean proof](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean)
+See the [single-threaded example](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/recipes/revision.hpp),
+`revision_simulation`, and the [Lean proof](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/recipes/Revision.lean)
 that a fence never goes backwards. Curator's [lock recipe](https://curator.apache.org/docs/recipes-shared-reentrant-lock/)
 describes the lost-connection problem.

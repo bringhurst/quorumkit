@@ -15,7 +15,7 @@ of the checkout, run:
 
 ```sh
 lake build QuorumKit.Raft.Vote
-lake env lean examples/raft/FirstVote.lean
+lake env lean lean/examples/raft/FirstVote.lean
 ```
 
 Lake builds [the voting rule][vote]. The second command runs
@@ -28,7 +28,7 @@ false
 true
 ```
 
-Open `examples/raft/FirstVote.lean`. `import` loads the voting rule.
+Open `lean/examples/raft/FirstVote.lean`. `import` loads the voting rule.
 `open` lets us write `step` for `QuorumKit.Raft.step`.
 
 ```lean
@@ -65,7 +65,7 @@ def afterA : State := (step b a).1
 ```
 
 Why pass `afterA` to the second call? Replace it with `b` on the
-second `#eval` line. Run `lake env lean examples/raft/FirstVote.lean` again.
+second `#eval` line. Run `lake env lean lean/examples/raft/FirstVote.lean` again.
 C gets a yes in term 8. You've given B its old state back.
 That's the crash we'll try in
 [the election chapter](./elections.md).
@@ -116,4 +116,4 @@ in memory. [Fail the disk write](../explanation/testing-architecture.md#run-thre
 to see why the driver waits.
 
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Vote.lean
-[example]: https://github.com/bringhurst/quorumkit/blob/master/examples/raft/FirstVote.lean
+[example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/raft/FirstVote.lean

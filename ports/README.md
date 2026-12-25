@@ -47,8 +47,9 @@ shared libraries together and keep the notices in
 
 ## Choose a feature
 
-The default package includes `QuorumKit::RaftC`, `QuorumKit::RaftCore`, and
-`QuorumKit::Raft`. For the [braft packet driver](../compat/braft/docs/index.md),
+The default package includes the C and C++ APIs for ABD, Paxos and Raft.
+See [the target list](quorumkit/usage) for Fast and Ring Paxos and the
+individual Raft transitions. For the [braft packet driver](../compat/braft/docs/index.md),
 replace `"quorumkit"` in the dependency list with:
 
 ```json

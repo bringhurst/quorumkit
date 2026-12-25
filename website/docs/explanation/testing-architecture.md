@@ -142,5 +142,5 @@ Once B can catch up every time, ask how long A has to wait for it.
 There's a useful check at each stage of the release:
 
 - [Check follower catch-up times](../benchmarks.mdx) against earlier commits.
-- [Sample the running replica](https://github.com/bringhurst/quorumkit/tree/master/examples/observability) without stalling it.
+- [Sample the running replica](https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/observability) without stalling it.
 - [Unpack the SDK](../how-to/package.md) where the build tree can't help it.

@@ -18,7 +18,7 @@ checkout root. Elan reads the Lean version from `lean-toolchain`.
 
 ```sh
 lake build QuorumKit.BPCon.Acceptor
-lake env lean --run examples/bpcon/Witness.lean
+lake env lean --run lean/examples/bpcon/Witness.lean
 ```
 
 ```text
@@ -30,7 +30,7 @@ Steve after C forgets: false
 A and C both remember approving Steve. At least one is telling the truth.
 Erase C's approval and A is the only witness left. D approved Shirley.
 [Work through the three notebooks][bpcon] to see how D could vote for Steve.
-In [the example](examples/bpcon/Witness.lean), give D `[steve]` in place of
+In [the example](lean/examples/bpcon/Witness.lean), give D `[steve]` in place of
 `[shirley]`. Which `#guard` will fail?
 
 ## Which protocol fits?
@@ -59,8 +59,9 @@ Java clients and simulations
    Lean rules     ◄── Lean history proofs
 ```
 
-The native library runs the compiled rules. [Read the sign in Python](python/)
+The native library runs the compiled rules. [Read the sign in Python](api/python/)
 through the ABD C API with an installed wheel and the matching SDK.
+Find [all five language APIs and their examples](api/) in one place.
 
 ## What gets checked?
 
@@ -90,14 +91,14 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-[Read the sign in Rust](rust/) through the ABD C API. The example keeps
+[Read the sign in Rust](api/rust/) through the ABD C API. The example keeps
 the names in memory and links to the installed SDK.
 
 For Java, add JDK 25, Ninja, `protoc` and the protobuf development library.
 The Gradle build compiles its own native bridge.
 
 ```sh
-cd java
+cd api/java
 ./gradlew build
 ./test-guide.sh
 ```

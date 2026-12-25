@@ -14,7 +14,7 @@ out at A. Lose every packet carrying a vote. Leave D and E unplugged.
 Bo is first in line when A reopens. A can reach B and C. Can Bo take
 home a receipt for Shirley?
 
-Save this as `Race.java` in `java/`. Use the
+Save this as `Race.java` in `api/java/`. Use the
 [same tools](./first-order.md#open-for-business) as before.
 
 ```sh
@@ -123,4 +123,4 @@ both customers waiting. Call `recover` with a customer order to start a
 classic round. If a timeout expires first, the winner is still unknown
 to the caller.
 
-[replica]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/fast/Replica.java
+[replica]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/fast/Replica.java

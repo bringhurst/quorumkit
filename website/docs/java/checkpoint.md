@@ -9,7 +9,7 @@ They save the till and erase their votes for that slot. Bo buys *Shirley*
 in slot 2. A third cashier opens up after lunch. Which orders should the
 new cashier run? What balance will Ada see if she asks for a copy?
 
-Save this as `SavedTill.java` in `java/`. The tests include the shop's
+Save this as `SavedTill.java` in `api/java/`. The tests include the shop's
 [Till][till]. Use the [same tools](./first-order.md#open-for-business)
 as before.
 
@@ -131,6 +131,6 @@ repeats a missing page request on the same ballot. If that retry also
 times out, a new ballot can find another copy. [Try losing the page][timer]
 once and then losing every copy in the first ballot.
 
-[timer]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/paxos/PageTimerTest.java
-[till]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/Till.java
-[replica]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/Replica.java
+[timer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/PageTimerTest.java
+[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Till.java
+[replica]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Replica.java

@@ -1,0 +1,126 @@
+import com.google.errorprone.scanner.BuiltInCheckerSuppliers
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath project.libs.errorProne
+    }
+}
+
+dependencies {
+    errorprone libs.errorProne
+
+    compileOnly libs.annotations
+    compileOnly libs.jspecify
+    compileOnly libs.checker.qual
+    testCompileOnly libs.jspecify
+    testCompileOnly libs.checker.qual
+
+    annotationProcessor libs.checker.processor
+    testAnnotationProcessor libs.checker.processor
+}
+
+// New Error Prone checks start at ERROR on both production and test sources.
+def offChecks = [
+    // Our records take defensive copies with List.copyOf. Keep JDK collection types in the
+    // public API so callers never have to import Guava or a relocated copy of it.
+    'ImmutableMemberCollection',
+
+    // The client targets Java 25 and uses its foreign function and memory API.
+    'Java8ApiChecker',
+]
+
+def allChecks = BuiltInCheckerSuppliers.allChecks().getAllChecks().keySet()
+def errorChecks = (allChecks - offChecks).sort() as String[]
+
+tasks.withType(JavaCompile).configureEach {
+    options.errorprone.error(errorChecks)
+    options.errorprone.disable(offChecks as String[])
+    options.compilerArgs.add('-Werror')
+
+    // The nullness checker reads javac's type model in the compiler worker.
+    options.compilerArgs.addAll(['-processor', 'org.checkerframework.checker.nullness.NullnessChecker'])
+    options.fork = true
+    options.forkOptions.jvmArgs += ['api', 'code', 'file', 'main', 'model', 'processing', 'tree', 'util'].collect {
+        "--add-exports=jdk.compiler/com.sun.tools.javac.${it}=ALL-UNNAMED".toString()
+    }
+    options.forkOptions.jvmArgs += '--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED'
+}
+
+spotbugs {
+    toolVersion = libs.versions.spotbugs.get()
+}
+
+// Spotless targets files under api/java/. Stage the guide here and write it back only on apply.
+def guide = file('../../website/docs/java')
+def stagedGuide = layout.buildDirectory.dir('guide')
+def stageGuide = tasks.register('stageGuide', Sync) {
+    from guide
+    include '*.md'
+    into stagedGuide
+}
+
+// Format both compact Java programs and excerpts from inside a method.
+def formatExample = { example ->
+    example.custom('wrapStatements') { code ->
+        code.startsWith('import ') ? code : "void example() {\n${code}}\n".toString()
+    }
+    example.googleJavaFormat(libs.versions.googleJavaFormat.get())
+    example.custom('unwrapStatements') { code ->
+        if (code.startsWith('void example()')) {
+            return code.readLines()[1..-2].join('\n').stripIndent() + '\n'
+        }
+        return code
+    }
+}
+
+spotless {
+    java {
+        def codeFence = '(?ms)^ */// ```(?:java)?\n(.*?)^ */// ```'
+        withinBlocksRegex('javadocExamples', codeFence, javaBlockFormat) { example ->
+            example.replaceRegex('stripComment', '(?m)^ */// ?', '')
+            formatExample(example)
+            example.replaceRegex('restoreComment', '(?m)^', '/// ')
+        }
+        googleJavaFormat(libs.versions.googleJavaFormat.get())
+        forbidWildcardImports()
+
+        // Spotless reports lints on files, not on nested blocks. Javadoc adds a /// prefix.
+        forbidRegex('javadocImports', '(?m)^\\h*///\\h*import\\h+[^;\\n]*\\.\\h*\\*\\h*;',
+            'Import each class or static member by name.')
+    }
+
+    format('examples', javaBlockFormat) {
+        target 'README.md', fileTree(stagedGuide) { include '*.md' }
+        withinBlocks('javaExamples', '```java\n', '```', javaBlockFormat, formatExample)
+        forbidWildcardImports()
+    }
+
+    groovyGradle {
+        target '*.gradle', 'gradle/*.gradle'
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+javadoc {
+    classpath += configurations.compileClasspath
+    options.addBooleanOption('Xdoclint:all', true)
+    options.addBooleanOption('Werror', true)
+}
+
+tasks.named('spotlessExamples') {
+    dependsOn stageGuide
+}
+
+def updateGuide = tasks.register('updateGuide', Copy) {
+    dependsOn 'spotlessExamplesApply'
+    from stagedGuide
+    into guide
+}
+
+spotlessApply.dependsOn updateGuide
+check.dependsOn javadoc

@@ -119,6 +119,6 @@ The in-memory stores here live only for this run.
 To choose each packet and crash point yourself, [run the sign on a
 virtual clock](./sign.md).
 
-[client]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/Client.java
-[transport]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/transport/Transport.java
-[store]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/FileStore.java
+[client]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/abd/Client.java
+[transport]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/transport/Transport.java
+[store]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/abd/FileStore.java

@@ -214,9 +214,9 @@ its messages to arrive.
 
 [cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ring.cpp
 [replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ring_replay.cpp
-[peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/ring/unicast.hpp
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/paxos/ring/unicast.hpp
 [peer-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/ring/unicast.cpp
-[header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/ring.h
+[header]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos/ring.h
 [native]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/ring.c
 [comparison]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ring/Native.lean
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Ring.lean

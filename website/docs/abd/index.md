@@ -25,7 +25,7 @@ Run this from the repository root with [Lean installed](../how-to/build-and-test
 
 ```sh
 lake build QuorumKit.ABD QuorumKit.ABD.History HistoryTests.Sign
-lake env lean examples/abd/Sign.lean
+lake env lean lean/examples/abd/Sign.lean
 ```
 
 ```text
@@ -74,13 +74,13 @@ or a newer one.
 
 ## Read B and C in Rust
 
-Give [the Rust shop](https://github.com/bringhurst/quorumkit/tree/master/rust)
+Give [the Rust shop](https://github.com/bringhurst/quorumkit/tree/master/api/rust)
 the same two replies. Run this from a clean checkout with Rust and the
 [installed SDK](../how-to/package.md). Set `CMAKE_PREFIX_PATH` to the
 install directory.
 
 ```sh
-./rust/test.sh "$CMAKE_PREFIX_PATH/lib"
+./api/rust/test.sh "$CMAKE_PREFIX_PATH/lib"
 ```
 
 Look for `Bo: Steve`. The host calls `Group::select` twice. The first
@@ -118,7 +118,7 @@ Where did Charlie get Steve? Run [the C++ sign][sign] with the
 install directory.
 
 ```sh
-cmake -S examples/abd -B build/doors
+cmake -S api/cpp/examples/abd -B build/doors
 cmake --build build/doors
 ./build/doors/sign
 ```
@@ -139,16 +139,16 @@ when Bo goes home?
 
 Bo picks Steve from C's reply. B saves Steve, then gets another order
 for Shirley. What happens if B replies with Shirley's tag? Give the
-[Python shop](https://github.com/bringhurst/quorumkit/tree/master/python)
+[Python shop](https://github.com/bringhurst/quorumkit/tree/master/api/python)
 the same [installed SDK](../how-to/package.md). Run this with Python
 3.11 or later, `venv` and pip.
 
 ```sh
-./python/test.sh "$CMAKE_PREFIX_PATH/lib"
+./api/python/test.sh "$CMAKE_PREFIX_PATH/lib"
 ```
 
 Look for `Bo: Steve`. Find `tag, name = doors[source]` in
-[the example](https://github.com/bringhurst/quorumkit/blob/master/python/examples/sign.py).
+[the example](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py).
 Bo keeps that pair through the second trip. `Group.acknowledged` asks
 whether B and C have saved that tag or a later one. Give B the initial
 tag in its answer. Why does that raise `ValueError`?
@@ -391,8 +391,8 @@ Now [try a drawing](../paxos/index.md). What changes when Bo and Ada each
 want to pick a winner that nobody else can replace?
 
 [abd]: https://groups.csail.mit.edu/tds/papers/Attiya/JACM95.pdf
-[sign]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/sign.cpp
-[register]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/abd/register.hpp
+[sign]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/abd/sign.cpp
+[register]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/abd/register.hpp
 [schedule]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/schedule.cpp
 [race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/two-writers.case
 [reserve]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/reserved-write.case
@@ -402,11 +402,11 @@ want to pick a winner that nobody else can replace?
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/explore.cpp
 [search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/support/explore.hpp
 [checker]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/history.hpp
-[example]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/Sign.lean
+[example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/abd/Sign.lean
 [server]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Server.lean
 [c-example]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/sign.c
-[c-api]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/abd.h
-[c-register]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/abd/register.h
+[c-api]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/abd.h
+[c-register]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/abd/register.h
 [c-peer]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/peer.c
 [record]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Records.lean
 [lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Native.lean

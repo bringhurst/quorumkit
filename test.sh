@@ -16,13 +16,14 @@ lake env lean -DwarningAsError=true tests/lean/axiom_audit.lean
 
 lake build HistoryTests
 lake env lean -DwarningAsError=true tests/lean/client_history.lean
-lake env lean -DwarningAsError=true examples/abd/Sign.lean
-lake env lean -DwarningAsError=true --run examples/bpcon/Witness.lean
-lake env lean -DwarningAsError=true examples/paxos/Drawing.lean
-lake env lean -DwarningAsError=true --run examples/paxos/Grid.lean
-lake env lean -DwarningAsError=true --run examples/paxos/Fast.lean
-lake env lean -DwarningAsError=true examples/raft/FirstVote.lean
-lake env lean -DwarningAsError=true examples/recipes/Revision.lean
+
+lake env lean -DwarningAsError=true lean/examples/raft/FirstVote.lean
+lake env lean -DwarningAsError=true lean/examples/abd/Sign.lean
+lake env lean -DwarningAsError=true --run lean/examples/bpcon/Witness.lean
+lake env lean -DwarningAsError=true lean/examples/paxos/Drawing.lean
+lake env lean -DwarningAsError=true --run lean/examples/paxos/Grid.lean
+lake env lean -DwarningAsError=true --run lean/examples/paxos/Fast.lean
+lake env lean -DwarningAsError=true lean/examples/recipes/Revision.lean
 
 readonly OUT=.lake/build/smoke-cmake
 cmake -S tests -B "${OUT}" -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}"

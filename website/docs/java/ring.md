@@ -14,7 +14,7 @@ to B. Which name will C send after lunch?
 B has the second vote on both paths. Try losing the announcement from
 B. Then move the power cut one line earlier, before B votes.
 
-Save this as `Drawing.java` in `java/`. Use the
+Save this as `Drawing.java` in `api/java/`. Use the
 [same tools](./first-order.md#open-for-business) as before.
 
 ```sh
@@ -98,4 +98,4 @@ cashiers. The command can take up to 1,024 bytes. Give the next drawing
 a new group and fresh disks. For several orders in a log, see the
 [Paxos cashiers](./cashiers.md).
 
-[peer]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/ring/Replica.java
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/ring/Replica.java
