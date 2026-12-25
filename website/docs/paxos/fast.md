@@ -30,7 +30,7 @@ answer to Steve. Predict which names could have won each time.
 Run [the drawing][drawing] from the root of the checkout.
 
 ```sh
-lake build QuorumKit.Paxos.History.Fast
+lake build QuorumKit.Paxos.History.Fast.Reachable HistoryTests.FastDrawing
 lake env lean --run examples/paxos/Fast.lean
 ```
 
@@ -131,13 +131,44 @@ vote or a higher vote. Look at the highest round in all the replies.
 a free hand. `Drawing.agreement` covers any two choices for this one
 drawing, including two in the same fast round.
 
-The proof assumes an honest history of saves, genuine promises, one
-name per classic round and a prepare allowing every vote. It uses the
-[ordinary acceptor](./index.md) at one slot. It proves safety. Progress
-through a collision needs a stable coordinator, working disks and enough
-replies for a fresh prepare and a classic decision.
+## Pull the plug on the coordinator
+
+[Replay this drawing in Lean][replay]. A saves its promise for round
+one, collects promises from ABC and sends an invitation to all five
+voters. Then A crashes. Can it send a different invitation in round one
+when it comes back?
+
+The [step model][steps] gives A one chance to send. A uses it up when
+it sends the invitation. A restart clears any pending prepare. The
+promise on disk stops A from starting the same round twice.
+
+Let the old invitation arrive after the restart. B hears Shirley first.
+ACDE vote for Steve. Drop every acknowledgment. B restarts too. Try
+sending Steve to B in round one. Its disk still says Shirley.
+
+A owns rounds one and two, B owns three and four, and so on around the
+group. A can now prepare classic round two. ABC report their votes. A
+wants Shirley and [the prepare forces Steve][invitation]. When ABC vote
+in round two, A and C replace the votes that helped Ada win round one.
+The proof remembers both sales.
+
+[`Run.drawing`][reachable] builds the agreement premises from these
+kinds of events. Each invitation has a prepare behind it. Every saved
+vote follows one invitation. `Run.validity` traces a chosen name to a
+customer proposal, even across several recoveries.
+
+The model uses the [ordinary acceptor](./index.md) at one slot. It
+assumes honest voters, authenticated messages, fixed membership and a
+single owner of each durable disk. It allows lost, delayed and repeated
+messages. The proof covers safety. This shop recovers with a full
+classic prepare. Progress needs a stable coordinator, working disks and
+enough replies for that prepare and a classic decision.
 
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
+[replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/FastDrawing.lean
+[steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Steps.lean
+[invitation]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Invitation.lean
+[reachable]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Reachable.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Fast.lean
 [quorums]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Quorum.lean
 [pick]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Selection.lean

@@ -4,7 +4,7 @@ import QuorumKit
 import QuorumKit.ABD.History
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
-import QuorumKit.Paxos.History.Fast
+import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
 
