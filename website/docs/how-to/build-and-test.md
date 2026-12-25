@@ -85,9 +85,10 @@ If your application takes over the driver's work, link `QuorumKit::RaftCore`
 for the Raft C++ transition wrapper. The C targets are `QuorumKit::RaftC`,
 `QuorumKit::AbdC`, `QuorumKit::PaxosC`, `QuorumKit::FastPaxosC` and
 `QuorumKit::RingPaxosC`.
-ABI major 2 exports the names in `c/abi.txt`. Incompatible changes need a new major.
-Rebuild C++ clients with new headers or archives. For the adapter, see
-the [braft build](/compat/braft/).
+Check the C exports in `c/abi.txt`. QuorumKit is unreleased. Build the
+library, headers and callers from the same revision. Use a fresh group
+when the format changes. A missing or unreadable disk stops an existing
+voter. For stock braft interoperability, see the [adapter build](/compat/braft/).
 
 ## Check a signed decision
 

@@ -4,6 +4,25 @@ Start with [one vote](website/docs/raft/architecture-overview.md).
 Follow it from the host to Lean and back to disk. A grant can leave the
 machine only after the vote survives a crash.
 
+## Where should Bo's read pick a name?
+
+Put the decision in executable Lean and prove what it returns. For
+example, `ABD.Native.select` picks the report to copy. The proof in
+`ABD/History/Native.lean` shows which bytes that peer number names.
+Call the compiled rule through the C API. Keep proofs out of the runtime.
+
+Build thin bindings for C, C++, Java, Python and Rust. Share the native
+driver when callers need the same steps. Keep language code focused on
+types, ownership, errors and host I/O. Test each binding with the same
+inputs. A Go program can generate independent test data. Keep Go out of
+application APIs, packages and build requirements.
+
+QuorumKit is unreleased. Keep one current API and format for each job.
+Change callers, fixtures and guides together. Remove obsolete paths.
+Reject unknown formats. Never reset an existing voter after a failed
+reopen. Preserve stock braft interoperability. ZooKeeper and etcd need
+separate decisions if we take them on.
+
 ## Where a change belongs
 
 - `lean/QuorumKit/Foundation/` holds mathematics such as majority intersection.
