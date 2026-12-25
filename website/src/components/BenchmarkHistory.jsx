@@ -46,14 +46,14 @@ function Trend({ samples }) {
 }
 
 function Case({ name }) {
-  const [family, size] = name.replace(/_median$/, '').split('/')
+  const label = name.replace(/(?:\/manual_time)?_median$/, '').replaceAll('/', ' / ')
   const samples = runs.filter(r => name in r.times).map(r => ({ ...r, value: r.times[name] }))
   const latest = samples.at(-1)
 
   return (
     <details className={styles.series}>
       <summary>
-        <span>{family} / {size}</span>
+        <span>{label}</span>
         <strong>{duration(latest.value)}</strong>
         <span>{change(latest.value, samples.at(-2)?.value)}</span>
         <Trend samples={samples} />

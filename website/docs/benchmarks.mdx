@@ -49,6 +49,11 @@ so compare times across rows using the numbers.
 - **PaxosRetry** asks a leader to retry with one missing reply.
   **PaxosIdle** makes the same call at a follower. **PaxosDuplicate**
   gives that follower the last accept again. How much does it write?
+- **PaxosPromise**, **PaxosVote** and **PaxosMarker** time one new
+  promise, order or read marker at B. The three numbers give the live
+  votes, checkpoint slot and checkpoint bytes. **PaxosNamedPromise**
+  and **PaxosNamedVote** list the same majorities by name. Give B an
+  8 MiB checkpoint. [How much does one promise write?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-much-does-one-promise-write)
 - **PaxosMissing** times a complete retry pass. C missed the given
   number of decisions in the middle of the log. [Which slots does A send?](./paxos/shop.md#does-c-need-every-order-again)
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
