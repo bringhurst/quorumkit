@@ -161,6 +161,10 @@ close. For a file named `votes`, leave `votes.lock` beside it. The lock
 survives image replacement. Every process must use the same path and
 honor the lock. Never give a second machine a copy of the peer identity.
 
+What if the process died just after renaming the file? Both the Paxos
+and ABD stores sync the directory on recovery. A failed sync stops the
+peer before it can answer from a name that might disappear on reboot.
+
 The [Paxos peer](src/main/java/org/quorumkit/paxos/Replica.java) runs on
 one platform thread. Choose when to call `prepare` and `retry`. Deliver
 each `Step.outgoing()` packet to `receive` with the authenticated sender.
