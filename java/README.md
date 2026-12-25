@@ -144,6 +144,11 @@ A copy of the directory could reserve the same number on a second host.
 
 ## Try the same sale on Paxos
 
+[Ask for the balance](../website/docs/java/balance.md) while the old
+leader is cut off. `beginReadBarrier()` marks a new slot. Keep its
+`startedRead()` ticket. Wait for `readThrough(ticket)` to return the
+state through that marker. A local read can lag during a partition.
+
 Give [two tills](../website/docs/java/two-tills.md) the same
 `org.quorumkit.machine.StateMachine`. Each keeps its own total.
 
