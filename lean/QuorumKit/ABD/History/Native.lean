@@ -1,4 +1,5 @@
 import QuorumKit.ABD.Native
+import QuorumKit.ABD.History.Read
 
 /-!
 # Does selecting a peer select the right bytes?
@@ -35,9 +36,16 @@ theorem select_bytes (size queries copies owner sequence : UInt64) (reports : Ar
       select (Native.group size queries copies) (Native.request owner sequence)
         (reports.toList.map (lookup bytes)) = some (lookup bytes best) ∧
       (lookup bytes best).cell.value = bytes (Native.select size queries copies owner sequence reports) := by
-  unfold Native.select at success ⊢
+  simp only [Native.select] at success ⊢
   cases chosen : select (Native.group size queries copies) (Native.request owner sequence) reports.toList with
-  | none => simp [chosen] at success
+  | none =>
+    simp only [chosen] at success
+    have bound := UInt64.toNat_lt size
+    have below := UInt64.lt_iff_toNat_lt.mp success
+    split at below
+    · exact False.elim (Nat.lt_irrefl _ below)
+    · change 2^64 - 1 < size.toNat at below
+      omega
   | some best =>
     refine ⟨best, rfl, ?_, rfl⟩
     simp only [select, List.all_map, List.map_map, Function.comp_def, highest_lookup, lookup]
@@ -46,6 +54,65 @@ theorem select_bytes (size queries copies owner sequence : UInt64) (reports : Ar
     · rename_i enough
       rw [ite_eq_left enough, chosen]
       rfl
+    · contradiction
+
+/-- A caller waiting for more reports already has distinct voters,
+all answering the same query. It cannot copy a name yet. -/
+theorem waiting_for_reports (size queries copies owner sequence : UInt64)
+    (reports : Array (Report UInt64)) (small : size ≤ 64)
+    (rows : ∀ r ∈ reports.toList, r.cell.value.toNat = r.peer)
+    (waiting : Native.select size queries copies owner sequence reports = size) :
+    let shop := Native.group size queries copies
+    let id := Native.request owner sequence
+    select shop id reports.toList = none ∧
+      (∀ r ∈ reports.toList, r.request = id) ∧ shop.eligible (reports.toList.map (·.peer)) := by
+  simp only [Native.select] at waiting
+  split at waiting
+  · rename_i best chosen
+    obtain ⟨enough, member, _⟩ := selected chosen
+    have known := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp enough).1).2
+    have peer := List.contains_iff_mem.mp (List.all_eq_true.mp known best.peer
+      (List.mem_map_of_mem member))
+    have below : best.peer < size.toNat := List.mem_range.mp peer
+    rw [← rows best member, waiting] at below
+    exact False.elim (Nat.lt_irrefl _ below)
+  · rename_i missed
+    split at waiting
+    · rename_i eligible
+      obtain ⟨current, voters⟩ := Bool.and_eq_true_iff.mp eligible
+      exact ⟨missed, fun r h => eq_of_beq (List.all_eq_true.mp current r h), voters⟩
+    · rw [← waiting] at small
+      exact False.elim ((by decide : ¬ (0xffff_ffff_ffff_ffff : UInt64) ≤ 64) small)
+
+/-- A successful write-back establishes exactly the premise of `read_after`. -/
+theorem acknowledged_iff (size queries copies owner sequence counter writer : UInt64)
+    (acks : Array Ack) :
+    Native.acknowledged size queries copies owner sequence counter writer acks = 0 ↔
+      acknowledged (Native.group size queries copies) (Native.request owner sequence)
+        (Native.tag counter writer) acks.toList = true := by
+  simp only [Native.acknowledged]
+  split
+  · simp_all
+  · split <;> simp_all
+
+/-- A short batch already covers the requested tag at every responding server. -/
+theorem waiting_for_copies (size queries copies owner sequence counter writer : UInt64)
+    (acks : Array Ack)
+    (waiting : Native.acknowledged size queries copies owner sequence counter writer acks = 2) :
+    let shop := Native.group size queries copies
+    let id := Native.request owner sequence
+    let tag := Native.tag counter writer
+    acknowledged shop id tag acks.toList = false ∧ shop.eligible (acks.toList.map (·.peer)) ∧
+      ∀ a ∈ acks.toList, a.request = id ∧ a.requested = tag ∧ tag ≤ a.saved := by
+  simp only [Native.acknowledged] at waiting
+  split at waiting
+  · contradiction
+  · rename_i short
+    split at waiting
+    · rename_i eligible
+      obtain ⟨voters, covers⟩ := Bool.and_eq_true_iff.mp eligible
+      exact ⟨Bool.eq_false_iff.mpr short, voters,
+        fun a h => of_decide_eq_true (List.all_eq_true.mp covers a h)⟩
     · contradiction
 
 /-- A wire counter round-trips exactly up to the last signed 64-bit

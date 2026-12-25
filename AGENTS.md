@@ -109,8 +109,11 @@ separate decisions if we take them on.
   and a name nobody proposed.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
-  contract and `ABD/History/Read.lean` for the quorum witness. Follow the
-  [sign](website/docs/abd/index.md) through `ABD/History/Linearizability.lean`.
+  contract and `ABD/History/Read.lean` for the quorum witness. Pass each
+  reply's own request and tags to `ABD/Native.lean`. Check short batches
+  with `HistoryTests.ABD` and `ShortBatches` in `tests/c/abd/sign.c`.
+  Follow the [sign](website/docs/abd/index.md) through
+  `ABD/History/Linearizability.lean`.
   `ABD/Copies.lean` tries finishing a read from matching query replies.
   `ABD/History/Copies.lean` checks the same disk evidence on that path.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
