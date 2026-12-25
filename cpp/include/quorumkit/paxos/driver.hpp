@@ -40,7 +40,10 @@ inline constexpr std::size_t kMaxFormatBytes = 255;
 inline constexpr std::size_t kMaxStateBytes = 8 * 1024 * 1024;
 inline constexpr std::size_t kMaxGenerationBytes =
     kMaxImageBytes + 4 + kMaxFormatBytes + 8 + 8 + 4 + kMaxStateBytes + 4 + 8;
-inline constexpr std::size_t kMaxCheckpointPacketBytes = kMaxPacketBytes + 4 + kMaxFormatBytes + 28;
+
+// A vote page adds the previous and last slots to the promise header.
+inline constexpr std::size_t kMaxCheckpointPacketBytes =
+    59 + kMaxGroupBytes + 4 + kMaxFormatBytes + 28 + 16 + kSendWindow * (21 + kMaxCommandBytes);
 
 // These two refusals leave the peer ready to serve other requests. A
 // voter can still answer a prepare after using its last local ballot.
@@ -184,8 +187,8 @@ class Driver {
   // Drop malformed packets, packets for other groups and sender mismatches.
   [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view packet);
 
-  // Retry a missing checkpoint page. Call Prepare to change sources after
-  // a failure. While waiting for promises, Retry starts a higher ballot
+  // Retry a missing page of votes or checkpoint bytes. Call Prepare to
+  // change sources. Without a quorum of replies, Retry starts a higher ballot
   // and can throw BallotsExhausted. A leader sends up to kSendWindow live
   // slots. Drain the packets and call Retry again while Step.more is true.
   [[nodiscard]] Step Retry();

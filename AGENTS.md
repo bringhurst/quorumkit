@@ -51,9 +51,11 @@ machine only after the vote survives a crash.
   `records.cpp` packs a checkpoint, promise and suffix into one generation.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
   `transfer.cpp` pins the promised checkpoint and checks each page against
-  its source, ballot, generation and offset. `Driver::SaveCheckpoint`
-  closes a delivered prefix. Follow `Collect` through `ReceiveTransfer`
-  to `Lead` before changing takeover. Restore `Step.restored` before
+  its source, ballot, generation and offset. `pages.hpp` pins long vote
+  tables at the same promise. Finish every row before selecting a slot.
+  `Driver::SaveCheckpoint` closes a delivered prefix. Follow `Collect`
+  through `ReceiveTransfer` to `Lead` before changing takeover.
+  Restore `Step.restored` before
   applying `Step.ready`. See `tests/cpp/paxos/compact.cpp`.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
   the latest complete image. A driver borrows the store until close.

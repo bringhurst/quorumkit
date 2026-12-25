@@ -42,7 +42,7 @@ std::string EncodeGeneration(const Options& options, std::string_view format, ui
                              const Checkpoint& checkpoint, const Disk& disk);
 Generation RecoverGeneration(const Options& options, std::string_view format, std::string_view image);
 
-enum class Kind : uint8_t { kPrepare, kPromise, kAccept, kAccepted, kDecision, kPreempted };
+enum class Kind : uint8_t { kPrepare, kPromise, kAccept, kAccepted, kDecision, kPreempted, kVotePage, kFetchVotes };
 
 // One checkpoint offered by one promise. The source and ballot also
 // identify the only peers that can serve and fetch its pages.
@@ -64,6 +64,9 @@ struct Message {
   Entry entry = {};
   Votes votes = {};
   std::optional<CopyId> copy = std::nullopt;
+
+  // A vote page starts after slot and belongs to a promise through last.
+  Slot last = 0;
 };
 
 std::string EncodeImage(const Options& options, const Disk& disk);

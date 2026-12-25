@@ -6,6 +6,8 @@
 #include <string>
 #include <variant>
 
+#include "pages.hpp"
+
 namespace quorumkit::paxos {
 namespace {
 
@@ -58,6 +60,53 @@ void PromisedCopy() {
   offer.votes.clear();
   offer.copy->cut = kMaxSlots + 1;
   reject();
+}
+
+void VotePages() {
+  // A gap after slot 257 costs no room in the first page. The next
+  // request names 257 and the second page contains only slot 300.
+  const std::string format(kMaxFormatBytes, 'f');
+  const Options b{std::string(kMaxGroupBytes, 'g'), 1, kB.quorum, format};
+  const Options c{b.group, 2, kB.quorum, format};
+  const Pinned state(1, 3, 7, {1, "Ada"});
+  PinnedVotes pin{3, {}, state.Id()};
+  for (Slot slot = 2; slot <= 257; ++slot) {
+    pin.votes.emplace(slot, Vote{1, std::string(kMaxCommandBytes, 's')});
+  }
+  pin.votes.emplace(300, Vote{2, Marker{2}});
+  assert(!pin.Read(6, 0) && !pin.Read(3, 258) && !pin.Read(3, 300));
+
+  auto first = pin.Read(3, 0).value();
+  const auto packet = EncodeMessage(b, first, format);
+  assert(packet.size() == kMaxCheckpointPacketBytes);
+  const auto reply = DecodeMessage(c, 1, packet, format).value();
+  assert(reply.votes.size() == 256 && reply.last == 300);
+  assert(!DecodeMessage(c, 1, packet + "x", format));
+  assert(!DecodeMessage(c, 1, EncodeMessage(b, first)));
+  first.votes.erase(2);
+  assert(!DecodeMessage(c, 1, EncodeMessage(b, first, format), format));
+
+  const auto request = EncodeMessage(c, {Kind::kFetchVotes, 3, 257}, format);
+  assert(DecodeMessage(b, 2, request, format).value().slot == 257);
+  assert(!DecodeMessage(b, 0, request, format));
+  assert(!DecodeMessage(b, 2, EncodeMessage(c, {Kind::kFetchVotes, 6, 0}, format), format));
+  assert(!DecodeMessage(b, 2, EncodeMessage(c, {Kind::kFetchVotes, 4, 257}, format), format));
+
+  const auto tail = pin.Read(3, 257).value();
+  Row row{reply.votes, reply.copy, reply.last};
+  assert(row.More());
+  auto wrong = tail;
+  wrong.slot = 258;
+  assert(!row.Append(wrong));
+  wrong = tail;
+  wrong.copy->generation++;
+  assert(!row.Append(wrong));
+  wrong = tail;
+  wrong.last = 301;
+  assert(!row.Append(wrong));
+  assert(!DecodeMessage(c, 1, EncodeMessage(b, wrong, format), format));
+  assert(row.Append(tail) && !row.More() && !row.Append(tail));
+  assert(std::get<Marker>(row.votes.at(300).entry).origin == 2);
 }
 
 void ReplaceDuringTransfer() {
@@ -167,6 +216,7 @@ void Size(size_t length) {
 
 int main() {
   quorumkit::paxos::PromisedCopy();
+  quorumkit::paxos::VotePages();
   quorumkit::paxos::ReplaceDuringTransfer();
   quorumkit::paxos::ChangeBallot();
   quorumkit::paxos::Damage();
