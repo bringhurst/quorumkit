@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "adler32.hpp"
+#include "entry.hpp"
 #include "record_header.hpp"
 #include "record_io.hpp"
 
@@ -14,36 +15,6 @@ namespace {
 using bytes::InvalidPacket;
 using bytes::Reader;
 using bytes::Writer;
-
-void WriteEntry(Writer& out, const Entry& entry) {
-  if (const auto* command = std::get_if<std::string>(&entry)) {
-    out.Byte(1);
-    out.Bytes(*command);
-  } else if (const auto* marker = std::get_if<Marker>(&entry)) {
-    out.Byte(2);
-    out.Long(marker->origin);
-  } else {
-    out.Byte(0);
-  }
-}
-
-Entry ReadEntry(Reader& in, Ballot ballot) {
-  switch (in.Byte()) {
-    case 0:
-      return std::monostate{};
-    case 1:
-      return in.Bytes(kMaxCommandBytes);
-    case 2: {
-      const auto origin = in.Number();
-      if (origin == 0 || origin > ballot) {
-        throw InvalidPacket();
-      }
-      return Marker{origin};
-    }
-    default:
-      throw InvalidPacket();
-  }
-}
 
 Slot ReadSlot(Reader& in, Slot last) {
   const auto slot = in.Number();

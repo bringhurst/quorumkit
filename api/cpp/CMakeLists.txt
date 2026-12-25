@@ -29,6 +29,7 @@ if(TARGET QuorumKit::BPConC)
 endif()
 
 add_library(quorumkit_paxos STATIC
+  src/paxos/batch.cpp
   src/paxos/driver.cpp
   src/paxos/group.cpp
   src/paxos/records.cpp

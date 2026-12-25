@@ -29,10 +29,6 @@ class Driver::State {
   enum class Open { kCreate, kReopen };
 
   State(Group options, Store& store, Open open) : options_(std::move(options)), lease_(store) {
-    if (options_.checkpoint_format && (Format().empty() || Format().size() > kMaxFormatBytes)) {
-      throw std::invalid_argument("Invalid Paxos checkpoint format");
-    }
-
     const auto image = store.Load();
     if (open == Open::kCreate) {
       if (image) {
@@ -281,9 +277,7 @@ class Driver::State {
     }
   }
 
-  std::string_view Format() const {
-    return options_.checkpoint_format ? std::string_view(*options_.checkpoint_format) : std::string_view{};
-  }
+  std::string_view Format() const { return options_.Format(); }
 
   Slot NextSlot() const {
     CheckRunning();
@@ -382,12 +376,7 @@ class Driver::State {
   bool OpenSlot(Slot slot) const { return checkpoint_.cut < slot && slot <= LastOpenSlot(checkpoint_.cut); }
 
   quorumkit_paxos_vote_action Accept(Slot slot, Ballot ballot, const Entry& entry) {
-    const auto old = disk_.accepted.find(slot);
-    const bool present = old != disk_.accepted.end();
-    const auto previous = present ? old->second.ballot : 0;
-    const bool same = present && old->second.entry == entry;
-
-    const auto action = quorumkit_paxos_check_vote(checkpoint_.cut, slot, disk_.promised, previous, ballot, same);
+    const auto action = CheckVote(disk_, checkpoint_.cut, slot, ballot, entry);
     if (action != QUORUMKIT_PAXOS_SAVE) {
       return action;
     }

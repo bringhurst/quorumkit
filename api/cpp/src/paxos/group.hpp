@@ -17,6 +17,7 @@ class Group {
   Group(Options options);
   Group(FamilyOptions options);
 
+  std::string_view Format() const;
   std::string Version(std::string_view format) const;
   bool Prepared(const std::map<Peer, Row>& promises) const;
   Peer Select(Ballot ballot, std::span<const quorumkit_paxos_promise> replies) const;

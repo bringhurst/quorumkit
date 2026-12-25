@@ -15,6 +15,10 @@ bytes::Writer Start(const Group& group) {
     throw std::invalid_argument("Invalid Paxos group or peer");
   }
 
+  if (group.checkpoint_format && (group.Format().empty() || group.Format().size() > kMaxFormatBytes)) {
+    throw std::invalid_argument("Invalid Paxos checkpoint format");
+  }
+
   bytes::Writer out;
   out.Bytes(group.name);
   out.Long(group.size);
@@ -65,6 +69,10 @@ Group::Group(FamilyOptions options)
 
   overhead = kFamilyPrefix.size() + (out.data.size() - before) - 2 * sizeof(uint64_t);
   identity = std::move(out.data);
+}
+
+std::string_view Group::Format() const {
+  return checkpoint_format ? std::string_view(*checkpoint_format) : std::string_view{};
 }
 
 std::string Group::Version(std::string_view format) const {

@@ -34,6 +34,16 @@ struct Disk {
   Votes accepted;
 };
 
+// Both a live request and a vote on disk need the same entry comparison.
+inline quorumkit_paxos_vote_action CheckVote(const Disk& disk, Slot cut, Slot slot, Ballot ballot, const Entry& entry) {
+  const auto old = disk.accepted.find(slot);
+  const bool present = old != disk.accepted.end();
+  const auto previous = present ? old->second.ballot : 0;
+  const bool same = present && old->second.entry == entry;
+
+  return quorumkit_paxos_check_vote(cut, slot, disk.promised, previous, ballot, same);
+}
+
 struct Generation {
   uint64_t number;
   Checkpoint checkpoint;
