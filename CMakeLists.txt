@@ -68,4 +68,5 @@ endif()
 
 if(BUILD_TESTING)
   add_test(NAME quorumkit-native COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/test.sh")
+  set_tests_properties(quorumkit-native PROPERTIES ENVIRONMENT "QUORUMKIT_BUILD_BPCON=${QUORUMKIT_BUILD_BPCON}")
 endif()

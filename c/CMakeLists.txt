@@ -1,3 +1,5 @@
+option(QUORUMKIT_BUILD_BPCON "Check signed BPCon decisions with OpenSSL" OFF)
+
 find_program(QUORUMKIT_LEAN lean REQUIRED)
 find_program(QUORUMKIT_LAKE lake REQUIRED)
 find_package(Threads REQUIRED)
@@ -29,18 +31,29 @@ endforeach()
 file(CREATE_LINK "${quorumkit_root}/lean" "${lean_workspace}/lean" SYMBOLIC)
 
 file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/*.lean")
-set(lean_archive "${lean_workspace}/.lake/build/lib/libquorumkit_QuorumKit.a")
+set(lean_targets QuorumKit)
+set(protocols Abd Paxos FastPaxos RingPaxos Raft)
+if(QUORUMKIT_BUILD_BPCON)
+  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+  list(APPEND lean_targets BPConNative)
+  list(APPEND protocols BPCon)
+endif()
+
+set(lean_archives "")
+foreach(name IN LISTS lean_targets)
+  list(APPEND lean_archives "${lean_workspace}/.lake/build/lib/libquorumkit_${name}.a")
+endforeach()
 set(lean_runtime "${lean_libdir}/${CMAKE_SHARED_LIBRARY_PREFIX}leanshared${CMAKE_SHARED_LIBRARY_SUFFIX}")
 
 add_custom_command(
-  OUTPUT "${lean_archive}"
-  COMMAND "${QUORUMKIT_LAKE}" build
+  OUTPUT ${lean_archives}
+  COMMAND "${QUORUMKIT_LAKE}" build ${lean_targets}
   DEPENDS ${lean_config} ${lean_sources}
   WORKING_DIRECTORY "${lean_workspace}"
   VERBATIM
 )
 
-add_custom_target(quorumkit_lean_build DEPENDS "${lean_archive}")
+add_custom_target(quorumkit_lean_build DEPENDS ${lean_archives})
 
 add_library(quorumkit_native SHARED
   src/runtime/initialize.c
@@ -62,22 +75,38 @@ target_include_directories(quorumkit_native PUBLIC
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
 target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/include")
-target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
+target_link_libraries(quorumkit_native PRIVATE ${lean_archives} "${lean_runtime}" Threads::Threads)
+
+if(QUORUMKIT_BUILD_BPCON)
+  target_sources(quorumkit_native PRIVATE src/bpcon/verify.c)
+  target_compile_definitions(quorumkit_native PRIVATE QUORUMKIT_BUILD_BPCON)
+  target_link_libraries(quorumkit_native PRIVATE OpenSSL::Crypto)
+endif()
 
 # All protocols share one Lean runtime and one process initializer.
-foreach(protocol Abd Paxos FastPaxos RingPaxos Raft)
+set(protocol_targets "")
+foreach(protocol IN LISTS protocols)
   string(TOLOWER "${protocol}" name)
   add_library(quorumkit_${name}_c INTERFACE)
   set_target_properties(quorumkit_${name}_c PROPERTIES EXPORT_NAME ${protocol}C)
   target_link_libraries(quorumkit_${name}_c INTERFACE quorumkit_native)
   add_library(QuorumKit::${protocol}C ALIAS quorumkit_${name}_c)
+  list(APPEND protocol_targets quorumkit_${name}_c)
 endforeach()
 
 # The Lean archive is an implementation detail of the C library.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  set(abi_file "${CMAKE_CURRENT_SOURCE_DIR}/abi.txt")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${abi_file}")
-  file(STRINGS "${abi_file}" symbols)
+  set(abi_files "${CMAKE_CURRENT_SOURCE_DIR}/abi.txt")
+  if(QUORUMKIT_BUILD_BPCON)
+    list(APPEND abi_files "${CMAKE_CURRENT_SOURCE_DIR}/bpcon-abi.txt")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${abi_files})
+
+  set(symbols "")
+  foreach(abi_file IN LISTS abi_files)
+    file(STRINGS "${abi_file}" names)
+    list(APPEND symbols ${names})
+  endforeach()
   set(exports "${CMAKE_CURRENT_BINARY_DIR}/quorumkit.exports")
 
   if(APPLE)
@@ -100,10 +129,13 @@ if(QUORUMKIT_INSTALL)
     set_target_properties(quorumkit_native PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
-  install(TARGETS quorumkit_native quorumkit_abd_c quorumkit_paxos_c quorumkit_fastpaxos_c
-                  quorumkit_ringpaxos_c quorumkit_raft_c
+  install(TARGETS quorumkit_native ${protocol_targets}
           EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-  install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" PATTERN "bpcon.h" EXCLUDE)
+  if(QUORUMKIT_BUILD_BPCON)
+    install(FILES include/quorumkit/bpcon.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit")
+  endif()
+
   install(FILES "${lean_runtime}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(FILES "${lean_prefix}/LICENSE" "${lean_prefix}/LICENSES"
           DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/QuorumKit/Lean")

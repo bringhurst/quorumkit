@@ -17,7 +17,8 @@ export ASAN_OPTIONS="use_sigaltstack=0${ASAN_OPTIONS:+:${ASAN_OPTIONS}}"
 readonly LEAKS="suppressions=${PWD}/tests/lsan.supp"
 export LSAN_OPTIONS="${LEAKS}${LSAN_OPTIONS:+:${LSAN_OPTIONS}}"
 
-cmake -S tests -B "${OUT}/native" -DCMAKE_BUILD_TYPE=Debug
+cmake -S tests -B "${OUT}/native" -DCMAKE_BUILD_TYPE=Debug \
+  -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}"
 cmake --build "${OUT}/native" --parallel 4
 ctest --test-dir "${OUT}/native" --output-on-failure --no-tests=error
 

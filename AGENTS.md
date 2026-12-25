@@ -38,7 +38,11 @@ machine only after the vote survives a crash.
   to sign. `sameSubject` in `BPCon/History/Native.lean` proves that
   one body has one meaning. `Signatures.learned` connects a successful
   check to the learner. Follow the byte fixture in `HistoryTests.Signed`.
-  Keep these rules out of the crash protocols' native archive.
+  `QUORUMKIT_BUILD_BPCON=ON ./test.sh` adds the `BPConNative` archive
+  and OpenSSL to the C library. Keep the crash protocols independent.
+  `c/src/bpcon/verify.c` checks every Ed25519 signature with the trusted
+  voter keys. `bpcon_c` reads a Go fixture and `bpcon_sign` signs a
+  full 64-voter receipt. Check the optional exports in `c/bpcon-abi.txt`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
   `Specification/Consensus.lean` asks what two learners can announce

@@ -7,6 +7,19 @@ name = "QuorumKit"
 srcDir = "lean"
 defaultFacets = ["static"]
 
+# A separate archive keeps the crash protocols independent of BPCon.
+[[lean_lib]]
+name = "BPConNative"
+srcDir = "lean"
+roots = ["QuorumKit.BPCon"]
+globs = [
+  "QuorumKit.BPCon.Quorum",
+  "QuorumKit.BPCon.Justification",
+  "QuorumKit.BPCon.Acceptor",
+  "QuorumKit.BPCon.Native",
+]
+defaultFacets = ["static"]
+
 [[lean_lib]]
 name = "HistoryTests"
 srcDir = "tests/lean"
