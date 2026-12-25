@@ -2,7 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
-import QuorumKit.BPCon.History.Reports
+import QuorumKit.BPCon.History.Records
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
@@ -35,6 +35,8 @@ private def allowedImport (source target : Name) : Bool :=
   else if foundation source then foundation target
   else if specification source then foundation target || specification target
   else if source == `QuorumKit && Name.isPrefixOf `QuorumKit.BPCon target then false
+  else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
+      Name.isPrefixOf `QuorumKit.BPCon.Native target then true
   else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
@@ -49,6 +51,12 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon.History.PCon
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon.Native
+#guard !allowedImport `QuorumKit `QuorumKit.BPCon.Native.Records
+#guard !allowedImport `QuorumKit.BPCon.Native.Records `QuorumKit.BPCon.History.Records
+#guard !allowedImport `QuorumKit.BPCon.Acceptor `QuorumKit.BPCon.Native.Records
+#guard !allowedImport `QuorumKit.BPCon.Native.Records `QuorumKit.Paxos.Native
+#guard allowedImport `QuorumKit.BPCon.Native `QuorumKit.BPCon.Native.Records
+#guard allowedImport `QuorumKit.BPCon.Native.Records `QuorumKit.BPCon.Native.Encoding
 #guard !allowedImport `QuorumKit.BPCon.Native `QuorumKit.BPCon.History.Native
 #guard !allowedImport `QuorumKit.BPCon.Acceptor `QuorumKit.BPCon.Native
 #guard allowedImport `QuorumKit.BPCon.Native `QuorumKit.BPCon.Acceptor

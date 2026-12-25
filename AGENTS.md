@@ -38,8 +38,13 @@ machine only after the vote survives a crash.
   approval issues an instruction. `Run.move` in `Refinement.lean`
   checks each event against PCon. `HistoryTests.BPCon` loses the
   votes and recovers without the faulty signer.
-  `BPCon/Native.lean` rebuilds the bytes a learner expects each voter
-  to sign. `sameSubject` in `BPCon/History/Native.lean` proves that
+  `BPCon/Native/Encoding.lean` rebuilds the bytes each voter signs.
+  `Native/Records.lean` reads reports and voter images. Check the whole
+  record, including the drawing and seat. `History/Records.lean` proves
+  `reopen` for a store that returns its latest complete image. Run
+  `HistoryTests.Images` to cut a vote and two approvals at every byte.
+  Keep the C entry points in `BPCon/Native.lean`.
+  `sameSubject` in `BPCon/History/Native.lean` proves that
   one body has one meaning. `Signatures.learned` connects a successful
   check to the learner. Follow the byte fixture in `HistoryTests.Signed`.
   `QUORUMKIT_BUILD_BPCON=ON ./test.sh` adds the `BPConNative` archive
