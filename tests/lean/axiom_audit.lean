@@ -2,7 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
-import QuorumKit.BPCon.History.PCon
+import QuorumKit.BPCon.History.Justification
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
@@ -34,9 +34,8 @@ private def allowedImport (source target : Name) : Bool :=
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if foundation source then foundation target
   else if specification source then foundation target || specification target
-  else if Name.isPrefixOf `QuorumKit.BPCon.History source then
-    Name.isPrefixOf `QuorumKit.BPCon.History target || foundation target || specification target
-  else [`QuorumKit.ABD, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
+  else if source == `QuorumKit && Name.isPrefixOf `QuorumKit.BPCon target then false
+  else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -48,6 +47,11 @@ private def allowedImport (source target : Name) : Bool :=
 
 -- Each protocol can use the same math. Its rules and proofs stay local.
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon.History.PCon
+#guard !allowedImport `QuorumKit `QuorumKit.BPCon
+#guard !allowedImport `QuorumKit.BPCon.Justification `QuorumKit.BPCon.History.PCon
+#guard !allowedImport `QuorumKit.BPCon.Justification `QuorumKit.Paxos.Quorum
+#guard !allowedImport `QuorumKit.BPCon.Quorum `QuorumKit.Specification.Consensus
+#guard allowedImport `QuorumKit.BPCon.History.Justification `QuorumKit.BPCon.Justification
 #guard !allowedImport `QuorumKit.BPCon.History.PCon `QuorumKit.Paxos.History.Agreement
 #guard !allowedImport `QuorumKit.Paxos.History `QuorumKit.BPCon.History.PCon
 #guard !allowedImport `QuorumKit.BPCon.Native `QuorumKit.BPCon.History.PCon
