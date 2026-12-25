@@ -85,6 +85,39 @@ private theorem Recorded.sound (run : Recorded log) : Sound log := by
         exact ⟨vote, by simp [same], UInt64.le_trans earlier (UInt64.le_trans limit higher)⟩
       · exact ⟨w, by simpa [same] using latest, earlier⟩
 
+/-- Can a restarted owner issue a different command in its old ballot?
+The owner saves its own vote first. If the disk has moved on, the old
+ballot fails the promise check. Otherwise the retry must match the vote. -/
+theorem Recorded.one_vote (run : Recorded log) {s : Slot} {p q : Vote α}
+    (first : (s, p) ∈ log.votes) (second : (s, q) ∈ log.votes)
+    (same : p.ballot = q.ballot) : p = q := by
+  induction run generalizing p q with
+  | empty => contradiction
+  | prepare _ _ ih => exact ih first second same
+  | @accept before after slot vote prior saved ih =>
+    by_cases here : s = slot
+    · subst slot
+      have retry : ∀ v, (s, v) ∈ before.votes → v.ballot = vote.ballot → v = vote := by
+        intro v sent equal
+        obtain ⟨latest, found, lower⟩ := prior.sound.covers s v sent
+        obtain ⟨recorded, upper⟩ := prior.sound.latest s latest found
+        have floor := (accept_keeps_floor saved).1
+        have matchBallot : latest.ballot = vote.ballot :=
+          UInt64.le_antisymm (UInt64.le_trans upper floor) (equal ▸ lower)
+        have previous := ih sent recorded (equal.trans matchBallot.symm)
+        have copy : latest = vote := by
+          simp [Acceptor.accept, canAccept, found, matchBallot] at saved
+          exact saved.1.2
+        exact previous.trans copy
+
+      simp only [List.mem_cons, Prod.mk.injEq, true_and] at first second
+      rcases first with rfl | old <;> rcases second with rfl | other
+      · rfl
+      · exact (retry _ other same.symm).symm
+      · exact retry _ old same
+      · exact ih old other same
+    · exact ih (by simpa [here] using first) (by simpa [here] using second) same
+
 /-- A promise reports a real, lower vote whenever the slot is occupied.
 Every lower vote in the entire history was already covered at that cut. -/
 structure Report (log : Local α) (b : Ballot) (image : Acceptor α) : Prop where

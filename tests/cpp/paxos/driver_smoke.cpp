@@ -96,6 +96,54 @@ void HoleBeforeAChosenSlot() {
   assert(a.GetStatus().phase == Phase::kFollower);
 }
 
+// A loses its prepare reply for ballot 1. B prepares ballot 2 and votes
+// alone for Shirley. When A tries again, which replies count at ballot 4?
+void LatePromise() {
+  std::string first, second, third;
+  const Options a{"moon", 0, {3, 2, 2}};
+  const Options b{"moon", 1, a.quorum};
+  Driver c({"moon", 2, a.quorum}, Store(third));
+  Step stale;
+  {
+    Driver leader(a, Store(first));
+    stale = c.Receive(0, To(leader.Prepare(), 2));
+  }
+
+  Step pending;
+  {
+    Driver other(b, Store(second));
+    const auto answer = c.Receive(1, To(other.Prepare(), 2));
+    assert(other.Receive(2, To(answer, 1)).outgoing.empty());
+    const auto choice = other.Submit("Shirley");
+    assert(choice.ready.empty());
+
+    Driver back(a, Store(first), first);
+    const auto prepare = back.Prepare();
+    assert(back.GetStatus().ballot == 4);
+    assert(back.Receive(2, To(stale, 0)).outgoing.empty());
+    assert(back.GetStatus().phase == Phase::kPreparing);
+
+    const auto late = other.Receive(0, To(prepare, 1));
+    const auto fresh = c.Receive(0, To(prepare, 2));
+    assert(back.Receive(2, To(fresh, 0)).outgoing.empty());
+    assert(back.GetStatus().phase == Phase::kLeader);
+    assert(back.Receive(1, To(late, 0)).outgoing.empty());
+    pending = back.Submit("Steve");
+    assert(pending.submitted == 1);
+    assert(other.Receive(0, To(pending, 1)).outgoing.size() == 1);
+  }
+
+  // B can answer the duplicate after restart. A is still down. C must
+  // recover Steve from B, even if neither acknowledgment reached A.
+  Driver voter(b, Store(second), second);
+  assert(voter.Receive(0, To(pending, 1)).outgoing.size() == 1);
+  const auto promise = voter.Receive(2, To(c.Prepare(), 1));
+  const auto copies = c.Receive(1, To(promise, 2));
+  const auto ack = voter.Receive(2, To(copies, 1));
+  const auto recovered = c.Receive(1, To(ack, 2));
+  assert(recovered.ready.size() == 1 && recovered.ready[0].command == "Steve");
+}
+
 void FlexibleQuorums() {
   std::string first, second, third, fourth;
   const quorumkit_paxos_configuration quorum{5, 4, 2};
@@ -185,6 +233,7 @@ void CheckIdentity() {
 int main() {
   LostDecision();
   HoleBeforeAChosenSlot();
+  LatePromise();
   FlexibleQuorums();
   FailedWrite(false);
   FailedWrite(true);

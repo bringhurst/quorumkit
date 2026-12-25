@@ -95,22 +95,59 @@ shows the previous name. What could we print? Wait for slot 1. If a new
 leader finds no vote there in its prepare quorum, it can propose a no-op.
 That fills the hole and leaves the sign alone.
 
-[The log proof][log] assumes each peer applies a consecutive list of
-chosen values starting at slot 1. Agreement in each slot gives us the
-same [prefix property][prefix] we use for [Raft](../raft/index.md).
+[Follow the printer][delivery]. It can hear the answer to any slot.
+It prints only the next one. That gives [the log proof][log] a consecutive
+list of chosen values starting at slot 1. Agreement in each slot gives
+us the same [prefix property][prefix] we use for [Raft](../raft/index.md).
 A shorter list matches the beginning of a longer one.
+
+## What survives the takeover?
+
+```sh
+lake build HistoryTests.Takeover
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target paxos_cpp
+./build/drawing/paxos_cpp
+```
+
+Compare [the proof run][takeover] with `HoleBeforeAChosenSlot` in the
+[C++ test][driver-tests]. Predict what B will report in its promise for 3.
+
+| Event | What to look for |
+| --- | --- |
+| A and B promise 1 | A freezes those two images. |
+| A saves Shirley in slot 1 | Its accept to B stays in the network. |
+| A and B save an empty command in slot 2 | A learns the command. The printer waits. |
+| C and B promise 3 | B reports just slot 2. C reports no votes. |
+| C fills slot 1 and adopts slot 2 | C saves both local votes before sending the batch. The model lists the votes separately. |
+| B answers for slot 2 first | C still needs slot 1. Its next answer releases a no-op and then the empty command. |
+
+Try delivering Shirley to B now. The promise for 3 rules it out. See
+`LatePromise` for a restart that leaves two replies for A in flight.
+One belongs to an old ballot. The other arrives after A froze its table.
 
 ## What did we prove?
 
-Read `Execution` in [the agreement proof][agreement]. Membership stays
-fixed. Each peer follows the disk rules through every restart. Messages
-can arrive late, arrive twice or disappear. Every vote comes from a real
-proposal. Every proposal uses genuine promises. The ballot owner keeps
-one value per slot even across crashes.
+Start at `Reached.start` in [the step model][steps]. The group passes
+the intersection test once. Each step records a save, freezes a table
+of replies or restarts a peer. The network can repeat a saved reply,
+delay it or lose it. Follow `Reached.execution` in [the proof][reachable].
+It builds the premises of `Execution` in [the agreement proof][agreement].
 
-Under those assumptions two chosen values in one slot agree. The proof
-needs no clock. It leaves progress open. Two impatient cashiers can keep
-starting higher ballots before either collects enough votes.
+The ballot number names a single owner. Every accept traces back to
+a vote saved there. `Recorded.one_vote` shows that an owner can never
+save a second value at that ballot and slot. The table behind the vote
+consists of real promises. Two chosen values in one slot must agree.
+
+The model assumes honest peers, authentic messages, one owner per disk
+and recovery of a complete image. It allows delivery of any earlier
+saved evidence. The C++ tests compare particular runs. The host still
+has to save before sending and authenticate the sender. Printing a slot
+once in a run leaves the application responsible for recognizing a
+customer's repeated order after a crash.
+
+The proof needs no clock. It leaves progress open. Two impatient cashiers
+can keep starting higher ballots before either collects enough votes.
 
 [Run the shop in C++](./shop.md) and cut the power before a vote gets back.
 For small examples of individual rules, read [the Lean tests][tests].
@@ -126,6 +163,11 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [selection]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Selection.lean
 [agreement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Agreement.lean
 [log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Log.lean
+[steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Steps.lean
+[reachable]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Reachable.lean
+[delivery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Delivery.lean
+[takeover]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Takeover.lean
+[driver-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/driver_smoke.cpp
 [prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Paxos.lean
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
