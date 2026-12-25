@@ -83,6 +83,8 @@ same request. A busy peer rejects another caller. A crash loses the
 pending request. Reopen the original disk and treat the outcome as unknown.
 Another `beginWrite` can overwrite a later name.
 
+What if Bo wants to write too? [Race two writers](./writers.md).
+
 [example]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/sign.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/Register.java
 [store]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/Store.java

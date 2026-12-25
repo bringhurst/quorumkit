@@ -84,7 +84,8 @@ public final class Register<T> implements AutoCloseable {
     int saved = image.isPresent() ? Long.BYTES + Integer.BYTES + disk.length : 0;
 
     var request = ByteBuffer.allocate(Math.addExact(header, saved));
-    request.putInt(name.length).put(name).putLong(group.size()).putLong(group.writer());
+    request.putInt(name.length).put(name).putLong(group.size());
+    request.putLong(group.writer().orElse(-1));
     request.putInt(value.length).put(value).putInt(format.length).put(format);
     if (image.isPresent()) {
       request.putLong(image.orElseThrow().generation()).putInt(disk.length).put(disk);
@@ -116,7 +117,8 @@ public final class Register<T> implements AutoCloseable {
     return event(READ, 0, () -> new byte[0]);
   }
 
-  /// Reserve a new version. Wait for [Step#written] before sending a receipt.
+  /// A sole writer reserves a new version immediately. In a multi-writer group the first step
+  /// queries a majority. Wait for [Step#written] before sending a receipt.
   ///
   /// @param value new contents, up to 65,536 encoded bytes
   /// @return the first step, possibly including the receipt
@@ -124,7 +126,7 @@ public final class Register<T> implements AutoCloseable {
   /// @throws IOException if the pair could not be saved
   public Step<T> beginWrite(T value) throws IOException {
     checkIdle();
-    if (group.writer() != peer) {
+    if (group.writer().orElse(peer) != peer) {
       throw new IllegalStateException("Only the designated writer can change the sign");
     }
 

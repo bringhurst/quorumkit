@@ -103,6 +103,11 @@ class Sign {
 }
 ```
 
+For [two writers](../website/docs/java/writers.md), create a separate
+register with `Abd.multiWriter("shop-sign", 3)`. Each writer asks a
+majority before reserving a counter. A peer number breaks a tie.
+Keep one live copy of each peer and its disk.
+
 With several doors, keep the request number in `step.started()`. Send
 each `step.outgoing()` packet to its destination. Call `receive` there
 with the authenticated sender. Keep serving the other doors while a
