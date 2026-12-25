@@ -58,10 +58,11 @@ theorem proposal_value {c : Configuration} {replies : List (Promise α)} {fresh 
 
 /-- A single occupied reply rules out the proposer's fresh value as a
 fallback. The selected vote can come from another peer. -/
-theorem selection {c : Configuration} {replies : List (Promise α)} {fresh : α} {p : Vote α}
-    (issued : propose c p.ballot replies fresh = some p) {reply : Promise α} (fromPeer : reply ∈ replies)
+theorem highest_value {replies : List (Promise α)} {fresh value : α}
+    (selected : value = ((highest (replies.filterMap Promise.accepted)).map Vote.value).getD fresh)
+    {reply : Promise α} (fromPeer : reply ∈ replies)
     {prior : Vote α} (occupied : reply.accepted = some prior) :
-    ∃ r ∈ replies, ∃ v, r.accepted = some v ∧ prior.ballot ≤ v.ballot ∧ p.value = v.value := by
+    ∃ r ∈ replies, ∃ v, r.accepted = some v ∧ prior.ballot ≤ v.ballot ∧ value = v.value := by
   have member : prior ∈ replies.filterMap Promise.accepted :=
     List.mem_filterMap.mpr ⟨reply, fromPeer, occupied⟩
   cases chosen : highest (replies.filterMap Promise.accepted) with
@@ -72,6 +73,12 @@ theorem selection {c : Configuration} {replies : List (Promise α)} {fresh : α}
     obtain ⟨actual, bounds⟩ := highest_spec chosen
     obtain ⟨r, present, vote⟩ := List.mem_filterMap.mp actual
     refine ⟨r, present, best, vote, bounds prior member, ?_⟩
-    simpa [chosen] using (proposal_source issued).2
+    simpa [chosen] using selected
+
+theorem selection {c : Configuration} {replies : List (Promise α)} {fresh : α} {p : Vote α}
+    (issued : propose c p.ballot replies fresh = some p) {reply : Promise α} (fromPeer : reply ∈ replies)
+    {prior : Vote α} (occupied : reply.accepted = some prior) :
+    ∃ r ∈ replies, ∃ v, r.accepted = some v ∧ prior.ballot ≤ v.ballot ∧ p.value = v.value :=
+  highest_value (proposal_source issued).2 fromPeer occupied
 
 end QuorumKit.Paxos.History

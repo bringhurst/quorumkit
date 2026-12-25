@@ -35,6 +35,16 @@ structure Execution (α : Type) [DecidableEq α] where
   prepare : ∀ s p, issued s p → ∃ replies fresh,
     (∀ r ∈ replies, Reported logs s p.ballot r) ∧ propose config p.ballot replies fresh = some p
 
+theorem supporter_saved {logs : Peer → Local α} {s : Slot} {p : Vote α}
+    {replies : List (Peer × Vote α)}
+    (authentic : ∀ r ∈ replies, (s, r.2) ∈ (logs r.1).votes) :
+    ∀ peer ∈ supporters p replies, (s, p) ∈ (logs peer).votes := by
+  intro peer counted
+  obtain ⟨⟨id, vote⟩, delivered, equal⟩ := List.mem_filterMap.mp counted
+  simp at equal
+  obtain ⟨rfl, rfl⟩ := equal
+  exact authentic _ delivered
+
 namespace Execution
 
 variable (run : Execution α) {s : Slot} {p q : Vote α}
@@ -48,12 +58,8 @@ theorem learned_chosen {replies : List (Peer × Vote α)}
     (authentic : ∀ r ∈ replies, (s, r.2) ∈ (run.logs r.1).votes)
     (observed : learned run.config p replies = true) : run.Chosen s p := by
   have quorum := (Bool.and_eq_true_iff.mp observed).2
-  refine ⟨supporters p replies, of_decide_eq_true (Bool.and_eq_true_iff.mp quorum).2, ?_⟩
-  intro peer counted
-  obtain ⟨⟨id, vote⟩, delivered, equal⟩ := List.mem_filterMap.mp counted
-  simp at equal
-  obtain ⟨rfl, rfl⟩ := equal
-  exact authentic _ delivered
+  exact ⟨supporters p replies, of_decide_eq_true (Bool.and_eq_true_iff.mp quorum).2,
+    supporter_saved authentic⟩
 
 theorem chosen_issued (chosen : run.Chosen s p) : run.issued s p := by
   obtain ⟨peers, enough, votes⟩ := chosen
@@ -65,37 +71,73 @@ theorem chosen_issued (chosen : run.Chosen s p) : run.issued s p := by
     omega
   | cons peer rest => exact run.source peer s p (votes _ List.mem_cons_self)
 
+end Execution
+
+/-- What does a quorum rule owe the induction? Every later prepare must
+reach a voter for `p`. Counts and named sets find that voter differently. -/
+structure Protected (logs : Peer → Local α) (issued : Slot → Vote α → Prop)
+    (s : Slot) (p : Vote α) : Prop where
+  recorded : ∀ peer, Recorded (logs peer)
+  source : ∀ peer v, (s, v) ∈ (logs peer).votes → issued s v
+  unique : ∀ q, issued s q → p.ballot = q.ballot → p.value = q.value
+  overlap : ∀ q, issued s q → p.ballot < q.ballot → ∃ (replies : List (Promise α)) (fresh : α),
+    (∀ r ∈ replies, Reported logs s q.ballot r) ∧
+    (∃ r ∈ replies, (s, p) ∈ (logs r.peer).votes) ∧
+    q.value = ((highest (replies.filterMap Promise.accepted)).map Vote.value).getD fresh
+
+namespace Protected
+
+variable {logs : Peer → Local α} {issued : Slot → Vote α → Prop} {s : Slot} {p q : Vote α}
+  (run : Protected logs issued s p)
+include run
+
 /-- The prepare quorum hits a voter for `p`. The maximum reply may come
 from another peer, so its ballot can lie strictly between `p` and `q`. -/
-private theorem predecessor (chosen : run.Chosen s p) (issued : run.issued s q)
-    (later : p.ballot < q.ballot) :
-    ∃ v, run.issued s v ∧ p.ballot ≤ v.ballot ∧ v.ballot < q.ballot ∧ q.value = v.value := by
-  obtain ⟨peers, enough, voters⟩ := chosen
-  obtain ⟨replies, fresh, authentic, proposed⟩ := run.prepare s q issued
-  have prepared := (proposal_source proposed).1
-
-  obtain ⟨peer, asked, voted⟩ := Configuration.intersect run.valid prepared enough
-  obtain ⟨r, present, rfl⟩ := List.mem_map.mp asked
+private theorem predecessor (sent : issued s q) (later : p.ballot < q.ballot) :
+    ∃ v, issued s v ∧ p.ballot ≤ v.ballot ∧ v.ballot < q.ballot ∧ q.value = v.value := by
+  obtain ⟨replies, fresh, authentic, ⟨r, present, voted⟩, selected⟩ := run.overlap q sent later
   obtain ⟨image, sent, projection⟩ := authentic r present
   have report := (run.recorded r.peer).report sent
-  obtain ⟨prior, found, lower⟩ := report.covers s p (voters _ voted) later
+  obtain ⟨prior, found, lower⟩ := report.covers s p voted later
 
   obtain ⟨best, member, v, highest, upper, value⟩ :=
-    selection proposed present (projection.symm.trans found)
+    highest_value selected present (projection.symm.trans found)
   obtain ⟨disk, saved, atSlot⟩ := authentic best member
   obtain ⟨accepted, earlier⟩ := ((run.recorded best.peer).report saved).origin s v (atSlot.trans highest)
-  exact ⟨v, run.source best.peer s v accepted, UInt64.le_trans lower upper, earlier, value⟩
+  exact ⟨v, run.source best.peer v accepted, UInt64.le_trans lower upper, earlier, value⟩
 
-theorem preserves {q : Vote α} (chosen : run.Chosen s p) (issued : run.issued s q)
-    (later : p.ballot ≤ q.ballot) : p.value = q.value := by
+theorem preserves {q : Vote α} (sent : issued s q) (later : p.ballot ≤ q.ballot) :
+    p.value = q.value := by
   by_cases equal : p.ballot = q.ballot
-  · exact run.owner s p q (run.chosen_issued chosen) issued equal
+  · exact run.unique q sent equal
 
-  obtain ⟨v, prior, lower, upper, same⟩ :=
-    run.predecessor chosen issued (UInt64.lt_of_le_of_ne later equal)
-  exact (preserves chosen prior lower).trans same.symm
+  obtain ⟨v, prior, lower, upper, same⟩ := run.predecessor sent (UInt64.lt_of_le_of_ne later equal)
+  exact (preserves prior lower).trans same.symm
 termination_by q.ballot.toNat
 decreasing_by exact UInt64.lt_iff_toNat_lt.mp upper
+
+end Protected
+
+namespace Execution
+
+variable (run : Execution α) {s : Slot} {p q : Vote α}
+
+theorem protects (chosen : run.Chosen s p) : Protected run.logs run.issued s p where
+  recorded := run.recorded
+  source := fun peer => run.source peer s
+  unique := fun q => run.owner s p q (run.chosen_issued chosen)
+  overlap := by
+    intro q issued _
+    obtain ⟨peers, enough, voters⟩ := chosen
+    obtain ⟨replies, fresh, authentic, proposed⟩ := run.prepare s q issued
+    obtain ⟨prepared, value⟩ := proposal_source proposed
+    obtain ⟨peer, asked, voted⟩ := Configuration.intersect run.valid prepared enough
+    obtain ⟨r, present, rfl⟩ := List.mem_map.mp asked
+    exact ⟨replies, fresh, authentic, ⟨r, present, voters _ voted⟩, value⟩
+
+theorem preserves {q : Vote α} (chosen : run.Chosen s p) (issued : run.issued s q)
+    (later : p.ballot ≤ q.ballot) : p.value = q.value :=
+  (run.protects chosen).preserves issued later
 
 theorem agreement (first : run.Chosen s p) (second : run.Chosen s q) : p.value = q.value := by
   rcases UInt64.le_total p.ballot q.ballot with earlier | earlier
