@@ -94,7 +94,8 @@ class Bridge final : public quorumkit::java::Handle {
     kRead,
     kCreateWithCheckpoints,
     kReopenWithCheckpoints,
-    kSaveCheckpoint
+    kSaveCheckpoint,
+    kCatchUp
   };
 
   Step Run(Op op, Peer peer, std::string_view request) {
@@ -134,6 +135,8 @@ class Bridge final : public quorumkit::java::Handle {
         return driver_->BeginReadBarrier();
       case Op::kRetry:
         return driver_->Retry();
+      case Op::kCatchUp:
+        return driver_->CatchUp(peer);
       case Op::kSaveCheckpoint:
         driver_->SaveCheckpoint({driver_->GetStatus().delivered, std::string(request)});
         return {};
