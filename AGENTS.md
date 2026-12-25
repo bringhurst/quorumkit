@@ -44,9 +44,11 @@ machine only after the vote survives a crash.
   voter into `History/Recovery.lean` before changing the prepare rule.
   `History/Compaction.lean` records each cut at send time. Check every
   event against the full notebook in `History/Refinement.lean`.
-- `Paxos/Fast.lean` counts the votes each customer could have won in
-  the highest reported fast round. `Paxos/History/Fast.lean` finds the
-  voter shared by a prepare and two fast quorums. `HistoryTests.Fast`
+- `Paxos/Fast.lean` checks the highest round in a prepare. In a split
+  fast round count the votes each customer could have won. Follow the
+  common voter in `Paxos/History/Fast/Quorum.lean` through `pick_possible`
+  in `Fast/Selection.lean`. `Drawing.forces` in `Paxos/History/Fast.lean`
+  carries a winner through every higher prepare. `HistoryTests.Fast`
   tries every choice of counts on five peers. Keep direct Paxos, Fast
   and Ring separate in `tests/lean/axiom_audit.lean`.
 - `Paxos/Ring.lean` checks one unicast voting path. Keep the route with
