@@ -22,7 +22,7 @@ class Oracle {
   ReadBarrier Read(const Options& options) {
     const auto& disk = disks_.at(options.peer);
     const auto ballot = disk.promised;
-    const Slot slot = disk.accepted.empty() ? 1 : disk.accepted.rbegin()->first + 1;
+    const Slot slot = disk.accepted.empty() ? disk.copy.cut + 1 : disk.accepted.rbegin()->first + 1;
     Check(ballot != 0 && Owner(options, ballot), "Read without a local promise");
     Check(reads_.emplace(Key{slot, ballot}, completed_).second, "Read ticket reused");
     return {options.group, slot, ballot};
@@ -36,10 +36,11 @@ class Oracle {
 
     const auto ballot = reply->promised;
     const auto saved = promises_.find({ballot, from});
-    Check(saved != promises_.end() && saved->second == reply->accepted, "Promise disagrees with its saved votes");
+    Check(saved != promises_.end() && saved->second.votes == reply->accepted, "Promise disagrees with its saved votes");
+    Check(saved->second.copy == reply->copy, "Promise names the wrong checkpoint");
     auto& quorum = reports_[ballot];
     if (quorum.size() < options.quorum.prepare_count) {
-      quorum.emplace(from, reply->accepted);
+      quorum.emplace(from, saved->second);
     }
   }
 
@@ -47,7 +48,20 @@ class Oracle {
     auto next = Reference::Image(options, image);
     auto& old = disks_[options.peer];
     Check(old.promised <= next.promised, "Promise moved backwards");
+    if (options.checkpoint_format) {
+      Check(next.generation == old.generation + 1, "Disk skipped or repeated a generation");
+      Check(next.copy.cut >= old.copy.cut, "Cut moved backwards");
+      for (Slot slot = old.copy.cut + 1; slot <= next.copy.cut; ++slot) {
+        Check(decisions_.contains(slot), "Checkpoint skipped an unchosen slot");
+      }
+      const auto [copy, first] = states_.try_emplace(next.copy.cut, next.state);
+      Check(first || copy->second == next.state, "Different tills at the same cut");
+    }
+
     for (const auto& [slot, vote] : old.accepted) {
+      if (slot <= next.copy.cut) {
+        continue;
+      }
       Check(next.accepted.contains(slot), "Disk forgot a slot");
       Check(vote.ballot <= next.accepted.at(slot).ballot, "Vote moved backwards");
     }
@@ -55,9 +69,10 @@ class Oracle {
     // The proposer saves its own promise before sending a prepare.
     // Other peers can accept without first seeing that prepare.
     if (old.promised < next.promised && next.accepted == old.accepted) {
-      promises_.emplace(std::pair{next.promised, options.peer}, next.accepted);
+      const Report report{next.accepted, next.copy};
+      promises_.emplace(std::pair{next.promised, options.peer}, report);
       if (Owner(options, next.promised)) {
-        reports_[next.promised].emplace(options.peer, next.accepted);
+        reports_[next.promised].emplace(options.peer, report);
       }
     }
 
@@ -73,7 +88,7 @@ class Oracle {
       }
       const auto key = std::pair{slot, vote.ballot};
       if (Owner(options, vote.ballot)) {
-        Adoption(options, slot, vote);
+        Adoption(options, next.copy.cut, slot, vote);
       } else {
         Check(proposals_.contains(key), "Vote before the owner's proposal");
       }
@@ -107,6 +122,8 @@ class Oracle {
     completed_ = std::max(completed_, decision.slot);
   }
 
+  const Value& Choice(Slot slot) const { return decisions_.at(slot); }
+
   Slot LastChoice() const { return decisions_.empty() ? 0 : decisions_.rbegin()->first; }
 
   bool Chosen(const ReadBarrier& ticket) const {
@@ -121,15 +138,16 @@ class Oracle {
 
   // Paxos Made Simple, section 2.2. Freeze the first distinct promises.
   // A late promise can contain a different vote for this slot.
-  void Adoption(const Options& options, Slot slot, const Vote& proposal) const {
+  void Adoption(const Options& options, Slot cut, Slot slot, const Vote& proposal) const {
     const auto reports = reports_.find(proposal.ballot);
     Check(reports != reports_.end() && reports->second.size() == options.quorum.prepare_count,
           "Proposal before a prepare quorum");
 
     const Vote* latest = nullptr;
-    for (const auto& [peer, votes] : reports->second) {
-      const auto found = votes.find(slot);
-      if (found != votes.end() && (!latest || found->second.ballot > latest->ballot)) {
+    for (const auto& [peer, report] : reports->second) {
+      Check(cut >= report.copy.cut, "Proposal before installing the greatest cut");
+      const auto found = report.votes.find(slot);
+      if (found != report.votes.end() && (!latest || found->second.ballot > latest->ballot)) {
         latest = &found->second;
       }
     }
@@ -140,8 +158,14 @@ class Oracle {
   }
 
   using Key = std::pair<Slot, Ballot>;
-  std::map<std::pair<Ballot, Peer>, Votes> promises_;
-  std::map<Ballot, std::map<Peer, Votes>> reports_;
+  struct Report {
+    Votes votes;
+    Copy copy;
+  };
+
+  std::map<std::pair<Ballot, Peer>, Report> promises_;
+  std::map<Ballot, std::map<Peer, Report>> reports_;
+  std::map<Slot, std::string> states_;
   std::set<std::string> offered_;
   std::map<Peer, Disk> disks_;
   std::map<Key, Value> proposals_;
