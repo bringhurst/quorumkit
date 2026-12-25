@@ -28,7 +28,7 @@ Open [shop.cpp][shop]. The three cashiers are peers 0, 1 and 2. The
 numbers in `{3, 2, 2}` mean three peers, two promises and two votes.
 A counts its own promise and vote. One reply from B completes each phase.
 
-The example gives each peer a string for a disk and lets us choose the
+The example gives each peer an in-memory disk and lets us choose the
 packets to deliver. When A goes out of scope, its disk survives. We can
 leave that disk on the shelf. C asks B for a promise. B reports Steve.
 C asks B to accept Steve again under C's ballot. [Why is that safe?](./index.md)
@@ -62,11 +62,18 @@ writer per store.
   accepts and decisions. A proposer waiting for promises tries a higher
   ballot. A follower waits for a packet or a call to `Prepare()`.
 
-The save callback must replace the entire image atomically and wait for
-it to reach stable storage. Throw on error. Discard the driver and reopen
-with the last complete image. Starting with no image is safe only for a
-new peer. Every write copies the current image. A prepare reply can carry
-the entire log.
+What if B loses its disk? A voter that starts over can forget a promise.
+Keep B offline until you recover the latest complete image.
+
+`Driver::Create(options, store)` checks that `Store::Load` finds no image
+and saves the peer identity. Use it once. After a crash or failed write,
+discard the driver and call `Driver::Reopen(options, store)`. Reopen checks
+the group, peer and quorum sizes. Java uses `group.create` and `group.reopen`.
+
+`Store::Save` must replace the entire image atomically and wait for it
+to reach stable storage. Throw on error. Give one driver exclusive use
+of a store. Keep the store alive until the driver closes. Every write
+copies the current image. A prepare reply can carry the entire log.
 
 ## How much space can one vote cost?
 

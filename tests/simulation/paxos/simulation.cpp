@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <optional>
 #include <ostream>
 #include <sstream>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../cpp/paxos/notebook.hpp"
 #include "oracle.hpp"
 #include "workload.hpp"
 
@@ -29,7 +29,11 @@ class Simulation {
         " accept=", quorum.accept_count);
     for (Peer peer = 0; peer < peers_.size(); ++peer) {
       journal_.Expect("host " + std::to_string(peer) + " peer " + std::to_string(peer) + " empty");
-      Restart(peer);
+      const Options options{"drawing", peer, quorum_};
+      auto& node = peers_[peer];
+      node.disk.publish = [this, options](std::string image) { Save(options, std::move(image)); };
+      node.driver.emplace(Driver::Create(options, node.disk));
+      Log(now_, " create ", peer);
     }
   }
 
@@ -84,8 +88,8 @@ class Simulation {
 
  private:
   struct PeerState {
-    std::unique_ptr<Driver> driver;
-    std::optional<std::string> disk;
+    Notebook disk;
+    std::optional<Driver> driver;
     Slot applied = 0;
     bool side = false;
   };
@@ -115,7 +119,7 @@ class Simulation {
     }
 
     oracle_.Saved(options, image);
-    peers_[options.peer].disk = std::move(image);
+    peers_[options.peer].disk.image = std::move(image);
     if (cut == 1) {
       Log("cut after write");
       throw PowerCut{};
@@ -127,8 +131,7 @@ class Simulation {
     peer.driver.reset();
     peer.applied = 0;
     const Options options{"drawing", id, quorum_};
-    peer.driver = std::make_unique<Driver>(
-        options, [this, options](std::string image) { Save(options, std::move(image)); }, peer.disk);
+    peer.driver.emplace(Driver::Reopen(options, peer.disk));
     Log(now_, " restart ", id, ' ', peer.driver->GetStatus().promised);
   }
 
@@ -268,7 +271,7 @@ class Simulation {
 };
 
 void Run(Journal& journal, uint64_t seed, std::ostream& trace) {
-  journal.Expect("workload drawing/1 features=delay,loss,duplicate,partition,crash,retry,power-cut");
+  journal.Expect("workload drawing/2 features=create,delay,loss,duplicate,partition,crash,retry,power-cut");
   for (const auto group : {quorumkit_paxos_configuration{1, 1, 1}, {3, 2, 2}, {5, 3, 3}, {5, 4, 2}, {5, 5, 1}}) {
     Simulation(seed, group, journal, trace).Run();
   }

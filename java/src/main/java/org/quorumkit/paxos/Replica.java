@@ -24,11 +24,12 @@ import org.quorumkit.machine.StateMachine;
 @NullMarked
 public final class Replica<S, C, R> implements AutoCloseable {
   // Operation numbers in java/native/paxos/bridge.cpp.
-  private static final int OPEN = 0;
+  private static final int CREATE = 0;
   private static final int PREPARE = 1;
   private static final int SUBMIT = 2;
   private static final int RECEIVE = 3;
   private static final int RETRY = 4;
+  private static final int REOPEN = 5;
 
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
@@ -39,7 +40,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private boolean running;
   private boolean closed;
 
-  Replica(Paxos group, int peer, Store store, StateMachine<S, C, R> machine) throws IOException {
+  Replica(Paxos group, int peer, Store store, StateMachine<S, C, R> machine, boolean create)
+      throws IOException {
+    if (peer < 0 || peer >= group.size()) {
+      throw new IllegalArgumentException("Peer outside the group");
+    }
+
     this.store = store;
     this.machine = machine;
     state = machine.initialState();
@@ -47,12 +53,13 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
     handle = NativeHandle.paxos();
     try {
-      var reply = handle.call(OPEN, peer, request);
-      if (reply.getInt() != 0) {
-        throw new IllegalStateException("Opening a store changed its contents");
+      var reply = handle.call(create ? CREATE : REOPEN, peer, request);
+      var image = bytes(reply);
+      if (image.length != 0) {
+        store.save(image);
       }
       status = readStatus(reply);
-    } catch (RuntimeException | Error failure) {
+    } catch (IOException | RuntimeException | Error failure) {
       handle.close();
       throw failure;
     }

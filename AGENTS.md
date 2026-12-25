@@ -36,6 +36,8 @@ machine only after the vote survives a crash.
 - Java's `internal.AtomicFile` syncs a sibling file, renames it and syncs
   the directory. The register and Paxos stores own their image formats.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
+  `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
+  the latest complete image. A driver borrows the store until close.
   `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
 - `compat/braft/` owns braft formats and peer behavior. `java/native/`

@@ -1,4 +1,5 @@
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -13,9 +14,14 @@ using quorumkit::paxos::Step;
 
 // Can C find Ada's order if A dies before B's reply arrives? Pass just
 // the packets we want to deliver. Each peer keeps its own simulated disk.
-Driver::Save SaveTo(std::string& disk) {
-  return [&](std::string image) { disk = std::move(image); };
-}
+class Disk final : public quorumkit::paxos::Store {
+ public:
+  std::optional<std::string> Load() override { return image_; }
+  void Save(std::string image) override { image_ = std::move(image); }
+
+ private:
+  std::optional<std::string> image_;
+};
 
 std::string To(const Step& step, Peer peer) {
   for (const auto& packet : step.outgoing) {
@@ -30,12 +36,12 @@ std::string To(const Step& step, Peer peer) {
 
 int main() {
   const quorumkit_paxos_configuration quorum{3, 2, 2};
-  std::string disk_a, disk_b, disk_c;
-  Driver b({"moon", 1, quorum}, SaveTo(disk_b));
-  Driver c({"moon", 2, quorum}, SaveTo(disk_c));
+  Disk disk_a, disk_b, disk_c;
+  auto b = Driver::Create({"moon", 1, quorum}, disk_b);
+  auto c = Driver::Create({"moon", 2, quorum}, disk_c);
 
   {
-    Driver a({"moon", 0, quorum}, SaveTo(disk_a));
+    auto a = Driver::Create({"moon", 0, quorum}, disk_a);
     const auto promise = b.Receive(0, To(a.Prepare(), 1));
     (void)a.Receive(1, To(promise, 0));
 
@@ -45,7 +51,7 @@ int main() {
     std::cout << "Receipts at A: " << order.ready.size() << '\n';
   }
 
-  // C has an empty disk. B's promise brings Steve into C's ballot.
+  // C has no votes. B's promise brings Steve into C's ballot.
   const auto promise = b.Receive(2, To(c.Prepare(), 1));
   const auto recovery = c.Receive(1, To(promise, 2));
   const auto accepted = b.Receive(2, To(recovery, 1));

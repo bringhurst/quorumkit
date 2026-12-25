@@ -152,7 +152,9 @@ Paxos peers write down Steve, then crash the proposer before it hears
 the second vote.
 
 Start with [Paxos.majority](src/main/java/org/quorumkit/paxos/Paxos.java)
-or choose separate prepare and accept counts. Open one peer per store.
+or choose separate prepare and accept counts. Call `group.create` on a
+new store to save the peer's identity. After a crash, call `group.reopen`
+with the same store. A missing image stops recovery.
 Use `Store.file(path)` for an atomic replacement on disk and `Store.memory()`
 for a simulation. Keep a single writer and the same store for every restart.
 

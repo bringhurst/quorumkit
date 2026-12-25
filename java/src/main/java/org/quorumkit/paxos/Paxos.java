@@ -58,8 +58,26 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
     return new Paxos(group, size, count, count);
   }
 
-  /// Open a peer on the calling platform thread. Give each peer its own store and the same
-  /// application rule. A restarted peer learns the log from decisions or a fresh prepare.
+  /// Create a new peer on the calling platform thread. Save the group and peer identity in an empty
+  /// store before serving a request. Restart with [#reopen].
+  ///
+  /// @param <S> application state
+  /// @param <C> command type
+  /// @param <R> receipt type
+  /// @param peer peer number from zero through `size - 1`
+  /// @param store empty store for this peer
+  /// @param machine application rule shared by all peers
+  /// @return a new follower owned by this thread
+  /// @throws IOException if the disk cannot be read or written
+  /// @throws IllegalArgumentException if the peer is outside the group
+  /// @throws IllegalStateException if the store already has an image
+  public <S, C, R> Replica<S, C, R> create(int peer, Store store, StateMachine<S, C, R> machine)
+      throws IOException {
+    return new Replica<>(this, peer, store, machine, /* create= */ true);
+  }
+
+  /// Recover a peer on the calling platform thread. Use the original store and application rule. A
+  /// restarted peer learns the log from decisions or a fresh prepare.
   ///
   /// @param <S> application state
   /// @param <C> command type
@@ -70,13 +88,10 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   /// @return a follower owned by this thread
   /// @throws IOException if the disk cannot be read
   /// @throws IllegalArgumentException if the peer is outside the group
-  /// @throws IllegalStateException if the image is invalid or belongs to another peer or group
-  public <S, C, R> Replica<S, C, R> open(int peer, Store store, StateMachine<S, C, R> machine)
+  /// @throws IllegalStateException if the image is missing, damaged or belongs to another peer or
+  ///   group
+  public <S, C, R> Replica<S, C, R> reopen(int peer, Store store, StateMachine<S, C, R> machine)
       throws IOException {
-    if (peer < 0 || peer >= size) {
-      throw new IllegalArgumentException("Peer outside the group");
-    }
-
-    return new Replica<>(this, peer, store, machine);
+    return new Replica<>(this, peer, store, machine, /* create= */ false);
   }
 }

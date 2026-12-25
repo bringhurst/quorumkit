@@ -1,6 +1,7 @@
 #include <benchmark/benchmark.h>
 
 #include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,15 +23,14 @@ const std::string& To(const Step& step, Peer destination) {
   throw std::runtime_error("Missing Paxos packet");
 }
 
-struct Disk {
-  std::string image;
+struct Disk final : Store {
+  std::optional<std::string> image;
   size_t written = 0;
 
-  Driver::Save Save() {
-    return [this](std::string bytes) {
-      written += bytes.size();
-      image = std::move(bytes);
-    };
+  std::optional<std::string> Load() override { return image; }
+  void Save(std::string bytes) override {
+    written += bytes.size();
+    image = std::move(bytes);
   }
 };
 
@@ -39,8 +39,8 @@ constexpr quorumkit_paxos_configuration kQuorum{3, 2, 2};
 struct Shop {
   Disk a;
   Disk b;
-  Driver leader{{"moon", 0, kQuorum}, a.Save()};
-  Driver voter{{"moon", 1, kQuorum}, b.Save()};
+  Driver leader = Driver::Create({"moon", 0, kQuorum}, a);
+  Driver voter = Driver::Create({"moon", 1, kQuorum}, b);
   std::string last;
 
   explicit Shop(Slot count) {
@@ -55,7 +55,7 @@ struct Shop {
       }
     }
 
-    if (leader.GetStatus().delivered != count - 1 || a.image.empty() || b.image.empty()) {
+    if (leader.GetStatus().delivered != count - 1 || !a.image || !b.image) {
       throw std::runtime_error("Expected one outstanding order");
     }
   }
@@ -113,8 +113,10 @@ void PaxosTakeover(benchmark::State& state) {
 
   for (auto _ : state) {
     Disk b, c;
-    Driver voter({"moon", 1, kQuorum}, b.Save(), image);
-    Driver next({"moon", 2, kQuorum}, c.Save());
+    b.image = image;
+    auto voter = Driver::Reopen({"moon", 1, kQuorum}, b);
+    auto next = Driver::Create({"moon", 2, kQuorum}, c);
+    c.written = 0;
 
     const auto start = Clock::now();
     const auto prepare = next.Prepare();
@@ -122,7 +124,7 @@ void PaxosTakeover(benchmark::State& state) {
     const auto recovered = next.Receive(1, To(report, 2));
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
 
-    if (next.GetStatus().phase != Phase::kLeader || c.image.size() != image.size() || recovered.outgoing.empty()) {
+    if (next.GetStatus().phase != Phase::kLeader || c.image->size() != image->size() || recovered.outgoing.empty()) {
       throw std::runtime_error("Missing takeover votes");
     }
     disk_bytes = b.written + c.written;

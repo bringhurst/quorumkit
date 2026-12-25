@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../cpp/paxos/notebook.hpp"
+
 namespace quorumkit::paxos::test {
 namespace {
 
@@ -48,17 +50,19 @@ void GoldenImage() {
   assert(disk.accepted.at(1).command == "Steve");
   assert(disk.accepted.at(2).command == "");
 
-  std::string saved;
-  Driver shop(kOptions, [&](std::string image) { saved = std::move(image); });
+  Notebook saved;
+  auto shop = Driver::Create(kOptions, saved);
   (void)shop.Prepare();
   (void)shop.Submit("Steve");
   (void)shop.Submit("");
-  assert(saved == golden);
+  assert(saved.image == golden);
 
   // Replace the final command flag and omit the length. This is a hole.
   const auto skip = golden.substr(0, golden.size() - 5) + '\0';
   assert(!Reference::Image(kOptions, skip).accepted.at(2).command);
-  Driver recovered(kOptions, [](std::string) {}, skip);
+  Notebook with_hole;
+  with_hole.image = skip;
+  auto recovered = Driver::Reopen(kOptions, with_hole);
   const auto step = recovered.Prepare();
   assert(step.ready.size() == 2 && !step.ready.at(1).command);
   Reject("Short Paxos record", [&] { Reference::Image(kOptions, skip.substr(0, skip.size() - 1)); });
@@ -67,7 +71,9 @@ void GoldenImage() {
 
 void ForgetAChoice() {
   std::vector<std::string> writes;
-  Driver shop(kOptions, [&](std::string image) { writes.push_back(std::move(image)); });
+  Notebook disk;
+  auto shop = Driver::Create(kOptions, disk);
+  disk.publish = [&](std::string image) { writes.push_back(std::move(image)); };
   (void)shop.Prepare();
   const auto sale = shop.Submit("Steve");
   (void)shop.Prepare();
