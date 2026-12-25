@@ -1,9 +1,11 @@
 #include <array>
 #include <cassert>
 #include <deque>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,8 +18,8 @@ namespace {
 
 // E has been offline since the first drawing. B can send the till
 // through slot two. Will E give Ada the same receipt if it only runs
-// the later orders? Keep every vote so the real driver can answer the
-// same question by starting at slot one. See Paxos Made Live, §5.5.
+// the later orders? Run the same schedule with a full log and a compact
+// one. Compare every choice and receipt. See Paxos Made Live, §5.5.
 struct Receipt {
   std::string order;
   Slot first;
@@ -31,6 +33,30 @@ struct Till {
   unsigned refused = 0;
 
   bool operator==(const Till&) const = default;
+
+  std::string Encode() const {
+    std::ostringstream out;
+    out << applied << ' ' << refused << ' ' << receipts.size();
+    for (const auto& [id, receipt] : receipts) {
+      out << ' ' << std::quoted(id) << ' ' << std::quoted(receipt.order) << ' ' << receipt.first;
+    }
+    return out.str();
+  }
+
+  static Till Restore(const Checkpoint& copy) {
+    std::istringstream in(copy.state);
+    Till till;
+    size_t count;
+    Check((in >> till.applied >> till.refused >> count) && till.applied == copy.cut, "Wrong till position");
+    for (size_t i = 0; i < count; ++i) {
+      std::string id, order;
+      Slot first;
+      Check((in >> std::quoted(id) >> std::quoted(order) >> first) && first <= copy.cut, "Missing receipt");
+      Check(till.receipts.emplace(id, Receipt{order, first}).second, "Duplicate receipt");
+    }
+    Check(in.eof(), "Trailing data in till");
+    return till;
+  }
 
   void Apply(Slot slot, const std::optional<std::string>& command) {
     Check(slot == applied + 1, "Skipped or repeated a till slot");
@@ -47,13 +73,12 @@ struct Till {
   }
 };
 
-// Keep the full votes behind each promise. Replay starts above the
-// greatest cut in the frozen quorum.
+// Replay starts above the greatest cut in the frozen quorum.
 struct Image {
   std::string group;
   std::string format;
   Till checkpoint;
-  Disk full;
+  Disk disk;
 };
 
 struct Replay {
@@ -65,7 +90,7 @@ std::optional<Replay> Recover(const std::vector<Image>& promises) {
   const auto& local = promises.at(0);
   std::map<Slot, Till> copies;
   for (const auto& row : promises) {
-    if (row.group != local.group || row.format != local.format || row.full.promised != local.full.promised) {
+    if (row.group != local.group || row.format != local.format || row.disk.promised != local.disk.promised) {
       return std::nullopt;
     }
 
@@ -79,7 +104,7 @@ std::optional<Replay> Recover(const std::vector<Image>& promises) {
   const Slot cut = replay.checkpoint.applied;
   Votes latest;
   for (const auto& row : promises) {
-    for (const auto& [slot, vote] : row.full.accepted) {
+    for (const auto& [slot, vote] : row.disk.accepted) {
       if (slot > cut && (!latest.contains(slot) || latest.at(slot).ballot < vote.ballot)) {
         latest.insert_or_assign(slot, vote);
       }
@@ -95,27 +120,37 @@ std::optional<Replay> Recover(const std::vector<Image>& promises) {
   return replay;
 }
 
+struct Result {
+  Till till;
+  std::vector<Value> chosen;
+
+  bool operator==(const Result&) const = default;
+};
+
+enum class Log { kFull, kCompact };
+
 class Shop {
  public:
-  explicit Shop(quorumkit_paxos_configuration quorum) : quorum_(quorum) {
+  Shop(quorumkit_paxos_configuration quorum, Log log) : quorum_(quorum), log_(log) {
     for (Peer peer = 0; peer < quorum_.size; ++peer) {
       auto& door = doors_[peer];
       door.disk.publish = [this, peer](std::string image) {
         oracle_.Saved(Group(peer), image);
+        CheckTill(peer, image);
         doors_[peer].disk.image = std::move(image);
       };
       door.driver.emplace(Driver::Create(Group(peer), door.disk));
     }
   }
 
-  void Run() {
+  Result Run() {
     // B's checkpoint includes a read. C's earlier copy ends at the sale.
     Drain(0, doors_[0].driver->Prepare());
     doors_[4].driver.reset();
     Order("Ada/1:Steve");
-    doors_[2].checkpoint = doors_[2].till;
-    Mark();
-    doors_[1].checkpoint = doors_[1].till;
+    Save(2);
+    Mark(0);
+    Save(1);
     assert(doors_[2].checkpoint.applied == 1 && doors_[1].checkpoint.applied == 2);
 
     // Only A sees slot three. With five promises, E must ask A too.
@@ -123,7 +158,7 @@ class Shop {
     Order("Ada/1:Steve");
     Order("Ada/1:Shirley");
     Order("Bo/1:");
-    Mark();
+    Mark(0);
     assert(doors_[4].till.applied == 0);
 
     for (Peer peer = 0; peer < quorum_.size; ++peer) {
@@ -131,11 +166,28 @@ class Shop {
       door.driver.reset();
       door.till = {};
       door.driver.emplace(Driver::Reopen(Group(peer), door.disk));
+      if (auto copy = door.driver->GetCheckpoint()) {
+        door.till = Till::Restore(*copy);
+      }
+      if (log_ == Log::kCompact) {
+        assert(door.till == door.checkpoint);
+      }
     }
 
     TakeOver();
     RejectWrongCopy();
     Compare();
+
+    // E can now drop every vote. Its next marker still belongs in slot nine.
+    Save(4);
+    Mark(4);
+    assert(doors_[4].till.applied == 9 && delivered_.back().barrier.value().slot == 9);
+
+    Result result{doors_[4].till, {}};
+    for (Slot slot = 1; slot <= result.till.applied; ++slot) {
+      result.chosen.push_back(oracle_.Choice(slot));
+    }
+    return result;
   }
 
  private:
@@ -146,18 +198,47 @@ class Shop {
     Till checkpoint;
   };
 
-  Options Group(Peer peer) const { return {"moon", peer, quorum_}; }
+  Options Group(Peer peer) const {
+    Options group{"moon", peer, quorum_};
+    if (log_ == Log::kCompact) {
+      group.checkpoint_format = "till/1";
+    }
+    return group;
+  }
+
+  void Save(Peer peer) {
+    auto& door = doors_[peer];
+    door.checkpoint = door.till;
+    if (log_ == Log::kCompact) {
+      door.driver->SaveCheckpoint({door.till.applied, door.till.Encode()});
+    }
+  }
+
+  // Compute the expected receipt table from saved votes alone. Even a
+  // restart before the next delivery must recover the right bytes.
+  void CheckTill(Peer peer, const std::string& image) const {
+    const auto disk = Reference::Image(Group(peer), image);
+    if (disk.copy.cut == 0) {
+      return;
+    }
+
+    Till expected;
+    for (Slot slot = 1; slot <= disk.copy.cut; ++slot) {
+      expected.Apply(slot, oracle_.Choice(slot).command);
+    }
+    Check(Till::Restore({disk.copy.cut, disk.state}) == expected, "Checkpoint changed a receipt");
+  }
 
   void Order(const std::string& command, bool lose = false) {
     oracle_.Offered(command);
     Drain(0, doors_[0].driver->Submit(command), lose);
   }
 
-  void Mark() {
-    const auto expected = oracle_.Read(Group(0));
-    auto mark = doors_[0].driver->BeginReadBarrier();
+  void Mark(Peer peer) {
+    const auto expected = oracle_.Read(Group(peer));
+    auto mark = doors_[peer].driver->BeginReadBarrier();
     assert(mark.started_read == expected);
-    Drain(0, std::move(mark));
+    Drain(peer, std::move(mark));
   }
 
   void Drain(Peer from, Step first, bool lose = false) {
@@ -169,6 +250,10 @@ class Shop {
       assert(!step.more);
 
       auto& till = doors_[sender].till;
+      if (step.restored) {
+        assert(step.restored->cut > till.applied);
+        till = Till::Restore(*step.restored);
+      }
       for (const auto& decision : step.ready) {
         oracle_.Delivered("moon", decision, till.applied);
         till.Apply(decision.slot, decision.command);
@@ -218,7 +303,7 @@ class Shop {
     assert(!Recover(mixed));
 
     mixed = promises_;
-    --mixed[1].full.promised;
+    --mixed[1].disk.promised;
     assert(!Recover(mixed));
 
     mixed = promises_;
@@ -232,15 +317,17 @@ class Shop {
     const auto replay = Recover(promises_).value();
     const auto disk = Reference::Image(Group(4), *doors_[4].disk.image);
     auto till = replay.checkpoint;
-    assert(till.applied == 2 && delivered_.size() == 7 && replay.suffix.size() == 5);
+    const Slot cut = log_ == Log::kCompact ? 2 : 0;
+    assert(disk.copy.cut == cut && delivered_.size() == 7 - cut);
+    assert(till.applied == 2 && replay.suffix.size() == 5);
     assert(disk.promised == 5 && disk.accepted.size() == delivered_.size());
     for (const auto& [slot, value] : replay.suffix) {
       assert(disk.accepted.at(slot).ballot == disk.promised);
       assert(disk.accepted.at(slot).value == value);
 
-      const auto& full = delivered_.at(slot - 1);
-      assert(full.slot == slot && full.command == value.command);
-      assert((full.barrier ? full.barrier->ballot : 0) == value.origin);
+      const auto& decision = delivered_.at(slot - cut - 1);
+      assert(decision.slot == slot && decision.command == value.command);
+      assert((decision.barrier ? decision.barrier->ballot : 0) == value.origin);
       till.Apply(slot, value.command);
     }
 
@@ -249,17 +336,19 @@ class Shop {
     assert(till.receipts.at("Bo/1").first == 6);
     assert(till.receipts.contains("Charlie/1") == (quorum_.prepare_count == 5));
 
+    std::cout << (log_ == Log::kCompact ? "compact " : "full ") << quorum_.prepare_count << '/' << quorum_.accept_count
+              << " cut=" << disk.copy.cut << " replay=" << delivered_.size() << " receipts=" << till.receipts.size()
+              << '\n';
+
     oracle_.Offered("Eve/1:Mars");
     auto sale = doors_[4].driver->Submit("Eve/1:Mars");
     assert(sale.submitted == till.applied + 1);
     Drain(4, std::move(sale));
     assert(doors_[4].till.receipts.at("Eve/1").first == 8);
-
-    std::cout << quorum_.prepare_count << '/' << quorum_.accept_count << " cut=" << replay.checkpoint.applied
-              << " replay=" << replay.suffix.size() << " receipts=" << till.receipts.size() << '\n';
   }
 
   const quorumkit_paxos_configuration quorum_;
+  const Log log_;
   std::array<Door, 5> doors_;
   Oracle oracle_;
   std::vector<Image> promises_;
@@ -270,7 +359,12 @@ class Shop {
 }  // namespace quorumkit::paxos::test
 
 int main() {
+  using quorumkit::paxos::test::Log;
+  using quorumkit::paxos::test::Shop;
+
   for (auto group : {quorumkit_paxos_configuration{5, 3, 3}, {5, 4, 2}, {5, 5, 1}}) {
-    quorumkit::paxos::test::Shop(group).Run();
+    const auto full = Shop(group, Log::kFull).Run();
+    const auto compact = Shop(group, Log::kCompact).Run();
+    assert(full == compact);
   }
 }

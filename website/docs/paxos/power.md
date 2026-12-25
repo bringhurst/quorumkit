@@ -143,16 +143,19 @@ cmake --build build/drawing --target paxos_till
 ```
 
 ```text
-3/3 cut=2 replay=5 receipts=2
-4/2 cut=2 replay=5 receipts=2
-5/1 cut=2 replay=5 receipts=3
+full 3/3 cut=0 replay=7 receipts=2
+compact 3/3 cut=2 replay=5 receipts=2
+full 4/2 cut=0 replay=7 receipts=2
+compact 4/2 cut=2 replay=5 receipts=2
+full 5/1 cut=0 replay=7 receipts=3
+compact 5/1 cut=2 replay=5 receipts=3
 ```
 
-[Follow the two tills][till]. The full-log driver keeps every vote and
-replays all seven slots. A second till starts from the greatest cut
-in E's first prepare quorum. It uses an independent reader for the
-saved votes and promises. Compare each of the five later slots with
-E's disk and deliveries, then compare the receipt tables.
+[Follow the two tills][till]. Run each drawing twice. In the first run
+E replays all seven slots. The test keeps B's and C's checkpoints on the
+side. In the second run B and C erase the votes their checkpoints cover.
+E copies B's till through slot 2 and runs the five later slots. Compare
+the receipt tables and every chosen value, including the markers.
 
 Only A saved Charlie's order. With three or four promises, E can take
 over without asking A. Slot 3 becomes a no-op. With five promises,
@@ -163,9 +166,15 @@ original receipt. She tries the same number with a different name in
 slot 5. The till refuses. Bo gets his receipt in slot 6. Slot 7 holds
 a second read marker. Where does E put the next order?
 
-The test keeps the checkpoints in memory beside the real disk images.
-It checks replay before any vote is deleted. Each promise carries
-the full vote table.
+E sells slot 8, saves the till through that sale and starts a read.
+An empty vote table at E now puts the marker in slot 9.
+
+[The observer][oracle] remembers votes across cuts. It checks the
+promise against the disk at the time of the save. It also checks that
+each slot under a new cut has enough votes and each new proposal starts
+above every reported cut. The shop rebuilds each saved receipt table
+from those choices. [Hide a deciding vote][broken] or give E a promise
+that omits the cut. Which check fails first?
 
 ## Can Bo buy slot one?
 
@@ -228,6 +237,8 @@ call `Prepare()` to try a new quorum. Recovery can stall until a source
 stays up long enough to finish the copy. A peer missing an earlier
 prefix can take over this way too.
 
+[oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp
+[broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle_test.cpp
 [compact]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/compact.cpp
 [publication]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/publication.cpp
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/checkpoint.cpp
