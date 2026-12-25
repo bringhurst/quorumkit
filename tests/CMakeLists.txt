@@ -104,6 +104,13 @@ target_link_libraries(paxos_oracle PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_oracle COMMAND paxos_oracle)
 set_tests_properties(paxos_oracle PROPERTIES LABELS simulation TIMEOUT 60)
 
+# Replay from a checkpoint alongside the full-log driver.
+add_executable(paxos_till simulation/paxos/till.cpp)
+target_compile_options(paxos_till PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_till PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_till COMMAND paxos_till)
+set_tests_properties(paxos_till PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

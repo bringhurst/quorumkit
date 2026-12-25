@@ -72,4 +72,42 @@ retries. Only the two arrivals at B can force a rewrite. Ordinary saves
 are atomic. This model tests the publication order. Exercising a real
 file system also requires failures in writes, renames and syncs.
 
+## Will E print the same receipt?
+
+Try a real takeover. E misses every sale. B saves the till through
+slot 2, including a read marker. C saves it through slot 1. A loses
+all its sends for Charlie's order in slot 3. Restart everyone and
+prepare at E. Which cashier could tell E about Charlie?
+
+```sh
+cmake --build build/drawing --target paxos_till
+./build/drawing/paxos_till
+```
+
+```text
+3/3 cut=2 replay=5 receipts=2
+4/2 cut=2 replay=5 receipts=2
+5/1 cut=2 replay=5 receipts=3
+```
+
+[Follow the two tills][till]. The C++ driver keeps every vote and
+replays all seven slots. A second till starts from the greatest cut
+in E's first prepare quorum. It uses an independent reader for the
+saved votes and promises. Compare each of the five later slots with
+E's disk and deliveries, then compare the receipt tables.
+
+Only A saved Charlie's order. With three or four promises, E can take
+over without asking A. Slot 3 becomes a no-op. With five promises,
+A's one vote chose the order. E has to ask A and learns about Charlie.
+
+In every run, Ada retries her first order in slot 4 and gets her
+original receipt. She tries the same number with a different name in
+slot 5. The till refuses. Bo gets his receipt in slot 6. Slot 7 holds
+a second read marker. Where does E put the next order?
+
+The test keeps the checkpoints in memory beside the real disk images.
+It checks replay before any vote is deleted. Each promise carries
+the full vote table.
+
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/checkpoint.cpp
+[till]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/till.cpp
