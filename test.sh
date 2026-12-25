@@ -24,6 +24,6 @@ lake env lean -DwarningAsError=true examples/raft/FirstVote.lean
 lake env lean -DwarningAsError=true examples/recipes/Revision.lean
 
 readonly OUT=.lake/build/smoke-cmake
-cmake -S tests -B "${OUT}"
+cmake -S tests -B "${OUT}" -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}"
 cmake --build "${OUT}" --parallel
 ctest --test-dir "${OUT}" --output-on-failure

@@ -1,4 +1,9 @@
 file(STRINGS "${ABI}" expected)
+if(BPCON)
+  get_filename_component(directory "${ABI}" DIRECTORY)
+  file(STRINGS "${directory}/bpcon-abi.txt" bpcon_symbols)
+  list(APPEND expected ${bpcon_symbols})
+endif()
 
 if(APPLE)
   list(TRANSFORM expected PREPEND "_")

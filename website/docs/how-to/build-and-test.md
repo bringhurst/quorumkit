@@ -83,10 +83,23 @@ the SDK too. Your users can leave Elan and Lake at home.
 
 If your application takes over the driver's work, link `QuorumKit::RaftCore`
 for the Raft C++ transition wrapper. The C targets are `QuorumKit::RaftC`,
-`QuorumKit::AbdC`, `QuorumKit::PaxosC` and `QuorumKit::RingPaxosC`.
+`QuorumKit::AbdC`, `QuorumKit::PaxosC`, `QuorumKit::FastPaxosC` and
+`QuorumKit::RingPaxosC`.
 ABI major 2 exports the names in `c/abi.txt`. Incompatible changes need a new major.
 Rebuild C++ clients with new headers or archives. For the adapter, see
 the [braft build](/compat/braft/).
+
+## Check a signed decision
+
+To include [the BPCon verifier](../protocols/bpcon.md#check-a-receipt-offline),
+install the OpenSSL development package (version 3 or later) and pass
+`-DQUORUMKIT_BUILD_BPCON=ON` when configuring the SDK. Link
+`QuorumKit::BPConC`. Ship the matching `libcrypto` runtime if you link
+it dynamically. The extra exports are in `c/bpcon-abi.txt`.
+
+Set `QUORUMKIT_BUILD_BPCON=ON` in the environment when running `./test.sh`
+or either sanitizer script directly. Pass `-DTEST_BPCON=ON` to the
+[installed consumer build](./package.md) to require this component.
 
 ## Observe a replica
 

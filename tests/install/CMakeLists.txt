@@ -45,7 +45,7 @@ add_test(NAME installed_ring_cpp COMMAND installed_ring_cpp)
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
+    "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
 endif()
 
 add_executable(installed_core ../cpp/raft/election_smoke.cpp)
@@ -82,6 +82,14 @@ set(installed_tests installed_c installed_abd_c installed_abd installed_sign
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
     installed_shop installed_core)
+
+if(TEST_BPCON OR TARGET QuorumKit::BPConC)
+  add_executable(installed_bpcon_c ../c/bpcon/verify.c)
+  set_target_properties(installed_bpcon_c PROPERTIES C_STANDARD 11)
+  target_link_libraries(installed_bpcon_c PRIVATE QuorumKit::BPConC)
+  add_test(NAME installed_bpcon_c COMMAND installed_bpcon_c)
+  list(APPEND installed_tests installed_bpcon_c)
+endif()
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
   add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)

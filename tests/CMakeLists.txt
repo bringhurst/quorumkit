@@ -17,6 +17,19 @@ target_compile_options(abd_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(abd_c PRIVATE QuorumKit::AbdC)
 add_test(NAME abd_c COMMAND abd_c)
 
+if(TARGET QuorumKit::BPConC)
+  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+  add_executable(bpcon_c c/bpcon/verify.c)
+  add_executable(bpcon_sign c/bpcon/sign.c)
+  target_link_libraries(bpcon_sign PRIVATE OpenSSL::Crypto)
+  foreach(name bpcon_c bpcon_sign)
+    set_target_properties(${name} PROPERTIES C_STANDARD 11)
+    target_compile_options(${name} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_link_libraries(${name} PRIVATE QuorumKit::BPConC)
+    add_test(NAME ${name} COMMAND ${name})
+  endforeach()
+endif()
+
 add_executable(paxos_c c/paxos/drawing.c)
 set_target_properties(paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(paxos_c PRIVATE QuorumKit::PaxosC)
@@ -62,7 +75,7 @@ add_test(NAME ring_paxos_records COMMAND ring_paxos_records)
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
+    "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
 endif()
 
 add_executable(abd_cpp cpp/abd/register_test.cpp)

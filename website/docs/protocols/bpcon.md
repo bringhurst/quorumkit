@@ -237,6 +237,60 @@ account still needs an order and a receipt from the till.
 [native]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native.lean
 [bytes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Native.lean
 
+### Check a receipt offline
+
+Ada goes home with a copy of the Moon receipt. She knows the name of
+the shop, the configuration number, the list of voter keys and the slot
+she entered. Can she check the result with the network unplugged?
+
+Install the OpenSSL development package (version 3 or later). Run
+[the C example][verify] from the checkout root:
+
+```sh
+cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
+cmake --build build/receipt --target bpcon_c bpcon_sign
+./build/receipt/bpcon_c
+./build/receipt/bpcon_sign
+```
+
+```text
+Moon ballot 258: Steve
+Two copies of B: rejected
+```
+
+The [test receipt][fixture] comes from Go's `crypto/ed25519`. The
+winning name includes a final zero. The C example changes each byte in
+turn and tries every shorter length. Then it replaces D's signed vote
+with another copy of B's. The [second example][sign] signs a receipt
+with all 64 voters. Try sending four real approvals to the learner.
+Which check fails?
+
+To use the [installed library](../how-to/build-and-test.md#check-a-signed-decision),
+link `QuorumKit::BPConC` and include `quorumkit/bpcon.h`. Pass the
+trusted drawing, the untrusted receipt and space for the answer to
+[`quorumkit_bpcon_verify`][c]. Use the answer only on
+`QUORUMKIT_BPCON_VERIFIED`. The verifier copies the ballot and value
+into the answer. You can release the inputs after the call.
+
+A receipt starts with one signer count byte. Next come the shared bytes
+above. The final `65 × count` bytes hold pairs in increasing order of
+voter number. Each pair carries one voter byte and 64 bytes of Ed25519
+signature on the shared bytes followed by that voter byte. A receipt
+can use up to 7,539 bytes. It contains no other receipts.
+
+[The verifier][checker] checks the lengths before reading the ballot
+or the name. Lean rebuilds the body and checks the quorum. OpenSSL
+checks every signature, including any beyond the first quorum. The shop
+must enroll valid, distinct keys and protect the signing keys. A signed
+decision tells Ada who won. It cannot tell her whether the shop has
+already charged her.
+
+[c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h
+[checker]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/verify.c
+[verify]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/verify.c
+[fixture]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.h
+[sign]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/sign.c
+
 ### Where does the argument stop?
 
 [Section 8][paper] compares the sets of chosen values in TLA+. The
