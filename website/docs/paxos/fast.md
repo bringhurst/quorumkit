@@ -242,7 +242,55 @@ can hold 0 to 1,024 bytes, including zero bytes inside a name.
    command. Repeated replies set the same bit. Never add a vote for
    Shirley to Steve's mask.
 
+## Cut power at the last voter in C++
+
+Link `QuorumKit::FastPaxos` and include
+[`quorumkit/paxos/fast/drawing.hpp`][peer]. Run [the shop][shop] with
+`.lake/build/smoke-cmake/fast_paxos_cpp`. Look at `LastVote`. This
+time the customer who gets the drawing depends on one disk write.
+
+Give each cashier its own [store](./shop.md). Open A with
+`Drawing::Create({"moon", 0, {5, 3, 3, 4}}, store)`. Give B through E
+numbers 1 through 4. Use `Drawing::Reopen` to restart a cashier from
+the latest complete image. Drive each cashier on one thread. Deliver
+its outgoing packets with `Receive(sender, bytes)` after authenticating
+the sender. Check `ready` on every step.
+
+1. Call `OpenFast()` on A. A saves a promise and prepares round one.
+   ABC answer. A sends an open invitation. At each voter,
+   `GetStatus().open` now reads 1.
+2. Send each customer's order straight to each voter for this drawing.
+   At A, C and D deliver `Propose(1, "Steve")` first. At B deliver
+   `Propose(1, "Shirley")` first. Each voter saves its first name
+   and tells every other voter. Lose all those packets.
+3. Deliver Steve to E. Cut power during the save. Reopen E. Have B
+   call `Recover("Shirley")` and collect promises from B, E and A in
+   classic round four. Which name must B propose?
+
+If the write made it to disk, E reports Steve. A and E plus the two
+missing voters could have chosen Steve. They did. If the old image
+survived, E reports no vote. Neither name could have won. B is free
+to pick Shirley. ABE can now choose that name in round four.
+
+`Retry()` starts a new round of the same kind while the coordinator
+waits for promises. After issuing an invitation it repeats the exact
+invitation. Any voter can repeat its saved vote. A customer can repeat
+an order if it arrived before the invitation. A restart forgets pending
+prepares and invitations. Use a fresh classic prepare if the fast round
+stalls or the coordinator loses its invitation.
+
+[Disk images and packets][records] carry the group name, quorum counts,
+peer and a checksum. Give each drawing a unique name of 1 to 255 bytes.
+`FastDisk1` stores a promise and at most one vote. `Fast1` carries one
+message. Allow 2,048 bytes for either record. Each voter keeps the latest
+report from each peer in memory. Learning releases slot one once per
+handle. A restart can learn it again. Save the order number and receipt
+in the application before answering the customer.
+
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/fast/drawing.hpp
+[shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/fast/drawing.cpp
+[records]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/fast/records.cpp
 [caller]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/fast.c
 [header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/fast.h
 [binding]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Native/Fast.lean
