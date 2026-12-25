@@ -47,17 +47,7 @@ class Bridge final : public quorumkit::java::Handle {
 
     WriteRoute(output_, step.route);
     WritePath(output_, step.passed);
-    output_.Count(step.ready.size());
-    for (const auto& decision : step.ready) {
-      output_.Long(decision.slot);
-      output_.Bytes(decision.command.value());
-    }
-
-    output_.Count(step.outgoing.size());
-    for (const auto& packet : step.outgoing) {
-      output_.Byte(packet.to);
-      output_.Bytes(packet.bytes);
-    }
+    paxos::java::WriteDrawing(output_, step.ready, step.outgoing);
     return output_.data;
   }
 

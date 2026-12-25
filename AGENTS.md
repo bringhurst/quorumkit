@@ -127,9 +127,10 @@ machine only after the vote survives a crash.
   `paxos.Replica` uses the machine's state codec for checkpoint groups.
   Publish the generation in Java before restoring the till or applying the
   suffix. Check both owners in `paxos.ExchangeTest`.
-  `paxos.ring.Replica` drives one unicast drawing. Both Paxos bridges
-  stage the last image in `java/native/paxos/staging.hpp`. Save it before
-  handing a packet to the next voter. `paxos.ExchangeTest` reopens the
+  `paxos.ring.Replica` drives one unicast drawing. The Paxos bridges
+  stage the last image in `java/native/paxos/staging.hpp`. Follow the
+  disk lease and save in `paxos.internal.DrawingHost` before handing a
+  packet to the next voter. `paxos.ExchangeTest` reopens the
   terminal voter in C++ and passes its announcement back to Java.
   `paxos.Service` prepares on demand. An order can leave the queue until
   the owner admits it for a slot. Match the applied slot and command bytes
