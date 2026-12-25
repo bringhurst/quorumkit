@@ -102,16 +102,40 @@ restart across processes.
 The client waits 50 ms for the first promises. Each new prepare replaces
 the ballot. Double the wait up to five seconds to give late replies a
 chance. Once the order has a slot, retry missing votes and decisions
-in batches of up to 256 slots or 1 MiB, one batch every 50 ms. The
-inbox can hold one reply per slot
-from 63 other voters. It also limits the total bytes to the size of one
-full-log promise. A [checkpoint group](./checkpoint.md) can fit a page
-of 256 votes from each voter in that space. A full inbox drops packets.
+in batches of up to 256 slots or 1 MiB, one batch every 50 ms.
+
+## Who gets the next reply?
+
+B stops in the middle of a disk write. A sends 513 copies of the order.
+C asks B for a promise. When the disk wakes up, how many orders will B
+handle before it answers C?
+
+[Stop the disk][test] after B starts saving the first vote. A can fill
+its share of the order queue with 512 more packets. C's request goes
+into a separate recovery queue. B finishes the vote, answers C, then
+returns to A's queue. A's old ballot now falls short of B's promise.
+
+The owner alternates between the queues whenever both have work. Each
+queue stops at the first limit it reaches. A full queue refuses the
+packet. The sender can retry.
+
+| Queue | Packets per sender | Total packets | Total encoded bytes |
+| --- | ---: | ---: | --- |
+| Accepts, decisions and replies | 512 | 16,128 | 16 MiB |
+| Prepare, preemption and recovery | 2 | 126 | One maximum full-log promise |
+
+Call `b.inbox().slots()` or `b.inbox().recovery()` to see the current
+and peak packet and byte counts. `refused()` counts drops for lack of
+room. `lastResume()` measures the time from the first such drop until
+the owner next takes a packet from that queue. [Try it with a clock you
+control][inbox]. A [checkpoint group](./checkpoint.md) has room for two
+pages of 256 votes from each voter in its recovery queue.
 
 Keep the groups small. Every voter rewrites its image. A slow disk, two
 cashiers competing for the ballot or loss of a quorum can cost a caller
 its deadline. For control of each delivery, [drive the steps](./lost-receipt.md).
 
+[inbox]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/paxos/InboxTest.java
 [client]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/Client.java
 [till]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/Till.java
 [network]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/ShopNetwork.java
