@@ -1,4 +1,5 @@
 import QuorumKit.Paxos.History.Recovery
+import QuorumKit.Paxos.Journal
 
 /-!
 # Can a forgotten vote still settle a drawing?
@@ -19,16 +20,25 @@ structure Shop (α σ : Type) where
   disk : Peer → Compact α σ
   history : State α
   sent : Ballot → Peer → Checkpoint σ
+  journal : Peer → List (Journal.Change α σ)
 
 variable {α σ : Type}
 
 namespace Shop
 
 def start (initial : σ) : Shop α σ :=
-  ⟨fun _ => ⟨⟨0, initial⟩, {}⟩, {}, fun _ _ => ⟨0, initial⟩⟩
+  ⟨fun _ => Journal.start initial, {}, fun _ _ => ⟨0, initial⟩, fun _ => []⟩
+
+/-- Record only the changes at the peer that saved. The journal never
+reads the full history or the promise-time snapshots. -/
+def append (shop : Shop α σ) (peer : Peer) (changes : List (Journal.Change α σ))
+    (p : Peer) : List (Journal.Change α σ) :=
+  if p = peer then shop.journal p ++ changes else shop.journal p
 
 def install (shop : Shop α σ) (peer : Peer) (copy : Checkpoint σ) : Shop α σ :=
-  { shop with disk := fun p => if p = peer then (shop.disk peer).install copy else shop.disk p }
+  { shop with
+    disk := fun p => if p = peer then (shop.disk peer).install copy else shop.disk p
+    journal := shop.append peer [.install copy] }
 
 def enter (shop : Shop α σ) (peer : Peer) (phase : Phase α) : Shop α σ :=
   { shop with history := shop.history.enter peer phase }
@@ -40,15 +50,19 @@ def promise (shop : Shop α σ) (group : Configuration) (peer : Peer) (b : Ballo
   let full := { (shop.history.logs peer).disk with promised := b }
   { disk := fun p => if p = peer then saved else shop.disk p
     history := shop.history.promise group peer b full
-    sent := fun ballot p => if ballot = b ∧ p = peer then saved.checkpoint else shop.sent ballot p }
+    sent := fun ballot p => if ballot = b ∧ p = peer then saved.checkpoint else shop.sent ballot p
+    journal := shop.append peer [.promise b] }
 
 def record (old : Acceptor α) (s : Slot) (v : Vote α) : Acceptor α :=
   ⟨v.ballot, fun i => if i = s then some v else old.accepted i⟩
 
-def vote (shop : Shop α σ) (peer : Peer) (s : Slot) (v : Vote α) (saved : Compact α σ) : Shop α σ :=
+def vote [DecidableEq α] (shop : Shop α σ) (peer : Peer) (s : Slot) (v : Vote α)
+    (saved : Compact α σ) : Shop α σ :=
   let full := record (shop.history.logs peer).disk s v
-  { shop with disk := fun p => if p = peer then saved else shop.disk p
-              history := shop.history.vote peer s v full }
+  { shop with
+    disk := fun p => if p = peer then saved else shop.disk p
+    history := shop.history.vote peer s v full
+    journal := shop.append peer (Journal.vote (shop.disk peer) s v) }
 
 end Shop
 

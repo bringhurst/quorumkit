@@ -117,6 +117,11 @@ machine only after the vote survives a crash.
   voter into `History/Recovery.lean` before changing the prepare rule.
   `History/Compaction.lean` records each cut at send time. Check every
   event against the full notebook in `History/Refinement.lean`.
+  `Journal.lean` replays promises, votes and checkpoints in save order.
+  `Compaction.Run.replay` in `History/Journal.lean` proves each peer
+  recovers the same disk. `HistoryTests.Journal` checks repeat accepts,
+  read markers and a vote during transfer. The proof assumes the store
+  returns exactly the published prefix.
 - `Paxos/Fast.lean` checks the highest round in a prepare. In a split
   fast round count the votes each customer could have won. Follow the
   common voter in `Paxos/History/Fast/Quorum.lean` through `pick_possible`

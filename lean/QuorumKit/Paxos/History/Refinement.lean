@@ -129,7 +129,7 @@ theorem Run.refines (run : Run group update initial shop) : Refines group update
     have empty : Published group (α := α) {} update initial ⟨0, initial⟩ := ⟨[], [], .empty, rfl⟩
     refine ⟨.start valid, ?_, fun _ => empty, fun _ _ => empty⟩
     intro p
-    simp [Shop.start, trim, Acceptor.afterCut]
+    simp [Shop.start, Journal.start, trim, Acceptor.afterCut]
     funext s
     by_cases positive : 0 < s <;> simp [positive]
   | step _ event ih => exact ih.advance event

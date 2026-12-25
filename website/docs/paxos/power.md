@@ -56,6 +56,28 @@ the replacement has a name. Each change has its own failing run. In the
 second run, C ignores the cut in B's reply and sells Ada's slot to Bo.
 A can still vote in that slot. A and C make a majority.
 
+## Could B write just the change?
+
+B has a checkpoint through slot 1 and votes in slots 2 to 9.
+A asks B to promise ballot 4.
+Which of those eight votes changed? None. The driver writes the whole
+image on each new promise and vote. Try a shorter record in
+[the Lean model][journal]. Write `promise 4` and replay it against the
+previous image. Check the floor and all eight votes.
+
+Now give B a vote in slot 10 while it downloads a checkpoint through
+slot 9. [Save the vote first][journal-cases]. The checkpoint closes the
+first nine slots. Replaying that installation keeps slot 10 and B's
+latest promise. Repeat the accept. Can B answer from the earlier save?
+Raise the promise to 5 and try again. B must now refuse ballot 4.
+
+[Run.replay][journal-proof] covers every point in the shop's history.
+Each peer recovers the same disk from its journal as it does from the
+full image. `Run.resume` lets B replace a prefix with the image it
+recovered and replay the rest. Both proofs assume a store that publishes
+complete batches and finishes the save before the reply. A store that
+loses the last batch can still cause the double sale above.
+
 ## What's in one generation?
 
 Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).
@@ -344,6 +366,9 @@ The test keeps every command and receipt. It checks votes on disk and
 compares each applied order with that history. Try dropping `--long`
 for the 197-slot run in the regular test suite.
 
+[journal]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Journal.lean
+[journal-cases]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Journal.lean
+[journal-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Journal.lean
 [windows]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/windows.cpp
 [gap]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/catch_up.cpp
 [installation]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Compaction.lean
