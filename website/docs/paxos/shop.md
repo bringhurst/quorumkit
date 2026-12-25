@@ -130,8 +130,14 @@ carries up to 256 entries. A peer pins one vote table at its promise.
 Each accept or decision can take 259 extra bytes for the format name.
 Allow up to 51,803,136 bytes of slot traffic per step plus prepares.
 Each copy of the till takes up to 8 MiB. Budget for the saved state, a
-pinned copy, a download and the state going to the application. The last
-slot stays at 65,536 after a cut.
+pinned copy, a download and the state going to the application.
+
+Each voter has room for 65,536 slots above its own cut. At cut 10 it can
+vote through slot 65,546. A voter drops accepts and decisions beyond that
+window. Save the applied prefix on each voter to keep up with new orders.
+[A cashier who missed three windows](./power.md#how-long-can-c-stay-away)
+can start a takeover to fetch a checkpoint. The last absolute slot is
+`kLastSlot` (2⁶³ − 1). It fits in a Java `long`.
 
 Use the same build on every peer. Disk images and packets use tag 0 for
 a hole, 1 for a command and 2 for a marker. A peer that cannot decode a

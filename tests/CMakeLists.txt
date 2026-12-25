@@ -122,6 +122,13 @@ target_link_libraries(paxos_pages PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_pages COMMAND paxos_pages)
 set_tests_properties(paxos_pages PROPERTIES LABELS simulation TIMEOUT 120)
 
+# Restart all five disks between losing one checkpoint source and finding another.
+add_executable(paxos_windows simulation/paxos/windows.cpp)
+target_compile_options(paxos_windows PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_windows PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_windows COMMAND paxos_windows)
+set_tests_properties(paxos_windows PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

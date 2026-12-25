@@ -270,6 +270,43 @@ call `Prepare()` to try a new quorum. Recovery can stall until a source
 stays up long enough to finish the copy. A peer missing an earlier
 prefix can take over this way too.
 
+## How long can C stay away?
+
+C closes for the winter. Ada buys tickets at A. She numbers each order
+and starts at one. The odd tickets cost a dollar. The even ones cost two.
+Every 17th visit she asks for her first receipt again. How much of the
+receipt book does B have to send when C opens in spring?
+
+```sh
+cmake -S tests -B build/winter -DCMAKE_BUILD_TYPE=Release
+cmake --build build/winter --target paxos_windows
+./build/winter/paxos_windows --long
+```
+
+```text
+3/3 cut=196609 receipts=185048 next=196614
+4/2 cut=196609 receipts=185048 next=196614
+5/1 cut=196609 receipts=185048 next=196614
+```
+
+[Follow Ada][windows] through 196,613 slots. Every eight slots the
+cashiers save the last ticket number. They can reconstruct any receipt
+from that number. The balance after ticket 7 is $10. Seven tickets put
+seven dollars in the drawer and the three even tickets add another
+three. A shop with several buyers and changing prices needs to save
+[more details](../java/checkpoint.md).
+
+C missed three [windows](./shop.md#how-much-space-can-one-vote-cost) of
+65,536 slots. C starts a takeover and loses A halfway through the copy.
+B closes one more slot. Restart all five disks. C starts a new ballot,
+ignores A's old reply and copies B's till. C can now replay the last
+four orders and issue Ada her first receipt again in slot 196,614.
+
+The test keeps every command and receipt. It checks votes on disk and
+compares each applied order with that history. Try dropping `--long`
+for the 197-slot run in the regular test suite.
+
+[windows]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/windows.cpp
 [pages]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/pages.cpp
 [oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp
 [broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle_test.cpp
