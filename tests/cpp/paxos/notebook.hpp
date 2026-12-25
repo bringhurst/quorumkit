@@ -26,6 +26,16 @@ struct Notebook final : Store {
   }
 };
 
+template <class Failure, class Action>
+void Reject(Action action) {
+  try {
+    action();
+  } catch (const Failure&) {
+    return;
+  }
+  throw std::logic_error("Expected the driver to reject the call");
+}
+
 // Hold onto a Step to duplicate a packet or deliver it after a crash.
 inline const std::string& To(const Step& step, Peer peer, size_t skip = 0) {
   for (const auto& packet : step.outgoing) {
