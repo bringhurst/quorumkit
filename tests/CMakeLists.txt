@@ -140,6 +140,13 @@ foreach(model ballots checkpoint fast ring)
   set_tests_properties(paxos_${model} PROPERTIES LABELS simulation TIMEOUT 180)
 endforeach()
 
+# Hide each pair of fast votes from a classic prepare after restart.
+add_executable(paxos_fast_replay simulation/paxos/fast_replay.cpp)
+target_link_libraries(paxos_fast_replay PRIVATE QuorumKit::FastPaxos)
+target_compile_options(paxos_fast_replay PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME paxos_fast_replay COMMAND paxos_fast_replay)
+set_tests_properties(paxos_fast_replay PROPERTIES LABELS simulation TIMEOUT 180)
+
 # Run the three short ring counterexamples against the native peer.
 add_executable(paxos_ring_replay simulation/paxos/ring_replay.cpp)
 target_link_libraries(paxos_ring_replay PRIVATE QuorumKit::RingPaxos)
