@@ -117,6 +117,40 @@ class ReplicaTest {
   }
 
   @Test
+  void retryAfterTheLargestPageOfVotes() throws IOException {
+    var group = Paxos.majority("g".repeat(255), 3).withCheckpoints("f".repeat(255));
+    var names = NAMES.snapshotsWith(Codec.utf8());
+    try (var a = group.create(0, Store.memory(), names);
+        var b = group.create(1, Store.memory(), names);
+        var c = group.create(2, Store.memory(), names)) {
+      var promise = b.receive(0, to(a.prepare(), 1));
+      a.receive(1, to(promise, 0));
+      var vote = b.receive(0, to(a.submit("Moon"), 1));
+      b.receive(0, to(a.receive(1, to(vote, 0)), 1));
+      assertEquals(1, b.saveCheckpoint());
+
+      var order = "x".repeat(Paxos.MAX_COMMAND_BYTES);
+      for (int i = 0; i < 256; ++i) {
+        b.receive(0, to(a.submit(order), 1));
+      }
+      b.receive(0, to(a.submit("Ada"), 1));
+
+      var first = to(b.receive(2, to(c.prepare(), 1)), 2);
+      assertEquals(group.packetLimit(), first.length);
+      var request = to(c.receive(1, first), 1);
+      assertEquals(Status.Phase.PREPARING, c.status().phase());
+      assertArrayEquals(request, to(c.retry(), 1));
+
+      var last = b.receive(2, request);
+      var fetch = c.receive(1, to(last, 2));
+      var copy = b.receive(2, to(fetch, 1));
+      assertTrue(c.receive(1, to(copy, 2)).more());
+      assertEquals(1, c.status().cut());
+      assertEquals(259, c.submit("Bo").submittedSlot());
+    }
+  }
+
+  @Test
   void fourPromisesLetTwoOfFiveKeepSelling() throws IOException {
     assertThrows(IllegalArgumentException.class, () -> new Paxos("moon", 5, 3, 2));
     var group = new Paxos("moon", 5, 4, 2);

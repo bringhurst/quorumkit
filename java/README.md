@@ -191,9 +191,10 @@ Keep experiments small.
 For a new group, [save the till](../website/docs/java/checkpoint.md)
 with `group.withCheckpoints("till/1")` and `machine.snapshotsWith(codec)`.
 `replica.saveCheckpoint()` saves the state and receipts through the
-last applied slot. A takeover copies the greatest checkpoint in the
-prepare quorum and replays the suffix. Keep the same encoding on every
-peer. Finish reads before closing the slots with their tickets.
+last applied slot. A takeover collects the remaining votes in pages of
+up to 256. It copies the greatest checkpoint in the prepare quorum and
+replays the suffix. Keep the same encoding on every peer. Finish reads
+before closing the slots with their tickets.
 
 ## Run a Raft group
 
