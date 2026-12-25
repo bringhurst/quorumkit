@@ -100,6 +100,12 @@ if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   target_link_libraries(installed_bpcon_cpp PRIVATE QuorumKit::BPCon)
   add_test(NAME installed_bpcon_cpp COMMAND installed_bpcon_cpp)
   list(APPEND installed_tests installed_bpcon_c installed_bpcon_cpp)
+
+  find_package(Threads REQUIRED)
+  add_executable(installed_bpcon_desk ../cpp/bpcon/voter.cpp)
+  target_link_libraries(installed_bpcon_desk PRIVATE QuorumKit::BPCon QuorumKit::BPConC OpenSSL::Crypto Threads::Threads)
+  add_test(NAME installed_bpcon_desk COMMAND installed_bpcon_desk)
+  list(APPEND installed_tests installed_bpcon_desk)
 endif()
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)
