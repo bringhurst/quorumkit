@@ -229,6 +229,65 @@ do with those bytes.
 [actions]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native/Save.lean
 [publication]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Save.lean
 
+### Can the shop replace a lost receipt?
+
+The cashier gets three votes in ballot 258. The printer eats the
+receipt. B leaves. Can the next cashier print the winning name with
+A, C and D? Guess which of those three never voted in ballot 258.
+
+Run [the C voters][cashiers] with OpenSSL 3 or later:
+
+```sh
+cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
+cmake --build build/receipt --target bpcon_voter bpcon_full
+./build/receipt/bpcon_voter
+./build/receipt/bpcon_full
+```
+
+```text
+Ballot 258: 6 bytes for Steve
+Ballot 259: 6 bytes for Steve
+Voter 63: 19935 bytes on disk, 19934 bytes to sign
+```
+
+C promised ballot 259 before the last approvals arrived. The cashier
+still got a vote from D, who had approved Shirley. Look at `settle`.
+The votes from ABD give us the exact [Go receipt][fixture], down to
+the last signature. For ballot 259 we need C's approval from 258.
+A and C back Steve. This time ACD vote and the cashier checks a new
+receipt with the [offline verifier](#check-a-receipt-offline).
+
+To follow one [voter][voter] through those calls, include
+`quorumkit/bpcon.h` and link `QuorumKit::BPConC`:
+
+1. Give each signing identity one writer. Save the result of
+   `quorumkit_bpcon_create` once for a new drawing. Use
+   `quorumkit_bpcon_reopen` on the latest image to check the owner and
+   drawing and read the ballot numbers. A missing disk stops the voter.
+2. Ask `quorumkit_bpcon_prepare` for a higher ballot. Collect signed
+   reports and check the customer proposal. Pass both to
+   `quorumkit_bpcon_approve`. Use prior ballot zero for BP3a or the
+   ballot you want to cite for BP3c. The voter checks every signature
+   and the meaning of every page. Try sending the Moon pages to Mars.
+3. Pass matching approval signatures to `quorumkit_bpcon_cast` in
+   increasing voter order. Each voter checks them against the same
+   drawing, ballot and name. A higher promise can still stop the vote.
+
+Only `QUORUMKIT_BPCON_READY` gives you a new result. For each promise,
+approval and vote, publish the first `save.image.size` bytes of
+`save.image.bytes`. Then sign the first `save.size` bytes of `save.text`.
+Stop if the save fails. The example keeps the disk in memory and uses
+public test seeds. A deployment needs durable storage and private keys.
+
+[Fill a page][full] with 16 names that differ only in the last byte.
+A seventeenth name gets no approval. The voter can still approve a
+known name in a later ballot. A permission carries at most one signed
+page per voter. A page holds no other signed statements.
+
+[cashiers]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/voter.c
+[voter]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/voter.c
+[full]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/full.c
+
 ### What does the proof erase?
 
 In the [step model][steps], the faulty identities can sign anything

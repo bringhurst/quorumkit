@@ -1,4 +1,4 @@
-option(QUORUMKIT_BUILD_BPCON "Check signed BPCon decisions with OpenSSL" OFF)
+option(QUORUMKIT_BUILD_BPCON "Build BPCon voters and the offline verifier with OpenSSL" OFF)
 
 find_program(QUORUMKIT_LEAN lean REQUIRED)
 find_program(QUORUMKIT_LAKE lake REQUIRED)
@@ -78,7 +78,7 @@ target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/inclu
 target_link_libraries(quorumkit_native PRIVATE ${lean_archives} "${lean_runtime}" Threads::Threads)
 
 if(QUORUMKIT_BUILD_BPCON)
-  target_sources(quorumkit_native PRIVATE src/bpcon/verify.c)
+  target_sources(quorumkit_native PRIVATE src/bpcon/verify.c src/bpcon/voter.c)
   target_compile_definitions(quorumkit_native PRIVATE QUORUMKIT_BUILD_BPCON)
   target_link_libraries(quorumkit_native PRIVATE OpenSSL::Crypto)
 endif()
