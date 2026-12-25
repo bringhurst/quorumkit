@@ -19,6 +19,7 @@ module.exports = {
         'java/two-tills',
         'java/sign',
         'java/writers',
+        'java/doors',
         'java/lost-receipt',
         'java/restart',
         'java/cover',

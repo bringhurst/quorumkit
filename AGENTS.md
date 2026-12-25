@@ -45,6 +45,9 @@ machine only after the vote survives a crash.
 - `org.quorumkit.machine` holds Java codecs and the application rule.
   `org.quorumkit.abd` uses the codec for one register value. Stage the image
   in `java/native/abd/` and save it from Java before releasing the step.
+  `abd.Service` owns a live register's thread, packet queue and retry timer.
+  Keep user codecs on the caller's side of `abd.Client`. Test cancellation
+  both in the queue and during the first disk write.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
