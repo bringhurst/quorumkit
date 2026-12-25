@@ -19,6 +19,10 @@
   background: var(--ifm-color-emphasis-100);
 }
 
+.series summary > span:first-child {
+  overflow-wrap: anywhere;
+}
+
 .series summary > span:first-child::before {
   content: '▸ ';
 }
