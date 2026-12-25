@@ -9,7 +9,7 @@ execute_process(COMMAND "${simulator}" 42 --trace --record "${file}"
 execute_process(COMMAND "${simulator}" --replay "${file}" --trace
   WORKING_DIRECTORY "${fresh}" OUTPUT_VARIABLE replayed COMMAND_ERROR_IS_FATAL ANY)
 if(NOT recorded STREQUAL replayed OR NOT replayed MATCHES "cut before write"
-    OR NOT replayed MATCHES "cut after write")
+    OR NOT replayed MATCHES "cut after write" OR NOT replayed MATCHES " marker ")
   message(FATAL_ERROR "Replay lost an event")
 endif()
 
