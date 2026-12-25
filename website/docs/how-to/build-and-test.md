@@ -94,7 +94,8 @@ the [braft build](/compat/braft/).
 To include [the BPCon verifier](../protocols/bpcon.md#check-a-receipt-offline),
 install the OpenSSL development package (version 3 or later) and pass
 `-DQUORUMKIT_BUILD_BPCON=ON` when configuring the SDK. Link
-`QuorumKit::BPConC`. Ship the matching `libcrypto` runtime if you link
+`QuorumKit::BPConC` for C or `QuorumKit::BPCon` for C++.
+Ship the matching `libcrypto` runtime if you link
 it dynamically. The extra exports are in `c/bpcon-abi.txt`.
 
 Set `QUORUMKIT_BUILD_BPCON=ON` in the environment when running `./test.sh`

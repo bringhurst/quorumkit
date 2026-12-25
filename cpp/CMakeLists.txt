@@ -16,6 +16,18 @@ target_include_directories(quorumkit_abd PUBLIC
 target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
 add_library(QuorumKit::Abd ALIAS quorumkit_abd)
 
+if(TARGET QuorumKit::BPConC)
+  add_library(quorumkit_bpcon STATIC src/bpcon/verifier.cpp)
+  set_target_properties(quorumkit_bpcon PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME BPCon)
+  target_compile_features(quorumkit_bpcon PUBLIC cxx_std_20)
+  target_include_directories(quorumkit_bpcon PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+  )
+  target_link_libraries(quorumkit_bpcon PRIVATE QuorumKit::BPConC)
+  add_library(QuorumKit::BPCon ALIAS quorumkit_bpcon)
+endif()
+
 add_library(quorumkit_paxos STATIC
   src/paxos/driver.cpp
   src/paxos/group.cpp
@@ -98,5 +110,10 @@ if(QUORUMKIT_INSTALL)
   install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos
                   quorumkit_fast_paxos quorumkit_ring_paxos
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-  install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" PATTERN "bpcon" EXCLUDE)
+
+  if(TARGET quorumkit_bpcon)
+    install(TARGETS quorumkit_bpcon EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    install(DIRECTORY include/quorumkit/bpcon DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit")
+  endif()
 endif()

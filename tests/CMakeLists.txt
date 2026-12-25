@@ -28,6 +28,11 @@ if(TARGET QuorumKit::BPConC)
     target_link_libraries(${name} PRIVATE QuorumKit::BPConC)
     add_test(NAME ${name} COMMAND ${name})
   endforeach()
+
+  add_executable(bpcon_cpp cpp/bpcon/verifier.cpp)
+  target_link_libraries(bpcon_cpp PRIVATE QuorumKit::BPCon)
+  target_compile_options(bpcon_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  add_test(NAME bpcon_cpp COMMAND bpcon_cpp)
 endif()
 
 add_executable(paxos_c c/paxos/drawing.c)
