@@ -90,6 +90,31 @@ recovered and replay the rest. Both proofs assume a store that publishes
 complete batches and finishes the save before the reply. A store that
 loses the last batch can still cause the double sale above.
 
+## Which orders made it to disk?
+
+B starts from generation 7 with Ada's receipt. Look at `kEight` and
+`kNine` in [the batch test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/batch.cpp).
+The first 102 bytes raise B's promise to ballot 6. The next 157 bytes
+carry four votes. Cut the file after the third vote. How many can B use?
+
+```sh
+cmake --build build/drawing --target paxos_batch
+./build/drawing/paxos_batch
+```
+
+[Replay](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/batch.cpp)
+needs exactly the bytes the store published. If the store published
+through sequence 8, pass the first 102 bytes. B recovers its promise.
+If it published through 9, B needs all four votes. A short file stops
+recovery. Each batch names its base, sequence, voter, group, voting
+policy and application format. The length and checksum cover the whole
+batch. A zero vote count means a promise.
+
+Read the tags in order. Slot 2 fills a hole. Slot 3 runs an empty
+command. Slot 4 carries a read from ballot 1. Slot 5 starts with `B`,
+then a zero byte, then `o`. Try changing the marker's origin to ballot 7
+and fixing the checksum. The reader rejects a read from a future ballot.
+
 ## What's in one generation?
 
 Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).

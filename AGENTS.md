@@ -229,6 +229,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `paxos_grid` reopens E after a sale and checks both ways to recover it.
   `records.cpp` packs a checkpoint, promise and suffix into one generation.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
+  `batch.cpp` replays promises and consecutive votes from that base.
+  Use `CheckVote` for both live and recovered entries. Run `paxos_batch`
+  to cut a takeover at each byte and fill every slot with a 1 KiB order.
   `transfer.cpp` pins the promised checkpoint and checks each page against
   its source, ballot, generation and offset. `pages.hpp` pins long vote
   tables at the same promise. Finish every row before selecting a slot.
