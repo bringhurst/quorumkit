@@ -48,6 +48,11 @@ so compare times across rows using the numbers.
   the new leader has saved the recovered votes and can send accepts.
   [Each log](./paxos/shop.md) has three peers and 64-byte orders.
   The raw results include packet and disk image sizes in bytes.
+- **PaxosWindow** repeats those four calls with eight live orders. The
+  two numbers give the [cut](./paxos/power.md) and state size in bytes.
+  **PaxosPublish** times a checkpoint with one later vote on disk.
+  [Try adding one byte](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-did-the-checkpoint-save)
+  to a full page. How much more does a takeover cost?
 
 The number after the slash counts callers, contacts, log entries or replies. To get one
 point on a chart, Linux CI runs that case five times and takes the
