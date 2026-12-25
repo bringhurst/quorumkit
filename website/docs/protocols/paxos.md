@@ -118,7 +118,7 @@ Does the neuron still fire?
 
 | Paper | What moves off the leader's desk? |
 | --- | --- |
-| [Ring Paxos][ring] | Route agreement traffic through an ordered ring. Compare the multicast and unicast versions in the paper. |
+| [Ring Paxos][ring] | [Follow one vote around a unicast ring](../paxos/ring.md). Compare the multicast and unicast versions in the paper. |
 | [PigPaxos][pig] | Rotating relays forward proposals to groups of followers and combine their replies. Count the voters behind a relay. |
 | [Compartmentalized MultiPaxos][compartment] | Give proposers, forwarders, acceptors and replicas separate jobs so each group can grow independently. |
 | [NOPaxos][nop] | A network that preserves order can still drop packets. Replicas must agree on how to fill gaps and handle a change of sequencer. |

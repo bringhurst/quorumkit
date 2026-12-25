@@ -4,6 +4,7 @@ import QuorumKit
 import QuorumKit.ABD.History
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
+import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
 
 /-!
@@ -16,11 +17,18 @@ its imports. Then inspect the declarations each module contributed.
 
 open Lean
 
+-- The direct log must build without a ring. Keep each variant's proof
+-- and native entry points under the corresponding family root.
+private def ringModule (name : Name) : Bool :=
+  [`QuorumKit.Paxos.Ring, `QuorumKit.Paxos.History.Ring, `QuorumKit.Paxos.Native.Ring].any
+    (·.isPrefixOf name)
+
 private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
 
-  if foundation source then foundation target
+  if ringModule target && !ringModule source then false
+  else if foundation source then foundation target
   else if specification source then foundation target || specification target
   else [`QuorumKit.ABD, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
     let native := protocol ++ `Native
@@ -41,6 +49,12 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Raft.History `QuorumKit.Paxos.History
 #guard !allowedImport `QuorumKit.Paxos.Native `QuorumKit.Paxos.History.Agreement
 #guard !allowedImport `QuorumKit.Paxos.Proposer `QuorumKit.Specification.ReplicatedLog
+#guard !allowedImport `QuorumKit.Paxos `QuorumKit.Paxos.Ring
+#guard !allowedImport `QuorumKit.Paxos.History `QuorumKit.Paxos.History.Ring
+#guard !allowedImport `QuorumKit.Paxos.Ring `QuorumKit.Paxos.History.Ring.Steps
+#guard !allowedImport `QuorumKit.Paxos.Native.Ring `QuorumKit.Paxos.History.Ring
+#guard !allowedImport `QuorumKit.Paxos.Ring `QuorumKit.Paxos.Native.Ring
+#guard allowedImport `QuorumKit.Paxos.History.Ring `QuorumKit.Paxos.History.Reachable
 
 run_cmd do
   let env ← getEnv
