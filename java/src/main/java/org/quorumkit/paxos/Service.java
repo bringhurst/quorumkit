@@ -3,6 +3,7 @@ package org.quorumkit.paxos;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -54,6 +55,7 @@ final class Service<S, R> {
     // Only the owner uses the timer and the ticket.
     boolean started;
     long prepareWait = RETRY_NANOS;
+    List<Step.Packet> lastRetry = List.of();
     long slot;
     Optional<ReadBarrier> ticket = Optional.empty();
 
@@ -220,16 +222,59 @@ final class Service<S, R> {
 
     Step<byte[], R> step;
     try {
-      step = replica.prepare();
+      step = takeover(replica, call);
     } catch (LimitException limit) {
       refuse(call, limit);
       return;
     }
     publish(replica, call, step);
 
-    // Each prepare changes ballots. Give a slow promise time to get back before replacing it.
+    // Give a slow promise or checkpoint page time to get back.
     retryAt = System.nanoTime() + call.prepareWait;
-    call.prepareWait = Math.min(2 * call.prepareWait, TimeUnit.SECONDS.toNanos(5));
+    if (call.lastRetry.isEmpty()) {
+      call.prepareWait = Math.min(2 * call.prepareWait, TimeUnit.SECONDS.toNanos(5));
+    }
+  }
+
+  // A new ballot changes every page identity. Retry the missing pages first. If the next timer
+  // finds exactly the same requests, the source may have lost its copy. Start a new ballot.
+  private Step<byte[], R> takeover(Replica<S, byte[], R> replica, Call<S, R> call)
+      throws IOException {
+    var before = replica.status();
+    if (before.phase() == Status.Phase.PREPARING) {
+      var step = replica.retry();
+      if (replica.status().ballot() != before.ballot()) {
+        // We still needed a quorum. The driver has already started a new ballot.
+        call.lastRetry = List.of();
+        return step;
+      }
+
+      if (!sameRequests(call.lastRetry, step.outgoing())) {
+        if (!call.lastRetry.isEmpty()) {
+          call.prepareWait = RETRY_NANOS;
+        }
+        call.lastRetry = step.outgoing();
+        return step;
+      }
+    }
+
+    call.lastRetry = List.of();
+    return replica.prepare();
+  }
+
+  private static boolean sameRequests(List<Step.Packet> previous, List<Step.Packet> current) {
+    if (previous.size() != current.size()) {
+      return false;
+    }
+
+    for (int i = 0; i < current.size(); i++) {
+      var a = previous.get(i);
+      var b = current.get(i);
+      if (a.to() != b.to() || !Arrays.equals(a.bytes(), b.bytes())) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private void issue(Replica<S, byte[], R> replica, Call<S, R> call) throws IOException {
