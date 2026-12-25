@@ -1,4 +1,5 @@
 import QuorumKit.ABD
+import QuorumKit.ABD.Records
 
 /-!
 # Which name should Bo copy?

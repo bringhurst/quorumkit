@@ -41,16 +41,11 @@ end Image
 
 namespace Record
 
-private def number (data : ByteArray) (pos width : Nat) : Option Nat := do
-  let mut value := 0
-  for i in [pos:pos + width] do
-    let byte ← data[i]?
-    value := 256 * value + byte.toNat
-  return value
+open Foundation.BigEndian (read)
 
 private def entry (data : ByteArray) (pos : Nat) : Option (Choice ByteArray × Nat) := do
-  let ballot ← number data pos 8
-  let count ← number data (pos + 8) 2
+  let ballot ← read data pos 8
+  let count ← read data (pos + 8) 2
   let start := pos + 10
   guard (count ≤ 1024 ∧ start + count ≤ data.size)
   return (⟨ballot, data.extract start (start + count)⟩, start + count)
@@ -69,7 +64,7 @@ record, including the header it skipped here. -/
 private def fields (d : Drawing) (data : ByteArray) : Option (Disk ByteArray) := do
   let pos := 24 + 2 + d.group.size + 8 + 1 + d.keys.size + 8
   guard (data.size ≤ pos + 9 + 17 * (10 + 1024))
-  let floor ← number data pos 8
+  let floor ← read data pos 8
   let flag ← data[pos + 8]?
   let start := pos + 9
   if flag = 0 then

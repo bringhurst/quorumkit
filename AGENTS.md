@@ -121,6 +121,10 @@ separate decisions if we take them on.
   and `Disk.publish` in `ABD/Storage.lean`. `History.start_saved` checks
   the first request after a restart. Run `HistoryTests.SignSteps` to
   deliver Shirley during Bo's write-back and restart B after two writers race.
+  `ABD/Records.lean` and BPCon share `Foundation/BigEndian.lean` for
+  integer fields. `History.recover_image` checks both counters and the
+  whole value. Run `HistoryTests.SignRecords` to cut each record at
+  every byte and change the writer policy before opening B's disk.
   `ABD/Copies.lean` tries finishing a read from matching query replies.
   `ABD/History/Copies.lean` checks the same disk evidence on that path.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and

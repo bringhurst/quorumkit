@@ -14,27 +14,11 @@ namespace QuorumKit.BPCon.History
 
 open Native Native.Subject
 
-private theorem length (n x : Nat) : (bytes n x).length = n := by
-  induction n generalizing x <;> simp_all [bytes]
-
-private theorem sameNumber {n x y : Nat} (a : x < 256 ^ n) (b : y < 256 ^ n)
-    (same : bytes n x = bytes n y) : x = y := by
-  induction n generalizing x y with
-  | zero =>
-    simp at a b
-    omega
-  | succ n ih =>
-    rw [Nat.pow_succ] at a b
-    rw [bytes, bytes] at same
-    obtain ⟨high, low⟩ := List.append_inj' same rfl
-    have upper := ih (x := x / 256) (y := y / 256) (by omega) (by omega) high
-    have lower := congrArg UInt8.toNat (List.cons.inj low).1
-    change x % 256 = y % 256 at lower
-    omega
+open Foundation.BigEndian (bytes bytes_length sameNumber)
 
 private theorem word {x y : UInt64} {xs ys : List UInt8}
     (same : bytes 8 x.toNat ++ xs = bytes 8 y.toNat ++ ys) : x = y ∧ xs = ys := by
-  obtain ⟨head, tail⟩ := List.append_inj same (by rw [length, length])
+  obtain ⟨head, tail⟩ := List.append_inj same (by rw [bytes_length, bytes_length])
   exact ⟨UInt64.toNat_inj.mp (sameNumber x.toNat_lt y.toNat_lt head), tail⟩
 
 private theorem small {x y : Nat} (a : x ≤ 255) (b : y ≤ 255)
@@ -96,9 +80,9 @@ theorem sameEntries {xs ys : List (Choice ByteArray)} (left : ∀ x ∈ xs, Answ
       obtain ⟨_, bx, nx⟩ := left x List.mem_cons_self
       obtain ⟨_, by', ny⟩ := right y List.mem_cons_self
       simp only [Answer.encode, List.append_assoc] at same
-      obtain ⟨high, rest⟩ := List.append_inj same (by rw [length, length])
+      obtain ⟨high, rest⟩ := List.append_inj same (by rw [bytes_length, bytes_length])
       have ballot := sameNumber bx by' high
-      obtain ⟨size, rest⟩ := List.append_inj rest (by rw [length, length])
+      obtain ⟨size, rest⟩ := List.append_inj rest (by rw [bytes_length, bytes_length])
       have count := sameNumber (n := 2) (x := x.name.size) (y := y.name.size)
         (by omega) (by omega) size
       obtain ⟨name, rest⟩ := field count rest
