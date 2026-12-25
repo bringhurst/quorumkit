@@ -15,8 +15,19 @@ def buildNative = tasks.register('buildNative', Exec) {
     commandLine 'cmake', '--build', nativeDir, '--parallel', '4', '--target', 'quorumkit_java'
 }
 
-tasks.withType(Test).configureEach {
+def exchange = new File(nativeDir, 'abd_exchange')
+def buildExchange = tasks.register('buildExchange', Exec) {
+    group = 'verification'
+    description = 'Build a C++ peer for the register disk exchange.'
     dependsOn buildNative
+
+    commandLine 'cmake', '--build', nativeDir, '--target', 'abd_exchange'
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn buildExchange
+    inputs.file exchange
+    systemProperty 'quorumkit.exchange', exchange.absolutePath
     inputs.files(fileTree(nativeDir) { include '**/*.dylib', '**/*.so*' })
 
     jvmArgs '--enable-native-access=ALL-UNNAMED', "-Djava.library.path=$nativeDir"
