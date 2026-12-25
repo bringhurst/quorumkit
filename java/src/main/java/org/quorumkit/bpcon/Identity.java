@@ -49,10 +49,14 @@ public abstract class Identity {
   /// @throws GeneralSecurityException if either signature failed
   protected abstract byte[] sign(byte[] text) throws GeneralSecurityException;
 
-  final synchronized int acquire(Drawing drawing) {
+  final synchronized void checkFree() {
     if (open) {
       throw new IllegalStateException("BPCon identity already open");
     }
+  }
+
+  final synchronized int acquire(Drawing drawing) {
+    checkFree();
 
     int peer = drawing.voters().indexOf(key);
     if (peer < 0) {

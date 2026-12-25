@@ -67,6 +67,10 @@ seat. Check each name against customer orders for that drawing.
 `Certificate.pack` combines the signed votes.
 Pass the result to `Verifier.verify` before using the winning name.
 
+[Give D a directory](../website/docs/java/notebook.md) and two signing
+keys with `FileIdentity`. Keep one writer per voter. Reopen the latest
+disk after lunch. Stop if the disk might be stale.
+
 ## Keep an order through a crash
 
 ```java

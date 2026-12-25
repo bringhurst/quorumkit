@@ -98,7 +98,10 @@ separate decisions if we take them on.
   good receipt over a loopback socket. `java/native/bpcon/voter.cpp`
   returns the image and text from C. Keep the order check, disk write
   and both signatures in Java. `bpcon.VoterTest` checks the Go receipt
-  and restarts at each save and signing call. With OpenSSL 3.5 or later, run
+  and restarts at each save and signing call. `bpcon.FileIdentity` checks
+  both keys, locks a private directory and marks the first save. Check a
+  missing image and a missing mark in `FileIdentityTest`. With OpenSSL
+  3.5 or later, run
   `cd java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
