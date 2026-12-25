@@ -31,19 +31,31 @@ void CheckHeader(Reader& in, const Options& options, Peer peer, std::string_view
   }
 }
 
-void WriteCommand(Writer& out, const Command& command) {
-  out.Byte(command.has_value());
-  if (command) {
+void WriteEntry(Writer& out, const Entry& entry) {
+  if (const auto* command = std::get_if<std::string>(&entry)) {
+    out.Byte(1);
     out.Bytes(*command);
+  } else if (const auto* marker = std::get_if<Marker>(&entry)) {
+    out.Byte(2);
+    out.Long(marker->origin);
+  } else {
+    out.Byte(0);
   }
 }
 
-Command ReadCommand(Reader& in) {
+Entry ReadEntry(Reader& in, Ballot ballot) {
   switch (in.Byte()) {
     case 0:
-      return std::nullopt;
+      return std::monostate{};
     case 1:
       return in.Bytes(kMaxCommandBytes);
+    case 2: {
+      const auto origin = in.Number();
+      if (origin == 0 || origin > ballot) {
+        throw InvalidPacket();
+      }
+      return Marker{origin};
+    }
     default:
       throw InvalidPacket();
   }
@@ -62,7 +74,7 @@ void WriteVotes(Writer& out, const Votes& votes) {
   for (const auto& [slot, vote] : votes) {
     out.Long(slot);
     out.Long(vote.ballot);
-    WriteCommand(out, vote.command);
+    WriteEntry(out, vote.entry);
   }
 }
 
@@ -76,7 +88,7 @@ Votes ReadVotes(Reader& in, Ballot through) {
   for (auto remaining = count; remaining > 0; --remaining) {
     const Slot slot = ReadSlot(in);
     const Ballot ballot = in.Number();
-    if (ballot == 0 || ballot > through || !votes.emplace(slot, Vote{ballot, ReadCommand(in)}).second) {
+    if (ballot == 0 || ballot > through || !votes.emplace(slot, Vote{ballot, ReadEntry(in, ballot)}).second) {
       throw InvalidPacket();
     }
   }
@@ -121,7 +133,7 @@ std::string EncodeMessage(const Options& options, const Message& message) {
     case Kind::kAccept:
     case Kind::kDecision:
       out.Long(message.slot);
-      WriteCommand(out, message.command);
+      WriteEntry(out, message.entry);
       break;
     case Kind::kAccepted:
       out.Long(message.slot);
@@ -158,7 +170,7 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
         }
         if (message.kind != Kind::kPrepare) {
           message.slot = ReadSlot(in);
-          message.command = ReadCommand(in);
+          message.entry = ReadEntry(in, message.ballot);
         }
         break;
       case Kind::kPromise:

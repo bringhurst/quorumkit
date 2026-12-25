@@ -47,15 +47,7 @@ const Options kB{"moon", 1, {3, 2, 2}};
 const Options kC{"moon", 2, {3, 2, 2}};
 
 using test::Notebook;
-
-const std::string& To(const Step& step, Peer peer) {
-  for (const auto& packet : step.outgoing) {
-    if (packet.to == peer) {
-      return packet.bytes;
-    }
-  }
-  throw std::logic_error("Missing packet");
-}
+using test::To;
 
 template <class Failure, class Action>
 void Reject(Action action) {
@@ -78,6 +70,7 @@ void SparseTakeover() {
     assert(step.more);
     const auto full = third.image;
     Reject<LogFull>([&] { (void)c.Submit("one too many"); });
+    Reject<LogFull>([&] { (void)c.BeginReadBarrier(); });
     assert(third.image == full);
 
     size_t sent = 0;
@@ -143,6 +136,15 @@ void CheckLengths() {
   bad(Image(1, 1, Order(0, "")));
   bad(Image(1, 1, Order(kMaxSlots + 1, "")));
   bad(Image(1, 1, Order(1, std::string(kMaxCommandBytes + 1, 'x'))));
+
+  // A marker needs a positive origin no higher than the saved vote.
+  auto marker = vote.substr(0, 16);
+  marker.push_back(2);
+  bad(Image(1, 1, marker));
+  Number(marker, 0);
+  bad(Image(1, 1, marker));
+  marker.back() = 2;
+  bad(Image(1, 1, marker));
 
   // A packet can fit the promise limit and still contain a bad order.
   Notebook first, disk;

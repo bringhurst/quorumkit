@@ -57,5 +57,16 @@ int main() {
   const auto accepted = b.Receive(2, To(recovery, 1));
   const auto result = c.Receive(1, To(accepted, 2));
   const auto& sale = result.ready.at(0);
-  std::cout << "Slot " << sale.slot << ": " << sale.command.value() << '\n';
+  const auto sign = sale.command.value();
+  std::cout << "Slot " << sale.slot << ": " << sign << '\n';
+
+  // Bo asks for the name. The sign is local until we have applied the
+  // marker for this call. In this run no other order intervenes.
+  const auto read = c.BeginReadBarrier();
+  const auto ticket = read.started_read.value();
+  const auto vote = b.Receive(2, To(read, 1));
+  const auto answer = c.Receive(1, To(vote, 2));
+  if (answer.ready.at(0).barrier == ticket) {
+    std::cout << "Bo reads: " << sign << '\n';
+  }
 }
