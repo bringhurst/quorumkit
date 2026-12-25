@@ -40,6 +40,12 @@ target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 ```
 
 You have everything you need to [run a Raft election](../tutorials/first-replica.md).
+To crash a leader from C, link `QuorumKit::RaftSimulation` and include
+`<quorumkit/raft/simulation.h>`. Follow [two sales](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
+through `Crash`. The virtual clock runs the same Raft drivers. Each voter
+has an in-memory disk that lasts until the group closes. `LateSale` gives
+the first order one millisecond. Does it show up on the next read?
+
 To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
 To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.

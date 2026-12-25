@@ -11,6 +11,13 @@ set_target_properties(vote_c PROPERTIES C_STANDARD 11)
 target_link_libraries(vote_c PRIVATE QuorumKit::RaftC)
 add_test(NAME vote_c COMMAND vote_c)
 
+add_executable(raft_simulation c/raft/simulation.c)
+set_target_properties(raft_simulation PROPERTIES C_STANDARD 11)
+target_compile_options(raft_simulation PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(raft_simulation PRIVATE QuorumKit::RaftSimulation)
+add_test(NAME raft_simulation COMMAND raft_simulation)
+set_tests_properties(raft_simulation PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(abd_c c/abd/sign.c)
 set_target_properties(abd_c PROPERTIES C_STANDARD 11)
 target_compile_options(abd_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -103,6 +110,9 @@ target_compile_options(ring_paxos_records PRIVATE -UNDEBUG -Wall -Wextra -Werror
 add_test(NAME ring_paxos_records COMMAND ring_paxos_records)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME raft_simulation_abi COMMAND "${CMAKE_COMMAND}"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../api/c/raft-simulation-abi.txt"
+    "-DLIBRARY=$<TARGET_FILE:quorumkit_raft_simulation>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../api/c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
     "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")

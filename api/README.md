@@ -7,7 +7,7 @@ in Java.
 
 | Language | Start here | Try it |
 | --- | --- | --- |
-| [C](c/include/quorumkit/) | [Raft transitions](c/include/quorumkit/raft.h) | [Cast a vote](../tests/c/raft/vote_smoke.c) |
+| [C](c/include/quorumkit/) | [Raft transitions](c/include/quorumkit/raft.h) | [Crash the cashier](../tests/c/raft/simulation.c) |
 | [C++](cpp/include/quorumkit/) | [Raft driver](cpp/include/quorumkit/raft/driver.hpp) | [Elect a leader](../website/docs/tutorials/first-replica.md) |
 | [Java](java/) | [Raft simulation](java/src/main/java/org/quorumkit/raft/Simulation.java) | [Crash the leader](../website/docs/java/lost-leader.md) |
 | [Python](python/) | [ABD register rules](python/src/quorumkit/abd.py) | [Read the sign](python/examples/sign.py) |

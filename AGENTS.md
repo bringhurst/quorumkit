@@ -249,6 +249,11 @@ and the protocols and proofs in `lean/QuorumKit/`.
   in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
   from a no-op.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
+  `simulation/schedule.cpp` runs those drivers on one virtual clock.
+  Follow a receipt from `quorumkit_raft_sim_submit` to `quorumkit_raft_sim_next`.
+  Apply each command to the named voter outside the native call. Run
+  `raft_simulation` to lose the leader between two sales. Check the replay
+  and the late sale in `tests/c/raft/simulation.c`.
   Share the byte reader in `api/cpp/src/bytes/` when the wire formats agree.
 - `compat/braft/` owns braft formats and peer behavior. `api/java/native/`
   connects the Java FFM client to the driver. Reuse the codecs and stores.

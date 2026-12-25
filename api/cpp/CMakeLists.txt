@@ -106,7 +106,27 @@ add_library(QuorumKit::RaftCore ALIAS quorumkit_core)
 
 target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::RaftCore $<BUILD_INTERFACE:quorumkit_raft_adapter>)
 
+# Language bindings share the clock, disks and network. Keep C++ out of
+# the C rules library and simulator code out of live replicas.
+include(../../cmake/Exports.cmake)
+add_library(quorumkit_raft_simulation SHARED
+  src/raft/simulation/schedule.cpp
+  src/raft/simulation/simulation.cpp
+)
+set_target_properties(quorumkit_raft_simulation PROPERTIES EXPORT_NAME RaftSimulation)
+target_compile_options(quorumkit_raft_simulation PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(quorumkit_raft_simulation PRIVATE QuorumKit::Raft quorumkit_volatile_storage PUBLIC QuorumKit::RaftC)
+quorumkit_exports(quorumkit_raft_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/raft-simulation-abi.txt")
+add_library(QuorumKit::RaftSimulation ALIAS quorumkit_raft_simulation)
+
 if(QUORUMKIT_INSTALL)
+  if(APPLE)
+    set_target_properties(quorumkit_raft_simulation PROPERTIES INSTALL_RPATH "@loader_path")
+  else()
+    set_target_properties(quorumkit_raft_simulation PROPERTIES INSTALL_RPATH "$ORIGIN")
+  endif()
+
+  install(TARGETS quorumkit_raft_simulation EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos
                   quorumkit_fast_paxos quorumkit_ring_paxos
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")

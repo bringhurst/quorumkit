@@ -9,6 +9,11 @@ set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
 add_test(NAME installed_c COMMAND installed_c)
 
+add_executable(installed_raft_simulation ../c/raft/simulation.c)
+set_target_properties(installed_raft_simulation PROPERTIES C_STANDARD 11)
+target_link_libraries(installed_raft_simulation PRIVATE QuorumKit::RaftSimulation)
+add_test(NAME installed_raft_simulation COMMAND installed_raft_simulation)
+
 add_executable(installed_abd_c ../c/abd/sign.c)
 set_target_properties(installed_abd_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_abd_c PRIVATE QuorumKit::AbdC)
@@ -48,6 +53,9 @@ target_link_libraries(installed_ring_cpp PRIVATE QuorumKit::RingPaxos)
 add_test(NAME installed_ring_cpp COMMAND installed_ring_cpp)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME installed_raft_simulation_abi COMMAND "${CMAKE_COMMAND}"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/raft-simulation-abi.txt"
+    "-DLIBRARY=$<TARGET_FILE:QuorumKit::RaftSimulation>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
     "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
@@ -86,7 +94,7 @@ set(installed_tests installed_c installed_abd_c installed_abd_peer installed_abd
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
-    installed_shop installed_core)
+    installed_shop installed_core installed_raft_simulation)
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
