@@ -53,6 +53,32 @@ class ExchangeTest {
     }
   }
 
+  @Test
+  void handTheCheckpointAndSuffixToTheNextOwner(@TempDir Path home) throws Exception {
+    var group = Paxos.majority("club", 1).withCheckpoints("names/1");
+    var disk = Store.file(home.resolve("votes"));
+    var names =
+        StateMachine.returningNewState("", Codec.utf8(), String::concat)
+            .snapshotsWith(Codec.utf8());
+    try (var peer = group.create(0, disk, names)) {
+      peer.prepare();
+      peer.submit("星\0");
+      assertEquals(1, peer.saveCheckpoint());
+      peer.beginReadBarrier();
+      peer.submit("Steve");
+    }
+
+    exchange(home, "checkpoint");
+    try (var peer = group.reopen(0, disk, names)) {
+      assertEquals(2, peer.status().promised());
+      assertEquals(3, peer.status().cut());
+      assertEquals("星\0Steve", peer.readLocal());
+      assertEquals(
+          List.of(new Step.Applied<>(4, "Moon", "星\0SteveMoon")), peer.prepare().applied());
+      assertEquals(5, peer.submit("").submittedSlot());
+    }
+  }
+
   private static void exchange(Path directory, String turn)
       throws IOException, InterruptedException {
     var program = System.getProperty("quorumkit.paxos.exchange");

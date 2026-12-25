@@ -7,6 +7,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "quorumkit/paxos/driver.hpp"
 
@@ -33,6 +34,23 @@ class Disk final : public paxos::Store {
   }
 };
 
+// Java closes slot one with a name ending in a zero byte. Restore that
+// prefix and replay a marker and one more order. Leave Java the next cut.
+void Checkpoint() {
+  Disk disk;
+  auto peer = paxos::Driver::Reopen({"club", 0, {1, 1, 1}, "names/1"}, disk);
+  const auto saved = peer.GetCheckpoint().value();
+  assert(saved.cut == 1 && saved.state == std::string("星") + '\0');
+
+  const auto replay = peer.Prepare();
+  const paxos::ReadBarrier ticket{"club", 2, 1};
+  assert(replay.ready.size() == 2 && replay.ready[0].barrier == ticket);
+  const auto& next = replay.ready[1];
+  assert(next.slot == 3 && next.command == "Steve");
+  peer.SaveCheckpoint({3, saved.state + next.command.value()});
+  assert(peer.Submit("Moon").submitted == 4);
+}
+
 void Exchange(std::size_t turn) {
   const std::array<std::string, 4> names{"Steve", "", "星", "Shirley"};
   Disk disk;
@@ -57,5 +75,9 @@ void Exchange(std::size_t turn) {
 
 int main(int argc, char** argv) {
   assert(argc == 2);
-  quorumkit::test::TakeTurn("votes.lock", argv[1], Exchange);
+  if (std::string_view(argv[1]) == "checkpoint") {
+    quorumkit::test::WithLock("votes.lock", false, Checkpoint);
+  } else {
+    quorumkit::test::TakeTurn("votes.lock", argv[1], Exchange);
+  }
 }
