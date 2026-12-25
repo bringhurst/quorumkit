@@ -84,6 +84,43 @@ public record Abd(String group, int size, OptionalInt writer, String encoding) {
     return new Simulation<>(this, 0, initial, codec);
   }
 
+  /// Start a managed peer with an empty store. The client owns its platform thread and route. The
+  /// host owns the store and transport.
+  ///
+  /// @param <T> type of the stored value
+  /// @param peer number of the local door
+  /// @param store fresh disk to borrow
+  /// @param initial value before the first write
+  /// @param codec agreed encoding of values
+  /// @param transport authenticated packet delivery
+  /// @return a client ready to read and serve neighbors
+  /// @throws IOException if the new disk cannot be published
+  public <T> Client<T> createClient(
+      int peer, Store store, T initial, Codec<T> codec, Transport transport) throws IOException {
+    var value = codec.encode(initial).clone();
+    var service = Service.start(this, peer, transport, bytes -> create(peer, store, value, bytes));
+    return new Client<>(service, codec);
+  }
+
+  /// Restart a managed peer with its original disk. A write interrupted by the last stop can still
+  /// take effect.
+  ///
+  /// @param <T> type of the stored value
+  /// @param peer number of the local door
+  /// @param store original disk to borrow
+  /// @param initial original initial value
+  /// @param codec agreed encoding of values
+  /// @param transport authenticated packet delivery
+  /// @return a client ready to read and serve neighbors
+  /// @throws IOException if the disk cannot be read
+  /// @throws IllegalStateException for a missing, damaged or foreign image
+  public <T> Client<T> reopenClient(
+      int peer, Store store, T initial, Codec<T> codec, Transport transport) throws IOException {
+    var value = codec.encode(initial).clone();
+    var service = Service.start(this, peer, transport, bytes -> reopen(peer, store, value, bytes));
+    return new Client<>(service, codec);
+  }
+
   /// Create a peer on the calling platform thread. Use a fresh store and a new register name.
   ///
   /// @param <T> type of value on the sign

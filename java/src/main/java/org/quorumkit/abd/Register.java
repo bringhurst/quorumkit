@@ -28,7 +28,7 @@ public final class Register<T> implements AutoCloseable {
   private static final int WRITE = 3;
   private static final int RECEIVE = 4;
   private static final int RETRY = 5;
-  private static final int MAX_VALUE = 65536;
+  static final int MAX_VALUE = 65536;
 
   private final Thread owner = Thread.currentThread();
   private final Abd group;

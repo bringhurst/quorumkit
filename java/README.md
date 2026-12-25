@@ -82,6 +82,13 @@ leaders, partitions, stale terms, snapshot transfer and membership changes.
 
 ## Ask for the current name
 
+For a live shop, [keep two doors open](../website/docs/java/doors.md).
+`sign.createClient` runs a peer on its own thread. Call `client.read()`
+from a platform or virtual thread. `client.write(value)` waits for a
+receipt. If the answer gets lost, `WriteUnknownException` means the write
+can still finish. Close the client before releasing its store. Use
+`sign.reopenClient` to start it again.
+
 How can Bo finish Ada's write? [Read the sign twice](../website/docs/java/sign.md).
 For one door, a read can finish in the call that starts it.
 
