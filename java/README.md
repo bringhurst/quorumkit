@@ -82,7 +82,7 @@ leaders, partitions, stale terms, snapshot transfer and membership changes.
 
 ## Ask for the current name
 
-How can Bo finish Ada's write? [Run a read that writes back](../website/docs/abd/index.md).
+How can Bo finish Ada's write? [Read the sign twice](../website/docs/java/sign.md).
 For one door, a read can finish in the call that starts it.
 
 ```java
