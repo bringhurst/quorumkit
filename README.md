@@ -53,14 +53,15 @@ Java clients and simulations
     C++ bridge and drivers  ◄── host storage, packets and timers
           │
           ▼
-        C API     ◄── C applications and Rust ABD calls
+        C API     ◄── C, Python and Rust callers
           │
           ▼
    Lean rules     ◄── Lean history proofs
 ```
 
-The native library runs the compiled rules. [Read the sign in Python](api/python/)
-through the ABD C API with an installed wheel and the matching SDK.
+The native library runs the compiled rules. [Crash a Raft leader in Python](https://quorumkit.org/docs/raft/python)
+or [read the ABD sign](api/python/examples/sign.py) with an installed wheel
+and the matching SDK.
 Find [all five language APIs and their examples](api/) in one place.
 
 ## What gets checked?

@@ -55,7 +55,7 @@ what each leader could have learned from earlier terms.
 | What can a proof know about earlier steps? | [Cluster history][history] in `QuorumKit.Raft.History` |
 | How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
 | Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
-| Can I run three voters in one process? | [Simulate the shop in Java](../java/lost-leader.md) |
+| Can I run three voters in one process? | [Count sales in Python](./python.md) or [rename the Moon in Java](../java/lost-leader.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |
 
 For a second opinion on the election, compare [Raft, Viewstamped

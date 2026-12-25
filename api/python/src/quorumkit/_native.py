@@ -5,15 +5,16 @@ import os
 import pathlib
 
 
-def _load() -> ctypes.CDLL:
+def _path() -> pathlib.Path:
     path = pathlib.Path(os.environ.get("QUORUMKIT_NATIVE", ""))
     if not path.is_absolute():
         raise ImportError("Set QUORUMKIT_NATIVE to the absolute library path")
 
-    return ctypes.CDLL(str(path))
+    return path
 
 
-library = _load()
+path = _path()
+library = ctypes.CDLL(str(path))
 
 
 def uint64(value: int) -> int:
