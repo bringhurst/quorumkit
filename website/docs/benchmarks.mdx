@@ -54,6 +54,10 @@ so compare times across rows using the numbers.
   votes, checkpoint slot and checkpoint bytes. **PaxosNamedPromise**
   and **PaxosNamedVote** list the same majorities by name. Give B an
   8 MiB checkpoint. [How much does one promise write?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-much-does-one-promise-write)
+- **PaxosRepeat** sends the last accept again. **PaxosReplace** lets B
+  take over with the same votes on disk. The named cases list AB, AC
+  and BC. [How many times does B write the checkpoint?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-if-b-takes-over-with-the-same-orders)
+  The raw results give the time and bytes to reopen B separately.
 - **PaxosMissing** times a complete retry pass. C missed the given
   number of decisions in the middle of the log. [Which slots does A send?](./paxos/shop.md#does-c-need-every-order-again)
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
