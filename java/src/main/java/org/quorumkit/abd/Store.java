@@ -34,10 +34,14 @@ public abstract class Store {
     };
   }
 
-  final synchronized void acquire() {
+  final synchronized void checkFree() {
     if (open) {
       throw new IllegalStateException("Register store already open");
     }
+  }
+
+  final synchronized void acquire() {
+    checkFree();
     open = true;
   }
 
