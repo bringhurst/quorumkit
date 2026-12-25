@@ -223,6 +223,14 @@ withdraws a command before admission. `InterruptedWriteException` and
 keeps its interrupt flag. Use an order ID and store the receipt in replicated
 state before adding retries.
 
+## Bring the sign to checkout
+
+[Take an order](../website/docs/java/checkout.md) under one deadline.
+Read the sign once, keep the spelling with the order number and print the
+applied receipt. The shop can send sales to a Raft or Paxos cashier.
+Each checks the ticket's destination. A lost answer leaves enough on the
+ticket to try again.
+
 ## Coordinate workers
 
 Run [Tree.stateMachine()](src/main/java/org/quorumkit/coordination/Tree.java) in one

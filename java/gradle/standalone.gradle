@@ -16,7 +16,7 @@ def shadedTest = tasks.register('shadedTest', Test) {
     classpath = sourceSets.test.output + files(shadowJar) + testLibraries
     testClassesDirs = sourceSets.test.output.classesDirs
     include '**/abd/*Test.class', '**/coordination/*Test.class', '**/paxos/*Test.class', '**/shop/Till*Test.class'
-    include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class'
+    include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class', '**/shop/CheckoutTest.class'
 
     doFirst {
         def classes = zipTree(shadowJar.archiveFile).matching {
