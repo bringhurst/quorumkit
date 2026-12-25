@@ -34,17 +34,29 @@ struct Proposal {
 
 class Driver::State {
  public:
-  State(Options options, Save save, std::optional<std::string_view> image)
-      : options_(std::move(options)), save_(std::move(save)) {
+  enum class Open { kCreate, kReopen };
+
+  State(Options options, Store& store, Open open) : options_(std::move(options)), lease_(store) {
     if (options_.group.empty() || options_.group.size() > kMaxGroupBytes || options_.peer >= options_.quorum.size ||
-        !quorumkit_paxos_valid(options_.quorum) || !save_) {
-      throw std::invalid_argument("Invalid Paxos group, peer or store");
+        !quorumkit_paxos_valid(options_.quorum)) {
+      throw std::invalid_argument("Invalid Paxos group or peer");
     }
 
-    if (image) {
-      disk_ = Recover(options_, *image);
-      highest_ = disk_.promised;
+    const auto image = store.Load();
+    if (open == Open::kCreate) {
+      if (image) {
+        throw std::logic_error("Paxos store already has an image");
+      }
+      Persist();
+      return;
     }
+
+    // A voter that forgot its promise could vote again in a past ballot.
+    if (!image) {
+      throw std::runtime_error("Missing Paxos image");
+    }
+    disk_ = Recover(options_, *image);
+    highest_ = disk_.promised;
   }
 
   Status GetStatus() const {
@@ -165,6 +177,16 @@ class Driver::State {
  private:
   enum class SendTime { kNow, kOnRetry };
 
+  struct Lease {
+    explicit Lease(Store& store) : store(store) {
+      if (store.open_.test_and_set()) {
+        throw std::logic_error("Paxos store already open");
+      }
+    }
+    ~Lease() { store.open_.clear(); }
+    Store& store;
+  };
+
   void CheckRunning() const {
     if (!running_) {
       throw std::logic_error("Reopen the Paxos store after a failed write");
@@ -175,7 +197,7 @@ class Driver::State {
     // If Save throws, no caller can use the uncertain image for another
     // promise. Reopening the store tells us which image survived.
     running_ = false;
-    save_(EncodeImage(options_, disk_));
+    lease_.store.Save(EncodeImage(options_, disk_));
     running_ = true;
   }
 
@@ -322,7 +344,7 @@ class Driver::State {
   }
 
   const Options options_;
-  const Save save_;
+  Lease lease_;
   bool running_ = true;
   Disk disk_;
 
@@ -337,9 +359,16 @@ class Driver::State {
   std::map<Slot, Command> decisions_;
 };
 
-Driver::Driver(Options options, Save save, std::optional<std::string_view> image)
-    : state_(std::make_unique<State>(std::move(options), std::move(save), image)) {}
+Driver Driver::Create(Options options, Store& store) {
+  return Driver(std::make_unique<State>(std::move(options), store, State::Open::kCreate));
+}
 
+Driver Driver::Reopen(Options options, Store& store) {
+  return Driver(std::make_unique<State>(std::move(options), store, State::Open::kReopen));
+}
+
+Driver::Driver(std::unique_ptr<State> state) : state_(std::move(state)) {}
+Driver::Driver(Driver&&) noexcept = default;
 Driver::~Driver() = default;
 
 Status Driver::GetStatus() const { return state_->GetStatus(); }

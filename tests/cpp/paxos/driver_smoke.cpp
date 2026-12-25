@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 
+#include "notebook.hpp"
 #include "quorumkit/paxos/driver.hpp"
 
 namespace {
@@ -12,10 +13,7 @@ using quorumkit::paxos::Options;
 using quorumkit::paxos::Peer;
 using quorumkit::paxos::Phase;
 using quorumkit::paxos::Step;
-
-Driver::Save Store(std::string& disk) {
-  return [&](std::string image) { disk = std::move(image); };
-}
+using quorumkit::paxos::test::Notebook;
 
 // Hold onto a Step to duplicate a packet or deliver it after a crash.
 const std::string& To(const Step& step, Peer peer, unsigned skip = 0) {
@@ -28,13 +26,13 @@ const std::string& To(const Step& step, Peer peer, unsigned skip = 0) {
 }
 
 void LostDecision() {
-  std::string first, second, third;
+  Notebook first, second, third;
   const Options a{"moon", 0, {3, 2, 2}};
-  Driver b({"moon", 1, a.quorum}, Store(second));
-  Driver c({"moon", 2, a.quorum}, Store(third));
+  auto b = Driver::Create({"moon", 1, a.quorum}, second);
+  auto c = Driver::Create({"moon", 2, a.quorum}, third);
   Step late;
   {
-    Driver leader(a, Store(first));
+    auto leader = Driver::Create(a, first);
     const auto prepare = leader.Prepare();
     const auto promise = b.Receive(0, To(prepare, 1));
     assert(leader.Receive(1, To(promise, 0)).outgoing.empty());
@@ -54,7 +52,7 @@ void LostDecision() {
   assert(choice.ready.size() == 1 && choice.ready[0].command == "Steve");
   assert(c.Receive(1, To(ack, 2)).ready.empty());
 
-  Driver back(a, Store(first), first);
+  auto back = Driver::Reopen(a, first);
   assert(back.GetStatus().phase == Phase::kFollower);
   assert(back.Receive(1, To(late, 0)).ready.empty());
   const auto replay = back.Receive(2, To(c.Retry(), 0));
@@ -65,10 +63,10 @@ void LostDecision() {
 }
 
 void HoleBeforeAChosenSlot() {
-  std::string first, second, third;
-  Driver a({"moon", 0, {3, 2, 2}}, Store(first));
-  Driver b({"moon", 1, {3, 2, 2}}, Store(second));
-  Driver c({"moon", 2, {3, 2, 2}}, Store(third));
+  Notebook first, second, third;
+  auto a = Driver::Create({"moon", 0, {3, 2, 2}}, first);
+  auto b = Driver::Create({"moon", 1, {3, 2, 2}}, second);
+  auto c = Driver::Create({"moon", 2, {3, 2, 2}}, third);
 
   const auto promise = b.Receive(0, To(a.Prepare(), 1));
   assert(a.Receive(1, To(promise, 0)).outgoing.empty());
@@ -99,25 +97,25 @@ void HoleBeforeAChosenSlot() {
 // A loses its prepare reply for ballot 1. B prepares ballot 2 and votes
 // alone for Shirley. When A tries again, which replies count at ballot 4?
 void LatePromise() {
-  std::string first, second, third;
+  Notebook first, second, third;
   const Options a{"moon", 0, {3, 2, 2}};
   const Options b{"moon", 1, a.quorum};
-  Driver c({"moon", 2, a.quorum}, Store(third));
+  auto c = Driver::Create({"moon", 2, a.quorum}, third);
   Step stale;
   {
-    Driver leader(a, Store(first));
+    auto leader = Driver::Create(a, first);
     stale = c.Receive(0, To(leader.Prepare(), 2));
   }
 
   Step pending;
   {
-    Driver other(b, Store(second));
+    auto other = Driver::Create(b, second);
     const auto answer = c.Receive(1, To(other.Prepare(), 2));
     assert(other.Receive(2, To(answer, 1)).outgoing.empty());
     const auto choice = other.Submit("Shirley");
     assert(choice.ready.empty());
 
-    Driver back(a, Store(first), first);
+    auto back = Driver::Reopen(a, first);
     const auto prepare = back.Prepare();
     assert(back.GetStatus().ballot == 4);
     assert(back.Receive(2, To(stale, 0)).outgoing.empty());
@@ -135,7 +133,7 @@ void LatePromise() {
 
   // B can answer the duplicate after restart. A is still down. C must
   // recover Steve from B, even if neither acknowledgment reached A.
-  Driver voter(b, Store(second), second);
+  auto voter = Driver::Reopen(b, second);
   assert(voter.Receive(0, To(pending, 1)).outgoing.size() == 1);
   const auto promise = voter.Receive(2, To(c.Prepare(), 1));
   const auto copies = c.Receive(1, To(promise, 2));
@@ -145,12 +143,12 @@ void LatePromise() {
 }
 
 void FlexibleQuorums() {
-  std::string first, second, third, fourth;
+  Notebook first, second, third, fourth;
   const quorumkit_paxos_configuration quorum{5, 4, 2};
-  Driver a({"moon", 0, quorum}, Store(first));
-  Driver b({"moon", 1, quorum}, Store(second));
-  Driver c({"moon", 2, quorum}, Store(third));
-  Driver d({"moon", 3, quorum}, Store(fourth));
+  auto a = Driver::Create({"moon", 0, quorum}, first);
+  auto b = Driver::Create({"moon", 1, quorum}, second);
+  auto c = Driver::Create({"moon", 2, quorum}, third);
+  auto d = Driver::Create({"moon", 3, quorum}, fourth);
 
   const auto prepare = a.Prepare();
   const auto promise = b.Receive(0, To(prepare, 1));
@@ -169,33 +167,34 @@ void FlexibleQuorums() {
   }
 }
 
+template <class Failure, class Action>
+void Reject(Action action) {
+  try {
+    action();
+    assert(false);
+  } catch (const Failure&) {
+  }
+}
+
 void FailedWrite(bool after) {
-  std::string disk;
+  Notebook disk;
   const Options options{"moon", 0, {1, 1, 1}};
-  bool failing = false;
-  Driver a(options, [&](std::string image) {
-    if (!failing || after) {
-      disk = std::move(image);
-    }
-    if (failing) {
+  {
+    auto a = Driver::Create(options, disk);
+    assert(a.Prepare().outgoing.empty());
+    disk.publish = [&](std::string image) {
+      Reject<std::logic_error>([&] { (void)a.Retry(); });
+      if (after) {
+        disk.image = std::move(image);
+      }
       throw std::runtime_error("Power cut");
-    }
-  });
-  assert(a.Prepare().outgoing.empty());
-
-  failing = true;
-  try {
-    (void)a.Submit("Steve");
-    assert(false);
-  } catch (const std::runtime_error&) {
-  }
-  try {
-    (void)a.Retry();
-    assert(false);
-  } catch (const std::logic_error&) {
+    };
+    Reject<std::runtime_error>([&] { (void)a.Submit("Steve"); });
+    Reject<std::logic_error>([&] { (void)a.Retry(); });
+    disk.publish = {};
   }
 
-  Driver back(options, Store(disk), disk);
+  auto back = Driver::Reopen(options, disk);
   const auto replay = back.Prepare();
   assert(back.GetStatus().ballot == 2);
   assert(replay.ready.size() == (after ? 1 : 0));
@@ -205,10 +204,19 @@ void FailedWrite(bool after) {
 }
 
 void CheckIdentity() {
-  std::string first, second;
+  Notebook first, second;
   const Options options{"moon", 0, {3, 2, 2}};
-  Driver a(options, Store(first));
-  Driver b({"moon", 1, options.quorum}, Store(second));
+  Reject<std::runtime_error>([&] { (void)Driver::Reopen(options, first); });
+  {
+    auto a = Driver::Create(options, first);
+    Reject<std::logic_error>([&] { (void)Driver::Reopen(options, first); });
+    assert(a.GetStatus().promised == 0);
+  }
+  Reject<std::logic_error>([&] { (void)Driver::Create(options, first); });
+
+  auto a = Driver::Reopen(options, first);
+  auto b = Driver::Create({"moon", 1, options.quorum}, second);
+  const auto initial = second.image;
   const auto prepare = a.Prepare();
   const auto& packet = To(prepare, 1);
   assert(b.Receive(2, packet).outgoing.empty());
@@ -216,15 +224,14 @@ void CheckIdentity() {
   for (size_t n = 0; n < packet.size(); ++n) {
     assert(b.Receive(0, packet.substr(0, n)).outgoing.empty());
   }
-  assert(second.empty());
+  assert(second.image == initial);
 
   for (const Options& other :
        {Options{"moon", 1, options.quorum}, Options{"sun", 0, options.quorum}, Options{"moon", 0, {3, 3, 1}}}) {
-    try {
-      Driver wrong(other, Store(second), first);
-      assert(false);
-    } catch (const std::runtime_error&) {
-    }
+    Notebook copy;
+    copy.image = first.image;
+    Reject<std::runtime_error>([&] { (void)Driver::Reopen(other, copy); });
+    assert(copy.image == first.image);
   }
 }
 

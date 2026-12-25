@@ -11,15 +11,23 @@ namespace {
 // What if Java cannot save the promise? Stage the final disk image with
 // the reply. Java saves it before publishing any decision or packet. A
 // failed write closes the handle, so no later call can use that promise.
+class Staging final : public Store {
+ public:
+  std::optional<std::string> Load() override { return std::exchange(image, std::nullopt); }
+  void Save(std::string next) override { image = std::move(next); }
+
+  std::optional<std::string> image;
+};
+
 class Bridge final : public quorumkit::java::Handle {
  public:
   const std::string& Call(int op, uint64_t peer, std::string_view request) override {
-    image_.clear();
+    store_.image.reset();
     const Step step = Run(static_cast<Op>(op), peer, request);
     const auto status = driver_->GetStatus();
 
     output_ = {};
-    output_.Bytes(image_);
+    output_.Bytes(store_.image ? std::string_view(*store_.image) : std::string_view{});
     output_.Byte(static_cast<uint8_t>(status.phase));
     output_.Long(status.ballot);
     output_.Long(status.promised);
@@ -46,20 +54,20 @@ class Bridge final : public quorumkit::java::Handle {
 
  private:
   // Operation numbers in org.quorumkit.paxos.Replica.
-  enum class Op : int { kOpen, kPrepare, kSubmit, kReceive, kRetry };
+  enum class Op : int { kCreate, kPrepare, kSubmit, kReceive, kRetry, kReopen };
 
   Step Run(Op op, Peer peer, std::string_view request) {
-    if (op == Op::kOpen && !driver_) {
+    if ((op == Op::kCreate || op == Op::kReopen) && !driver_) {
       bytes::Reader in{request};
       Options options{in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
-      std::optional<std::string_view> saved;
       if (in.Byte()) {
-        saved = in.data;
+        store_.image.emplace(in.data);
       } else {
         in.End();
       }
 
-      driver_.emplace(std::move(options), [this](std::string image) { image_ = std::move(image); }, saved);
+      driver_.emplace(op == Op::kCreate ? Driver::Create(std::move(options), store_)
+                                        : Driver::Reopen(std::move(options), store_));
       return {};
     }
 
@@ -80,8 +88,8 @@ class Bridge final : public quorumkit::java::Handle {
     }
   }
 
+  Staging store_;
   std::optional<Driver> driver_;
-  std::string image_;
   bytes::Writer output_;
 };
 

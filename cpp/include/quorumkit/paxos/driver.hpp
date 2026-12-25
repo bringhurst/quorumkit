@@ -1,8 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -66,19 +66,36 @@ struct Status {
   Slot delivered;   // Last slot released to the application since startup.
 };
 
+// The driver borrows one store until close. Keep its identity and latest
+// image across restarts. The host must rule out rollback, a second copy
+// of the peer and writers in other processes.
+class Store {
+ public:
+  virtual ~Store() = default;
+  virtual std::optional<std::string> Load() = 0;  // Empty only for a new peer.
+
+  // Atomically publish the full image. Wait for stable storage before
+  // returning. Throw on failure. Never call back into the driver.
+  virtual void Save(std::string image) = 0;
+
+ private:
+  friend class Driver;
+  std::atomic_flag open_ = ATOMIC_FLAG_INIT;
+};
+
 // One host thread serializes calls and authenticates inbound packets. Peers
 // can stop and recover. The application replays from its initial state on
 // each restart. Keep the complete log for the life of this experiment.
 class Driver {
  public:
-  // Atomically replace the durable image before returning. Throw on failure
-  // and reopen from disk. The driver stops before releasing any replies.
-  using Save = std::function<void(std::string image)>;
+  // Start a new peer once. Save its identity before answering a request.
+  static Driver Create(Options options, Store& store);
 
-  // Pass no image only when starting this peer for the first time. Each
-  // peer needs its own disk and a single writer. Never reenter from Save.
-  Driver(Options options, Save save, std::optional<std::string_view> image = std::nullopt);
+  // After a crash or failed save, reopen the complete surviving image.
+  // A missing, damaged or foreign image stops recovery.
+  static Driver Reopen(Options options, Store& store);
   ~Driver();
+  Driver(Driver&&) noexcept;
 
   Driver(const Driver&) = delete;
   Driver& operator=(const Driver&) = delete;
@@ -104,6 +121,7 @@ class Driver {
 
  private:
   class State;
+  explicit Driver(std::unique_ptr<State> state);
   std::unique_ptr<State> state_;
 };
 

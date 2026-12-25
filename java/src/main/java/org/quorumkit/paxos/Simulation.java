@@ -46,9 +46,11 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
     try {
       for (int peer = 0; peer < group.size(); peer++) {
-        disks.add(Store.memory());
+        var disk = Store.memory();
+        disks.add(disk);
         receipts.add(new ArrayList<>());
-        restart(peer);
+        running.put(peer, group.create(peer, disk, machine));
+        network.record("start " + peer);
       }
     } catch (IOException | RuntimeException | Error failure) {
       close();
@@ -185,7 +187,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
       throw new IllegalStateException("Peer already running");
     }
 
-    running.put(peer, group.open(peer, disks.get(peer), machine));
+    running.put(peer, group.reopen(peer, disks.get(peer), machine));
     receipts.get(peer).clear();
     network.record("start " + peer);
   }
