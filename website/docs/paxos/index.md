@@ -168,6 +168,33 @@ Here is a shortest failure in this graph:
 *Steve*. The third model run lets a voter reply before saving. Look
 for a receipt after just one save. Both broken rules live in the test.
 
+## How fresh is the balance?
+
+Ada has her receipt. Bo asks how much is left in the till. A hasn't
+heard about Ada's sale. Can A give Bo the old balance?
+
+Try a rule in [the Lean model][read-test]. When Bo asks, mark the next
+unused slot in the current ballot. Give Bo a ticket with that ballot
+and slot. Wait for that exact marker to win and for the till to apply
+through it. A hole and an empty order each have [their own tag][entry].
+Neither can finish Bo's read.
+
+```sh
+lake build HistoryTests.ReadMarker
+```
+
+Suppose Ada's receipt already covered the slot on Bo's ticket.
+Agreement says that slot already held Bo's marker. [Follow the marker][marker]
+back through every takeover. The owner of the original ballot must
+have saved it in that slot. We checked that slot on the owner's disk
+when Bo asked. It was empty.
+
+So Ada's entire prefix comes before the marker. [The read proof][read]
+allows the learner to apply more orders in the step that releases the
+marker. Give Bo the state at the end of that step. The host must start
+a new ticket after each invocation and match it in the same group.
+A lost ballot can leave Bo waiting. A local reading could still be old.
+
 ## What did we prove?
 
 Start at `Reached.start` in [the step model][steps]. The group passes
@@ -208,6 +235,10 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Steps.lean
 [reachable]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Reachable.lean
 [delivery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Delivery.lean
+[entry]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Entry.lean
+[marker]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Marker.lean
+[read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Read.lean
+[read-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/ReadMarker.lean
 [takeover]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Takeover.lean
 [driver-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/driver_smoke.cpp
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ballots.cpp

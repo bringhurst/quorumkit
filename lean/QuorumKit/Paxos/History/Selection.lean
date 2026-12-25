@@ -45,6 +45,17 @@ private theorem highest_spec {votes : List (Vote α)} {best : Vote α}
         exact ⟨List.mem_cons_of_mem _ member, fun v h => (List.mem_cons.mp h).elim
           (fun same => same ▸ UInt64.not_lt.mp higher) (bounds v)⟩
 
+/-- A marker in a proposal came from the new request or a reported vote. -/
+theorem proposal_value {c : Configuration} {replies : List (Promise α)} {fresh : α} {p : Vote α}
+    (issued : propose c p.ballot replies fresh = some p) :
+    p.value = fresh ∨ ∃ r ∈ replies, ∃ v, r.accepted = some v ∧ p.value = v.value := by
+  have source := (proposal_source issued).2
+  cases chosen : highest (replies.filterMap Promise.accepted) with
+  | none => exact Or.inl (by simpa [chosen] using source)
+  | some best =>
+    obtain ⟨r, present, vote⟩ := List.mem_filterMap.mp (highest_spec chosen).1
+    exact Or.inr ⟨r, present, best, vote, by simpa [chosen] using source⟩
+
 /-- A single occupied reply rules out the proposer's fresh value as a
 fallback. The selected vote can come from another peer. -/
 theorem selection {c : Configuration} {replies : List (Promise α)} {fresh : α} {p : Vote α}
