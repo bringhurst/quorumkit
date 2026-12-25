@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "adler32.hpp"
 #include "record_io.hpp"
 
 namespace quorumkit::abd {
@@ -11,6 +12,7 @@ namespace {
 // A sends Steve to B. B later copies it to C. Which peer sent the copy?
 // B owns the request. A owns the tag. Check the packet's immediate sender
 // against the transport, then check the tag against the writer policy.
+using bytes::Adler32;
 using bytes::InvalidPacket;
 using bytes::Reader;
 using bytes::Writer;
@@ -54,18 +56,6 @@ Cell ReadCell(Reader& in, const Options& options) {
     throw InvalidPacket();
   }
   return cell;
-}
-
-// Catch accidental damage during storage. The host still has to prevent
-// replacement by an older, intact generation. See RFC 1950, section 2.2.
-uint32_t Adler32(std::string_view data) {
-  uint32_t a = 1;
-  uint32_t b = 0;
-  for (unsigned char byte : data) {
-    a = (a + byte) % 65521;
-    b = (b + a) % 65521;
-  }
-  return (b << 16) | a;
 }
 
 // Each format carries at most two values, two names and fixed fields.

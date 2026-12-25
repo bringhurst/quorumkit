@@ -1,7 +1,10 @@
 #include "records.hpp"
 
+#include <iterator>
+#include <stdexcept>
 #include <utility>
 
+#include "adler32.hpp"
 #include "record_io.hpp"
 
 namespace quorumkit::paxos {
@@ -69,18 +72,20 @@ Slot ReadSlot(Reader& in) {
   return slot;
 }
 
-void WriteVotes(Writer& out, const Votes& votes) {
-  out.Count(votes.size());
-  for (const auto& [slot, vote] : votes) {
+void WriteVotes(Writer& out, const Votes& votes, Slot cut = 0) {
+  const auto first = cut == 0 ? votes.begin() : votes.upper_bound(cut);
+  out.Count(first == votes.begin() ? votes.size() : std::distance(first, votes.end()));
+  for (auto current = first; current != votes.end(); ++current) {
+    const auto& [slot, vote] = *current;
     out.Long(slot);
     out.Long(vote.ballot);
     WriteEntry(out, vote.entry);
   }
 }
 
-Votes ReadVotes(Reader& in, Ballot through) {
+Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0) {
   const auto count = in.Number(4);
-  if (count > kMaxSlots || count > in.data.size() / 17) {
+  if (count > kMaxSlots - cut || count > in.data.size() / 17) {
     throw InvalidPacket();
   }
 
@@ -88,14 +93,75 @@ Votes ReadVotes(Reader& in, Ballot through) {
   for (auto remaining = count; remaining > 0; --remaining) {
     const Slot slot = ReadSlot(in);
     const Ballot ballot = in.Number();
-    if (ballot == 0 || ballot > through || !votes.emplace(slot, Vote{ballot, ReadEntry(in, ballot)}).second) {
+    if (slot <= cut || ballot == 0 || ballot > through ||
+        !votes.emplace(slot, Vote{ballot, ReadEntry(in, ballot)}).second) {
       throw InvalidPacket();
     }
   }
   return votes;
 }
 
+bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint& checkpoint) {
+  return !format.empty() && format.size() <= kMaxFormatBytes && number != 0 && checkpoint.cut <= kMaxSlots &&
+         checkpoint.state.size() <= kMaxStateBytes && (checkpoint.cut != 0 || checkpoint.state.empty());
+}
+
 }  // namespace
+
+// B promised ballot six while the till was on its way. Store the till
+// and B's latest promise in one record. A torn field stops recovery.
+std::string EncodeGeneration(const Options& options, std::string_view format, uint64_t number,
+                             const Checkpoint& checkpoint, const Disk& disk) {
+  if (!ValidGeneration(format, number, checkpoint)) {
+    throw std::invalid_argument("Invalid Paxos checkpoint or generation");
+  }
+
+  Writer out;
+  Header(out, options, "PaxosDisk2");
+  out.Bytes(format);
+  out.Long(number);
+  out.Long(disk.promised);
+  out.Long(checkpoint.cut);
+  out.Bytes(checkpoint.state);
+  WriteVotes(out, disk.accepted, checkpoint.cut);
+
+  out.Count(out.data.size());
+  out.Long(bytes::Adler32(out.data));
+  return std::move(out.data);
+}
+
+Generation RecoverGeneration(const Options& options, std::string_view format, std::string_view image) {
+  constexpr size_t kTrailer = 4 + 8;
+  if (image.size() < kTrailer || image.size() > kMaxGenerationBytes) {
+    throw InvalidPacket();
+  }
+
+  // Check the whole generation before allocating the state or vote table.
+  const size_t length = image.size() - kTrailer;
+  Reader trailer{image.substr(length)};
+  if (trailer.Number(4) != length || trailer.Number() != bytes::Adler32(image.substr(0, length + 4))) {
+    throw InvalidPacket();
+  }
+
+  Reader in{image.substr(0, length)};
+  CheckHeader(in, options, options.peer, "PaxosDisk2");
+  if (in.Bytes(kMaxFormatBytes) != format) {
+    throw InvalidPacket();
+  }
+
+  Generation saved;
+  saved.number = in.Number();
+  saved.suffix.promised = in.Number();
+  saved.checkpoint.cut = in.Number();
+  saved.checkpoint.state = in.Bytes(kMaxStateBytes);
+  if (!ValidGeneration(format, saved.number, saved.checkpoint)) {
+    throw InvalidPacket();
+  }
+
+  saved.suffix.accepted = ReadVotes(in, saved.suffix.promised, saved.checkpoint.cut);
+  in.End();
+  return saved;
+}
 
 std::string EncodeImage(const Options& options, const Disk& disk) {
   Writer out;

@@ -56,6 +56,36 @@ the replacement has a name. Each change has its own failing run. In the
 second run, C ignores the cut in B's reply and sells Ada's slot to Bo.
 A can still vote in that slot. A and C make a majority.
 
+## What's in one generation?
+
+Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).
+Look for `kGolden`. B saved Ada's receipt through slot 1. B kept its
+vote for Steve in slot 2. Can you find B's promise for ballot 6?
+
+```sh
+cmake --build build/drawing --target paxos_generation
+./build/drawing/paxos_generation
+```
+
+[The disk codec](https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/records.cpp)
+packs one generation into one file. The first part names `PaxosDisk2`,
+the group, the three quorum numbers, the peer and the application
+format. Then come the generation number, promise, cut and application
+bytes. Count the votes after the cut. Each vote gives a slot, ballot
+and tagged entry. Integers use network byte order.
+
+The last 12 bytes hold the body length and the Adler-32 checksum of
+the body and length. The reader checks both before allocating the till
+or vote table. Try shortening the file by a byte or changing a letter
+in Ada's name. A damaged generation stops recovery. An older file can
+have a valid checksum and lack B's latest promise. The host must prevent
+rollback and keep the authoritative name on stable storage.
+
+The format name takes 1 to 255 bytes. The state takes up to 8 MiB. At
+cut zero the state is empty. A later cut can also have an empty state.
+The slot number tells those cases apart. This test exercises the private
+codec. Full-log groups keep their own `PaxosDisk1` format.
+
 ## What did we try?
 
 The model has three voters, two slots, one cut and two ballots. A has
