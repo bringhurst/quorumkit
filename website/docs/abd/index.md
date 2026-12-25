@@ -223,6 +223,24 @@ If Bo had started after Ada finished, his query would have found at
 least her tag. He would have needed counter two or higher. See
 [Lynch and Shvartsman, §§4.1–4.2][mw].
 
+## Can a late reply finish a new read?
+
+Bo starts request one, copies Steve and loses power. He starts a new
+read. Now C's acknowledgment for request one arrives. Can Bo go home?
+
+```sh
+lake build HistoryTests.SignSteps
+```
+
+Follow `interrupted` in [the test][steps]. Reopening B clears the
+pending call. The [peer][peer] takes request two from the number Bo
+saved on disk. C's old reply leaves the new query alone.
+
+Try the one-door shop at the end of the test. The answer can come
+back in the first step. [The proof][start] checks that even this step
+has a fresh request number in the next generation. The host must save
+that generation before handing over the answer.
+
 ## Can Bo save a trip?
 
 A and B both show *Steve* at `(7, 0)`. In a shop with three doors,
@@ -341,6 +359,9 @@ want to pick a winner that nobody else can replace?
 [copies]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Copies.lean
 [mw]: https://groups.csail.mit.edu/tds/papers/Lynch/FTCS97.pdf
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Disk.lean
+[steps]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/SignSteps.lean
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Replica.lean
+[start]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Replica.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Read.lean
 [order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Order.lean
 [proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Linearizability.lean
