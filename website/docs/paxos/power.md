@@ -86,6 +86,34 @@ cut zero the state is empty. A later cut can also have an empty state.
 The slot number tells those cases apart. This test exercises the private
 codec. Full-log groups keep their own `PaxosDisk1` format.
 
+## Can B replace the till halfway through a copy?
+
+C asks for the checkpoint B offered through slot 12. B sends one page,
+saves a new till through slot 14 and loses the next reply. Try repeating
+C's request. Which generation should it name?
+
+```sh
+cmake --build build/drawing --target paxos_transfer
+./build/drawing/paxos_transfer
+```
+
+Open [the transfer test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/transfer.cpp).
+B pins the bytes at the promise. The request names B, the takeover ballot,
+B's generation, the cut, the total length, the checksum and the next byte
+offset. Both directions check the group, quorum sizes, application format
+and authenticated sender. The transfer packets use `PaxosCopy1`.
+
+[The receiver](https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/transfer.cpp)
+asks for one page of up to 64 KiB at a time. It ignores duplicates, gaps
+and replies from an earlier ballot. A missing page leaves the request
+unchanged. An empty till takes one empty reply. A failed final checksum
+starts the copy again at byte zero.
+
+One pin and one incoming copy cost up to 8 MiB each, plus one page and
+packet buffers. B can keep using its newer state while C copies the old
+one. Losing the pin on restart can force a fresh prepare. This test drives
+the transfer code directly and chooses when to replace the source.
+
 ## What did we try?
 
 The model has three voters, two slots, one cut and two ballots. A has

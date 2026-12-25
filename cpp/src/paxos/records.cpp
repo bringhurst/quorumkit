@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "adler32.hpp"
+#include "record_header.hpp"
 #include "record_io.hpp"
 
 namespace quorumkit::paxos {
@@ -13,26 +14,6 @@ namespace {
 using bytes::InvalidPacket;
 using bytes::Reader;
 using bytes::Writer;
-
-// Could a delayed promise from yesterday's drawing count in today's vote?
-// Check the group, quorum sizes and authenticated peer before reading votes.
-// The same header ties a disk image to its one owner.
-void Header(Writer& out, const Options& options, std::string_view format) {
-  out.Bytes(format);
-  out.Bytes(options.group);
-  out.Long(options.quorum.size);
-  out.Long(options.quorum.prepare_count);
-  out.Long(options.quorum.accept_count);
-  out.Long(options.peer);
-}
-
-void CheckHeader(Reader& in, const Options& options, Peer peer, std::string_view format) {
-  if (in.Bytes(format.size()) != format || in.Bytes(kMaxGroupBytes) != options.group ||
-      in.Number() != options.quorum.size || in.Number() != options.quorum.prepare_count ||
-      in.Number() != options.quorum.accept_count || in.Number() != peer) {
-    throw InvalidPacket();
-  }
-}
 
 void WriteEntry(Writer& out, const Entry& entry) {
   if (const auto* command = std::get_if<std::string>(&entry)) {

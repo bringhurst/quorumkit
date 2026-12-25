@@ -16,7 +16,7 @@ target_include_directories(quorumkit_abd PUBLIC
 target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
 add_library(QuorumKit::Abd ALIAS quorumkit_abd)
 
-add_library(quorumkit_paxos STATIC src/paxos/driver.cpp src/paxos/records.cpp)
+add_library(quorumkit_paxos STATIC src/paxos/driver.cpp src/paxos/records.cpp src/paxos/transfer.cpp)
 set_target_properties(quorumkit_paxos PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME Paxos)
 target_compile_features(quorumkit_paxos PUBLIC cxx_std_20)
 target_include_directories(quorumkit_paxos PUBLIC
