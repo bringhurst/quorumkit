@@ -41,6 +41,11 @@ so compare times across rows using the numbers.
 - **PaxosSelect** finds the peer with the highest vote in a single slot.
   The C call takes one [prepare reply](./protocols/quorums.md#one-drawing)
   per peer. The host keeps the commands.
+- **PaxosFast** and **PaxosClassic** race two names for one drawing.
+  With [direct proposals](./paxos/fast.md), Ada can win in two hops.
+  Let Bo enter one drawing in 32. [What happens to the slowest orders?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-often-does-a-fast-round-save-a-trip)
+  The chart times the work through the last delivery. The raw results
+  also give the median and 99th percentile in virtual ticks.
 - **PaxosRetry** asks a leader to retry with one missing reply.
   **PaxosIdle** makes the same call at a follower. **PaxosDuplicate**
   gives that follower the last accept again. How much does it write?
