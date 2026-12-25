@@ -276,6 +276,47 @@ These are median wall times from five Release runs on Apple silicon with
 | 64 bytes at slot 1,024 | 8 | 77 | 240 ns |
 | 65,537 bytes at slot 1,024 | 8 | 77 | 240 ns |
 
+## How much does one promise write?
+
+B has an 8 MiB checkpoint and eight later votes. A asks B to promise
+ballot four. How many bytes of the till changed? None. The current
+[image store](paxos_save.cpp) writes all 8 MiB again before B replies.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='Paxos((Named)?(Vote|Promise)|Marker)' \
+  --benchmark_min_time=100x --benchmark_repetitions=3
+```
+
+Read the three arguments as live votes, checkpoint slot and checkpoint
+bytes. Zero for the slot selects the full log. Each order has 64 bytes.
+Reopen the same disk before each call. Time `Receive` from the arrival
+of A's packet through the save and the construction of B's reply.
+`disk_bytes` counts bytes passed to the in-memory store. `reply_bytes`
+counts the encoded reply. File sync and network delivery happen outside
+this experiment.
+
+These are the middle results of three Release runs on Apple silicon.
+Each run reports the 50th and 99th of 100 calls sorted by elapsed time.
+The raw `p50_ns` and `p99_ns` counters use nanoseconds.
+
+| Call | Live votes | Checkpoint at slot 1,024 | Disk bytes | Reply bytes | p50 (µs) | p99 (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Promise | 8 | None | 746 | 743 | 1.50 | 1.58 |
+| Promise | 8 | 64 bytes | 852 | 781 | 3.50 | 3.63 |
+| Promise | 8 | 8 MiB | 8,389,396 | 781 | 34,500 | 35,745 |
+| Vote | 8 | None | 831 | 67 | 0.83 | 1.00 |
+| Vote | 65,535 | None | 5,570,626 | 67 | 3,312 | 3,491 |
+| Vote | 8 | 64 bytes | 937 | 77 | 2.88 | 3.04 |
+| Vote | 8 | 8 MiB | 8,389,481 | 77 | 17,334 | 17,775 |
+| Read marker | 8 | 8 MiB | 8,389,421 | 77 | 17,224 | 18,029 |
+
+A vote adds 85 bytes: a slot, a ballot, an entry tag, a length and
+64 bytes of order. A read marker needs 25 bytes. Both pay for every
+older vote and the checkpoint. Try `PaxosNamedPromise` and
+`PaxosNamedVote` to list the same majorities by name. Encoding AB, AC
+and BC for both phases adds 43 bytes to each image and reply.
+
 ## Compare runs
 
 [Open the benchmark history](https://quorumkit.org/docs/benchmarks/)
