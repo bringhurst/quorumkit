@@ -90,6 +90,9 @@ class ReplicaTest {
     try (var a = Raft.inMemory("a").open(SUMS);
         var b = Raft.inMemory("b").open(SUMS)) {
       var order = a.submitWithPosition(7L);
+      assertEquals("a", a.group());
+      assertEquals(a.group(), order.position().group());
+      assertEquals("b", b.requireLeadership().group());
       assertThrows(IllegalArgumentException.class, () -> b.readAtLeast(order.position(), WAIT));
     }
   }

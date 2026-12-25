@@ -24,6 +24,7 @@ module.exports = {
         'java/retry',
         'java/balance',
         'java/cashiers',
+        'java/checkout',
         'java/restart',
         'java/cover',
         'java/printer',

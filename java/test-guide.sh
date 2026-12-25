@@ -33,7 +33,7 @@ check() {
   local page="../website/docs/java/$1.md"
   local source="${WORK_DIR}/$2.java"
   local classpath='build/libs/quorumkit-all.jar'
-  if [[ "$1" == retry || "$1" == cashiers ]]; then
+  if [[ "$1" == retry || "$1" == cashiers || "$1" == checkout ]]; then
     classpath+=':build/classes/java/test'
   fi
   shift 2
@@ -46,6 +46,44 @@ check() {
   java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
     -cp "${classpath}" "${source}" "$@" > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
+}
+
+#######################################
+# Check that a slot assignment cannot stand in for an applied sale.
+# Globals:
+#   WORK_DIR
+# Returns:
+#   Fails if the client cannot fill the role or the step driver can.
+#######################################
+check_receipt_type() {
+  local source="${WORK_DIR}/Cashier.java"
+  local classpath='build/libs/quorumkit-all.jar:build/classes/java/test'
+  local diagnostic="${WORK_DIR}/diagnostic"
+  local peer
+
+  for peer in Client Replica; do
+    cat > "${source}" <<EOF
+import org.quorumkit.paxos.${peer};
+import org.quorumkit.shop.Checkout;
+import org.quorumkit.shop.Till;
+
+class Cashier {
+  Checkout.Submit sell(${peer}<Till, Till.Order, Till.Result> cashier) {
+    return (order, time) -> cashier.submit(order);
+  }
+}
+EOF
+
+    if [[ "${peer}" == Client ]]; then
+      javac -proc:none -cp "${classpath}" "${source}"
+    elif javac -proc:none -XDrawDiagnostics -cp "${classpath}" "${source}" 2> "${diagnostic}"; then
+      echo 'The compiler accepted a pending slot as a receipt' >&2
+      return 1
+    else
+      grep -q 'org.quorumkit.paxos.Step' "${diagnostic}"
+      grep -q 'org.quorumkit.shop.Till.Result' "${diagnostic}"
+    fi
+  done
 }
 
 #######################################
@@ -71,6 +109,8 @@ main() {
   check retry Copy
   check balance Balance
   check cashiers Cashiers
+  check checkout CounterSale
+  check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"
   check cover Cover
   check printer Printer

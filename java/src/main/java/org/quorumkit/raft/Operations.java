@@ -30,6 +30,11 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
 
   abstract long expectedTerm();
 
+  /// {@return the group name to check before routing an order or retry to this log}
+  public final String group() {
+    return engine.config.group;
+  }
+
   /// Wait for the command to commit and apply locally.
   ///
   /// @param command operation to append to this group's log

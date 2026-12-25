@@ -61,6 +61,9 @@ machine only after the vote survives a crash.
   the owner admits it for a slot. Match the applied slot and command bytes
   before completing the call. Check the exact ticket for a fresh read.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
+- `java/examples/org/quorumkit/shop/Checkout.java` borrows a sign, a book
+  and a printer. Pass one deadline through all three. Keep protocol imports
+  in `Cashiers.java` and check both providers in `CheckoutTest`.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
