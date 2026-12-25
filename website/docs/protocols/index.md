@@ -23,8 +23,9 @@ It depends what we asked them.
 Counting to two only gets us so far.
 
 This is a field guide to the papers. To run the rules in QuorumKit,
-try [a Raft election](../raft/index.md) or [a Paxos drawing](../paxos/index.md).
-The other entries are here to compare designs.
+try [a Raft election](../raft/index.md), [a Paxos drawing](../paxos/index.md)
+or [an ABD read](../abd/index.md). What if B can lie about its vote?
+[Print a BPCon receipt](../bpcon/index.md) with four voters.
 
 ## Pick a promise
 
@@ -37,7 +38,7 @@ The other entries are here to compare designs.
 | Charge Ada only if the warehouse can complete the sale. | **Atomic commit.** [Two-phase commit and Paxos Commit](./logs.md#two-tills) |
 | Let unrelated sales proceed in different orders. | **Commutativity and dependencies.** [Generalized Paxos, EPaxos and relatives](./paxos.md#which-orders-conflict) |
 | Collect corrections. Do we need comparable answers now or convergence later? | **Partial orders.** [Lattice agreement and CRDTs](./quorums.md#corrections) |
-| Agree even if a cashier signs two winning tickets. | **Byzantine agreement.** [PBFT, HotStuff and other trust models](./faults.md) |
+| Agree even if a cashier signs two winning tickets. | **Byzantine agreement.** [BPCon](../bpcon/index.md), [PBFT, HotStuff and other trust models](./faults.md) |
 | Notice when C stops answering. Decide who belongs. | **Failure detection and membership.** [SWIM, Lifeguard and Rapid](./membership.md) |
 | Account for every last print job before closing. | **Termination detection.** [Dijkstra's ring, Safra's counters and other approaches](./termination.md) |
 

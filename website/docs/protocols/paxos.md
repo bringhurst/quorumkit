@@ -113,7 +113,8 @@ Does the neuron still fire?
   its successor. Try finding a log slot for yesterday's rename.
 - [Byzantizing Paxos by Refinement][byz] asks what a participant can
   establish when another participant can send contradictory reports.
-  We'll [try counting those votes next](./faults.md).
+  [Run BPCon with one liar](../bpcon/index.md). Then [count the voters
+  on two receipts](./faults.md).
 
 ## Where do the packets go?
 

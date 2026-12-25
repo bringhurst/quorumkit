@@ -61,6 +61,15 @@ module.exports = {
     'abd/index',
     {
       type: 'category',
+      label: 'BPCon',
+      link: { type: 'doc', id: 'bpcon/index' },
+      items: [
+        'protocols/pcon',
+        'protocols/bpcon',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Paxos',
       link: { type: 'doc', id: 'paxos/index' },
       items: [
@@ -101,8 +110,6 @@ module.exports = {
         'protocols/paxos',
         'protocols/paxos/hilbert-paxos',
         'protocols/faults',
-        'protocols/pcon',
-        'protocols/bpcon',
         'protocols/membership',
         'protocols/termination',
       ],

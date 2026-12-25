@@ -1,12 +1,13 @@
 ---
-sidebar_label: Check three signatures
+sidebar_label: Check a BPCon receipt
+description: Verify a BPCon decision in Java and ask two cashiers for another copy under one deadline.
 ---
 
 # Can Ada check the winner at home?
 
-A, B and D signed the Moon drawing. The shop has four voters and one
-might lie. Ada saved the receipt on her phone. She also has the shop's
-list of voter keys from the day she entered.
+A, B and D signed the [Moon drawing](../bpcon/index.md). The shop has
+four voters and one might lie. Ada saved the receipt on her phone.
+She also has the shop's list of voter keys from the day she entered.
 
 What happens if someone puts the Mars label on the receipt? Both shops
 use the same four voters. Try checking the receipt against each drawing.

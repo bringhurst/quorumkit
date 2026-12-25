@@ -41,6 +41,10 @@ In [Paxos](./paxos/index.md), B tells C about Steve when C asks for
 a promise. You can run both rules in Lean. What happens if C never
 hears from B?
 
+What if B tells Ada it voted for Steve and tells Bo it voted for
+Shirley? Hire a fourth voter. [Run a BPCon drawing](./bpcon/index.md)
+and find out why we need the voter who never voted.
+
 ## Where do you want to start?
 
 - **Using C++?** [Install the library](./how-to/build-and-test.md), then
