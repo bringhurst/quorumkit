@@ -29,10 +29,18 @@ inline constexpr std::size_t kMaxGroupBytes = 255;
 inline constexpr std::size_t kMaxCommandBytes = 1024;
 inline constexpr Slot kSendWindow = 256;
 
-// Each vote has two 64-bit numbers, a tag and a four-byte length. The
-// largest record is a disk image. A full promise uses three fewer bytes.
+// Each vote has two 64-bit numbers, a tag and a four-byte length. In a
+// full log a promise uses three fewer bytes than a disk image.
 inline constexpr std::size_t kMaxImageBytes = 62 + kMaxGroupBytes + kMaxSlots * (21 + kMaxCommandBytes);
 inline constexpr std::size_t kMaxPacketBytes = kMaxImageBytes - 3;
+
+// Checkpoint groups also name the state format. The disk holds the
+// state and its checksum. The promise names a copy at the sender.
+inline constexpr std::size_t kMaxFormatBytes = 255;
+inline constexpr std::size_t kMaxStateBytes = 8 * 1024 * 1024;
+inline constexpr std::size_t kMaxGenerationBytes =
+    kMaxImageBytes + 4 + kMaxFormatBytes + 8 + 8 + 4 + kMaxStateBytes + 4 + 8;
+inline constexpr std::size_t kMaxCheckpointPacketBytes = kMaxPacketBytes + 4 + kMaxFormatBytes + 28;
 
 // These two refusals leave the peer ready to serve other requests. A
 // voter can still answer a prepare after using its last local ballot.
@@ -56,6 +64,10 @@ struct Options {
   std::string group;  // Unique to this fixed membership and history.
   Peer peer;          // Zero through quorum.size - 1.
   quorumkit_paxos_configuration quorum;
+
+  // Give every voter in a new checkpoint group the same format name.
+  // Leave this out for a full log. Each uses its own disk and packet format.
+  std::optional<std::string> checkpoint_format = std::nullopt;
 };
 
 struct Packet {
@@ -80,12 +92,22 @@ struct Decision {
   std::optional<ReadBarrier> barrier = std::nullopt;
 };
 
+// All orders through cut have run. Include their receipts in state.
+struct Checkpoint {
+  Slot cut = 0;
+  std::string state;
+};
+
 struct Step {
   Slot submitted = 0;  // A slot assignment alone gives no receipt.
   std::vector<Packet> outgoing;
   std::vector<Decision> ready;
   bool more = false;  // Call Retry after draining this batch to send the next one.
   std::optional<ReadBarrier> started_read = std::nullopt;
+
+  // Restore this state before applying ready or sending the packets.
+  // If restoration fails, stop and reopen the peer.
+  std::optional<Checkpoint> restored = std::nullopt;
 };
 
 enum class Phase { kFollower, kPreparing, kLeader };
@@ -94,7 +116,8 @@ struct Status {
   Phase phase;
   Ballot ballot;    // Zero when this peer has no active proposal ballot.
   Ballot promised;  // Highest promise on disk.
-  Slot delivered;   // Last slot released to the application since startup.
+  Slot delivered;   // Last slot released, including a restored checkpoint.
+  Slot cut = 0;     // Last slot covered by the checkpoint on disk.
 };
 
 // The driver borrows one store until close. Keep its identity and latest
@@ -115,8 +138,8 @@ class Store {
 };
 
 // One host thread serializes calls and authenticates inbound packets. Peers
-// can stop and recover. The application replays from its initial state on
-// each restart. Keep the complete log for the life of this experiment.
+// can stop and recover. On restart, restore GetCheckpoint() if present.
+// Otherwise start from the initial state. Apply each Step before moving on.
 // A failed save propagates the store's exception. Further calls throw
 // Stopped. Never reenter the driver during a save.
 class Driver {
@@ -134,6 +157,12 @@ class Driver {
   Driver& operator=(const Driver&) = delete;
 
   [[nodiscard]] Status GetStatus() const;
+  [[nodiscard]] std::optional<Checkpoint> GetCheckpoint() const;
+
+  // Save a complete applied prefix of this group in its checkpoint format.
+  // The host certifies the state at cut. The driver checks that cut advances
+  // and never passes delivered. Keep processing later slots in order.
+  void SaveCheckpoint(Checkpoint checkpoint);
 
   // Pick a fresh ballot owned by this peer. Recovery reissues old votes
   // and fills holes before assigning slots to new commands. Throws
@@ -155,10 +184,10 @@ class Driver {
   // Drop malformed packets, packets for other groups and sender mismatches.
   [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view packet);
 
-  // A preparing peer starts a higher ballot. A leader sends up to
-  // kSendWindow slots. While Step.more is true, drain the packets and
-  // call Retry again. A new pass starts at slot one. A fresh ballot
-  // can fail with BallotsExhausted just like Prepare.
+  // Retry a missing checkpoint page. Call Prepare to change sources after
+  // a failure. While waiting for promises, Retry starts a higher ballot
+  // and can throw BallotsExhausted. A leader sends up to kSendWindow live
+  // slots. Drain the packets and call Retry again while Step.more is true.
   [[nodiscard]] Step Retry();
 
  private:

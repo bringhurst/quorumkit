@@ -82,6 +82,24 @@ Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0) {
   return votes;
 }
 
+// Does an empty vote table leave slot one open? Read the cut first.
+// A positive cut names a copy at the peer that sent the promise.
+std::optional<CopyId> ReadCopy(Reader& in, Peer from, Ballot ballot) {
+  const auto cut = in.Number();
+  if (cut == 0) {
+    return std::nullopt;
+  }
+
+  const auto generation = in.Number();
+  const auto size = in.Number(4);
+  const auto checksum = in.Number();
+  if (cut > kMaxSlots || generation == 0 || size > kMaxStateBytes || checksum > UINT32_MAX) {
+    throw InvalidPacket();
+  }
+
+  return CopyId{from, ballot, generation, cut, static_cast<uint32_t>(size), static_cast<uint32_t>(checksum)};
+}
+
 bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint& checkpoint) {
   return !format.empty() && format.size() <= kMaxFormatBytes && number != 0 && checkpoint.cut <= kMaxSlots &&
          checkpoint.state.size() <= kMaxStateBytes && (checkpoint.cut != 0 || checkpoint.state.empty());
@@ -167,14 +185,27 @@ Disk Recover(const Options& options, std::string_view image) {
   return disk;
 }
 
-std::string EncodeMessage(const Options& options, const Message& message) {
+std::string EncodeMessage(const Options& options, const Message& message, std::string_view format) {
   Writer out;
-  Header(out, options, "Paxos1");
+  if (format.empty()) {
+    Header(out, options, "Paxos1");
+  } else {
+    Header(out, options, "Paxos2");
+    out.Bytes(format);
+  }
   out.Byte(static_cast<uint8_t>(message.kind));
   out.Long(message.ballot);
 
   switch (message.kind) {
     case Kind::kPromise:
+      if (!format.empty()) {
+        out.Long(message.copy ? message.copy->cut : 0);
+        if (message.copy) {
+          out.Long(message.copy->generation);
+          out.Count(message.copy->size);
+          out.Long(message.copy->checksum);
+        }
+      }
       WriteVotes(out, message.votes);
       break;
     case Kind::kAccept:
@@ -192,14 +223,24 @@ std::string EncodeMessage(const Options& options, const Message& message) {
   return std::move(out.data);
 }
 
-std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet) {
-  if (from >= options.quorum.size || from == options.peer || packet.size() > kMaxPacketBytes) {
+std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet,
+                                     std::string_view format) {
+  const size_t limit = format.empty() ? kMaxPacketBytes : kMaxCheckpointPacketBytes;
+  if (from >= options.quorum.size || from == options.peer || packet.size() > limit) {
     return std::nullopt;
   }
 
   try {
     Reader in{packet};
-    CheckHeader(in, options, from, "Paxos1");
+    if (format.empty()) {
+      CheckHeader(in, options, from, "Paxos1");
+    } else {
+      CheckHeader(in, options, from, "Paxos2");
+      if (in.Bytes(kMaxFormatBytes) != format) {
+        return std::nullopt;
+      }
+    }
+
     Message message{static_cast<Kind>(in.Byte()), in.Number()};
     if (message.ballot == 0) {
       return std::nullopt;
@@ -226,7 +267,10 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
           return std::nullopt;
         }
         if (message.kind == Kind::kPromise) {
-          message.votes = ReadVotes(in, message.ballot - 1);
+          if (!format.empty()) {
+            message.copy = ReadCopy(in, from, message.ballot);
+          }
+          message.votes = ReadVotes(in, message.ballot - 1, message.copy ? message.copy->cut : 0);
         } else {
           message.slot = ReadSlot(in);
         }

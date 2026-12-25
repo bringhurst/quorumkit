@@ -47,16 +47,8 @@ const Options kB{"moon", 1, {3, 2, 2}};
 const Options kC{"moon", 2, {3, 2, 2}};
 
 using test::Notebook;
+using test::Reject;
 using test::To;
-
-template <class Failure, class Action>
-void Reject(Action action) {
-  try {
-    action();
-    assert(false);
-  } catch (const Failure&) {
-  }
-}
 
 void SparseTakeover() {
   const std::string name(kMaxCommandBytes, 's');

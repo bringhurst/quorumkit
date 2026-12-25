@@ -14,6 +14,7 @@ using quorumkit::paxos::Phase;
 using quorumkit::paxos::Step;
 using quorumkit::paxos::Stopped;
 using quorumkit::paxos::test::Notebook;
+using quorumkit::paxos::test::Reject;
 using quorumkit::paxos::test::To;
 
 void LostDecision() {
@@ -155,15 +156,6 @@ void FlexibleQuorums() {
     const auto ack = b.Receive(0, To(accept, 1));
     const auto chosen = a.Receive(1, To(ack, 0));
     assert(chosen.ready.size() == 1 && chosen.ready.front().command == name);
-  }
-}
-
-template <class Failure, class Action>
-void Reject(Action action) {
-  try {
-    action();
-    assert(false);
-  } catch (const Failure&) {
   }
 }
 

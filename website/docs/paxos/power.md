@@ -83,8 +83,8 @@ rollback and keep the authoritative name on stable storage.
 
 The format name takes 1 to 255 bytes. The state takes up to 8 MiB. At
 cut zero the state is empty. A later cut can also have an empty state.
-The slot number tells those cases apart. This test exercises the private
-codec. Full-log groups keep their own `PaxosDisk1` format.
+The slot number tells those cases apart. Full-log groups keep their own
+`PaxosDisk1` format.
 
 ## Can B replace the till halfway through a copy?
 
@@ -148,7 +148,7 @@ cmake --build build/drawing --target paxos_till
 5/1 cut=2 replay=5 receipts=3
 ```
 
-[Follow the two tills][till]. The C++ driver keeps every vote and
+[Follow the two tills][till]. The full-log driver keeps every vote and
 replays all seven slots. A second till starts from the greatest cut
 in E's first prepare quorum. It uses an independent reader for the
 saved votes and promises. Compare each of the five later slots with
@@ -167,5 +167,68 @@ The test keeps the checkpoints in memory beside the real disk images.
 It checks replay before any vote is deleted. Each promise carries
 the full vote table.
 
+## Can Bo buy slot one?
+
+[Try the same sale with deletion][compact]. A and B have erased their
+votes. C comes back with an empty till and asks B for a promise.
+B sends an empty vote table. Look for `Closed()` and predict which
+slot C gives Bo.
+
+```sh
+cmake --build build/drawing --target paxos_compact paxos_publication
+./build/drawing/paxos_compact
+./build/drawing/paxos_publication
+```
+
+C waits for the copy named in B's reply. Drop the first page. Both
+`Submit` and `BeginReadBarrier` refuse new work. `Retry()` repeats the
+same request. C saves the till and can now give Bo slot 2.
+
+### Start a group
+
+Choose a fresh group name and empty stores. Give each peer its own
+number and the same checkpoint format. This example opens B:
+
+```cpp
+const quorumkit::paxos::Options options{"moon", 1, {3, 2, 2}, "till/1"};
+auto b = quorumkit::paxos::Driver::Create(options, disk);
+```
+
+The format names the application state and receipt encoding. Use
+`PaxosDisk2` and `Paxos2` on every peer in this group. The driver checks
+both versions and the format before using a disk or packet. Keep a group
+with full logs on its original format. Never clear a disk to change
+formats. It may hold the only copy of a vote.
+
+### Save and restore the till
+
+After applying through slot 1, call `b.SaveCheckpoint({1, state})` with
+the exact bytes for that prefix. Include all receipts. The driver checks
+that the cut advances and stays within the consecutive prefix it gave
+the host. The host knows how to check the application bytes. Keep
+external effects out of replay.
+
+`SaveCheckpoint` writes the till, the current local promise and every
+vote above the cut. The store must publish that generation atomically.
+[Cut the power][publication] before and after replacement. On either
+path discard the failed handle. Call `Driver::Reopen(options, disk)` and
+restore `GetCheckpoint()` if present. Start at the initial state if
+there's no checkpoint.
+
+During takeover, `Step.restored` carries a copy that advances the local
+till. Restore it first. Apply every `ready` entry in order, then send the
+packets. Stop and reopen on a failed restore. A late decision can bring
+the till up to date during the transfer. In that case the driver leaves
+`restored` empty. A marker inside a checkpoint cannot answer a pending
+read. Start a fresh read if the ticket is missing.
+
+C needs a reachable source for the greatest cut in its first quorum.
+A higher ballot cancels the download. If B vanishes or loses its pin,
+call `Prepare()` to try a new quorum. Recovery can stall until a source
+stays up long enough to finish the copy. A peer missing an earlier
+prefix can take over this way too.
+
+[compact]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/compact.cpp
+[publication]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/publication.cpp
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/checkpoint.cpp
 [till]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/till.cpp

@@ -23,6 +23,43 @@ Chunk RoundTrip(const Pinned& source, Fetch request) {
   return std::get<Chunk>(DecodeTransfer(kC, "till/1", 1, bytes).value());
 }
 
+void PromisedCopy() {
+  const Pinned till(1, 3, 21, {1, "Ada"});
+  Message offer{Kind::kPromise, 3};
+  const auto first = EncodeMessage(kB, offer, "till/1");
+  assert(!DecodeMessage(kC, 1, first, "till/1").value().copy);
+  assert(!DecodeMessage(kC, 1, first));
+  assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer), "till/1"));
+
+  offer.copy = till.Id();
+  offer.votes.emplace(2, Vote{1, Marker{1}});
+  const auto packet = EncodeMessage(kB, offer, "till/1");
+  assert(!DecodeMessage(kC, 1, packet, "till/2"));
+  assert(!DecodeMessage(kC, 0, packet, "till/1"));
+  for (size_t n = 0; n < packet.size(); ++n) {
+    assert(!DecodeMessage(kC, 1, packet.substr(0, n), "till/1"));
+  }
+
+  const auto promise = DecodeMessage(kC, 1, packet, "till/1").value();
+  assert(promise.copy == till.Id());
+  assert(std::get<Marker>(promise.votes.at(2).entry).origin == 1);
+  Download copy(promise.copy.value());
+  assert(copy.Receive(RoundTrip(till, copy.Next().value())).value().state == "Ada");
+
+  auto reject = [&] { assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer, "till/1"), "till/1")); };
+  offer.copy->generation = 0;
+  reject();
+  offer.copy = till.Id();
+  offer.copy->size = kMaxStateBytes + 1;
+  reject();
+  offer.copy = till.Id();
+  offer.copy->cut = 2;  // The promise also reports a vote in this slot.
+  reject();
+  offer.votes.clear();
+  offer.copy->cut = kMaxSlots + 1;
+  reject();
+}
+
 void ReplaceDuringTransfer() {
   std::string receipts(2 * kChunkBytes + 1, 'a');
   receipts[kChunkBytes] = '\0';
@@ -129,6 +166,7 @@ void Size(size_t length) {
 }  // namespace quorumkit::paxos
 
 int main() {
+  quorumkit::paxos::PromisedCopy();
   quorumkit::paxos::ReplaceDuringTransfer();
   quorumkit::paxos::ChangeBallot();
   quorumkit::paxos::Damage();
