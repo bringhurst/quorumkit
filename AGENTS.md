@@ -26,6 +26,11 @@ machine only after the vote survives a crash.
   `Recorded.page` checks a delayed report against all earlier saves.
   `View.one_instruction` in `BPCon/History/Certificate.lean` follows the
   honest voter shared by two sets of approvals.
+  `BPCon/History/Steps.lean` lets a faulty voter sign any statement
+  in its own name. Follow `World.Has` in `Mapping.lean` to see which
+  approval issues an instruction. `Run.move` in `Refinement.lean`
+  checks each event against PCon. `HistoryTests.BPCon` loses the
+  votes and recovers without the faulty signer.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies

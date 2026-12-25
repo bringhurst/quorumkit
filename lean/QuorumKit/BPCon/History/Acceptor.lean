@@ -105,6 +105,13 @@ theorem vote_floor (vote : x ∈ book.votes) : x.ballot ≤ book.disk.floor := b
   · exact Nat.le_trans (Nat.le_of_lt earlier) floor
   · exact floor
 
+/-- Checking the last vote rules out every old vote in this ballot. -/
+theorem vote_before {b : Ballot} (fresh : ∀ old ∈ book.disk.vote, old.ballot < b)
+    (vote : x ∈ book.votes) : x.ballot < b := by
+  obtain ⟨w, last, earlier | rfl, _⟩ := run.latest.votes x vote
+  · exact Nat.lt_trans earlier (fresh w last)
+  · exact fresh _ last
+
 /-- The first approval of a name in a later ballot can erase an old
 entry. Its ballot still rules out a second approval in the old ballot. -/
 theorem one_approval (a : x ∈ book.approvals) (b : y ∈ book.approvals)

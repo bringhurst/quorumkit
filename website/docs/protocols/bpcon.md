@@ -121,6 +121,88 @@ later approval replaces it on disk. [`View.one_instruction`][certificate]
 uses that fact to prove the two instructions agree. A learner still
 needs three matching **votes** to announce a result.
 
+## Drop the last votes
+
+Let D and A vote for Steve. B signs for Steve too. Hide all three
+votes from the customers. B goes home and takes its notebook. Can the
+next cashier settle the drawing with just A, C and D?
+
+[Run the two ballots][drawing] with `lake build HistoryTests.BPCon`.
+Look at what the three voters report:
+
+| Voter | Vote | Approval |
+| --- | --- | --- |
+| A | Steve | Steve |
+| C | None | Steve |
+| D | Steve | Shirley |
+
+C has the approval we need. A and C witnessed Steve. Both votes in
+the table say Steve. That lets the new cashier clear Steve under BP3c.
+ACD approve, vote and settle the drawing again. Now deliver the two
+sets of votes to different customers. Both learn Steve.
+
+### What does the proof erase?
+
+In the [step model][steps], the faulty identities can sign anything
+in their own names. The cashier can try any prepare or permission,
+including two conflicting permissions. The customer must have proposed
+the name. The shop checks the proof that travels with a permission.
+One way to meet that assumption is to sign each report separately and
+send the signatures with the reports, as in [§6.1][paper].
+
+[Map each step][mapping] to the PCon notebook. Count only the honest
+signers. In this example B might sign anything, so A and C together
+suffice for an instruction in that notebook.
+
+| BPCon event | What PCon sees |
+| --- | --- |
+| Prepare (1a) | The same request. |
+| Honest report (1b) | A promise that closes the lower ballots. |
+| Checked permission (1c) | A legal PCon permission. |
+| Honest approval (2av) | An instruction (2a) if it completes the first quorum of honest approvals for that ballot. |
+| Honest vote (2b) | A vote following that instruction. |
+
+A delayed message, a crash between saves or a rejected permission adds
+nothing to the notebook. An approval that changes no instruction also
+leaves it alone. [`Run.move`][refinement] proves this correspondence
+for each step. `Run.projects` builds a legal PCon execution for every
+finite run.
+
+When a customer presents three matching votes, their honest subset
+settles the PCon drawing. `Learned.chosen` proves this direction. A
+PCon decision alone tells the customer too little. B might withhold
+its signature. `Run.agreement` and `Run.validity` show that any two
+certificates the customers can receive agree and name a proposal.
+`Learned.keep` protects an older receipt after later writes.
+
+### Where does the argument stop?
+
+[Section 8][paper] compares the sets of chosen values in TLA+. The
+authors report a TLAPS proof of the BPCon to PCon refinement and
+the implication about chosen values. They list finite-set assumptions
+and temporal steps outside that check. They used TLC to check PCon
+against Voting. Here Lean checks finite histories, including the set
+arithmetic. We prove agreement and proposal validity directly in PCon.
+
+This model assumes one fixed roster, at most `f` faulty identities
+throughout the drawing, honest customers and transferable signatures
+for this drawing. A returning voter needs its latest complete disk and
+one writer for its identity. Key theft and disk rollback break those
+assumptions. The proof covers safety without a clock. It assumes the
+signature checks work.
+
+To finish, give an honest cashier a fresh ballot and a long enough
+turn without a higher prepare. The cashier needs to find a legal set
+of reports and get that same proof to the voters. Allow enough honest
+voters to process the messages, save their answers and deliver the
+approvals and votes. A system using timeouts for this needs eventual
+limits on delay and processing time. A faulty cashier that can keep
+opening higher ballots can keep the shop waiting. See §6, BL1 and BL2.
+
+[drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean
+[steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Steps.lean
+[mapping]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Mapping.lean
+[refinement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Refinement.lean
 [certificate]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Certificate.lean
 [book]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Acceptor.lean
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Acceptor.lean
