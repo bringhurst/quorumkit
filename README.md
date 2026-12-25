@@ -59,7 +59,8 @@ Java clients and simulations
    Lean rules     ◄── Lean history proofs
 ```
 
-The native library runs the compiled rules.
+The native library runs the compiled rules. [Read the sign in Python](python/)
+through the ABD C API with an installed wheel and the matching SDK.
 
 ## What gets checked?
 

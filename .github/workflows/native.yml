@@ -30,7 +30,7 @@ jobs:
           use-github-cache: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler
+          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3-venv
       - run: ./test.sh
       - name: Save a failed Paxos schedule
         if: failure()
@@ -55,6 +55,8 @@ jobs:
           cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation
+      - name: Run the Python sign from the installed wheel
+        run: ./python/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
 
   sanitizers:
     runs-on: ubuntu-26.04
