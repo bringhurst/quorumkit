@@ -258,6 +258,30 @@ arrives a moment later. E needs a reachable source for the greatest
 cut it still lacks. If a source goes away, try another copy or start a
 higher ballot. Leave new orders waiting until recovery succeeds.
 
+## What if every voter erases the vote?
+
+Run `lake build HistoryTests.Compaction`. In [this drawing][erased],
+all five voters choose Ada. B sends its next promise just before saving
+the till. Everybody else saves the till first. B restarts. How many
+copies of the vote can A find in its new prepare quorum?
+
+Look at `frozen`. B's promise still carries Ada's vote. All five disks
+have erased it. A's own checkpoint closes slot 1. A can offer slot 2
+to Bo. The last check recovers Ada's receipt from the proof of what
+happened in slot 1. Run the same story with three, four and five promises.
+
+[The compact model][compact-events] keeps a second notebook for the
+proof. Each disk save must pass the checks on the compact disk. A
+proposal uses the votes above each sender's cut at the time of the
+promise. The second notebook records the corresponding full history.
+
+Follow `Run.refines` in [the proof][refinement]. A checkpoint leaves
+the full notebook alone. Each promise and vote must also pass the
+full notebook's rules. The proof checks that the remaining suffix and
+promise match after each step. `Event.frozen` protects a promise already
+in flight. `Run.prefix_agreement` applies the original log theorem to
+the resulting deliveries.
+
 ## What did we prove?
 
 Start at `Reached.start` in [the step model][steps]. The group passes
@@ -312,6 +336,9 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Recovery.lean
 [recovery-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Recovery.lean
 [recovery-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Recovery.lean
+[erased]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Compaction.lean
+[compact-events]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Compaction.lean
+[refinement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Refinement.lean
 [collection]: https://www.cs.cornell.edu/courses/cs7412/2011sp/paxos.pdf
 [snapshots]: https://research.google.com/archive/paxos_made_live.pdf
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
