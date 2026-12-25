@@ -48,17 +48,16 @@ private theorem field {a b : ByteArray} {xs ys : List UInt8} (size : a.size = b.
   obtain ⟨head, tail⟩ := List.append_inj same (by simpa using size)
   exact ⟨ByteArray.ext (Array.toList_inj.mp head), tail⟩
 
-/-- One signed body has one reading. Even the order of the keys matters. -/
-theorem sameSubject {a b : Subject} (left : a.valid = true) (right : b.valid = true)
-    (same : a.body = b.body) : a = b := by
-  simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at left right
+/-- Every signed message fixes the drawing, kind and ballot. -/
+theorem sameMessage {a b : Drawing} {i j : UInt8} {x y : UInt64} {xs ys : List UInt8}
+    (left : a.valid = true) (right : b.valid = true)
+    (same : a.message i x xs = b.message j y ys) : a = b ∧ i = j ∧ x = y ∧ xs = ys := by
+  simp only [Drawing.valid, Bool.and_eq_true, decide_eq_true_eq] at left right
   obtain ⟨⟨_, ga, ka, na, _⟩, _⟩ := left
   obtain ⟨⟨_, gb, kb, nb, _⟩, _⟩ := right
-  simp only [body, List.append_assoc, List.append_cancel_left_eq, List.cons_append,
+  simp only [Drawing.message, List.append_assoc, List.append_cancel_left_eq, List.cons_append,
     List.nil_append, List.cons.injEq] at same
   obtain ⟨code, size, rest⟩ := same
-  have stage : a.stage = b.stage := by
-    cases x : a.stage <;> cases y : b.stage <;> simp [x, y, kind] at code ⊢
 
   obtain ⟨group, rest⟩ := field (small ga gb size) rest
   obtain ⟨configuration, rest⟩ := word rest
@@ -66,15 +65,46 @@ theorem sameSubject {a b : Subject} (left : a.valid = true) (right : b.valid = t
   have equal := small (by omega) (by omega) count
   obtain ⟨keys, rest⟩ := field (ka.trans ((congrArg (32 * ·) equal).trans kb.symm)) rest
   obtain ⟨slot, rest⟩ := word rest
-  obtain ⟨round, command⟩ := word rest
-  have name := ByteArray.ext (Array.toList_inj.mp command)
+  refine ⟨?_, code, word rest⟩
+  cases a
+  cases b
+  simp_all
 
-  cases a with
-  | mk d _ _ _ =>
-    cases b with
-    | mk e _ _ _ =>
-      cases d
-      cases e
+/-- One signed body has one reading. Even the order of the keys matters. -/
+theorem sameSubject {a b : Subject} (left : a.valid = true) (right : b.valid = true)
+    (same : a.body = b.body) : a = b := by
+  obtain ⟨drawing, code, round, command⟩ := sameMessage (Bool.and_eq_true_iff.mp left).1
+    (Bool.and_eq_true_iff.mp right).1 same
+  have stage : a.stage = b.stage := by
+    cases x : a.stage <;> cases y : b.stage <;> simp [x, y, kind] at code ⊢
+  have name := ByteArray.ext (Array.toList_inj.mp command)
+  cases a
+  cases b
+  simp_all
+
+/-- The length field fixes where the next ballot starts, even when a
+name is empty or contains a run of zeros. -/
+theorem sameEntries {xs ys : List (Choice ByteArray)} (left : ∀ x ∈ xs, Answer.fits x)
+    (right : ∀ y ∈ ys, Answer.fits y) (same : Answer.encode xs = Answer.encode ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp [Answer.encode, bytes] at *
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [Answer.encode, bytes] at same
+    | cons y ys =>
+      obtain ⟨_, bx, nx⟩ := left x List.mem_cons_self
+      obtain ⟨_, by', ny⟩ := right y List.mem_cons_self
+      simp only [Answer.encode, List.append_assoc] at same
+      obtain ⟨high, rest⟩ := List.append_inj same (by rw [length, length])
+      have ballot := sameNumber bx by' high
+      obtain ⟨size, rest⟩ := List.append_inj rest (by rw [length, length])
+      have count := sameNumber (n := 2) (x := x.name.size) (y := y.name.size)
+        (by omega) (by omega) size
+      obtain ⟨name, rest⟩ := field count rest
+      have tail := ih (fun v h => left v (List.mem_cons_of_mem _ h))
+        (fun v h => right v (List.mem_cons_of_mem _ h)) rest
+      cases x
+      cases y
       simp_all
 
 variable {d : Drawing} {view : View d.roster} {w : World ByteArray}

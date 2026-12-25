@@ -27,6 +27,10 @@ machine only after the vote survives a crash.
   `BPCon/Acceptor.lean` separates approvals (2av) from votes (2b).
   Follow `HistoryTests.Approvals` through a promise between the two.
   `Recorded.page` checks a delayed report against all earlier saves.
+  Follow a signed 1b from `Native.Answer` through `sameAnswer` and
+  `Pages.reports` in `BPCon/History/Reports.lean`. Keep the vote flag
+  and the length of each name under the signature. `HistoryTests.Reports`
+  tries to turn C's approval into a vote by changing one byte.
   `View.one_instruction` in `BPCon/History/Certificate.lean` follows the
   honest voter shared by two sets of approvals.
   `BPCon/History/Steps.lean` lets a faulty voter sign any statement
