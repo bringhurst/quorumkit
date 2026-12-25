@@ -161,6 +161,19 @@ class Driver::State {
           Send(step, peer, {Kind::kPreempted, disk_.promised});
         }
         break;
+      case Kind::kMissing:
+        if (phase_ == Phase::kLeader) {
+          Repair(step, peer, message.slot, message.last);
+        }
+        break;
+      case Kind::kOffer:
+        if (phase_ == Phase::kFollower && source_ == peer && message.copy->cut > delivered_) {
+          Observe(message.ballot);
+          source_.reset();
+          download_.emplace(*message.copy);
+          RequestPage(step);
+        }
+        break;
       case Kind::kFetchVotes:
         if (pages_) {
           if (auto page = pages_->Read(message.ballot, message.slot)) {
@@ -201,6 +214,40 @@ class Driver::State {
         Observe(message.ballot);
         break;
     }
+    return step;
+  }
+
+  Step CatchUp(Peer source) {
+    CheckRunning();
+    if (source >= options_.quorum.size || source == options_.peer) {
+      throw std::invalid_argument("Expected another Paxos peer");
+    }
+    if (phase_ != Phase::kFollower) {
+      throw std::logic_error("Only a follower can ask for decisions");
+    }
+
+    // C has slots one and four. Ask for two and three. Slot four can
+    // run as soon as the last missing decision arrives.
+    const Slot limit = Format().empty() ? kMaxSlots : kLastSlot;
+    if (delivered_ == limit) {
+      return {};
+    }
+    if (delivered_ == LastOpenSlot(checkpoint_.cut)) {
+      throw LogFull();
+    }
+
+    Slot last = std::min(delivered_ + kSendWindow, LastOpenSlot(checkpoint_.cut));
+    const auto next = decisions_.upper_bound(delivered_);
+    if (next != decisions_.end()) {
+      last = std::min(last, next->first - 1);
+    }
+
+    Step step;
+    Message request{Kind::kMissing, 0, delivered_ + 1};
+    request.last = last;
+    Send(step, source, request);
+    download_.reset();
+    source_ = source;
     return step;
   }
 
@@ -336,6 +383,7 @@ class Driver::State {
       ballot_ = 0;
       promises_.clear();
       pages_.reset();
+      source_.reset();
       download_.reset();
       pin_.reset();
       proposals_.clear();
@@ -444,6 +492,27 @@ class Driver::State {
     Lead(step);
   }
 
+  // A learner needs decisions. Sending the local votes here could
+  // turn an unchosen sale into a receipt. Stop at the first open slot.
+  void Repair(Step& step, Peer learner, Slot first, Slot last) {
+    if (first <= checkpoint_.cut) {
+      // Share one pin across learners. Keep serving it through later
+      // saves until somebody asks for a slot beyond the pinned cut.
+      if (!pin_ || pin_->Id().cut < first) {
+        pin_.emplace(options_.peer, ballot_, generation_, checkpoint_);
+      }
+      Send(step, learner, {Kind::kOffer, ballot_, 0, {}, {}, pin_->Id()});
+      return;
+    }
+
+    for (auto it = proposals_.lower_bound(first); it != proposals_.end() && it->first <= last; ++it) {
+      if (!it->second.chosen) {
+        break;
+      }
+      Send(step, learner, {Kind::kDecision, ballot_, it->first, it->second.entry});
+    }
+  }
+
   void RequestPage(Step& step) const {
     const auto request = download_->Next().value();
     step.outgoing.push_back({request.copy.source, EncodeTransfer(options_, Format(), request)});
@@ -490,7 +559,10 @@ class Driver::State {
       }
     }
 
-    Lead(step);
+    // Only a frozen prepare quorum can turn this peer into a leader.
+    if (phase_ == Phase::kPreparing) {
+      Lead(step);
+    }
     return step;
   }
 
@@ -622,6 +694,7 @@ class Driver::State {
   Ballot highest_ = 0;
   Ballot ballot_ = 0;
   std::map<Peer, Row> promises_;
+  std::optional<Peer> source_;  // Follower waiting for a checkpoint offer.
   std::optional<Download> download_;
   std::map<Slot, Proposal> proposals_;
   Slot resume_ = 1;
@@ -649,6 +722,7 @@ Step Driver::Prepare() { return state_->Prepare(); }
 Step Driver::Submit(std::string_view command) { return state_->Submit(command); }
 Step Driver::BeginReadBarrier() { return state_->BeginReadBarrier(); }
 Step Driver::Receive(Peer from, std::string_view packet) { return state_->Receive(from, packet); }
+Step Driver::CatchUp(Peer source) { return state_->CatchUp(source); }
 Step Driver::Retry() { return state_->Retry(); }
 
 }  // namespace quorumkit::paxos

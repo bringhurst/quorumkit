@@ -84,6 +84,15 @@ Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0, Slot limit = kMaxSlots
   return votes;
 }
 
+void WriteCopy(Writer& out, const std::optional<CopyId>& copy) {
+  out.Long(copy ? copy->cut : 0);
+  if (copy) {
+    out.Long(copy->generation);
+    out.Count(copy->size);
+    out.Long(copy->checksum);
+  }
+}
+
 // Does an empty vote table leave slot one open? Read the cut first.
 // A positive cut names a copy at the peer that sent the promise.
 std::optional<CopyId> ReadCopy(Reader& in, Peer from, Ballot ballot) {
@@ -234,12 +243,7 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
     case Kind::kPromise:
     case Kind::kVotePage:
       if (!format.empty()) {
-        out.Long(message.copy ? message.copy->cut : 0);
-        if (message.copy) {
-          out.Long(message.copy->generation);
-          out.Count(message.copy->size);
-          out.Long(message.copy->checksum);
-        }
+        WriteCopy(out, message.copy);
       }
       if (message.kind == Kind::kVotePage) {
         out.Long(message.slot);
@@ -255,6 +259,13 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
     case Kind::kAccepted:
     case Kind::kFetchVotes:
       out.Long(message.slot);
+      break;
+    case Kind::kMissing:
+      out.Long(message.slot);
+      out.Long(message.last);
+      break;
+    case Kind::kOffer:
+      WriteCopy(out, message.copy);
       break;
     case Kind::kPrepare:
     case Kind::kPreempted:
@@ -282,6 +293,20 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
     }
 
     Message message{static_cast<Kind>(in.Byte()), in.Number()};
+
+    // A restarted learner can ask for a gap before it knows who leads.
+    // Its request never claims a ballot or a vote.
+    const Slot last = format.empty() ? kMaxSlots : kLastSlot;
+    if (message.kind == Kind::kMissing) {
+      message.slot = ReadSlot(in, last);
+      message.last = ReadSlot(in, last);
+      in.End();
+      if (message.ballot != 0 || message.last < message.slot || message.last - message.slot >= kSendWindow) {
+        return std::nullopt;
+      }
+      return message;
+    }
+
     if (message.ballot == 0) {
       return std::nullopt;
     }
@@ -289,8 +314,16 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
     // Peer i owns ballots i + 1, i + 1 + size, ... . An acceptor sends
     // its replies back to that owner. A preemption carries the higher floor.
     const Peer owner = (message.ballot - 1) % options.quorum.size;
-    const Slot last = format.empty() ? kMaxSlots : kLastSlot;
     switch (message.kind) {
+      case Kind::kOffer:
+        if (format.empty() || from != owner) {
+          return std::nullopt;
+        }
+        message.copy = ReadCopy(in, from, message.ballot);
+        if (!message.copy) {
+          return std::nullopt;
+        }
+        break;
       case Kind::kPrepare:
       case Kind::kAccept:
       case Kind::kDecision:

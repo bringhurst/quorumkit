@@ -63,8 +63,10 @@ machine only after the vote survives a crash.
   tables at the same promise. Finish every row before selecting a slot.
   `Driver::SaveCheckpoint` closes a delivered prefix. Follow `Collect`
   through `ReceiveTransfer` to `Lead` before changing takeover.
-  Restore `Step.restored` before
-  applying `Step.ready`. See `tests/cpp/paxos/compact.cpp`.
+  A follower uses `CatchUp` to ask for a gap. A leader can offer its
+  checkpoint. Only a preparing peer can call `Lead` after a download.
+  Restore `Step.restored` before applying `Step.ready`. Compare
+  `tests/cpp/paxos/compact.cpp` and `tests/cpp/paxos/catch_up.cpp`.
   `LastOpenSlot` caps each live suffix at 65,536 absolute slots above
   the local cut. Run `paxos_windows --long` to miss three windows,
   lose a checkpoint source and recover every receipt.
