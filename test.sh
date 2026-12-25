@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 lake build QuorumKit QuorumKit.ABD.History QuorumKit.Paxos.History \
-  QuorumKit.Paxos.History.Fast.Reachable QuorumKit.Paxos.History.Ring \
+  QuorumKit.Paxos.History.Fast.Native QuorumKit.Paxos.History.Fast.Reachable \
+  QuorumKit.Paxos.History.Ring \
   QuorumKit.Raft.History QuorumKit.Foundation.Overlap
 
 # leanchecker visits every built module under this prefix.

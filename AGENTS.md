@@ -52,7 +52,10 @@ machine only after the vote survives a crash.
   records promises, invitations, votes and restarts. `Run.drawing`
   in `Fast/Reachable.lean` derives the agreement premises from those
   events. Run `HistoryTests.FastDrawing` to lose a whole set of replies.
-  `HistoryTests.Fast` tries every choice of counts on five peers. Keep
+  `HistoryTests.Fast` tries every choice of counts on five peers.
+  `c/src/paxos/fast.c` passes the whole command to `Paxos/Native/Fast.lean`.
+  `History.Fast.invite_command` checks the row returned to the host.
+  `fast_paxos_c` tries every way of hiding two of five voters. Keep
   direct Paxos, Fast and Ring separate in `tests/lean/axiom_audit.lean`.
 - `Paxos/Ring.lean` checks one unicast voting path. Keep the route with
   the promise. Pass the full value to the successor after saving the vote.
