@@ -13,6 +13,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.invoke.MethodHandle;
 import java.nio.ByteBuffer;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
 /// Who owns the bytes after a downcall? Each handle keeps its last reply until the next call. Copy
@@ -29,6 +30,14 @@ public final class NativeHandle implements AutoCloseable {
       bind("fast_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle RING_CREATE =
       bind("ring_create", FunctionDescriptor.of(ADDRESS));
+  private static final Optional<MethodHandle> VERIFY =
+      SYMBOLS
+          .find("qk_java_bpcon_verify")
+          .map(symbol ->
+              Linker.nativeLinker()
+                  .downcallHandle(
+                      symbol,
+                      FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG)));
   private static final MethodHandle CLOSE = bind("close", FunctionDescriptor.ofVoid(ADDRESS));
   private static final MethodHandle CALL =
       bind(
@@ -73,6 +82,30 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the unicast Ring Paxos bridge}
   public static NativeHandle ring() {
     return new NativeHandle(RING_CREATE);
+  }
+
+  /// Verify a BPCon certificate in one call on the calling thread.
+  ///
+  /// @param request trusted drawing followed by the receipt
+  /// @return a rejection code or the ballot and winning bytes
+  /// @throws IllegalStateException if the verifier is unavailable
+  public static ByteBuffer verifyDrawing(byte[] request) {
+    var verify = VERIFY.orElseThrow(() -> new IllegalStateException("Build with -Pbpcon=true"));
+    try (var arena = Arena.ofConfined()) {
+      var input = arena.allocateFrom(JAVA_BYTE, request);
+      var output = arena.allocate(1 + Long.BYTES + 1024);
+      int size;
+      try {
+        size = (int) verify.invokeExact(input, input.byteSize(), output, output.byteSize());
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+
+      if (size < 1 || size > output.byteSize()) {
+        throw new IllegalStateException("BPCon verifier failed");
+      }
+      return ByteBuffer.wrap(output.asSlice(0, size).toArray(JAVA_BYTE));
+    }
   }
 
   private NativeHandle(MethodHandle create) {

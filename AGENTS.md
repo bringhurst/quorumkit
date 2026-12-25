@@ -55,6 +55,10 @@ machine only after the vote survives a crash.
   `cpp/src/bpcon/verifier.cpp` checks a borrowed `Certificate` and
   returns either a `Rejection` or a `VerifiedDecision` that owns the
   drawing and value. `bpcon_cpp` discards both inputs before reading it.
+  `org.quorumkit.bpcon.Verifier` calls that check through `java/native/bpcon/`
+  before decoding a name. Keep the codec outside the downcall. Compare the
+  JDK and Go signatures in `VerifierTest`. With OpenSSL 3, run
+  `cd java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
   `Specification/Consensus.lean` asks what two learners can announce
