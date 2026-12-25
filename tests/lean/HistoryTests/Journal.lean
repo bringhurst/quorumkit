@@ -1,5 +1,5 @@
 import QuorumKit.Paxos.History.Journal
-import QuorumKit.Paxos.Entry
+import QuorumKit.Paxos.Native
 
 /-!
 # What did B save twice?
@@ -31,6 +31,20 @@ example : replay saved [.vote 9 ⟨4, .hole⟩] = none := rfl
 example : replay saved [.vote 9 marker] = none := rfl
 example : replay saved [.promise 5, .vote 9 order] = none := rfl
 example : recover empty [batch, [.promise 5, .vote 9 order]] = none := rfl
+
+-- The host compares the full entry. A hole and the empty command
+-- both carry zero command bytes. The tags still differ.
+example : checkVote 0 9 4 4 4 true = .reply := rfl
+example : checkVote 0 9 4 4 4 false = .refuse := rfl
+example : checkVote 0 9 5 4 4 true = .refuse := rfl
+example : checkVote 0 9 5 4 5 true = .save := rfl
+example : checkVote 0 9 5 6 7 true = .refuse := rfl
+example : checkVote 9 9 5 0 7 false = .refuse := rfl
+example : checkVote 9 (9 + 65536) 5 0 7 false = .save := rfl
+example : checkVote 9 (9 + 65537) 5 0 7 false = .refuse := rfl
+
+#guard Native.checkVote (2^63 - 2) (2^63 - 1) 5 0 7 false == 2
+#guard Native.checkVote (2^63 - 1) (2^63) 5 0 7 false == 0
 
 -- A late copy through nine must keep the vote B saved during transfer.
 private def receipt : Checkpoint String := ⟨9, "paid"⟩

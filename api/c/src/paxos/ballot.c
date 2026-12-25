@@ -8,7 +8,8 @@
 // its own store and use the winning peer number to retrieve the bytes.
 uint8_t quorumkit_lean_paxos_valid(uint64_t size, uint64_t prepares, uint64_t accepts);
 uint8_t quorumkit_lean_paxos_prepare(uint64_t promised, uint64_t ballot);
-uint8_t quorumkit_lean_paxos_accept(uint64_t promised, uint64_t previous, uint64_t ballot, uint8_t same_value);
+uint8_t quorumkit_lean_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised, uint64_t previous,
+                                        uint64_t ballot, uint8_t same_entry);
 lean_obj_res quorumkit_lean_paxos_promise(uint64_t peer, uint64_t ballot, uint64_t previous);
 uint64_t quorumkit_lean_paxos_select(uint64_t size, uint64_t prepares, uint64_t accepts, uint64_t ballot,
                                      lean_obj_arg answers);
@@ -23,9 +24,16 @@ bool quorumkit_paxos_prepare(uint64_t promised, uint64_t ballot) {
   return quorumkit_initialize() && quorumkit_lean_paxos_prepare(promised, ballot);
 }
 
-bool quorumkit_paxos_accept(uint64_t promised, uint64_t previous, uint64_t ballot, bool same_value) {
-  return previous <= promised && quorumkit_initialize() &&
-         quorumkit_lean_paxos_accept(promised, previous, ballot, same_value);
+_Static_assert(QUORUMKIT_PAXOS_REFUSE == 0 && QUORUMKIT_PAXOS_REPLY == 1 && QUORUMKIT_PAXOS_SAVE == 2,
+               "Match Paxos.Native.actionCode");
+
+quorumkit_paxos_vote_action quorumkit_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised,
+                                                       uint64_t previous, uint64_t ballot, bool same_entry) {
+  if (!quorumkit_initialize()) {
+    return QUORUMKIT_PAXOS_REFUSE;
+  }
+
+  return quorumkit_lean_paxos_check_vote(cut, slot, promised, previous, ballot, same_entry);
 }
 
 static lean_object* promises(uint64_t size, uint64_t ballot, const quorumkit_paxos_promise* replies, size_t count) {

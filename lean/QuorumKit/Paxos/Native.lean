@@ -23,9 +23,14 @@ def prepare (promised ballot : Ballot) : Bool :=
   let disk : Acceptor Unit := { promised }
   (disk.prepare ballot).isSome
 
-@[export quorumkit_lean_paxos_accept]
-def accept (promised previous ballot : Ballot) (sameValue : Bool) : Bool :=
-  canAccept promised previous ballot sameValue
+def actionCode : Journal.Action → UInt8
+  | .refuse => 0
+  | .reply => 1
+  | .save => 2
+
+@[export quorumkit_lean_paxos_check_vote]
+def checkVote (cut slot promised previous ballot : UInt64) (sameEntry : Bool) : UInt8 :=
+  actionCode (Journal.checkVote cut.toNat slot.toNat promised previous ballot sameEntry)
 
 @[export quorumkit_lean_paxos_promise]
 def promise (peer ballot previous : UInt64) : Promise Peer :=

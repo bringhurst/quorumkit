@@ -161,6 +161,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   recovers the same disk. `HistoryTests.Journal` checks repeat accepts,
   read markers and a vote during transfer. The proof assumes the store
   returns exactly the published prefix.
+  `Journal.checkVote` tells the direct log when it can reuse a save.
+  The host compares the complete entries. `History.check_vote` checks
+  that comparison against `Compact.accept` and `Journal.vote`. Run
+  `retry` in `tests/c/paxos/drawing.c` at the last open slot.
 - `Paxos/Fast.lean` checks the highest round in a prepare. In a split
   fast round count the votes each customer could have won. Follow the
   common voter in `Paxos/History/Fast/Quorum.lean` through `pick_possible`

@@ -12,7 +12,7 @@ quorumkit_abd_select
 quorumkit_abd_successor
 quorumkit_abd_valid
 quorumkit_initialize
-quorumkit_paxos_accept
+quorumkit_paxos_check_vote
 quorumkit_paxos_families_create
 quorumkit_paxos_families_destroy
 quorumkit_paxos_families_learned
