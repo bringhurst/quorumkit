@@ -5,7 +5,7 @@ import QuorumKit.ABD
 
 Ada loses power after changing one copy of the Moon sign. Bo asks A
 and B. Charlie asks B and C. Predict Charlie's answer before and after
-Bo writes his answer back to B. Run `lake env lean examples/abd/Sign.lean`.
+Bo writes his answer back to B. Run `lake env lean lean/examples/abd/Sign.lean`.
 -/
 
 open QuorumKit.ABD

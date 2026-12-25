@@ -42,7 +42,7 @@ separate decisions if we take them on.
   `HistoryTests.PCon` to skip a ballot's vote. Keep these proofs out of
   the native archive and independent of ordinary Paxos histories.
   Start with [C's notebook](website/docs/bpcon/index.md). Run
-  `examples/bpcon/Witness.lean` to erase C's approval between ballots.
+  `lean/examples/bpcon/Witness.lean` to erase C's approval between ballots.
   `BPCon/Justification.lean` checks BP3a and BP3c with condition (b′).
   Keep the fixed faulty set in `BPCon/History/Quorum.lean`. Only the
   proof knows who can lie. `View.permits` projects a checked report set

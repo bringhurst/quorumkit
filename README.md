@@ -18,7 +18,7 @@ checkout root. Elan reads the Lean version from `lean-toolchain`.
 
 ```sh
 lake build QuorumKit.BPCon.Acceptor
-lake env lean --run examples/bpcon/Witness.lean
+lake env lean --run lean/examples/bpcon/Witness.lean
 ```
 
 ```text
@@ -30,7 +30,7 @@ Steve after C forgets: false
 A and C both remember approving Steve. At least one is telling the truth.
 Erase C's approval and A is the only witness left. D approved Shirley.
 [Work through the three notebooks][bpcon] to see how D could vote for Steve.
-In [the example](examples/bpcon/Witness.lean), give D `[steve]` in place of
+In [the example](lean/examples/bpcon/Witness.lean), give D `[steve]` in place of
 `[shirley]`. Which `#guard` will fail?
 
 ## Which protocol fits?

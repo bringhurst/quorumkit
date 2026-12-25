@@ -25,7 +25,7 @@ From the [repository root][repo], run:
 
 ```sh
 lake build QuorumKit.Paxos QuorumKit.Paxos.History
-lake env lean examples/paxos/Drawing.lean
+lake env lean lean/examples/paxos/Drawing.lean
 ```
 
 ```text
@@ -81,7 +81,7 @@ start a new ballot? Try the same questions with A and B away.
 
 ```sh
 lake build QuorumKit.Paxos.Families
-lake env lean --run examples/paxos/Grid.lean
+lake env lean --run lean/examples/paxos/Grid.lean
 ```
 
 ```text
@@ -191,7 +191,7 @@ the handle on the same thread when the group closes.
 [family-lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Native.lean
 [columns]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Columns.lean
 [family-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Families.lean
-[grid]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Grid.lean
+[grid]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Grid.lean
 [families]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Families.lean
 [grid-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Grid.lean
 
@@ -509,7 +509,7 @@ For small examples of individual rules, read [the Lean tests][tests].
 For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 
 [repo]: https://github.com/bringhurst/quorumkit
-[drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Drawing.lean
+[drawing]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Drawing.lean
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Quorum.lean
 [acceptor]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Acceptor.lean
 [proposer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Proposer.lean

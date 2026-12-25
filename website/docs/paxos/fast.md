@@ -31,7 +31,7 @@ Run [the drawing][drawing] from the root of the checkout.
 
 ```sh
 lake build QuorumKit.Paxos.History.Fast.Reachable HistoryTests.FastDrawing
-lake env lean --run examples/paxos/Fast.lean
+lake env lean --run lean/examples/paxos/Fast.lean
 ```
 
 ```text
@@ -313,7 +313,7 @@ reply ahead of a save, puts an old disk back, prints a receipt too soon
 and tries selling the drawing twice. Each fails a different check.
 
 [observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/fast_replay.cpp
-[drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
+[drawing]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Fast.lean
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/fast/drawing.hpp
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/fast/drawing.cpp
 [records]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/fast/records.cpp

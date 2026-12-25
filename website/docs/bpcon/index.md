@@ -28,7 +28,7 @@ From the [checkout root](../how-to/build-and-test.md), run:
 
 ```sh
 lake build QuorumKit.BPCon.Acceptor
-lake env lean --run examples/bpcon/Witness.lean
+lake env lean --run lean/examples/bpcon/Witness.lean
 ```
 
 ```text
@@ -108,6 +108,6 @@ get the approvals and deliver the votes before a higher ballot gets in
 the way. A receipt answers one question about one drawing. For the
 list of orders and the dollars in the till, follow [the shop's log](../paxos/shop.md).
 
-[example]: https://github.com/bringhurst/quorumkit/blob/master/examples/bpcon/Witness.lean
+[example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/bpcon/Witness.lean
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean
 [paper]: https://lamport.azurewebsites.net/pubs/web-byzpaxos.pdf

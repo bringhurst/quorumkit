@@ -60,7 +60,7 @@ receipts. Reusing an ID can resurrect an old command.
 
 `revision_simulation` tries this on three replicas, including a lost reply,
 a new leader, and snapshot restore. See the [C++ cell](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/revision.hpp),
-[Lean retry proofs](https://github.com/bringhurst/quorumkit/blob/master/examples/recipes/Revision.lean),
+[Lean retry proofs](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/recipes/Revision.lean),
 and the inspiration, Curator's [Distributed Atomic Long](https://curator.apache.org/docs/recipes-distributed-atomic-long/).
 
 The shop can now spot a stale request. Can we teach the

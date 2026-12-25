@@ -30,7 +30,9 @@ foreach(file lean-toolchain lakefile.toml lake-manifest.json)
 endforeach()
 file(CREATE_LINK "${quorumkit_root}/lean" "${lean_workspace}/lean" SYMBOLIC)
 
-file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/*.lean")
+file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/QuorumKit/*.lean")
+list(APPEND lean_sources "${quorumkit_root}/lean/QuorumKit.lean")
+
 set(lean_targets QuorumKit)
 set(protocols Abd Paxos FastPaxos RingPaxos Raft)
 if(QUORUMKIT_BUILD_BPCON)

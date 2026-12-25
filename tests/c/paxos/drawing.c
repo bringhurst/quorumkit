@@ -3,7 +3,7 @@
 #include "quorumkit/paxos.h"
 
 // A and B accept Ada. B is the only witness at the second prepare.
-// See examples/paxos/Drawing.lean for the same drawing in Lean.
+// See lean/examples/paxos/Drawing.lean for the same drawing in Lean.
 static void takeover(void) {
   const quorumkit_paxos_configuration group = {5, 4, 2};
   assert(quorumkit_paxos_valid(group));

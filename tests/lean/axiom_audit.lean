@@ -116,6 +116,10 @@ run_cmd do
   for path in ← System.FilePath.walkDir "lean" do
     unless path.extension == some "lean" do continue
 
+    -- test.sh runs the standalone programs. Keep them out of every
+    -- library import, including imports from proof modules.
+    if path.components.take 2 == ["lean", "examples"] then continue
+
     let source ← moduleNameOfFileName path (some "lean")
     let some idx := env.getModuleIdx? source
       | throwError "Verification missed {source}"
@@ -124,7 +128,8 @@ run_cmd do
       throwError "Module {source} falls outside the QuorumKit audit"
 
     for dep in env.header.moduleData[idx]!.imports do
-      if (`QuorumKit).isPrefixOf dep.module && !allowedImport source dep.module then
+      if (`examples).isPrefixOf dep.module ||
+          ((`QuorumKit).isPrefixOf dep.module && !allowedImport source dep.module) then
         throwError "{source} cannot import {dep.module}"
 
   let allowed := #[`propext, `Classical.choice, `Quot.sound]

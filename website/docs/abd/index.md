@@ -25,7 +25,7 @@ Run this from the repository root with [Lean installed](../how-to/build-and-test
 
 ```sh
 lake build QuorumKit.ABD QuorumKit.ABD.History HistoryTests.Sign
-lake env lean examples/abd/Sign.lean
+lake env lean lean/examples/abd/Sign.lean
 ```
 
 ```text
@@ -402,7 +402,7 @@ want to pick a winner that nobody else can replace?
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/explore.cpp
 [search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/support/explore.hpp
 [checker]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/history.hpp
-[example]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/Sign.lean
+[example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/abd/Sign.lean
 [server]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Server.lean
 [c-example]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/sign.c
 [c-api]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/abd.h
