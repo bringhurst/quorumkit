@@ -32,6 +32,17 @@ set_target_properties(fast_paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(fast_paxos_c PRIVATE QuorumKit::FastPaxosC)
 add_test(NAME fast_paxos_c COMMAND fast_paxos_c)
 
+add_executable(fast_paxos_cpp cpp/paxos/fast/drawing.cpp)
+target_link_libraries(fast_paxos_cpp PRIVATE QuorumKit::FastPaxos)
+target_compile_options(fast_paxos_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME fast_paxos_cpp COMMAND fast_paxos_cpp)
+
+add_executable(fast_paxos_records cpp/paxos/fast/records.cpp)
+target_include_directories(fast_paxos_records PRIVATE ../cpp/src/paxos/fast)
+target_link_libraries(fast_paxos_records PRIVATE QuorumKit::FastPaxos QuorumKit::Paxos)
+target_compile_options(fast_paxos_records PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME fast_paxos_records COMMAND fast_paxos_records)
+
 add_executable(ring_paxos_c c/paxos/ring.c)
 set_target_properties(ring_paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(ring_paxos_c PRIVATE QuorumKit::RingPaxosC)

@@ -55,8 +55,12 @@ machine only after the vote survives a crash.
   `HistoryTests.Fast` tries every choice of counts on five peers.
   `c/src/paxos/fast.c` passes the whole command to `Paxos/Native/Fast.lean`.
   `History.Fast.invite_command` checks the row returned to the host.
-  `fast_paxos_c` tries every way of hiding two of five voters. Keep
-  direct Paxos, Fast and Ring separate in `tests/lean/axiom_audit.lean`.
+  `fast_paxos_c` tries every way of hiding two of five voters.
+  `cpp/src/paxos/fast/drawing.cpp` freezes one invitation. Follow a
+  customer from `Propose` to `Cast`, `Report` and `Hear`. A restart
+  needs only the promise and the last vote. Check the last voter's
+  interrupted save in `fast_paxos_cpp`. Keep direct Paxos, Fast and
+  Ring separate in `tests/lean/axiom_audit.lean`.
 - `Paxos/Ring.lean` checks one unicast voting path. Keep the route with
   the promise. Pass the full value to the successor after saving the vote.
   `Paxos/History/Ring.lean` projects these events onto ordinary Paxos.
@@ -84,8 +88,9 @@ machine only after the vote survives a crash.
   the directory. Sync the directory again on recovery in case a process
   died after rename. `internal.FileLease` locks a separate file across image
   replacements. The register and Paxos stores own their image formats.
-- `cpp/src/paxos/host.hpp` gives both Paxos drivers the same ballot
-  sequence, store lease and stop rule after a failed step.
+- `cpp/src/paxos/host.hpp` gives the Paxos drivers a ballot allocator,
+  a store lease and a stop rule after a failed step. Fast Paxos takes
+  two positions per coordinator in the ballot sequence.
   `cpp/src/paxos/` owns the fixed group and direct Paxos disk image.
   `group.cpp` checks the counts or named sets once at open. Match the
   whole policy in `record_header.hpp`, including on a checkpoint page.

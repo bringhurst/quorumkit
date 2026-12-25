@@ -31,6 +31,16 @@ target_include_directories(quorumkit_paxos PUBLIC
 target_link_libraries(quorumkit_paxos PUBLIC QuorumKit::PaxosC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
 add_library(QuorumKit::Paxos ALIAS quorumkit_paxos)
 
+add_library(quorumkit_fast_paxos STATIC src/paxos/fast/drawing.cpp src/paxos/fast/records.cpp)
+set_target_properties(quorumkit_fast_paxos PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME FastPaxos)
+target_compile_features(quorumkit_fast_paxos PUBLIC cxx_std_20)
+target_include_directories(quorumkit_fast_paxos PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
+target_link_libraries(quorumkit_fast_paxos PUBLIC QuorumKit::FastPaxosC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
+add_library(QuorumKit::FastPaxos ALIAS quorumkit_fast_paxos)
+
 add_library(quorumkit_ring_paxos STATIC src/paxos/ring/unicast.cpp src/paxos/ring/records.cpp)
 set_target_properties(quorumkit_ring_paxos PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME RingPaxos)
 target_compile_features(quorumkit_ring_paxos PUBLIC cxx_std_20)
@@ -85,7 +95,8 @@ add_library(QuorumKit::RaftCore ALIAS quorumkit_core)
 target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::RaftCore $<BUILD_INTERFACE:quorumkit_raft_adapter>)
 
 if(QUORUMKIT_INSTALL)
-  install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos quorumkit_ring_paxos
+  install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos
+                  quorumkit_fast_paxos quorumkit_ring_paxos
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 endif()

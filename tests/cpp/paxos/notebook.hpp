@@ -37,7 +37,8 @@ void Reject(Action action) {
 }
 
 // Hold onto a Step to duplicate a packet or deliver it after a crash.
-inline const std::string& To(const Step& step, Peer peer, size_t skip = 0) {
+template <class Batch>
+const std::string& To(const Batch& step, Peer peer, size_t skip = 0) {
   for (const auto& packet : step.outgoing) {
     if (packet.to == peer && skip-- == 0) {
       return packet.bytes;

@@ -29,6 +29,10 @@ set_target_properties(installed_fast_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_fast_c PRIVATE QuorumKit::FastPaxosC)
 add_test(NAME installed_fast_c COMMAND installed_fast_c)
 
+add_executable(installed_fast_cpp ../cpp/paxos/fast/drawing.cpp)
+target_link_libraries(installed_fast_cpp PRIVATE QuorumKit::FastPaxos)
+add_test(NAME installed_fast_cpp COMMAND installed_fast_cpp)
+
 add_executable(installed_ring_c ../c/paxos/ring.c)
 set_target_properties(installed_ring_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_ring_c PRIVATE QuorumKit::RingPaxosC)
@@ -73,7 +77,8 @@ add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")
 
 set(installed_tests installed_c installed_abd_c installed_abd installed_sign
-    installed_paxos_c installed_grid_c installed_fast_c installed_ring_c installed_ring_cpp
+    installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
+    installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
     installed_shop installed_core)
