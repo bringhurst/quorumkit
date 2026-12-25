@@ -61,6 +61,7 @@ main() {
   check lost-leader Crash
   check two-tills Tills
   check sign Sign
+  check writers Writers
   check lost-receipt Receipt
   check restart Lunch "${WORK_DIR}/lunch"
   check cover Cover

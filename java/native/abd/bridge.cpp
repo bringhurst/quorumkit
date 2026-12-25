@@ -75,6 +75,10 @@ class Bridge final : public quorumkit::java::Handle {
 
       bytes::Reader in{request};
       Options options{in.Bytes(), peer, in.Number(), in.Number(), in.Bytes(), in.Bytes()};
+      if (options.writer == UINT64_MAX) {
+        options.writer.reset();
+      }
+
       if (!in.data.empty()) {
         store_.image = Image{in.Number(), in.Bytes()};
       }

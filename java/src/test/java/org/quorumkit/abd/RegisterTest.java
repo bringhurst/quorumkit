@@ -65,6 +65,40 @@ class RegisterTest {
   }
 
   @Test
+  void twoWritersReadTheSameCounter() throws IOException {
+    var group = Abd.multiWriter("sign", 3);
+    var disk = Store.inMemory();
+    try (var ada = group.create(0, Store.inMemory(), "Moon", NAMES);
+        var bo = group.create(1, disk, "Moon", NAMES);
+        var charlie = group.create(2, Store.inMemory(), "Moon", NAMES)) {
+      var first = ada.beginWrite("Steve");
+      var second = bo.beginWrite("Shirley");
+      assertEquals(Status.Phase.QUERY, bo.status().phase());
+      assertArrayEquals(to(second, 2), to(bo.retry(), 2));
+
+      var left = charlie.receive(0, to(first, 2));
+      var right = charlie.receive(1, to(second, 2));
+      var steve = ada.receive(2, to(left, 0));
+      var shirley = bo.receive(2, to(right, 1));
+      assertEquals(Status.Phase.COPY, bo.status().phase());
+      assertArrayEquals(to(shirley, 2), to(bo.retry(), 2));
+
+      // Charlie gets the higher tag first. Ada can still finish.
+      var high = charlie.receive(1, to(shirley, 2));
+      var low = charlie.receive(0, to(steve, 2));
+      assertEquals(new Tag(1, 0), ada.receive(2, to(low, 0)).written().orElseThrow().tag());
+      assertEquals(new Tag(1, 1), bo.receive(2, to(high, 1)).written().orElseThrow().tag());
+      assertEquals(new Tag(1, 1), charlie.status().local());
+    }
+
+    assertThrows(IllegalStateException.class, () -> SIGN.reopen(1, disk, "Moon", NAMES));
+    try (var back = group.reopen(1, disk, "Moon", NAMES)) {
+      assertEquals(new Tag(1, 1), back.status().local());
+      assertEquals(new Request(1, 2), back.beginWrite("星").started().orElseThrow());
+    }
+  }
+
+  @Test
   void aRestartRejectsAReplyFromThePreviousCall() throws IOException {
     var disk = Store.inMemory();
     try (var bo = SIGN.create(1, Store.inMemory(), "Moon", NAMES)) {

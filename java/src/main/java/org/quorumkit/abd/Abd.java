@@ -3,30 +3,44 @@ package org.quorumkit.abd;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
+import java.util.OptionalInt;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 
-/// Who can paint the sign? One writer reserves a new number for each name. Every peer can read the
-/// sign and help copy the answer to a majority.
+/// Who can paint the sign? Choose [#singleWriter] for one cashier or [#multiWriter] to let any
+/// cashier write. Each peer can read the sign and help copy the answer to a majority.
 ///
 /// @param group unique register name
 /// @param size number of peers, from 1 through 64
-/// @param writer peer allowed to originate a new value
+/// @param writer designated writer or empty if all peers can write
 /// @param encoding agreed name of the value format
 @NullMarked
-public record Abd(String group, int size, int writer, String encoding) {
+public record Abd(String group, int size, OptionalInt writer, String encoding) {
   /// Check the fixed membership and names.
+  ///
+  /// @param group unique name for this register
+  /// @param size number of peers
+  /// @param writer designated writer or empty if all peers can write
+  /// @param encoding agreed value format
+  public Abd {
+    checkName(group);
+    checkName(encoding);
+
+    int peer = writer.orElse(0);
+    if (size < 1 || size > 64 || peer < 0 || peer >= size) {
+      throw new IllegalArgumentException(
+          "Choose a group of 1 to 64 peers and a writer in the group");
+    }
+  }
+
+  /// Give a single-writer group a named value format.
   ///
   /// @param group unique name for this register
   /// @param size number of peers
   /// @param writer designated writer, numbered from zero
   /// @param encoding agreed value format
-  public Abd {
-    checkName(group);
-    checkName(encoding);
-    if (size < 1 || size > 64 || writer < 0 || writer >= size) {
-      throw new IllegalArgumentException("Choose a writer among 1 to 64 peers");
-    }
+  public Abd(String group, int size, int writer, String encoding) {
+    this(group, size, OptionalInt.of(writer), encoding);
   }
 
   private static void checkName(String name) {
@@ -46,6 +60,16 @@ public record Abd(String group, int size, int writer, String encoding) {
   /// @return a fixed single-writer group
   public static Abd singleWriter(String group, int size, int writer) {
     return new Abd(group, size, writer, "bytes");
+  }
+
+  /// Let every peer write. Each writer asks a majority for the highest counter before reserving its
+  /// own. Two writers can pick the same number. The higher peer number breaks that tie.
+  ///
+  /// @param group unique name for this register
+  /// @param size number of peers
+  /// @return a fixed group using the default format name `bytes`
+  public static Abd multiWriter(String group, int size) {
+    return new Abd(group, size, OptionalInt.empty(), "bytes");
   }
 
   /// Run all peers on this thread with a fixed schedule seed of zero. Pass a seed to

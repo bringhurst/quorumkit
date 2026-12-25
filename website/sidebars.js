@@ -18,6 +18,7 @@ module.exports = {
         'java/lost-leader',
         'java/two-tills',
         'java/sign',
+        'java/writers',
         'java/lost-receipt',
         'java/restart',
         'java/cover',

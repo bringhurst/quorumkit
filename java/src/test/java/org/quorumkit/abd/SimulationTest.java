@@ -84,6 +84,47 @@ class SimulationTest {
   }
 
   @Test
+  void aReadAfterBothReceiptsFindsTheGreaterTag() throws IOException {
+    var group = Abd.multiWriter("race", 3);
+    for (int seed = 0; seed < 128; seed++) {
+      try (var sign = new Simulation<>(group, seed, "Moon", Codec.utf8())) {
+        var ada = sign.beginWrite(0, "Steve");
+        var bo = sign.beginWrite(1, "Shirley");
+        sign.duplicateNext();
+        sign.drain();
+
+        var first = sign.receipt(ada).orElseThrow().tag();
+        var second = sign.receipt(bo).orElseThrow().tag();
+        assertEquals(0, first.writer());
+        assertEquals(1, second.writer());
+        var reading = sign.readWithTag(2);
+        assertEquals(first.compareTo(second) > 0 ? "Steve" : "Shirley", reading.value());
+        assertEquals(first.compareTo(second) > 0 ? first : second, reading.tag());
+
+        sign.crash(0);
+        sign.crash(1);
+        sign.restart(1);
+        sign.restart(0);
+        var next = sign.write(0, "");
+        assertTrue(next.tag().counter() > reading.tag().counter());
+        assertEquals("", sign.read(1));
+      }
+    }
+  }
+
+  @Test
+  void everyPeerCanWrite() throws IOException {
+    for (int size : List.of(1, 2, 3, 64)) {
+      var group = Abd.multiWriter("windows-" + size, size);
+      try (var sign = group.simulate(0L, Codec.int64())) {
+        assertEquals(new Tag(1, size - 1), sign.write(size - 1, 7L).tag());
+        assertEquals(new Tag(2, 0), sign.write(0, 8L).tag());
+        assertEquals(8L, sign.read(size - 1));
+      }
+    }
+  }
+
+  @Test
   void directCallsWorkWithOnePeerAndWithTheLastPeerAsWriter() throws IOException {
     for (int size : List.of(1, 2, 3, 4, 5, 64)) {
       var group = Abd.singleWriter("doors-" + size, size, size - 1);
