@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -101,6 +102,64 @@ void Bootstrap() {
   Reject<std::runtime_error>([&] { (void)Driver::Reopen(kOne, old); });
 }
 
+// Did B's vote reach disk before the power failed? A repeats the same
+// accept after restart. Count the saves required to release the reply.
+void LostReply(bool renamed, bool compact) {
+  const Options a{"moon", 0, {3, 2, 2}, compact ? kOne.checkpoint_format : std::nullopt};
+  const Options b{"moon", 1, a.quorum, a.checkpoint_format};
+  const auto format = a.checkpoint_format.value_or("");
+  Notebook first, second;
+  auto seller = Driver::Create(a, first);
+  Step order;
+  {
+    auto voter = Driver::Create(b, second);
+    const auto reply = voter.Receive(0, To(seller.Prepare(), 1));
+    (void)seller.Receive(1, To(reply, 0));
+    order = seller.Submit("Steve");
+
+    second.publish = [&](std::string image) {
+      if (renamed) {
+        second.image = std::move(image);
+      }
+      throw std::runtime_error("power cut");
+    };
+    Reject<std::runtime_error>([&] { (void)voter.Receive(0, To(order, 1)); });
+    Reject<Stopped>([&] { (void)voter.Receive(0, To(order, 1)); });
+  }
+
+  size_t saves = 0;
+  second.publish = [&](std::string image) {
+    ++saves;
+    second.image = std::move(image);
+  };
+  auto back = Driver::Reopen(b, second);
+  const auto reply = back.Receive(0, To(order, 1));
+  const auto copy = back.Receive(0, To(order, 1));
+  assert(To(reply, 0) == To(copy, 0));
+  assert(saves == (renamed ? 0 : 1));
+  assert(seller.Receive(1, To(copy, 0)).ready.at(0).command == "Steve");
+
+  // Neither a new value nor a marker can reuse the ballot in this slot.
+  for (const Entry& entry : {Entry{"Shirley"}, Entry{Marker{1}}}) {
+    const auto conflict = EncodeMessage(a, {Kind::kAccept, 1, 1, entry}, format);
+    assert(back.Receive(0, conflict).outgoing.empty());
+  }
+  assert(saves == (renamed ? 0 : 1));
+
+  // A higher promise blocks the old accept. Voting for the same name
+  // at the higher ballot takes a new save.
+  saves = 0;
+  const auto report = back.Receive(0, To(seller.Prepare(), 1));
+  const auto later = seller.Receive(1, To(report, 0));
+  const auto reject = back.Receive(0, To(order, 1));
+  assert(To(reject, 0) == EncodeMessage(b, {Kind::kPreempted, 4}, format));
+  assert(saves == 1);
+
+  const auto fresh = back.Receive(0, To(later, 1));
+  assert(To(fresh, 0) == EncodeMessage(b, {Kind::kAccepted, 4, 1}, format));
+  assert(saves == 2);
+}
+
 void LastGeneration() {
   Notebook disk;
   disk.image = EncodeGeneration(kOne, "till/1", UINT64_MAX - 1, {1, "Ada"}, {1, {}});
@@ -120,4 +179,8 @@ int main() {
   quorumkit::paxos::test::PowerCut(true);
   quorumkit::paxos::test::Bootstrap();
   quorumkit::paxos::test::LastGeneration();
+  for (bool compact : {false, true}) {
+    quorumkit::paxos::test::LostReply(false, compact);
+    quorumkit::paxos::test::LostReply(true, compact);
+  }
 }

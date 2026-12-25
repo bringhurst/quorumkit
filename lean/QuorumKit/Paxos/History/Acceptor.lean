@@ -85,6 +85,30 @@ private theorem Recorded.sound (run : Recorded log) : Sound log := by
         exact ⟨vote, by simp [same], UInt64.le_trans earlier (UInt64.le_trans limit higher)⟩
       · exact ⟨w, by simpa [same] using latest, earlier⟩
 
+/-- B saved Steve and lost its reply. If the accept rule still allows
+that ballot in this slot, the earlier save covers the new reply. -/
+theorem Recorded.repeat_vote (run : Recorded log) {s : Slot} {old vote : Vote α}
+    {next : Acceptor α} (found : log.disk.accepted s = some old)
+    (same : old.ballot = vote.ballot) (allowed : log.disk.accept s vote = some next) :
+    next = log.disk ∧ (s, vote) ∈ log.votes := by
+  obtain ⟨saved, floor⟩ := run.sound.latest _ _ found
+  obtain ⟨upper, image⟩ := accept_keeps_floor allowed
+  have equal : old = vote := by
+    simp [Acceptor.accept, canAccept, found, same] at allowed
+    exact allowed.1.2
+  subst old
+
+  refine ⟨?_, saved⟩
+  rw [image, UInt64.le_antisymm floor upper]
+  have unchanged : (fun i => if i = s then some vote else log.disk.accepted i) =
+      log.disk.accepted := by
+    funext i
+    split
+    · subst i
+      exact found.symm
+    · rfl
+  rw [unchanged]
+
 /-- A leader starts a read in an unused slot. A restart cannot make an
 old vote in that slot disappear from its disk. -/
 theorem Recorded.unused (run : Recorded log) {s : Slot} (empty : log.disk.accepted s = none)

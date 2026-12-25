@@ -295,7 +295,8 @@ class Simulation {
 };
 
 void Run(Journal& journal, uint64_t seed, std::ostream& trace) {
-  journal.Expect("workload drawing/3 features=create,delay,loss,duplicate,partition,crash,retry,power-cut,read");
+  journal.Expect(
+      "workload drawing/4 features=create,delay,loss,duplicate,partition,crash,retry,power-cut,read,saved-vote");
   for (const auto group : {quorumkit_paxos_configuration{1, 1, 1}, {3, 2, 2}, {5, 3, 3}, {5, 4, 2}, {5, 5, 1}}) {
     Simulation(seed, group, journal, trace).Run();
   }
