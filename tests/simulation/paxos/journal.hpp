@@ -48,14 +48,17 @@ class Journal {
   explicit Journal(Lines* output) : output_(output) {}
   explicit Journal(const Lines& input) : input_(&input) {}
 
-  bool Recording() const { return output_ != nullptr; }
+  // Reduction reads only decisions and writes fresh predictions.
+  Journal(const Lines& inputs, Lines* output) : output_(output), input_(&inputs) {}
+
+  bool Recording() const { return input_ == nullptr; }
 
   bool Next(std::string_view prefix) const {
     return !Recording() && cursor_ < input_->size() && (*input_)[cursor_].starts_with(prefix);
   }
 
   void Expect(std::string line) {
-    if (Recording()) {
+    if (output_) {
       output_->push_back(std::move(line));
       return;
     }
@@ -73,6 +76,9 @@ class Journal {
   std::string_view Take(std::string_view prefix) {
     if (!Next(prefix)) {
       Fail("expected " + std::string(prefix) + ", got '" + Peek().substr(0, 80) + "'");
+    }
+    if (output_) {
+      output_->push_back(Peek());
     }
     return std::string_view((*input_)[cursor_++]).substr(prefix.size());
   }

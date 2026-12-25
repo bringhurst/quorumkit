@@ -1,0 +1,22 @@
+# Leave just the order and the receipt. Making the order empty would
+# trigger the wrong assertion. The receipt's own payload can disappear.
+set(file "${CMAKE_CURRENT_BINARY_DIR}/early.replay")
+function(expect_failure)
+  execute_process(COMMAND "${till}" ${ARGN} RESULT_VARIABLE result ERROR_VARIABLE problem)
+  if(NOT result EQUAL 1 OR NOT problem MATCHES "Printed before saving")
+    message(FATAL_ERROR "Expected a premature receipt, got ${result}: ${problem}")
+  endif()
+endfunction()
+
+expect_failure(42 --record "${file}")
+file(READ "${file}" original)
+execute_process(COMMAND "${till}" --minimize "${file}" COMMAND_ERROR_IS_FATAL ANY)
+expect_failure(--replay "${file}.min.replay")
+file(READ "${file}" after)
+file(READ "${file}.min.replay" reduced)
+string(REGEX MATCHALL "tick [0-9]+" ticks "${reduced}")
+list(LENGTH ticks count)
+if(NOT original STREQUAL after OR NOT count EQUAL 2 OR NOT reduced MATCHES "order \nevent print")
+  message(FATAL_ERROR "Unexpected reduction: ${reduced}")
+endif()
+file(REMOVE "${file}" "${file}.min.replay")

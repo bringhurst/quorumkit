@@ -96,6 +96,15 @@ add_test(NAME paxos_replay COMMAND "${CMAKE_COMMAND}"
   "-Dsimulator=$<TARGET_FILE:paxos_simulation>" -P "${CMAKE_CURRENT_SOURCE_DIR}/simulation/paxos/replay.cmake")
 set_tests_properties(paxos_replay PROPERTIES LABELS simulation TIMEOUT 60)
 
+# A test-only till prints a receipt before its order reaches disk.
+add_executable(paxos_reduction_test simulation/paxos/main.cpp simulation/paxos/reduction_test.cpp)
+target_compile_features(paxos_reduction_test PRIVATE cxx_std_20)
+target_compile_options(paxos_reduction_test PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(paxos_reduction_test PRIVATE QUORUMKIT_SOURCE="${revision}")
+add_test(NAME paxos_reduce COMMAND "${CMAKE_COMMAND}"
+  "-Dtill=$<TARGET_FILE:paxos_reduction_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/simulation/paxos/reduce.cmake")
+set_tests_properties(paxos_reduce PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(revision_simulation simulation/raft/revision_simulation.cpp)
 target_include_directories(revision_simulation PRIVATE ../examples/recipes)
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)

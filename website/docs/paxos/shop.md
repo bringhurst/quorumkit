@@ -122,7 +122,30 @@ The header names the revision at CMake configuration time. Keep the
 checkout with the file. On failure the test saves `paxos-SEED.replay`
 and prints the replay command. The journal contains synthetic orders
 and whole disk images. Use it only with test data.
+## Which events do we need?
+
+A failure after 350 steps can come down to two messages. Try it with
+[a broken till][till] that prints before it saves. The first and last
+commands that run the till should fail with `Printed before saving`.
+
+```sh
+cmake --build build/paxos --target paxos_reduction_test
+./build/paxos/paxos_reduction_test 42 --record early.replay
+./build/paxos/paxos_reduction_test --minimize early.replay
+./build/paxos/paxos_reduction_test --replay early.replay.min.replay
+```
+
+Use `--minimize FILE` on the simulator when a driver check fails. It
+keeps the original file. The [reducer] removes groups of workload ticks,
+then single ticks. It tries empty orders too. Each attempt regenerates
+the outgoing packets and disk images. Only a run that reaches the same
+failed check can replace the previous candidate. The result can still
+contain unnecessary events.
+
 [Here's what else matters for a replay](../explanation/testing-architecture.md#what-do-i-need-for-a-replay).
+
+[till]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/reduction_test.cpp
+[reducer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/minimize.hpp
 
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/shop.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/driver.hpp
