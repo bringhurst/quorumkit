@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,24 @@ inline constexpr Slot kSendWindow = 256;
 // largest record is a disk image. A full promise uses three fewer bytes.
 inline constexpr std::size_t kMaxImageBytes = 62 + kMaxGroupBytes + kMaxSlots * (21 + kMaxCommandBytes);
 inline constexpr std::size_t kMaxPacketBytes = kMaxImageBytes - 3;
+
+// These two refusals leave the peer ready to serve other requests. A
+// voter can still answer a prepare after using its last local ballot.
+class BallotsExhausted final : public std::overflow_error {
+ public:
+  BallotsExhausted() : std::overflow_error("Paxos ballots exhausted") {}
+};
+
+class LogFull final : public std::length_error {
+ public:
+  LogFull() : std::length_error("Paxos log full") {}
+};
+
+// Discard this handle and recover the latest complete image.
+class Stopped final : public std::logic_error {
+ public:
+  Stopped() : std::logic_error("Reopen the Paxos store after a failed step") {}
+};
 
 struct Options {
   std::string group;  // Unique to this fixed membership and history.
@@ -86,6 +105,8 @@ class Store {
 // One host thread serializes calls and authenticates inbound packets. Peers
 // can stop and recover. The application replays from its initial state on
 // each restart. Keep the complete log for the life of this experiment.
+// A failed save propagates the store's exception. Further calls throw
+// Stopped. Never reenter the driver during a save.
 class Driver {
  public:
   // Start a new peer once. Save its identity before answering a request.
@@ -103,12 +124,14 @@ class Driver {
   [[nodiscard]] Status GetStatus() const;
 
   // Pick a fresh ballot owned by this peer. Recovery reissues old votes
-  // and fills holes before assigning slots to new commands.
+  // and fills holes before assigning slots to new commands. Throws
+  // BallotsExhausted before changing state if no higher ballot remains.
   [[nodiscard]] Step Prepare();
 
   // Requires a prepared leader. Match a decision to the submitted command
   // and slot. A later leader can fill an undecided slot with another value.
-  // Reject commands over kMaxCommandBytes before assigning a slot.
+  // Throws std::logic_error without a leader, std::invalid_argument
+  // for oversized commands and LogFull when all slots have been used.
   [[nodiscard]] Step Submit(std::string_view command);
 
   // Drop malformed packets, packets for other groups and sender mismatches.
@@ -116,7 +139,8 @@ class Driver {
 
   // A preparing peer starts a higher ballot. A leader sends up to
   // kSendWindow slots. While Step.more is true, drain the packets and
-  // call Retry again. A new pass starts at slot one.
+  // call Retry again. A new pass starts at slot one. A fresh ballot
+  // can fail with BallotsExhausted just like Prepare.
   [[nodiscard]] Step Retry();
 
  private:

@@ -77,7 +77,7 @@ void SparseTakeover() {
     auto step = c.Receive(1, To(promise, 2));
     assert(step.more);
     const auto full = third.image;
-    Reject<std::length_error>([&] { (void)c.Submit("one too many"); });
+    Reject<LogFull>([&] { (void)c.Submit("one too many"); });
     assert(third.image == full);
 
     size_t sent = 0;
@@ -178,7 +178,7 @@ void LastBallot() {
   assert(!b.Prepare().outgoing.empty());
   assert(b.GetStatus().ballot == UINT64_MAX - 1);
   const auto saved = disk.image;
-  Reject<std::overflow_error>([&] { (void)b.Retry(); });
+  Reject<BallotsExhausted>([&] { (void)b.Retry(); });
   assert(saved == disk.image);
 
   Notebook last;
@@ -187,7 +187,8 @@ void LastBallot() {
   (void)c.Receive(1, To(response, 2));
   assert(!c.Prepare().outgoing.empty());
   assert(c.GetStatus().ballot == UINT64_MAX);
-  Reject<std::overflow_error>([&] { (void)c.Prepare(); });
+  Reject<BallotsExhausted>([&] { (void)c.Prepare(); });
+  assert(c.GetStatus().promised == UINT64_MAX);
 }
 
 void LastPeer() {
