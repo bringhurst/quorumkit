@@ -5,6 +5,7 @@ import QuorumKit.Paxos.History.Families
 import QuorumKit.Paxos.History.Log
 import QuorumKit.Paxos.History.Native
 import QuorumKit.Paxos.History.Delivery
+import QuorumKit.Paxos.History.Consensus
 import QuorumKit.Paxos.History.Checkpoint
 import QuorumKit.Paxos.History.Recovery
 import QuorumKit.Paxos.History.Refinement

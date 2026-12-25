@@ -2,7 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
-import QuorumKit.BPCon.History.Refinement
+import QuorumKit.BPCon.History.Consensus
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
@@ -51,6 +51,10 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.BPCon.Justification `QuorumKit.BPCon.History.PCon
 #guard !allowedImport `QuorumKit.BPCon.Justification `QuorumKit.Paxos.Quorum
 #guard !allowedImport `QuorumKit.BPCon.Quorum `QuorumKit.Specification.Consensus
+#guard !allowedImport `QuorumKit.Specification.Consensus `QuorumKit.BPCon.History.Consensus
+#guard !allowedImport `QuorumKit.Specification.Consensus `QuorumKit.Paxos.History.Consensus
+#guard !allowedImport `QuorumKit.Paxos.History.Consensus `QuorumKit.BPCon.History.Consensus
+#guard !allowedImport `QuorumKit.BPCon.History.Consensus `QuorumKit.Paxos.History.Consensus
 #guard allowedImport `QuorumKit.BPCon.History.Justification `QuorumKit.BPCon.Justification
 #guard !allowedImport `QuorumKit.BPCon.History.PCon `QuorumKit.Paxos.History.Agreement
 #guard !allowedImport `QuorumKit.Paxos.History `QuorumKit.BPCon.History.PCon

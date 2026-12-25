@@ -175,6 +175,26 @@ its signature. `Run.agreement` and `Run.validity` show that any two
 certificates the customers can receive agree and name a proposal.
 `Learned.keep` protects an older receipt after later writes.
 
+### What can Ada announce?
+
+Let Ada announce Steve after checking the three votes from ABD. A
+second set of votes arrives from ACD. Bo can use it to learn Steve.
+Ada can check it again. Should she announce a second winner?
+
+Run `lake build HistoryTests.Consensus HistoryTests.BPCon HistoryTests.Takeover`.
+[The learner rule][one] records one announcement per learner. The
+shop must keep that record across a restart to make the same promise
+after reboot. The voter disk alone has no record of Ada's announcement.
+
+[`Run.consensus`][learn] checks the announced names against the customer
+proposals and proves they agree. The shop can still receive no answer
+at all. Compare [an ordinary Paxos drawing](../paxos/index.md#who-proposed-steve-first).
+Both proofs use the same contract. Each starts with its own test for a
+valid set of votes.
+
+[one]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Consensus.lean
+[learn]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Consensus.lean
+
 ### Where does the argument stop?
 
 [Section 8][paper] compares the sets of chosen values in TLA+. The

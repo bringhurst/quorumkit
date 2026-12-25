@@ -117,6 +117,15 @@ example : order.value = recovered.value := by
   have new := (heard.sound complete).1 2 recovered List.mem_cons_self
   exact complete.execution.agreement old new
 
+-- Both learners can announce the slot before either prints the log.
+-- C tried a no-op in slot two. The first cashier proposed the empty string.
+example : QuorumKit.Specification.Consensus (complete.execution.Offered 2)
+    [⟨"Bo", some ""⟩, ⟨"Ada", some ""⟩] := by
+  apply complete.consensus
+  refine .tell (.tell .empty "Ada" _ (by decide) ?_) "Bo" _ (by decide) ?_
+  · exact ⟨_, _, 1, earlier, List.mem_cons_self⟩
+  · exact ⟨_, _, 3, heard, List.mem_cons_self⟩
+
 example : QuorumKit.Specification.PrefixAgreement [[], [none, some ""]] := by
   apply Delivery.prefix_agreement complete
   intro xs member

@@ -33,6 +33,11 @@ machine only after the vote survives a crash.
   votes and recovers without the faulty signer.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
+  `Specification/Consensus.lean` asks what two learners can announce
+  for one drawing. Compare `Paxos/History/Consensus.lean` with
+  `BPCon/History/Consensus.lean`. Each proof checks its own evidence.
+  `HistoryTests.Consensus` rejects a second announcement, two winners
+  and a name nobody proposed.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
   contract and `ABD/History/Read.lean` for the quorum witness. Follow the

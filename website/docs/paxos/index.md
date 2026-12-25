@@ -213,6 +213,32 @@ So where did the proposal at 6 get its name? Ask the same question
 about its prepare. Each step takes us to a smaller ballot. We must end
 at 1, where the only proposal was Ada. That's the induction in `preserves`.
 
+## Who proposed Steve first?
+
+Suppose every cashier says, “I got Steve from an earlier vote.” Can
+they all be right? Start with the first ballot in which an owner
+issued Steve. If its prepare turned up a vote, the highest vote would
+have to say Steve. That vote came from an earlier ballot. We picked
+the first one, so every answer had to be empty for this slot.
+
+[`Execution.origin`][origin] shows that the first owner had to use
+Steve as a fresh proposal. In a log, the owner can propose a no-op
+to fill a hole. A shop that allows only customer names in a drawing
+must check that rule when it admits a fresh proposal.
+
+Now let Ada learn the name from ballot one and Bo from ballot three.
+[The one-drawing contract][one] asks for a proposal behind each
+announcement, the same name for everyone and at most one announcement
+per learner. [Try announcing twice][twice]. A learner needs to remember
+what it already announced if that promise spans a restart.
+
+[BPCon uses the same contract](../protocols/bpcon.md#what-can-ada-announce).
+Which evidence does each cashier have to check?
+
+[origin]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Consensus.lean
+[one]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Consensus.lean
+[twice]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Consensus.lean
+
 ## Keep selling names
 
 A drawing settles one question. Tomorrow we want to take orders all day.
