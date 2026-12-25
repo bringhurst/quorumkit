@@ -111,8 +111,7 @@ answers that pass their respective phases.
 sets survive. A sale also needs a live proposer with a prepared ballot,
 working disks and delivery of the required packets. A driver that saves
 its own vote needs the proposer's disk even when another pair votes.
-The log driver uses count thresholds. You can try named sets in Lean
-and C.
+Try named sets in Lean, C or [the C++ log](./shop.md#can-d-run-the-drawing).
 
 ### Can two different columns choose different names?
 

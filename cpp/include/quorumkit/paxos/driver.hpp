@@ -78,6 +78,25 @@ struct Options {
   std::optional<std::string> checkpoint_format = std::nullopt;
 };
 
+// ABC upstairs, DEF downstairs. Prepare with either floor and accept
+// with AD, BE or CF. Number the peers from bit zero and use
+// FamilyOptions{"moon", 0, 6, {7, 56}, {9, 18, 36}}. List 1 to 64
+// minimal masks per phase in increasing order. Every prepare set must
+// meet every accept set. Keep this policy fixed for the whole log.
+// Create, run and destroy a named-set driver on the same thread.
+struct FamilyOptions {
+  std::string group;
+  Peer peer;
+  uint64_t size;
+  std::vector<uint64_t> prepares;
+  std::vector<uint64_t> accepts;
+  std::optional<std::string> checkpoint_format = std::nullopt;
+};
+
+// Add this to the packet and disk limits above for named sets. The
+// version adds three bytes. Two tables replace two 64-bit counts.
+inline constexpr std::size_t kMaxFamilyOverhead = 3 + 2 * (4 + 64 * 8) - 16;
+
 struct Packet {
   Peer to;
   std::string bytes;
@@ -158,6 +177,11 @@ class Driver {
   // After a crash or failed save, reopen the complete surviving image.
   // A missing, damaged or foreign image stops recovery.
   static Driver Reopen(Options options, Store& store);
+
+  // A group with named voting sets uses its own disk and packet headers.
+  // The leader always includes its own promise and saves its own vote.
+  static Driver Create(FamilyOptions options, Store& store);
+  static Driver Reopen(FamilyOptions options, Store& store);
   ~Driver();
   Driver(Driver&&) noexcept;
 

@@ -28,12 +28,7 @@ class Driver::State {
  public:
   enum class Open { kCreate, kReopen };
 
-  State(Options options, Store& store, Open open) : options_(std::move(options)), lease_(store) {
-    if (options_.group.empty() || options_.group.size() > kMaxGroupBytes || options_.peer >= options_.quorum.size ||
-        !quorumkit_paxos_valid(options_.quorum)) {
-      throw std::invalid_argument("Invalid Paxos group or peer");
-    }
-
+  State(Group options, Store& store, Open open) : options_(std::move(options)), lease_(store) {
     if (options_.checkpoint_format && (Format().empty() || Format().size() > kMaxFormatBytes)) {
       throw std::invalid_argument("Invalid Paxos checkpoint format");
     }
@@ -89,7 +84,7 @@ class Driver::State {
 
   Step Prepare() {
     CheckRunning();
-    const auto next = NextBallot(options_.peer, options_.quorum.size, highest_);
+    const auto next = NextBallot(options_.peer, options_.size, highest_);
 
     Change change(running_);
     Observe(next);
@@ -126,7 +121,7 @@ class Driver::State {
     const Slot slot = NextSlot();
     Change change(running_);
     Step step;
-    step.started_read = ReadBarrier{options_.group, slot, ballot_};
+    step.started_read = ReadBarrier{options_.name, slot, ballot_};
     Issue(step, slot, Marker{ballot_}, SendTime::kNow);
     Persist();
     return step;
@@ -216,7 +211,7 @@ class Driver::State {
 
   Step CatchUp(Peer source) {
     CheckRunning();
-    if (source >= options_.quorum.size || source == options_.peer) {
+    if (source >= options_.size || source == options_.peer) {
       throw std::invalid_argument("Expected another Paxos peer");
     }
     if (phase_ != Phase::kFollower) {
@@ -257,7 +252,7 @@ class Driver::State {
     }
 
     if (phase_ == Phase::kPreparing) {
-      if (promises_.size() == options_.quorum.prepare_count) {
+      if (options_.Prepared(promises_)) {
         Step step;
         for (const auto& [peer, row] : promises_) {
           if (row.More()) {
@@ -418,9 +413,8 @@ class Driver::State {
   void Collect(Step& step, Peer peer, Message message) {
     // The first page reserves a row in this quorum. A later voter
     // cannot fill in for a missing page or change the reported cut.
-    const auto count = options_.quorum.prepare_count;
     if (message.slot == 0) {
-      if (promises_.size() == count || promises_.contains(peer)) {
+      if (promises_.contains(peer) || options_.Prepared(promises_)) {
         return;
       }
       promises_.emplace(peer, Row{std::move(message.votes), message.copy, message.last});
@@ -433,7 +427,7 @@ class Driver::State {
       Send(step, peer, {Kind::kFetchVotes, ballot_, received.votes.rbegin()->first});
       return;
     }
-    if (promises_.size() < count) {
+    if (!options_.Prepared(promises_)) {
       return;
     }
 
@@ -560,11 +554,8 @@ class Driver::State {
       replies.push_back({peer, ballot_, found == row.votes.end() ? 0 : found->second.ballot});
     }
 
-    uint64_t source;
-    if (!quorumkit_paxos_select(options_.quorum, ballot_, replies.data(), replies.size(), &source)) {
-      throw std::logic_error("Invalid Paxos prepare certificate");
-    }
-    if (source == options_.quorum.size) {
+    const Peer source = options_.Select(ballot_, replies);
+    if (source == options_.size) {
       return std::monostate{};  // A hole before a later vote. Propose a no-op.
     }
     return promises_.at(source).votes.at(slot).entry;
@@ -576,7 +567,7 @@ class Driver::State {
     }
 
     proposals_.emplace(slot, Proposal{entry});
-    if (options_.quorum.size > 1) {
+    if (options_.size > 1) {
       missing_.emplace(slot, Others());
     }
     if (when == SendTime::kNow) {
@@ -593,14 +584,14 @@ class Driver::State {
 
     auto& proposal = found->second;
     proposal.accepted_by |= uint64_t{1} << peer;
-    if (!quorumkit_paxos_learned(options_.quorum, proposal.accepted_by)) {
+    if (!options_.Learned(proposal.accepted_by)) {
       missing_.at(slot) &= ~(uint64_t{1} << peer);
       return;
     }
 
     // Even a voter that answered needs the decision. Start a new set
     // of missing replies. None of these replies counts as a vote.
-    if (options_.quorum.size > 1) {
+    if (options_.size > 1) {
       missing_.at(slot) = Others();
     }
     proposal.chosen = true;
@@ -611,7 +602,7 @@ class Driver::State {
   }
 
   uint64_t Others() const {
-    const auto members = UINT64_MAX >> (64 - options_.quorum.size);
+    const auto members = UINT64_MAX >> (64 - options_.size);
     return members & ~(uint64_t{1} << options_.peer);
   }
 
@@ -643,7 +634,7 @@ class Driver::State {
       }
 
       remaining -= bytes;
-      for (Peer to = 0; to < options_.quorum.size; ++to) {
+      for (Peer to = 0; to < options_.size; ++to) {
         if (peers & (uint64_t{1} << to)) {
           step.outgoing.push_back({to, packet});
         }
@@ -676,7 +667,7 @@ class Driver::State {
       if (const auto* command = std::get_if<std::string>(&next)) {
         ready.command = *command;
       } else if (const auto* marker = std::get_if<Marker>(&next)) {
-        ready.barrier = ReadBarrier{options_.group, delivered_, marker->origin};
+        ready.barrier = ReadBarrier{options_.name, delivered_, marker->origin};
       }
       step.ready.push_back(std::move(ready));
     }
@@ -688,14 +679,14 @@ class Driver::State {
 
   void Broadcast(Step& step, const Message& message) const {
     const auto packet = EncodeMessage(options_, message, Format());
-    for (Peer to = 0; to < options_.quorum.size; ++to) {
+    for (Peer to = 0; to < options_.size; ++to) {
       if (to != options_.peer) {
         step.outgoing.push_back({to, packet});
       }
     }
   }
 
-  const Options options_;
+  const Group options_;
   StoreLease lease_;
   bool running_ = true;
   Disk disk_;
@@ -723,6 +714,14 @@ Driver Driver::Create(Options options, Store& store) {
 }
 
 Driver Driver::Reopen(Options options, Store& store) {
+  return Driver(std::make_unique<State>(std::move(options), store, State::Open::kReopen));
+}
+
+Driver Driver::Create(FamilyOptions options, Store& store) {
+  return Driver(std::make_unique<State>(std::move(options), store, State::Open::kCreate));
+}
+
+Driver Driver::Reopen(FamilyOptions options, Store& store) {
   return Driver(std::make_unique<State>(std::move(options), store, State::Open::kReopen));
 }
 

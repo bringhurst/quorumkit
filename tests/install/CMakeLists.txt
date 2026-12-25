@@ -56,7 +56,7 @@ add_executable(installed_paxos ../cpp/paxos/driver_smoke.cpp)
 target_link_libraries(installed_paxos PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_paxos COMMAND installed_paxos)
 
-foreach(name catch_up compact limits read)
+foreach(name catch_up compact grid limits read)
   add_executable(installed_paxos_${name} ../cpp/paxos/${name}.cpp)
   target_link_libraries(installed_paxos_${name} PRIVATE QuorumKit::Paxos)
   add_test(NAME installed_paxos_${name} COMMAND installed_paxos_${name})
@@ -70,7 +70,7 @@ set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts
 set(installed_tests installed_c installed_abd_c installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
-    installed_paxos_compact installed_paxos_limits installed_paxos_read
+    installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
     installed_shop installed_core)
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)

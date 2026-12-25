@@ -59,7 +59,7 @@ the same vote. A new `BeginReadBarrier()` spends another slot.
 ## Run a peer
 
 Link `QuorumKit::Paxos`. The [driver header][driver] describes one
-peer. Give the group a fresh name. Keep the membership and quorum sizes
+peer. Give the group a fresh name. Keep the membership and voting policy
 fixed for its lifetime. Use one platform thread per event loop and one
 writer per store.
 
@@ -97,12 +97,59 @@ Keep B offline until you recover the latest complete image.
 `Driver::Create(options, store)` checks that `Store::Load` finds no image
 and saves the peer identity. Use it once. After a crash or failed write,
 discard the driver and call `Driver::Reopen(options, store)`. Reopen checks
-the group, peer and quorum sizes. Java uses `group.create` and `group.reopen`.
+the group, peer and voting policy. Java uses `group.create` and `group.reopen`.
 
 `Store::Save` must replace the entire image atomically and wait for it
 to reach stable storage. Throw on error. Give one driver exclusive use
 of a store. Keep the store alive until the driver closes. Every write
 copies the current image. Full-log groups send all votes in one reply.
+
+## Can D run the drawing?
+
+Return to the [two floors](./index.md#what-if-a-and-d-share-a-power-cord).
+BE chose Ada. A and B have gone home. D asks C and F for promises and
+adds its own. Three replies. Can D start selling?
+
+```cpp
+const quorumkit::paxos::FamilyOptions downstairs{"moon", 3, 6, {7, 56}, {9, 18, 36}};
+auto d = quorumkit::paxos::Driver::Create(downstairs, disk);
+```
+
+D needs a whole floor. The first list names ABC and DEF. Bit zero is
+A. E completes DEF and tells D about Ada. The second list names the
+three columns AD, BE and CF. C and F can now settle the drawing again.
+D saves a local promise and vote too. Keep D's disk online even when
+CF can do all the voting.
+
+[Run the shop][grid-driver] twice. On the second run, every cashier who
+voted for Ada has erased that vote. Look at the checkpoint E sends to D.
+
+```sh
+cmake -S tests -B build/paxos
+cmake --build build/paxos --target paxos_grid
+./build/paxos/paxos_grid
+```
+
+```text
+Live owner: prepare=15 accept=37 both=13
+Full log: Ada in 1, Bo in 2
+Checkpoint: Ada in 1, Bo in 2
+```
+
+Use a fresh group. List 1 to 64 minimal sets per phase in increasing
+mask order. Every prepare set must meet every accept set. The driver
+freezes **all** first replies through the one that completes a row.
+C's reply stays in the table. D waits for the last page from each
+responder and checks every vote in those replies.
+
+Keep the driver on one thread from open through close. `FamilyOptions`
+uses `SetPaxos1` for full logs and `SetPaxos2` for checkpoint groups.
+Every packet and disk image carries both lists. Each list starts with
+a four-byte length in masks. Each mask takes eight bytes. A peer drops
+a packet from a shop with different columns, even if the row and column
+sizes match. Reopening such a disk fails.
+
+[grid-driver]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/grid.cpp
 
 ## Does C need every order again?
 
@@ -133,7 +180,7 @@ One order and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
 Watch C save the whole image, send the first 256 slots and leave the rest
 for `Retry()`. The next pass starts at the first missing slot. A higher
 ballot cancels the pass. Keep draining the batches even on a network
-with no loss. Here are the limits for the full log.
+with no loss. Here are the limits for a full log with count thresholds.
 
 | Resource | Limit per group or peer |
 | --- | --- |
@@ -162,6 +209,11 @@ Each accept or decision can take 259 extra bytes for the format name.
 The same 1 MiB limit applies to slot traffic in a recovery or retry batch.
 Each copy of the till takes up to 8 MiB. Budget for the saved state, a
 pinned copy, a download and the state going to the application.
+
+For named sets, add up to `kMaxFamilyOverhead` (1,019 bytes) per
+packet or image, including checkpoint transfers. A prepare can collect
+all 64 replies before a row fills. The retry budget includes each copy
+of the voting policy.
 
 Each voter has room for 65,536 slots above its own cut. At cut 10 it can
 vote through slot 65,546. A voter drops accepts and decisions beyond that
