@@ -8,8 +8,10 @@
 #include "drawing.hpp"
 #include "quorumkit/bpcon.h"
 
-namespace quorumkit::bpcon {
+namespace quorumkit::bpcon::inline v2 {
 namespace {
+
+static_assert(Signature{}.size() == QUORUMKIT_BPCON_SIGNATURE_BYTES);
 
 // A signature belongs to a seat. Take that number from the enrolled
 // roster so the caller never has to match a key to a seat by hand.
@@ -72,7 +74,7 @@ class Voter::State {
   ~State() { identity.open_.clear(); }
 
   void Create() {
-    if (Rejected(quorumkit_bpcon_create(&native.view, peer, &image))) {
+    if (Rejected(quorumkit_bpcon_v2_create(&native.view, peer, &image))) {
       throw std::invalid_argument("Invalid BPCon drawing");
     }
     if (identity.Load()) {
@@ -97,7 +99,7 @@ class Voter::State {
 
   Status ReadStatus() const {
     quorumkit_bpcon_status status;
-    if (Rejected(quorumkit_bpcon_reopen(Local(), &status))) {
+    if (Rejected(quorumkit_bpcon_v2_reopen(Local(), &status))) {
       throw std::invalid_argument("Invalid BPCon drawing");
     }
     return {status.floor, status.last_approval, status.last_vote, status.approval_count};
@@ -151,7 +153,7 @@ Status Voter::GetStatus() const { return Current().ReadStatus(); }
 std::variant<Report, Refusal> Voter::Prepare(uint64_t round) {
   auto& state = Current();
   quorumkit_bpcon_save save{};
-  if (auto error = Rejected(quorumkit_bpcon_prepare(state.Local(), round, &save))) {
+  if (auto error = Rejected(quorumkit_bpcon_v2_prepare(state.Local(), round, &save))) {
     return *error;
   }
 
@@ -165,7 +167,7 @@ std::variant<Approval, Refusal> Voter::Approve(const Proposal& proposal, uint64_
     return Refusal::kInvalidEvidence;
   }
 
-  quorumkit_bpcon_report pages[QUORUMKIT_BPCON_MAX_VOTERS];
+  std::vector<quorumkit_bpcon_report> pages(reports.size());
   for (size_t i = 0; i < reports.size(); ++i) {
     const auto& page = reports[i];
     pages[i].text = page.text.data();
@@ -174,7 +176,8 @@ std::variant<Approval, Refusal> Voter::Approve(const Proposal& proposal, uint64_
   }
 
   quorumkit_bpcon_save save{};
-  const auto action = quorumkit_bpcon_approve(state.Local(), Request(proposal), prior, pages, reports.size(), &save);
+  const auto action =
+      quorumkit_bpcon_v2_approve(state.Local(), Request(proposal), prior, pages.data(), pages.size(), &save);
   if (auto error = Rejected(action)) {
     return *error;
   }
@@ -197,14 +200,14 @@ std::variant<Vote, Refusal> Voter::Cast(const Proposal& proposal, std::span<cons
     return Refusal::kInvalidEvidence;
   }
 
-  quorumkit_bpcon_approval proof[QUORUMKIT_BPCON_MAX_VOTERS];
+  std::vector<quorumkit_bpcon_approval> proof(approvals.size());
   for (size_t i = 0; i < approvals.size(); ++i) {
     proof[i].peer = approvals[i].peer;
     std::ranges::copy(approvals[i].signature, proof[i].signature);
   }
 
   quorumkit_bpcon_save save{};
-  const auto action = quorumkit_bpcon_cast(state.Local(), Request(proposal), proof, approvals.size(), &save);
+  const auto action = quorumkit_bpcon_v2_cast(state.Local(), Request(proposal), proof.data(), proof.size(), &save);
   if (auto error = Rejected(action)) {
     return *error;
   }
@@ -218,13 +221,12 @@ std::optional<std::vector<uint8_t>> Pack(std::span<const Vote> votes) {
   }
 
   const auto& first = votes.front().text;
-  const size_t pairs = votes.size() * (1 + Signature{}.size());
-  if (first.size() < 2 || first.size() > QUORUMKIT_BPCON_MAX_CERTIFICATE - pairs) {
+  if (first.size() < 2 || first.size() > QUORUMKIT_BPCON_MAX_VOTE_TEXT) {
     return std::nullopt;
   }
 
   std::vector<uint8_t> bytes;
-  bytes.reserve(first.size() + pairs);
+  bytes.reserve(first.size() + votes.size() * (1 + Signature{}.size()));
   bytes.push_back(static_cast<uint8_t>(votes.size()));
   bytes.insert(bytes.end(), first.begin(), first.end() - 1);
 
@@ -239,4 +241,4 @@ std::optional<std::vector<uint8_t>> Pack(std::span<const Vote> votes) {
   return bytes;
 }
 
-}  // namespace quorumkit::bpcon
+}  // namespace quorumkit::bpcon::inline v2

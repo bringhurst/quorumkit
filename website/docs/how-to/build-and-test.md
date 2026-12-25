@@ -93,7 +93,7 @@ voter. For stock braft interoperability, see the [adapter build](/compat/braft/)
 ## Check a signed decision
 
 To include [the BPCon voters and verifier](../bpcon/receipt.md),
-install the OpenSSL development package (version 3 or later) and pass
+install the OpenSSL development package (version 3.5 or later) and pass
 `-DQUORUMKIT_BUILD_BPCON=ON` when configuring the SDK. Link
 `QuorumKit::BPConC` for C or `QuorumKit::BPCon` for C++.
 Ship the matching `libcrypto` runtime if you link

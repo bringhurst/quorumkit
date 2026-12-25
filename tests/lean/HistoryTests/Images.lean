@@ -12,7 +12,7 @@ namespace HistoryTests.Images
 
 open QuorumKit.BPCon QuorumKit.BPCon.Native
 
-private def keys : ByteArray := ⟨Array.replicate 32 7⟩
+private def keys : ByteArray := ⟨Array.replicate 64 7⟩
 private def moon : Drawing := ⟨"moon".toUTF8, 7, keys, 3⟩
 private def name := "Steve".toUTF8 ++ ⟨#[0]⟩
 private def steve : Choice ByteArray := ⟨2, name⟩
@@ -20,7 +20,7 @@ private def empty : Choice ByteArray := ⟨1, ByteArray.empty⟩
 private def disk : Disk ByteArray := ⟨2, some steve, [steve, empty]⟩
 private def image : Image := ⟨moon, 0, disk⟩
 
-private def header (kind ballot : UInt8) := "QuorumKit/BPCon/1/voter/".toUTF8 ++ ⟨#[kind, 4]⟩ ++
+private def header (kind ballot : UInt8) := "QuorumKit/BPCon/2/voter/".toUTF8 ++ ⟨#[kind, 4]⟩ ++
   "moon".toUTF8 ++ ⟨#[0, 0, 0, 0, 0, 0, 0, 7, 1]⟩ ++ keys ++
   ⟨#[0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, ballot]⟩
 private def entry : ByteArray := ⟨#[0, 0, 0, 0, 0, 0, 0, 2, 0, 6]⟩ ++ name
@@ -54,13 +54,13 @@ private def row : Report ByteArray := ⟨0, 3, some steve, [steve, empty]⟩
 
 -- Put a full vote and all sixteen approvals on the last voter's disk.
 private def full : Image :=
-  let labels := (List.range 64).flatMap fun i => List.replicate 32 (UInt8.ofNat i)
+  let labels := (List.range 64).flatMap fun i => List.replicate 64 (UInt8.ofNat i)
   let drawing : Drawing := ⟨⟨Array.replicate 255 1⟩, 1, ⟨labels.toArray⟩, 1⟩
   let choices := (List.range 16).reverse.map fun i =>
     ⟨i + 1, ⟨Array.replicate 1024 (UInt8.ofNat i)⟩⟩
   ⟨drawing, 63, ⟨16, choices.head?, choices⟩⟩
 
-#guard full.bytes.size = 19935
+#guard full.bytes.size = 21983
 #guard Image.read full.drawing 63 full.bytes = some full.disk
 #guard Image.read full.drawing 63 (full.bytes.push 0) = none
 

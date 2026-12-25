@@ -32,7 +32,7 @@ struct Choice {
 
 struct Signature {
   Peer signer;
-  std::array<uint8_t, 64> bytes;
+  std::array<uint8_t, 64 + 3309> bytes;
 };
 
 struct Book {
@@ -65,7 +65,16 @@ inline std::string Entry(const Choice& choice) {
 // even on a page that no honest voter would write.
 class History {
  public:
-  explicit History(std::string keys) : keys_(std::move(keys)) { assert(keys_.size() == 128); }
+  explicit History(std::string keys) : keys_(std::move(keys)) {
+    assert(keys_.size() == 4 * kKeySize);
+    for (size_t start = 0; start < keys_.size(); start += kKeySize) {
+      std::array<uint8_t, 64> digest;
+      unsigned int size = 0;
+      assert(EVP_Digest(keys_.data() + start, kKeySize, digest.data(), &size, EVP_sha3_512(), nullptr) == 1);
+      assert(size == digest.size());
+      labels_.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+    }
+  }
 
   std::string Body(uint8_t kind, const Choice& choice) const { return Header(kind, choice.round) + choice.name; }
 
@@ -105,15 +114,9 @@ class History {
       return false;
     }
 
-    const auto* key = reinterpret_cast<const uint8_t*>(keys_.data()) + 32 * p;
-    EVP_PKEY* voter = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, key, 32);
-    EVP_MD_CTX* context = EVP_MD_CTX_new();
-    assert(voter && context && EVP_DigestVerifyInit(context, nullptr, nullptr, nullptr, voter) == 1);
-    const auto* data = reinterpret_cast<const uint8_t*>(text.data());
-    const bool ok = EVP_DigestVerify(context, signature.bytes.data(), signature.bytes.size(), data, text.size()) == 1;
-    EVP_MD_CTX_free(context);
-    EVP_PKEY_free(voter);
-    return ok;
+    const auto* key = reinterpret_cast<const uint8_t*>(keys_.data()) + kKeySize * p;
+    const auto* proof = signature.bytes.data();
+    return Signed("ED25519", key, 32, text, proof, 64) && Signed("ML-DSA-65", key + 32, 1952, text, proof + 64, 3309);
   }
 
   // The experiment starts with a blank prepare and has only two
@@ -172,9 +175,24 @@ class History {
   bool Conflict() const { return possible_.size() > 1; }
 
  private:
+  static constexpr size_t kKeySize = 32 + 1952;
+
+  static bool Signed(const char* algorithm, const uint8_t* key, size_t size, const std::string& text,
+                     const uint8_t* signature, size_t length) {
+    EVP_PKEY* voter = EVP_PKEY_new_raw_public_key_ex(nullptr, algorithm, nullptr, key, size);
+    EVP_MD_CTX* context = EVP_MD_CTX_new();
+    assert(voter && context && EVP_DigestVerifyInit(context, nullptr, nullptr, nullptr, voter) == 1);
+
+    const auto* data = reinterpret_cast<const uint8_t*>(text.data());
+    const bool ok = EVP_DigestVerify(context, signature, length, data, text.size()) == 1;
+    EVP_MD_CTX_free(context);
+    EVP_PKEY_free(voter);
+    return ok;
+  }
+
   std::string Header(uint8_t kind, uint64_t round) const {
-    return "QuorumKit/BPCon/1/voter/" + Number(kind, 1) + Number(4, 1) + "moon" + Number(7, 8) + Number(4, 1) + keys_ +
-           Number(3, 8) + Number(round, 8);
+    return "QuorumKit/BPCon/2/voter/" + Number(kind, 1) + Number(4, 1) + "moon" + Number(7, 8) + Number(4, 1) +
+           labels_ + Number(3, 8) + Number(round, 8);
   }
 
   static std::string Columns(const Book& book) {
@@ -189,6 +207,7 @@ class History {
   }
 
   std::string keys_;
+  std::string labels_;
   std::array<Book, 4> latest_;
   std::set<std::string> saved_;
   std::map<Choice, std::set<Peer>> votes_;

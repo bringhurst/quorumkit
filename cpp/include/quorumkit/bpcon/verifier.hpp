@@ -7,16 +7,18 @@
 #include <variant>
 #include <vector>
 
-namespace quorumkit::bpcon {
+namespace quorumkit::bpcon::inline v2 {
 
 // Ada can take her receipt to any cashier. What else must the cashier
-// know to check it? Start with the shop's trusted list of Ed25519 keys,
-// in voter order. See Byzantizing Paxos by Refinement, section 6.1.
-using PublicKey = std::array<uint8_t, 32>;
+// know to check it? Start with the shop's trusted roster. Each voter
+// has an Ed25519 key followed by an ML-DSA-65 key, both in raw form.
+// See Byzantizing Paxos by Refinement, section 6.1.
+using PublicKey = std::array<uint8_t, 32 + 1952>;
 
 // One fixed group of 3f + 1 voters, at most 64. At most f can lie.
-// Enroll a distinct valid key per voter. Honest voters save each vote
-// before signing. Use positive configuration and slot numbers.
+// Check ownership and validity of both keys. Give each key one seat.
+// Honest voters save each vote before signing. Use positive configuration
+// and slot numbers.
 struct Drawing {
   std::string group;  // 1 to 255 bytes.
   uint64_t configuration;
@@ -56,4 +58,4 @@ class VerifiedDecision {
 // copies the drawing and the exact value, including any zero bytes.
 [[nodiscard]] std::variant<VerifiedDecision, Rejection> Verify(const Drawing& expected, Certificate receipt);
 
-}  // namespace quorumkit::bpcon
+}  // namespace quorumkit::bpcon::inline v2

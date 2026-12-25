@@ -63,7 +63,7 @@ private def approvals (data : ByteArray) (pos : Nat) : Nat → Option (List (Cho
     let (v, next) ← entry data pos
     return v :: (← approvals data next n)
 
-/-- Use the expected group and keys to locate the ballot. This first
+/-- Use the expected group and fingerprints to locate the ballot. This first
 pass only proposes fields. Each caller rebuilds and compares the whole
 record, including the header it skipped here. -/
 private def fields (d : Drawing) (data : ByteArray) : Option (Disk ByteArray) := do
@@ -80,7 +80,7 @@ private def fields (d : Drawing) (data : ByteArray) : Option (Disk ByteArray) :=
 
 end Record
 
-/-- The host verifies the signature on `payload` followed by `peer`.
+/-- The host checks both signatures on `payload` followed by `peer`.
 Read a report only if it passes the check for the expected drawing. -/
 def Answer.read (d : Drawing) (peer : UInt8) (payload : ByteArray) : Option (Report ByteArray) := do
   let fields ← Record.fields d payload
@@ -91,7 +91,7 @@ def Answer.read (d : Drawing) (peer : UInt8) (payload : ByteArray) : Option (Rep
 /-- A missing image cannot stand in for a new voter. -/
 def Image.read (d : Drawing) (peer : UInt8) (data : ByteArray) : Option (Disk ByteArray) := do
   -- Owner, count, header, vote flag and up to seventeen entries.
-  guard (2 ≤ data.size ∧ data.size ≤ 2 + 51 + 255 + 64 * 32 + 1 + 17 * (10 + 1024))
+  guard (2 ≤ data.size ∧ data.size ≤ 2 + 51 + 255 + 64 * Drawing.fingerprintBytes + 1 + 17 * (10 + 1024))
   let disk ← Record.fields d (data.extract 2 data.size)
   let image : Image := ⟨d, peer, disk⟩
   guard (image.valid && decide (image.bytes = data))

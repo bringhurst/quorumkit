@@ -4,7 +4,7 @@ import QuorumKit.BPCon.History.Consensus
 /-!
 # Can Bo use Ada's signatures in the next drawing?
 
-Let the cashier choose the group, key list, ballot and name it claims
+Let the cashier choose the group, fingerprints, ballot and name it claims
 A signed. If those bytes also pass our check for this drawing, every
 field must agree. Use that fact to turn a list of signatures into the
 votes the learner needs in *Byzantizing Paxos by Refinement*, §6.1.
@@ -63,14 +63,15 @@ theorem sameMessage {a b : Drawing} {i j : UInt8} {x y : UInt64} {xs ys : List U
   obtain ⟨configuration, rest⟩ := word rest
   obtain ⟨count, rest⟩ := List.cons.inj rest
   have equal := small (by omega) (by omega) count
-  obtain ⟨keys, rest⟩ := field (ka.trans ((congrArg (32 * ·) equal).trans kb.symm)) rest
+  have width := congrArg (Drawing.fingerprintBytes * ·) equal
+  obtain ⟨keys, rest⟩ := field (ka.trans (width.trans kb.symm)) rest
   obtain ⟨slot, rest⟩ := word rest
   refine ⟨?_, code, word rest⟩
   cases a
   cases b
   simp_all
 
-/-- One signed body has one reading. Even the order of the keys matters. -/
+/-- One signed body has one reading. Even the order of the fingerprints matters. -/
 theorem sameSubject {a b : Subject} (left : a.valid = true) (right : b.valid = true)
     (same : a.body = b.body) : a = b := by
   obtain ⟨drawing, code, round, command⟩ := sameMessage (Bool.and_eq_true_iff.mp left).1
@@ -111,8 +112,9 @@ variable {d : Drawing} {view : View d.roster} {w : World ByteArray}
   {payload signers : ByteArray} {round : UInt64} {command : ByteArray}
 
 /-- The signature library and the host establish a fact about bytes.
-An honest key can sign in several drawings. In this drawing the owner
-saves before signing. A faulty key may sign anything. -/
+The host binds fingerprints to key pairs and checks both signatures.
+An honest voter can sign in several drawings. In this drawing the owner
+saves before signing. A faulty voter may sign anything. -/
 def Signatures (d : Drawing) (view : View d.roster) (w : World ByteArray)
     (payload signers : ByteArray) : Prop :=
   ∀ p ∈ signers.data.toList, view.faulty p.toNat = false →

@@ -178,10 +178,10 @@ A longer history needs a different format. Never drop an approval to
 make the page fit.
 
 [`sameAnswer`][report-proof] proves that every valid signed page has
-one reading. A voter uses the same key for reports, approvals and votes.
+one reading. A voter signs reports, approvals and votes with both keys.
 The message kind keeps those uses separate. `Pages.reports` checks that
 every honest page in a permission came from its voter's disk. B can
-still sign any story under B's own key.
+still sign any story with B's own keys.
 
 [report-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Reports.lean
 [report-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Reports.lean
@@ -196,7 +196,7 @@ Run `lake build HistoryTests.Images`. [The reader][records] checks the
 two cases separately. A disk image starts with the local voter number
 and the approval count, one byte each. It uses kind 4 and the floor in
 the header. The vote flag and the entries follow the same layout as a
-report. The whole image fits in 19,935 bytes.
+report. The whole image fits in 21,983 bytes.
 
 Why count approvals again? Cut the power just before the last approval.
 The remaining entries still make sense. The count tells A that the
@@ -301,13 +301,13 @@ valid set of votes.
 
 ## Could Bo use the same signatures on Mars?
 
-A cashier hands Bo the votes from the Moon shop. Bo checks all three
-signatures. They pass. What if he asked about the Mars drawing?
+A cashier hands Bo three votes from the Moon shop. Bo checks the two
+signatures on each vote. They pass. What if he asked about the Mars drawing?
 
 Run `lake build HistoryTests.Signed`. [The example][signed] gives A,
 B and D the same bytes to sign, followed by each voter's own number.
-The test uses labels for public keys. It assumes the signatures check
-out. Change `moon` to `mars`, switch two keys or drop the last zero
+The test uses sample fingerprints and assumes the signatures check
+out. Change `moon` to `mars`, switch two seats or drop the last zero
 byte of the name. Each change fails the [learner's check][native].
 
 Here's how to read the shared bytes, in order. Write integers most
@@ -315,24 +315,30 @@ significant byte first.
 
 | Field | Bytes |
 | --- | --- |
-| Domain, version and role | The 24 ASCII bytes `QuorumKit/BPCon/1/voter/` |
+| Domain, version and role | The 24 ASCII bytes `QuorumKit/BPCon/2/voter/` |
 | Message kind | One byte, 1 for approval or 2 for vote |
 | Group | One length byte and 1 to 255 bytes |
 | Configuration number | Eight bytes |
-| Voters | One count byte and 32 bytes per public key, in voter order |
+| Voters | One count byte and a 64-byte fingerprint per voter, in seat order |
 | Slot, then ballot | Eight bytes each |
 | Name | All remaining bytes, up to 1,024. An empty name is legal. |
 
 Use positive configuration, slot and ballot numbers. Each slot is a
 separate drawing. Number the `3f + 1` voters from zero, up to 64 voters.
-The shop must know which key belongs to each voter. Enroll one distinct
-key per identity. Take the group, configuration, keys and slot from
-Bo's request and the shop's trusted records.
+Take the group, configuration, keys and slot from Bo's request and the
+shop's trusted records.
+
+Which keys go into C's fingerprint if C never voted? Use the two keys C
+registered before the drawing. Check ownership and validity at enrollment.
+Give each key just one seat. Hash the 32 raw Ed25519 public key bytes
+followed by the 1,952 raw ML-DSA-65 public key bytes with SHA3-512.
+Changing C's keys changes what A, B and D sign.
 
 [`sameSubject`][bytes] proves that a valid body has only one reading.
-The host checks a signature on that body plus one byte naming the
-signer. An honest signer saves before signing. `Signatures.learned`
-uses those assumptions to turn a successful check into a BPCon decision.
+The proof assumes each fingerprint identifies the enrolled keys and both
+signatures authenticate that body plus one byte naming the signer. An
+honest signer saves before signing. `Signatures.learned` uses those
+assumptions to turn a successful check into a BPCon decision.
 The signer numbers must come in increasing order. A second copy of B's
 signature can't help. This proves who won. Charging the customer's
 account still needs an order and a receipt from the till.

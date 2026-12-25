@@ -54,16 +54,17 @@ Open `build/docs/javadoc/index.html` for the API. Start with
 ## Check a signed decision
 
 [Check Ada's receipt](../website/docs/java/verify.md) with
-`org.quorumkit.bpcon.Verifier`. Install OpenSSL 3 or later with its
+`org.quorumkit.bpcon.Verifier`. Install OpenSSL 3.5 or later with its
 headers. Use `./gradlew build -Pbpcon=true` to include voters and the
 verifier in the native bridge. Run `./test-guide.sh` to check the Moon drawing
 and try the same signatures on Mars. The default build leaves out
 OpenSSL. Verification then reports `UNAVAILABLE`.
 
 [Follow A's vote](src/test/java/org/quorumkit/bpcon/VoterTest.java)
-through twelve power cuts. `Voter` borrows one `Identity` for the key
-and disk. Give it a predicate that checks each name against customer
-orders for that drawing. `Certificate.pack` combines the signed votes.
+through twelve power cuts. `Voter` borrows one `Identity` for the disk
+and both signing keys. Enroll an Ed25519 key and an ML-DSA-65 key per
+seat. Check each name against customer orders for that drawing.
+`Certificate.pack` combines the signed votes.
 Pass the result to `Verifier.verify` before using the winning name.
 
 ## Keep an order through a crash

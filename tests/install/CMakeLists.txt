@@ -84,7 +84,7 @@ set(installed_tests installed_c installed_abd_c installed_abd installed_sign
     installed_shop installed_core)
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)
-  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+  find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
   add_executable(installed_bpcon_voter ../c/bpcon/voter.c)
   set_target_properties(installed_bpcon_voter PROPERTIES C_STANDARD 11)
   target_link_libraries(installed_bpcon_voter PRIVATE QuorumKit::BPConC OpenSSL::Crypto)
@@ -93,7 +93,7 @@ if(TEST_BPCON OR TARGET QuorumKit::BPConC)
 
   add_executable(installed_bpcon_c ../c/bpcon/verify.c)
   set_target_properties(installed_bpcon_c PROPERTIES C_STANDARD 11)
-  target_link_libraries(installed_bpcon_c PRIVATE QuorumKit::BPConC)
+  target_link_libraries(installed_bpcon_c PRIVATE QuorumKit::BPConC OpenSSL::Crypto)
   add_test(NAME installed_bpcon_c COMMAND installed_bpcon_c)
 
   add_executable(installed_bpcon_cpp ../cpp/bpcon/verifier.cpp)
@@ -106,6 +106,10 @@ if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   target_link_libraries(installed_bpcon_desk PRIVATE QuorumKit::BPCon QuorumKit::BPConC OpenSSL::Crypto Threads::Threads)
   add_test(NAME installed_bpcon_desk COMMAND installed_bpcon_desk)
   list(APPEND installed_tests installed_bpcon_desk)
+
+  foreach(name voter c cpp desk)
+    target_compile_definitions(installed_bpcon_${name} PRIVATE MOON_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../c/bpcon")
+  endforeach()
 endif()
 
 foreach(name driver driver_reads driver_replication driver_snapshot driver_storage)

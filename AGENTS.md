@@ -79,9 +79,11 @@ separate decisions if we take them on.
   `c/src/bpcon/voter.c` checks signed pages and approvals before asking
   Lean for the next save. Run `bpcon_voter` to recover the Moon drawing
   with B offline. Run `bpcon_full` to fill voter 63's approval column.
-  `c/src/bpcon/verify.c` checks every Ed25519 signature with the trusted
-  voter keys. `bpcon_c` reads a Go fixture and `bpcon_sign` signs a
-  full 64-voter receipt. Check the optional exports in `c/bpcon-abi.txt`.
+  `c/src/bpcon/signatures.c` checks both signatures and builds the
+  roster fingerprints. `verify.c` checks all the votes. `bpcon_c` reads
+  the test receipt and `bpcon_sign` signs a full 64-voter receipt.
+  Match `c/bpcon-abi.txt`, the C++ namespace and the Java bridge. The
+  link must fail if a caller expects smaller key or signature buffers.
   `cpp/src/bpcon/verifier.cpp` checks a borrowed `Certificate` and
   returns either a `Rejection` or a `VerifiedDecision` that owns the
   drawing and value. `bpcon_cpp` discards both inputs before reading it.
@@ -95,8 +97,8 @@ separate decisions if we take them on.
   same verifier. `ClientTest` leaves one cashier silent and passes the
   good receipt over a loopback socket. `java/native/bpcon/voter.cpp`
   returns the image and text from C. Keep the order check, disk write
-  and signature in Java. `bpcon.VoterTest` checks the Go receipt and
-  restarts at each save and signature. With OpenSSL 3, run
+  and both signatures in Java. `bpcon.VoterTest` checks the Go receipt
+  and restarts at each save and signing call. With OpenSSL 3.5 or later, run
   `cd java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
@@ -280,9 +282,8 @@ against the roster and require post-quantum protection through the trust
 chain. Prefer hybrid authentication. Preserve stock braft packets and disk
 formats. Protect the connection outside the adapter.
 
-Ada checks her receipt offline. BPCon v1 uses Ed25519 alone and has no
-post-quantum protection. For new evidence require **both** Ed25519 and
-[ML-DSA-65 or ML-DSA-87][signatures]. Bind both keys to one voter and
+Ada checks her receipt offline. BPCon requires **both** Ed25519 and
+[ML-DSA-65][signatures]. Bind both keys to one voter and
 check both signatures on the same versioned statement, including the
 roster, message kind and voter. Reject either key repeated across seats,
 a missing or invalid signature, an old format or an unavailable provider.
@@ -291,8 +292,8 @@ Test each refusal and check the same fixtures across languages.
 Run `go run fixture.go` in `tests/c/bpcon/` with Go 1.27 or later to
 rebuild `moon.keys` and `moon.votes`. Check the ordered SHA3-512 key
 fingerprints and both signatures in `bpcon_pair` with OpenSSL 3.5 or
-later and in `SignaturePairTest` with JDK 25. These fixtures use the
-v2 domain. The v1 verifier cannot read them.
+later and in `SignaturePairTest` with JDK 25. `bpcon_c` must reject
+the single-signature receipt in `fixture.h`.
 
 Use maintained libraries. Keep signing keys with the host and separate
 keys by purpose. Never deploy example keys. Check sizes before allocation.

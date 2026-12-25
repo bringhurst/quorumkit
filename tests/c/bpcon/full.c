@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "keys.h"
+#include "pair.h"
 #include "quorumkit/bpcon.h"
 
 // Can the last voter remember sixteen names, vote and still send its
@@ -13,7 +13,7 @@
 enum { kVoters = 64, kLast = 63, kNames = 16, kQuorum = 43 };
 
 typedef struct {
-  EVP_PKEY* key;
+  TestSigner* key;
   quorumkit_bpcon_image disk;
   quorumkit_bpcon_save page;
 } Seat;
@@ -23,12 +23,12 @@ static void promise(const quorumkit_bpcon_drawing* drawing, Seat* seats, uint64_
   for (uint8_t i = 0; i < kVoters; ++i) {
     Seat* seat = &seats[i];
     const quorumkit_bpcon_voter peer = {drawing, i, &seat->disk};
-    assert(quorumkit_bpcon_prepare(peer, round, &seat->page) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_prepare(peer, round, &seat->page) == QUORUMKIT_BPCON_READY);
     seat->disk = seat->page.image;
 
     reports[i].text = seat->page.text;
     reports[i].size = seat->page.size;
-    sign_text(seat->key, reports[i].text, reports[i].size, reports[i].signature);
+    sign_pair(seat->key, reports[i].text, reports[i].size, reports[i].signature);
   }
 }
 
@@ -41,13 +41,13 @@ static void fill(const quorumkit_bpcon_drawing* drawing, Seat* seats) {
   for (; proposal.round <= kNames; ++proposal.round) {
     promise(drawing, seats, proposal.round, reports);
     name[sizeof(name) - 1] = (uint8_t)proposal.round;
-    assert(quorumkit_bpcon_approve(last, proposal, 0, reports, kVoters, &save) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_approve(last, proposal, 0, reports, kVoters, &save) == QUORUMKIT_BPCON_READY);
     seats[kLast].disk = save.image;
   }
 
   promise(drawing, seats, proposal.round, reports);
   name[sizeof(name) - 1] = kNames + 1;
-  assert(quorumkit_bpcon_approve(last, proposal, 0, reports, kVoters, &save) == QUORUMKIT_BPCON_REFUSED);
+  assert(quorumkit_bpcon_v2_approve(last, proposal, 0, reports, kVoters, &save) == QUORUMKIT_BPCON_REFUSED);
 
   // Replacing an old approval for the same name still works. Include
   // voter 63 in both checks to exercise the high bit of the voter set.
@@ -56,29 +56,29 @@ static void fill(const quorumkit_bpcon_drawing* drawing, Seat* seats) {
   for (uint8_t i = 0; i < kQuorum; ++i) {
     const uint8_t id = i == kQuorum - 1 ? kLast : i;
     const quorumkit_bpcon_voter peer = {drawing, id, &seats[id].disk};
-    assert(quorumkit_bpcon_approve(peer, proposal, 0, reports, kVoters, &save) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_approve(peer, proposal, 0, reports, kVoters, &save) == QUORUMKIT_BPCON_READY);
     seats[id].disk = save.image;
 
     approvals[i].peer = id;
-    sign_text(seats[id].key, save.text, save.size, approvals[i].signature);
+    sign_pair(seats[id].key, save.text, save.size, approvals[i].signature);
   }
 
-  assert(quorumkit_bpcon_cast(last, proposal, approvals, kQuorum, &save) == QUORUMKIT_BPCON_READY);
+  assert(quorumkit_bpcon_v2_cast(last, proposal, approvals, kQuorum, &save) == QUORUMKIT_BPCON_READY);
   seats[kLast].disk = save.image;
   assert(last.saved->size == QUORUMKIT_BPCON_MAX_IMAGE);
 
   promise(drawing, seats, UINT64_MAX, reports);
   assert(reports[kLast].size == QUORUMKIT_BPCON_MAX_TEXT);
   quorumkit_bpcon_status status;
-  assert(quorumkit_bpcon_reopen(last, &status) == QUORUMKIT_BPCON_READY);
+  assert(quorumkit_bpcon_v2_reopen(last, &status) == QUORUMKIT_BPCON_READY);
   assert(status.floor == UINT64_MAX && status.approval_count == kNames);
   assert(status.last_approval == proposal.round && status.last_vote == proposal.round);
 
-  assert(quorumkit_bpcon_prepare(last, UINT64_MAX, &save) == QUORUMKIT_BPCON_REFUSED);
+  assert(quorumkit_bpcon_v2_prepare(last, UINT64_MAX, &save) == QUORUMKIT_BPCON_REFUSED);
 
   const uint64_t prior = proposal.round;
   proposal.round = UINT64_MAX;
-  assert(quorumkit_bpcon_approve(last, proposal, prior, reports, kVoters, &save) == QUORUMKIT_BPCON_READY);
+  assert(quorumkit_bpcon_v2_approve(last, proposal, prior, reports, kVoters, &save) == QUORUMKIT_BPCON_READY);
   printf("Voter 63: %zu bytes on disk, %zu bytes to sign\n", last.saved->size, reports[kLast].size);
 }
 
@@ -90,16 +90,16 @@ int main(void) {
   Seat* seats = calloc(kVoters, sizeof(Seat));
   assert(seats);
   for (uint8_t i = 0; i < kVoters; ++i) {
-    seats[i].key = voter(i, &keys[i]);
+    seats[i].key = test_signer(i, keys[i].bytes);
   }
 
   for (uint8_t i = 0; i < kVoters; ++i) {
-    assert(quorumkit_bpcon_create(&shop, i, &seats[i].disk) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_create(&shop, i, &seats[i].disk) == QUORUMKIT_BPCON_READY);
   }
   fill(&shop, seats);
 
   for (uint8_t i = 0; i < kVoters; ++i) {
-    EVP_PKEY_free(seats[i].key);
+    free_signer(seats[i].key);
   }
   free(seats);
 }

@@ -34,7 +34,7 @@ file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/*.lean"
 set(lean_targets QuorumKit)
 set(protocols Abd Paxos FastPaxos RingPaxos Raft)
 if(QUORUMKIT_BUILD_BPCON)
-  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+  find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
   list(APPEND lean_targets BPConNative)
   list(APPEND protocols BPCon)
 endif()
@@ -78,7 +78,7 @@ target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/inclu
 target_link_libraries(quorumkit_native PRIVATE ${lean_archives} "${lean_runtime}" Threads::Threads)
 
 if(QUORUMKIT_BUILD_BPCON)
-  target_sources(quorumkit_native PRIVATE src/bpcon/verify.c src/bpcon/voter.c)
+  target_sources(quorumkit_native PRIVATE src/bpcon/signatures.c src/bpcon/verify.c src/bpcon/voter.c)
   target_compile_definitions(quorumkit_native PRIVATE QUORUMKIT_BUILD_BPCON)
   target_link_libraries(quorumkit_native PRIVATE OpenSSL::Crypto)
 endif()

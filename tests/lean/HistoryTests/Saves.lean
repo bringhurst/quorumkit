@@ -13,7 +13,7 @@ namespace HistoryTests.Saves
 
 open QuorumKit.BPCon QuorumKit.BPCon.Native
 
-private def key (n : UInt8) : ByteArray := ⟨Array.replicate 32 n⟩
+private def key (n : UInt8) : ByteArray := ⟨Array.replicate 64 n⟩
 private def moon : Drawing := ⟨"moon".toUTF8, 7, key 1 ++ key 2 ++ key 3 ++ key 4, 3⟩
 private def steve := "Steve".toUTF8 ++ ⟨#[0]⟩
 private def shirley := "Shirley".toUTF8

@@ -4,18 +4,20 @@ import QuorumKit.BPCon.Acceptor
 # What did A sign?
 
 A approved Steve and later voted for Shirley. A cashier hands us three
-signatures over the same bytes. Could those bytes mean a vote for Steve?
+signed votes for the same drawing. Could those bytes mean a vote for Steve?
 Rebuild the signed text from the drawing we trust and the proposed answer.
 
 Use transferable signatures as in Lamport, *Byzantizing Paxos by
-Refinement*, §6.1. The host authenticates the bytes under each voter's
-key. It checks the key list at enrollment. This rule checks their meaning.
+Refinement*, §6.1. The host checks both signatures on the same text.
+It binds each pair of keys to a distinct fingerprint at enrollment.
+Here we check what the signed bytes mean.
 -/
 
 namespace QuorumKit.BPCon.Native
 
-/-- The caller knows the drawing before it sees the receipt. Number
-voters from zero in the order of their 32-byte public keys. -/
+/-- The caller knows the drawing before it sees the receipt. `keys`
+holds one SHA3-512 fingerprint per seat in voter order. The host hashes
+the Ed25519 key followed by the ML-DSA-65 key. -/
 structure Drawing where
   group : ByteArray
   configuration : UInt64
@@ -23,11 +25,13 @@ structure Drawing where
   slot : UInt64
   deriving DecidableEq
 
-def Drawing.size (d : Drawing) : Nat := d.keys.size / 32
+def Drawing.fingerprintBytes : Nat := 64
+
+def Drawing.size (d : Drawing) : Nat := d.keys.size / fingerprintBytes
 
 def Drawing.roster (d : Drawing) : Roster := ⟨List.range d.size, d.size / 3⟩
 
-/-- A single signature covers the common body followed by one voter number.
+/-- Both signatures cover the common body followed by one voter number.
 The command fills the rest of the body. It can contain any bytes. -/
 structure Subject where
   drawing : Drawing
@@ -37,8 +41,8 @@ structure Subject where
   deriving DecidableEq
 
 def Drawing.valid (d : Drawing) : Bool :=
-  decide (0 < d.group.size ∧ d.group.size ≤ 255 ∧ d.keys.size = 32 * d.size ∧ d.size ≤ 64 ∧
-    0 < d.configuration ∧ 0 < d.slot) && d.roster.valid
+  decide (0 < d.group.size ∧ d.group.size ≤ 255 ∧ d.keys.size = fingerprintBytes * d.size ∧
+    d.size ≤ 64 ∧ 0 < d.configuration ∧ 0 < d.slot) && d.roster.valid
 
 /-- Most significant byte first. -/
 def Subject.bytes : Nat → Nat → List UInt8
@@ -47,7 +51,7 @@ def Subject.bytes : Nat → Nat → List UInt8
 
 /-- Keep the drawing and the message kind under every signature. -/
 def Drawing.message (d : Drawing) (kind : UInt8) (round : UInt64) (fields : List UInt8) : List UInt8 :=
-  "QuorumKit/BPCon/1/voter/".toUTF8.data.toList ++ [kind, UInt8.ofNat d.group.size] ++
+  "QuorumKit/BPCon/2/voter/".toUTF8.data.toList ++ [kind, UInt8.ofNat d.group.size] ++
     d.group.data.toList ++ Subject.bytes 8 d.configuration.toNat ++ [UInt8.ofNat d.size] ++
     d.keys.data.toList ++ Subject.bytes 8 d.slot.toNat ++ Subject.bytes 8 round.toNat ++ fields
 

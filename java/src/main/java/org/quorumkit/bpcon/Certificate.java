@@ -7,8 +7,8 @@ import org.jspecify.annotations.NullMarked;
 /// establish what they prove.
 @NullMarked
 public final class Certificate {
-  /// Largest receipt with all 64 signatures and a full command.
-  public static final int MAX_BYTES = 7539;
+  /// Largest receipt with all 64 signature pairs and a full command.
+  public static final int MAX_BYTES = Vote.MAX_TEXT_BYTES + 64 * (1 + Identity.SIGNATURE_BYTES);
 
   private final byte[] bytes;
 

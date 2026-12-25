@@ -10,8 +10,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.concurrent.Executors;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -26,22 +26,25 @@ class VerifierTest {
   private static final Drawing MOON = MoonVotes.drawing();
   private static final Verifier<String> NAMES = new Verifier<>(Codec.utf8());
 
-  // Recreate the Go test vector with the JDK. Each fixed test seed consists of 32 copies of the
-  // seat number plus one. No shop uses these keys.
+  // Build the signed text independently of the native verifier. Check both the JDK's randomized
+  // ML-DSA signatures and Go's deterministic signatures against the same statement.
   private static byte[] signed(Drawing drawing, int kind, long round, byte[] value, int... voters)
       throws IOException, GeneralSecurityException {
     var body = new ByteArrayOutputStream();
     try (var out = new DataOutputStream(body)) {
       var group = drawing.group().getBytes(UTF_8);
-      out.write("QuorumKit/BPCon/1/voter/".getBytes(UTF_8));
+      out.write("QuorumKit/BPCon/2/voter/".getBytes(UTF_8));
       out.writeByte(kind);
       out.writeByte(group.length);
       out.write(group);
       out.writeLong(drawing.configuration());
       out.writeByte(drawing.voters().size());
+
+      var digest = MessageDigest.getInstance("SHA3-512");
       for (var voter : drawing.voters()) {
-        out.write(HexFormat.of().parseHex(voter.hex()));
+        out.write(digest.digest(voter.bytes()));
       }
+
       out.writeLong(drawing.slot());
       out.writeLong(round);
       out.write(value);
@@ -69,14 +72,17 @@ class VerifierTest {
   @Test
   void theJdkAndGoSignTheSameBytes() throws Exception {
     var bytes = signed(MOON, 2, 258, "Steve\0".getBytes(UTF_8), 0, 1, 3);
-    assertArrayEquals(MoonVotes.receipt(), bytes);
+    var go = MoonVotes.receipt();
+    int statement = 1 + 51 + 4 + 4 * 64 + 6;
+    assertArrayEquals(Arrays.copyOf(go, statement), Arrays.copyOf(bytes, statement));
+    assertEquals(go.length, bytes.length);
     var receipt = new Certificate(bytes);
     Arrays.fill(bytes, (byte) 0);
     Arrays.fill(receipt.bytes(), (byte) 0);
 
     try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       var first = workers.submit(() -> NAMES.verify(MOON, receipt));
-      var second = workers.submit(() -> NAMES.verify(MOON, receipt));
+      var second = workers.submit(() -> NAMES.verify(MOON, new Certificate(go)));
       var winner = first.get();
       assertEquals(MOON, winner.drawing());
       assertEquals(258L, winner.round());
@@ -102,7 +108,10 @@ class VerifierTest {
     reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1, 1));
     reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1));
     reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 2, 1));
-    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1, 4));
+
+    var outsider = MoonVotes.receipt();
+    outsider[outsider.length - Approval.BYTES] = 4;
+    reject(Reason.BAD_SIGNERS, MOON, outsider);
     reject(Reason.MALFORMED, MOON, new byte[] {3});
   }
 
@@ -110,6 +119,10 @@ class VerifierTest {
   void checkEverySignatureBeforeDecoding() throws Exception {
     var bytes = signed(MOON, 2, 1, new byte[0], 0, 1, 2, 3);
     assertEquals("", NAMES.verify(MOON, new Certificate(bytes)).value());
+
+    bytes[bytes.length - Identity.SIGNATURE_BYTES] ^= 1;
+    reject(Reason.BAD_SIGNATURE, MOON, bytes);
+    bytes[bytes.length - Identity.SIGNATURE_BYTES] ^= 1;
     bytes[bytes.length - 1] ^= 1;
 
     var receipt = new Certificate(bytes);

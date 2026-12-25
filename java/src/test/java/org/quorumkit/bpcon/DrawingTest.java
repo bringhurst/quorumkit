@@ -19,7 +19,12 @@ class DrawingTest {
     var voters = new ArrayList<>(MoonVotes.drawing().voters());
     var moon = new Drawing("moon", 7, voters, 3);
     var key = voters.getFirst();
-    voters.set(3, new VoterKey(key.hex().toUpperCase(Locale.ROOT)));
+    var other = voters.getLast();
+    voters.set(3, new VoterKey(key.ed25519().toUpperCase(Locale.ROOT), other.mlDsa65()));
+    assertThrows(IllegalArgumentException.class, () -> new Drawing("moon", 7, voters, 3));
+    voters.set(3, new VoterKey(other.ed25519(), key.mlDsa65().toUpperCase(Locale.ROOT)));
+    assertThrows(IllegalArgumentException.class, () -> new Drawing("moon", 7, voters, 3));
+    voters.set(3, key);
     assertThrows(IllegalArgumentException.class, () -> new Drawing("moon", 7, voters, 3));
     voters.clear();
     assertEquals(MoonVotes.drawing(), moon);
@@ -36,8 +41,11 @@ class DrawingTest {
     assertThrows(IllegalArgumentException.class, () -> new Drawing("m", 1, List.of(), 1));
     assertThrows(
         IllegalArgumentException.class, () -> new Drawing("m", 1, Collections.nCopies(67, key), 1));
-    assertThrows(IllegalArgumentException.class, () -> new VoterKey("x".repeat(64)));
-    assertThrows(IllegalArgumentException.class, () -> new VoterKey("ab"));
+    assertThrows(IllegalArgumentException.class, () -> new VoterKey("x".repeat(64), key.mlDsa65()));
+    assertThrows(IllegalArgumentException.class, () -> new VoterKey("ab", key.mlDsa65()));
+    assertThrows(IllegalArgumentException.class, () -> new VoterKey(key.ed25519(), ""));
+    assertThrows(
+        IllegalArgumentException.class, () -> new VoterKey(key.ed25519(), "x".repeat(3904)));
     assertThrows(
         IllegalArgumentException.class, () -> new Certificate(new byte[Certificate.MAX_BYTES + 1]));
   }
@@ -54,7 +62,7 @@ class DrawingTest {
           assertThrows(VerificationException.class, () -> verifier.verify(drawing, receipt));
       assertEquals(VerificationException.Reason.UNAVAILABLE, failure.reason());
 
-      var votes = List.of(new Vote(new byte[65]));
+      var votes = List.of(new Vote(new byte[1 + Identity.SIGNATURE_BYTES]));
       assertThrows(IllegalStateException.class, () -> Certificate.pack(votes));
     }
   }

@@ -9,7 +9,7 @@ import org.quorumkit.bpcon.RefusalException.Reason;
 import org.quorumkit.internal.NativeHandle;
 
 /// What goes across the native call? Every step starts from the last disk. The C voter returns the
-/// next disk and the exact text to sign. The signing key stays with the Java host.
+/// next disk and the exact text to sign. Both signing keys stay with the Java host.
 @NullMarked
 final class NativeVoter {
   // Operation numbers in java/native/bpcon/voter.cpp.
@@ -78,7 +78,7 @@ final class NativeVoter {
       throw new RefusalException(Reason.INVALID_EVIDENCE);
     }
 
-    // Each message constructor checks its length. At most 64 full reports fit in 1.3 MB.
+    // Each message constructor checks its length. Even 64 full reports fit in 1.7 MB.
     var parts = new byte[count][];
     @Var int size = 1 + count * Integer.BYTES;
     for (int i = 0; i < count; i++) {
@@ -100,7 +100,12 @@ final class NativeVoter {
   }
 
   private static ByteBuffer call(ByteBuffer request) {
-    var reply = NativeHandle.voterAction(request.flip());
+    // A packed receipt can be larger than the longest disk and report together.
+    int capacity =
+        request.get(0) == PACK
+            ? Certificate.MAX_BYTES
+            : Integer.BYTES + Identity.MAX_IMAGE_BYTES + Report.MAX_TEXT_BYTES;
+    var reply = NativeHandle.voterAction(request.flip(), 1 + capacity);
     return switch (reply.get()) {
       case 0 -> reply;
       case 1 -> throw new IllegalArgumentException("Invalid BPCon request");

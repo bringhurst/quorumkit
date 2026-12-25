@@ -12,7 +12,7 @@ A, C and D? Guess which of those three never voted in ballot 258.
 ## Vote again in C
 
 Start from the [checkout root](../how-to/build-and-test.md) with the
-OpenSSL development package, version 3 or later. [The C voters][cashiers]
+OpenSSL development package, version 3.5 or later. [The C voters][cashiers]
 play the [Moon drawing](./index.md) with signed reports, approvals and
 votes. This time the shop numbers the two ballots 258 and 259.
 
@@ -41,24 +41,29 @@ To follow one [voter][voter] through those calls, include
 `quorumkit/bpcon.h` and link `QuorumKit::BPConC`:
 
 1. Give each signing identity one writer. Save the result of
-   `quorumkit_bpcon_create` once for a new drawing. Use
-   `quorumkit_bpcon_reopen` on the latest image to check the owner and
+   `quorumkit_bpcon_v2_create` once for a new drawing. Use
+   `quorumkit_bpcon_v2_reopen` on the latest image to check the owner and
    drawing and read the ballot numbers. A missing disk stops the voter.
-2. Ask `quorumkit_bpcon_prepare` for a higher ballot. Collect signed
+2. Ask `quorumkit_bpcon_v2_prepare` for a higher ballot. Collect signed
    reports and check the customer proposal. Pass both to
-   `quorumkit_bpcon_approve`. Use prior ballot zero for three blank
+   `quorumkit_bpcon_v2_approve`. Use prior ballot zero for three blank
    vote columns or cite an earlier ballot with [two witnesses](../protocols/bpcon.md#try-to-clear-shirley).
    The voter checks every signature and the meaning of every page.
    Try sending the Moon pages to Mars.
-3. Pass matching approval signatures to `quorumkit_bpcon_cast` in
+3. Pass matching approval signatures to `quorumkit_bpcon_v2_cast` in
    increasing voter order. Each voter checks them against the same
    drawing, ballot and name. A higher promise can still stop the vote.
 
 Only `QUORUMKIT_BPCON_READY` gives you a new result. For each promise,
 approval and vote, publish the first `save.image.size` bytes of
-`save.image.bytes`. Then sign the first `save.size` bytes of `save.text`.
-Stop if the save fails. The example keeps the disk in memory and uses
-public test seeds. A deployment needs durable storage and private keys.
+`save.image.bytes`. Sign the first `save.size` bytes of `save.text` with
+both keys. Stop if the save or either signing call fails. The example
+keeps the disk in memory and uses public test seeds. A deployment needs
+durable storage and private keys.
+
+Start a fresh drawing with new keys. Never give a voter an empty disk
+to resume an old drawing. Its earlier votes may already have decided
+the winner.
 
 ## How big can a page get?
 
@@ -72,7 +77,7 @@ cmake --build build/receipt --target bpcon_full
 ```
 
 ```text
-Voter 63: 19935 bytes on disk, 19934 bytes to sign
+Voter 63: 21983 bytes on disk, 21982 bytes to sign
 ```
 
 The voter refuses the new name. Try the first name again. Voter 63
@@ -105,10 +110,11 @@ Moon ballot 258: Steve
 Two copies of B: rejected
 ```
 
-The [test receipt][fixture] comes from Go's `crypto/ed25519`. The
-winning name includes a final zero. The C example changes each byte in
-turn and tries every shorter length. Then it replaces D's signed vote
-with another copy of B's. The [second example][sign] signs a receipt
+The [test generator][fixture] uses Go's `crypto/ed25519` and `crypto/mldsa`.
+The C example reads the saved receipt. Run it without installing Go.
+The winning name includes a final zero. The example
+changes each byte in turn and tries every shorter length. Then it replaces
+D's signed vote with another copy of B's. The [second example][sign] signs a receipt
 with all 64 voters. Try sending four real approvals to the learner.
 The message kind says approval. The verifier returns
 `QUORUMKIT_BPCON_WRONG_STATEMENT`.
@@ -116,16 +122,22 @@ The message kind says approval. The verifier returns
 To use the [installed library](../how-to/build-and-test.md#check-a-signed-decision),
 link `QuorumKit::BPConC` and include `quorumkit/bpcon.h`. Pass the
 trusted drawing, the untrusted receipt and space for the answer to
-[`quorumkit_bpcon_verify`][c]. Use the answer only on
+[`quorumkit_bpcon_v2_verify`][c]. Use the answer only on
 `QUORUMKIT_BPCON_VERIFIED`. The verifier copies the ballot and value
 into the answer. You can release the inputs after the call.
 
 A receipt starts with one signer count byte. Next come [the bytes all
 voters sign](../protocols/bpcon.md#could-bo-use-the-same-signatures-on-mars).
-The final `65 × count` bytes hold pairs in increasing order of voter
-number. Each pair carries one voter byte and 64 bytes of Ed25519
-signature on the shared bytes followed by that voter byte. A receipt
-can use up to 7,539 bytes. It contains no other receipts.
+The last `3374 × count` bytes hold one record per signer in increasing
+order of voter number:
+
+1. The voter number in one byte.
+2. The 64-byte Ed25519 signature.
+3. The 3,309-byte ML-DSA-65 signature. Use pure ML-DSA with an empty context.
+
+Both signatures cover the shared bytes followed by the voter byte. Try
+removing either signature. The [signature check][signatures] requires
+both. A receipt can use up to 221,363 bytes. It contains no other receipts.
 
 [The verifier][checker] checks the lengths before reading the ballot
 or the name. Lean rebuilds the body and checks the quorum. OpenSSL
@@ -174,7 +186,7 @@ cmake --build build/receipt --target bpcon_desk
 ```
 
 ```text
-ABD: 385 bytes match the Go receipt
+ABD: 10440 bytes match the Go receipt
 ACD: Steve after all 12 power cuts
 ```
 
@@ -190,9 +202,9 @@ the name against authenticated orders for that drawing. Try dropping
 the last zero from Steve. The blank pages still pass. The order check
 returns false and A refuses to approve.
 
-`Identity` ties the disk to one signing key. `Voter` borrows it until
-close. The host must prevent a second writer from using the same key
-and disk, including in another process. `Save` must wait for stable
+`Identity` ties the disk to both signing keys. `Voter` borrows it until
+close. The host must prevent a second writer from using either key or
+the disk, including in another process. `Save` must wait for stable
 storage. Only then can `Sign` run. An exception stops the voter. Use
 `Voter::Reopen` only when `Load` can return the latest complete image.
 Keep the voter offline if the disk went missing or may have rolled back.
@@ -212,5 +224,6 @@ What if `Load` returns a complete image from the wrong day?
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h
 [checker]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/verify.c
 [verify]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/verify.c
-[fixture]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.h
+[fixture]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.go
+[signatures]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/signatures.c
 [sign]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/sign.c

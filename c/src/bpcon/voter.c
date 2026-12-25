@@ -18,9 +18,23 @@ lean_obj_res quorumkit_lean_bpcon_body(lean_obj_arg image, uint64_t round, lean_
 lean_obj_res quorumkit_lean_bpcon_cast(lean_obj_arg image, uint64_t round, lean_obj_arg name, lean_obj_arg payload,
                                        lean_obj_arg signers);
 
-static lean_obj_res drawing(const quorumkit_bpcon_drawing* d) {
-  return quorumkit_lean_bpcon_drawing(bpcon_bytes(d->group, d->group_size), d->configuration,
-                                      bpcon_bytes(d->voters, d->voter_count * sizeof(*d->voters)), d->slot);
+static quorumkit_bpcon_action drawing(const quorumkit_bpcon_drawing* d, uint8_t peer, lean_object** result) {
+  Fingerprints roster;
+  const quorumkit_bpcon_result enrolled = bpcon_enroll(d, &roster);
+  if (enrolled == QUORUMKIT_BPCON_UNAVAILABLE) {
+    return QUORUMKIT_BPCON_VOTER_UNAVAILABLE;
+  }
+  if (enrolled != QUORUMKIT_BPCON_VERIFIED || peer >= d->voter_count) {
+    return QUORUMKIT_BPCON_INVALID_INPUT;
+  }
+
+  if (!quorumkit_initialize()) {
+    return QUORUMKIT_BPCON_VOTER_UNAVAILABLE;
+  }
+
+  *result = quorumkit_lean_bpcon_drawing(bpcon_bytes(d->group, d->group_size), d->configuration,
+                                         bpcon_bytes(roster.bytes, d->voter_count * kFingerprint), d->slot);
+  return QUORUMKIT_BPCON_READY;
 }
 
 static bool copy_image(b_lean_obj_arg bytes, quorumkit_bpcon_image* image) {
@@ -34,34 +48,36 @@ static bool copy_image(b_lean_obj_arg bytes, quorumkit_bpcon_image* image) {
   return true;
 }
 
-quorumkit_bpcon_action quorumkit_bpcon_create(const quorumkit_bpcon_drawing* d, uint8_t peer,
-                                              quorumkit_bpcon_image* image) {
-  if (!bpcon_valid(d) || peer >= d->voter_count || !image) {
+quorumkit_bpcon_action quorumkit_bpcon_v2_create(const quorumkit_bpcon_drawing* d, uint8_t peer,
+                                                 quorumkit_bpcon_image* image) {
+  if (!image) {
     return QUORUMKIT_BPCON_INVALID_INPUT;
   }
-  if (!quorumkit_initialize()) {
-    return QUORUMKIT_BPCON_VOTER_UNAVAILABLE;
+
+  lean_object* shop;
+  const quorumkit_bpcon_action action = drawing(d, peer, &shop);
+  if (action != QUORUMKIT_BPCON_READY) {
+    return action;
   }
 
-  lean_object* bytes = quorumkit_lean_bpcon_create(drawing(d), peer);
+  lean_object* bytes = quorumkit_lean_bpcon_create(shop, peer);
   const bool ok = copy_image(bytes, image);
   lean_dec(bytes);
   return ok ? QUORUMKIT_BPCON_READY : QUORUMKIT_BPCON_VOTER_UNAVAILABLE;
 }
 
 static quorumkit_bpcon_action reopen(quorumkit_bpcon_voter voter, lean_object** image) {
-  if (!bpcon_valid(voter.drawing) || voter.peer >= voter.drawing->voter_count) {
-    return QUORUMKIT_BPCON_INVALID_INPUT;
-  }
   if (!voter.saved || !voter.saved->size || voter.saved->size > sizeof(voter.saved->bytes)) {
     return QUORUMKIT_BPCON_INVALID_IMAGE;
   }
-  if (!quorumkit_initialize()) {
-    return QUORUMKIT_BPCON_VOTER_UNAVAILABLE;
+
+  lean_object* shop;
+  const quorumkit_bpcon_action action = drawing(voter.drawing, voter.peer, &shop);
+  if (action != QUORUMKIT_BPCON_READY) {
+    return action;
   }
 
-  lean_object* read =
-      quorumkit_lean_bpcon_open(drawing(voter.drawing), voter.peer, bpcon_bytes(voter.saved->bytes, voter.saved->size));
+  lean_object* read = quorumkit_lean_bpcon_open(shop, voter.peer, bpcon_bytes(voter.saved->bytes, voter.saved->size));
   if (lean_is_scalar(read)) {
     return QUORUMKIT_BPCON_INVALID_IMAGE;
   }
@@ -72,7 +88,7 @@ static quorumkit_bpcon_action reopen(quorumkit_bpcon_voter voter, lean_object** 
   return QUORUMKIT_BPCON_READY;
 }
 
-quorumkit_bpcon_action quorumkit_bpcon_reopen(quorumkit_bpcon_voter voter, quorumkit_bpcon_status* status) {
+quorumkit_bpcon_action quorumkit_bpcon_v2_reopen(quorumkit_bpcon_voter voter, quorumkit_bpcon_status* status) {
   if (!status) {
     return QUORUMKIT_BPCON_INVALID_INPUT;
   }
@@ -113,8 +129,8 @@ static quorumkit_bpcon_action stage(lean_obj_arg result, quorumkit_bpcon_save* s
   return action;
 }
 
-quorumkit_bpcon_action quorumkit_bpcon_prepare(quorumkit_bpcon_voter voter, uint64_t round,
-                                               quorumkit_bpcon_save* save) {
+quorumkit_bpcon_action quorumkit_bpcon_v2_prepare(quorumkit_bpcon_voter voter, uint64_t round,
+                                                  quorumkit_bpcon_save* save) {
   if (!save || !round) {
     return QUORUMKIT_BPCON_INVALID_INPUT;
   }
@@ -169,9 +185,9 @@ static quorumkit_bpcon_action pages(const quorumkit_bpcon_drawing* d, const quor
   return QUORUMKIT_BPCON_READY;
 }
 
-quorumkit_bpcon_action quorumkit_bpcon_approve(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
-                                               uint64_t prior, const quorumkit_bpcon_report* reports, size_t count,
-                                               quorumkit_bpcon_save* save) {
+quorumkit_bpcon_action quorumkit_bpcon_v2_approve(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
+                                                  uint64_t prior, const quorumkit_bpcon_report* reports, size_t count,
+                                                  quorumkit_bpcon_save* save) {
   if (!save || !valid(proposal)) {
     return QUORUMKIT_BPCON_INVALID_INPUT;
   }
@@ -201,7 +217,7 @@ quorumkit_bpcon_action quorumkit_bpcon_approve(quorumkit_bpcon_voter voter, quor
 
 static quorumkit_bpcon_action approvals(const quorumkit_bpcon_drawing* d, const quorumkit_bpcon_approval* proof,
                                         size_t count, b_lean_obj_arg body, uint8_t* signers) {
-  uint8_t text[QUORUMKIT_BPCON_MAX_CERTIFICATE];
+  uint8_t text[QUORUMKIT_BPCON_MAX_VOTE_TEXT];
   const size_t size = lean_sarray_size(body);
   if (!proof || count > d->voter_count || count < 2 * (d->voter_count / 3) + 1 || size >= sizeof(text)) {
     return QUORUMKIT_BPCON_INVALID_EVIDENCE;
@@ -224,9 +240,9 @@ static quorumkit_bpcon_action approvals(const quorumkit_bpcon_drawing* d, const 
   return QUORUMKIT_BPCON_READY;
 }
 
-quorumkit_bpcon_action quorumkit_bpcon_cast(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
-                                            const quorumkit_bpcon_approval* proof, size_t count,
-                                            quorumkit_bpcon_save* save) {
+quorumkit_bpcon_action quorumkit_bpcon_v2_cast(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
+                                               const quorumkit_bpcon_approval* proof, size_t count,
+                                               quorumkit_bpcon_save* save) {
   if (!save || !valid(proposal)) {
     return QUORUMKIT_BPCON_INVALID_INPUT;
   }
