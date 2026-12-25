@@ -106,6 +106,17 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     return active(peer).readThrough(ticket);
   }
 
+  /// Save a checkpoint through the last slot applied at this peer.
+  ///
+  /// @param peer running peer in a checkpoint group
+  /// @return last slot included in the checkpoint
+  /// @throws IOException if the disk could not save the checkpoint
+  public long saveCheckpoint(int peer) throws IOException {
+    long cut = active(peer).saveCheckpoint();
+    network.record("checkpoint " + peer + " " + cut);
+    return cut;
+  }
+
   /// Give one peer a timeout. A leader repeats its accepts and decisions.
   ///
   /// @param peer peer whose timer fired
@@ -210,7 +221,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     network.record("crash " + peer);
   }
 
-  /// Recover a stopped peer as a follower with a fresh application state.
+  /// Recover a stopped follower from its checkpoint or the initial state.
   ///
   /// @param peer peer to reopen from disk
   /// @throws IOException if the peer cannot read its store

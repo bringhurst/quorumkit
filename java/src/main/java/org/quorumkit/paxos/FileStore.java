@@ -8,7 +8,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.AtomicFile;
 import org.quorumkit.internal.FileLease;
 
-/// Keep a complete image of the promise and votes at one path.
+/// Keep the promise, votes and any checkpoint at one path.
 @NullMarked
 final class FileStore implements Store {
   private final AtomicFile file;
@@ -29,7 +29,7 @@ final class FileStore implements Store {
 
   @Override
   public Optional<byte[]> load() throws IOException {
-    return file.recover(Paxos.MAX_IMAGE_BYTES);
+    return file.recover(Paxos.MAX_GENERATION_BYTES);
   }
 
   @Override

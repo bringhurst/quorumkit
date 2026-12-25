@@ -72,6 +72,9 @@ machine only after the vote survives a crash.
   Keep user codecs on the caller's side of `abd.Client`. Test cancellation
   both in the queue and during the first disk write.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
+  `paxos.Replica` uses the machine's state codec for checkpoint groups.
+  Publish the generation in Java before restoring the till or applying the
+  suffix. Check both owners in `paxos.ExchangeTest`.
   `paxos.Service` prepares on demand. An order can leave the queue until
   the owner admits it for a slot. Match the applied slot and command bytes
   before completing the call. Check the exact ticket for a fresh read.

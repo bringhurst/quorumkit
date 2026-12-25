@@ -5,8 +5,8 @@ import java.nio.file.Path;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
-/// One peer's last promise and highest vote per slot. Keep the store across restarts. Never roll it
-/// back or give a second writer the same peer number. A replica borrows the store until close. A
+/// One peer's last promise, checkpoint and live votes. Keep the store across restarts. Never roll
+/// it back or give a second writer the same peer number. A replica borrows the store until close. A
 /// custom store must exclude other objects and processes that can write to the same disk.
 @NullMarked
 public interface Store {

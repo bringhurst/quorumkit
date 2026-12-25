@@ -45,6 +45,14 @@ class Bridge final : public quorumkit::java::Handle {
     output_.Long(status.ballot);
     output_.Long(status.promised);
     output_.Long(status.delivered);
+    if (checkpoints_) {
+      output_.Long(status.cut);
+      output_.Byte(step.restored.has_value());
+      if (step.restored) {
+        output_.Bytes(step.restored->state);
+      }
+    }
+
     output_.Long(step.submitted);
     output_.Byte(step.more);
     output_.Long(step.started_read ? step.started_read->slot : 0);
@@ -76,21 +84,40 @@ class Bridge final : public quorumkit::java::Handle {
 
  private:
   // Operation numbers in org.quorumkit.paxos.Replica.
-  enum class Op : int { kCreate, kPrepare, kSubmit, kReceive, kRetry, kReopen, kRead };
+  enum class Op : int {
+    kCreate,
+    kPrepare,
+    kSubmit,
+    kReceive,
+    kRetry,
+    kReopen,
+    kRead,
+    kCreateWithCheckpoints,
+    kReopenWithCheckpoints,
+    kSaveCheckpoint
+  };
 
   Step Run(Op op, Peer peer, std::string_view request) {
-    if ((op == Op::kCreate || op == Op::kReopen) && !driver_) {
+    const bool create = op == Op::kCreate || op == Op::kCreateWithCheckpoints;
+    const bool reopen = op == Op::kReopen || op == Op::kReopenWithCheckpoints;
+    if ((create || reopen) && !driver_) {
       bytes::Reader in{request};
       Options options{in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
+      checkpoints_ = op == Op::kCreateWithCheckpoints || op == Op::kReopenWithCheckpoints;
+      if (checkpoints_) {
+        options.checkpoint_format = in.Bytes(kMaxFormatBytes);
+      }
+
       if (in.Byte()) {
         store_.image.emplace(in.data);
       } else {
         in.End();
       }
 
-      driver_.emplace(op == Op::kCreate ? Driver::Create(std::move(options), store_)
-                                        : Driver::Reopen(std::move(options), store_));
-      return {};
+      driver_.emplace(create ? Driver::Create(std::move(options), store_) : Driver::Reopen(std::move(options), store_));
+      Step step;
+      step.restored = driver_->GetCheckpoint();
+      return step;
     }
 
     if (!driver_) {
@@ -107,11 +134,15 @@ class Bridge final : public quorumkit::java::Handle {
         return driver_->BeginReadBarrier();
       case Op::kRetry:
         return driver_->Retry();
+      case Op::kSaveCheckpoint:
+        driver_->SaveCheckpoint({driver_->GetStatus().delivered, std::string(request)});
+        return {};
       default:
         throw bytes::InvalidPacket();
     }
   }
 
+  bool checkpoints_ = false;
   Staging store_;
   std::optional<Driver> driver_;
   bytes::Writer output_;

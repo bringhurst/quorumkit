@@ -84,6 +84,44 @@ class TillTest {
   }
 
   @Test
+  void recoverAdasReceiptFromACheckpointAndBosSaleFromAVote() throws IOException {
+    var shop = Paxos.majority("club", 3).withCheckpoints("till/1");
+    try (var group = new Simulation<>(shop, 42, Till.machine())) {
+      group.crash(2);
+      group.prepare(0);
+      group.drain();
+      assertEquals(1, group.submit(0, ADA));
+      group.drain();
+      assertEquals(1, group.saveCheckpoint(0));
+      assertEquals(1, group.saveCheckpoint(1));
+      assertEquals(2, group.submit(0, BO));
+      group.drain();
+
+      group.restart(2);
+      group.prepare(2);
+      group.drain();
+      assertEquals(1, group.status(2).cut());
+      assertEquals(2, group.status(2).delivered());
+      assertEquals(1, group.applied(2).size());
+      assertEquals(new Receipt(BO, 98), group.applied(2).getFirst().result());
+
+      assertEquals(2, group.saveCheckpoint(2));
+      group.crash(2);
+      group.restart(2);
+      assertTrue(group.applied(2).isEmpty());
+      assertEquals(98, group.readLocal(2).balance());
+      group.prepare(2);
+      group.drain();
+      assertEquals(3, group.submit(2, ADA));
+      assertEquals(4, group.submit(2, CONFLICT));
+      group.drain();
+      assertEquals(ORIGINAL, group.applied(2).getFirst().result());
+      assertEquals(Refusal.NUMBER_IN_USE, group.applied(2).getLast().result());
+      assertEquals(98, group.readLocal(2).balance());
+    }
+  }
+
+  @Test
   void aRaftSnapshotRemembersTheBalanceOnAdasReceipt(@TempDir Path home)
       throws InterruptedException {
     var shop = Raft.group("drawing").localPeer("A").directory(home);
