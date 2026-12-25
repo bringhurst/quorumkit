@@ -100,12 +100,15 @@ foreach(name recovery driver driver_crash driver_reads driver_replication driver
 endforeach()
 
 # One drawing, two authorized names and one signer who can back both.
-add_executable(byzantine_receipts simulation/byzantine/receipts.cpp)
-target_include_directories(byzantine_receipts PRIVATE simulation/support)
-target_compile_features(byzantine_receipts PRIVATE cxx_std_20)
-target_compile_options(byzantine_receipts PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-add_test(NAME byzantine_receipts COMMAND byzantine_receipts)
-set_tests_properties(byzantine_receipts PROPERTIES LABELS simulation TIMEOUT 60)
+foreach(model receipts drawing)
+  add_executable(byzantine_${model} simulation/byzantine/${model}.cpp)
+  target_include_directories(byzantine_${model} PRIVATE simulation/support)
+  target_compile_features(byzantine_${model} PRIVATE cxx_std_20)
+  target_compile_options(byzantine_${model} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  add_test(NAME byzantine_${model} COMMAND byzantine_${model})
+  set_tests_properties(byzantine_${model} PROPERTIES LABELS simulation TIMEOUT 60)
+endforeach()
+target_compile_options(byzantine_drawing PRIVATE -O2)
 
 # Only calls and replies reach the register checker. No driver is linked.
 add_executable(abd_history simulation/abd/history_test.cpp)

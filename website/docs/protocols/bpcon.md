@@ -219,6 +219,66 @@ approvals and votes. A system using timeouts for this needs eventual
 limits on delay and processing time. A faulty cashier that can keep
 opening higher ballots can keep the shop waiting. See §6, BL1 and BL2.
 
+## What if A forgets a promise?
+
+A signs a blank page for ballot two. Power fails. A comes back with
+its old disk. A delayed instruction for ballot one arrives. Can the
+cashier still trust that blank page?
+
+Run [the two-ballot search][race]. It uses symbolic signatures. It
+links no driver code.
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target byzantine_drawing
+./build/drawing/byzantine_drawing
+```
+
+Start with three blank reports from ACD in ballot one. The cashier can
+clear Steve and Shirley. B can sign either name or both throughout the
+drawing. A, C and D each have one approval and one vote in each ballot.
+The search can interleave a second prepare with any of these actions.
+
+- A step can save an approval, a vote or a promise for ballot two.
+  Signing the page goes with the save. A higher ballot closes the first
+  one at that voter. A signed page stays available even after the voter
+  moves on.
+- Try every relay of three distinct matching approvals to a voter and
+  every relay of three matching votes to a customer. A relay takes one
+  step with its delivery. Ada collects a receipt for Steve and Bo for
+  Shirley. Each can finish once. Any delivery can wait or go missing.
+- In ballot two, ask whether **any** set of available pages lets the
+  voter approve a name. B can always help most by reporting no vote
+  and an approval for that name. Check this shortcut against all 12
+  combinations of B's vote and approvals, plus silence. Give each honest
+  voter nine possible pages. Try all eight sets of honest respondents
+  and both names. That's `9 × 9 × 9 × 8 × 2 = 11,664` comparisons.
+
+The checker counts honest signatures on disk after every step. Two
+honest votes for a name could let B complete a receipt. The search
+checks for competing choices even when no customer has seen a vote.
+It visits 55,972 states, 213,280 transitions and 1,844 terminal states.
+The greatest depth is 16. There are zero cutoffs.
+
+Break one rule at a time. Keep going until both customers have receipts:
+
+1. **Count B twice.** C and D vote for Steve. B signs too. The next
+   cashier uses the blank pages A, B, B to clear Shirley. A and C vote
+   for her and B signs again. Bo learns Shirley in step 11.
+2. **Forget one promise.** A and C report no vote for ballot two.
+   A forgets the promise and votes for Steve in ballot one. D votes
+   for Steve too. Ada gets ABD. The cashier still has the blank pages
+   ABC. A and C can vote for Shirley in ballot two. Bo gets ABC in
+   step 12.
+
+These are shortest paths in the two faulty graphs. The search compares
+whole states and stops at 200,000 states per graph. Hitting that limit
+means the search is incomplete. Each proof of the same permission has
+the same effect on disk. Keep one such proof. Repeated deliveries that
+change nothing need no step. There are no queues, timers, retries or
+other crashes. The search checks safety in this small model.
+
+[race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/drawing.cpp
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Steps.lean
 [mapping]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Mapping.lean
