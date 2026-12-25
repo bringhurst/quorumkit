@@ -107,6 +107,9 @@ machine only after the vote survives a crash.
   `paxos.Service` prepares on demand. An order can leave the queue until
   the owner admits it for a slot. Match the applied slot and command bytes
   before completing the call. Check the exact ticket for a fresh read.
+  `paxos.Inbox` alternates slot and recovery traffic. Check the queue
+  choice in `InboxTest` when changing a wire header or packet kind.
+  Keep the native decoder responsible for admitting every packet.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
 - `java/examples/org/quorumkit/shop/Checkout.java` borrows a sign, a book
   and a printer. Pass one deadline through all three. Keep protocol imports

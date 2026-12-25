@@ -36,6 +36,11 @@ public final class Client<S, C, R> implements AutoCloseable {
     return service.group();
   }
 
+  /// {@return local queue sizes, refusals and time to resume draining after congestion}
+  public InboxStatus inbox() {
+    return service.inbox();
+  }
+
   /// Submit one order with a five-second timeout.
   ///
   /// @param command order to replicate

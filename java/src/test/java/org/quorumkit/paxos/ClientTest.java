@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -206,6 +207,55 @@ class ClientTest {
         }
       }
       disk.save(image);
+    }
+  }
+
+  @Test
+  void aPrepareCanPassAWindowOfOrdersAfterTheDiskResumes() throws Exception {
+    var shop = Paxos.majority("orders", 3);
+    var network = new Network();
+    var disk = new SlowDisk();
+    var replies = new ArrayBlockingQueue<Step.Packet>(520);
+    try (var a = shop.create(0, Store.memory(), Till.machine());
+        var b = shop.createClient(1, disk, Till.machine(), network);
+        var c = shop.create(2, Store.memory(), Till.machine())) {
+      network.bind("orders", 0, (sender, bytes) -> replies.offer(new Step.Packet(0, bytes)));
+      network.bind("orders", 2, (sender, bytes) -> replies.offer(new Step.Packet(2, bytes)));
+      var inbox = network.routes.get(new Route("orders", 1));
+      if (inbox == null) {
+        throw new AssertionError("B never opened its door");
+      }
+
+      assertTrue(inbox.receive(0, a.prepare().outgoing().getFirst().bytes()));
+      a.receive(1, replies.take().bytes());
+      var accept = a.submit(ADA).outgoing().getFirst().bytes();
+      assertTrue(inbox.receive(0, accept));
+      try {
+        assertTrue(disk.saving.await(3, TimeUnit.SECONDS));
+        for (int i = 0; i < 512; i++) {
+          assertTrue(inbox.receive(0, accept));
+        }
+        assertFalse(inbox.receive(0, accept));
+        assertTrue(inbox.receive(2, c.prepare().outgoing().getLast().bytes()));
+
+        var full = b.inbox();
+        assertEquals(512, full.slots().packets());
+        assertEquals(512 * accept.length, full.slots().bytes());
+        assertEquals(1, full.slots().refused());
+        assertEquals(1, full.recovery().packets());
+        assertTrue(full.slots().lastResume().isEmpty());
+      } finally {
+        disk.resume.countDown();
+      }
+
+      // A gets its original vote. C gets the next reply before any repeat from A.
+      assertEquals(0, replies.take().to());
+      var promise = replies.take();
+      assertEquals(2, promise.to());
+      c.receive(1, promise.bytes());
+      assertEquals(Status.Phase.LEADER, c.status().phase());
+      assertEquals(0, replies.take().to());
+      assertTrue(b.inbox().slots().lastResume().isPresent());
     }
   }
 

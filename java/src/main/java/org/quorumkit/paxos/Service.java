@@ -1,7 +1,6 @@
 package org.quorumkit.paxos;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -22,10 +21,6 @@ import org.quorumkit.transport.Transport;
 /// let go before the first disk write. A slow disk must leave Ada free to stop waiting.
 @NullMarked
 final class Service<S, R> {
-  // Leave room for a reply from each voter for every slot in one native send window.
-  private static final int MAX_PACKETS = 63 * 256;
-  // A full promise or a round of pages from every voter can arrive at once.
-  private static final int MAX_QUEUED_BYTES = Paxos.MAX_IMAGE_BYTES - 3;
   private static final long RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
   private static final Codec<byte[]> BYTES = Codec.of(byte[]::clone, byte[]::clone);
 
@@ -35,16 +30,6 @@ final class Service<S, R> {
   }
 
   record Answer<S, R>(S state, Optional<R> result) {}
-
-  private static final class Packet {
-    final int sender;
-    final byte[] bytes;
-
-    Packet(int sender, byte[] bytes) {
-      this.sender = sender;
-      this.bytes = bytes.clone();
-    }
-  }
 
   private static final class Call<S, R> {
     final Optional<byte[]> order;
@@ -65,7 +50,7 @@ final class Service<S, R> {
     }
   }
 
-  private record Turn<S, R>(@Nullable Call<S, R> call, @Nullable Packet packet) {}
+  private record Turn<S, R>(@Nullable Call<S, R> call, Inbox.@Nullable Packet packet) {}
 
   private final Paxos group;
   private final int peer;
@@ -74,8 +59,7 @@ final class Service<S, R> {
   private final CompletableFuture<Boolean> stopped = new CompletableFuture<>();
   private volatile @Nullable Thread owner;
 
-  private final ArrayDeque<Packet> packets = new ArrayDeque<>();
-  private int queuedBytes;
+  private final Inbox inbox;
   private @Nullable Call<S, R> pending;
   private boolean closed;
 
@@ -87,6 +71,7 @@ final class Service<S, R> {
     this.group = group;
     this.peer = peer;
     this.transport = transport;
+    inbox = new Inbox(group, System::nanoTime);
   }
 
   static <S, C, R> Client<S, C, R> start(
@@ -138,19 +123,20 @@ final class Service<S, R> {
     }
   }
 
+  synchronized InboxStatus inbox() {
+    return inbox.status();
+  }
+
   private synchronized boolean receive(int sender, byte[] bytes) {
     if (closed
         || sender < 0
         || sender >= group.size()
         || sender == peer
-        || packets.size() == MAX_PACKETS
         || bytes.length > group.packetLimit()
-        || bytes.length > MAX_QUEUED_BYTES - queuedBytes) {
+        || !inbox.offer(sender, bytes)) {
       return false;
     }
 
-    packets.addLast(new Packet(sender, bytes));
-    queuedBytes += bytes.length;
     notifyAll();
     return true;
   }
@@ -170,9 +156,8 @@ final class Service<S, R> {
         return new Turn<>(call, null);
       }
 
-      var packet = packets.pollFirst();
+      var packet = inbox.poll();
       if (packet != null) {
-        queuedBytes -= packet.bytes.length;
         return new Turn<>(call, packet);
       }
 
@@ -444,7 +429,7 @@ final class Service<S, R> {
 
   private synchronized void stop(Throwable failure) {
     closed = true;
-    packets.clear();
+    inbox.clear();
     if (pending != null) {
       fail(pending, failure);
     }
