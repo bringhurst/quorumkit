@@ -27,7 +27,7 @@ private theorem Justified.keep {s : Slot} {v : Vote α} (old : Justified group s
 
 omit [DecidableEq α] in
 /-- Saving one vote creates just one possible new observation. -/
-private theorem saved_vote {peer p : Peer} {s i : Slot} {v w : Vote α} {disk : Acceptor α}
+theorem saved_vote {peer p : Peer} {s i : Slot} {v w : Vote α} {disk : Acceptor α}
     (saved : (s, v) ∈ ((state.vote peer i w disk).logs p).votes) :
     (s, v) ∈ (state.logs p).votes ∨ (s = i ∧ v = w) := by
   by_cases same : p = peer

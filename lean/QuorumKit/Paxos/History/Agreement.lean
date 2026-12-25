@@ -55,7 +55,7 @@ theorem learned_chosen {replies : List (Peer × Vote α)}
   obtain ⟨rfl, rfl⟩ := equal
   exact authentic _ delivered
 
-private theorem chosen_issued (chosen : run.Chosen s p) : run.issued s p := by
+theorem chosen_issued (chosen : run.Chosen s p) : run.issued s p := by
   obtain ⟨peers, enough, votes⟩ := chosen
   cases peers with
   | nil =>

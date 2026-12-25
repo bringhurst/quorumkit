@@ -85,6 +85,15 @@ private theorem Recorded.sound (run : Recorded log) : Sound log := by
         exact ⟨vote, by simp [same], UInt64.le_trans earlier (UInt64.le_trans limit higher)⟩
       · exact ⟨w, by simpa [same] using latest, earlier⟩
 
+/-- A leader starts a read in an unused slot. A restart cannot make an
+old vote in that slot disappear from its disk. -/
+theorem Recorded.unused (run : Recorded log) {s : Slot} (empty : log.disk.accepted s = none)
+    (v : Vote α) : (s, v) ∉ log.votes := by
+  intro voted
+  obtain ⟨_, found, _⟩ := run.sound.covers s v voted
+  rw [empty] at found
+  contradiction
+
 /-- Can a restarted owner issue a different command in its old ballot?
 The owner saves its own vote first. If the disk has moved on, the old
 ballot fails the promise check. Otherwise the retry must match the vote. -/

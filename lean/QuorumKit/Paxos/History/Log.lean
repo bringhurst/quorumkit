@@ -18,7 +18,7 @@ for which it has learned a decision. Ballot numbers can differ on replay. -/
 def Applied (commands : List α) : Prop :=
   ∀ i value, commands[i]? = some value → ∃ ballot, run.Chosen (i + 1) ⟨ballot, value⟩
 
-private theorem shorter_prefix {a b : List α} (left : run.Applied a) (right : run.Applied b)
+theorem shorter_prefix {a b : List α} (left : run.Applied a) (right : run.Applied b)
     (shorter : a.length ≤ b.length) : a <+: b := by
   apply List.prefix_iff_getElem.mpr
   refine ⟨shorter, ?_⟩

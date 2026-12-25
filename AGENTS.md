@@ -23,6 +23,8 @@ machine only after the vote survives a crash.
   `Steps.lean` models saves and restarts. `Reachable.lean` builds an
   `Execution` from those steps. Compare `HistoryTests/Takeover.lean` with
   `HoleBeforeAChosenSlot` in `tests/cpp/paxos/driver_smoke.cpp`.
+  `History/Marker.lean` traces a read marker to its first owner.
+  `History/Read.lean` uses that owner's empty slot to prove freshness.
 - `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
   Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.
 - `Raft/History/` models executions and proves properties across steps.
