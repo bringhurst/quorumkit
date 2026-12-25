@@ -86,7 +86,7 @@ class Reference {
     disk.promised = in.Integer(8);
     const auto cut = in.Integer(8);
     const auto state = in.Bytes();
-    Check(disk.generation != 0 && cut <= 65536, "Invalid generation or cut");
+    Check(disk.generation != 0 && cut <= INT64_MAX, "Invalid generation or cut");
     Check(state.size() <= 8388608 && (cut || state.empty()), "Invalid checkpoint length");
     if (cut != 0) {
       disk.copy = {cut, disk.generation, state.size(), Checksum(state)};
@@ -118,7 +118,7 @@ class Reference {
         copy.generation = in.Integer(8);
         copy.size = in.Integer(4);
         copy.checksum = in.Integer(8);
-        Check(copy.cut <= 65536 && copy.generation != 0 && copy.size <= 8388608 && copy.checksum <= UINT32_MAX,
+        Check(copy.cut <= INT64_MAX && copy.generation != 0 && copy.size <= 8388608 && copy.checksum <= UINT32_MAX,
               "Invalid checkpoint in promise");
       }
     }
@@ -127,7 +127,9 @@ class Reference {
     if (kind == 6) {
       reply.after = in.Integer(8);
       reply.last = in.Integer(8);
-      Check(receiver.checkpoint_format && reply.last > reply.after, "Wrong vote page range");
+      Check(receiver.checkpoint_format && reply.last > reply.after && reply.last <= INT64_MAX &&
+                reply.last > copy.cut && reply.last - copy.cut <= 65536,
+            "Wrong vote page range");
     }
     reply.disk = Disk{ballot, in.Log(ballot - 1, copy.cut), copy};
     if (receiver.checkpoint_format) {
@@ -190,7 +192,7 @@ class Reference {
       const auto slot = Integer(8);
       const auto ballot = Integer(8);
       const auto tag = Integer(1);
-      Check(slot > cut && slot <= 65536 && !votes.contains(slot), "Invalid slot on disk");
+      Check(slot > cut && slot <= INT64_MAX && slot - cut <= 65536 && !votes.contains(slot), "Invalid slot on disk");
       Check(ballot > 0 && ballot <= limit, "Invalid vote ballot");
       Check(tag <= 2, "Invalid entry tag");
 

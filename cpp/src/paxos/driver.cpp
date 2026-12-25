@@ -283,7 +283,7 @@ class Driver::State {
     }
 
     const Slot last = proposals_.empty() ? checkpoint_.cut : proposals_.rbegin()->first;
-    if (last == kMaxSlots) {
+    if (last >= LastOpenSlot(checkpoint_.cut)) {
       throw LogFull();
     }
 
@@ -365,8 +365,12 @@ class Driver::State {
     Send(step, peer, pages_->Read(ballot, 0).value());
   }
 
+  // A cashier who missed more than a window needs a newer checkpoint
+  // before it can vote or hold a decision that far ahead.
+  bool OpenSlot(Slot slot) const { return checkpoint_.cut < slot && slot <= LastOpenSlot(checkpoint_.cut); }
+
   bool Accept(Slot slot, Ballot ballot, const Entry& entry) {
-    if (slot <= checkpoint_.cut) {
+    if (!OpenSlot(slot)) {
       return false;
     }
 
@@ -552,7 +556,7 @@ class Driver::State {
   }
 
   void Learn(Step& step, Slot slot, const Entry& value) {
-    if (slot <= checkpoint_.cut) {
+    if (!OpenSlot(slot)) {
       return;
     }
 

@@ -7,6 +7,10 @@
 
 namespace quorumkit::paxos {
 
+// Cut zero also covers a full-log group. Once we reach the last
+// representable slot even a checkpoint cannot open another one.
+inline Slot LastOpenSlot(Slot cut) { return cut >= kLastSlot - kMaxSlots ? kLastSlot : cut + kMaxSlots; }
+
 struct Marker {
   Ballot origin;
 
