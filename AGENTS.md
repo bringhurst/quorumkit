@@ -8,6 +8,9 @@ machine only after the vote survives a crash.
 
 - `lean/QuorumKit/Foundation/` holds mathematics such as majority intersection.
   Keep the participant type general. Check voter IDs and duplicates in Raft.
+- `Foundation/Overlap.lean` counts the honest witnesses on two receipts.
+  `tests/simulation/byzantine/` models a signer who can lie. Keep its
+  evidence and recovery rules separate from the crash protocols.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
