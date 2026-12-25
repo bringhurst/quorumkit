@@ -38,6 +38,47 @@ isolation and then a whole conversation with a follower.
   Batches carry up to 128 entries. Both drivers run in memory. A virtual
   clock skips the waits.
 
+## What does the line at the sign cost?
+
+Five doors show *Moon*. E wants to read the sign or write a 64-byte
+name. Give E the shop to itself. Now let four other writers line up
+first. Does E send more packets?
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks --benchmark_filter=Abd
+```
+
+[`abd.cpp`](abd.cpp) starts one or five calls at tick zero in door order.
+A packet takes one tick to arrive. Each door handles one packet per tick
+in arrival order. The local copy counts toward the majority. A save
+finishes in the same tick. `AbdSingleWrite` gives E the only paintbrush.
+The other cases let every peer write.
+
+| E's call | Callers | Packets | Wire bytes | Saves | Image bytes | Completion tick | Timeouts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Read | 1 | 16 | 1,504 | 1 | 117 | 7 | 0 |
+| Read | 5 | 16 | 1,504 | 1 | 117 | 14 | 0 |
+| Single writer | 1 | 8 | 1,056 | 5 | 885 | 3 | 0 |
+| Write | 1 | 16 | 1,744 | 6 | 1,002 | 7 | 0 |
+| Write | 5 | 16 | 1,744 | 6 | 1,002 | 14 | 0 |
+| Isolated write | 1 | 12 | 888 | 1 | 117 | | 1 |
+
+The wait doubles. The packet count stays the same. All queries reach
+the doors before any new name does. E sees Moon on a read. On a write,
+E wins the tie at counter one. The sole writer saves its request number
+with the new tag and name. A writer that queries first pays for a
+separate save. Even a read spends a durable request number.
+
+The counters charge E for its own call, including late replies and
+remote saves. `completion_ticks` stops at E's receipt. `AbdTimeout`
+drops every query, retries at ticks 4 and 8 and times out at 12. It
+records one timeout and leaves out the completion time.
+
+The wall clock measures the whole round, including other writers and
+late deliveries. It starts after opening five fresh peers and stops
+when the queues drain. The disks count image writes in memory. Actual
+sync time and network latency depend on the host.
+
 ## Which peer has the winning vote?
 
 `PaxosSelect` asks every acceptor for a promise. The first peer reports

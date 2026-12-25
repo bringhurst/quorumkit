@@ -33,6 +33,11 @@ so compare times across rows using the numbers.
   of 64-byte commands. Both drivers run in memory, with a virtual clock.
   A real disk and network will have opinions of their own.
 
+- **AbdRead** and **AbdWrite** give the last of five [doors](./abd/index.md)
+  a turn alone or behind four writers. **AbdSingleWrite** gives one door
+  the only paintbrush. **AbdTimeout** loses all three attempts. Time the
+  whole round. The [counts](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-does-the-line-at-the-sign-cost)
+  show one caller's messages, bytes, saves, completion tick and timeouts.
 - **PaxosSelect** finds the peer with the highest vote in a single slot.
   The C call takes one [prepare reply](./protocols/quorums.md#one-drawing)
   per peer. The host keeps the commands.
@@ -44,7 +49,7 @@ so compare times across rows using the numbers.
   [Each log](./paxos/shop.md) has three peers and 64-byte orders.
   The raw results include packet and disk image sizes in bytes.
 
-The number after the slash counts contacts, log entries or replies. To get one
+The number after the slash counts callers, contacts, log entries or replies. To get one
 point on a chart, Linux CI runs that case five times and takes the
 middle time. The charts keep up to 100 measured commits on `master`.
 A rerun replaces the earlier measurement for that commit.
