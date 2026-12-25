@@ -36,7 +36,8 @@ machine only after the vote survives a crash.
 - `cpp/src/abd/` owns the register's client, server and disk generation.
   Persist the local pair and both counters before releasing a step.
 - Java's `internal.AtomicFile` syncs a sibling file, renames it and syncs
-  the directory. `internal.FileLease` locks a separate file across image
+  the directory. Sync the directory again on recovery in case a process
+  died after rename. `internal.FileLease` locks a separate file across image
   replacements. The register and Paxos stores own their image formats.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs

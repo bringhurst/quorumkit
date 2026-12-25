@@ -3,9 +3,6 @@ package org.quorumkit.abd;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
@@ -39,33 +36,40 @@ public final class FileStore extends Store implements AutoCloseable {
 
   @Override
   public synchronized Optional<Image> load() throws IOException {
+    checkOpen();
+    return decode(image.recover(LIMIT));
+  }
+
+  private void checkOpen() throws ClosedChannelException {
     if (!owner.isOpen()) {
       throw new ClosedChannelException();
     }
+  }
 
-    try (var input = Files.newInputStream(image.path(), LinkOption.NOFOLLOW_LINKS)) {
-      var bytes = input.readNBytes(LIMIT + 1);
-      if (bytes.length <= Long.BYTES || bytes.length > LIMIT) {
-        throw new IOException("Invalid register image length");
-      }
-
-      var record = ByteBuffer.wrap(bytes);
-      long generation = record.getLong();
-      if (generation <= 0) {
-        throw new IOException("Invalid publication number");
-      }
-
-      var body = new byte[record.remaining()];
-      record.get(body);
-      return Optional.of(new Image(generation, body));
-    } catch (NoSuchFileException missing) {
+  private static Optional<Image> decode(Optional<byte[]> bytes) throws IOException {
+    if (bytes.isEmpty()) {
       return Optional.empty();
     }
+
+    var record = ByteBuffer.wrap(bytes.orElseThrow());
+    if (record.remaining() <= Long.BYTES) {
+      throw new IOException("Invalid register image length");
+    }
+
+    long generation = record.getLong();
+    if (generation <= 0) {
+      throw new IOException("Invalid publication number");
+    }
+
+    var body = new byte[record.remaining()];
+    record.get(body);
+    return Optional.of(new Image(generation, body));
   }
 
   @Override
   public synchronized void save(Image next) throws IOException {
-    long current = load().map(Image::generation).orElse(0L);
+    checkOpen();
+    long current = decode(image.read(LIMIT)).map(Image::generation).orElse(0L);
     if (next.generation() - 1 != current) {
       throw new IOException("Unexpected register generation");
     }
