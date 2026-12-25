@@ -214,7 +214,7 @@ is a fresh request in the very next generation. -/
 theorem start_saved {write : Option α} (ok : r.beginCall write = .ok step) :
     r.pending = .idle ∧ step.started = some (reserve r.site.peer r.disk.sequence) ∧
     step.next.disk.sequence = r.disk.sequence + 1 ∧
-    step.next.disk.generation = r.disk.generation + 1 := by
+    step.next.disk.generation = r.disk.generation + 1 ∧ step.next.disk.generation < 2^63 := by
   simp only [Replica.beginCall, bind, Except.bind] at ok
   split at ok
   · contradiction
@@ -224,11 +224,32 @@ theorem start_saved {write : Option α} (ok : r.beginCall write = .ok step) :
     · rename_i draft trip
       obtain ⟨_, _, saved, started, _⟩ := restart ok
       have fresh : draft.next.disk.sequence = r.disk.sequence + 1 := first_sequence trip
-      rcases published saved with ⟨_, same⟩ | ⟨image, _⟩
+      rcases published saved with ⟨_, same⟩ | ⟨image, fits⟩
       · change draft.next.disk = r.disk at same
         rw [same] at fresh
         omega
       · exact ⟨by simpa using idle, started, (congrArg Disk.sequence image).trans fresh,
-          congrArg Disk.generation image⟩
+          congrArg Disk.generation image, fits⟩
+
+/-- A query only inspects the disk. A reply can start a local copy,
+and a neighbor can send a copy. Both changes go through `stage`. -/
+theorem receive_saved {sender : Nat} {message : Message α}
+    (ok : r.receive sender message = .ok step) (changed : step.next.disk ≠ r.disk) :
+    step.next.disk.generation = r.disk.generation + 1 ∧ step.next.disk.generation < 2^63 := by
+  have saved {draft : Step α} (staged : r.stage draft = .ok step) :
+      step.next.disk.generation = r.disk.generation + 1 ∧ step.next.disk.generation < 2^63 := by
+    rcases published (restart staged).2.2.1 with ⟨same, _⟩ | ⟨fresh, fits⟩
+    · exact False.elim (changed same)
+    · exact ⟨congrArg Disk.generation fresh, fits⟩
+
+  simp only [Replica.receive, bind, Except.bind, pure, Except.pure, throw, MonadExcept.throw] at ok
+  -- Drop refusals and unchanged disks. Both copy paths end in a staged save.
+  repeat' split at ok
+  all_goals first | contradiction | exact saved ok | cases ok
+  all_goals try exact False.elim (changed rfl)
+
+  -- Counting an acknowledgment changes only the pending call.
+  unfold Replica.count at changed
+  split at changed <;> exact False.elim (changed rfl)
 
 end QuorumKit.ABD.History

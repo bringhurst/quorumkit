@@ -92,7 +92,8 @@ class Store {
   std::atomic_flag open_ = ATOMIC_FLAG_INIT;
 };
 
-// Serialize events on one host thread. Keep the store alive until close.
+// Create, use and destroy the register on one host thread. Keep the
+// store alive until close.
 // Never call back into the register from Load or Save. A failed save
 // stops this handle. Reopen from the surviving image. An interrupted
 // write can still take effect. A new BeginWrite starts a different call.

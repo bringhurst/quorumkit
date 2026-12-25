@@ -6,14 +6,14 @@ endif()
 add_library(quorumkit_record_io INTERFACE)
 target_include_directories(quorumkit_record_io INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/bytes")
 
-add_library(quorumkit_abd STATIC src/abd/register.cpp src/abd/records.cpp)
+add_library(quorumkit_abd STATIC src/abd/register.cpp)
 set_target_properties(quorumkit_abd PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME Abd)
 target_compile_features(quorumkit_abd PUBLIC cxx_std_20)
 target_include_directories(quorumkit_abd PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
-target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
+target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC)
 add_library(QuorumKit::Abd ALIAS quorumkit_abd)
 
 if(TARGET QuorumKit::BPConC)

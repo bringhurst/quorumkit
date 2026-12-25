@@ -87,6 +87,30 @@ Look for `Bo: Steve`. The host calls `Group::select` twice. The first
 call returns `Ok(None)`. The second names peer 2. Try passing B's reply
 twice. What does `Err(Error::Invalid)` tell you about the query?
 
+## Can a one-door shop reply right away?
+
+Pull the plug just as A saves Steve. Does the next read find Moon
+or Steve? Run both cuts through the [C register][c-register].
+
+```sh
+cmake --build build/register --target abd_peer
+ctest --test-dir build/register -R '^abd_peer$' --output-on-failure
+```
+
+Look at `Cut` in [the caller][c-peer]. The [Lean peer][peer] finishes
+this write in one step. `quorumkit_abd_begin_write` gives the host a
+new [disk image][record]. The receipt stays inside the handle.
+
+Save each nonzero generation on stable storage, then call
+`quorumkit_abd_release` once to get the packets and any answer. A
+zero generation skips the save. Authenticate each sender before
+`quorumkit_abd_receive`. Keep the handle on the thread that opened it.
+
+If a save fails, close the handle. Reopen from the latest complete
+image. In `Cut(false)` the disk still says Moon. In `Cut(true)` it says
+Steve. Neither caller took home a receipt. Follow [the proof][lookup]
+from `start_image` to `deliver_image` to see which bytes the host gets.
+
 ## Lose every packet from Ada
 
 Where did Charlie get Steve? Run [the C++ sign][sign] with the
@@ -152,7 +176,7 @@ packet. The [minority][minority] tries both. `--fanout` checks the last
 reply needed at 2, 3, 4, 5 and 64 peers.
 
 Link `QuorumKit::Abd`. Use `Register::Create` with an empty store. Each
-peer needs its own store and one host thread at a time. `BeginWrite`
+peer needs its own store. Use one thread from open to close. `BeginWrite`
 accepts up to 65,536 bytes from an eligible writer. `BeginRead` works
 at any peer. Keep serving incoming packets with `Receive` while a local
 call waits. Only `Step.completed` carries a result. It can arrive in the
@@ -382,6 +406,9 @@ want to pick a winner that nobody else can replace?
 [server]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Server.lean
 [c-example]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/sign.c
 [c-api]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/abd.h
+[c-register]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/abd/register.h
+[c-peer]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/peer.c
+[record]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Records.lean
 [lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Native.lean
 [spec]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AtomicRegister.lean
 [broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/ABD.lean
