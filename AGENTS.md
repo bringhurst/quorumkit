@@ -31,6 +31,8 @@ machine only after the vote survives a crash.
   the remaining votes with a full disk and replays the orders between cuts.
   `Recovery.lean` waits for the greatest reported cut. Follow the common
   voter into `History/Recovery.lean` before changing the prepare rule.
+  `History/Compaction.lean` records each cut at send time. Check every
+  event against the full notebook in `History/Refinement.lean`.
 - `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
   Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.
 - `Raft/History/` models executions and proves properties across steps.

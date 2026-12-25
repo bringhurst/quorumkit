@@ -31,14 +31,18 @@ namespace Delivery
 
 variable {inbox : List (Slot × Vote α)} {applied : List α}
 
-/-- The evidence behind a prior observation survives later disk writes. -/
-theorem keep (prior : Delivery group state inbox applied) (event : Step group state next) :
-    Delivery group next inbox applied := by
+/-- Each delivery needs only the votes the learner heard. -/
+theorem keep_votes (prior : Delivery group state inbox applied)
+    (votes : ∀ p, (state.logs p).votes ⊆ (next.logs p).votes) : Delivery group next inbox applied := by
   induction prior with
   | empty => exact .empty
   | hear _ answers sent enough ih =>
-    exact .hear ih answers (fun r member => event.votes _ (sent r member)) enough
+    exact .hear ih answers (fun r member => votes _ (sent r member)) enough
   | print _ ready ih => exact .print ih ready
+
+/-- The evidence behind a prior observation survives later disk writes. -/
+theorem keep (prior : Delivery group state inbox applied) (event : Step group state next) :
+    Delivery group next inbox applied := prior.keep_votes event.votes
 
 theorem sound (delivery : Delivery group state inbox applied) (run : Reached group state) :
     (∀ s v, (s, v) ∈ inbox → run.execution.Chosen s v) ∧ run.execution.Applied applied := by
