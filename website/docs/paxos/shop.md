@@ -84,6 +84,12 @@ writer per store.
   ballot. During a transfer it asks for missing votes or checkpoint bytes.
   A follower waits for a packet or a call to `Prepare()`.
 
+What if B saves Steve and loses the reply? A sends the same accept
+again. B checks its promise and looks up the slot. A matching ballot
+and entry let B answer from the earlier save, even after restart.
+A higher promise blocks that reply. Voting for Steve in the new ballot
+takes a new save.
+
 What if B loses its disk? A voter that starts over can forget a promise.
 Keep B offline until you recover the latest complete image.
 

@@ -135,7 +135,7 @@ each name give the cut and the size of the saved state in bytes. A and
 B save their checkpoints before timing starts. C has an empty disk.
 Count both directions of each checkpoint transfer and the votes C
 writes before sending accepts. These are medians from five Release runs
-on Apple silicon with the command above.
+at `ab7728a` on Apple silicon with the command above.
 
 | Cut | State bytes | A retry | B idle | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -146,8 +146,7 @@ on Apple silicon with the command above.
 The extra sales cost no bytes in these calls. A sends 16 packets and
 2,336 bytes on every retry. Each copy of the saved state costs space
 and time. Pad the name to 65,537 bytes. C now needs a second page for
-the last byte. The takeover grows from 21 packets to 23. B rewrites the
-state even for a duplicate accept with a 77-byte reply.
+the last byte. The takeover grows from 21 packets to 23.
 
 `PaxosPublish` times `SaveCheckpoint` at one voter. Start with two
 64-byte orders. Save the first name and keep the vote for the second.
@@ -155,6 +154,25 @@ The application has already encoded the name. With 64 bytes of state,
 publication wrote 257 bytes in 1.00 µs. With 65,537 bytes it wrote
 65,730 bytes in 146 µs. The store counts bytes in memory. Include the
 cost of encoding receipts and syncing files when sizing a real till.
+
+## Does a lost reply cost a second save?
+
+B has Steve on disk. A sends the same accept again. B checks the
+promise, slot, ballot and entry. The earlier save covers the reply.
+A higher ballot needs another save even if the name stays the same.
+
+Run the duplicate cases with `--benchmark_filter='Paxos(Window)?Duplicate'`.
+These are median wall times from five Release runs on Apple silicon with
+`--benchmark_min_time=0.05s`. Each retry wrote zero bytes.
+
+| B's disk | Orders after the cut | Reply bytes | Time |
+| --- | ---: | ---: | ---: |
+| Full log | 8 | 67 | 223 ns |
+| Full log | 256 | 67 | 231 ns |
+| Full log | 1,024 | 67 | 232 ns |
+| 64 bytes at slot 8 | 8 | 77 | 240 ns |
+| 64 bytes at slot 1,024 | 8 | 77 | 240 ns |
+| 65,537 bytes at slot 1,024 | 8 | 77 | 240 ns |
 
 ## Compare runs
 
