@@ -1,0 +1,138 @@
+#include "transfer.hpp"
+
+#include <cassert>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <variant>
+
+namespace quorumkit::paxos {
+namespace {
+
+// B sends Ada's receipts to C at ballot three. Replace B's disk and
+// lose a reply while C waits for the second page. Can C still finish
+// with exactly the bytes B offered in its promise?
+const Options kB{"moon", 1, {3, 2, 2}};
+const Options kC{"moon", 2, kB.quorum};
+
+Chunk RoundTrip(const Pinned& source, Fetch request) {
+  const auto wire = EncodeTransfer(kC, "till/1", request);
+  const auto received = DecodeTransfer(kB, "till/1", 2, wire);
+  const auto reply = source.Read(std::get<Fetch>(received.value()));
+  const auto bytes = EncodeTransfer(kB, "till/1", reply.value());
+  return std::get<Chunk>(DecodeTransfer(kC, "till/1", 1, bytes).value());
+}
+
+void ReplaceDuringTransfer() {
+  std::string receipts(2 * kChunkBytes + 1, 'a');
+  receipts[kChunkBytes] = '\0';
+  receipts.back() = 'z';
+  Checkpoint disk{12, receipts};
+  const Pinned first(1, 3, 21, disk);
+  Download copy(first.Id());
+  const auto page = RoundTrip(first, copy.Next().value());
+  assert(!copy.Receive(page));
+
+  disk = {14, std::string(receipts.size(), 'b')};
+  const Pinned newer(1, 3, 22, disk);
+  const auto second = copy.Next().value();
+  assert(second.offset == kChunkBytes && !newer.Read(second));
+  assert(!copy.Receive(page));
+  assert(!copy.Receive(RoundTrip(first, {first.Id(), 2 * kChunkBytes})));
+  assert(!copy.Receive(RoundTrip(newer, {newer.Id(), kChunkBytes})));
+  assert(copy.Next() == second);
+
+  (void)RoundTrip(first, second);  // Lose the reply and repeat the request.
+  assert(!copy.Receive(RoundTrip(first, copy.Next().value())));
+  const auto last = RoundTrip(first, copy.Next().value());
+  assert(last.bytes == "z");
+  const auto saved = copy.Receive(last);
+  assert(saved && saved->cut == 12 && saved->state == receipts);
+  assert(!copy.Next() && !copy.Receive(last));
+}
+
+void ChangeBallot() {
+  const Checkpoint till{4, std::string(kChunkBytes + 1, 'a')};
+  const Pinned first(1, 3, 7, till);
+  Download old(first.Id());
+  assert(!old.Receive(RoundTrip(first, old.Next().value())));
+  const auto late = RoundTrip(first, old.Next().value());
+
+  // C tries again at ballot six. The saved state happens to be the same.
+  const Pinned second(1, 6, 8, till);
+  Download current(second.Id());
+  assert(!current.Receive(RoundTrip(second, current.Next().value())));
+  assert(!current.Receive(late));
+  assert(current.Next().value().offset == kChunkBytes);
+  assert(current.Receive(RoundTrip(second, current.Next().value())).value().state == till.state);
+}
+
+void Damage() {
+  const Pinned source(1, 3, 21, {1, "Ada"});
+  Download copy(source.Id());
+  const auto first = copy.Next().value();
+  auto bytes = EncodeTransfer(kB, "till/1", source.Read(first).value());
+  for (size_t n = 0; n < bytes.size(); ++n) {
+    assert(!DecodeTransfer(kC, "till/1", 1, bytes.substr(0, n)));
+  }
+  assert(!DecodeTransfer(kC, "till/1", 1, bytes + "x"));
+  assert(!DecodeTransfer(kC, "till/1", 0, bytes));
+  assert(!DecodeTransfer(kC, "till/2", 1, bytes));
+  assert(!DecodeTransfer({"sun", 2, kC.quorum}, "till/1", 1, bytes));
+  assert(!DecodeTransfer({"moon", 0, kC.quorum}, "till/1", 1, bytes));
+  assert(!DecodeTransfer({"moon", 2, {3, 3, 1}}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(kC, "till/1", 1, EncodeTransfer(kB, "till/1", Chunk{first, "Ad"})));
+
+  bytes.back() ^= 1;
+  auto damaged = DecodeTransfer(kC, "till/1", 1, bytes);
+  assert(!copy.Receive(std::get<Chunk>(damaged.value())));
+  assert(copy.Next() == first);
+  assert(copy.Receive(RoundTrip(source, first)).value().state == "Ada");
+
+  for (uint32_t offset : {1u, 3u, kChunkBytes, UINT32_MAX}) {
+    assert(!source.Read({first.copy, offset}));
+    auto wire = EncodeTransfer(kC, "till/1", first);
+    for (int i = 0; i < 4; ++i) {
+      wire[wire.size() - 1 - i] = static_cast<char>(offset >> (8 * i));
+    }
+    assert(!DecodeTransfer(kB, "till/1", 2, wire));
+  }
+
+  auto oversized = first;
+  oversized.copy.size = kMaxStateBytes + 1;
+  assert(!DecodeTransfer(kB, "till/1", 2, EncodeTransfer(kC, "till/1", oversized)));
+  try {
+    Download refused(oversized.copy);
+    assert(false);
+  } catch (const std::invalid_argument&) {
+  }
+}
+
+void Size(size_t length) {
+  const Checkpoint till{7, std::string(length, 'r')};
+  const Pinned source(1, 3, 17, till);
+  Download copy(source.Id());
+  size_t pages = 0;
+  while (auto request = copy.Next()) {
+    assert(request->offset == pages * kChunkBytes);
+    const auto reply = RoundTrip(source, *request);
+    const auto checkpoint = copy.Receive(reply);
+    ++pages;
+    if (checkpoint) {
+      assert(checkpoint->cut == till.cut && checkpoint->state == till.state);
+    }
+  }
+  assert(pages == (length == 0 ? 1 : (length + kChunkBytes - 1) / kChunkBytes));
+}
+
+}  // namespace
+}  // namespace quorumkit::paxos
+
+int main() {
+  quorumkit::paxos::ReplaceDuringTransfer();
+  quorumkit::paxos::ChangeBallot();
+  quorumkit::paxos::Damage();
+  quorumkit::paxos::Size(0);
+  quorumkit::paxos::Size(quorumkit::paxos::kChunkBytes);
+  quorumkit::paxos::Size(quorumkit::paxos::kMaxStateBytes);
+}

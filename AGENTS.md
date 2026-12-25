@@ -50,6 +50,8 @@ machine only after the vote survives a crash.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
   `records.cpp` packs a checkpoint, promise and suffix into one generation.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
+  `transfer.cpp` pins the promised checkpoint and checks each page against
+  its source, ballot, generation and offset.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
   the latest complete image. A driver borrows the store until close.
   Match a fresh read by group, slot and original ballot. Apply through
