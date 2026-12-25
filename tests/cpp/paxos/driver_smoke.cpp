@@ -86,6 +86,65 @@ void HoleBeforeAChosenSlot() {
   assert(a.GetStatus().phase == Phase::kFollower);
 }
 
+// The two-slot search puts B's restart on either side of its first
+// vote. In both runs B has heard about slot 2 before it loses power.
+void RestartBehindAHole(bool save_shirley) {
+  Notebook first, second, third;
+  const Options middle{"moon", 1, {3, 2, 2}};
+  auto a = Driver::Create({"moon", 0, middle.quorum}, first);
+  auto c = Driver::Create({"moon", 2, middle.quorum}, third);
+  Step shirley, takeover;
+  {
+    auto b = Driver::Create(middle, second);
+    const auto promise = b.Receive(0, To(a.Prepare(), 1));
+    assert(a.Receive(1, To(promise, 0)).outgoing.empty());
+    shirley = a.Submit("Shirley");
+    const auto ack = b.Receive(0, To(a.Submit(""), 1));
+    const auto second_slot = a.Receive(1, To(ack, 0));
+    assert(b.Receive(0, To(second_slot, 1)).ready.empty());
+    assert(c.Receive(0, To(second_slot, 2)).ready.empty());
+
+    takeover = c.Prepare();
+    if (save_shirley) {
+      const auto first_ack = b.Receive(0, To(shirley, 1));
+      const auto decision = a.Receive(1, To(first_ack, 0));
+      assert(b.Receive(0, To(decision, 1)).ready.size() == 2);
+    }
+  }
+
+  auto b = Driver::Reopen(middle, second);
+  assert(b.GetStatus().delivered == 0);
+  const auto promise = b.Receive(2, To(takeover, 1));
+  const auto votes = c.Receive(1, To(promise, 2));
+  if (!save_shirley) {
+    const auto reject = b.Receive(0, To(shirley, 1));
+    assert(a.Receive(1, To(reject, 0)).ready.empty());
+    assert(a.GetStatus().phase == Phase::kFollower);
+  }
+
+  const auto second_ack = b.Receive(2, To(votes, 1, 1));
+  assert(c.Receive(1, To(second_ack, 2)).ready.empty());
+  const auto first_ack = b.Receive(2, To(votes, 1));
+  const auto learned = c.Receive(1, To(first_ack, 2));
+  assert(learned.ready.size() == 2);
+
+  // Lose C's first announcements. Deliver the retry in reverse order.
+  const auto retry = c.Retry();
+  assert(b.Receive(2, To(retry, 1, 1)).ready.empty());
+  const auto replay = b.Receive(2, To(retry, 1));
+  for (const auto* step : {&learned, &replay}) {
+    assert(step->ready.size() == 2);
+    const auto& first_slot = step->ready[0];
+    assert(first_slot.slot == 1 && !first_slot.barrier);
+    if (save_shirley) {
+      assert(first_slot.command == "Shirley");
+    } else {
+      assert(!first_slot.command);
+    }
+    assert(step->ready[1].slot == 2 && step->ready[1].command == "");
+  }
+}
+
 // A loses its prepare reply for ballot 1. B prepares ballot 2 and votes
 // alone for Shirley. When A tries again, which replies count at ballot 4?
 void LatePromise() {
@@ -227,6 +286,8 @@ void CheckIdentity() {
 int main() {
   LostDecision();
   HoleBeforeAChosenSlot();
+  RestartBehindAHole(false);
+  RestartBehindAHole(true);
   LatePromise();
   FlexibleQuorums();
   FailedWrite(false);

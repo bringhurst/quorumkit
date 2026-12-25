@@ -187,6 +187,10 @@ machine only after the vote survives a crash.
   the latest complete image. A driver borrows the store until close.
   Match a fresh read by group, slot and original ballot. Apply through
   the matching marker before returning the state. See `tests/cpp/paxos/read.cpp`.
+  `paxos_holes` races Shirley in slot 1 against C's prepare. Compare
+  the prefixes before and after B restarts with `RestartBehindAHole`
+  in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
+  from a no-op.
   `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
 - `compat/braft/` owns braft formats and peer behavior. `java/native/`

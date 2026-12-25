@@ -170,7 +170,7 @@ foreach(story one-door two-doors interrupted-write interrupted-reader old-copy m
 endforeach()
 
 # Enumerate message orders and power cuts in each small Paxos model.
-foreach(model ballots checkpoint fast ring)
+foreach(model ballots checkpoint fast holes ring)
   add_executable(paxos_${model} simulation/paxos/${model}.cpp)
   target_include_directories(paxos_${model} PRIVATE simulation/support)
   target_compile_features(paxos_${model} PRIVATE cxx_std_20)
