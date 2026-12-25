@@ -46,6 +46,24 @@ private def later : Ack := ⟨id, 1, steve.tag, shirley.tag⟩
 #guard Client.propagated group [first, { later with saved := moon.tag }] copying == copying
 #guard Client.propagated group [first, later] copying == .finished steve
 
+-- One reply can ask Bo to wait. A bad reply must stop him now.
+private def query := Native.select 3 2 2 1 1
+private def copyStatus := Native.acknowledged 3 2 2 1 1 1 0
+private def report := Native.report 0 1 1 1 0
+
+#guard query #[report] == 3
+#guard query #[report, Native.report 1 1 1 0 0] == 0
+#guard query #[Native.report 0 1 2 1 0] > 3
+#guard query #[Native.report 3 1 1 1 0] > 3
+#guard query #[report, report] > 3
+
+#guard copyStatus #[first] == 2
+#guard copyStatus #[first, later] == 0
+#guard copyStatus #[{ first with request := reserve 1 1 }] == 1
+#guard copyStatus #[{ first with requested := moon.tag }] == 1
+#guard copyStatus #[{ first with saved := moon.tag }] == 1
+#guard copyStatus #[first, first] == 1
+
 -- Each reply must show the same tag and value. A late agreement cannot
 -- replace a candidate that Bo has already started copying.
 private def agrees := { b with cell := steve }

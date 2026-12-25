@@ -111,8 +111,37 @@ static void BadInputs(void) {
   assert(quorumkit_abd_acknowledged(shop, bo, moon, acks, 2) == QUORUMKIT_ABD_INVALID);
 }
 
+// With five doors it takes three answers. Should Bo wait for C
+// if A and B answered different requests? Try both trips.
+static void ShortBatches(void) {
+  const quorumkit_abd_configuration five = {5, 3, 3};
+  quorumkit_abd_report reports[] = {{0, bo, moon}, {1, bo, moon}};
+  quorumkit_abd_ack acks[] = {{0, bo, moon, moon}, {1, bo, moon, moon}};
+  quorumkit_abd_peer source = 9;
+
+  assert(quorumkit_abd_select(five, bo, reports, 2, &source) == QUORUMKIT_ABD_INCOMPLETE);
+  assert(quorumkit_abd_acknowledged(five, bo, moon, acks, 2) == QUORUMKIT_ABD_INCOMPLETE);
+
+  reports[1].request.owner = 0;
+  acks[1].request.sequence = 2;
+  assert(quorumkit_abd_select(five, bo, reports, 2, &source) == QUORUMKIT_ABD_INVALID);
+  assert(quorumkit_abd_acknowledged(five, bo, moon, acks, 2) == QUORUMKIT_ABD_INVALID);
+
+  reports[1] = reports[0];
+  acks[1] = acks[0];
+  assert(quorumkit_abd_select(five, bo, reports, 2, &source) == QUORUMKIT_ABD_INVALID);
+  assert(quorumkit_abd_acknowledged(five, bo, moon, acks, 2) == QUORUMKIT_ABD_INVALID);
+
+  reports[1].peer = UINT64_MAX;
+  acks[1].peer = UINT64_MAX;
+  assert(quorumkit_abd_select(five, bo, reports, 2, &source) == QUORUMKIT_ABD_INVALID);
+  assert(quorumkit_abd_acknowledged(five, bo, moon, acks, 2) == QUORUMKIT_ABD_INVALID);
+  assert(source == 9);
+}
+
 int main(void) {
   ReadSign();
+  ShortBatches();
   Limits();
   BadInputs();
 }

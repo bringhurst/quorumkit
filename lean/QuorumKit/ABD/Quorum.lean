@@ -30,15 +30,18 @@ def valid (group : Group) : Bool :=
 def count (group : Group) (peers : List Nat) : Nat :=
   group.peers.countP (peers.contains ·)
 
-/-- Reject a malformed batch. Retransmissions are filtered at the host. -/
+/-- A short list can still contain a duplicate or an outsider. -/
+def eligible (group : Group) (peers : List Nat) : Bool :=
+  group.valid && decide peers.Nodup && peers.all group.peers.contains
+
 def enough (group : Group) (needed : Nat) (peers : List Nat) : Bool :=
-  group.valid && decide peers.Nodup && peers.all group.peers.contains && needed ≤ group.count peers
+  group.eligible peers && needed ≤ group.count peers
 
 theorem intersect {group : Group} {writers readers : List Nat}
     (written : group.enough group.propagations writers = true)
     (read : group.enough group.queries readers = true) :
     ∃ peer ∈ writers, peer ∈ readers := by
-  simp only [enough, Bool.and_eq_true_iff, decide_eq_true_eq, valid] at written read
+  simp only [enough, eligible, Bool.and_eq_true_iff, decide_eq_true_eq, valid] at written read
   have large : group.peers.length < group.count writers + group.count readers := by omega
 
   obtain ⟨peer, _, saved, seen⟩ := Foundation.counts_intersect group.peers

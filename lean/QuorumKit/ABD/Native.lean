@@ -40,23 +40,34 @@ def install (stored owner counter writer : UInt64) (same : Bool) : UInt8 :=
 def report (peer owner sequence counter writer : UInt64) : Report UInt64 :=
   ⟨request owner sequence, peer.toNat, tag counter writer, peer⟩
 
+/-- A peer number names the row to copy. `size` asks for more replies.
+Reject a bad request or voter even when Bo has only one report. -/
 @[export quorumkit_lean_abd_select]
 def select (size queries copies owner sequence : UInt64) (reports : Array (Report UInt64)) : UInt64 :=
-  match ABD.select (group size queries copies) (request owner sequence) reports.toList with
-  | none => size
-  | some best => best.cell.value
+  let shop := group size queries copies
+  let id := request owner sequence
+  let answers := reports.toList
 
-/-- Check an individual reply even while the caller waits for more. -/
-@[export quorumkit_lean_abd_covers]
-def covers (floor source counter writer : UInt64) : Bool :=
-  decide (tag counter writer ≤ tag floor source)
+  match ABD.select shop id answers with
+  | some best => best.cell.value
+  | none =>
+    if answers.all (·.request == id) && shop.eligible (answers.map (·.peer)) then size
+    else 0xffff_ffff_ffff_ffff
 
 @[export quorumkit_lean_abd_ack]
 def ack (peer owner sequence counter writer floor source : UInt64) : Ack :=
   ⟨request owner sequence, peer.toNat, tag counter writer, tag floor source⟩
 
+/-- Return the C status for success, invalid evidence or a short batch. -/
 @[export quorumkit_lean_abd_acknowledged]
-def acknowledged (size queries copies owner sequence counter writer : UInt64) (acks : Array Ack) : Bool :=
-  ABD.acknowledged (group size queries copies) (request owner sequence) (tag counter writer) acks.toList
+def acknowledged (size queries copies owner sequence counter writer : UInt64) (acks : Array Ack) : UInt8 :=
+  let shop := group size queries copies
+  let id := request owner sequence
+  let wanted := tag counter writer
+  let answers := acks.toList
+
+  if ABD.acknowledged shop id wanted answers then 0
+  else if shop.eligible (answers.map (·.peer)) && answers.all (Ack.confirms id wanted) then 2
+  else 1
 
 end QuorumKit.ABD.Native

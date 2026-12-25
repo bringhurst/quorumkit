@@ -49,9 +49,11 @@ def select (group : Group) (id : Request) (answers : List (Report α)) : Option 
     highest answers
   else none
 
+def Ack.confirms (id : Request) (tag : Tag) (a : Ack) : Bool :=
+  decide (a.request = id ∧ a.requested = tag ∧ tag ≤ a.saved)
+
 def acknowledged (group : Group) (id : Request) (tag : Tag) (answers : List Ack) : Bool :=
-  group.enough group.propagations (answers.map (·.peer)) &&
-    answers.all fun a => decide (a.request = id ∧ a.requested = tag ∧ tag ≤ a.saved)
+  group.enough group.propagations (answers.map (·.peer)) && answers.all (Ack.confirms id tag)
 
 inductive Writers where
   | single (peer : Nat)
