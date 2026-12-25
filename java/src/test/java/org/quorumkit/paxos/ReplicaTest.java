@@ -226,7 +226,8 @@ class ReplicaTest {
         peer.prepare();
         failing.cutPower = true;
         assertThrows(IOException.class, () -> peer.submit("Steve"));
-        assertThrows(IllegalStateException.class, peer::retry);
+        assertThrows(StoppedException.class, peer::retry);
+        assertThrows(StoppedException.class, peer::status);
       }
       failing.cutPower = false;
       try (var back = group.reopen(0, failing, NAMES)) {

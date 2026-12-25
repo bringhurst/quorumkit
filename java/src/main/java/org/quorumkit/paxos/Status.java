@@ -2,7 +2,8 @@ package org.quorumkit.paxos;
 
 import org.jspecify.annotations.NullMarked;
 
-/// One local observation. Another peer may already have a higher ballot.
+/// One local observation. Another peer may already have a higher ballot. Ballots use all 64 bits.
+/// Use [Long#compareUnsigned] for ordering and [Long#toUnsignedString(long)] for display.
 ///
 /// @param phase the proposer's current role
 /// @param ballot active ballot, or zero for a follower
