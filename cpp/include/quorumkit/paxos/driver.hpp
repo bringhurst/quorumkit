@@ -139,7 +139,7 @@ class Store {
   virtual void Save(std::string image) = 0;
 
  private:
-  friend class Driver;
+  friend struct StoreLease;
   std::atomic_flag open_ = ATOMIC_FLAG_INIT;
 };
 

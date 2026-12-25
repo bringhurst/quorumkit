@@ -40,7 +40,10 @@ machine only after the vote survives a crash.
   a hop. `c/src/paxos/ring.c` passes the saved path and the incoming
   prefix to `Paxos/Native/Ring.lean`. `History/Ring/Native.lean` checks
   the host's command comparison. Run `ring_paxos_c` to follow both
-  ballots. Keep direct Paxos independent of the ring.
+  ballots. `cpp/src/paxos/ring/` owns the one-slot unicast peer, disk
+  and wire records. Follow `Collect` into `Advance` and `Announce`.
+  `ring_paxos_cpp` cuts power on both sides of each promise and vote.
+  Keep direct Paxos independent of the ring.
 - `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
   Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.
 - `Raft/History/` models executions and proves properties across steps.
@@ -55,7 +58,9 @@ machine only after the vote survives a crash.
   the directory. Sync the directory again on recovery in case a process
   died after rename. `internal.FileLease` locks a separate file across image
   replacements. The register and Paxos stores own their image formats.
-- `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
+- `cpp/src/paxos/host.hpp` gives both Paxos drivers the same ballot
+  sequence, store lease and stop rule after a failed step.
+  `cpp/src/paxos/` owns the fixed group and direct Paxos disk image.
   `records.cpp` packs a checkpoint, promise and suffix into one generation.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
   `transfer.cpp` pins the promised checkpoint and checks each page against
