@@ -35,7 +35,7 @@ check() {
   local classpath='build/libs/quorumkit-all.jar'
   case "$1" in
     retry|checkpoint|cashiers|checkout) classpath+=':build/classes/java/test' ;;
-    verify) classpath+=':build/classes/java/test:build/resources/test' ;;
+    verify|notebook) classpath+=':build/classes/java/test:build/resources/test' ;;
   esac
   shift 2
 
@@ -116,6 +116,7 @@ main() {
   check ring Drawing
   if grep -qx 'QUORUMKIT_BUILD_BPCON:BOOL=ON' build/native/CMakeCache.txt; then
     check verify Check
+    check notebook Notebook "${WORK_DIR}/shop"
   fi
 
   check checkout CounterSale

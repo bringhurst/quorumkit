@@ -112,7 +112,8 @@ amount she paid, ask the till for [the sale receipt](lost-receipt.md).
 
 ## When can A sign?
 
-Follow [the four Java voters][voters] through ballot 258. A, C and D
+[Open four notebooks](./notebook.md) and make Ada's receipt. Then follow
+[the four Java voters][voters] through ballot 258. A, C and D
 promise to skip earlier ballots. Their `Report` pages show no votes.
 A, B and C approve Steve. D checks both signatures on each `Approval`
 and casts a `Vote` for Steve. Pack the votes from A, B and D with

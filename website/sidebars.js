@@ -29,6 +29,7 @@ module.exports = {
         'java/fast',
         'java/ring',
         'java/verify',
+        'java/notebook',
         'java/checkout',
         'java/restart',
         'java/cover',
