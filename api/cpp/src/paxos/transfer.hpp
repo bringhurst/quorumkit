@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,18 +34,32 @@ std::string EncodeTransfer(const Group& options, std::string_view format, const 
 std::optional<Transfer> DecodeTransfer(const Group& options, std::string_view format, Peer from,
                                        std::string_view packet);
 
-// A voter keeps one pin until the next ballot or a restart. The source
-// has its own disk and can keep voting during the transfer.
+// A new ballot can name the same 8 MiB till. Compute its checksum once
+// when we install it. A pin keeps those exact bytes alive through a sale
+// and the next checkpoint.
+class Frozen {
+ public:
+  explicit Frozen(Checkpoint checkpoint);
+
+  const Checkpoint& Get() const { return *copy_; }
+  Slot Cut() const { return copy_->cut; }
+  uint32_t Checksum() const { return checksum_; }
+
+ private:
+  std::shared_ptr<const Checkpoint> copy_;
+  uint32_t checksum_;
+};
+
 class Pinned {
  public:
-  Pinned(Peer source, Ballot ballot, uint64_t generation, const Checkpoint& checkpoint);
+  Pinned(Peer source, Ballot ballot, uint64_t generation, const Frozen& checkpoint);
 
   CopyId Id() const { return id_; }
   std::optional<Chunk> Read(Fetch request) const;
 
  private:
   CopyId id_;
-  std::string bytes_;
+  Frozen checkpoint_;
 };
 
 // One request at a time. Losing a packet leaves Next() unchanged. Drop

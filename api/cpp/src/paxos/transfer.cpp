@@ -116,28 +116,33 @@ std::optional<Transfer> DecodeTransfer(const Group& options, std::string_view fo
   }
 }
 
-Pinned::Pinned(Peer source, Ballot ballot, uint64_t generation, const Checkpoint& checkpoint) {
-  if (checkpoint.state.size() > kMaxStateBytes) {
+Frozen::Frozen(Checkpoint checkpoint) : copy_(std::make_shared<const Checkpoint>(std::move(checkpoint))) {
+  if (copy_->state.size() > kMaxStateBytes) {
     throw std::invalid_argument("Checkpoint too large");
   }
 
-  id_ = {source,
-         ballot,
-         generation,
-         checkpoint.cut,
-         static_cast<uint32_t>(checkpoint.state.size()),
-         bytes::Adler32(checkpoint.state)};
+  checksum_ = bytes::Adler32(copy_->state);
+}
+
+Pinned::Pinned(Peer source, Ballot ballot, uint64_t generation, const Frozen& checkpoint)
+    : id_{source,
+          ballot,
+          generation,
+          checkpoint.Cut(),
+          static_cast<uint32_t>(checkpoint.Get().state.size()),
+          checkpoint.Checksum()},
+      checkpoint_(checkpoint) {
   if (!Valid(id_)) {
     throw std::invalid_argument("Invalid checkpoint identity");
   }
-  bytes_ = checkpoint.state;
 }
 
 std::optional<Chunk> Pinned::Read(Fetch request) const {
   if (request.copy != id_ || !Valid(request)) {
     return std::nullopt;
   }
-  return Chunk{request, bytes_.substr(request.offset, Length(request))};
+
+  return Chunk{request, checkpoint_.Get().state.substr(request.offset, Length(request))};
 }
 
 Download::Download(CopyId copy) : id_(copy) {
