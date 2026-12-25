@@ -21,19 +21,20 @@ private def id := reserve 1 0
 private def shop : Trace String where
   initial := "Moon"
   group := Group.majority [0, 1, 2]
-  writer := 0
+  writers := .single 0
   calls := [ada, bo]
   tag := fun _ => steve.tag
   disk := fun t p => if (p = 0 ∧ 2 ≤ t) ∨ (p = 1 ∧ 5 ≤ t) then steve else moon
-  reserved := fun t => if t = 0 then 0 else 1
+  reserved := fun t p => if t = 0 ∨ p ≠ 0 then 0 else 1
   owner := fun t => if t = 0 then some ada else none
 
 private theorem issued : shop.Issued ada 0 :=
-  ⟨by decide, by decide, rfl, ⟨"Steve", none, rfl⟩, rfl, rfl⟩
+  ⟨by decide, by decide, rfl, ⟨"Steve", none, rfl⟩, by decide,
+    ⟨Tag.initial, ⟨rfl, rfl⟩, rfl⟩, rfl⟩
 
 private theorem durable : shop.Durable where
   boot := by intro p; simp [shop, moon]
-  reserve := by intro i; simp [shop]; split <;> decide
+  reserve := by intro i p; simp [shop]; split <;> split <;> omega
   step := by
     intro t p
     by_cases first : t = 1 ∧ p = 0

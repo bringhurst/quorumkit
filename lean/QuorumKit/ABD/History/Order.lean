@@ -5,8 +5,8 @@ import QuorumKit.Specification.AtomicRegister
 # Where does a read fit between two writes?
 
 Write Steve at tag 7. Bo and Charlie both read Steve. Put the two
-reads just after the write of 7, in invocation order. Either reader
-could have finished first if they overlapped. Follow the ordering
+reads just after the write of 7, in response order. Use the start
+of the call to break a tie in response times. Follow the ordering
 argument in Lynch and Shvartsman, §4.2.
 -/
 
@@ -38,10 +38,13 @@ variable {initial : α} {calls : List (Call α)} (labels : Labels initial calls)
 private def tie (op : Call α) : Nat :=
   match op.access with
   | .write .. => 0
-  | .read .. => op.start + 1
+  | .read reply => (reply.map Prod.fst).getD op.start + 1
+
+private def earlier (a b : Call α) : Prop :=
+  tie a < tie b ∨ (tie a = tie b ∧ a.start < b.start)
 
 private def before (a b : Call α) : Prop :=
-  labels.tag a < labels.tag b ∨ (labels.tag a = labels.tag b ∧ tie a < tie b)
+  labels.tag a < labels.tag b ∨ (labels.tag a = labels.tag b ∧ earlier a b)
 
 private theorem same_start {a b : Call α} (ha : a ∈ calls) (hb : b ∈ calls)
     (same : a.start = b.start) (unique : (calls.map Call.start).Nodup) : a = b := by
@@ -58,14 +61,12 @@ private theorem total (a : Call α) (ha : labels.keep a) (b : Call α) (hb : lab
   by_cases lt : labels.tag a < labels.tag b
   · exact Or.inl (Or.inl lt)
   rcases Tag.cases_le (Tag.le_of_not_lt lt) with equal | less
-  · rcases Nat.lt_trichotomy (tie a) (tie b) with earlier | tied | later
-    · exact Or.inl (Or.inr ⟨equal.symm, earlier⟩)
-    · exfalso
-      apply different
-      cases ax : a.access <;> cases bx : b.access <;> simp [tie, ax, bx] at tied
-      · exact same_start (labels.included _ ha) (labels.included _ hb) tied labels.wellFormed.starts
-      · exact labels.unique a ha ⟨_, _, ax⟩ b hb ⟨_, _, bx⟩ equal.symm
-    · exact Or.inr (Or.inr ⟨equal, later⟩)
+  · have distinct : a.start ≠ b.start := fun same => different
+      (same_start (labels.included _ ha) (labels.included _ hb) same labels.wellFormed.starts)
+    have order : earlier a b ∨ earlier b a := by unfold earlier; omega
+    rcases order with left | right
+    · exact Or.inl (Or.inr ⟨equal.symm, left⟩)
+    · exact Or.inr (Or.inr ⟨equal, right⟩)
   · exact Or.inr (Or.inl less)
 
 private theorem realTime (a : Call α) (ha : labels.keep a) (b : Call α) (hb : labels.keep b)
@@ -75,9 +76,22 @@ private theorem realTime (a : Call α) (ha : labels.keep a) (b : Call α) (hb : 
   | read reply =>
     rcases Tag.cases_le (labels.laterRead a ha b hb prior reply bx) with same | earlier
     · obtain ⟨t, finished, lt⟩ := prior
-      have start := labels.wellFormed.intervals a (labels.included _ ha) t finished
-      refine Or.inr ⟨same, ?_⟩
-      cases ax : a.access <;> simp [tie, ax, bx] <;> omega
+      refine Or.inr ⟨same, Or.inl ?_⟩
+      have later : b.start < tie b := by
+        cases reply with
+        | none => simp [tie, bx]
+        | some pair =>
+          have time := labels.wellFormed.intervals b (labels.included _ hb) pair.1
+            (by simp [Call.finish, bx])
+          simp only [tie, bx, Option.map_some, Option.getD_some]
+          omega
+      apply Nat.lt_of_le_of_lt _ later
+      cases ax : a.access with
+      | write _ _ => simp [tie, ax]
+      | read r =>
+        simp only [Call.finish, ax] at finished
+        simp only [tie, ax, finished, Option.getD_some]
+        omega
     · exact Or.inl earlier
 
 private theorem previous {a b : Call α} (prior : labels.before a b) : labels.tag a ≤ labels.tag b := by
@@ -100,7 +114,7 @@ private theorem reads (op : Call α) (h : op ∈ calls) (t : Nat) (value : α)
 
   refine Or.inr ⟨w, kept, wrote, Or.inr ⟨same, ?_⟩, ?_⟩
   · obtain ⟨_, write⟩ := wrote
-    simp [tie, write, reply]
+    simp [earlier, tie, write, reply]
   · intro other ha written earlier
     have le := labels.previous earlier
     rw [← same] at le
@@ -123,7 +137,7 @@ theorem linearizable (evidence : Labels initial calls) : Linearizable initial ca
     reads := evidence.reads
   }⟩⟩
   · intro op
-    simp [before, Tag.lt_iff]
+    simp [before, earlier, Tag.lt_iff]
   · intro a b c ab bc
     rcases ab with ab | ⟨ab, left⟩ <;> rcases bc with bc | ⟨bc, right⟩
     · left
@@ -131,7 +145,9 @@ theorem linearizable (evidence : Labels initial calls) : Linearizable initial ca
       omega
     · exact Or.inl (bc ▸ ab)
     · exact Or.inl (ab.symm ▸ bc)
-    · exact Or.inr ⟨ab.trans bc, Nat.lt_trans left right⟩
+    · refine Or.inr ⟨ab.trans bc, ?_⟩
+      unfold earlier at *
+      omega
 
 end Labels
 end QuorumKit.ABD.History

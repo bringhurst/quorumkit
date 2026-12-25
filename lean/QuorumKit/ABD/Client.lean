@@ -53,9 +53,22 @@ def acknowledged (group : Group) (id : Request) (tag : Tag) (answers : List Ack)
   group.enough group.propagations (answers.map (·.peer)) &&
     answers.all fun a => decide (a.request = id ∧ a.requested = tag ∧ tag ≤ a.saved)
 
+inductive Writers where
+  | single (peer : Nat)
+  | multi
+  deriving DecidableEq, Repr
+
 /-- A single writer can skip the query. Only that writer may start here. -/
 def singleWrite (writer reserved : Nat) (id : Request) (value : α) : Option (Cell α) :=
   if id.owner = writer then some ⟨Tag.next Tag.initial reserved writer, value⟩ else none
+
+/-- Two writers can both see seven. Give each its own eight and save the
+reservation before copying. See Lynch and Shvartsman, §4.1. -/
+def multiWrite (group : Group) (id : Request) (reserved : Nat) (value : α)
+    (answers : List (Report α)) : Option (Cell α) :=
+  if group.peers.contains id.owner then
+    (select group id answers).map fun best => ⟨Tag.next best.cell.tag reserved id.owner, value⟩
+  else none
 
 inductive Client (α : Type) where
   | querying (id : Request)

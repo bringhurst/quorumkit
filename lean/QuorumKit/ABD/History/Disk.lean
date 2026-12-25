@@ -18,15 +18,28 @@ the last complete image in place. -/
 structure Trace (α : Type) where
   initial : α
   group : Group
-  writer : Nat
+  writers : Writers
   calls : List (Call α)
   tag : Call α → Tag
   disk : Nat → Nat → Cell α
-  reserved : Nat → Nat
+  reserved : Nat → Nat → Nat
   owner : Nat → Option (Call α)
 
 namespace Trace
 variable {α : Type} (log : Trace α)
+
+/-- A query uses one request and reports from this call. Writers query
+before reserving. Readers copy the selected pair before returning it. -/
+def Queried (op : Call α) (untilTime : Nat) (id : Request) (cell : Cell α) : Prop :=
+  ∃ answers best, select log.group id answers = some best ∧ best.cell = cell ∧
+    ∀ r ∈ answers, ∃ t, op.start ≤ t ∧ t ≤ untilTime ∧ log.disk t r.peer = r.cell
+
+/-- A single writer starts with its own durable counter. With several
+writers, a query also puts a floor under the next reservation. -/
+def Basis (w : Call α) (t : Nat) (seen : Tag) : Prop :=
+  match log.writers with
+  | .single peer => (log.tag w).writer = peer ∧ seen = Tag.initial
+  | .multi => ∃ id value, id.owner = (log.tag w).writer ∧ log.Queried w t id ⟨seen, value⟩
 
 /-- The writer saves its new counter before any copy of this pair can escape.
 The event identifies the call even if the response is lost. -/
@@ -35,8 +48,37 @@ structure Issued (w : Call α) (t : Nat) : Prop where
   started : w.start ≤ t
   assigned : log.owner t = some w
   writes : ∃ value, w.Writes value
-  fresh : log.tag w = Tag.next Tag.initial (log.reserved t) log.writer
-  stored : log.reserved (t + 1) = (log.tag w).counter
+  eligible : (log.tag w).writer ∈ log.group.peers
+  fresh : ∃ seen, log.Basis w t seen ∧
+    log.tag w = Tag.next seen (log.reserved t (log.tag w).writer) (log.tag w).writer
+  stored : log.reserved (t + 1) (log.tag w).writer = (log.tag w).counter
+
+/-- A successful multi-writer allocation and the host's save give the
+same reservation evidence used to trace a late copy. -/
+theorem issue_multi {w : Call α} {t : Nat} {id : Request} {value : α}
+    {answers : List (Report α)} (mode : log.writers = .multi)
+    (member : w ∈ log.calls) (started : w.start ≤ t) (assigned : log.owner t = some w)
+    (writes : w.Writes value)
+    (reports : ∀ r ∈ answers, ∃ s, w.start ≤ s ∧ s ≤ t ∧ log.disk s r.peer = r.cell)
+    (allocated : multiWrite log.group id (log.reserved t id.owner) value answers =
+      some ⟨log.tag w, value⟩)
+    (saved : log.reserved (t + 1) id.owner = (log.tag w).counter) : log.Issued w t := by
+  unfold multiWrite at allocated
+  split at allocated
+  · rename_i eligible
+    obtain ⟨best, chosen, result⟩ := Option.map_eq_some_iff.mp allocated
+    have tag := congrArg Cell.tag result
+    have writer : id.owner = (log.tag w).writer := congrArg Tag.writer tag
+    refine ⟨member, started, assigned, ⟨value, writes⟩, ?_, ?_, ?_⟩
+    · rw [← writer]
+      exact List.contains_iff_mem.mp eligible
+    · refine ⟨best.cell.tag, ?_, ?_⟩
+      · simp only [Basis, mode]
+        exact ⟨id, best.cell.value, writer, answers, best, chosen, rfl, reports⟩
+      · rw [← writer]
+        exact tag.symm
+    · rwa [← writer]
+  · contradiction
 
 def Origin (t : Nat) (cell : Cell α) : Prop :=
   cell = Cell.initial log.initial ∨
@@ -52,17 +94,17 @@ def Message (t : Nat) (cell : Cell α) : Prop :=
 leave the disk alone. Each incoming pair has a genuine source. -/
 structure Durable [DecidableEq α] : Prop where
   boot : ∀ p, log.disk 0 p = Cell.initial log.initial
-  reserve : ∀ i, log.reserved i ≤ log.reserved (i + 1)
+  reserve : ∀ i p, log.reserved i p ≤ log.reserved (i + 1) p
   step : ∀ t p, log.disk (t + 1) p = log.disk t p ∨
     ∃ cell, log.Message t cell ∧ (log.disk t p).install cell = some (log.disk (t + 1) p)
 
 variable {log} [DecidableEq α] (run : log.Durable)
 include run
 
-theorem reserved_mono {i j : Nat} (prior : i ≤ j) : log.reserved i ≤ log.reserved j := by
+theorem reserved_mono (p : Nat) {i j : Nat} (prior : i ≤ j) : log.reserved i p ≤ log.reserved j p := by
   induction prior with
   | refl => exact Nat.le_refl _
-  | step _ ih => exact Nat.le_trans ih (run.reserve _)
+  | step _ ih => exact Nat.le_trans ih (run.reserve _ p)
 
 theorem monotone (peer : Nat) {i j : Nat} (prior : i ≤ j) :
     (log.disk i peer).tag ≤ (log.disk j peer).tag := by
@@ -97,19 +139,25 @@ theorem provenance (t peer : Nat) : log.Origin t (log.disk t peer) := by
       · exact Or.inr ⟨w, i, by omega, issue, written, tag⟩
 
 theorem writer_order {a b : Call α} {i j : Nat} (first : log.Issued a i)
-    (second : log.Issued b j) (prior : i < j) : (log.tag a).counter < (log.tag b).counter := by
-  have saved := reserved_mono run (show i + 1 ≤ j from prior)
-  rw [first.stored] at saved
-  rw [second.fresh]
-  simp only [Tag.next]
+    (second : log.Issued b j) (same : (log.tag a).writer = (log.tag b).writer)
+    (prior : i < j) : (log.tag a).counter < (log.tag b).counter := by
+  have saved := reserved_mono run (log.tag a).writer (show i + 1 ≤ j from prior)
+  rw [first.stored, same] at saved
+  obtain ⟨_, _, fresh⟩ := second.fresh
+  have next := congrArg Tag.counter fresh
+  simp only [Tag.next] at next
   omega
 
 theorem unique_write {a b : Call α} {i j : Nat} (first : log.Issued a i)
     (second : log.Issued b j) (same : log.tag a = log.tag b) : a = b := by
   rcases Nat.lt_trichotomy i j with earlier | rfl | later
-  · exact absurd (writer_order run first second earlier) (by rw [same]; exact Nat.lt_irrefl _)
+  · have lt := writer_order run first second (congrArg Tag.writer same) earlier
+    rw [same] at lt
+    exact absurd lt (Nat.lt_irrefl _)
   · exact Option.some.inj (first.assigned.symm.trans second.assigned)
-  · exact absurd (writer_order run second first later) (by rw [same]; exact Nat.lt_irrefl _)
+  · have lt := writer_order run second first (congrArg Tag.writer same.symm) later
+    rw [same] at lt
+    exact absurd lt (Nat.lt_irrefl _)
 
 end Trace
 end QuorumKit.ABD.History

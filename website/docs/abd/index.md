@@ -135,22 +135,49 @@ accounts for both Ada and Bo.
    go up. The query picks at least that number.
 3. [Give each call a place][order]. Put the writes in number order.
    Put Bo's read just after the write of Steve. Put readers of the
-   same number in the order they arrived.
+   same tag in the order they got their answers. Break a tie by start time.
 4. [Check the account][proof]. A later read can see the same number.
    A later write must take a higher one. The order respects real time
    and explains the name on every completed read.
 
+## What if Bo can write too?
+
+Both writers ask the doors for the largest tag. Both see zero. Ada
+writes *Steve* with `(1, 0)`. Bo writes *Shirley* with `(1, 1)`. Let
+Bo get his receipt first. What does Charlie read after Ada gets hers?
+
+```sh
+lake build HistoryTests.Writers
+```
+
+[Follow the race][writers]. At event five, C has already saved Shirley.
+It can still acknowledge Ada's request for Steve. Both calls finish.
+Charlie's query reaches A and C. Both tags have counter one. The second
+part is the writer number, so Charlie copies **Shirley**.
+
+The [writer rule][client] takes the larger of the highest counter it
+saw and its own last reservation, then adds one. Why save the local
+counter too? An earlier packet from this writer can still be on the
+way. A restart must never give that number a second meaning.
+
+The [reservation proof][disk] uses the writer number to find a single
+durable counter. The [real-time proof][proof] uses the shared door again.
+If Bo had started after Ada finished, his query would have found at
+least her tag. He would have needed counter two or higher. See
+[Lynch and Shvartsman, §§4.1–4.2][mw].
+
 ## What does the theorem assume?
 
 `QuorumKit.ABD.History.Trace.linearizable` covers finite client histories
-of one fixed register with one writer. Calls by one client run in order.
+of one fixed register with a fixed writer policy. Calls by one client run in order.
 After a crash a client with an outstanding request starts a fresh session.
 Each reservation survives a restart. A server keeps its last complete
 image. Each report and acknowledgment describes a real observation during
 the call. The proof allows old copies to arrive late.
 
 The proof uses no clock. To finish, a reader needs replies from enough
-servers on **both** trips. A writer that owns the counter needs one trip.
+servers on **both** trips. A sole writer needs one trip. Each writer
+in the multi-writer model needs two.
 With a majority reachable, working disks and eventual delivery of retries
 and replies, even a server that has moved on to Shirley can help Bo finish.
 A partition can leave him waiting.
@@ -222,6 +249,9 @@ want to pick a winner that nobody else can replace?
 [spec]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AtomicRegister.lean
 [broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/ABD.lean
 [working]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Sign.lean
+[writers]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Writers.lean
+[client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Client.lean
+[mw]: https://groups.csail.mit.edu/tds/papers/Lynch/FTCS97.pdf
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Disk.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Read.lean
 [order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Order.lean
