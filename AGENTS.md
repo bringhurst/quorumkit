@@ -237,6 +237,41 @@ machine only after the vote survives a crash.
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
 
+## Require hybrid post-quantum cryptography
+
+What if someone records today's traffic and reads it years from now?
+For peer connections use TLS 1.3 with `X25519MLKEM768`. Allow
+`SecP384r1MLKEM1024` for deployments that need the larger parameter set.
+Use the [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024) groups.
+Exclude P-256, including `SecP256r1MLKEM768`, from the project profile.
+
+Configure only the allowed groups. Check what the peers negotiated before
+sending application data. Apply the same rule on reconnect and resumption.
+Refuse classical fallback, PSK-only resumption and early data. Keep TLS
+libraries patched. See the OpenSSL advisories on [group selection][groups]
+and [Suite B][suite-b]. Test both allowed groups and a peer with no match.
+
+The host owns the transport. Authenticate both peers, check their identities
+against the roster and require post-quantum protection through the trust
+chain. Prefer hybrid authentication. Preserve stock braft packets and disk
+formats. Protect the connection outside the adapter.
+
+Ada checks her receipt offline. BPCon v1 uses Ed25519 alone and has no
+post-quantum protection. For new evidence require **both** Ed25519 and
+[ML-DSA-65 or ML-DSA-87][signatures]. Bind both keys to one voter and
+check both signatures on the same versioned statement, including the
+roster, message kind and voter. Reject either key repeated across seats,
+a missing or invalid signature, an old format or an unavailable provider.
+Test each refusal and check the same fixtures across languages.
+
+Use maintained libraries. Keep signing keys with the host and separate
+keys by purpose. Never deploy example keys. Check sizes before allocation.
+Keep disk checksums out of authentication decisions.
+
+[groups]: https://openssl-library.org/news/secadv/20260313.txt
+[suite-b]: https://openssl-library.org/news/secadv/20261117.txt
+[signatures]: https://csrc.nist.gov/pubs/fips/204/final
+
 ## Write for the next reader
 
 Use the direct style of the Linux kernel mailing list (LKML) in all prose.
