@@ -47,6 +47,8 @@ has an in-memory disk that lasts until the group closes. `LateSale` gives
 the first order one millisecond. Does it show up on the next read?
 Try [the same sale in Python](../raft/python.md) with an installed wheel.
 
+[Build a Rust till](../raft/rust.md) and link the packaged crate to the SDK.
+
 To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
 To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.

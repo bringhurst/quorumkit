@@ -10,7 +10,7 @@ Pick a language below to follow the vote or run the whole shop.
 | [C++](cpp/include/quorumkit/) | [Raft driver](cpp/include/quorumkit/raft/driver.hpp) | [Elect a leader](../website/docs/tutorials/first-replica.md) |
 | [Java](java/) | [Raft simulation](java/src/main/java/org/quorumkit/raft/Simulation.java) | [Crash the leader](../website/docs/java/lost-leader.md) |
 | [Python](python/) | [Raft simulation](python/src/quorumkit/raft.py) | [Count two sales](python/examples/till.py) |
-| [Rust](rust/) | [ABD register rules](rust/src/abd.rs) | [Read the sign](rust/examples/sign.rs) |
+| [Rust](rust/) | [Raft simulation](rust/src/raft.rs) | [Replay the sales](rust/examples/till.rs) |
 
 [Build the SDK](../website/docs/how-to/build-and-test.md) from the same
 checkout as your application binding. Each language keeps its own examples.

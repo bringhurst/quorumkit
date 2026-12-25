@@ -50,7 +50,7 @@ jobs:
           cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
-      - name: Run the Rust sign from the packaged crate
+      - name: Run the Raft shop and ABD sign from the packaged Rust crate
         run: ./api/rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
       - name: Run adapter simulations
         run: |
