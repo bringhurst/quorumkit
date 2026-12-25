@@ -201,8 +201,9 @@ separate decisions if we take them on.
   Check integers before conversion and cap reply iterators. The host sets
   `QUORUMKIT_NATIVE` to the absolute library path. Run `python/test.sh`
   with the installed library directory to check the wheel in isolation.
-- `cpp/src/abd/` owns the register's client, server and disk generation.
-  Persist the local pair and both counters before releasing a step.
+- `cpp/src/abd/register.cpp` holds the store lease and publishes the image
+  from `ABD.Native.frame`. Keep the client, server and records in Lean.
+  Map the released step to typed C++ packets and results.
 - `rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
   private and document the lifetime of each pointer. Run `rust/test.sh`
   with the installed library directory. It builds `examples/sign.rs`

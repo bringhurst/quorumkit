@@ -217,6 +217,12 @@ void WriterPolicy() {
   Disk b;
   Disk c;
   const Options multi{"sign", 1, 3, std::nullopt, "Moon"};
+
+  // Only nullopt selects the multi-writer policy. Reject a peer number
+  // that would turn into that policy at the C boundary.
+  Reject<std::invalid_argument>([&] { Register::Create({"sign", 1, 3, UINT64_MAX, "Moon"}, b); });
+  assert(!b.image);
+
   {
     auto single = Register::Create(Shop(0), a);
     auto writer = Register::Create(multi, b);
