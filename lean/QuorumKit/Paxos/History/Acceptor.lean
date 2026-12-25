@@ -151,6 +151,16 @@ theorem Recorded.one_vote (run : Recorded log) {s : Slot} {p q : Vote α}
       · exact ih old other same
     · exact ih (by simpa [here] using first) (by simpa [here] using second) same
 
+/-- If B once replied to an accept, its current vote covers that ballot.
+At the same ballot the saved entry must still be the one B signed off on. -/
+theorem Recorded.covered (run : Recorded log) {s : Slot} {v : Vote α}
+    (sent : (s, v) ∈ log.votes) :
+    ∃ w, log.disk.accepted s = some w ∧ v.ballot ≤ w.ballot ∧
+      w.ballot ≤ log.disk.promised ∧ (v.ballot = w.ballot → v = w) := by
+  obtain ⟨w, found, lower⟩ := run.sound.covers s v sent
+  obtain ⟨saved, upper⟩ := run.sound.latest s w found
+  exact ⟨w, found, lower, upper, run.one_vote sent saved⟩
+
 /-- A promise reports a real, lower vote whenever the slot is occupied.
 Every lower vote in the entire history was already covered at that cut. -/
 structure Report (log : Local α) (b : Ballot) (image : Acceptor α) : Prop where

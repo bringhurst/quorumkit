@@ -165,6 +165,16 @@ private theorem issued : Legal profile (next profile) := by
   have ready := recovered profile
   cases profile <;> exact .step ready (.issue 2 bo _ (second _) "Bo" rfl rfl rfl)
 
+-- Rotate A's journal just before the checkpoint. Three changes recover
+-- the whole suffix. B's journal contains no vote for Bo yet.
+example : Journal.recover ((sold profile).disk 0) [[.install paid], [.promise 6, .vote 2 bo]] =
+    some ((next profile).disk 0) := by
+  exact (voted profile).resume (issued profile) _ rfl
+
+example : Journal.recover ((sold profile).disk 1) [[.promise 6], [.install paid]] =
+    some ((next profile).disk 1) := by
+  exact (voted profile).resume (issued profile) _ rfl
+
 example : (issued profile).refines.reached.execution.Applied ["Ada"] := by
   obtain ⟨known, orders, delivery, equal⟩ := (issued profile).refines.current 0
   change paid = _ at equal
