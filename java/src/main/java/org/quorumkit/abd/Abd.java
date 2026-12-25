@@ -48,6 +48,18 @@ public record Abd(String group, int size, int writer, String encoding) {
     return new Abd(group, size, writer, "bytes");
   }
 
+  /// Run all peers on this thread with a fixed schedule seed of zero. Pass a seed to
+  /// [Simulation#Simulation] to vary the packet delays.
+  ///
+  /// @param <T> type of the stored value
+  /// @param initial name before the first write
+  /// @param codec agreed encoding of names
+  /// @return a simulation with one fresh disk per peer
+  /// @throws IOException if the initial images cannot be saved
+  public <T> Simulation<T> simulate(T initial, Codec<T> codec) throws IOException {
+    return new Simulation<>(this, 0, initial, codec);
+  }
+
   /// Create a peer on the calling platform thread. Use a fresh store and a new register name.
   ///
   /// @param <T> type of value on the sign

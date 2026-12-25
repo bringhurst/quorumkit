@@ -39,6 +39,9 @@ machine only after the vote survives a crash.
   in `java/native/abd/` and save it from Java before releasing the step.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
+- `org.quorumkit.internal.PacketSchedule` orders simulated packets for
+  ABD and Paxos. Give each group a clock and a delay stream. Leave disk
+  state, retries and the meaning of a receipt with the protocol.
 
 ## Write for the next reader
 
