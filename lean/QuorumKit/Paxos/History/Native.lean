@@ -10,6 +10,45 @@ lookup give us the same proposal as sending all the commands to Lean?
 
 namespace QuorumKit.Paxos.History
 
+/-- The host keeps the bytes. Two ballots and one entry comparison tell
+Lean whether the vote in this slot is exactly the incoming vote. -/
+private theorem same_vote {α : Type} [DecidableEq α] (old : Option (Vote α)) (v : Vote α) :
+    (decide ((old.map Vote.ballot).getD 0 = v.ballot) && decide (old.map Vote.value = some v.value)) =
+      decide (old = some v) := by
+  cases old with
+  | none => simp
+  | some w =>
+    cases w
+    cases v
+    simp
+
+/-- Does the native reply need a new save? Check the host's window and
+promise floor. Within those limits use the complete disk as the reference:
+`Compact.accept` must succeed and `Journal.vote` names the exact change. -/
+theorem check_vote {α σ : Type} [DecidableEq α] (disk : Compact α σ) (cut slot : UInt64)
+    (atCut : disk.checkpoint.cut = cut.toNat) (v : Vote α) :
+    let s := slot.toNat
+    let old := disk.suffix.accepted s
+    let previous := (old.map Vote.ballot).getD 0
+    let same := decide (old.map Vote.value = some v.value)
+    Native.checkVote cut slot disk.suffix.promised previous v.ballot same =
+      Native.actionCode (if s > disk.checkpoint.cut + 65536 ∨ s ≥ 2^63 ∨ previous > disk.suffix.promised
+        then .refuse
+        else match disk.accept s v with
+          | none => .refuse
+          | some _ => if (Journal.vote disk s v).isEmpty then .reply else .save) := by
+  dsimp only [Native.checkVote, Journal.checkVote]
+  rw [← atCut, same_vote]
+  split
+  · rfl
+  · by_cases live : disk.checkpoint.cut < slot.toNat
+    · simp only [Compact.accept, live, true_and, ↓reduceIte, Acceptor.accept, decide_eq_true_eq]
+      split
+      · unfold Journal.vote
+        split <;> rfl
+      · rfl
+    · simp [live, Compact.accept]
+
 variable {α : Type} (command : Peer → α)
 
 private def lookupVote (vote : Vote Peer) : Vote α :=

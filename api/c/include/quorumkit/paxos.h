@@ -27,9 +27,17 @@ bool quorumkit_paxos_valid(quorumkit_paxos_configuration group);
 // accepted ballot and command from that disk image.
 bool quorumkit_paxos_prepare(uint64_t promised, uint64_t ballot);
 
-// Also save the vote in this slot with the promise. Use zero for an empty
-// slot. For an equal ballot, compare the entire command to detect a retry.
-bool quorumkit_paxos_accept(uint64_t promised, uint64_t previous, uint64_t ballot, bool same_value);
+typedef enum {
+  QUORUMKIT_PAXOS_REFUSE,  // Do not acknowledge this vote.
+  QUORUMKIT_PAXOS_REPLY,   // A previous save covers this reply.
+  QUORUMKIT_PAXOS_SAVE     // Save the vote and raise the promise before replying.
+} quorumkit_paxos_vote_action;
+
+// B has a checkpoint through cut. Check the next 65,536 slots through
+// INT64_MAX. Use cut zero for a full log and previous zero for an empty
+// slot. Compare the whole entry, including its tag and any marker origin.
+quorumkit_paxos_vote_action quorumkit_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised,
+                                                       uint64_t previous, uint64_t ballot, bool same_entry);
 
 typedef struct {
   uint64_t peer;

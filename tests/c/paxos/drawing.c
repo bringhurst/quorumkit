@@ -8,7 +8,7 @@ static void takeover(void) {
   const quorumkit_paxos_configuration group = {5, 4, 2};
   assert(quorumkit_paxos_valid(group));
   assert(quorumkit_paxos_prepare(0, 1));
-  assert(quorumkit_paxos_accept(1, 0, 1, false));
+  assert(quorumkit_paxos_check_vote(0, 1, 1, 0, 1, false) == QUORUMKIT_PAXOS_SAVE);
   assert(!quorumkit_paxos_learned(group, 1));
   assert(quorumkit_paxos_learned(group, 3));
 
@@ -24,7 +24,7 @@ static void takeover(void) {
   replies[1].accepted_ballot = 0;
   assert(quorumkit_paxos_select(group, 2, replies, 4, &source));
   assert(source == group.size);
-  assert(!quorumkit_paxos_accept(2, 1, 1, true));
+  assert(quorumkit_paxos_check_vote(0, 1, 2, 1, 1, true) == QUORUMKIT_PAXOS_REFUSE);
 }
 
 static void delayed_replies(void) {
@@ -80,8 +80,27 @@ static void all_quorums(void) {
   }
 }
 
+// B votes in slot 9 and loses its reply. Only a matching retry at
+// the current promise can reuse that save. A checkpoint closes slot 9.
+static void retry(void) {
+  assert(quorumkit_paxos_check_vote(1, 9, 0, 0, 0, true) == QUORUMKIT_PAXOS_REFUSE);
+  assert(quorumkit_paxos_check_vote(1, 9, 8, 8, 8, false) == QUORUMKIT_PAXOS_REFUSE);
+  assert(quorumkit_paxos_check_vote(1, 9, 8, 8, 8, true) == QUORUMKIT_PAXOS_REPLY);
+  assert(quorumkit_paxos_check_vote(1, 9, 9, 8, 8, true) == QUORUMKIT_PAXOS_REFUSE);
+  assert(quorumkit_paxos_check_vote(1, 9, 9, 8, 9, true) == QUORUMKIT_PAXOS_SAVE);
+  assert(quorumkit_paxos_check_vote(1, 9, 8, 9, 9, true) == QUORUMKIT_PAXOS_REFUSE);
+  assert(quorumkit_paxos_check_vote(9, 9, 8, 0, 9, false) == QUORUMKIT_PAXOS_REFUSE);
+
+  assert(quorumkit_paxos_check_vote(9, 9 + 65536, 8, 0, 9, false) == QUORUMKIT_PAXOS_SAVE);
+  assert(quorumkit_paxos_check_vote(9, 9 + 65537, 8, 0, 9, false) == QUORUMKIT_PAXOS_REFUSE);
+  assert(quorumkit_paxos_check_vote(INT64_MAX - 1, INT64_MAX, 0, 0, UINT64_MAX, false) == QUORUMKIT_PAXOS_SAVE);
+  assert(quorumkit_paxos_check_vote(INT64_MAX, UINT64_C(1) << 63, 0, 0, 1, false) == QUORUMKIT_PAXOS_REFUSE);
+  assert(quorumkit_paxos_check_vote(UINT64_MAX, 1, 0, 0, 1, false) == QUORUMKIT_PAXOS_REFUSE);
+}
+
 int main(void) {
   takeover();
+  retry();
   delayed_replies();
   all_quorums();
 
@@ -92,10 +111,6 @@ int main(void) {
   assert(quorumkit_paxos_learned((quorumkit_paxos_configuration){64, 64, 1}, UINT64_C(1) << 63));
 
   assert(!quorumkit_paxos_prepare(8, 8));
-  assert(!quorumkit_paxos_accept(0, 0, 0, true));
-  assert(!quorumkit_paxos_accept(8, 8, 8, false));
-  assert(quorumkit_paxos_accept(8, 8, 8, true));
-  assert(quorumkit_paxos_accept(8, 7, 9, false));
-  assert(!quorumkit_paxos_accept(8, 9, 9, true));
+
   return 0;
 }

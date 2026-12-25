@@ -21,6 +21,24 @@ inductive Change (α σ : Type) where
   | install (copy : Checkpoint σ)
   deriving DecidableEq, Repr
 
+/-- B can answer a retry from an earlier save. Every new vote needs
+one record before the reply can leave. -/
+inductive Action where
+  | refuse
+  | reply
+  | save
+  deriving DecidableEq, Repr
+
+/-- The host compares the entries, including the tag and marker origin.
+Use the same 65,536-slot window after every checkpoint. -/
+def checkVote (cut s : Slot) (promised previous ballot : Ballot) (sameEntry : Bool) : Action :=
+  if s > cut + 65536 ∨ s ≥ 2^63 ∨ previous > promised then .refuse
+  else
+    let sameVote := decide (previous = ballot) && sameEntry
+    if cut < s ∧ canAccept promised previous ballot sameVote then
+      if promised = ballot ∧ sameVote then .reply else .save
+    else .refuse
+
 variable {α σ : Type} [DecidableEq α]
 
 def start (initial : σ) : Compact α σ := ⟨⟨0, initial⟩, {}⟩

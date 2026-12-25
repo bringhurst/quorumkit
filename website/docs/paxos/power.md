@@ -68,8 +68,20 @@ previous image. Check the floor and all eight votes.
 Now give B a vote in slot 10 while it downloads a checkpoint through
 slot 9. [Save the vote first][journal-cases]. The checkpoint closes the
 first nine slots. Replaying that installation keeps slot 10 and B's
-latest promise. Repeat the accept. Can B answer from the earlier save?
-Raise the promise to 5 and try again. B must now refuse ballot 4.
+latest promise.
+
+## Does B have to write that vote twice?
+
+Drop B's reply for slot 10. A sends the same request again. B compares
+both entries, including the original ballot on a read marker. Pass that
+comparison and the ballots to [`quorumkit_paxos_check_vote`][vote].
+At ballot 4 B can answer from its earlier save. Raise the promise to 5
+and try again. B must now refuse ballot 4. A vote for the same order
+at ballot 5 needs a new save.
+
+[The proof][vote-proof] checks all three answers against the full entry.
+`Compact.accept` checks the vote. `Journal.vote` gives the list of changes
+B needs to save. A retry that passes both checks has an empty list.
 
 [Run.replay][journal-proof] covers every point in the shop's history.
 Each peer recovers the same disk from its journal as it does from the
@@ -366,6 +378,8 @@ The test keeps every command and receipt. It checks votes on disk and
 compares each applied order with that history. Try dropping `--long`
 for the 197-slot run in the regular test suite.
 
+[vote]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h
+[vote-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Native.lean
 [journal]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Journal.lean
 [journal-cases]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Journal.lean
 [journal-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Journal.lean

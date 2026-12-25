@@ -173,11 +173,11 @@ class Driver::State {
         break;
       case Kind::kAccept: {
         const auto result = Accept(message.slot, message.ballot, message.entry);
-        if (result == Acceptance::kNew) {
+        if (result == QUORUMKIT_PAXOS_SAVE) {
           Persist();
         }
 
-        if (result != Acceptance::kRejected) {
+        if (result != QUORUMKIT_PAXOS_REFUSE) {
           Send(step, peer, {Kind::kAccepted, message.ballot, message.slot});
         } else if (disk_.promised > message.ballot) {
           Send(step, peer, {Kind::kPreempted, disk_.promised});
@@ -381,24 +381,15 @@ class Driver::State {
   // before it can vote or hold a decision that far ahead.
   bool OpenSlot(Slot slot) const { return checkpoint_.cut < slot && slot <= LastOpenSlot(checkpoint_.cut); }
 
-  enum class Acceptance { kRejected, kRepeat, kNew };
-
-  Acceptance Accept(Slot slot, Ballot ballot, const Entry& entry) {
-    if (!OpenSlot(slot)) {
-      return Acceptance::kRejected;
-    }
-
+  quorumkit_paxos_vote_action Accept(Slot slot, Ballot ballot, const Entry& entry) {
     const auto old = disk_.accepted.find(slot);
     const bool present = old != disk_.accepted.end();
     const auto previous = present ? old->second.ballot : 0;
-    if (!quorumkit_paxos_accept(disk_.promised, previous, ballot, present && old->second.entry == entry)) {
-      return Acceptance::kRejected;
-    }
+    const bool same = present && old->second.entry == entry;
 
-    // B saved Steve and lost the reply. The rule checked the current
-    // promise and the whole entry. The earlier save still covers B's vote.
-    if (previous == ballot) {
-      return Acceptance::kRepeat;
+    const auto action = quorumkit_paxos_check_vote(checkpoint_.cut, slot, disk_.promised, previous, ballot, same);
+    if (action != QUORUMKIT_PAXOS_SAVE) {
+      return action;
     }
 
     Observe(ballot);
@@ -407,7 +398,7 @@ class Driver::State {
 
     // The owner can only send accepts after fetching its whole quorum.
     pages_.reset();
-    return Acceptance::kNew;
+    return action;
   }
 
   void Collect(Step& step, Peer peer, Message message) {
@@ -562,7 +553,7 @@ class Driver::State {
   }
 
   void Issue(Step& step, Slot slot, const Entry& entry, SendTime when) {
-    if (Accept(slot, ballot_, entry) != Acceptance::kNew) {
+    if (Accept(slot, ballot_, entry) != QUORUMKIT_PAXOS_SAVE) {
       throw std::logic_error("The proposer lost its own ballot");
     }
 
