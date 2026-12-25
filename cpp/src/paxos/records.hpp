@@ -30,6 +30,33 @@ struct Disk {
   Votes accepted;
 };
 
+// One group uses one application format. The state includes the receipts
+// through cut. Each voter owns the promise and votes in its own suffix.
+struct Checkpoint {
+  Slot cut = 0;
+  std::string state;
+};
+
+struct Generation {
+  uint64_t number;
+  Checkpoint checkpoint;
+  Disk suffix;
+};
+
+inline constexpr std::size_t kMaxFormatBytes = 255;
+inline constexpr std::size_t kMaxStateBytes = 8 * 1024 * 1024;
+
+// Add the format, generation, cut, state, body length and checksum to
+// the space for a full vote table. Both names have a four-byte length.
+inline constexpr std::size_t kMaxGenerationBytes =
+    kMaxImageBytes + 4 + kMaxFormatBytes + 8 + 8 + 4 + kMaxStateBytes + 4 + 8;
+
+// Stage the replacement from the current disk. Keep the old generation
+// live until the store finishes publishing all the new bytes.
+std::string EncodeGeneration(const Options& options, std::string_view format, uint64_t number,
+                             const Checkpoint& checkpoint, const Disk& disk);
+Generation RecoverGeneration(const Options& options, std::string_view format, std::string_view image);
+
 enum class Kind : uint8_t { kPrepare, kPromise, kAccept, kAccepted, kDecision, kPreempted };
 
 struct Message {

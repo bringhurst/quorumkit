@@ -48,6 +48,8 @@ machine only after the vote survives a crash.
   died after rename. `internal.FileLease` locks a separate file across image
   replacements. The register and Paxos stores own their image formats.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
+  `records.cpp` packs a checkpoint, promise and suffix into one generation.
+  Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
   the latest complete image. A driver borrows the store until close.
   Match a fresh read by group, slot and original ballot. Apply through
