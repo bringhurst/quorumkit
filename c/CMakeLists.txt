@@ -46,6 +46,7 @@ add_library(quorumkit_native SHARED
   src/runtime/initialize.c
   src/abd/register.c
   src/paxos/ballot.c
+  src/paxos/fast.c
   src/paxos/ring.c
   src/raft/replica.c
 )
@@ -64,7 +65,7 @@ target_include_directories(quorumkit_native SYSTEM PRIVATE "${lean_prefix}/inclu
 target_link_libraries(quorumkit_native PRIVATE "${lean_archive}" "${lean_runtime}" Threads::Threads)
 
 # All protocols share one Lean runtime and one process initializer.
-foreach(protocol Abd Paxos RingPaxos Raft)
+foreach(protocol Abd Paxos FastPaxos RingPaxos Raft)
   string(TOLOWER "${protocol}" name)
   add_library(quorumkit_${name}_c INTERFACE)
   set_target_properties(quorumkit_${name}_c PROPERTIES EXPORT_NAME ${protocol}C)
@@ -99,7 +100,8 @@ if(QUORUMKIT_INSTALL)
     set_target_properties(quorumkit_native PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
-  install(TARGETS quorumkit_native quorumkit_abd_c quorumkit_paxos_c quorumkit_ringpaxos_c quorumkit_raft_c
+  install(TARGETS quorumkit_native quorumkit_abd_c quorumkit_paxos_c quorumkit_fastpaxos_c
+                  quorumkit_ringpaxos_c quorumkit_raft_c
           EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
   install(FILES "${lean_runtime}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")

@@ -164,7 +164,47 @@ messages. The proof covers safety. This shop recovers with a full
 classic prepare. Progress needs a stable coordinator, working disks and
 enough replies for that prepare and a classic decision.
 
+## Ask the cashier in C
+
+What happens if A and C both voted for Steve and used different
+buffers? [The C caller][caller] passes the whole name in each reply.
+[Lean][binding] compares the bytes. Link `QuorumKit::FastPaxosC` and
+include [`quorumkit/paxos/fast.h`][header]. Try the same drawing:
+
+```sh
+./test.sh
+.lake/build/smoke-cmake/fast_paxos_c
+```
+
+The program tries 243 ways to fill five disks with Steve, Shirley or
+no vote. Hide two voters and try both customer orders. In 440 of the
+4,860 recoveries someone already owns the drawing. Every one of those
+recoveries must pick that name.
+
+Use one group of 1 to 64 voters. The host checks the group identity,
+authenticates each sender and keeps one writer on each disk. Commands
+can hold 0 to 1,024 bytes, including zero bytes inside a name.
+
+1. Use `quorumkit_paxos_fast_prepare` at the coordinator first, then
+   at the other voters. Save each promise before sending it.
+2. Call `quorumkit_paxos_fast_invite` once with the first complete
+   prepare. A successful call can give you a pointer to the fresh
+   command or to one of the replies. [Check the lookup][lookup].
+   Copy the command before releasing those buffers. A null pointer
+   opens the round to direct proposals. An empty command has a pointer
+   and a length of zero.
+3. Each voter checks `quorumkit_paxos_fast_cast` with the invitation
+   for this round and the command it heard. Save a successful vote
+   before answering. A restart needs both the promise and the vote.
+4. Use `quorumkit_paxos_fast_learned` with one mask per round and
+   command. Repeated replies set the same bit. Never add a vote for
+   Shirley to Steve's mask.
+
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
+[caller]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/fast.c
+[header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/fast.h
+[binding]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Native/Fast.lean
+[lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Native.lean
 [replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/FastDrawing.lean
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Steps.lean
 [invitation]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Invitation.lean

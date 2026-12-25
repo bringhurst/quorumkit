@@ -4,6 +4,7 @@ import QuorumKit
 import QuorumKit.ABD.History
 import QuorumKit.Foundation.Overlap
 import QuorumKit.Paxos.History
+import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
@@ -28,7 +29,7 @@ private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
 
-  if source == `QuorumKit && target == `QuorumKit.Paxos.Native.Ring then true
+  if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if foundation source then foundation target
   else if specification source then foundation target || specification target
@@ -63,6 +64,9 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Paxos.Ring `QuorumKit.Paxos.Native.Ring
 #guard allowedImport `QuorumKit.Paxos.History.Ring `QuorumKit.Paxos.History.Reachable
 
+#guard allowedImport `QuorumKit `QuorumKit.Paxos.Native.Fast
+#guard allowedImport `QuorumKit.Paxos.Native.Fast `QuorumKit.Paxos.Fast
+#guard !allowedImport `QuorumKit.Paxos.Native.Fast `QuorumKit.Paxos.History.Fast
 #guard !allowedImport `QuorumKit `QuorumKit.Paxos.Fast
 #guard !allowedImport `QuorumKit `QuorumKit.Paxos.History.Fast
 #guard !allowedImport `QuorumKit.Paxos `QuorumKit.Paxos.Fast
