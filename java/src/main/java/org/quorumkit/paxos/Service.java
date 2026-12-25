@@ -98,8 +98,9 @@ final class Service<S, R> {
             machine.initialState(),
             BYTES,
             (state, bytes) -> machine.apply(state, machine.commands().decode(bytes.clone())));
+    var application = machine.snapshots().map(rule::snapshotsWith).orElse(rule);
     var service = new Service<S, R>(group, peer, transport);
-    Thread.ofPlatform().name("quorumkit-paxos-" + peer).start(() -> service.run(open, rule));
+    Thread.ofPlatform().name("quorumkit-paxos-" + peer).start(() -> service.run(open, application));
     try {
       service.started.join();
     } catch (CompletionException failure) {
@@ -139,7 +140,7 @@ final class Service<S, R> {
         || sender >= group.size()
         || sender == peer
         || packets.size() == MAX_PACKETS
-        || bytes.length > Paxos.MAX_PACKET_BYTES - queuedBytes) {
+        || bytes.length > group.packetLimit() - queuedBytes) {
       return false;
     }
 

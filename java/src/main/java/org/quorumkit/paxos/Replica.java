@@ -14,8 +14,8 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.StateMachine;
 
-/// Can the next leader tell whether the shop sold Steve? A promise carries every vote on that
-/// peer's disk. The leader recovers each slot and fills gaps before assigning new orders.
+/// Can the next leader tell whether the shop sold Steve? A promise names the saved till and every
+/// vote above it. The leader recovers the till and fills gaps before assigning new orders.
 ///
 /// One platform thread owns this peer. Each call finishes its writes and applies any newly learned
 /// prefix before returning packets to the host. Keep callbacks out of the replica until the call
@@ -34,10 +34,13 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private static final int RETRY = 4;
   private static final int REOPEN = 5;
   private static final int READ = 6;
+  private static final int CREATE_WITH_CHECKPOINTS = 7;
+  private static final int REOPEN_WITH_CHECKPOINTS = 8;
+  private static final int SAVE_CHECKPOINT = 9;
 
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
-  private final String groupName;
+  private final Paxos group;
   private final Set<ReadBarrier> markers = new HashSet<>();
   private final Store store;
   private final StoreLease lease;
@@ -53,7 +56,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
       throw new IllegalArgumentException("Peer outside the group");
     }
 
-    groupName = group.group();
+    if (group.checkpointFormat().isPresent() && machine.snapshots().isEmpty()) {
+      throw new IllegalArgumentException("Give the checkpoint group a state codec");
+    }
+
+    this.group = group;
     this.store = store;
     this.machine = machine;
     state = machine.initialState();
@@ -67,12 +74,20 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
     try {
       var request = openRequest(group, store);
-      var reply = call(handle, create ? CREATE : REOPEN, peer, request);
+      int operation;
+      if (group.checkpointFormat().isPresent()) {
+        operation = create ? CREATE_WITH_CHECKPOINTS : REOPEN_WITH_CHECKPOINTS;
+      } else {
+        operation = create ? CREATE : REOPEN;
+      }
+
+      var reply = call(handle, operation, peer, request);
       var image = bytes(reply);
       if (image.length != 0) {
         store.save(image);
       }
-      status = readStatus(reply);
+      status = readStatus(group, reply);
+      restore(reply);
     } catch (IOException | RuntimeException | Error failure) {
       release(handle, lease);
       throw failure;
@@ -89,16 +104,21 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
   private static byte[] openRequest(Paxos group, Store store) throws IOException {
     var name = group.group().getBytes(UTF_8);
+    var format = group.checkpointFormat().map(value -> value.getBytes(UTF_8));
     var image = store.load();
     var bytes = image.orElseGet(() -> new byte[0]);
-    if (bytes.length > Paxos.MAX_IMAGE_BYTES) {
+    int limit = format.isPresent() ? Paxos.MAX_GENERATION_BYTES : Paxos.MAX_IMAGE_BYTES;
+    if (bytes.length > limit) {
       throw new IllegalStateException("Paxos image exceeds the log limit");
     }
 
+    int extra = format.map(value -> Integer.BYTES + value.length).orElse(0);
     var request =
-        ByteBuffer.allocate(Integer.BYTES + name.length + 3 * Long.BYTES + 1 + bytes.length);
+        ByteBuffer.allocate(
+            Integer.BYTES + name.length + 3 * Long.BYTES + extra + 1 + bytes.length);
     request.putInt(name.length).put(name);
     request.putLong(group.size()).putLong(group.prepareCount()).putLong(group.acceptCount());
+    format.ifPresent(value -> request.putInt(value.length).put(value));
     request.put((byte) (image.isPresent() ? 1 : 0)).put(bytes);
     return request.array();
   }
@@ -113,6 +133,36 @@ public final class Replica<S, C, R> implements AutoCloseable {
   public S readLocal() {
     checkOpen();
     return state;
+  }
+
+  /// Save the current state and all its receipts. Close the slots through [Status#delivered]. The
+  /// store also saves this peer's own promise and any votes above the cut. Finish pending reads
+  /// first. A checkpoint drops the tickets it covers.
+  ///
+  /// @return the new cut, unchanged if there was nothing to save
+  /// @throws IllegalStateException if the group uses a full log
+  /// @throws IllegalArgumentException if the state exceeds [Paxos#MAX_STATE_BYTES]
+  /// @throws IOException if saving the checkpoint failed
+  public long saveCheckpoint() throws IOException {
+    checkOpen();
+    if (group.checkpointFormat().isEmpty()) {
+      throw new IllegalStateException("Choose checkpoint storage when creating the group");
+    }
+    if (status.cut() == status.delivered()) {
+      return status.cut();
+    }
+
+    event(
+        SAVE_CHECKPOINT,
+        0,
+        () -> {
+          var encoded = machine.snapshots().orElseThrow().encode(state);
+          if (encoded.length > Paxos.MAX_STATE_BYTES) {
+            throw new IllegalArgumentException("Paxos checkpoint exceeds 8 MiB");
+          }
+          return encoded;
+        });
+    return status.cut();
   }
 
   /// Start a fresh ballot. Wait for [Status.Phase#LEADER] before submitting an order.
@@ -174,7 +224,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// @throws IllegalArgumentException if the ticket belongs to another group
   public Optional<ReadResult<S>> readThrough(ReadBarrier ticket) {
     checkOpen();
-    if (!groupName.equals(ticket.group())) {
+    if (!group.group().equals(ticket.group())) {
       throw new IllegalArgumentException("Ticket from another Paxos group");
     }
 
@@ -191,7 +241,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// @throws IOException if the reply required a write that failed
   public Step<C, R> receive(int sender, byte[] packet) throws IOException {
     checkOpen();
-    if (packet.length > Paxos.MAX_PACKET_BYTES) {
+    if (packet.length > group.packetLimit()) {
       return new Step<>(0, List.of(), List.of());
     }
     return event(RECEIVE, sender, () -> packet);
@@ -199,6 +249,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
   /// A leader sends another batch of up to 256 slots. While [Step#more] is true, send the outgoing
   /// packets and call this method again. A proposer waiting for promises starts a fresh ballot.
+  /// During a transfer it repeats the current page request. Use [#prepare] to change sources.
   ///
   /// @return packets and results from the retry, or an empty step on a follower
   /// @throws LimitException if a fresh prepare needs a higher ballot than this peer can use
@@ -248,14 +299,20 @@ public final class Replica<S, C, R> implements AutoCloseable {
         store.save(image);
       }
 
-      status = readStatus(reply);
+      long previousCut = status.cut();
+      status = readStatus(group, reply);
+      restore(reply);
+      if (status.cut() > previousCut) {
+        markers.removeIf(marker -> marker.slot() <= status.cut());
+      }
+
       long slot = reply.getLong();
       boolean more = reply.get() != 0;
       long readSlot = reply.getLong();
       Optional<ReadBarrier> started =
           readSlot == 0
               ? Optional.empty()
-              : Optional.of(new ReadBarrier(groupName, readSlot, reply.getLong()));
+              : Optional.of(new ReadBarrier(group.group(), readSlot, reply.getLong()));
 
       var applied = new ArrayList<Step.Applied<C, R>>();
       var barriers = new ArrayList<ReadBarrier>();
@@ -271,7 +328,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
             state = next.state();
             applied.add(new Step.Applied<>(position, command, next.result()));
           }
-          case 2 -> barriers.add(new ReadBarrier(groupName, position, reply.getLong()));
+          case 2 -> barriers.add(new ReadBarrier(group.group(), position, reply.getLong()));
           default -> throw new IllegalStateException("Unknown Paxos entry");
         }
       }
@@ -288,7 +345,15 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
   }
 
-  private static Status readStatus(ByteBuffer reply) {
+  // A transferred checkpoint can unlock decisions waiting behind the gap.
+  // Restore the till before handing the first of those orders to the machine.
+  private void restore(ByteBuffer reply) {
+    if (group.checkpointFormat().isPresent() && reply.get() != 0) {
+      state = machine.snapshots().orElseThrow().decode(bytes(reply));
+    }
+  }
+
+  private static Status readStatus(Paxos group, ByteBuffer reply) {
     var phase =
         switch (reply.get()) {
           case 0 -> Status.Phase.FOLLOWER;
@@ -296,7 +361,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
           case 2 -> Status.Phase.LEADER;
           default -> throw new IllegalStateException("Unknown Paxos phase");
         };
-    return new Status(phase, reply.getLong(), reply.getLong(), reply.getLong());
+    long ballot = reply.getLong();
+    long promised = reply.getLong();
+    long delivered = reply.getLong();
+    long cut = group.checkpointFormat().isPresent() ? reply.getLong() : 0;
+    return new Status(phase, ballot, promised, delivered, cut);
   }
 
   private static byte[] bytes(ByteBuffer reply) {

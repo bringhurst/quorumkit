@@ -101,6 +101,24 @@ class ClientTest {
   }
 
   @Test
+  void aManagedCashierRestoresTheSameReceipts() throws Exception {
+    var shop = Paxos.majority("orders", 1).withCheckpoints("till/1");
+    var disk = Store.memory();
+    try (var a = shop.create(0, disk, Till.machine())) {
+      a.prepare();
+      a.submit(ADA);
+      assertEquals(1, a.saveCheckpoint());
+      a.submit(BO);
+    }
+
+    try (var a = shop.reopenClient(0, disk, Till.machine(), new Network())) {
+      assertEquals(98, a.readWithQuorum().balance());
+      assertEquals(new Receipt(ADA, 99), a.submit(ADA));
+      assertEquals(98, a.readWithQuorum().balance());
+    }
+  }
+
+  @Test
   void losingTheAssignedSlotNeverHandsAdaBosReceipt() throws Exception {
     var shop = Paxos.majority("orders", 3);
     var network = new Network();

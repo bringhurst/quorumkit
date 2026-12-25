@@ -3,6 +3,7 @@ package org.quorumkit.paxos;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.transport.Transport;
@@ -14,14 +15,35 @@ import org.quorumkit.transport.Transport;
 /// @param size number of peers, from 1 through 64
 /// @param prepareCount promises needed to take over the log
 /// @param acceptCount votes needed to choose a command in one slot
+/// @param checkpointFormat name of the saved state format, empty for a full log
 @NullMarked
-public record Paxos(String group, int size, int prepareCount, int acceptCount) {
+public record Paxos(
+    String group, int size, int prepareCount, int acceptCount, Optional<String> checkpointFormat) {
   /// Maximum encoded size of one order in bytes.
   public static final int MAX_COMMAND_BYTES = 1024;
 
-  // See the sizes of PaxosDisk1 and Paxos1 in quorumkit/paxos/driver.hpp.
+  /// Maximum encoded size of the application state and all its receipts in bytes.
+  public static final int MAX_STATE_BYTES = 8 * 1024 * 1024;
+
+  // See the disk and packet sizes in quorumkit/paxos/driver.hpp.
   static final int MAX_IMAGE_BYTES = 62 + 255 + 65536 * (21 + MAX_COMMAND_BYTES);
-  static final int MAX_PACKET_BYTES = MAX_IMAGE_BYTES - 3;
+  static final int MAX_GENERATION_BYTES =
+      MAX_IMAGE_BYTES + 4 + 255 + 8 + 8 + 4 + MAX_STATE_BYTES + 4 + 8;
+
+  int packetLimit() {
+    int full = MAX_IMAGE_BYTES - 3;
+    return checkpointFormat.isPresent() ? full + 4 + 255 + 28 : full;
+  }
+
+  /// Start with a full log.
+  ///
+  /// @param group unique name for this fixed group and log
+  /// @param size number of acceptors
+  /// @param prepareCount promises needed to lead
+  /// @param acceptCount votes needed to choose a command
+  public Paxos(String group, int size, int prepareCount, int acceptCount) {
+    this(group, size, prepareCount, acceptCount, Optional.empty());
+  }
 
   /// Check the group name and cross-phase intersection rule from Flexible Paxos, section 3.
   ///
@@ -29,14 +51,11 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   /// @param size number of acceptors
   /// @param prepareCount prepare quorum size
   /// @param acceptCount accept quorum size
+  /// @param checkpointFormat name of the application state format, empty for a full log
   /// @throws IllegalArgumentException for an invalid name, size or quorum pair
   public Paxos {
-    if (group.isBlank()
-        || group.length() > 255
-        || !UTF_8.newEncoder().canEncode(group)
-        || group.getBytes(UTF_8).length > 255) {
-      throw new IllegalArgumentException("Give the group a UTF-8 name of up to 255 bytes");
-    }
+    checkName(group);
+    checkpointFormat.ifPresent(Paxos::checkName);
 
     if (size < 1
         || size > 64
@@ -49,6 +68,15 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
     }
   }
 
+  private static void checkName(String name) {
+    if (name.isBlank()
+        || name.length() > 255
+        || !UTF_8.newEncoder().canEncode(name)
+        || name.getBytes(UTF_8).length > 255) {
+      throw new IllegalArgumentException("Choose a UTF-8 name of up to 255 bytes");
+    }
+  }
+
   /// Use a majority in both phases.
   ///
   /// @param group unique name for this group and log
@@ -57,6 +85,16 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   public static Paxos majority(String group, int size) {
     int count = size / 2 + 1;
     return new Paxos(group, size, count, count);
+  }
+
+  /// Choose checkpoint storage for a new group. Use the same name and [StateMachine#snapshotsWith]
+  /// codec at every peer. Include all receipts needed to answer retries. This group has its own
+  /// disk and packet formats. Keep existing full logs on their original format.
+  ///
+  /// @param format nonblank UTF-8 name for the state encoding, up to 255 bytes
+  /// @return a group ready to use [Replica#saveCheckpoint]
+  public Paxos withCheckpoints(String format) {
+    return new Paxos(group, size, prepareCount, acceptCount, Optional.of(format));
   }
 
   /// Open a new peer on its own platform thread. The first caller starts a ballot. Keep the store
