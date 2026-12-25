@@ -16,7 +16,7 @@ namespace {
 // to Bo's own query frozen until his write-back finishes. See ABD, §4.
 struct Call {
   Request request;
-  bool writing;
+  std::optional<std::string> write;
   std::map<Peer, Cell> reports;
   std::optional<Cell> candidate;
   std::vector<quorumkit_abd_ack> acks;
@@ -35,7 +35,7 @@ quorumkit_abd_request Wire(Request request) { return {request.owner, request.seq
 quorumkit_abd_configuration Majority(const Options& options) {
   const auto needed = options.size / 2 + 1;
   const quorumkit_abd_configuration group{options.size, needed, needed};
-  if (!quorumkit_abd_valid(group) || options.peer >= group.size || options.writer >= group.size ||
+  if (!quorumkit_abd_valid(group) || options.peer >= group.size || (options.writer && *options.writer >= group.size) ||
       options.group.empty() || options.group.size() > 255 || options.encoding.empty() ||
       options.encoding.size() > 255 || options.initial.size() > kMaxValue) {
     throw std::invalid_argument("Invalid register group, peer or initial value");
@@ -71,7 +71,7 @@ class Register::State {
     if (pending_) {
       throw std::logic_error("A register call is already pending");
     }
-    if (value && options_.peer != options_.writer) {
+    if (value && options_.writer && options_.peer != *options_.writer) {
       throw std::logic_error("Only the designated writer can change this sign");
     }
     if (value && value->size() > kMaxValue) {
@@ -81,18 +81,17 @@ class Register::State {
       throw std::overflow_error("Register store exhausted");
     }
 
-    quorumkit_abd_tag next{};
-    if (value && quorumkit_abd_successor(group_, options_.peer, disk_.reserved, {}, &next) != QUORUMKIT_ABD_OK) {
+    if (value && disk_.cell.tag.counter == INT64_MAX) {
       throw std::overflow_error("Register writer exhausted");
     }
 
     return Event([&](Step& step) {
       step.started = Request{options_.peer, ++disk_.sequence};
       dirty_ = true;
-      pending_ = Call{*step.started, value.has_value(), {}, {}, {}};
-      if (value) {
-        disk_.reserved = next.counter;
-        Copy(step, {{next.counter, next.writer}, std::move(*value)});
+      pending_ = Call{*step.started, std::move(value), {}, {}, {}};
+
+      if (pending_->write && options_.writer) {
+        Write(step, {});
       } else {
         Report(step, options_.peer, disk_.cell);
         SendMissing(step);
@@ -187,10 +186,14 @@ class Register::State {
     dirty_ = false;
   }
 
-  void Install(const Cell& incoming) {
-    if (options_.peer == options_.writer && incoming.tag.counter > disk_.reserved) {
+  void CheckReservation(Tag tag) const {
+    if (tag.writer == options_.peer && tag.counter > disk_.reserved) {
       throw std::runtime_error("Register writer lost a reservation");
     }
+  }
+
+  void Install(const Cell& incoming) {
+    CheckReservation(incoming.tag);
     bool replace;
     if (quorumkit_abd_install(group_, Wire(disk_.cell.tag), Wire(incoming.tag), disk_.cell.value == incoming.value,
                               &replace) != QUORUMKIT_ABD_OK) {
@@ -203,6 +206,7 @@ class Register::State {
   }
 
   void Report(Step& step, Peer from, Cell cell) {
+    CheckReservation(cell.tag);
     auto& call = *pending_;
     for (const auto& [peer, report] : call.reports) {
       if (report.tag == cell.tag && report.value != cell.value) {
@@ -222,7 +226,27 @@ class Register::State {
     if (quorumkit_abd_select(group_, Wire(call.request), answers.data(), answers.size(), &source) != QUORUMKIT_ABD_OK) {
       throw std::logic_error("Invalid register query quorum");
     }
-    Copy(step, std::move(call.reports.at(source)));
+
+    auto& best = call.reports.at(source);
+    if (call.write) {
+      Write(step, best.tag);
+    } else {
+      Copy(step, std::move(best));
+    }
+  }
+
+  // Ada and Bo can both see seven. The writer number orders their two
+  // eights. Keep the local reservation even if another write has already
+  // reached this disk. See Lynch and Shvartsman, section 4.1.
+  void Write(Step& step, Tag observed) {
+    quorumkit_abd_tag next{};
+    if (quorumkit_abd_successor(group_, options_.peer, disk_.reserved, Wire(observed), &next) != QUORUMKIT_ABD_OK) {
+      throw std::overflow_error("Register writer exhausted");
+    }
+
+    disk_.reserved = next.counter;
+    dirty_ = true;
+    Copy(step, {{next.counter, next.writer}, std::move(*pending_->write)});
   }
 
   void Copy(Step& step, Cell candidate) {
@@ -234,6 +258,7 @@ class Register::State {
   }
 
   void Acknowledge(Step& step, Peer from, Tag saved) {
+    CheckReservation(saved);
     auto& call = *pending_;
     if (call.Answered(from)) {
       return;
@@ -250,7 +275,7 @@ class Register::State {
       return;
     }
 
-    if (call.writing) {
+    if (call.write) {
       step.completed = WriteReceipt{call.request, tag};
     } else {
       step.completed = ReadResult{call.request, tag, std::move(call.candidate->value)};

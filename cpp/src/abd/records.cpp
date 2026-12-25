@@ -19,7 +19,8 @@ void Header(Writer& out, const Options& options, std::string_view format) {
   out.Bytes(format);
   out.Bytes(options.group);
   out.Long(options.size);
-  out.Long(options.writer);
+  // Every peer number still denotes its original single-writer group.
+  out.Long(options.writer.value_or(UINT64_MAX));
   out.Bytes(options.encoding);
   out.Bytes(options.initial);
   out.Long(options.peer);
@@ -27,8 +28,8 @@ void Header(Writer& out, const Options& options, std::string_view format) {
 
 void CheckHeader(Reader& in, const Options& options, Peer sender, std::string_view format) {
   if (in.Bytes() != format || in.Bytes() != options.group || in.Number() != options.size ||
-      in.Number() != options.writer || in.Bytes() != options.encoding || in.Bytes() != options.initial ||
-      in.Number() != sender) {
+      in.Number() != options.writer.value_or(UINT64_MAX) || in.Bytes() != options.encoding ||
+      in.Bytes() != options.initial || in.Number() != sender) {
     throw InvalidPacket();
   }
 }
@@ -40,7 +41,8 @@ void WriteTag(Writer& out, Tag tag) {
 
 Tag ReadTag(Reader& in, const Options& options) {
   const Tag tag{in.Number(), in.Number()};
-  if (tag.counter > INT64_MAX || tag.writer != (tag.counter == 0 ? 0 : options.writer)) {
+  const bool allowed = tag.counter == 0 ? tag.writer == 0 : !options.writer || tag.writer == *options.writer;
+  if (tag.counter > INT64_MAX || tag.writer >= options.size || !allowed) {
     throw InvalidPacket();
   }
   return tag;
@@ -95,8 +97,19 @@ Disk Recover(const Options& options, const Image& image) {
 
   const auto body = std::string_view(image.bytes).substr(0, image.bytes.size() - 8);
   if (checksum != Adler32(body) || disk.generation != image.generation || disk.generation > INT64_MAX ||
-      disk.sequence >= disk.generation || disk.reserved > disk.sequence ||
-      disk.reserved != (options.peer == options.writer ? disk.cell.tag.counter : 0)) {
+      disk.sequence >= disk.generation) {
+    throw InvalidPacket();
+  }
+
+  // A writer may jump from zero to eight on its first query. The local
+  // cell covers every reservation, including one overtaken by a copy.
+  const auto tag = disk.cell.tag;
+  if (options.writer) {
+    if (disk.reserved > disk.sequence || disk.reserved != (options.peer == *options.writer ? tag.counter : 0)) {
+      throw InvalidPacket();
+    }
+  } else if (disk.reserved > tag.counter || (disk.sequence == 0 && disk.reserved != 0) ||
+             (tag.writer == options.peer && disk.reserved != tag.counter)) {
     throw InvalidPacket();
   }
   return disk;

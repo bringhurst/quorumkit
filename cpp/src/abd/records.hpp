@@ -9,8 +9,8 @@ struct Cell {
   std::string value;
 };
 
-// Reserve the operation number and writer counter in the same image as
-// the local copy. No packet from the step can escape before publication.
+// Reserve the operation number before the first packet. Save the writer
+// counter with the local copy. A sole writer does both in one step.
 struct Disk {
   uint64_t generation = 0;
   uint64_t sequence = 0;

@@ -120,7 +120,7 @@ reply needed at 2, 3, 4, 5 and 64 peers.
 
 Link `QuorumKit::Abd`. Use `Register::Create` with an empty store. Each
 peer needs its own store and one host thread at a time. `BeginWrite`
-accepts up to 65,536 bytes from the designated writer. `BeginRead` works
+accepts up to 65,536 bytes from an eligible writer. `BeginRead` works
 at any peer. Keep serving incoming packets with `Receive` while a local
 call waits. Only `Step.completed` carries a result. It can arrive in the
 first step at a one-peer shop.
@@ -135,6 +135,39 @@ In [the power cuts][cuts], compare a failure just before a save with
 one just after. The second spends a request number even if the client
 never sees a receipt. A write with a lost reply can still take effect.
 Starting another write gives the shop a new order.
+
+## Give every door a paintbrush
+
+What happens if both cashiers see zero? Set the writer field to
+`std::nullopt` at every peer when creating a new group.
+
+```cpp
+quorumkit::abd::Options options{"shared-sign", 1, 3, std::nullopt, "Moon"};
+auto bo = quorumkit::abd::Register::Create(options, disk);
+auto query = bo.BeginWrite("Shirley");
+```
+
+Bo reserves a request number and asks a majority. He chooses a counter
+above the largest answer and his own last reservation. He saves that
+counter and his local copy together before sending any copies. Each
+member owns a separate sequence of counters. Keep one live owner of
+each identity. Use a fresh group name when changing the writer policy.
+
+```sh
+./build/sign/abd_schedule --race
+./build/sign/abd_schedule --replay tests/simulation/abd/two-writers.case
+./build/sign/abd_schedule --replay tests/simulation/abd/reserved-write.case
+```
+
+`--race` gives Ada and Bo the same two starting counters. Deliver their
+four copies in any order, then deliver the four acknowledgments in any
+order. In all 576 runs both writers get one receipt each. Restart both.
+Charlie sees Shirley because `(1, 1)` comes after `(1, 0)`.
+
+In [the lost reply][race], Bo gets one remote copy through and goes
+offline. Charlie can finish the write. In [the power cut][reserve],
+Bo stops just after saving the counter. Find the next number he uses.
+Why does Charlie need number three on his very first write?
 
 ## Put the day back in order
 
@@ -233,6 +266,8 @@ want to pick a winner that nobody else can replace?
 [sign]: https://github.com/bringhurst/quorumkit/blob/master/examples/abd/sign.cpp
 [register]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/abd/register.hpp
 [schedule]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/schedule.cpp
+[race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/two-writers.case
+[reserve]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/reserved-write.case
 [reader]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/interrupted-reader.case
 [cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/power-cuts.case
 [minority]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/minority.case
