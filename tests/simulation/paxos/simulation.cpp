@@ -155,6 +155,16 @@ class Simulation {
       return;
     }
 
+    Publish(id, step);
+    while (step.more) {
+      Log(now_, " continue ", id);
+      step = peer.driver->Retry();
+      Publish(id, step);
+    }
+  }
+
+  void Publish(Peer id, const Step& step) {
+    auto& peer = peers_[id];
     journal_.Expect("slot " + std::to_string(step.submitted));
     for (const auto& decision : step.ready) {
       Log(now_, " apply ", id, ' ', decision.slot, ' ', decision.command ? Hex(*decision.command) : "skip");

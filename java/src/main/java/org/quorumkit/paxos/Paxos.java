@@ -15,6 +15,13 @@ import org.quorumkit.machine.StateMachine;
 /// @param acceptCount votes needed to choose a command in one slot
 @NullMarked
 public record Paxos(String group, int size, int prepareCount, int acceptCount) {
+  /// Maximum encoded size of one order in bytes.
+  public static final int MAX_COMMAND_BYTES = 1024;
+
+  // See the sizes of PaxosDisk1 and Paxos1 in quorumkit/paxos/driver.hpp.
+  static final int MAX_IMAGE_BYTES = 62 + 255 + 65536 * (21 + MAX_COMMAND_BYTES);
+  static final int MAX_PACKET_BYTES = MAX_IMAGE_BYTES - 3;
+
   /// Check the group name and cross-phase intersection rule from Flexible Paxos, section 3.
   ///
   /// @param group nonblank UTF-8 name for the group
@@ -23,8 +30,11 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   /// @param acceptCount accept quorum size
   /// @throws IllegalArgumentException for an invalid name, size or quorum pair
   public Paxos {
-    if (group.isBlank() || !UTF_8.newEncoder().canEncode(group)) {
-      throw new IllegalArgumentException("Give the group a UTF-8 name");
+    if (group.isBlank()
+        || group.length() > 255
+        || !UTF_8.newEncoder().canEncode(group)
+        || group.getBytes(UTF_8).length > 255) {
+      throw new IllegalArgumentException("Give the group a UTF-8 name of up to 255 bytes");
     }
 
     if (size < 1

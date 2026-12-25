@@ -90,7 +90,16 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     record(peer, replica.retry());
   }
 
-  private void record(int peer, Step<C, R> step) {
+  private void record(int peer, Step<C, R> first) throws IOException {
+    for (var step = first; ; step = active(peer).retry()) {
+      publish(peer, step);
+      if (!step.more()) {
+        return;
+      }
+    }
+  }
+
+  private void publish(int peer, Step<C, R> step) {
     for (var result : step.applied()) {
       network.record("apply " + peer + " " + result.slot());
       var bytes = machine.commands().encode(result.command());

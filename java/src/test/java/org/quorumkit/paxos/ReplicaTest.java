@@ -2,6 +2,7 @@ package org.quorumkit.paxos;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,6 +64,55 @@ class ReplicaTest {
         assertTrue(back.receive(2, to(result, 0)).applied().isEmpty());
         assertEquals("Steve", back.readLocal());
       }
+    }
+  }
+
+  @Test
+  void rejectLongNamesAndOrdersBeforeAssigningASlot() throws IOException {
+    assertThrows(IllegalArgumentException.class, () -> Paxos.majority("星".repeat(86), 1));
+    var group = Paxos.majority("星".repeat(85), 1);
+    try (var peer = group.open(0, Store.memory(), NAMES)) {
+      peer.prepare();
+      var limit = "s".repeat(Paxos.MAX_COMMAND_BYTES);
+      assertThrows(IllegalArgumentException.class, () -> peer.submit(limit + "!"));
+      assertEquals(1, peer.submit(limit).submittedSlot());
+      assertEquals(limit, peer.readLocal());
+    }
+  }
+
+  @Test
+  void oneMoreOrderNeedsAnotherBatch() throws IOException {
+    var group = Paxos.majority("long", 3);
+    try (var first = group.open(0, Store.memory(), NAMES);
+        var second = group.open(1, Store.memory(), NAMES);
+        var third = group.open(2, Store.memory(), NAMES)) {
+      var promise = second.receive(0, to(first.prepare(), 1));
+      first.receive(1, to(promise, 0));
+      for (int i = 0; i < 256; i++) {
+        first.submit("Shirley");
+      }
+      var tail = first.submit("Steve");
+      second.receive(0, to(tail, 1));
+
+      var report = second.receive(2, to(third.prepare(), 1));
+      var page = third.receive(1, to(report, 2));
+      assertTrue(page.more());
+      assertEquals(512, page.outgoing().size());
+      var last = third.retry();
+      assertEquals(2, last.outgoing().size());
+      assertFalse(last.more());
+
+      // The first 256 slots are holes. Choose the final order first.
+      var ack = second.receive(2, to(last, 1));
+      assertTrue(third.receive(1, to(ack, 2)).applied().isEmpty());
+      for (var packet : page.outgoing()) {
+        if (packet.to() == 1) {
+          var vote = second.receive(2, packet.bytes());
+          third.receive(1, to(vote, 2));
+        }
+      }
+      assertEquals(257, third.status().delivered());
+      assertEquals("Steve", third.readLocal());
     }
   }
 

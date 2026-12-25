@@ -36,8 +36,8 @@ class Driver::State {
  public:
   State(Options options, Save save, std::optional<std::string_view> image)
       : options_(std::move(options)), save_(std::move(save)) {
-    if (options_.group.empty() || options_.peer >= options_.quorum.size || !quorumkit_paxos_valid(options_.quorum) ||
-        !save_) {
+    if (options_.group.empty() || options_.group.size() > kMaxGroupBytes || options_.peer >= options_.quorum.size ||
+        !quorumkit_paxos_valid(options_.quorum) || !save_) {
       throw std::invalid_argument("Invalid Paxos group, peer or store");
     }
 
@@ -71,10 +71,13 @@ class Driver::State {
     return step;
   }
 
-  Step Submit(std::string command) {
+  Step Submit(std::string_view command) {
     CheckRunning();
     if (phase_ != Phase::kLeader) {
       throw std::logic_error("Prepare a ballot before submitting commands");
+    }
+    if (command.size() > kMaxCommandBytes) {
+      throw std::invalid_argument("Paxos command exceeds 1024 bytes");
     }
     if (proposals_.size() == kMaxSlots) {
       throw std::length_error("Paxos log full");
@@ -82,7 +85,7 @@ class Driver::State {
 
     Step step;
     step.submitted = proposals_.size() + 1;
-    Issue(step, step.submitted, std::move(command));
+    Issue(step, step.submitted, std::string(command), SendTime::kNow);
     Persist();
     return step;
   }
@@ -119,7 +122,7 @@ class Driver::State {
         break;
       case Kind::kAccepted:
         if (phase_ == Phase::kLeader && message.ballot == ballot_) {
-          Count(step, peer, message.slot);
+          Count(step, peer, message.slot, SendTime::kNow);
         }
         break;
       case Kind::kDecision:
@@ -143,14 +146,25 @@ class Driver::State {
     }
 
     Step step;
-    for (const auto& [slot, proposal] : proposals_) {
+    if (options_.quorum.size == 1) {
+      return step;
+    }
+
+    auto current = proposals_.lower_bound(resume_);
+    for (Slot sent = 0; current != proposals_.end() && sent < kSendWindow; ++sent, ++current) {
+      const auto& [slot, proposal] = *current;
       const auto kind = proposal.chosen ? Kind::kDecision : Kind::kAccept;
       Broadcast(step, {kind, ballot_, slot, proposal.command});
     }
+
+    step.more = current != proposals_.end();
+    resume_ = step.more ? current->first : 1;
     return step;
   }
 
  private:
+  enum class SendTime { kNow, kOnRetry };
+
   void CheckRunning() const {
     if (!running_) {
       throw std::logic_error("Reopen the Paxos store after a failed write");
@@ -172,6 +186,7 @@ class Driver::State {
       ballot_ = 0;
       promises_.clear();
       proposals_.clear();
+      resume_ = 1;
     }
   }
 
@@ -216,10 +231,19 @@ class Driver::State {
       }
     }
 
+    // Vote for the full suffix before offering a new slot. Send just
+    // one window now. Retry can build the rest from these same votes.
     for (Slot slot = 1; slot <= last; ++slot) {
-      Issue(step, slot, RecoverSlot(slot));
+      const auto when = slot <= kSendWindow ? SendTime::kNow : SendTime::kOnRetry;
+      Issue(step, slot, RecoverSlot(slot), when);
     }
     promises_.clear();
+
+    if (last > kSendWindow && options_.quorum.size > 1) {
+      step.more = true;
+      resume_ = kSendWindow + 1;
+    }
+
     if (last != 0) {
       Persist();
     }
@@ -242,17 +266,19 @@ class Driver::State {
     return promises_.at(source).at(slot).command;
   }
 
-  void Issue(Step& step, Slot slot, Command command) {
+  void Issue(Step& step, Slot slot, Command command, SendTime when) {
     if (!Accept(slot, ballot_, command)) {
       throw std::logic_error("The proposer lost its own ballot");
     }
 
     proposals_.emplace(slot, Proposal{command});
-    Broadcast(step, {Kind::kAccept, ballot_, slot, command});
-    Count(step, options_.peer, slot);
+    if (when == SendTime::kNow) {
+      Broadcast(step, {Kind::kAccept, ballot_, slot, command});
+    }
+    Count(step, options_.peer, slot, when);
   }
 
-  void Count(Step& step, Peer peer, Slot slot) {
+  void Count(Step& step, Peer peer, Slot slot, SendTime when) {
     const auto found = proposals_.find(slot);
     if (found == proposals_.end() || found->second.chosen) {
       return;
@@ -263,7 +289,9 @@ class Driver::State {
     if (quorumkit_paxos_learned(options_.quorum, proposal.accepted_by)) {
       proposal.chosen = true;
       Learn(step, slot, proposal.command);
-      Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.command});
+      if (when == SendTime::kNow) {
+        Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.command});
+      }
     }
   }
 
@@ -303,6 +331,7 @@ class Driver::State {
   Ballot ballot_ = 0;
   std::map<Peer, Votes> promises_;
   std::map<Slot, Proposal> proposals_;
+  Slot resume_ = 1;
 
   Slot delivered_ = 0;
   std::map<Slot, Command> decisions_;
@@ -315,7 +344,7 @@ Driver::~Driver() = default;
 
 Status Driver::GetStatus() const { return state_->GetStatus(); }
 Step Driver::Prepare() { return state_->Prepare(); }
-Step Driver::Submit(std::string command) { return state_->Submit(std::move(command)); }
+Step Driver::Submit(std::string_view command) { return state_->Submit(command); }
 Step Driver::Receive(Peer from, std::string_view packet) { return state_->Receive(from, packet); }
 Step Driver::Retry() { return state_->Retry(); }
 

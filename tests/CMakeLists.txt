@@ -37,6 +37,11 @@ add_executable(paxos_cpp cpp/paxos/driver_smoke.cpp)
 target_link_libraries(paxos_cpp PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_cpp COMMAND paxos_cpp)
 
+add_executable(paxos_limits cpp/paxos/limits.cpp)
+target_compile_options(paxos_limits PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_limits PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_limits COMMAND paxos_limits)
+
 foreach(name vote append election snapshot threads)
   add_executable(${name}_cpp cpp/raft/${name}_smoke.cpp)
   target_link_libraries(${name}_cpp PRIVATE QuorumKit::RaftCore Threads::Threads)

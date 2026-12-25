@@ -56,15 +56,46 @@ writer per store.
 - Run every `Step.ready` in order, including results from `Prepare` and
   `Receive`. A missing command means a no-op. An empty string is a real
   command. On restart, begin at the initial application state.
-- Call `Retry()` when the host's timer expires. A leader repeats accepts
-  and decisions. A proposer waiting for promises tries a higher ballot.
-  A follower waits for a packet or a call to `Prepare()`.
+- Send a batch and check `Step.more`. While it's true, call `Retry()`
+  for the next batch. Java callers use `step.more()` and `peer.retry()`.
+- Call `Retry()` again when the host's timer expires. A leader repeats
+  accepts and decisions. A proposer waiting for promises tries a higher
+  ballot. A follower waits for a packet or a call to `Prepare()`.
 
 The save callback must replace the entire image atomically and wait for
 it to reach stable storage. Throw on error. Discard the driver and reopen
 with the last complete image. Starting with no image is safe only for a
 new peer. Every write copies the current image. A prepare reply can carry
-the entire log. Keep the experiment small. The driver accepts 65,536 slots.
+the entire log.
+
+## How much space can one vote cost?
+
+B reports a single vote at slot 65,536. What does C have to save?
+One order and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
+Watch C save the whole image, send the first 256 slots and leave the rest
+for `Retry()`. The next pass starts at slot 1. A higher ballot cancels
+the pass. Keep draining the batches even on a network with no loss.
+
+| Resource | Limit per group or peer |
+| --- | --- |
+| Group name | 1 to 255 bytes. Use nonblank UTF-8 with Java. |
+| One command | 0 to 1,024 bytes. A missing command marks a hole the leader filled. |
+| Slots and local outstanding proposals | 65,536 each, starting at 1. Every slot can hold a full command. |
+| One disk image | 68,485,437 bytes. Each vote needs up to 1,045 bytes. |
+| One packet | 68,485,434 bytes for a full promise. An accept needs at most 1,347 bytes. |
+| Prepare table | One row per distinct peer up to the prepare count. Each row can hold 65,536 votes. |
+| Sends in a step | Up to 256 slots to 63 other peers. Each can get an accept and a decision. A promise can fill one packet by itself. |
+
+A step queues at most one full promise or 43,448,832 bytes of slot
+traffic plus the prepare packets. The driver keeps a cursor between
+batches. The host owns each returned batch and sets its queue limit.
+These sizes count encoded bytes. Budget separately for maps, application
+results and copies, including the Java bridge. Keep the experiment small.
+A 64-row prepare table could hold 4 GiB of commands alone.
+
+Use the same limits on every peer. Check existing orders against the
+command limit before deploying. A peer rejects an image that exceeds
+these limits. Never clear an unreadable disk to get a peer running.
 
 ## Call the rules from C
 
@@ -122,6 +153,7 @@ The header names the revision at CMake configuration time. Keep the
 checkout with the file. On failure the test saves `paxos-SEED.replay`
 and prints the replay command. The journal contains synthetic orders
 and whole disk images. Use it only with test data.
+
 ## Which events do we need?
 
 A failure after 350 steps can come down to two messages. Try it with
@@ -149,6 +181,7 @@ contain unnecessary events.
 
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/shop.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/driver.hpp
+[limits]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/limits.cpp
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos.h
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/drawing.c
 [simulator]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/simulation.cpp

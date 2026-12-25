@@ -25,6 +25,7 @@ class Bridge final : public quorumkit::java::Handle {
     output_.Long(status.promised);
     output_.Long(status.delivered);
     output_.Long(step.submitted);
+    output_.Byte(step.more);
 
     output_.Count(step.ready.size());
     for (const auto& decision : step.ready) {
@@ -50,7 +51,7 @@ class Bridge final : public quorumkit::java::Handle {
   Step Run(Op op, Peer peer, std::string_view request) {
     if (op == Op::kOpen && !driver_) {
       bytes::Reader in{request};
-      Options options{in.Bytes(), peer, {in.Number(), in.Number(), in.Number()}};
+      Options options{in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
       std::optional<std::string_view> saved;
       if (in.Byte()) {
         saved = in.data;
@@ -69,7 +70,7 @@ class Bridge final : public quorumkit::java::Handle {
       case Op::kPrepare:
         return driver_->Prepare();
       case Op::kSubmit:
-        return driver_->Submit(std::string(request));
+        return driver_->Submit(request);
       case Op::kReceive:
         return driver_->Receive(peer, request);
       case Op::kRetry:
