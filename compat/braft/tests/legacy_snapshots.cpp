@@ -788,9 +788,15 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   Server learner_server;
   App leader_app;
   App learner_app;
+
+  // The two-voter group needs both disks to finish a write. Give a
+  // slow sync time to finish. Keep the download pause longer than a
+  // full election timeout, including the largest possible jitter.
+  constexpr int kElectionMs = 750;
+  constexpr int kRetryMs = 2 * kElectionMs + 100;
+
   scoped_refptr<TestThrottle> send = new TestThrottle(true);
-  // A throttled download can wait longer than an election timeout.
-  scoped_refptr<TestThrottle> receive = new TestThrottle(false, 700);
+  scoped_refptr<TestThrottle> receive = new TestThrottle(false, kRetryMs);
   scoped_refptr<braft::SnapshotThrottle> send_policy = send.get();
   scoped_refptr<braft::SnapshotThrottle> receive_policy = receive.get();
   braft::Node leader("catchup", leader_server.peer());
@@ -836,7 +842,8 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
 #endif
   options.snapshot_interval_s = 0;
   options.snapshot_throttle = &send_policy;
-  options.catchup_timeout_ms = 4000;
+  options.election_timeout_ms = kElectionMs;
+  options.catchup_timeout_ms = 6000;
   assert(leader.init(options) == 0);
 #if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_READER)
   send_adaptor = nullptr;
@@ -889,6 +896,7 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
 
   options.snapshot_interval_s = 0;
   options.snapshot_throttle = &receive_policy;
+  options.election_timeout_ms = kElectionMs;
   assert(learner.init(options) == 0);
   send_policy = nullptr;
   receive_policy = nullptr;
@@ -934,20 +942,24 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
     return;
   }
 
-  const auto error = added.Result();
-  if (error != 0) {
+  const auto check = [&](const char* step, int error) {
+    if (error == 0) {
+      return;
+    }
+
     braft::NodeStatus primary;
     braft::NodeStatus replica;
     leader.get_status(&primary);
     learner.get_status(&replica);
-    std::cerr << "Snapshot catch-up failed: " << error << ", leader " << primary.peer_id << " term " << primary.term
-              << " tip " << primary.last_index << ", learner " << replica.peer_id << " term " << replica.term << " tip "
-              << replica.last_index << ", restores " << learner_app.restores.load() << ", registered " << registered
-              << ", send attempts " << send->attempts << ", receive attempts " << receive->attempts
-              << ", receive reservations " << receive->reservations << '\n';
-  }
+    std::cerr << step << " failed: " << error << ", leader " << primary.peer_id << " term " << primary.term << " state "
+              << primary.state << " tip " << primary.last_index << ", learner " << replica.peer_id << " term "
+              << replica.term << " tip " << replica.last_index << ", restores " << learner_app.restores.load()
+              << ", registered " << registered << ", send attempts " << send->attempts << ", receive attempts "
+              << receive->attempts << ", receive reservations " << receive->reservations << '\n';
+    std::abort();
+  };
 
-  assert(error == 0);
+  check("Snapshot catch-up", added.Result());
   learner_app.WaitForDataAndVoters({checkpoint, "suffix"}, 2);
   assert(learner_app.restores == 1);
   assert(learner_app.RestoredVoters() == std::vector{leader_server.peer()});
@@ -959,7 +971,7 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   }
   assert(receive->reservations >= 2 && send->reservations >= 2);
 
-  assert(Submit(leader, "following") == 0);
+  check("Write after snapshot", Submit(leader, "following"));
   learner_app.WaitForDataAndVoters({checkpoint, "suffix", "following"}, 2);
 #if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_READER)
   if (send_fs) {
