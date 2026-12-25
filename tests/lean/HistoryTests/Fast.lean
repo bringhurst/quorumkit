@@ -70,4 +70,44 @@ example {other : Vote String} (possible : (shop 3 3 4).possible [0, 1, 2] withC 
     other = steve :=
   History.Fast.unique (by decide) (by decide) possible (by decide)
 
+private def rules := shop 3 3 4
+private def a : Promise String := ⟨0, 2, some steve⟩
+private def b : Promise String := ⟨1, 2, some shirley⟩
+private def c : Promise String := ⟨2, 2, none⟩
+
+-- A split at the highest round can leave a free choice. If C voted,
+-- put the dissenting vote first and last. Recovery must agree.
+example : rules.recover 2 [a, b, c] = some .free := by decide
+example : rules.recover 2 [b, a, { c with accepted := some steve }] = some (.only "Steve") := by decide
+example : rules.recover 2 [a, { c with accepted := some steve }, b] = some (.only "Steve") := by decide
+example : rules.recover 2 [b, a, { c with accepted := some shirley }] = some (.only "Shirley") := by decide
+
+-- A unanimous high vote wins even when it cannot fill a fast quorum.
+example : rules.recover 2 [a, { b with accepted := none }, c] = some (.only "Steve") := by decide
+example : rules.recover 2 [c, ⟨3, 2, none⟩, ⟨4, 2, none⟩] = some .free := by decide
+
+-- A classic vote can carry the name above an earlier collision.
+private def laterA : Promise String := ⟨0, 3, some steve⟩
+private def laterB : Promise String := ⟨1, 3, some shirley⟩
+private def recovered : Promise String := ⟨2, 3, some ⟨2, "Moon"⟩⟩
+example : rules.recover 3 [laterA, laterB, recovered] = some (.only "Moon") := by decide
+example : rules.recover 3 [⟨0, 3, some ⟨2, "Mars"⟩⟩, laterB, recovered] = none := by decide
+
+example : rules.recover 2 [a, b] = none := by decide
+example : rules.recover 2 [a, b, c, c] = none := by decide
+example : rules.recover 2 [a, b, c, ⟨5, 2, none⟩] = none := by decide
+example : rules.recover 2 [a, b, c, ⟨3, 1, none⟩] = none := by decide
+example : rules.recover 2 [a, b, ⟨2, 2, some ⟨0, "Moon"⟩⟩] = none := by decide
+example : rules.recover 2 [a, b, ⟨2, 2, some ⟨2, "Moon"⟩⟩] = none := by decide
+example : (shop 3 3 3).recover 2 [a, b, c] = none := by decide
+
+-- A delayed acknowledgment from another round cannot complete the sale.
+private def voters (v : Vote String) : List (Peer × Vote String) := [(0, v), (1, v), (2, v)]
+example : rules.learned steve ((3, steve) :: voters steve) = true := by decide
+example : rules.learned steve ((3, shirley) :: voters steve) = false := by decide
+example : rules.learned steve ((3, ⟨2, "Steve"⟩) :: voters steve) = false := by decide
+example : rules.learned steve ((2, steve) :: voters steve) = false := by decide
+example : rules.learned steve ((5, steve) :: voters steve) = false := by decide
+example : rules.learned ⟨2, "Steve"⟩ (voters ⟨2, "Steve"⟩) = true := by decide
+
 end FastTests

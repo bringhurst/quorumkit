@@ -13,7 +13,7 @@ namespace QuorumKit.Paxos.History
 
 variable {α : Type}
 
-private theorem highest_empty {votes : List (Vote α)} (empty : highest votes = none) : votes = [] := by
+theorem highest_empty {votes : List (Vote α)} (empty : highest votes = none) : votes = [] := by
   cases votes with
   | nil => rfl
   | cons head tail =>
@@ -22,7 +22,7 @@ private theorem highest_empty {votes : List (Vote α)} (empty : highest votes = 
     · contradiction
     · split at empty <;> contradiction
 
-private theorem highest_spec {votes : List (Vote α)} {best : Vote α}
+theorem highest_spec {votes : List (Vote α)} {best : Vote α}
     (selected : highest votes = some best) :
     best ∈ votes ∧ ∀ v ∈ votes, v.ballot ≤ best.ballot := by
   induction votes generalizing best with

@@ -36,8 +36,11 @@ lake env lean --run examples/paxos/Fast.lean
 
 ```text
 Need 3, C: no vote, valid=false, Steve=true, Shirley=true
+Reject the prepare
 Need 4, C: no vote, valid=true, Steve=false, Shirley=false
+Choose a fresh proposal
 Need 4, C: Steve, valid=true, Steve=true, Shirley=false
+Propose Steve
 ```
 
 `valid` checks the voting rules. [The example][drawing] tries the
@@ -77,21 +80,67 @@ from [Fast Flexible Paxos, equations 11–14][flex]:
 three on five voters. Three fast votes leave 180 of 1,000 triples with
 no shared name. Four leave zero of 250.
 
+## What can the next cashier propose?
+
+Give the cashier two consecutive rounds. Odd rounds are fast. Even
+rounds are classic. Save the number with each vote so the same vote
+keeps its kind after a restart. The example runs a full prepare for
+classic round two. It uses [Figure 2 of Fast Paxos][fast].
+
+1. Check every answer. Reject the wrong round, a repeated voter or a
+   name outside the group. A reported vote must come from a lower round.
+2. Find the highest round with a vote. An empty drawing leaves a free
+   choice. If all the votes at the top name Steve, propose Steve.
+3. A split at the top can happen in a fast round. Try the missing-voter
+   test on each name at the top. Propose the one that passes. If no
+   name passes, choose any proposal.
+
+Now suppose C reports *Moon* from classic round two. A and B still
+report their split from round one. What should a prepare in round three
+do? It has to protect Moon. Each classic coordinator can pick just one
+name in its round. Try [the other cases][tests], including a pair of
+conflicting classic votes that must stop recovery.
+
+`Quorums.recover` returns a restriction on the coordinator. A free
+choice lets it pick a proposed name. In a fast round it can also let
+the customers propose directly. Only matching votes in one round count
+toward a decision. `Quorums.learned` checks four votes in round one
+and three in round two in this shop.
+
 ## Follow the proof
 
-In [the Lean proof][proof], `triple` finds the shared voter.
+In [the quorum proof][quorums], `triple` finds the shared voter.
 `possible_of_choice` keeps a winner when everyone in the overlap
 reports the winning vote. `witness` finds an answer backing two possible
 votes. `unique` concludes they're the same vote. `fast_pair` also finds
 a common voter in any two fast quorums when nobody starts recovery.
 
-These facts cover the quorum test. To use it in a drawing we still need
-to trace the replies to disk, handle votes from other rounds and show
-which proposals a coordinator can allow. The [direct log](./shop.md)
-uses one proposer per ballot.
+[Follow a winning name][proof] through `Drawing.forces`. Take any
+later prepare. One winner has to answer. Its reply carries the winning
+vote or a higher vote. Look at the highest round in all the replies.
+
+- At the winning round, every winner who answered still reports that
+  vote. A fast winner passes the missing-voter test. [The selection
+  proof][pick] finds it even if the first reply carried another name.
+- Above the winning round, ask which prepare allowed each of those
+  high votes. Each such prepare took place in a smaller round than the
+  one we're checking. Apply the same argument there. Every high vote
+  must name the winner.
+
+`Drawing.free` rules out an earlier choice when the coordinator gets
+a free hand. `Drawing.agreement` covers any two choices for this one
+drawing, including two in the same fast round.
+
+The proof assumes an honest history of saves, genuine promises, one
+name per classic round and a prepare allowing every vote. It uses the
+[ordinary acceptor](./index.md) at one slot. It proves safety. Progress
+through a collision needs a stable coordinator, working disks and enough
+replies for a fresh prepare and a classic decision.
 
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Fast.lean
+[quorums]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Quorum.lean
+[pick]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Selection.lean
 [proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast.lean
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Fast.lean
 [fast]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-2005-112.pdf

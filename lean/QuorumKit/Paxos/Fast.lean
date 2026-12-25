@@ -1,5 +1,5 @@
-import QuorumKit.Paxos.Ballot
-import QuorumKit.Paxos.Quorum
+import QuorumKit.Paxos.Learner
+import QuorumKit.Paxos.Proposer
 
 /-!
 # Did the two missing voters settle the drawing?
@@ -39,4 +39,79 @@ def possible (q : Quorums) (answered : List Peer) (report : Peer → Option (Vot
     !answered.contains peer || report peer == some vote)
 
 end Quorums
+
+inductive Kind where
+  | fast
+  | classic
+  deriving DecidableEq, Repr
+
+/-- Give each coordinator a pair of consecutive rounds. Save the round
+number with every vote. A restart can read the kind from that number.
+Round zero still means no promise. -/
+def kind (round : Ballot) : Kind :=
+  if round % 2 == 1 then .fast else .classic
+
+/-- Which proposals can the coordinator allow? With `free` it can
+choose a fresh proposal. Only a fast round can invite direct proposals. -/
+inductive Permission (α : Type) where
+  | free
+  | only (value : α)
+  deriving DecidableEq, Repr
+
+def Quorums.needed (q : Quorums) (round : Ballot) : Nat :=
+  match kind round with
+  | .classic => q.classic.acceptCount
+  | .fast => q.fastCount
+
+variable {α : Type}
+
+def Permission.allows [DecidableEq α] (rule : Permission α) (value : α) : Bool :=
+  match rule with
+  | .free => true
+  | .only name => decide (value = name)
+
+def report (replies : List (Promise α)) (peer : Peer) : Option (Vote α) :=
+  (replies.find? (·.peer == peer)).bind Promise.accepted
+
+/-- Keep one authenticated answer per voter for this round. Check the
+whole certificate before looking for a candidate. -/
+def Quorums.prepared (q : Quorums) (round : Ballot) (replies : List (Promise α)) : Bool :=
+  let peers := replies.map Promise.peer
+  q.valid && round != 0 && decide peers.Nodup &&
+    (replies.all fun r => r.ballot == round && q.classic.peers.contains r.peer &&
+      r.accepted.all (fun v => v.ballot != 0 && v.ballot < round)) &&
+    q.classic.prepareCount ≤ q.classic.count peers
+
+variable [DecidableEq α]
+
+/-- Lamport, *Fast Paxos*, Figure 2. Unanimity at the highest round
+settles the question. Two different votes there require a fast round.
+Try each name in that round with every missing voter on its side. -/
+def Quorums.pick (q : Quorums) (replies : List (Promise α)) (best : Vote α) :
+    Option (Permission α) :=
+  let votes := (replies.filterMap Promise.accepted).filter (·.ballot == best.ballot)
+  if votes.all (· == best) then some (.only best.value)
+  else if kind best.ballot = .classic then none
+  else
+    let possible := q.possible (replies.map Promise.peer) (report replies)
+    match votes.find? possible with
+    | some v => some (.only v.value)
+    | none => some .free
+
+/-- `none` rejects the certificate. A valid prepare with no votes
+leaves the coordinator free to choose. -/
+def Quorums.recover (q : Quorums) (round : Ballot) (replies : List (Promise α)) :
+    Option (Permission α) :=
+  if q.prepared round replies then
+    match highest (replies.filterMap Promise.accepted) with
+    | none => some .free
+    | some best => q.pick replies best
+  else none
+
+/-- Count matching saves in one round. Two customers may have votes
+in a fast round. Each needs a full fast quorum to claim the drawing. -/
+def Quorums.learned (q : Quorums) (vote : Vote α) (replies : List (Peer × Vote α)) : Bool :=
+  q.valid && vote.ballot != 0 &&
+    q.needed vote.ballot ≤ q.classic.count (supporters vote replies)
+
 end QuorumKit.Paxos.Fast
