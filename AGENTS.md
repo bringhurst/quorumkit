@@ -11,6 +11,11 @@ machine only after the vote survives a crash.
 - `Foundation/Overlap.lean` counts the honest witnesses on two receipts.
   `tests/simulation/byzantine/` models a signer who can lie. Keep its
   evidence and recovery rules separate from the crash protocols.
+- `lean/QuorumKit/BPCon/History/PCon/Steps.lean` models the intermediate
+  protocol in Lamport's §4. Keep permission (1c) and instruction (2a)
+  separate. `PCon.Run.safe` follows a chain of permissions. Run
+  `HistoryTests.PCon` to skip a ballot's vote. Keep these proofs out of
+  the native archive and independent of ordinary Paxos histories.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies

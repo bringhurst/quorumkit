@@ -68,6 +68,7 @@ votes and let B stay silent. Both customers can wait forever. Progress
 would need a way to bring the voters together again. What may the
 shared voter sign in a **later** round? How does a new leader discover
 the earlier decision? Follow [Lamport's example][byzantizing] in §3.
+Then [give the cashier permission to pick either name](./pcon.md).
 
 | Paper | What to follow through a change of leader |
 | --- | --- |
