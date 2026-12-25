@@ -1,4 +1,5 @@
 import QuorumKit.ABD.Client
+import QuorumKit.ABD.Copies
 
 /-!
 # An atomic register

@@ -223,6 +223,29 @@ If Bo had started after Ada finished, his query would have found at
 least her tag. He would have needed counter two or higher. See
 [Lynch and Shvartsman, §§4.1–4.2][mw].
 
+## Can Bo save a trip?
+
+A and B both show *Steve* at `(7, 0)`. In a shop with three doors,
+what would Bo learn by sending the same pair back to A and B?
+Both disks already have it. The two reports can stand in for the two
+write-back replies.
+
+Try the [short read][short] in Lean. Count only reports for the current
+request with the exact tag and value Bo selected. Check those doors
+against the **propagation** threshold. If they fall short, take the
+usual second trip. The [proof][copies] finds the disk and time behind
+each report. This gives the same `Queried` and `Saved` evidence used by
+`Trace.linearizable`.
+
+Now use five doors. Query two and copy to four. A and B have Steve.
+C, D and E still have Moon. If Bo returned Steve on two matching
+answers, Charlie could ask C and D and go home with Moon. There are
+30 such disjoint pairs of pairs. Four copies rule them all out.
+[Change the thresholds][broken] and run `lake build HistoryTests.ABD`.
+
+This experiment runs in Lean and the small model below. The C++ and
+Java readers take both trips.
+
 ## What does the theorem assume?
 
 `QuorumKit.ABD.History.Trace.linearizable` covers finite client histories
@@ -232,8 +255,8 @@ Each reservation survives a restart. A server keeps its last complete
 image. Each report and acknowledgment describes a real observation during
 the call. The proof allows old copies to arrive late.
 
-The proof uses no clock. To finish, a reader needs replies from enough
-servers on **both** trips. A sole writer needs one trip. Each writer
+The proof uses no clock. The two-trip reader needs replies from enough
+servers on each trip. A sole writer needs one trip. Each writer
 in the multi-writer model needs two.
 With a majority reachable, working disks and eventual delivery of retries
 and replies, even a server that has moved on to Shirley can help Bo finish.
@@ -261,12 +284,15 @@ Each phase sends once to each server. A step delivers one request or
 one reply. Two replies end the phase. Late queries and replies have no
 effect and leave the model. Late copies can still change a disk. Each
 of the three clients has room for one message per server. There are no
-timers, retries, duplicates or further failures in these two runs.
+timers, retries, duplicates or further failures in these runs. The
+`matching` runs let readers finish on two identical reports.
 
 | Run | States | Steps explored | Greatest depth | Final states | Cutoffs |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `sign` | 1,191 | 3,480 | 19 | 5 | 0 |
+| `matching-sign` | 492 | 1,326 | 18 | 5 | 0 |
 | `race` | 10,010 | 39,438 | 27 | 6 | 0 |
+| `matching-race` | 10,082 | 39,564 | 26 | 6 | 0 |
 
 The [search][search] visits states in order of distance from the start.
 It compares complete states. Hitting the limit of 250,000 states makes
@@ -311,6 +337,8 @@ want to pick a winner that nobody else can replace?
 [working]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Sign.lean
 [writers]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Writers.lean
 [client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Client.lean
+[short]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Copies.lean
+[copies]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Copies.lean
 [mw]: https://groups.csail.mit.edu/tds/papers/Lynch/FTCS97.pdf
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Disk.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Read.lean
