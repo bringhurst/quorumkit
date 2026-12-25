@@ -34,13 +34,21 @@ class Oracle {
       return;
     }
 
-    const auto ballot = reply->promised;
+    const auto ballot = reply->disk.promised;
     const auto saved = promises_.find({ballot, from});
-    Check(saved != promises_.end() && saved->second.votes == reply->accepted, "Promise disagrees with its saved votes");
-    Check(saved->second.copy == reply->copy, "Promise names the wrong checkpoint");
+    Check(saved != promises_.end(), "Promise without a save");
+    Check(saved->second.copy == reply->disk.copy, "Promise names the wrong checkpoint");
+    const Slot next = CheckPage(*reply, saved->second.votes);
+
     auto& quorum = reports_[ballot];
-    if (quorum.size() < options.quorum.prepare_count) {
-      quorum.emplace(from, saved->second);
+    if (reply->after == 0) {
+      if (quorum.size() < options.quorum.prepare_count) {
+        auto report = saved->second;
+        report.missing = next;
+        quorum.emplace(from, std::move(report));
+      }
+    } else if (quorum.contains(from) && quorum.at(from).missing == reply->after) {
+      quorum.at(from).missing = next;
     }
   }
 
@@ -136,6 +144,26 @@ class Oracle {
     return (ballot - 1) % options.quorum.size == options.peer;
   }
 
+  // Check each page against the original disk. A page can arrive twice
+  // or after the source has erased every vote in it.
+  static Slot CheckPage(const Reply& reply, const Votes& saved) {
+    const auto& votes = reply.disk.accepted;
+    if (reply.last == 0) {
+      Check(saved == votes, "Promise disagrees with its saved votes");
+      return 0;
+    }
+
+    Check(!saved.empty() && reply.last == saved.rbegin()->first, "Promise hid its last vote");
+    Check(reply.after == 0 || saved.contains(reply.after), "Promise page after a hole");
+    auto expected = saved.upper_bound(reply.after);
+    for (const auto& vote : votes) {
+      Check(expected != saved.end() && *expected == vote, "Page skipped or changed a vote");
+      ++expected;
+    }
+    Check(!votes.empty() && (expected == saved.end() || votes.size() == 256), "Short vote page");
+    return expected == saved.end() ? 0 : votes.rbegin()->first;
+  }
+
   // Paxos Made Simple, section 2.2. Freeze the first distinct promises.
   // A late promise can contain a different vote for this slot.
   void Adoption(const Options& options, Slot cut, Slot slot, const Vote& proposal) const {
@@ -145,6 +173,7 @@ class Oracle {
 
     const Vote* latest = nullptr;
     for (const auto& [peer, report] : reports->second) {
+      Check(report.missing == 0, "Proposal before the last page of votes");
       Check(cut >= report.copy.cut, "Proposal before installing the greatest cut");
       const auto found = report.votes.find(slot);
       if (found != report.votes.end() && (!latest || found->second.ballot > latest->ballot)) {
@@ -161,6 +190,7 @@ class Oracle {
   struct Report {
     Votes votes;
     Copy copy;
+    Slot missing = 0;  // A nonzero value names the last vote before a missing page.
   };
 
   std::map<std::pair<Ballot, Peer>, Report> promises_;

@@ -64,9 +64,9 @@ void WriteVotes(Writer& out, const Votes& votes, Slot cut = 0) {
   }
 }
 
-Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0) {
+Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0, Slot limit = kMaxSlots) {
   const auto count = in.Number(4);
-  if (count > kMaxSlots - cut || count > in.data.size() / 17) {
+  if (count > limit || count > kMaxSlots - cut || count > in.data.size() / 17) {
     throw InvalidPacket();
   }
 
@@ -98,6 +98,38 @@ std::optional<CopyId> ReadCopy(Reader& in, Peer from, Ballot ballot) {
   }
 
   return CopyId{from, ballot, generation, cut, static_cast<uint32_t>(size), static_cast<uint32_t>(checksum)};
+}
+
+// A partial reply must name a later vote. That vote may be the only
+// evidence for a chosen order. Never treat a short page as the end.
+void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
+  if (!compact) {
+    if (message.kind == Kind::kVotePage) {
+      throw InvalidPacket();
+    }
+    message.votes = ReadVotes(in, message.ballot - 1);
+    return;
+  }
+
+  message.copy = ReadCopy(in, from, message.ballot);
+  const Slot cut = message.copy ? message.copy->cut : 0;
+  if (message.kind == Kind::kPromise) {
+    message.votes = ReadVotes(in, message.ballot - 1, cut, kSendWindow);
+    return;
+  }
+
+  message.slot = in.Number();
+  message.last = ReadSlot(in);
+  if (message.slot >= message.last || (message.slot != 0 && message.slot <= cut)) {
+    throw InvalidPacket();
+  }
+
+  const Slot after = message.slot == 0 ? cut : message.slot;
+  message.votes = ReadVotes(in, message.ballot - 1, after, kSendWindow);
+  if (message.votes.empty() || message.votes.rbegin()->first > message.last ||
+      (message.votes.rbegin()->first < message.last && message.votes.size() != kSendWindow)) {
+    throw InvalidPacket();
+  }
 }
 
 bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint& checkpoint) {
@@ -198,6 +230,7 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
 
   switch (message.kind) {
     case Kind::kPromise:
+    case Kind::kVotePage:
       if (!format.empty()) {
         out.Long(message.copy ? message.copy->cut : 0);
         if (message.copy) {
@@ -205,6 +238,10 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
           out.Count(message.copy->size);
           out.Long(message.copy->checksum);
         }
+      }
+      if (message.kind == Kind::kVotePage) {
+        out.Long(message.slot);
+        out.Long(message.last);
       }
       WriteVotes(out, message.votes);
       break;
@@ -214,6 +251,7 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
       WriteEntry(out, message.entry);
       break;
     case Kind::kAccepted:
+    case Kind::kFetchVotes:
       out.Long(message.slot);
       break;
     case Kind::kPrepare:
@@ -261,18 +299,22 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
           message.entry = ReadEntry(in, message.ballot);
         }
         break;
+      case Kind::kFetchVotes:
+        if (format.empty() || owner != from) {
+          return std::nullopt;
+        }
+        message.slot = ReadSlot(in);
+        break;
       case Kind::kPromise:
+      case Kind::kVotePage:
       case Kind::kAccepted:
         if (owner != options.peer) {
           return std::nullopt;
         }
-        if (message.kind == Kind::kPromise) {
-          if (!format.empty()) {
-            message.copy = ReadCopy(in, from, message.ballot);
-          }
-          message.votes = ReadVotes(in, message.ballot - 1, message.copy ? message.copy->cut : 0);
-        } else {
+        if (message.kind == Kind::kAccepted) {
           message.slot = ReadSlot(in);
+        } else {
+          ReadPromise(in, message, from, !format.empty());
         }
         break;
       case Kind::kPreempted:

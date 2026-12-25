@@ -58,6 +58,12 @@ struct Disk {
   std::string state = {};
 };
 
+struct Reply {
+  Disk disk;
+  Slot after = 0;
+  Slot last = 0;
+};
+
 class Reference {
  public:
   static Disk Image(const Options& options, std::string_view bytes) {
@@ -92,13 +98,14 @@ class Reference {
 
   // A promise can be delayed past a restart or a new vote. Its contents
   // describe the disk at the time of the promise. Save the ballot with it.
-  static std::optional<Disk> Promise(const Options& receiver, Peer sender, std::string_view packet) {
+  static std::optional<Reply> Promise(const Options& receiver, Peer sender, std::string_view packet) {
     Reference in(packet);
     if (receiver.checkpoint_format && Reference(packet).Bytes() == "PaxosCopy1") {
       return std::nullopt;
     }
     in.Header(receiver.checkpoint_format ? "Paxos2" : "Paxos1", receiver, sender);
-    if (in.Integer(1) != 1) {
+    const auto kind = in.Integer(1);
+    if (kind != 1 && kind != 6) {
       return std::nullopt;
     }
 
@@ -115,7 +122,18 @@ class Reference {
               "Invalid checkpoint in promise");
       }
     }
-    return Disk{ballot, in.Log(ballot - 1, copy.cut), copy};
+
+    Reply reply;
+    if (kind == 6) {
+      reply.after = in.Integer(8);
+      reply.last = in.Integer(8);
+      Check(receiver.checkpoint_format && reply.last > reply.after, "Wrong vote page range");
+    }
+    reply.disk = Disk{ballot, in.Log(ballot - 1, copy.cut), copy};
+    if (receiver.checkpoint_format) {
+      Check(reply.disk.accepted.size() <= 256, "Too many votes in a promise page");
+    }
+    return reply;
   }
 
  private:

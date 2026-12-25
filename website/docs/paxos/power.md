@@ -114,6 +114,39 @@ packet buffers. B can keep using its newer state while C copies the old
 one. Losing the pin on restart can force a fresh prepare. This test drives
 the transfer code directly and chooses when to replace the source.
 
+## What if the last vote is on page three?
+
+B has a checkpoint through slot 1 and another 513 votes. Only the last
+vote mentions Ada. C starts a takeover. Give C the first 256 votes and
+lose the second page. Now let B save the whole till through Ada's sale.
+How many votes can C get from B?
+
+```sh
+cmake --build build/drawing --target paxos_pages
+./build/drawing/paxos_pages
+```
+
+```text
+cut=1 votes=513 pages=3 next=515
+```
+
+Open [the drawing][pages]. B pins the vote table at its promise.
+C freezes a place for B in the quorum when the first page arrives.
+The request for the second page says “after slot 257”. The last page
+starts after slot 513. Each page names the same cut, ballot and final
+slot. A gap in the log takes no space on the wire.
+
+C needs the last vote before it can even start voting for the earlier
+slots. The second observer misses that page. It accepts the write that
+closes slot 1 at C and catches the first new vote. The first observer
+sees the whole transfer and checks each page against B's original disk.
+
+`Retry()` repeats the missing requests once all members of the prepare
+quorum have answered. A voter can lose its pin on restart. Start a higher
+ballot with `Prepare()` if the replies stop arriving. Each voter needs
+room for one frozen table alongside its live votes. A first accept in
+the new ballot frees the frozen table.
+
 ## What did we try?
 
 The model has three voters, two slots, one cut and two ballots. A has
@@ -237,6 +270,7 @@ call `Prepare()` to try a new quorum. Recovery can stall until a source
 stays up long enough to finish the copy. A peer missing an earlier
 prefix can take over this way too.
 
+[pages]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/pages.cpp
 [oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp
 [broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle_test.cpp
 [compact]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/compact.cpp

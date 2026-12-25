@@ -104,7 +104,8 @@ the ballot. Double the wait up to five seconds to give late replies a
 chance. Once the order has a slot, retry its ballot in windows of 256
 slots, one window every 50 ms. The inbox can hold one reply per slot
 from 63 other voters. It also limits the total bytes to the size of one
-maximum promise. A full inbox drops packets.
+full-log promise. A [checkpoint group](./checkpoint.md) can fit a page
+of 256 votes from each voter in that space. A full inbox drops packets.
 
 Keep the groups small. Every voter rewrites its image. A slow disk, two
 cashiers competing for the ballot or loss of a quorum can cost a caller

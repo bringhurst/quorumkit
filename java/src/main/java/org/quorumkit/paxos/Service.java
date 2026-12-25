@@ -23,6 +23,8 @@ import org.quorumkit.transport.Transport;
 final class Service<S, R> {
   // Leave room for a reply from each voter for every slot in one native send window.
   private static final int MAX_PACKETS = 63 * 256;
+  // A full promise or a round of pages from every voter can arrive at once.
+  private static final int MAX_QUEUED_BYTES = Paxos.MAX_IMAGE_BYTES - 3;
   private static final long RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
   private static final Codec<byte[]> BYTES = Codec.of(byte[]::clone, byte[]::clone);
 
@@ -140,7 +142,8 @@ final class Service<S, R> {
         || sender >= group.size()
         || sender == peer
         || packets.size() == MAX_PACKETS
-        || bytes.length > group.packetLimit() - queuedBytes) {
+        || bytes.length > group.packetLimit()
+        || bytes.length > MAX_QUEUED_BYTES - queuedBytes) {
       return false;
     }
 

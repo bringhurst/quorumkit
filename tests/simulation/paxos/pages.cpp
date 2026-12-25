@@ -1,0 +1,153 @@
+#include <cassert>
+#include <iostream>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "../../cpp/paxos/notebook.hpp"
+#include "oracle.hpp"
+
+namespace quorumkit::paxos::test {
+namespace {
+
+// Ada's order is the only vote on page three. C loses the second
+// page. B closes all the slots in the meantime. Can C still recover
+// Ada's order? Use A's late promise to try to dislodge B from the quorum.
+constexpr Slot kAda = 514;
+
+struct Door {
+  Options options;
+  Oracle& oracle;
+  Notebook disk;
+  Driver driver;
+  Slot applied = 0;
+  std::set<Slot> pages;
+
+  Door(Peer peer, Oracle& observer) : options{"moon", peer, {3, 2, 2}, "name/1"}, oracle(observer), driver(Open()) {}
+
+  Driver Open() {
+    disk.publish = [this](std::string bytes) {
+      oracle.Saved(options, bytes);
+      disk.image = std::move(bytes);
+    };
+    return Driver::Create(options, disk);
+  }
+
+  Step From(Peer sender, const Step& step) { return Receive(sender, To(step, options.peer)); }
+
+  Step Receive(Peer sender, std::string_view bytes) {
+    oracle.Received(options, sender, bytes);
+    if (sender == 1) {
+      const auto row = Reference::Promise(options, sender, bytes);
+      if (row && row->last != 0) {
+        pages.insert(row->after);
+      }
+    }
+    return driver.Receive(sender, bytes);
+  }
+
+  void Apply(const Step& step) {
+    if (step.restored) {
+      assert(step.restored->cut == 1 && step.restored->state == "Steve");
+      applied = 1;
+    }
+    for (const auto& decision : step.ready) {
+      oracle.Delivered("moon", decision, applied);
+      ++applied;
+    }
+    assert(applied == driver.GetStatus().delivered);
+  }
+};
+
+void Drawing() {
+  Oracle oracle;
+  Door a(0, oracle), b(1, oracle), c(2, oracle);
+  const auto prepare = a.driver.Prepare();
+  (void)a.From(1, b.From(0, prepare));
+  for (Slot slot = 1; slot <= kAda; ++slot) {
+    const std::string name = slot == kAda ? "Ada" : "Steve";
+    oracle.Offered(name);
+    const auto order = a.driver.Submit(name);
+    const auto decision = a.From(1, b.From(0, order));
+    a.Apply(decision);
+    b.Apply(b.From(0, decision));
+  }
+
+  b.driver.SaveCheckpoint({1, "Steve"});
+  const auto takeover = c.driver.Prepare();
+  const auto first = b.From(2, takeover);
+  const auto second = c.From(1, first);
+  const auto lost = b.From(2, second);
+  assert(c.From(1, first).outgoing.empty());
+  assert(c.From(0, a.From(2, takeover)).outgoing.empty());
+  assert(c.driver.GetStatus().phase == Phase::kPreparing);
+  Reject<std::logic_error>([&] { (void)c.driver.Submit("Bo"); });
+
+  // No live votes remain on B's disk. A retry must find the frozen row.
+  b.driver.SaveCheckpoint({kAda, "Ada"});
+  assert(Reference::Image(b.options, *b.disk.image).accepted.empty());
+  const auto retry = c.driver.Retry();
+  assert(To(retry, 1) == To(second, 1));
+  const auto page = b.From(2, retry);
+  assert(To(page, 2) == To(lost, 2));
+  const auto third = c.From(1, page);
+  assert(c.From(1, lost).outgoing.empty());
+  assert(To(c.driver.Retry(), 1) == To(third, 1));
+
+  // Keep a second observer just before the last page. Show it the same
+  // two writes at C. It should accept the checkpoint and reject the vote.
+  auto missing = oracle;
+  std::vector<std::string> writes;
+  const auto save = c.disk.publish;
+  c.disk.publish = [&](std::string bytes) {
+    writes.push_back(bytes);
+    save(std::move(bytes));
+  };
+
+  const auto end = b.From(2, third);
+  const auto request = c.From(1, end);
+  const auto copy = b.From(2, request);
+  auto votes = c.From(1, copy);
+  c.disk.publish = save;
+  c.Apply(votes);
+  assert(c.applied == 1 && c.driver.GetStatus().phase == Phase::kLeader);
+
+  assert(writes.size() == 2);
+  missing.Saved(c.options, writes.front());
+  try {
+    missing.Saved(c.options, writes.back());
+    assert(false);
+  } catch (const std::runtime_error& error) {
+    assert(std::string_view(error.what()) == "Proposal before the last page of votes");
+  }
+
+  // B has closed these slots. C can get a second vote from A.
+  for (;;) {
+    for (const auto& packet : votes.outgoing) {
+      if (packet.to == 0) {
+        const auto reply = a.Receive(2, packet.bytes);
+        c.Apply(c.From(0, reply));
+      }
+    }
+    if (!votes.more) {
+      break;
+    }
+    votes = c.driver.Retry();
+  }
+  assert(c.applied == kAda && oracle.Choice(kAda).command == "Ada");
+  oracle.Offered("Bo");
+  const auto sale = c.driver.Submit("Bo");
+  assert(sale.submitted == kAda + 1);
+  assert(c.pages == std::set<Slot>({0, 257, 513}));
+  const auto cut = c.driver.GetStatus().cut;
+  std::cout << "cut=" << cut << " votes=" << c.applied - cut << " pages=" << c.pages.size()
+            << " next=" << sale.submitted << '\n';
+}
+
+}  // namespace
+}  // namespace quorumkit::paxos::test
+
+int main() { quorumkit::paxos::test::Drawing(); }

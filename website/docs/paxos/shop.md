@@ -81,7 +81,7 @@ writer per store.
   for the next batch. Java callers use `step.more()` and `peer.retry()`.
 - Call `Retry()` again when the host's timer expires. A leader repeats
   accepts and decisions. A proposer waiting for promises tries a higher
-  ballot. During a checkpoint transfer it asks for the missing page.
+  ballot. During a transfer it asks for missing votes or checkpoint bytes.
   A follower waits for a packet or a call to `Prepare()`.
 
 What if B loses its disk? A voter that starts over can forget a promise.
@@ -95,7 +95,7 @@ the group, peer and quorum sizes. Java uses `group.create` and `group.reopen`.
 `Store::Save` must replace the entire image atomically and wait for it
 to reach stable storage. Throw on error. Give one driver exclusive use
 of a store. Keep the store alive until the driver closes. Every write
-copies the current image. A prepare reply can carry the entire log.
+copies the current image. Full-log groups send all votes in one reply.
 
 ## How much space can one vote cost?
 
@@ -124,7 +124,9 @@ results and copies, including the Java bridge. Keep the experiment small.
 A 64-row prepare table could hold 4 GiB of commands alone.
 
 For checkpoint groups, allow `kMaxGenerationBytes` (76,874,336 bytes)
-per image and `kMaxCheckpointPacketBytes` (68,485,721 bytes) per packet.
+per image and `kMaxCheckpointPacketBytes` (268,137 bytes) per packet.
+A [page of votes](./power.md#what-if-the-last-vote-is-on-page-three)
+carries up to 256 entries. A peer pins one vote table at its promise.
 Each accept or decision can take 259 extra bytes for the format name.
 Allow up to 51,803,136 bytes of slot traffic per step plus prepares.
 Each copy of the till takes up to 8 MiB. Budget for the saved state, a

@@ -31,8 +31,12 @@ public record Paxos(
       MAX_IMAGE_BYTES + 4 + 255 + 8 + 8 + 4 + MAX_STATE_BYTES + 4 + 8;
 
   int packetLimit() {
-    int full = MAX_IMAGE_BYTES - 3;
-    return checkpointFormat.isPresent() ? full + 4 + 255 + 28 : full;
+    if (checkpointFormat.isEmpty()) {
+      return MAX_IMAGE_BYTES - 3;
+    }
+
+    // Allow both names, a checkpoint identity and the range of this page.
+    return 59 + 255 + 4 + 255 + 28 + 16 + 256 * (21 + MAX_COMMAND_BYTES);
   }
 
   /// Start with a full log.

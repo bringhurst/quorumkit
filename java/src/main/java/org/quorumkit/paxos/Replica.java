@@ -249,7 +249,8 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
   /// A leader sends another batch of up to 256 slots. While [Step#more] is true, send the outgoing
   /// packets and call this method again. A proposer waiting for promises starts a fresh ballot.
-  /// During a transfer it repeats the current page request. Use [#prepare] to change sources.
+  /// After a quorum answers it retries any missing pages of votes or checkpoint bytes. Use
+  /// [#prepare] to change sources.
   ///
   /// @return packets and results from the retry, or an empty step on a follower
   /// @throws LimitException if a fresh prepare needs a higher ballot than this peer can use

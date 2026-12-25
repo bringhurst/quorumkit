@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "pages.hpp"
 #include "records.hpp"
 #include "transfer.hpp"
 
@@ -114,7 +115,7 @@ class Driver::State {
 
     Step step;
     Broadcast(step, {Kind::kPrepare, next});
-    Collect(step, options_.peer, disk_.accepted, std::nullopt);
+    Collect(step, options_.peer, {Kind::kPromise, next, 0, {}, disk_.accepted});
     return step;
   }
 
@@ -155,19 +156,22 @@ class Driver::State {
     switch (message.kind) {
       case Kind::kPrepare:
         if (Promise(message.ballot)) {
-          Message reply{Kind::kPromise, message.ballot, 0, {}, disk_.accepted};
-          if (checkpoint_.cut != 0) {
-            pin_.emplace(options_.peer, message.ballot, generation_, checkpoint_);
-            reply.copy = pin_->Id();
-          }
-          Send(step, peer, reply);
+          Report(step, peer, message.ballot);
         } else {
           Send(step, peer, {Kind::kPreempted, disk_.promised});
         }
         break;
+      case Kind::kFetchVotes:
+        if (pages_) {
+          if (auto page = pages_->Read(message.ballot, message.slot)) {
+            Send(step, peer, *page);
+          }
+        }
+        break;
+      case Kind::kVotePage:
       case Kind::kPromise:
         if (phase_ == Phase::kPreparing && message.ballot == ballot_ && !download_) {
-          Collect(step, peer, std::move(message.votes), message.copy);
+          Collect(step, peer, std::move(message));
         }
         break;
       case Kind::kAccept:
@@ -204,6 +208,16 @@ class Driver::State {
     }
 
     if (phase_ == Phase::kPreparing) {
+      if (promises_.size() == options_.quorum.prepare_count) {
+        Step step;
+        for (const auto& [peer, row] : promises_) {
+          if (row.More()) {
+            Send(step, peer, {Kind::kFetchVotes, ballot_, row.votes.rbegin()->first});
+          }
+        }
+        return step;
+      }
+
       // The original promise might have been lost. A new ballot gets a
       // fresh disk image from every peer that answers.
       return Prepare();
@@ -316,7 +330,7 @@ class Driver::State {
       phase_ = Phase::kFollower;
       ballot_ = 0;
       promises_.clear();
-      greatest_.reset();
+      pages_.reset();
       download_.reset();
       pin_.reset();
       proposals_.clear();
@@ -335,6 +349,22 @@ class Driver::State {
     return true;
   }
 
+  void Report(Step& step, Peer peer, Ballot ballot) {
+    std::optional<CopyId> copy;
+    if (checkpoint_.cut != 0) {
+      pin_.emplace(options_.peer, ballot, generation_, checkpoint_);
+      copy = pin_->Id();
+    }
+
+    if (Format().empty() || disk_.accepted.size() <= kSendWindow) {
+      Send(step, peer, {Kind::kPromise, ballot, 0, {}, disk_.accepted, copy});
+      return;
+    }
+
+    pages_.emplace(ballot, disk_.accepted, copy);
+    Send(step, peer, pages_->Read(ballot, 0).value());
+  }
+
   bool Accept(Slot slot, Ballot ballot, const Entry& entry) {
     if (slot <= checkpoint_.cut) {
       return false;
@@ -350,24 +380,47 @@ class Driver::State {
     Observe(ballot);
     disk_.promised = ballot;
     disk_.accepted.insert_or_assign(slot, Vote{ballot, entry});
+
+    // The owner can only send accepts after fetching its whole quorum.
+    pages_.reset();
     return true;
   }
 
-  void Collect(Step& step, Peer peer, Votes votes, std::optional<CopyId> copy) {
-    if (!promises_.try_emplace(peer, std::move(votes)).second) {
-      return;
-    }
-    if (copy && (!greatest_ || copy->cut > greatest_->cut)) {
-      greatest_ = copy;
-    }
-    if (promises_.size() < options_.quorum.prepare_count) {
+  void Collect(Step& step, Peer peer, Message message) {
+    // The first page reserves a row in this quorum. A later voter
+    // cannot fill in for a missing page or change the reported cut.
+    const auto count = options_.quorum.prepare_count;
+    if (message.slot == 0) {
+      if (promises_.size() == count || promises_.contains(peer)) {
+        return;
+      }
+      promises_.emplace(peer, Row{std::move(message.votes), message.copy, message.last});
+    } else if (!promises_.contains(peer) || !promises_.at(peer).Append(std::move(message))) {
       return;
     }
 
-    // Freeze one quorum. Compact.select requires a local checkpoint
-    // through every reported cut before the first new vote.
-    if (greatest_ && greatest_->cut > checkpoint_.cut) {
-      download_.emplace(*greatest_);
+    const auto& received = promises_.at(peer);
+    if (received.More()) {
+      Send(step, peer, {Kind::kFetchVotes, ballot_, received.votes.rbegin()->first});
+      return;
+    }
+    if (promises_.size() < count) {
+      return;
+    }
+
+    // Compact.select requires a local checkpoint through every
+    // reported cut before the first new vote.
+    std::optional<CopyId> greatest;
+    for (const auto& [sender, row] : promises_) {
+      if (row.More()) {
+        return;
+      }
+      if (row.copy && (!greatest || row.copy->cut > greatest->cut)) {
+        greatest = row.copy;
+      }
+    }
+    if (greatest && greatest->cut > checkpoint_.cut) {
+      download_.emplace(*greatest);
       RequestPage(step);
       return;
     }
@@ -428,9 +481,9 @@ class Driver::State {
     phase_ = Phase::kLeader;
     const Slot cut = checkpoint_.cut;
     Slot last = cut;
-    for (const auto& [id, log] : promises_) {
-      if (!log.empty()) {
-        last = std::max(last, log.rbegin()->first);
+    for (const auto& [id, row] : promises_) {
+      if (!row.votes.empty()) {
+        last = std::max(last, row.votes.rbegin()->first);
       }
     }
 
@@ -454,9 +507,9 @@ class Driver::State {
 
   Entry RecoverSlot(Slot slot) const {
     std::vector<quorumkit_paxos_promise> replies;
-    for (const auto& [peer, log] : promises_) {
-      const auto found = log.find(slot);
-      replies.push_back({peer, ballot_, found == log.end() ? 0 : found->second.ballot});
+    for (const auto& [peer, row] : promises_) {
+      const auto found = row.votes.find(slot);
+      replies.push_back({peer, ballot_, found == row.votes.end() ? 0 : found->second.ballot});
     }
 
     uint64_t source;
@@ -466,7 +519,7 @@ class Driver::State {
     if (source == options_.quorum.size) {
       return std::monostate{};  // A hole before a later vote. Propose a no-op.
     }
-    return promises_.at(source).at(slot).entry;
+    return promises_.at(source).votes.at(slot).entry;
   }
 
   void Issue(Step& step, Slot slot, const Entry& entry, SendTime when) {
@@ -546,12 +599,12 @@ class Driver::State {
   uint64_t generation_ = 0;
   Checkpoint checkpoint_;
   std::optional<Pinned> pin_;
+  std::optional<PinnedVotes> pages_;
 
   Phase phase_ = Phase::kFollower;
   Ballot highest_ = 0;
   Ballot ballot_ = 0;
-  std::map<Peer, Votes> promises_;
-  std::optional<CopyId> greatest_;
+  std::map<Peer, Row> promises_;
   std::optional<Download> download_;
   std::map<Slot, Proposal> proposals_;
   Slot resume_ = 1;
