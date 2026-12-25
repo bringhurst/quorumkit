@@ -2,6 +2,7 @@ package org.quorumkit.bpcon;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
@@ -42,5 +43,23 @@ public record Drawing(String group, long configuration, List<VoterKey> voters, l
     if (new HashSet<>(this.voters).size() != this.voters.size()) {
       throw new IllegalArgumentException("Repeated BPCon voter key");
     }
+  }
+
+  // The native verifier and voter read the same trusted fields before any evidence.
+  byte[] header() {
+    var name = group.getBytes(UTF_8);
+    var header =
+        ByteBuffer.allocate(Integer.BYTES + name.length + 2 * Long.BYTES + 1 + voters.size() * 32);
+    header
+        .putInt(name.length)
+        .put(name)
+        .putLong(configuration)
+        .putLong(slot)
+        .put((byte) voters.size());
+
+    for (var voter : voters) {
+      header.put(voter.bytes());
+    }
+    return header.array();
   }
 }
