@@ -48,6 +48,30 @@ bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot
 // ballot, slot and command. Replaying a reply leaves its bit set.
 bool quorumkit_paxos_learned(quorumkit_paxos_configuration group, uint64_t accepted_by);
 
+// Put ABC upstairs and DEF downstairs. Prepare with ABC or DEF. Choose
+// with AD, BE or CF. Bit zero names A. The two lists are {7, 56} and
+// {9, 18, 36}. See Flexible Paxos, section 4.3.
+typedef struct quorumkit_paxos_families quorumkit_paxos_families;
+
+// Copy 1 to 64 minimal masks per phase in increasing order. Check that
+// every prepare meets every accept set. Return NULL on failure. Use one
+// thread for the handle's lifetime and destroy it after the last call.
+quorumkit_paxos_families* quorumkit_paxos_families_create(uint64_t size, const uint64_t* prepares, size_t prepare_count,
+                                                          const uint64_t* accepts, size_t accept_count);
+void quorumkit_paxos_families_destroy(quorumkit_paxos_families* group);
+
+// Count only authenticated replies for the same ballot. A successful
+// prepare identifies enough responders. Collect their complete promises
+// before selecting a command for any slot.
+bool quorumkit_paxos_families_prepared(const quorumkit_paxos_families* group, uint64_t promised_by);
+
+// Same command table and failure rules as quorumkit_paxos_select.
+bool quorumkit_paxos_families_select(const quorumkit_paxos_families* group, uint64_t ballot,
+                                     const quorumkit_paxos_promise* replies, size_t count, uint64_t* source);
+
+// As in quorumkit_paxos_learned, all votes must match this slot and proposal.
+bool quorumkit_paxos_families_learned(const quorumkit_paxos_families* group, uint64_t accepted_by);
+
 #ifdef __cplusplus
 }
 #endif

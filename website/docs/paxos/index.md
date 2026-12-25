@@ -111,7 +111,8 @@ answers that pass their respective phases.
 sets survive. A sale also needs a live proposer with a prepared ballot,
 working disks and delivery of the required packets. A driver that saves
 its own vote needs the proposer's disk even when another pair votes.
-The native log uses count thresholds. This example runs in Lean.
+The log driver uses count thresholds. You can try named sets in Lean
+and C.
 
 ### Can two different columns choose different names?
 
@@ -133,6 +134,41 @@ messages, durable saves and a fixed policy. A restart leaves the last
 saved image in place. The model lets the owner pick genuine promises
 separately for each slot. It makes no timing or progress guarantee.
 
+### Can we check the masks another way?
+
+On three peers there are seven nonempty sets of voters. A prepare
+table can include or skip each set. That gives 128 tables. Pair each
+one with each of the 128 accept tables. How many pairs will pass?
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target paxos_grid_c
+./build/drawing/paxos_grid_c
+```
+
+```text
+three doors: 129 legal pairs of 16384
+six doors: prepare=15 accept=37 both=13
+```
+
+[Open the C test][grid-c]. Remove empty tables and tables with redundant
+sets. Send some cashiers upstairs and the rest downstairs. Can the top
+floor prepare while the bottom floor chooses an order? Reject that
+policy. Try all eight splits. Compare the result with the check in
+`quorumkit_paxos_families_create`.
+
+For six cashiers the test returns to the shop's two rows and three
+columns. Of 64 possible outages, 15 leave a row, 37 leave a column and
+13 leave both. The [C interface][families-c] copies the tables once.
+Use `quorumkit_paxos_families_prepared` to check who answered. Gather
+their complete reports. `quorumkit_paxos_families_select` picks a peer
+for each slot. `select_family_command` in [the lookup proof][family-lookup]
+checks that copying from that peer gives the proposed command. Destroy
+the handle on the same thread when the group closes.
+
+[grid-c]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/grid.c
+[families-c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos.h
+[family-lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Native.lean
 [columns]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Columns.lean
 [family-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Families.lean
 [grid]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Grid.lean

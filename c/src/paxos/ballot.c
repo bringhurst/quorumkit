@@ -1,4 +1,5 @@
 #include <lean/lean.h>
+#include <stdlib.h>
 
 #include "quorumkit/paxos.h"
 #include "quorumkit/runtime.h"
@@ -27,10 +28,9 @@ bool quorumkit_paxos_accept(uint64_t promised, uint64_t previous, uint64_t ballo
          quorumkit_lean_paxos_accept(promised, previous, ballot, same_value);
 }
 
-bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot,
-                            const quorumkit_paxos_promise* replies, size_t count, uint64_t* source) {
-  if (!quorumkit_paxos_valid(group) || !source || !replies || count > group.size) {
-    return false;
+static lean_object* promises(uint64_t size, uint64_t ballot, const quorumkit_paxos_promise* replies, size_t count) {
+  if (!replies || count > size) {
+    return NULL;
   }
 
   // Each reported command must have an unambiguous source. A promise
@@ -38,13 +38,13 @@ bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot
   uint64_t seen = 0;
   for (size_t i = 0; i < count; ++i) {
     const quorumkit_paxos_promise reply = replies[i];
-    if (reply.peer >= group.size || reply.accepted_ballot >= ballot) {
-      return false;
+    if (reply.peer >= size || reply.accepted_ballot >= ballot) {
+      return NULL;
     }
 
     const uint64_t bit = UINT64_C(1) << reply.peer;
     if (seen & bit) {
-      return false;
+      return NULL;
     }
     seen |= bit;
   }
@@ -55,9 +55,11 @@ bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot
     lean_array_set_core(answers, i, quorumkit_lean_paxos_promise(reply.peer, reply.ballot, reply.accepted_ballot));
   }
 
-  const uint64_t selected =
-      quorumkit_lean_paxos_select(group.size, group.prepare_count, group.accept_count, ballot, answers);
-  if (selected > group.size) {
+  return answers;
+}
+
+static bool choose(uint64_t size, uint64_t selected, uint64_t* source) {
+  if (selected > size) {
     return false;
   }
 
@@ -65,7 +67,102 @@ bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot
   return true;
 }
 
+bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot,
+                            const quorumkit_paxos_promise* replies, size_t count, uint64_t* source) {
+  if (!quorumkit_paxos_valid(group) || !source) {
+    return false;
+  }
+
+  lean_object* answers = promises(group.size, ballot, replies, count);
+  if (!answers) {
+    return false;
+  }
+
+  const uint64_t selected =
+      quorumkit_lean_paxos_select(group.size, group.prepare_count, group.accept_count, ballot, answers);
+  return choose(group.size, selected, source);
+}
+
 bool quorumkit_paxos_learned(quorumkit_paxos_configuration group, uint64_t accepted_by) {
   return quorumkit_paxos_valid(group) &&
          quorumkit_lean_paxos_learned(group.size, group.prepare_count, group.accept_count, accepted_by);
+}
+
+// Which combinations of answers can finish the drawing? Keep the checked
+// policy alive across calls. A group can reuse it for every ballot and slot.
+lean_obj_res quorumkit_lean_paxos_families(uint64_t size, lean_obj_arg prepares, lean_obj_arg accepts);
+uint8_t quorumkit_lean_paxos_families_prepared(lean_obj_arg group, uint64_t mask);
+uint8_t quorumkit_lean_paxos_families_learned(lean_obj_arg group, uint64_t mask);
+uint64_t quorumkit_lean_paxos_families_select(lean_obj_arg group, uint64_t ballot, lean_obj_arg answers);
+
+struct quorumkit_paxos_families {
+  uint64_t size;
+  lean_object* policy;
+};
+
+static lean_obj_res masks(const uint64_t* values, size_t count) {
+  lean_object* array = lean_alloc_array(count, count);
+  for (size_t i = 0; i < count; ++i) {
+    lean_array_set_core(array, i, lean_box_uint64(values[i]));
+  }
+  return array;
+}
+
+quorumkit_paxos_families* quorumkit_paxos_families_create(uint64_t size, const uint64_t* prepares, size_t prepare_count,
+                                                          const uint64_t* accepts, size_t accept_count) {
+  if (size == 0 || size > 64 || !prepares || !accepts || prepare_count > 64 || accept_count > 64 ||
+      !quorumkit_initialize()) {
+    return NULL;
+  }
+
+  lean_object* checked =
+      quorumkit_lean_paxos_families(size, masks(prepares, prepare_count), masks(accepts, accept_count));
+  if (lean_is_scalar(checked)) {
+    return NULL;  // none
+  }
+
+  quorumkit_paxos_families* group = malloc(sizeof(*group));
+  if (group) {
+    group->size = size;
+    group->policy = lean_ctor_get(checked, 0);
+    lean_inc(group->policy);
+  }
+  lean_dec(checked);
+  return group;
+}
+
+void quorumkit_paxos_families_destroy(quorumkit_paxos_families* group) {
+  if (group) {
+    lean_dec(group->policy);
+    free(group);
+  }
+}
+
+// Each exported Lean call consumes one reference.
+static lean_obj_arg policy(const quorumkit_paxos_families* group) {
+  lean_inc(group->policy);
+  return group->policy;
+}
+
+bool quorumkit_paxos_families_prepared(const quorumkit_paxos_families* group, uint64_t promised_by) {
+  return group && quorumkit_lean_paxos_families_prepared(policy(group), promised_by);
+}
+
+bool quorumkit_paxos_families_select(const quorumkit_paxos_families* group, uint64_t ballot,
+                                     const quorumkit_paxos_promise* replies, size_t count, uint64_t* source) {
+  if (!group || !source) {
+    return false;
+  }
+
+  lean_object* answers = promises(group->size, ballot, replies, count);
+  if (!answers) {
+    return false;
+  }
+
+  const uint64_t selected = quorumkit_lean_paxos_families_select(policy(group), ballot, answers);
+  return choose(group->size, selected, source);
+}
+
+bool quorumkit_paxos_families_learned(const quorumkit_paxos_families* group, uint64_t accepted_by) {
+  return group && quorumkit_lean_paxos_families_learned(policy(group), accepted_by);
 }

@@ -45,4 +45,31 @@ def chosen (size prepares accepts mask : UInt64) : Bool :=
   let peers := c.peers.filter fun peer => mask &&& ((1 : UInt64) <<< peer) != 0
   c.hasAcceptQuorum peers
 
+namespace Family
+
+/-- Copy the two ordered tables once. A successful handle carries the
+intersection check into every slot that uses this group. -/
+@[export quorumkit_lean_paxos_families]
+def check (size : UInt64) (prepares accepts : Array UInt64) : Option Families.Checked :=
+  let c : Families := ⟨size.toNat, prepares.toList, accepts.toList⟩
+  if valid : c.valid then some ⟨c, valid⟩ else none
+
+@[export quorumkit_lean_paxos_families_prepared]
+def prepared (policy : Families.Checked) (mask : UInt64) : Bool :=
+  let c := policy.group
+  c.covers c.prepares (c.members mask)
+
+@[export quorumkit_lean_paxos_families_learned]
+def learned (policy : Families.Checked) (mask : UInt64) : Bool :=
+  let c := policy.group
+  c.covers c.accepts (c.members mask)
+
+@[export quorumkit_lean_paxos_families_select]
+def select (policy : Families.Checked) (ballot : UInt64) (answers : Array (Promise Peer)) : UInt64 :=
+  let size := UInt64.ofNat policy.group.size
+  match policy.propose ballot answers.toList size with
+  | none => UInt64.ofNat (UInt64.size - 1)
+  | some vote => vote.value
+
+end Family
 end QuorumKit.Paxos.Native
