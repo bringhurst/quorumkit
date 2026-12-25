@@ -114,6 +114,13 @@ target_link_libraries(paxos_till PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_till COMMAND paxos_till)
 set_tests_properties(paxos_till PROPERTIES LABELS simulation TIMEOUT 60)
 
+# A prepare response can outlive the vote table it describes.
+add_executable(paxos_pages simulation/paxos/pages.cpp)
+target_compile_options(paxos_pages PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_pages PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_pages COMMAND paxos_pages)
+set_tests_properties(paxos_pages PROPERTIES LABELS simulation TIMEOUT 120)
+
 add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

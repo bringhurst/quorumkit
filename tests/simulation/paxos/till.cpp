@@ -282,7 +282,7 @@ class Shop {
       const auto reply = voter.driver->Receive(4, To(prepare, peer));
       const auto& bytes = To(reply, 4);
       oracle_.Received(Group(4), peer, bytes);
-      promises_.push_back({"moon", "till/1", voter.checkpoint, Reference::Promise(Group(4), peer, bytes).value()});
+      promises_.push_back({"moon", "till/1", voter.checkpoint, Reference::Promise(Group(4), peer, bytes).value().disk});
 
       auto step = e.driver->Receive(peer, bytes);
       if (promises_.size() == quorum_.prepare_count) {
