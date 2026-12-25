@@ -177,6 +177,32 @@ still sign any story under B's own key.
 [report-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Reports.lean
 [report-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Reports.lean
 
+### Can A send its disk as a report?
+
+A voted for Steve in ballot two. Its disk now has a floor of two and
+a vote in two. A report for ballot two must describe the votes **before**
+the promise. A report for ballot three can include the new vote.
+
+Run `lake build HistoryTests.Images`. [The reader][records] checks the
+two cases separately. A disk image starts with the local voter number
+and the approval count, one byte each. It uses kind 4 and the floor in
+the header. The vote flag and the entries follow the same layout as a
+report. The whole image fits in 19,935 bytes.
+
+Why count approvals again? Cut the power just before the last approval.
+The remaining entries still make sense. The count tells A that the
+image ends too soon. [Try every cut][cuts] of the sample image.
+
+The store must protect the contents, rule out rollback and give one
+writer the latest complete image for this voter. Stop if any of those
+checks fail. A valid old image can pass every format check.
+[`reopen`][reopen] proves that reading the saved bytes can only give
+back the same drawing, voter, floor, last vote and approvals.
+
+[records]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native/Records.lean
+[cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Images.lean
+[reopen]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Records.lean
+
 ### What does the proof erase?
 
 In the [step model][steps], the faulty identities can sign anything
@@ -270,7 +296,7 @@ signature can't help. This proves who won. Charging the customer's
 account still needs an order and a receipt from the till.
 
 [signed]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Signed.lean
-[native]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native.lean
+[native]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native/Encoding.lean
 [bytes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Native.lean
 
 ### Check a receipt offline

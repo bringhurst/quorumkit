@@ -16,6 +16,8 @@ globs = [
   "QuorumKit.BPCon.Quorum",
   "QuorumKit.BPCon.Justification",
   "QuorumKit.BPCon.Acceptor",
+  "QuorumKit.BPCon.Native.Encoding",
+  "QuorumKit.BPCon.Native.Records",
   "QuorumKit.BPCon.Native",
 ]
 defaultFacets = ["static"]

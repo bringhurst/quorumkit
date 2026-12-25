@@ -26,7 +26,7 @@ private theorem legal {a : Answer} (valid : a.valid = true) :
   obtain ⟨⟨_, _, _, size, _⟩, _⟩ := drawing
   exact Nat.lt_trans peer (Nat.lt_of_le_of_lt size (by decide))
 
-private theorem split {x y : Option (Choice ByteArray)} {xs ys : List (Choice ByteArray)}
+theorem sameColumns {x y : Option (Choice ByteArray)} {xs ys : List (Choice ByteArray)}
     (flag : x.isSome.toUInt8 = y.isSome.toUInt8)
     (entries : x.toList ++ xs = y.toList ++ ys) : x = y ∧ xs = ys := by
   cases x <;> cases y <;> simp_all [Bool.toUInt8]
@@ -47,7 +47,7 @@ theorem sameAnswer {a b : Answer} (left : a.valid = true) (right : b.valid = tru
   change a.row.ballot % UInt64.size = b.row.ballot % UInt64.size at ballot
   rw [Nat.mod_eq_of_lt ba, Nat.mod_eq_of_lt bb] at ballot
   obtain ⟨flag, items⟩ := List.cons.inj fields
-  obtain ⟨vote, approvals⟩ := split flag (sameEntries ea eb items)
+  obtain ⟨vote, approvals⟩ := sameColumns flag (sameEntries ea eb items)
 
   cases a with
   | mk _ r =>
