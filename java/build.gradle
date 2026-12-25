@@ -18,7 +18,7 @@ java {
     withJavadocJar()
 }
 
-// Compile the shop's instrumentation with its tests. Only the application needs OpenTelemetry.
+// Compile the shop's till and instrumentation with their tests. Keep both out of the library.
 sourceSets.test.java.srcDir('examples')
 
 dependencies {
