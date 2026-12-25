@@ -3,23 +3,14 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "quorumkit/paxos/driver.hpp"
+#include "reader.hpp"
 
 namespace quorumkit::paxos::test {
-
-// If the driver forgets a vote while reading its own image, who will
-// notice? Decode the test's copy here. The only shared types are the
-// peer's public configuration and the numbers on the wire.
-inline void Check(bool condition, const char* problem) {
-  if (!condition) {
-    throw std::runtime_error(problem);
-  }
-}
 
 // A zero origin means no read. A missing command with a zero origin
 // fills a hole. Keep the two cases distinct in every comparison.
@@ -64,7 +55,10 @@ struct Reply {
   Slot last = 0;
 };
 
-class Reference {
+// If the driver forgets a vote while reading its own image, who will
+// notice? Decode the test's copy here. The only shared types are the
+// peer's public configuration and the numbers on the wire.
+class Reference : private Reader {
  public:
   static Disk Image(const Options& options, std::string_view bytes) {
     Reference in(bytes);
@@ -139,39 +133,7 @@ class Reference {
   }
 
  private:
-  explicit Reference(std::string_view bytes) : bytes_(bytes) {}
-
-  // RFC 1950, section 2.2. The first byte contributes to every partial
-  // sum. The last contributes once. Weight them directly to check the
-  // writer's running sums. The largest legal image fits in 64 bits here.
-  static uint64_t Checksum(std::string_view data) {
-    uint64_t sum = 1;
-    uint64_t weighted = data.size();
-    uint64_t weight = data.size();
-    for (unsigned char byte : data) {
-      sum += byte;
-      weighted += byte * weight;
-      --weight;
-    }
-    return (weighted % 65521) * 65536 + sum % 65521;
-  }
-
-  std::string_view Take(size_t count) {
-    Check(count <= bytes_.size(), "Short Paxos record");
-    const auto field = bytes_.substr(0, count);
-    bytes_.remove_prefix(count);
-    return field;
-  }
-
-  uint64_t Integer(size_t width) {
-    uint64_t number = 0;
-    for (unsigned char byte : Take(width)) {
-      number = 256 * number + byte;
-    }
-    return number;
-  }
-
-  std::string_view Bytes() { return Take(Integer(4)); }
+  using Reader::Reader;
 
   void Header(std::string_view format, const Options& options, Peer sender) {
     Check(Bytes() == format && Bytes() == options.group, "Wrong Paxos format or group");
@@ -209,8 +171,6 @@ class Reference {
     Check(bytes_.empty(), "Trailing data in Paxos record");
     return votes;
   }
-
-  std::string_view bytes_;
 };
 
 }  // namespace quorumkit::paxos::test

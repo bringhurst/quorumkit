@@ -137,6 +137,45 @@ A packet carries the full name on the voting and decision trips. Its
 checksum catches accidental damage. The transport authenticates the
 sender. Keep the ring's disks and packets separate from direct Paxos.
 
+## Can an old packet finish a new trip?
+
+Give three cashiers one drawing. A starts ballot 1 on ABC with Steve.
+C starts ballot 3 on CBA with Shirley. B ends both voting trips. B can
+receive a vote from A after promising to vote on C's path. What should
+B do with it?
+
+Run [the small model][cuts] and [the same three failures][replay] on
+the C++ peer:
+
+```sh
+cmake --build build/drawing --target paxos_ring paxos_ring_replay
+./build/drawing/paxos_ring
+./build/drawing/paxos_ring_replay
+```
+
+The first program explores **1,957 states and 5,495 transitions**.
+It reaches 195 terminal states at a maximum depth of 14 with no cutoffs.
+Each coordinator starts once. Each path carries a prepare, a promise, a
+vote, an announcement and a relay back to its coordinator. Deliver any
+packet next. Allow one drop, one duplicate and one restart before or
+after any save. At most three packets can be in flight. There are no
+timers, retries or rejection replies. Every ballot has its own path.
+
+Try breaking one rule at a time:
+
+| Change | First failure |
+| --- | --- |
+| A sends before saving. | Cut power at A before its vote. B announces with only one save in four events. |
+| B counts A's packet on C's path. | Restart B after it promises C. B announces with no vote from C in six events. |
+| C ignores B's report. | B saves Steve and loses the announcement. C and B then choose Shirley in eight events. |
+
+The second program delivers those inputs to the real peer. A failed
+save at A gives the host no packet to send. B drops the old vote after
+reopening on C's path. C recovers Steve even after a lost announcement.
+An observer reads the disks and packets separately. Hide B's last save
+from it. The observer can still find B's first vote. That vote belongs
+to ballot 1. It cannot back the decision in ballot 3.
+
 ## Follow the saves
 
 How can C know A voted? C only heard from B. Start with the
@@ -173,6 +212,8 @@ disk per voter. A dishonest B could invent A's vote. The proof uses no
 clock. Finishing the drawing needs a working path and enough time for
 its messages to arrive.
 
+[cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ring.cpp
+[replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ring_replay.cpp
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/ring/unicast.hpp
 [peer-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/ring/unicast.cpp
 [header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/ring.h
