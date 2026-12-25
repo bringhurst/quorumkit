@@ -257,6 +257,7 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
       WriteEntry(out, message.entry);
       break;
     case Kind::kAccepted:
+    case Kind::kReceived:
     case Kind::kFetchVotes:
       out.Long(message.slot);
       break;
@@ -341,17 +342,19 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
         }
         message.slot = ReadSlot(in, last);
         break;
-      case Kind::kPromise:
-      case Kind::kVotePage:
       case Kind::kAccepted:
+      case Kind::kReceived:
         if (owner != options.peer) {
           return std::nullopt;
         }
-        if (message.kind == Kind::kAccepted) {
-          message.slot = ReadSlot(in, last);
-        } else {
-          ReadPromise(in, message, from, !format.empty());
+        message.slot = ReadSlot(in, last);
+        break;
+      case Kind::kPromise:
+      case Kind::kVotePage:
+        if (owner != options.peer) {
+          return std::nullopt;
         }
+        ReadPromise(in, message, from, !format.empty());
         break;
       case Kind::kPreempted:
         break;

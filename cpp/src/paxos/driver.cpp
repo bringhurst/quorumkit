@@ -1,6 +1,7 @@
 #include "quorumkit/paxos/driver.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -197,6 +198,14 @@ class Driver::State {
         // A delayed decision still counts after a change of leader.
         Observe(message.ballot);
         Learn(step, message.slot, message.entry);
+        if (message.slot <= LastOpenSlot(checkpoint_.cut)) {
+          Send(step, peer, {Kind::kReceived, message.ballot, message.slot});
+        }
+        break;
+      case Kind::kReceived:
+        if (phase_ == Phase::kLeader && message.ballot == ballot_) {
+          Received(peer, message.slot);
+        }
         break;
       case Kind::kPreempted:
         Observe(message.ballot);
@@ -264,19 +273,7 @@ class Driver::State {
     }
 
     Step step;
-    if (options_.quorum.size == 1) {
-      return step;
-    }
-
-    auto current = proposals_.lower_bound(resume_);
-    for (Slot sent = 0; current != proposals_.end() && sent < kSendWindow; ++sent, ++current) {
-      const auto& [slot, proposal] = *current;
-      const auto kind = proposal.chosen ? Kind::kDecision : Kind::kAccept;
-      Broadcast(step, {kind, ballot_, slot, proposal.entry});
-    }
-
-    step.more = current != proposals_.end();
-    resume_ = step.more ? current->first : 1;
+    SendMissing(step);
     return step;
   }
 
@@ -339,6 +336,7 @@ class Driver::State {
     disk_.accepted.erase(disk_.accepted.begin(), disk_.accepted.upper_bound(cut));
     decisions_.erase(decisions_.begin(), decisions_.upper_bound(cut));
     proposals_.erase(proposals_.begin(), proposals_.upper_bound(cut));
+    missing_.erase(missing_.begin(), missing_.upper_bound(cut));
   }
 
   void Observe(Ballot ballot) {
@@ -352,6 +350,7 @@ class Driver::State {
       download_.reset();
       pin_.reset();
       proposals_.clear();
+      missing_.clear();
       resume_ = 1;
     }
   }
@@ -541,21 +540,16 @@ class Driver::State {
       }
     }
 
-    // Vote for the full suffix before offering a new slot. Send just
-    // one window now. Retry can build the rest from these same votes.
+    // Vote for the full suffix before offering a new slot. Charge the
+    // first window against the same byte and slot limits as a retry.
     for (Slot slot = cut + 1; slot <= last; ++slot) {
-      const auto when = slot - cut <= kSendWindow ? SendTime::kNow : SendTime::kOnRetry;
-      Issue(step, slot, RecoverSlot(slot), when);
+      Issue(step, slot, RecoverSlot(slot), SendTime::kOnRetry);
     }
     promises_.clear();
 
-    if (last - cut > kSendWindow && options_.quorum.size > 1) {
-      step.more = true;
-      resume_ = cut + kSendWindow + 1;
-    }
-
     if (last != cut) {
       Persist();
+      SendMissing(step);
     }
   }
 
@@ -582,6 +576,9 @@ class Driver::State {
     }
 
     proposals_.emplace(slot, Proposal{entry});
+    if (options_.quorum.size > 1) {
+      missing_.emplace(slot, Others());
+    }
     if (when == SendTime::kNow) {
       Broadcast(step, {Kind::kAccept, ballot_, slot, entry});
     }
@@ -596,13 +593,65 @@ class Driver::State {
 
     auto& proposal = found->second;
     proposal.accepted_by |= uint64_t{1} << peer;
-    if (quorumkit_paxos_learned(options_.quorum, proposal.accepted_by)) {
-      proposal.chosen = true;
-      Learn(step, slot, proposal.entry);
-      if (when == SendTime::kNow) {
-        Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.entry});
+    if (!quorumkit_paxos_learned(options_.quorum, proposal.accepted_by)) {
+      missing_.at(slot) &= ~(uint64_t{1} << peer);
+      return;
+    }
+
+    // Even a voter that answered needs the decision. Start a new set
+    // of missing replies. None of these replies counts as a vote.
+    if (options_.quorum.size > 1) {
+      missing_.at(slot) = Others();
+    }
+    proposal.chosen = true;
+    Learn(step, slot, proposal.entry);
+    if (when == SendTime::kNow) {
+      Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.entry});
+    }
+  }
+
+  uint64_t Others() const {
+    const auto members = UINT64_MAX >> (64 - options_.quorum.size);
+    return members & ~(uint64_t{1} << options_.peer);
+  }
+
+  // C can hold slot four while waiting for slot two. Acknowledge each
+  // slot separately. A restart loses this knowledge. CatchUp asks again.
+  void Received(Peer peer, Slot slot) {
+    const auto waiting = missing_.find(slot);
+    if (waiting == missing_.end() || !proposals_.at(slot).chosen) {
+      return;
+    }
+
+    waiting->second &= ~(uint64_t{1} << peer);
+    if (waiting->second == 0) {
+      missing_.erase(waiting);
+    }
+  }
+
+  void SendMissing(Step& step) {
+    size_t remaining = kRetryBytes;
+    auto current = missing_.lower_bound(resume_);
+    for (Slot sent = 0; current != missing_.end() && sent < kSendWindow; ++sent, ++current) {
+      const auto [slot, peers] = *current;
+      const auto& proposal = proposals_.at(slot);
+      const auto kind = proposal.chosen ? Kind::kDecision : Kind::kAccept;
+      const auto packet = EncodeMessage(options_, {kind, ballot_, slot, proposal.entry}, Format());
+      const auto bytes = packet.size() * std::popcount(peers);
+      if (bytes > remaining) {
+        break;
+      }
+
+      remaining -= bytes;
+      for (Peer to = 0; to < options_.quorum.size; ++to) {
+        if (peers & (uint64_t{1} << to)) {
+          step.outgoing.push_back({to, packet});
+        }
       }
     }
+
+    step.more = current != missing_.end();
+    resume_ = step.more ? current->first : 1;
   }
 
   void Learn(Step& step, Slot slot, const Entry& value) {
@@ -662,6 +711,7 @@ class Driver::State {
   std::optional<Peer> source_;  // Follower waiting for a checkpoint offer.
   std::optional<Download> download_;
   std::map<Slot, Proposal> proposals_;
+  std::map<Slot, uint64_t> missing_;  // Peers still missing each accept or decision.
   Slot resume_ = 1;
 
   Slot delivered_ = 0;

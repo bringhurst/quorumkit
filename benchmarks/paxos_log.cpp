@@ -114,6 +114,58 @@ void Retry(benchmark::State& state, Log log) {
   state.counters["wire_bytes"] = Bytes(retry);
 }
 
+// A heard back about every decision except a gap at C. Put that gap
+// in the middle of the log and time a complete pass over missing slots.
+void PaxosMissing(benchmark::State& state) {
+  const auto orders = static_cast<Slot>(state.range(0));
+  const auto missing = static_cast<Slot>(state.range(1));
+  const auto before = (orders - missing) / 2;
+  Disk first, second, third;
+  auto a = Driver::Create({"moon", 0, kQuorum}, first);
+  auto b = Driver::Create({"moon", 1, kQuorum}, second);
+  auto c = Driver::Create({"moon", 2, kQuorum}, third);
+  const auto promise = b.Receive(0, To(a.Prepare(), 1));
+  (void)a.Receive(1, To(promise, 0));
+
+  for (Slot slot = 1; slot <= orders; ++slot) {
+    const auto order = a.Submit(std::string(64, 'x'));
+    const auto vote = b.Receive(0, To(order, 1));
+    const auto sale = a.Receive(1, To(vote, 0));
+    (void)a.Receive(1, To(b.Receive(0, To(sale, 1)), 0));
+    if (slot <= before || slot > before + missing) {
+      (void)a.Receive(2, To(c.Receive(0, To(sale, 2)), 0));
+    }
+  }
+
+  for (auto _ : state) {
+    bool more;
+    do {
+      auto step = a.Retry();
+      more = step.more;
+      benchmark::DoNotOptimize(step);
+    } while (more);
+  }
+
+  size_t packets = 0;
+  size_t bytes = 0;
+  size_t batches = 0;
+  for (;;) {
+    const auto step = a.Retry();
+    ++batches;
+    packets += step.outgoing.size();
+    bytes += Bytes(step);
+    if (!step.more) {
+      break;
+    }
+  }
+  if (packets != missing) {
+    throw std::runtime_error("Retry missed the gap");
+  }
+  state.counters["packets"] = packets;
+  state.counters["wire_bytes"] = bytes;
+  state.counters["batches"] = batches;
+}
+
 void Idle(benchmark::State& state, Log log) {
   Shop shop(log);
   for (auto _ : state) {
@@ -215,6 +267,7 @@ void PaxosDuplicate(benchmark::State& state) { Duplicate(state, Full(state)); }
 void PaxosTakeover(benchmark::State& state) { Takeover(state, Full(state)); }
 
 BENCHMARK(PaxosRetry)->Arg(8)->Arg(256)->Arg(1024);
+BENCHMARK(PaxosMissing)->Args({8, 1})->Args({1024, 0})->Args({1024, 1})->Args({1024, 3})->Args({1024, 257});
 BENCHMARK(PaxosIdle)->Arg(8)->Arg(1024);
 BENCHMARK(PaxosDuplicate)->Arg(8)->Arg(256)->Arg(1024);
 BENCHMARK(PaxosTakeover)->Arg(8)->Arg(256)->Arg(1024)->UseManualTime();

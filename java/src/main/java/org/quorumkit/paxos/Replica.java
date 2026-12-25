@@ -272,11 +272,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
     return event(CATCH_UP, source, () -> new byte[0]);
   }
 
-  /// A leader sends another batch of up to 256 slots. While [Step#more] is true, send the outgoing
-  /// packets and call this method again. A proposer waiting for promises starts a fresh ballot.
-  /// After a quorum answers it retries any missing pages of votes or checkpoint bytes. Use
-  /// [#prepare] to change sources during takeover. A follower repeats a checkpoint page request
-  /// from [#catchUp] if one is in flight.
+  /// A leader repeats missing accepts and decisions, up to 256 slots and 1 MiB per batch. While
+  /// [Step#more] is true, send the outgoing packets and call this method again.
+  ///
+  /// A proposer waiting for promises starts a fresh ballot. After a quorum answers it retries any
+  /// missing pages of votes or checkpoint bytes. Use [#prepare] to change sources during takeover.
+  /// A follower repeats a checkpoint page request from [#catchUp] if one is in flight.
   ///
   /// @return packets and results from the retry, or an empty step on an idle follower
   /// @throws LimitException if a fresh prepare needs a higher ballot than this peer can use

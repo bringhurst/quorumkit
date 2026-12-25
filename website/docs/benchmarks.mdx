@@ -44,6 +44,8 @@ so compare times across rows using the numbers.
 - **PaxosRetry** asks a leader to retry with one missing reply.
   **PaxosIdle** makes the same call at a follower. **PaxosDuplicate**
   gives that follower the last accept again. How much does it write?
+- **PaxosMissing** times a complete retry pass. C missed the given
+  number of decisions in the middle of the log. [Which slots does A send?](./paxos/shop.md#does-c-need-every-order-again)
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
   the new leader has saved the recovered votes and can send accepts.
   [Each log](./paxos/shop.md) has three peers and 64-byte orders.

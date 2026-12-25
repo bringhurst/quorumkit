@@ -25,7 +25,7 @@ function(reject old new expected)
 endfunction()
 
 reject("QuorumKit.Paxos 1" "QuorumKit.Paxos 2" "Replay line 1: first difference")
-reject("drawing/4" "drawing/3" "first difference")
+reject("drawing/5" "drawing/4" "first difference")
 reject("image 0" "image f" "first difference at column 7, expected 'image f")
 reject("packet 0" "packet f" "first difference at column 8, expected 'packet f")
 reject("order 6f" "order 00" "first difference at column [0-9]+, expected 'image ")
