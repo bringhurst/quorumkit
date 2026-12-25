@@ -206,6 +206,9 @@ messages. The proof covers safety. This shop recovers with a full
 classic prepare. Progress needs a stable coordinator, working disks and
 enough replies for that prepare and a classic decision.
 
+[Try the power cut in Java](../java/fast.md). Change one vote and
+predict what A will hear when it opens the store again.
+
 ## Ask the cashier in C
 
 What happens if A and C both voted for Steve and used different

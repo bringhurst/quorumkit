@@ -11,13 +11,16 @@ target_link_libraries(abd_exchange PRIVATE QuorumKit::Abd quorumkit_record_io)
 
 add_executable(paxos_exchange EXCLUDE_FROM_ALL ../src/test/cpp/paxos/exchange.cpp)
 target_compile_options(paxos_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-target_link_libraries(paxos_exchange PRIVATE QuorumKit::Paxos QuorumKit::RingPaxos)
+target_link_libraries(paxos_exchange PRIVATE QuorumKit::Paxos QuorumKit::FastPaxos QuorumKit::RingPaxos)
 
 add_library(quorumkit_java_abd OBJECT abd/bridge.cpp)
 target_link_libraries(quorumkit_java_abd PRIVATE QuorumKit::Abd quorumkit_record_io)
 
 add_library(quorumkit_java_paxos OBJECT paxos/bridge.cpp)
 target_link_libraries(quorumkit_java_paxos PRIVATE QuorumKit::Paxos quorumkit_record_io)
+
+add_library(quorumkit_java_fast OBJECT paxos/fast/bridge.cpp)
+target_link_libraries(quorumkit_java_fast PRIVATE QuorumKit::FastPaxos quorumkit_record_io)
 
 add_library(quorumkit_java_ring OBJECT paxos/ring/bridge.cpp)
 target_link_libraries(quorumkit_java_ring PRIVATE QuorumKit::RingPaxos quorumkit_record_io)
@@ -31,11 +34,12 @@ target_link_libraries(quorumkit_java_raft PRIVATE
 # CMake includes only the objects of direct object library dependencies.
 add_library(quorumkit_java SHARED ffi/handle.cpp)
 target_link_libraries(quorumkit_java PRIVATE
-  quorumkit_java_abd quorumkit_java_paxos quorumkit_java_ring quorumkit_java_raft
+  quorumkit_java_abd quorumkit_java_paxos quorumkit_java_fast quorumkit_java_ring quorumkit_java_raft
   quorumkit_braft_packets quorumkit_braft_storage
 )
 
-foreach(target quorumkit_java quorumkit_java_abd quorumkit_java_raft quorumkit_java_paxos quorumkit_java_ring)
+foreach(target quorumkit_java quorumkit_java_abd quorumkit_java_raft
+               quorumkit_java_paxos quorumkit_java_fast quorumkit_java_ring)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ffi")
   target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
   set_target_properties(${target} PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)

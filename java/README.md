@@ -142,6 +142,14 @@ Use a file system with working locks, atomic rename and directory sync.
 Keep the lock file in place. Stop the peer if its latest image is lost.
 A copy of the directory could reserve the same number on a second host.
 
+## Race two names for one drawing
+
+[Give Ada and Bo a turn](../website/docs/java/fast.md) with
+`org.quorumkit.paxos.fast.FastPaxos`. Open a fast round with three
+promises on five voters. Each customer sends a name to all five.
+Four matching votes pick a winner. Lose every reply and start a
+classic round with three cashiers. Which customer gets a receipt?
+
 ## Pass one name around a ring
 
 Try the [one-slot drawing](../website/docs/java/ring.md). Open a

@@ -111,6 +111,7 @@ main() {
   check balance Balance
   check cashiers Cashiers
   check grid Grid
+  check fast Race
   check ring Drawing
   check checkout CounterSale
   check_receipt_type

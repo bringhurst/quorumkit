@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "quorumkit/paxos/driver.hpp"
+#include "quorumkit/paxos/fast/drawing.hpp"
 #include "quorumkit/paxos/ring/unicast.hpp"
 
 namespace {
@@ -65,6 +66,19 @@ void Reply(const std::string& bytes) {
   notice.close();
 }
 
+// A opens the fast round in Java. E hears the invitation in C++
+// after a restart. Hand the last matching vote back to A.
+void Fast() {
+  Disk disk;
+  auto e = paxos::fast::Drawing::Reopen({"月", 4, {5, 3, 3, 4}}, disk);
+  assert(e.GetStatus().open == 0);
+  assert(e.Receive(0, Vote()).outgoing.empty());
+  assert(e.GetStatus().open == 1);
+  const auto reply = e.Propose(1, std::string("星") + '\0');
+  assert(e.GetStatus().accepted == 1 && reply.outgoing.at(0).to == 0);
+  Reply(reply.outgoing.front().bytes);
+}
+
 // B prepared with ABC in Java. E can complete column BE in C++.
 void Grid() {
   Disk disk;
@@ -115,6 +129,8 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   if (std::string_view(argv[1]) == "ring") {
     quorumkit::test::WithLock("votes.lock", false, Ring);
+  } else if (std::string_view(argv[1]) == "fast") {
+    quorumkit::test::WithLock("votes.lock", false, Fast);
   } else if (std::string_view(argv[1]) == "grid") {
     quorumkit::test::WithLock("votes.lock", false, Grid);
   } else if (std::string_view(argv[1]) == "checkpoint") {

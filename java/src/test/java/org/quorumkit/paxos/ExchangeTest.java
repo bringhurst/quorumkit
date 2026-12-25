@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
+import org.quorumkit.paxos.fast.FastPaxos;
 import org.quorumkit.paxos.ring.Unicast;
 
 @NullMarked
@@ -78,6 +79,44 @@ class ExchangeTest {
       assertEquals(
           List.of(new Step.Applied<>(4, "Moon", "星\0SteveMoon")), peer.prepare().applied());
       assertEquals(5, peer.submit("").submittedSlot());
+    }
+  }
+
+  @Test
+  void theFourthMatchingVoteComesFromCpp(@TempDir Path home) throws Exception {
+    var group = new FastPaxos("月", 5, 3, 3, 4);
+    var disk = Store.file(home.resolve("votes"));
+    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
+    try (var a = group.create(0, Store.memory(), names);
+        var b = group.create(1, Store.memory(), names);
+        var c = group.create(2, Store.memory(), names);
+        var d = group.create(3, Store.memory(), names)) {
+      var ask = a.openFast();
+      a.receive(1, to(b.receive(0, to(ask, 1)), 0));
+      var invite = a.receive(2, to(c.receive(0, to(ask, 2)), 0));
+      b.receive(0, to(invite, 1));
+      c.receive(0, to(invite, 2));
+      d.receive(0, to(invite, 3));
+      a.propose(1, "星\0");
+      a.receive(1, to(b.propose(1, "Shirley"), 0));
+      a.receive(2, to(c.propose(1, "星\0"), 0));
+      a.receive(3, to(d.propose(1, "星\0"), 0));
+      assertEquals("Moon", a.readLocal());
+
+      var last = to(invite, 4);
+      try (var e = group.create(4, disk, names)) {
+        assertEquals(0, e.status().accepted());
+        Files.write(home.resolve("vote"), last);
+      }
+      exchange(home, "fast");
+      var reply = Files.readAllBytes(home.resolve("notice"));
+      assertEquals("星\0", a.receive(4, reply).applied().getFirst().command());
+
+      try (var e = group.reopen(4, disk, names)) {
+        assertEquals(1, e.status().accepted());
+        assertArrayEquals(reply, to(e.receive(0, last), 0));
+        assertEquals(0, e.propose(1, "Shirley").outgoing().size());
+      }
     }
   }
 
