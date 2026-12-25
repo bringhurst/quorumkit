@@ -60,6 +60,13 @@ void main() throws IOException {
       IO.println("Ada's receipt: $" + copy.balance());
     }
     IO.println("In the till: $" + shop.readLocal(2).balance());
+
+    shop.saveCheckpoint(2);
+    shop.crash(1);
+    shop.restart(1);
+    shop.catchUp(1, 2);
+    shop.drain();
+    IO.println("Back at B: $" + shop.readLocal(1).balance());
   }
 }
 ```
@@ -69,6 +76,7 @@ Restored through slot 1
 Replayed Bo
 Ada's receipt: $99
 In the till: $98
+Back at B: $98
 ```
 
 ## Why does Ada's receipt still say $99?
@@ -82,6 +90,19 @@ Try moving both calls to `saveCheckpoint` after Bo's sale. Predict the
 cut and the replay lines. Now leave one cashier's copy at slot 1. The
 new cashier counts its own promise and the first one that arrives.
 Which copy wins?
+
+## Can B open again without another election?
+
+After B restarts, its saved till still shows $99. C has closed slot 3.
+`shop.catchUp(1, 2)` asks C for the next gap in B's log. C offers its
+till. B saves that copy with its own promise and later votes. It can now
+show the $98 balance. C keeps taking orders.
+
+Try removing `shop.saveCheckpoint(2)`. C can send B the decisions for
+slots 2 and 3. Check `shop.applied(1)` to see the difference. A leader
+can send up to 256 decisions at once. Ask again when there is more to
+learn. A missing reply tells B nothing about the latest balance. Use a
+[read barrier](./balance.md) when the customer needs a fresh answer.
 
 ## What goes on disk?
 

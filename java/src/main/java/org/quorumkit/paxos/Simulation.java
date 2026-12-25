@@ -117,6 +117,17 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     return cut;
   }
 
+  /// Ask another peer for a missing range or checkpoint. Use [#drain] to deliver the replies.
+  ///
+  /// @param peer running follower
+  /// @param source peer to ask for decisions
+  /// @throws IOException if the driver call fails
+  public void catchUp(int peer, int source) throws IOException {
+    var replica = active(peer);
+    network.record("catch up " + peer + " from " + source);
+    record(peer, replica.catchUp(source));
+  }
+
   /// Give one peer a timeout. A leader repeats its accepts and decisions.
   ///
   /// @param peer peer whose timer fired

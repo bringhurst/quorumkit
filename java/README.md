@@ -183,6 +183,9 @@ each `Step.outgoing()` packet to `receive` with the authenticated sender.
 A prepared leader can `submit` several commands. Match the slot and order
 number in `Step.applied()` before handing over a receipt. `readLocal()`
 shows the last state this peer has applied. It can lag the other peers.
+A follower can call `catchUp(source)` after restart. Only a leader answers.
+Deliver the replies and ask again after each gap or checkpoint. `retry()`
+repeats a lost checkpoint page request.
 
 Membership stays fixed. A full log replays up to 65,536 slots from
 the initial state. The driver writes a complete image at each change.

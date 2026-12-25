@@ -37,10 +37,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private static final int CREATE_WITH_CHECKPOINTS = 7;
   private static final int REOPEN_WITH_CHECKPOINTS = 8;
   private static final int SAVE_CHECKPOINT = 9;
+  private static final int CATCH_UP = 10;
 
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
   private final Paxos group;
+  private final int peer;
   private final Set<ReadBarrier> markers = new HashSet<>();
   private final Store store;
   private final StoreLease lease;
@@ -61,6 +63,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
 
     this.group = group;
+    this.peer = peer;
     this.store = store;
     this.machine = machine;
     state = machine.initialState();
@@ -247,12 +250,35 @@ public final class Replica<S, C, R> implements AutoCloseable {
     return event(RECEIVE, sender, () -> packet);
   }
 
+  /// Ask another peer for the next gap in the applied log. Only a leader answers. Deliver its
+  /// decisions or checkpoint pages through [#receive]. Ask again after progress or a timeout. Use
+  /// [#retry] for a lost checkpoint page. A new request cancels that download.
+  ///
+  /// @param source peer to ask for up to 256 decisions or a checkpoint
+  /// @return the request, or an empty step at the last legal slot
+  /// @throws IllegalArgumentException if the source is outside this group or names this peer
+  /// @throws IllegalStateException if this peer is preparing or leading
+  /// @throws LimitException if the live window needs a local checkpoint
+  /// @throws IOException if the driver call fails
+  public Step<C, R> catchUp(int source) throws IOException {
+    checkOpen();
+    if (source < 0 || source >= group.size() || source == peer) {
+      throw new IllegalArgumentException("Expected another Paxos peer");
+    }
+    if (status.phase() != Status.Phase.FOLLOWER) {
+      throw new IllegalStateException("Only a follower can ask for decisions");
+    }
+
+    return event(CATCH_UP, source, () -> new byte[0]);
+  }
+
   /// A leader sends another batch of up to 256 slots. While [Step#more] is true, send the outgoing
   /// packets and call this method again. A proposer waiting for promises starts a fresh ballot.
   /// After a quorum answers it retries any missing pages of votes or checkpoint bytes. Use
-  /// [#prepare] to change sources.
+  /// [#prepare] to change sources during takeover. A follower repeats a checkpoint page request
+  /// from [#catchUp] if one is in flight.
   ///
-  /// @return packets and results from the retry, or an empty step on a follower
+  /// @return packets and results from the retry, or an empty step on an idle follower
   /// @throws LimitException if a fresh prepare needs a higher ballot than this peer can use
   /// @throws IOException if the new ballot could not be saved
   public Step<C, R> retry() throws IOException {

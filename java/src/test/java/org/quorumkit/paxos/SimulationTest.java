@@ -1,6 +1,7 @@
 package org.quorumkit.paxos;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -52,6 +53,32 @@ class SimulationTest {
       } catch (AssertionError | IOException | RuntimeException failure) {
         throw new AssertionError(String.join("\n", shop.trace()), failure);
       }
+    }
+  }
+
+  @Test
+  void aLearnerCanChangeSourcesWithoutTakingOver() throws IOException {
+    try (var shop = new Simulation<>(Paxos.majority("shop", 3), 42, TOTAL)) {
+      shop.prepare(0);
+      assertThrows(IllegalStateException.class, () -> shop.catchUp(0, 1));
+      shop.drain();
+      shop.isolate(2);
+      shop.submit(0, 7L);
+      shop.drain();
+      shop.healNetwork();
+
+      assertThrows(IllegalStateException.class, () -> shop.catchUp(0, 1));
+      for (int invalid : List.of(-1, 2, 3)) {
+        assertThrows(IllegalArgumentException.class, () -> shop.catchUp(2, invalid));
+      }
+      shop.catchUp(2, 1);
+      shop.drain();
+      assertEquals(0L, shop.readLocal(2));
+      shop.catchUp(2, 0);
+      shop.drain();
+      assertEquals(7L, shop.readLocal(2));
+      assertEquals(Status.Phase.FOLLOWER, shop.status(2).phase());
+      assertEquals(Status.Phase.LEADER, shop.status(0).phase());
     }
   }
 

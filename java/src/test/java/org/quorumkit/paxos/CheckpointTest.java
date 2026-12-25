@@ -52,6 +52,48 @@ class CheckpointTest {
   }
 
   @Test
+  void aRestartedFollowerCanAskForTheTillAndThenTheSuffix() throws IOException {
+    var club = Paxos.majority("club", 3).withCheckpoints("sum/1");
+    try (var shop = new Simulation<>(club, 42, TILL)) {
+      shop.prepare(0);
+      shop.drain();
+      shop.submit(0, 7L);
+      shop.drain();
+      var read = shop.beginReadBarrier(0);
+      shop.drain();
+      assertEquals(2, shop.saveCheckpoint(0));
+      shop.submit(0, 3L);
+      shop.drain();
+      assertEquals(10L, shop.readLocal(2));
+
+      shop.crash(2);
+      shop.restart(2);
+      assertEquals(0L, shop.readLocal(2));
+      long promise = shop.status(2).promised();
+      shop.catchUp(2, 0);
+      assertTrue(shop.deliverNext()); // C asks for slot one.
+      assertTrue(shop.deliverNext()); // A offers its checkpoint.
+      assertTrue(shop.deliverNext()); // C asks for the first page.
+      shop.dropNext();
+      assertEquals(0, shop.status(2).cut());
+
+      shop.retry(2);
+      shop.drain();
+      assertEquals(7L, shop.readLocal(2));
+      assertTrue(shop.applied(2).isEmpty());
+      assertTrue(shop.readThrough(2, read).isEmpty());
+      assertEquals(new Status(Status.Phase.FOLLOWER, 0, promise, 2, 2), shop.status(2));
+
+      shop.catchUp(2, 0);
+      shop.duplicateNext();
+      shop.drain();
+      assertEquals(List.of(new Step.Applied<>(3, 3L, 10L)), shop.applied(2));
+      assertEquals(10L, shop.readLocal(2));
+      assertEquals(4, shop.submit(0, 1L));
+    }
+  }
+
+  @Test
   void rejectTheWrongFormatBeforeRunningTheMachine() throws IOException {
     var disk = Store.memory();
     var full = Paxos.majority("club", 1);
