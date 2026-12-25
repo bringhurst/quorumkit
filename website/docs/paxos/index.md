@@ -223,9 +223,10 @@ promise and every vote above the new cut. `trim.prepare` and `trim.accept`
 compare the result of the next request with a disk that kept every vote.
 
 This Lean model assumes that the whole replacement survives together.
-The C++ driver still saves the full log. See [Paxos Made Moderately
-Complex, §4.2][collection] for the slot rule and [Paxos Made Live,
-§5.5][snapshots] for the timing of a snapshot.
+[Try a power cut in C++](./power.md#can-bo-buy-slot-one) during that
+save. See [Paxos Made Moderately Complex, §4.2][collection] for the
+slot rule and [Paxos Made Live, §5.5][snapshots] for the timing of a
+snapshot.
 
 ## What if the promise beats the checkpoint?
 

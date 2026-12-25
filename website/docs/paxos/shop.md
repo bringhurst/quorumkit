@@ -64,8 +64,8 @@ fixed for its lifetime. Use one platform thread per event loop and one
 writer per store.
 
 - `Prepare()` starts a fresh ballot. `GetStatus().phase` becomes
-  `Phase::kLeader` after enough promises arrive. Keep one proposer active
-  long enough to finish a ballot.
+  `Phase::kLeader` after a prepare quorum and any checkpoint transfer.
+  Keep one proposer active long enough to finish a ballot.
 - `Submit(command)` assigns `Step.submitted`. Match the slot and the
   order number in `Step.ready` before sending a receipt. You can submit
   another order while the first one is in flight.
@@ -74,12 +74,15 @@ writer per store.
   A host must trust peers to follow the protocol.
 - Run every `Step.ready` in order, including results from `Prepare` and
   `Receive`. An empty string runs the application. A hole has neither
-  a command nor a marker. On restart, begin at the initial state.
+  a command nor a marker. A full log starts from the initial state on
+  restart. [A checkpoint group](./power.md#can-bo-buy-slot-one) restores
+  the saved till first.
 - Send a batch and check `Step.more`. While it's true, call `Retry()`
   for the next batch. Java callers use `step.more()` and `peer.retry()`.
 - Call `Retry()` again when the host's timer expires. A leader repeats
   accepts and decisions. A proposer waiting for promises tries a higher
-  ballot. A follower waits for a packet or a call to `Prepare()`.
+  ballot. During a checkpoint transfer it asks for the missing page.
+  A follower waits for a packet or a call to `Prepare()`.
 
 What if B loses its disk? A voter that starts over can forget a promise.
 Keep B offline until you recover the latest complete image.
@@ -99,8 +102,9 @@ copies the current image. A prepare reply can carry the entire log.
 B reports a single vote at slot 65,536. What does C have to save?
 One order and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
 Watch C save the whole image, send the first 256 slots and leave the rest
-for `Retry()`. The next pass starts at slot 1. A higher ballot cancels
-the pass. Keep draining the batches even on a network with no loss.
+for `Retry()`. The next pass starts at the first open slot. A higher
+ballot cancels the pass. Keep draining the batches even on a network
+with no loss. Here are the limits for the full log.
 
 | Resource | Limit per group or peer |
 | --- | --- |
@@ -118,6 +122,14 @@ batches. The host owns each returned batch and sets its queue limit.
 These sizes count encoded bytes. Budget separately for maps, application
 results and copies, including the Java bridge. Keep the experiment small.
 A 64-row prepare table could hold 4 GiB of commands alone.
+
+For checkpoint groups, allow `kMaxGenerationBytes` (76,874,336 bytes)
+per image and `kMaxCheckpointPacketBytes` (68,485,721 bytes) per packet.
+Each accept or decision can take 259 extra bytes for the format name.
+Allow up to 51,803,136 bytes of slot traffic per step plus prepares.
+Each copy of the till takes up to 8 MiB. Budget for the saved state, a
+pinned copy, a download and the state going to the application. The last
+slot stays at 65,536 after a cut.
 
 Use the same build on every peer. Disk images and packets use tag 0 for
 a hole, 1 for a command and 2 for a marker. A peer that cannot decode a

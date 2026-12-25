@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "records.hpp"
+#include "transfer.hpp"
 
 namespace quorumkit::paxos {
 namespace {
@@ -43,6 +44,10 @@ class Driver::State {
       throw std::invalid_argument("Invalid Paxos group or peer");
     }
 
+    if (options_.checkpoint_format && (Format().empty() || Format().size() > kMaxFormatBytes)) {
+      throw std::invalid_argument("Invalid Paxos checkpoint format");
+    }
+
     const auto image = store.Load();
     if (open == Open::kCreate) {
       if (image) {
@@ -56,13 +61,40 @@ class Driver::State {
     if (!image) {
       throw std::runtime_error("Missing Paxos image");
     }
-    disk_ = Recover(options_, *image);
+    if (Format().empty()) {
+      disk_ = Recover(options_, *image);
+    } else {
+      auto saved = RecoverGeneration(options_, Format(), *image);
+      generation_ = saved.number;
+      checkpoint_ = std::move(saved.checkpoint);
+      disk_ = std::move(saved.suffix);
+      delivered_ = checkpoint_.cut;
+    }
     highest_ = disk_.promised;
   }
 
   Status GetStatus() const {
     CheckRunning();
-    return {phase_, ballot_, disk_.promised, delivered_};
+    return {phase_, ballot_, disk_.promised, delivered_, checkpoint_.cut};
+  }
+
+  std::optional<Checkpoint> GetCheckpoint() const {
+    CheckRunning();
+    if (checkpoint_.cut == 0) {
+      return std::nullopt;
+    }
+    return checkpoint_;
+  }
+
+  void SaveCheckpoint(Checkpoint checkpoint) {
+    CheckRunning();
+    if (Format().empty() || checkpoint.cut <= checkpoint_.cut || checkpoint.cut > delivered_ ||
+        checkpoint.state.size() > kMaxStateBytes) {
+      throw std::invalid_argument("Expected a new checkpoint through an applied slot");
+    }
+
+    Change change(running_);
+    Install(std::move(checkpoint));
   }
 
   Step Prepare() {
@@ -82,7 +114,7 @@ class Driver::State {
 
     Step step;
     Broadcast(step, {Kind::kPrepare, next});
-    Collect(step, options_.peer, disk_.accepted);
+    Collect(step, options_.peer, disk_.accepted, std::nullopt);
     return step;
   }
 
@@ -112,9 +144,9 @@ class Driver::State {
 
   Step Receive(Peer peer, std::string_view bytes) {
     CheckRunning();
-    auto incoming = DecodeMessage(options_, peer, bytes);
+    auto incoming = DecodeMessage(options_, peer, bytes, Format());
     if (!incoming) {
-      return {};
+      return pin_ || download_ ? ReceiveTransfer(peer, bytes) : Step{};
     }
 
     Change change(running_);
@@ -123,21 +155,26 @@ class Driver::State {
     switch (message.kind) {
       case Kind::kPrepare:
         if (Promise(message.ballot)) {
-          Send(step, peer, {Kind::kPromise, message.ballot, 0, {}, disk_.accepted});
+          Message reply{Kind::kPromise, message.ballot, 0, {}, disk_.accepted};
+          if (checkpoint_.cut != 0) {
+            pin_.emplace(options_.peer, message.ballot, generation_, checkpoint_);
+            reply.copy = pin_->Id();
+          }
+          Send(step, peer, reply);
         } else {
           Send(step, peer, {Kind::kPreempted, disk_.promised});
         }
         break;
       case Kind::kPromise:
-        if (phase_ == Phase::kPreparing && message.ballot == ballot_) {
-          Collect(step, peer, std::move(message.votes));
+        if (phase_ == Phase::kPreparing && message.ballot == ballot_ && !download_) {
+          Collect(step, peer, std::move(message.votes), message.copy);
         }
         break;
       case Kind::kAccept:
         if (Accept(message.slot, message.ballot, message.entry)) {
           Persist();
           Send(step, peer, {Kind::kAccepted, message.ballot, message.slot});
-        } else {
+        } else if (disk_.promised > message.ballot) {
           Send(step, peer, {Kind::kPreempted, disk_.promised});
         }
         break;
@@ -160,6 +197,12 @@ class Driver::State {
 
   Step Retry() {
     CheckRunning();
+    if (download_) {
+      Step step;
+      RequestPage(step);
+      return step;
+    }
+
     if (phase_ == Phase::kPreparing) {
       // The original promise might have been lost. A new ballot gets a
       // fresh disk image from every peer that answers.
@@ -215,26 +258,57 @@ class Driver::State {
     }
   }
 
+  std::string_view Format() const {
+    return options_.checkpoint_format ? std::string_view(*options_.checkpoint_format) : std::string_view{};
+  }
+
   Slot NextSlot() const {
     CheckRunning();
     if (phase_ != Phase::kLeader) {
       throw std::logic_error("Prepare a ballot before submitting commands");
     }
-    if (proposals_.size() == kMaxSlots) {
+
+    const Slot last = proposals_.empty() ? checkpoint_.cut : proposals_.rbegin()->first;
+    if (last == kMaxSlots) {
       throw LogFull();
     }
 
     // The prepare table includes our own disk. We reissued every slot
     // through its high vote. Tagged.unseen uses this empty slot to rule
     // out a marker from a previous read.
-    const Slot slot = proposals_.size() + 1;
+    const Slot slot = last + 1;
     if (disk_.accepted.contains(slot)) {
       throw std::logic_error("Paxos slot already occupied");
     }
     return slot;
   }
 
-  void Persist() { lease_.store.Save(EncodeImage(options_, disk_)); }
+  void Persist() {
+    if (Format().empty()) {
+      lease_.store.Save(EncodeImage(options_, disk_));
+    } else {
+      Publish(checkpoint_);
+    }
+  }
+
+  void Publish(const Checkpoint& copy) {
+    if (generation_ == UINT64_MAX) {
+      throw std::overflow_error("Paxos disk generations exhausted");
+    }
+    lease_.store.Save(EncodeGeneration(options_, Format(), generation_ + 1, copy, disk_));
+    ++generation_;
+  }
+
+  // C can vote while the host copies its till. Use C's current disk
+  // at publication. Erase the old votes only after Save.
+  void Install(Checkpoint copy) {
+    Publish(copy);
+    checkpoint_ = std::move(copy);
+    const Slot cut = checkpoint_.cut;
+    disk_.accepted.erase(disk_.accepted.begin(), disk_.accepted.upper_bound(cut));
+    decisions_.erase(decisions_.begin(), decisions_.upper_bound(cut));
+    proposals_.erase(proposals_.begin(), proposals_.upper_bound(cut));
+  }
 
   void Observe(Ballot ballot) {
     if (ballot > highest_) {
@@ -242,6 +316,9 @@ class Driver::State {
       phase_ = Phase::kFollower;
       ballot_ = 0;
       promises_.clear();
+      greatest_.reset();
+      download_.reset();
+      pin_.reset();
       proposals_.clear();
       resume_ = 1;
     }
@@ -259,6 +336,10 @@ class Driver::State {
   }
 
   bool Accept(Slot slot, Ballot ballot, const Entry& entry) {
+    if (slot <= checkpoint_.cut) {
+      return false;
+    }
+
     const auto old = disk_.accepted.find(slot);
     const bool present = old != disk_.accepted.end();
     const auto previous = present ? old->second.ballot : 0;
@@ -272,16 +353,81 @@ class Driver::State {
     return true;
   }
 
-  void Collect(Step& step, Peer peer, Votes votes) {
-    promises_.try_emplace(peer, std::move(votes));
+  void Collect(Step& step, Peer peer, Votes votes, std::optional<CopyId> copy) {
+    if (!promises_.try_emplace(peer, std::move(votes)).second) {
+      return;
+    }
+    if (copy && (!greatest_ || copy->cut > greatest_->cut)) {
+      greatest_ = copy;
+    }
     if (promises_.size() < options_.quorum.prepare_count) {
       return;
     }
 
-    // Freeze this quorum for the ballot. A late promise cannot change
-    // a proposal that has already escaped onto the network.
+    // Freeze one quorum. Compact.select requires a local checkpoint
+    // through every reported cut before the first new vote.
+    if (greatest_ && greatest_->cut > checkpoint_.cut) {
+      download_.emplace(*greatest_);
+      RequestPage(step);
+      return;
+    }
+    Lead(step);
+  }
+
+  void RequestPage(Step& step) const {
+    const auto request = download_->Next().value();
+    step.outgoing.push_back({request.copy.source, EncodeTransfer(options_, Format(), request)});
+  }
+
+  Step ReceiveTransfer(Peer peer, std::string_view bytes) {
+    auto packet = DecodeTransfer(options_, Format(), peer, bytes);
+    if (!packet) {
+      return {};
+    }
+
+    Step step;
+    if (const auto* request = std::get_if<Fetch>(&*packet)) {
+      if (!pin_) {
+        return step;
+      }
+      if (auto page = pin_->Read(*request)) {
+        step.outgoing.push_back({peer, EncodeTransfer(options_, Format(), std::move(*page))});
+      }
+      return step;
+    }
+
+    const auto& page = std::get<Chunk>(*packet);
+    if (!download_ || download_->Next() != page.request) {
+      return step;
+    }
+
+    Change change(running_);
+    auto copy = download_->Receive(page);
+    if (!copy) {
+      RequestPage(step);
+      return step;
+    }
+
+    // Late decisions can advance our own till during the download. Only
+    // ask the host to restore a state ahead of its current position.
+    download_.reset();
+    if (copy->cut > checkpoint_.cut) {
+      Install(std::move(*copy));
+      if (checkpoint_.cut > delivered_) {
+        step.restored = checkpoint_;
+        delivered_ = checkpoint_.cut;
+        Release(step);
+      }
+    }
+
+    Lead(step);
+    return step;
+  }
+
+  void Lead(Step& step) {
     phase_ = Phase::kLeader;
-    Slot last = 0;
+    const Slot cut = checkpoint_.cut;
+    Slot last = cut;
     for (const auto& [id, log] : promises_) {
       if (!log.empty()) {
         last = std::max(last, log.rbegin()->first);
@@ -290,18 +436,18 @@ class Driver::State {
 
     // Vote for the full suffix before offering a new slot. Send just
     // one window now. Retry can build the rest from these same votes.
-    for (Slot slot = 1; slot <= last; ++slot) {
-      const auto when = slot <= kSendWindow ? SendTime::kNow : SendTime::kOnRetry;
+    for (Slot slot = cut + 1; slot <= last; ++slot) {
+      const auto when = slot - cut <= kSendWindow ? SendTime::kNow : SendTime::kOnRetry;
       Issue(step, slot, RecoverSlot(slot), when);
     }
     promises_.clear();
 
-    if (last > kSendWindow && options_.quorum.size > 1) {
+    if (last - cut > kSendWindow && options_.quorum.size > 1) {
       step.more = true;
-      resume_ = kSendWindow + 1;
+      resume_ = cut + kSendWindow + 1;
     }
 
-    if (last != 0) {
+    if (last != cut) {
       Persist();
     }
   }
@@ -353,11 +499,19 @@ class Driver::State {
   }
 
   void Learn(Step& step, Slot slot, const Entry& value) {
+    if (slot <= checkpoint_.cut) {
+      return;
+    }
+
     const auto [entry, added] = decisions_.emplace(slot, value);
     if (!added && entry->second != value) {
       throw std::logic_error("Conflicting Paxos decisions");
     }
 
+    Release(step);
+  }
+
+  void Release(Step& step) {
     // Releasing slot 1 may unlock a whole suffix waiting behind it.
     while (decisions_.contains(delivered_ + 1)) {
       ++delivered_;
@@ -373,11 +527,11 @@ class Driver::State {
   }
 
   void Send(Step& step, Peer to, const Message& message) const {
-    step.outgoing.push_back({to, EncodeMessage(options_, message)});
+    step.outgoing.push_back({to, EncodeMessage(options_, message, Format())});
   }
 
   void Broadcast(Step& step, const Message& message) const {
-    const auto packet = EncodeMessage(options_, message);
+    const auto packet = EncodeMessage(options_, message, Format());
     for (Peer to = 0; to < options_.quorum.size; ++to) {
       if (to != options_.peer) {
         step.outgoing.push_back({to, packet});
@@ -389,11 +543,16 @@ class Driver::State {
   Lease lease_;
   bool running_ = true;
   Disk disk_;
+  uint64_t generation_ = 0;
+  Checkpoint checkpoint_;
+  std::optional<Pinned> pin_;
 
   Phase phase_ = Phase::kFollower;
   Ballot highest_ = 0;
   Ballot ballot_ = 0;
   std::map<Peer, Votes> promises_;
+  std::optional<CopyId> greatest_;
+  std::optional<Download> download_;
   std::map<Slot, Proposal> proposals_;
   Slot resume_ = 1;
 
@@ -414,6 +573,8 @@ Driver::Driver(Driver&&) noexcept = default;
 Driver::~Driver() = default;
 
 Status Driver::GetStatus() const { return state_->GetStatus(); }
+std::optional<Checkpoint> Driver::GetCheckpoint() const { return state_->GetCheckpoint(); }
+void Driver::SaveCheckpoint(Checkpoint checkpoint) { state_->SaveCheckpoint(std::move(checkpoint)); }
 Step Driver::Prepare() { return state_->Prepare(); }
 Step Driver::Submit(std::string_view command) { return state_->Submit(command); }
 Step Driver::BeginReadBarrier() { return state_->BeginReadBarrier(); }

@@ -225,8 +225,7 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
 
 std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet,
                                      std::string_view format) {
-  // The longest promise includes a format, cut, generation, size and checksum.
-  const size_t limit = format.empty() ? kMaxPacketBytes : kMaxPacketBytes + 4 + kMaxFormatBytes + 28;
+  const size_t limit = format.empty() ? kMaxPacketBytes : kMaxCheckpointPacketBytes;
   if (from >= options.quorum.size || from == options.peer || packet.size() > limit) {
     return std::nullopt;
   }
