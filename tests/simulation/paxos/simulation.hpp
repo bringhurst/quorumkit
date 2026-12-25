@@ -7,8 +7,8 @@
 
 namespace quorumkit::paxos::test {
 
-// Run the five quorum profiles with one driver and one historical vote
-// oracle per group. Only the host decides how events reach each peer.
+// Run five count policies and the grid. Give each group its own vote
+// history and each peer its own driver. The host schedules every event.
 void Run(Journal& journal, uint64_t seed, std::ostream& trace);
 
 }  // namespace quorumkit::paxos::test

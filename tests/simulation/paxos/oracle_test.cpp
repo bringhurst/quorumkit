@@ -1,5 +1,6 @@
 #include "oracle.hpp"
 
+#include <array>
 #include <cassert>
 #include <stdexcept>
 #include <string>
@@ -67,6 +68,81 @@ void GoldenImage() {
   assert(step.ready.size() == 2 && !step.ready.at(1).command);
   Reject("Short Paxos record", [&] { Reference::Image(kOptions, skip.substr(0, skip.size() - 1)); });
   Reject("Trailing data in Paxos record", [&] { Reference::Image(kOptions, golden + '\0'); });
+}
+
+// A has promises from ABD. Then ABC vote. A count of three would
+// open the ballot too soon and print a receipt before any column voted.
+void CountTheWrongPeers() {
+  constexpr char kGrid[] =
+      "\0\0\0\015SetPaxosDisk1"
+      "\0\0\0\1g"
+      "\0\0\0\0\0\0\0\6"
+      "\0\0\0\2"
+      "\0\0\0\0\0\0\0\7"    // ABC
+      "\0\0\0\0\0\0\0\070"  // DEF
+      "\0\0\0\3"
+      "\0\0\0\0\0\0\0\011"  // AD
+      "\0\0\0\0\0\0\0\022"  // BE
+      "\0\0\0\0\0\0\0\044"  // CF
+      "\0\0\0\0\0\0\0\0"    // A
+      "\0\0\0\0\0\0\0\0"    // No promise yet.
+      "\0\0\0\0";
+  const FamilyOptions a{"g", 0, 6, {7, 56}, {9, 18, 36}};
+  Notebook disk;
+  auto leader = Driver::Create(a, disk);
+  assert(disk.image == std::string(kGrid, sizeof(kGrid) - 1));
+
+  auto changed = a;
+  changed.accepts = {10, 17, 36};
+  Reject("Wrong voting set", [&] { Reference::Image(changed, *disk.image); });
+  auto fewer = a;
+  fewer.prepares.pop_back();
+  Reject("Wrong number of voting sets", [&] { Reference::Image(fewer, *disk.image); });
+
+  Oracle oracle;
+  oracle.Offered("Ada");
+  oracle.Saved(a, *disk.image);
+  const auto prepare = leader.Prepare();
+  oracle.Saved(a, *disk.image);
+
+  // Let C's promise reach the real owner. Hide it from one observer.
+  std::array<Notebook, 4> books;
+  auto partial = oracle;
+  for (Peer peer : {1, 3, 2}) {
+    auto group = a;
+    group.peer = peer;
+    auto& book = books[peer];
+    auto voter = Driver::Create(group, book);
+    const auto reply = voter.Receive(0, To(prepare, peer));
+    oracle.Saved(group, *book.image);
+    oracle.Received(a, peer, To(reply, 0));
+    (void)leader.Receive(peer, To(reply, 0));
+
+    if (peer == 3) {
+      partial = oracle;
+      partial.Received(a, peer, To(reply, 0));
+      Reject("Wrong voting set", [&] { Reference::Promise(changed, peer, To(reply, 0)); });
+    }
+  }
+
+  const auto order = leader.Submit("Ada");
+  Reject("Proposal before a prepare quorum", [&] { partial.Saved(a, *disk.image); });
+  oracle.Saved(a, *disk.image);
+
+  for (Peer peer : {1, 2, 3}) {
+    auto group = a;
+    group.peer = peer;
+    auto& book = books[peer];
+    auto voter = Driver::Reopen(group, book);
+    (void)voter.Receive(0, To(order, peer));
+    oracle.Saved(group, *book.image);
+    if (peer == 2) {
+      Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", {1, "Ada"}, 0); });
+    }
+  }
+
+  // A and D saved the order. Drop every acknowledgment.
+  assert(oracle.Choice(1).command == "Ada");
 }
 
 void ReadTickets() {
@@ -186,6 +262,7 @@ void ForgetAChoice() {
 
 int main() {
   quorumkit::paxos::test::GoldenImage();
+  quorumkit::paxos::test::CountTheWrongPeers();
   quorumkit::paxos::test::ReadTickets();
   quorumkit::paxos::test::ForgetAChoice();
   quorumkit::paxos::test::CloseWithoutAChoice();

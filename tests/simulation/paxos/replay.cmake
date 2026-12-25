@@ -9,7 +9,8 @@ execute_process(COMMAND "${simulator}" 42 --trace --record "${file}"
 execute_process(COMMAND "${simulator}" --replay "${file}" --trace
   WORKING_DIRECTORY "${fresh}" OUTPUT_VARIABLE replayed COMMAND_ERROR_IS_FATAL ANY)
 if(NOT recorded STREQUAL replayed OR NOT replayed MATCHES "cut before write"
-    OR NOT replayed MATCHES "cut after write" OR NOT replayed MATCHES " marker ")
+    OR NOT replayed MATCHES "cut after write" OR NOT replayed MATCHES " marker "
+    OR NOT replayed MATCHES "peers=6 prepare sets 7 56 accept sets 9 18 36")
   message(FATAL_ERROR "Replay lost an event")
 endif()
 
@@ -25,7 +26,8 @@ function(reject old new expected)
 endfunction()
 
 reject("QuorumKit.Paxos 1" "QuorumKit.Paxos 2" "Replay line 1: first difference")
-reject("drawing/5" "drawing/4" "first difference")
+reject("drawing/6" "drawing/5" "first difference")
+reject("accept sets 9 18 36" "accept sets 10 17 36" "first difference")
 reject("image 0" "image f" "first difference at column 7, expected 'image f")
 reject("packet 0" "packet f" "first difference at column 8, expected 'packet f")
 reject("order 6f" "order 00" "first difference at column [0-9]+, expected 'image ")

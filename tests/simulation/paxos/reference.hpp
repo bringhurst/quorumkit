@@ -5,7 +5,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "quorumkit/paxos/driver.hpp"
 #include "reader.hpp"
@@ -55,12 +57,15 @@ struct Reply {
   Slot last = 0;
 };
 
+inline uint64_t Size(const Options& group) { return group.quorum.size; }
+inline uint64_t Size(const FamilyOptions& group) { return group.size; }
+
 // If the driver forgets a vote while reading its own image, who will
 // notice? Decode the test's copy here. The only shared types are the
 // peer's public configuration and the numbers on the wire.
 class Reference : private Reader {
  public:
-  static Disk Image(const Options& options, std::string_view bytes) {
+  static Disk Image(const auto& options, std::string_view bytes) {
     Reference in(bytes);
     if (!options.checkpoint_format) {
       in.Header("PaxosDisk1", options, options.peer);
@@ -92,9 +97,12 @@ class Reference : private Reader {
 
   // A promise can be delayed past a restart or a new vote. Its contents
   // describe the disk at the time of the promise. Save the ballot with it.
-  static std::optional<Reply> Promise(const Options& receiver, Peer sender, std::string_view packet) {
+  template <class Group>
+  static std::optional<Reply> Promise(const Group& receiver, Peer sender, std::string_view packet) {
     Reference in(packet);
-    if (receiver.checkpoint_format && Reference(packet).Bytes() == "PaxosCopy1") {
+    const auto copy_version = std::is_same_v<Group, FamilyOptions> ? "SetPaxosCopy1" : "PaxosCopy1";
+    if (receiver.checkpoint_format && Reference(packet).Bytes() == copy_version) {
+      in.Header("PaxosCopy1", receiver, sender);
       return std::nullopt;
     }
     in.Header(receiver.checkpoint_format ? "Paxos2" : "Paxos1", receiver, sender);
@@ -104,7 +112,7 @@ class Reference : private Reader {
     }
 
     const auto ballot = in.Integer(8);
-    Check(ballot > 0 && (ballot - 1) % receiver.quorum.size == receiver.peer, "Promise sent to the wrong owner");
+    Check(ballot > 0 && (ballot - 1) % Size(receiver) == receiver.peer, "Promise sent to the wrong owner");
     Copy copy;
     if (receiver.checkpoint_format) {
       copy.cut = in.Integer(8);
@@ -135,12 +143,32 @@ class Reference : private Reader {
  private:
   using Reader::Reader;
 
-  void Header(std::string_view format, const Options& options, Peer sender) {
-    Check(Bytes() == format && Bytes() == options.group, "Wrong Paxos format or group");
-    Check(Integer(8) == options.quorum.size && Integer(8) == options.quorum.prepare_count &&
-              Integer(8) == options.quorum.accept_count,
-          "Wrong quorum policy");
-    Check(sender < options.quorum.size && Integer(8) == sender, "Wrong Paxos peer");
+  void Table(const std::vector<uint64_t>& expected) {
+    Check(Integer(4) == expected.size(), "Wrong number of voting sets");
+    for (auto mask : expected) {
+      Check(Integer(8) == mask, "Wrong voting set");
+    }
+  }
+
+  template <class Group>
+  void Header(std::string_view format, const Group& options, Peer sender) {
+    auto version = Bytes();
+    if constexpr (std::is_same_v<Group, FamilyOptions>) {
+      Check(version.starts_with("Set"), "Missing voting sets");
+      version.remove_prefix(3);
+    }
+    Check(version == format && Bytes() == options.group, "Wrong Paxos format or group");
+    Check(Integer(8) == Size(options), "Wrong group size");
+
+    if constexpr (std::is_same_v<Group, FamilyOptions>) {
+      Table(options.prepares);
+      Table(options.accepts);
+    } else {
+      Check(Integer(8) == options.quorum.prepare_count && Integer(8) == options.quorum.accept_count,
+            "Wrong quorum policy");
+    }
+
+    Check(sender < Size(options) && Integer(8) == sender, "Wrong Paxos peer");
     if (options.checkpoint_format) {
       Check(Bytes() == *options.checkpoint_format, "Wrong checkpoint format");
     }
