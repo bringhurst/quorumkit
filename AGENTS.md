@@ -14,6 +14,9 @@ machine only after the vote survives a crash.
   Run `byzantine_drawing` to race two BPCon ballots with one liar.
   Check the shortest double sales after counting one page twice and
   forgetting a promise. `CheckReports` tries every story B can tell.
+  `bpcon_replay` runs both schedules against the C voters. Keep
+  `byzantine/history.hpp` independent of the driver. Count possible
+  choices before sending the votes. An old disk must expose two.
 - `lean/QuorumKit/BPCon/History/PCon/Steps.lean` models the intermediate
   protocol in Lamport's §4. Keep permission (1c) and instruction (2a)
   separate. `PCon.Run.safe` follows a chain of permissions. Run
