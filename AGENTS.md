@@ -219,7 +219,10 @@ Run commands from the repository root unless a command changes directory.
 - Save a schedule with `.lake/build/smoke-cmake/paxos_simulation 42 --record drawing.replay`.
   Run the same binary with `--replay drawing.replay --trace`. Each run starts
   with empty disks and checks every packet, disk image and event. Use only
-  synthetic orders. The file includes all the bytes.
+  synthetic orders. The file includes all the bytes. Follow the five
+  count policies and the grid in `tests/simulation/paxos/simulation.cpp`.
+  `reference.hpp` reads both headers. `oracle.hpp` checks the voters
+  against each set independently of the driver's quorum rules.
 - For storage, transport or driver work, build with
   `cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON`, then run
   `cmake --build build --parallel` and

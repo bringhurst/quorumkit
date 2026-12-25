@@ -21,18 +21,20 @@ namespace quorumkit::paxos::test {
 // packet a virtual delivery time and break ties by send order. A crash
 // leaves packets in flight. Replay checks every send before it enters
 // the queue and every disk image before it can reach the oracle.
+template <class Group>
 class Simulation {
  public:
-  Simulation(uint64_t seed, quorumkit_paxos_configuration quorum, Journal& journal, std::ostream& trace)
-      : journal_(journal), workload_(journal, seed), quorum_(quorum), peers_(quorum.size), trace_(trace) {
-    Log("seed=", seed, " disks=empty peers=", quorum.size, " prepare=", quorum.prepare_count,
-        " accept=", quorum.accept_count);
+  Simulation(uint64_t seed, Group group, Journal& journal, std::ostream& trace)
+      : journal_(journal), workload_(journal, seed), peers_(Size(group)), trace_(trace) {
+    Log("seed=", seed, " disks=empty peers=", peers_.size(), " ", Policy(group));
+
     for (Peer peer = 0; peer < peers_.size(); ++peer) {
       journal_.Expect("host " + std::to_string(peer) + " peer " + std::to_string(peer) + " empty");
-      const Options options{"drawing", peer, quorum_};
       auto& node = peers_[peer];
-      node.disk.publish = [this, options](std::string image) { Save(options, std::move(image)); };
-      node.driver.emplace(Driver::Create(options, node.disk));
+      node.options = group;
+      node.options.peer = peer;
+      node.disk.publish = [this, peer](std::string image) { Save(peers_[peer].options, std::move(image)); };
+      node.driver.emplace(Driver::Create(node.options, node.disk));
       Log(now_, " create ", peer);
     }
   }
@@ -93,7 +95,26 @@ class Simulation {
   }
 
  private:
+  static std::string Policy(const Options& group) {
+    return "prepare=" + std::to_string(group.quorum.prepare_count) +
+           " accept=" + std::to_string(group.quorum.accept_count);
+  }
+
+  static std::string Policy(const FamilyOptions& group) {
+    std::ostringstream out;
+    out << "prepare sets";
+    for (auto row : group.prepares) {
+      out << ' ' << row;
+    }
+    out << " accept sets";
+    for (auto column : group.accepts) {
+      out << ' ' << column;
+    }
+    return out.str();
+  }
+
   struct PeerState {
+    Group options;
     Notebook disk;
     std::optional<Driver> driver;
     Slot applied = 0;
@@ -115,7 +136,7 @@ class Simulation {
     journal_.Expect("event " + line.str());
   }
 
-  void Save(const Options& options, std::string image) {
+  void Save(const Group& options, std::string image) {
     Log(now_, " save ", options.peer, ' ', image.size(), " disk=", ++save_);
     journal_.Expect("image " + Hex(image));
     const auto cut = faults_ ? workload_.Cut() : 2;
@@ -136,8 +157,7 @@ class Simulation {
     auto& peer = peers_[id];
     peer.driver.reset();
     peer.applied = 0;
-    const Options options{"drawing", id, quorum_};
-    peer.driver.emplace(Driver::Reopen(options, peer.disk));
+    peer.driver.emplace(Driver::Reopen(peer.options, peer.disk));
     Log(now_, " restart ", id, ' ', peer.driver->GetStatus().promised);
   }
 
@@ -181,7 +201,7 @@ class Simulation {
       } else {
         Log(now_, " apply ", id, ' ', decision.slot, ' ', decision.command ? Hex(*decision.command) : "skip");
       }
-      oracle_.Delivered("drawing", decision, peer.applied);
+      oracle_.Delivered(peer.options.group, decision, peer.applied);
       ++peer.applied;
     }
     Check(peer.driver->GetStatus().delivered == peer.applied, "Mismatched delivery cursor");
@@ -207,7 +227,7 @@ class Simulation {
 
     Log(now_, " deliver ", sequence);
     Act(to, [&](Driver& driver) {
-      oracle_.Received({"drawing", to, quorum_}, from, packet.bytes);
+      oracle_.Received(peers_[to].options, from, packet.bytes);
       return driver.Receive(from, packet.bytes);
     });
   }
@@ -235,7 +255,7 @@ class Simulation {
   }
 
   ReadBarrier Read(Peer peer) {
-    const auto expected = oracle_.Read({"drawing", peer, quorum_});
+    const auto expected = oracle_.Read(peers_[peer].options);
     Log(now_, " read ", peer, " call=", ++calls_, " slot=", expected.slot, " ballot=", expected.ballot);
     Act(peer, [&](Driver& driver) {
       auto step = driver.BeginReadBarrier();
@@ -281,7 +301,6 @@ class Simulation {
 
   Journal& journal_;
   Workload workload_;
-  quorumkit_paxos_configuration quorum_;
   std::vector<PeerState> peers_;
   Oracle oracle_;
   std::map<std::pair<uint64_t, uint64_t>, Envelope> queue_;
@@ -296,11 +315,14 @@ class Simulation {
 
 void Run(Journal& journal, uint64_t seed, std::ostream& trace) {
   journal.Expect(
-      "workload drawing/5 "
-      "features=create,delay,loss,duplicate,partition,crash,retry,power-cut,read,saved-vote,received");
+      "workload drawing/6 "
+      "features=create,delay,loss,duplicate,partition,crash,retry,power-cut,read,saved-vote,received,grid");
   for (const auto group : {quorumkit_paxos_configuration{1, 1, 1}, {3, 2, 2}, {5, 3, 3}, {5, 4, 2}, {5, 5, 1}}) {
-    Simulation(seed, group, journal, trace).Run();
+    Simulation(seed, Options{"drawing", 0, group}, journal, trace).Run();
   }
+
+  const FamilyOptions grid{"drawing", 0, 6, {7, 56}, {9, 18, 36}};
+  Simulation(seed, grid, journal, trace).Run();
   journal.Finish();
 }
 

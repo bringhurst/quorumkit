@@ -18,17 +18,19 @@ namespace {
 // Ada's order? Use A's late promise to try to dislodge B from the quorum.
 constexpr Slot kAda = 514;
 
+template <class Group>
 struct Door {
-  Options options;
+  Group options;
   Oracle& oracle;
   Notebook disk;
   Driver driver;
   Slot applied = 0;
   std::set<Slot> pages;
 
-  Door(Peer peer, Oracle& observer) : options{"moon", peer, {3, 2, 2}, "name/1"}, oracle(observer), driver(Open()) {}
+  Door(const Group& group, Peer peer, Oracle& observer) : options(group), oracle(observer), driver(Open(peer)) {}
 
-  Driver Open() {
+  Driver Open(Peer peer) {
+    options.peer = peer;
     disk.publish = [this](std::string bytes) {
       oracle.Saved(options, bytes);
       disk.image = std::move(bytes);
@@ -62,9 +64,9 @@ struct Door {
   }
 };
 
-void Drawing() {
+void Drawing(const auto& group) {
   Oracle oracle;
-  Door a(0, oracle), b(1, oracle), c(2, oracle);
+  Door a(group, 0, oracle), b(group, 1, oracle), c(group, 2, oracle);
   const auto prepare = a.driver.Prepare();
   (void)a.From(1, b.From(0, prepare));
   for (Slot slot = 1; slot <= kAda; ++slot) {
@@ -150,4 +152,12 @@ void Drawing() {
 }  // namespace
 }  // namespace quorumkit::paxos::test
 
-int main() { quorumkit::paxos::test::Drawing(); }
+int main() {
+  using quorumkit::paxos::test::Drawing;
+
+  Drawing(quorumkit::paxos::Options{"moon", 0, {3, 2, 2}, "name/1"});
+
+  // Both AB and BC need B to prepare. B alone can choose the first
+  // sale. A and C can choose the same sale again after B closes it.
+  Drawing(quorumkit::paxos::FamilyOptions{"moon", 0, 3, {3, 6}, {2, 5}, "name/1"});
+}

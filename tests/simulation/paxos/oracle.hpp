@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "reference.hpp"
 
@@ -19,7 +20,7 @@ class Oracle {
   // Predict the ticket from the last image before the call. A prepared
   // leader already voted through every slot it recovered. A stale leader
   // may mark an earlier slot, in which case its marker must lose.
-  ReadBarrier Read(const Options& options) {
+  ReadBarrier Read(const auto& options) {
     const auto& disk = disks_.at(options.peer);
     const auto ballot = disk.promised;
     const Slot slot = disk.accepted.empty() ? disk.copy.cut + 1 : disk.accepted.rbegin()->first + 1;
@@ -28,7 +29,7 @@ class Oracle {
     return {options.group, slot, ballot};
   }
 
-  void Received(const Options& options, Peer from, std::string_view bytes) {
+  void Received(const auto& options, Peer from, std::string_view bytes) {
     const auto reply = Reference::Promise(options, from, bytes);
     if (!reply) {
       return;
@@ -42,7 +43,7 @@ class Oracle {
 
     auto& quorum = reports_[ballot];
     if (reply->after == 0) {
-      if (quorum.size() < options.quorum.prepare_count) {
+      if (!Prepared(options, quorum)) {
         auto report = saved->second;
         report.missing = next;
         quorum.emplace(from, std::move(report));
@@ -52,7 +53,7 @@ class Oracle {
     }
   }
 
-  void Saved(const Options& options, std::string_view image) {
+  void Saved(const auto& options, std::string_view image) {
     auto next = Reference::Image(options, image);
     auto& old = disks_[options.peer];
     Check(old.promised <= next.promised, "Promise moved backwards");
@@ -106,7 +107,7 @@ class Oracle {
 
       auto& peers = voters_[key];
       peers.insert(options.peer);
-      if (peers.size() >= options.quorum.accept_count) {
+      if (Accepted(options, peers)) {
         const auto [chosen, first] = decisions_.try_emplace(slot, vote.value);
         Check(first || chosen->second == vote.value, "Two commands chosen in one slot");
         if (vote.value.origin != 0) {
@@ -140,8 +141,37 @@ class Oracle {
   }
 
  private:
-  static bool Owner(const Options& options, Ballot ballot) {
-    return (ballot - 1) % options.quorum.size == options.peer;
+  static bool Owner(const auto& options, Ballot ballot) { return (ballot - 1) % Size(options) == options.peer; }
+
+  // ABC have all voted. Is that enough? Visit the names in each column
+  // one at a time. Look each one up in the history of saves. The same
+  // test on the two rows uses the promises that reached the owner.
+  static bool Covers(const std::vector<uint64_t>& sets, const auto& replies) {
+    for (auto mask : sets) {
+      for (Peer peer = 0; mask != 0; ++peer, mask /= 2) {
+        if (mask % 2 && !replies.contains(peer)) {
+          break;
+        }
+      }
+      if (mask == 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool Prepared(const Options& group, const auto& reports) {
+    return reports.size() >= group.quorum.prepare_count;
+  }
+
+  static bool Prepared(const FamilyOptions& group, const auto& reports) { return Covers(group.prepares, reports); }
+
+  static bool Accepted(const Options& group, const std::set<Peer>& voters) {
+    return voters.size() >= group.quorum.accept_count;
+  }
+
+  static bool Accepted(const FamilyOptions& group, const std::set<Peer>& voters) {
+    return Covers(group.accepts, voters);
   }
 
   // Check each page against the original disk. A page can arrive twice
@@ -164,12 +194,11 @@ class Oracle {
     return expected == saved.end() ? 0 : votes.rbegin()->first;
   }
 
-  // Paxos Made Simple, section 2.2. Freeze the first distinct promises.
-  // A late promise can contain a different vote for this slot.
-  void Adoption(const Options& options, Slot cut, Slot slot, const Vote& proposal) const {
+  // Paxos Made Simple, section 2.2. Freeze the replies as soon as
+  // they cover a prepare quorum. A later reply can carry another vote.
+  void Adoption(const auto& options, Slot cut, Slot slot, const Vote& proposal) const {
     const auto reports = reports_.find(proposal.ballot);
-    Check(reports != reports_.end() && reports->second.size() == options.quorum.prepare_count,
-          "Proposal before a prepare quorum");
+    Check(reports != reports_.end() && Prepared(options, reports->second), "Proposal before a prepare quorum");
 
     const Vote* latest = nullptr;
     for (const auto& [peer, report] : reports->second) {

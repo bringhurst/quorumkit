@@ -272,10 +272,11 @@ cmake --build build/paxos --target paxos_simulation
 ./build/paxos/paxos_simulation --replay drawing.replay --trace
 ```
 
-The [simulator] runs five groups from empty disks. The first uses one
-peer. The last needs all five promises and just one vote. In each run,
-find `cut after write`. The next event restarts a peer with a promise it
-may never have sent.
+The [simulator] runs six groups from empty disks. The first five use
+counts, from a single peer to five promises and one vote. Find
+`prepare sets 7 56 accept sets 9 18 36` for the six-peer grid. Look
+for `cut after write`. The next event restarts a peer with a promise
+it may never have sent.
 
 The [test's vote history][oracle] counts the disks that saved each vote.
 A [second reader][reference] decodes the disk and the votes in each
@@ -283,6 +284,12 @@ promise. It checks that a promise describes the disk at the time the
 peer made it. After a takeover, which order must the new owner propose
 in slot 1? Check the highest vote among the first distinct promises.
 Keep the old votes in the test even after the disks change.
+
+On the grid, try three promises from ABD. Who's missing? C could
+complete ABC. The checker waits until it sees an entire row. Now
+let ABC save the order. Three votes still leave every column one
+short. D's save completes AD. The order has won even if D loses power
+before answering. Run `paxos_oracle` to try both mistakes.
 
 The test checks every choice, including the ones no peer learned about.
 Find a `read` event. Before the call the checker predicts a ticket from
