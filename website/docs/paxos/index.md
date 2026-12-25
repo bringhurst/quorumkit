@@ -195,6 +195,38 @@ marker. Give Bo the state at the end of that step. The host must start
 a new ticket after each invocation and match it in the same group.
 A lost ballot can leave Bo waiting. A local reading could still be old.
 
+## When can B erase a vote?
+
+A and B choose Ada in slot 1. B writes Ada's receipt in the till and
+saves the till. Now erase B's vote. C wakes up, asks B for a promise
+and sees no vote in slot 1. Can C sell the telescope to Bo?
+
+Open [the checkpoint rule][checkpoint]. B saves one more number with
+the till. The **cut** is the last slot the till has applied. B reports
+the cut with its promise and refuses every accept through that slot.
+C needs a copy of the till through slot 1 before it can take new orders.
+
+Run `lake build HistoryTests.Takeover`. Look at the [last few checks][takeover].
+The till after slot 1 looks empty. The no-op took a slot. The empty order
+in slot 2 gets a receipt. Try installing the first checkpoint after the
+second. Which receipt survives?
+
+In [the proof][checkpoint-proof], `Published` ties the saved state to a
+learner's consecutive prefix. `same_cut` says two copies at one cut give
+the same state. `resume` identifies the chosen orders to run between cuts.
+This assumes one group, one application format and deterministic replay,
+including the receipt table.
+
+Now let B promise a higher ballot or vote in slot 2 during the transfer.
+`trim.install` uses B's disk when the transfer finishes. B keeps its own
+promise and every vote above the new cut. `trim.prepare` and `trim.accept`
+compare the result of the next request with a disk that kept every vote.
+
+This Lean model assumes that the whole replacement survives together.
+The C++ driver still saves the full log. See [Paxos Made Moderately
+Complex, §4.2][collection] for the slot rule and [Paxos Made Live,
+§5.5][snapshots] for the timing of a snapshot.
+
 ## What did we prove?
 
 Start at `Reached.start` in [the step model][steps]. The group passes
@@ -244,5 +276,9 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ballots.cpp
 [prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Paxos.lean
+[checkpoint]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Checkpoint.lean
+[checkpoint-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Checkpoint.lean
+[collection]: https://www.cs.cornell.edu/courses/cs7412/2011sp/paxos.pdf
+[snapshots]: https://research.google.com/archive/paxos_made_live.pdf
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
 [flex]: https://arxiv.org/abs/1608.06696

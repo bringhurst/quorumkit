@@ -1,4 +1,5 @@
 import QuorumKit.Paxos.Acceptor
+import QuorumKit.Paxos.Checkpoint
 import QuorumKit.Paxos.Entry
 import QuorumKit.Paxos.Learner
 import QuorumKit.Paxos.Proposer

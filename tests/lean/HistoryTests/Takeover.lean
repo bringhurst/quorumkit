@@ -133,4 +133,41 @@ example : Reached group (done.enter 0 .idle) := .step complete (.restart 0)
 example : ((done.enter 0 .idle).logs 0).disk.prepare 1 = none := rfl
 example : State.owner group 4 = 0 := rfl
 
+-- A no-op closes a slot. An empty order earns a receipt.
+private def receipts (till : List String) (command : Command) : List String :=
+  match command with
+  | none => till
+  | some order => order :: till
+
+private def emptyTill : Checkpoint (List String) := ⟨0, []⟩
+private def closedHole : Checkpoint (List String) := ⟨1, []⟩
+private def paid : Checkpoint (List String) := ⟨2, [""]⟩
+
+private theorem saved : Published group done receipts [] paid := ⟨_, _, printed, rfl⟩
+
+-- The empty order cannot earn the first receipt until the no-op is in place.
+example : ¬ Delivery group done [(2, recovered)] [some ""] := by
+  intro delivery
+  obtain ⟨_, chosen⟩ := (delivery.sound complete).2 0 (some "") rfl
+  obtain ⟨_, gap⟩ := (printed.sound complete).2 0 none rfl
+  have impossible : (some "" : Command) = none := complete.execution.agreement chosen gap
+  contradiction
+
+private def disk := trim emptyTill (done.logs 1).disk
+
+-- B saves slot two while the first checkpoint is on the wire.
+private def waiting := trim emptyTill (repeatOrder.logs 1).disk
+
+example : ((waiting.accept 2 recovered).map (·.install closedHole)).map
+    (fun localDisk => localDisk.suffix.accepted 2) = some (some recovered) := rfl
+
+example : (disk.install closedHole).accept 1 ⟨4, some "Bo"⟩ = none := rfl
+example : (disk.install closedHole).suffix.accepted 2 = some recovered := rfl
+example : (disk.install paid).suffix.accepted 2 = none := rfl
+example : (disk.install paid).suffix.promised = 3 := rfl
+example : ((disk.install paid).install closedHole).checkpoint = paid := rfl
+
+example {other : Checkpoint (List String)} (sent : Published group done receipts [] other)
+    (second : other.cut = 2) : other = paid := Published.same_cut complete sent saved second
+
 end HistoryTests.Takeover
