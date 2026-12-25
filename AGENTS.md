@@ -114,6 +114,10 @@ separate decisions if we take them on.
   with `HistoryTests.ABD` and `ShortBatches` in `tests/c/abd/sign.c`.
   Follow the [sign](website/docs/abd/index.md) through
   `ABD/History/Linearizability.lean`.
+  `ABD/Replica.lean` runs one peer. Follow `beginCall` through `stage`
+  and `Disk.publish` in `ABD/Storage.lean`. `History.start_saved` checks
+  the first request after a restart. Run `HistoryTests.SignSteps` to
+  deliver Shirley during Bo's write-back and restart B after two writers race.
   `ABD/Copies.lean` tries finishing a read from matching query replies.
   `ABD/History/Copies.lean` checks the same disk evidence on that path.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and

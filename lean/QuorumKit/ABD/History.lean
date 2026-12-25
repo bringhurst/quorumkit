@@ -1,6 +1,7 @@
 import QuorumKit.ABD.History.Copies
 import QuorumKit.ABD.History.Linearizability
 import QuorumKit.ABD.History.Native
+import QuorumKit.ABD.History.Replica
 
 /-!
 # From a sign on disk to a later read
