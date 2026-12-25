@@ -27,6 +27,8 @@ machine only after the vote survives a crash.
   `HoleBeforeAChosenSlot` in `tests/cpp/paxos/driver_smoke.cpp`.
   `History/Marker.lean` traces a read marker to its first owner.
   `History/Read.lean` uses that owner's empty slot to prove freshness.
+  `Checkpoint.lean` closes a prefix. `History/Checkpoint.lean` compares
+  the remaining votes with a full disk and replays the orders between cuts.
 - `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
   Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.
 - `Raft/History/` models executions and proves properties across steps.
