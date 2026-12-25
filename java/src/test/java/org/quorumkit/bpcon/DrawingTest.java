@@ -53,6 +53,9 @@ class DrawingTest {
       var failure =
           assertThrows(VerificationException.class, () -> verifier.verify(drawing, receipt));
       assertEquals(VerificationException.Reason.UNAVAILABLE, failure.reason());
+
+      var votes = List.of(new Vote(new byte[65]));
+      assertThrows(IllegalStateException.class, () -> Certificate.pack(votes));
     }
   }
 }

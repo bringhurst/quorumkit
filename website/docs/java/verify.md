@@ -108,6 +108,29 @@ receipt starts no ballot.
 What did Ada pay? These signatures establish the winning name. For the
 amount she paid, ask the till for [the sale receipt](lost-receipt.md).
 
+## When can A sign?
+
+Follow [the four Java voters][voters] through ballot 258. A, C and D
+promise to skip earlier ballots. Their `Report` pages show no votes.
+A, B and C approve Steve. D can now check those three `Approval`
+signatures and cast a `Vote` for Steve. Pack the votes from A, B and D
+with `Certificate.pack`. Can you tell that Java made this receipt? All
+385 bytes match Ada's copy from Go.
+
+`Voter.create` borrows one [identity][identity] and a function that
+checks proposals against authenticated customer orders. Give each
+voter one owner thread. Run `prepare`, `approve` and `cast` on it.
+A `RefusalException` leaves the disk alone. Try presenting the three
+approvals in reverse order. Which check fails?
+
+The native call gives A a new image and the text for its signature.
+A waits for `save` to return before calling `sign`. Both run in Java.
+After an error, close the voter. If you have the latest complete disk,
+use `Voter.reopen` and try a higher ballot. Keep A offline if the disk
+might have rolled back. [Why does the last write matter?](../protocols/bpcon.md#what-if-the-power-fails-inside-save)
+
+[identity]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/bpcon/Identity.java
+[voters]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/VoterTest.java
 [online]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/ClientTest.java
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/MoonVotes.java
 [go]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.h

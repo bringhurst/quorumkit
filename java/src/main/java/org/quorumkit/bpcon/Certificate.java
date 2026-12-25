@@ -1,5 +1,6 @@
 package org.quorumkit.bpcon;
 
+import java.util.List;
 import org.jspecify.annotations.NullMarked;
 
 /// An untrusted set of BPCon votes. Anyone can hand you these bytes. Only [Verifier#verify] can
@@ -20,6 +21,16 @@ public final class Certificate {
       throw new IllegalArgumentException("BPCon receipt too large");
     }
     this.bytes = bytes.clone();
+  }
+
+  /// Pack votes for the same command in the same ballot. Check the result with [Verifier#verify]
+  /// before using it. Packing leaves the voter order, quorum and signatures for the verifier.
+  ///
+  /// @param votes one to 64 votes in increasing voter order
+  /// @return an untrusted receipt
+  /// @throws RefusalException if the votes cannot share a common body
+  public static Certificate pack(List<Vote> votes) {
+    return new Certificate(NativeVoter.pack(votes));
   }
 
   /// {@return a copy of the untrusted bytes}
