@@ -13,8 +13,9 @@ import org.jspecify.annotations.NullMarked;
 /// number and have the state machine return the saved receipt if it sees that number again.
 ///
 /// One deadline covers the whole call. Overloads without a timeout use [Raft#requestTimeout]. Give
-/// a timed call at least one millisecond. Interruption stops the wait. A command already sent to
-/// the driver may still commit.
+/// a timed call at least one millisecond. Interruption stops the wait and leaves the interrupt flag
+/// set. An [InterruptedWriteException] means the peer admitted the command and it can still commit.
+/// A plain [InterruptedException] withdraws the request before admission.
 ///
 /// @param <S> state visible to readers
 /// @param <C> command written to the log
@@ -36,7 +37,8 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   /// @throws RejectedException if the peer refuses to append the command
   /// @throws RequestTimeoutException if the deadline expires before the driver takes the write
   /// @throws OutcomeUnknownException if the write may have committed without a reply
-  /// @throws InterruptedException if interrupted while waiting. The command may still commit.
+  /// @throws InterruptedException on interruption, including [InterruptedWriteException] after
+  ///   admission
   public final R submit(C command) throws InterruptedException {
     return submit(command, engine.config.timeout);
   }
@@ -49,7 +51,8 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   /// @throws RejectedException if the peer refuses to append the command
   /// @throws RequestTimeoutException if the deadline expires before the driver takes the write
   /// @throws OutcomeUnknownException if the write may have committed without a reply
-  /// @throws InterruptedException if interrupted while waiting. The command may still commit.
+  /// @throws InterruptedException on interruption, including [InterruptedWriteException] after
+  ///   admission
   public final R submit(C command, Duration timeout) throws InterruptedException {
     return submitWithPosition(command, timeout).result();
   }
@@ -61,7 +64,8 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   /// @throws RejectedException if the peer refuses to append the command
   /// @throws RequestTimeoutException if the deadline expires before the driver takes the write
   /// @throws OutcomeUnknownException if the write may have committed without a reply
-  /// @throws InterruptedException if interrupted while waiting. The command may still commit.
+  /// @throws InterruptedException on interruption, including [InterruptedWriteException] after
+  ///   admission
   public final Applied<R> submitWithPosition(C command) throws InterruptedException {
     return submitWithPosition(command, engine.config.timeout);
   }
@@ -74,7 +78,8 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   /// @throws RejectedException if the peer refuses to append the command
   /// @throws RequestTimeoutException if the deadline expires before the driver takes the write
   /// @throws OutcomeUnknownException if the write may have committed without a reply
-  /// @throws InterruptedException if interrupted while waiting. The command may still commit.
+  /// @throws InterruptedException on interruption, including [InterruptedWriteException] after
+  ///   admission
   public final Applied<R> submitWithPosition(C command, Duration timeout)
       throws InterruptedException {
     return engine.submit(expectedTerm(), Objects.requireNonNull(command), timeout);

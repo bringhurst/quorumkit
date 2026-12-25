@@ -210,9 +210,11 @@ Keep transitions deterministic and safe to replay. Pass a state codec to
 `snapshotsWith` on all peers before calling `saveSnapshot`. A snapshot travels as
 one packet. Size the transport and heap for the whole image.
 
-A rejected command never entered the log. An interrupted wait or an
-`OutcomeUnknownException` can leave a committed command. Use an order ID and
-store the receipt in replicated state before adding retries.
+A rejected command never entered the log. A plain `InterruptedException`
+withdraws a command before admission. `InterruptedWriteException` and
+`OutcomeUnknownException` mean the command could still commit. The caller
+keeps its interrupt flag. Use an order ID and store the receipt in replicated
+state before adding retries.
 
 ## Coordinate workers
 
