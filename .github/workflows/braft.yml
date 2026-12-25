@@ -88,9 +88,9 @@ jobs:
           prefix="$RUNNER_TEMP/quorumkit-installed"
           archive="quorumkit-stock-$(git rev-parse HEAD)-$(uname -m)-linux.tar.gz"
 
-          # Build the other archives the SDK installs alongside Raft.
+          # Build the SDK libraries the stock tests do not use.
           cmake --build interop-build --parallel 4 --target \
-            quorumkit_abd quorumkit_paxos quorumkit_fast_paxos quorumkit_ring_paxos
+            quorumkit_raft_simulation quorumkit_abd quorumkit_paxos quorumkit_fast_paxos quorumkit_ring_paxos
           cmake --install interop-build --prefix "$stage"
           mkdir "$package" "$prefix"
           (
