@@ -80,8 +80,9 @@ the Lean runtime beside the native library. The licenses travel with
 the SDK too. Your users can leave Elan and Lake at home.
 
 If your application takes over the driver's work, link `QuorumKit::RaftCore`
-for the Raft C++ transition wrapper. The C targets are `QuorumKit::RaftC`
-and `QuorumKit::PaxosC`. ABI major 2 exports the names in `c/abi.txt`. Incompatible changes need a new major.
+for the Raft C++ transition wrapper. The C targets are `QuorumKit::RaftC`,
+`QuorumKit::AbdC`, `QuorumKit::PaxosC` and `QuorumKit::RingPaxosC`.
+ABI major 2 exports the names in `c/abi.txt`. Incompatible changes need a new major.
 Rebuild C++ clients with new headers or archives. For the adapter, see
 the [braft build](/compat/braft/).
 

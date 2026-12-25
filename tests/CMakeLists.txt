@@ -22,6 +22,11 @@ set_target_properties(paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(paxos_c PRIVATE QuorumKit::PaxosC)
 add_test(NAME paxos_c COMMAND paxos_c)
 
+add_executable(ring_paxos_c c/paxos/ring.c)
+set_target_properties(ring_paxos_c PROPERTIES C_STANDARD 11)
+target_link_libraries(ring_paxos_c PRIVATE QuorumKit::RingPaxosC)
+add_test(NAME ring_paxos_c COMMAND ring_paxos_c)
+
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
@@ -160,6 +165,6 @@ target_include_directories(revision_simulation PRIVATE ../examples/recipes)
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
-foreach(target vote_c paxos_c paxos_cpp vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} paxos_oracle paxos_simulation revision_simulation)
+foreach(target vote_c paxos_c ring_paxos_c paxos_cpp vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} paxos_oracle paxos_simulation revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()

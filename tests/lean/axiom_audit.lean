@@ -27,7 +27,8 @@ private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
 
-  if ringModule target && !ringModule source then false
+  if source == `QuorumKit && target == `QuorumKit.Paxos.Native.Ring then true
+  else if ringModule target && !ringModule source then false
   else if foundation source then foundation target
   else if specification source then foundation target || specification target
   else [`QuorumKit.ABD, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
@@ -49,7 +50,12 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Raft.History `QuorumKit.Paxos.History
 #guard !allowedImport `QuorumKit.Paxos.Native `QuorumKit.Paxos.History.Agreement
 #guard !allowedImport `QuorumKit.Paxos.Proposer `QuorumKit.Specification.ReplicatedLog
+#guard !allowedImport `QuorumKit `QuorumKit.Paxos.Ring
+#guard !allowedImport `QuorumKit `QuorumKit.Paxos.History.Ring
+#guard !allowedImport `QuorumKit.Paxos.Native `QuorumKit.Paxos.Native.Ring
 #guard !allowedImport `QuorumKit.Paxos `QuorumKit.Paxos.Ring
+#guard allowedImport `QuorumKit `QuorumKit.Paxos.Native.Ring
+#guard allowedImport `QuorumKit.Paxos.Native.Ring `QuorumKit.Paxos.Ring
 #guard !allowedImport `QuorumKit.Paxos.History `QuorumKit.Paxos.History.Ring
 #guard !allowedImport `QuorumKit.Paxos.Ring `QuorumKit.Paxos.History.Ring.Steps
 #guard !allowedImport `QuorumKit.Paxos.Native.Ring `QuorumKit.Paxos.History.Ring
