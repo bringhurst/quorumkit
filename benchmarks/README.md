@@ -117,6 +117,36 @@ median of five Release runs with `--benchmark_min_time=0.15s`.
 A sent 2,048 packets for the longest log. B wrote 87,106 bytes to
 answer with 67. Its idle retry took about 2 ns at both lengths tested.
 
+## How big is the gap?
+
+Let C hear about the whole log except for a run of decisions in the
+middle. B reports every decision. Time a complete pass over the slots
+still missing at C, including every call while `Step.more` is true.
+The first number is the log length. The second is the size of the gap.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter=PaxosMissing --benchmark_min_time=0.05s \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+Here are median wall times from five Release runs on Apple silicon.
+The leader sends one 136-byte decision per missing slot. A pass with
+no work takes one call to find out that the retry map is empty.
+
+| Orders | Missing | Calls | Packets | Bytes | Time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1 | 1 | 1 | 136 | 229 ns |
+| 1,024 | 0 | 1 | 0 | 0 | 4.27 ns |
+| 1,024 | 1 | 1 | 1 | 136 | 227 ns |
+| 1,024 | 3 | 1 | 3 | 408 | 705 ns |
+| 1,024 | 257 | 2 | 257 | 34,952 | 62.0 µs |
+
+Each batch stops at 256 slots or 1 MiB of encoded packets. The byte
+limit matters when a large group misses the same sales. Each decision
+also costs a reply on first delivery. In this example C sends 67 bytes
+per decision it hears about. The table counts only A's retry traffic.
+
 ## What did the checkpoint save?
 
 Keep eight live orders. Put the checkpoint at slot 8, then at slot

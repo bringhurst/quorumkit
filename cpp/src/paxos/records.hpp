@@ -56,7 +56,8 @@ enum class Kind : uint8_t {
   kVotePage,
   kFetchVotes,
   kMissing,
-  kOffer
+  kOffer,
+  kReceived
 };
 
 // One checkpoint offered by one promise. The source and ballot also

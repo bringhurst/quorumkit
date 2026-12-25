@@ -80,7 +80,7 @@ writer per store.
 - Send a batch and check `Step.more`. While it's true, call `Retry()`
   for the next batch. Java callers use `step.more()` and `peer.retry()`.
 - Call `Retry()` again when the host's timer expires. A leader repeats
-  accepts and decisions. A proposer waiting for promises tries a higher
+  missing accepts and decisions. A proposer waiting for promises tries a higher
   ballot. During a transfer it asks for missing votes or checkpoint bytes.
   A follower can [ask a leader for a gap](./power.md#can-c-catch-up-without-an-election)
   with `CatchUp(peer)`.
@@ -104,12 +104,34 @@ to reach stable storage. Throw on error. Give one driver exclusive use
 of a store. Keep the store alive until the driver closes. Every write
 copies the current image. Full-log groups send all votes in one reply.
 
+## Does C need every order again?
+
+A has heard from B and C about 297 decisions. C missed slots 100, 101
+and 102. How many packets will A send? Run [the drawing][progress].
+
+```sh
+cmake -S tests -B build/paxos
+cmake --build build/paxos --target paxos_progress
+./build/paxos/paxos_progress
+```
+
+A sends three packets, all to C. C can acknowledge slot 102 before it
+gets slot 101. That reply tells A which decision to repeat. It says
+nothing about a vote or whether C has applied the order. Only a saved
+vote counts toward the choice. Once A has enough votes, every other
+peer needs the decision, including the voters that answered.
+
+C now restarts. A has heard about every decision. C lost them all.
+Call `CatchUp` twice for the 300 orders. The first reply covers 256.
+The next covers 44. A keeps the live decisions available until a
+checkpoint closes those slots or another ballot takes over.
+
 ## How much space can one vote cost?
 
 B reports a single vote at slot 65,536. What does C have to save?
 One order and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
 Watch C save the whole image, send the first 256 slots and leave the rest
-for `Retry()`. The next pass starts at the first open slot. A higher
+for `Retry()`. The next pass starts at the first missing slot. A higher
 ballot cancels the pass. Keep draining the batches even on a network
 with no loss. Here are the limits for the full log.
 
@@ -121,11 +143,13 @@ with no loss. Here are the limits for the full log.
 | One disk image | 68,485,437 bytes. Each vote needs up to 1,045 bytes. |
 | One packet | 68,485,434 bytes for a full promise. An accept needs at most 1,347 bytes. |
 | Prepare table | One row per distinct peer up to the prepare count. Each row can hold 65,536 votes. |
-| Sends in a step | Up to 256 slots to 63 other peers. Each can get an accept and a decision. A promise can fill one packet by itself. |
+| Recovery or retry batch | Up to 256 slots and 1 MiB of slot traffic, counting each destination. |
 
-A step queues at most one full promise or 43,448,832 bytes of slot
-traffic plus the prepare packets. The driver keeps a cursor between
-batches. The host owns each returned batch and sets its queue limit.
+A prepare can also send 63 requests. A full promise takes a packet
+of its own. A fresh order can send one accept and one decision to each
+other voter. Each missing slot costs a slot number and a 64-bit set of
+peers in a separate map. The driver keeps a cursor between batches.
+The host owns each returned batch and sets its queue limit.
 These sizes count encoded bytes. Budget separately for maps, application
 results and copies, including the Java bridge. Keep the experiment small.
 A 64-row prepare table could hold 4 GiB of commands alone.
@@ -135,7 +159,7 @@ per image and `kMaxCheckpointPacketBytes` (268,137 bytes) per packet.
 A [page of votes](./power.md#what-if-the-last-vote-is-on-page-three)
 carries up to 256 entries. A peer pins one vote table at its promise.
 Each accept or decision can take 259 extra bytes for the format name.
-Allow up to 51,803,136 bytes of slot traffic per step plus prepares.
+The same 1 MiB limit applies to slot traffic in a recovery or retry batch.
 Each copy of the till takes up to 8 MiB. Budget for the saved state, a
 pinned copy, a download and the state going to the application.
 
@@ -263,6 +287,7 @@ contain unnecessary events.
 
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/shop.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/driver.hpp
+[progress]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/progress.cpp
 [limits]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/limits.cpp
 [reads]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/read.cpp
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos.h

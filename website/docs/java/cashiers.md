@@ -101,8 +101,9 @@ restart across processes.
 
 The client waits 50 ms for the first promises. Each new prepare replaces
 the ballot. Double the wait up to five seconds to give late replies a
-chance. Once the order has a slot, retry its ballot in windows of 256
-slots, one window every 50 ms. The inbox can hold one reply per slot
+chance. Once the order has a slot, retry missing votes and decisions
+in batches of up to 256 slots or 1 MiB, one batch every 50 ms. The
+inbox can hold one reply per slot
 from 63 other voters. It also limits the total bytes to the size of one
 full-log promise. A [checkpoint group](./checkpoint.md) can fit a page
 of 256 votes from each voter in that space. A full inbox drops packets.

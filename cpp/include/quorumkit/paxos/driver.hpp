@@ -31,6 +31,8 @@ inline constexpr Slot kLastSlot = INT64_MAX;
 inline constexpr std::size_t kMaxGroupBytes = 255;
 inline constexpr std::size_t kMaxCommandBytes = 1024;
 inline constexpr Slot kSendWindow = 256;
+// One recovery or retry batch counts each destination's packet bytes.
+inline constexpr std::size_t kRetryBytes = 1024 * 1024;
 
 // Each vote has two 64-bit numbers, a tag and a four-byte length. In a
 // full log a promise uses three fewer bytes than a disk image.
@@ -201,8 +203,10 @@ class Driver {
 
   // Retry a missing page of votes or checkpoint bytes. Call Prepare to
   // change sources. Without a quorum of replies, Retry starts a higher ballot
-  // and can throw BallotsExhausted. A leader sends up to kSendWindow live
-  // slots. Drain the packets and call Retry again while Step.more is true.
+  // and can throw BallotsExhausted. A leader sends only missing accepts
+  // and decisions, up to kSendWindow slots and kRetryBytes. Drain the
+  // packets and call Retry again while Step.more is true. A restarted
+  // follower can call CatchUp for decisions it acknowledged before a crash.
   [[nodiscard]] Step Retry();
 
  private:

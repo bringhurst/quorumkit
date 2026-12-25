@@ -75,6 +75,9 @@ machine only after the vote survives a crash.
   `LastOpenSlot` caps each live suffix at 65,536 absolute slots above
   the local cut. Run `paxos_windows --long` to miss three windows,
   lose a checkpoint source and recover every receipt.
+  `SendMissing` visits the slots still waiting for replies. Keep vote
+  replies separate from news that a decision arrived. Run `paxos_progress`
+  to check both limits on a retry and catch up after losing every decision.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
   the latest complete image. A driver borrows the store until close.
   Match a fresh read by group, slot and original ballot. Apply through
