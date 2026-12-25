@@ -111,7 +111,8 @@ answers that pass their respective phases.
 sets survive. A sale also needs a live proposer with a prepared ballot,
 working disks and delivery of the required packets. A driver that saves
 its own vote needs the proposer's disk even when another pair votes.
-Try named sets in Lean, C or [the C++ log](./shop.md#can-d-run-the-drawing).
+Try named sets in Lean, C, [the C++ log](./shop.md#can-d-run-the-drawing)
+or [a Java shop](../java/grid.md).
 
 ### Can two different columns choose different names?
 

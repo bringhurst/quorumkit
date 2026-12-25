@@ -15,7 +15,6 @@ import org.jspecify.annotations.NullMarked;
 /// have work. The service holds its lock for every call here.
 @NullMarked
 final class Inbox {
-  private static final byte[] COPY = "PaxosCopy1".getBytes(UTF_8);
   private static final int WINDOW = 256;
   private static final int SLOT_BYTES = 16 * 1024 * 1024;
   private static final int RECOVERY_BYTES = Paxos.MAX_IMAGE_BYTES - 3;
@@ -97,16 +96,20 @@ final class Inbox {
   private final Queue slots;
   private final Queue recovery;
   private final int kindOffset;
+  private final byte[] copyVersion;
   private boolean slotsNext;
 
-  Inbox(Paxos group, LongSupplier clock) {
+  Inbox(PaxosGroup group, LongSupplier clock) {
     // Leave room per sender for one window of accepts and decisions, and two recovery packets.
     slots = new Queue(2 * WINDOW, SLOT_BYTES, clock);
-    recovery = new Queue(2, RECOVERY_BYTES, clock);
+    int extra = Header.overhead(group);
+    recovery = new Queue(2, RECOVERY_BYTES + extra, clock);
 
-    // Paxos1 and Paxos2 start with two strings and four 64-bit fields. Checkpoint groups also
-    // name the application format. See Header and EncodeMessage in cpp/src/paxos/.
-    int header = 2 * Integer.BYTES + 6 + group.group().getBytes(UTF_8).length + 4 * Long.BYTES;
+    // Paxos1 and Paxos2 start with two strings and four 64-bit fields. Named groups replace
+    // two counts with their masks. Checkpoint groups also name the application format.
+    copyVersion = (group instanceof VotingSets ? "SetPaxosCopy1" : "PaxosCopy1").getBytes(UTF_8);
+    int header =
+        2 * Integer.BYTES + 6 + group.group().getBytes(UTF_8).length + 4 * Long.BYTES + extra;
     kindOffset =
         header
             + group
@@ -120,7 +123,7 @@ final class Inbox {
     if (packet.length <= kindOffset) {
       return false;
     }
-    if (Arrays.equals(packet, 4, 4 + COPY.length, COPY, 0, COPY.length)) {
+    if (Arrays.equals(packet, 4, 4 + copyVersion.length, copyVersion, 0, copyVersion.length)) {
       return true; // PaxosCopy1 carries checkpoint requests and pages.
     }
     return switch (packet[kindOffset]) {

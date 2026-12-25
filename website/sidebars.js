@@ -25,6 +25,7 @@ module.exports = {
         'java/checkpoint',
         'java/balance',
         'java/cashiers',
+        'java/grid',
         'java/ring',
         'java/checkout',
         'java/restart',

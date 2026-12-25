@@ -118,7 +118,14 @@ class ReplicaTest {
 
   @Test
   void retryAfterTheLargestPageOfVotes() throws IOException {
-    var group = Paxos.majority("g".repeat(255), 3).withCheckpoints("f".repeat(255));
+    var name = "g".repeat(255);
+    retryPage(Paxos.majority(name, 3));
+    var pairs = List.of(3L, 5L, 6L);
+    retryPage(new VotingSets(name, 3, pairs, pairs));
+  }
+
+  private static void retryPage(PaxosGroup policy) throws IOException {
+    var group = policy.withCheckpoints("f".repeat(255));
     var names = NAMES.snapshotsWith(Codec.utf8());
     try (var a = group.create(0, Store.memory(), names);
         var b = group.create(1, Store.memory(), names);

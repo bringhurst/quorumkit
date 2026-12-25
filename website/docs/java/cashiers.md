@@ -124,6 +124,10 @@ packet. The sender can retry.
 | Accepts, decisions and replies | 512 | 16,128 | 16 MiB |
 | Prepare, preemption and recovery | 2 | 126 | One maximum full-log promise |
 
+[Named voting sets](./grid.md) add up to 1,019 bytes per packet.
+The recovery queue includes that space for one maximum promise.
+Use `group.packetLimit()` to size a receive buffer for one packet.
+
 Call `b.inbox().slots()` or `b.inbox().recovery()` to see the current
 and peak packet and byte counts. `refused()` counts drops for lack of
 room. `lastResume()` measures the time from the first such drop until

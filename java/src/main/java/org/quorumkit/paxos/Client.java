@@ -9,7 +9,7 @@ import org.quorumkit.machine.Codec;
 
 /// When can Ada take her receipt home? A slot can still go to Bo. Wait until the local till has
 /// applied Ada's order in that slot. Keep the customer and order number in the command so another
-/// cashier can recognize a retry. See [Paxos#createClient].
+/// cashier can recognize a retry. See [PaxosGroup#createClient].
 ///
 /// Each peer serves one local call at a time. A second caller gets a
 /// [java.util.concurrent.RejectedExecutionException]. Use one proposer at a time for progress.
@@ -32,7 +32,7 @@ public final class Client<S, C, R> implements AutoCloseable {
   }
 
   /// {@return the fixed group this client serves}
-  public Paxos group() {
+  public PaxosGroup group() {
     return service.group();
   }
 

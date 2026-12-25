@@ -25,7 +25,7 @@ import org.quorumkit.machine.StateMachine;
 @NullMarked
 public final class Simulation<S, C, R> implements AutoCloseable {
   private final Thread owner = Thread.currentThread();
-  private final Paxos group;
+  private final PaxosGroup group;
   private final StateMachine<S, C, R> machine;
   private final PacketSchedule network;
   private final List<Store> disks = new ArrayList<>();
@@ -37,11 +37,11 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
   /// Open every peer with its own simulated disk.
   ///
-  /// @param group fixed membership and quorum sizes
+  /// @param group fixed membership and voting policy
   /// @param seed seed for the packet schedule
   /// @param machine deterministic application rule shared by the peers
   /// @throws IOException if a peer cannot read its store
-  public Simulation(Paxos group, long seed, StateMachine<S, C, R> machine) throws IOException {
+  public Simulation(PaxosGroup group, long seed, StateMachine<S, C, R> machine) throws IOException {
     this.group = group;
     this.machine = machine;
     network = new PacketSchedule(group.size(), seed, group.toString());

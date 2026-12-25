@@ -1,7 +1,5 @@
 package org.quorumkit.paxos;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -38,10 +36,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private static final int REOPEN_WITH_CHECKPOINTS = 8;
   private static final int SAVE_CHECKPOINT = 9;
   private static final int CATCH_UP = 10;
+  private static final int CREATE_SETS = 11;
+  private static final int REOPEN_SETS = 12;
 
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
-  private final Paxos group;
+  private final PaxosGroup group;
   private final int peer;
   private final Set<ReadBarrier> markers = new HashSet<>();
   private final Store store;
@@ -52,7 +52,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private boolean running;
   private boolean closed;
 
-  Replica(Paxos group, int peer, Store store, StateMachine<S, C, R> machine, boolean create)
+  Replica(PaxosGroup group, int peer, Store store, StateMachine<S, C, R> machine, boolean create)
       throws IOException {
     if (peer < 0 || peer >= group.size()) {
       throw new IllegalArgumentException("Peer outside the group");
@@ -76,9 +76,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
 
     try {
-      var request = openRequest(group, store);
+      var request = Header.open(group, store.load());
       int operation;
-      if (group.checkpointFormat().isPresent()) {
+      if (group instanceof VotingSets) {
+        operation = create ? CREATE_SETS : REOPEN_SETS;
+      } else if (group.checkpointFormat().isPresent()) {
         operation = create ? CREATE_WITH_CHECKPOINTS : REOPEN_WITH_CHECKPOINTS;
       } else {
         operation = create ? CREATE : REOPEN;
@@ -103,27 +105,6 @@ public final class Replica<S, C, R> implements AutoCloseable {
     } finally {
       lease.close();
     }
-  }
-
-  private static byte[] openRequest(Paxos group, Store store) throws IOException {
-    var name = group.group().getBytes(UTF_8);
-    var format = group.checkpointFormat().map(value -> value.getBytes(UTF_8));
-    var image = store.load();
-    var bytes = image.orElseGet(() -> new byte[0]);
-    int limit = format.isPresent() ? Paxos.MAX_GENERATION_BYTES : Paxos.MAX_IMAGE_BYTES;
-    if (bytes.length > limit) {
-      throw new IllegalStateException("Paxos image exceeds the log limit");
-    }
-
-    int extra = format.map(value -> Integer.BYTES + value.length).orElse(0);
-    var request =
-        ByteBuffer.allocate(
-            Integer.BYTES + name.length + 3 * Long.BYTES + extra + 1 + bytes.length);
-    request.putInt(name.length).put(name);
-    request.putLong(group.size()).putLong(group.prepareCount()).putLong(group.acceptCount());
-    format.ifPresent(value -> request.putInt(value.length).put(value));
-    request.put((byte) (image.isPresent() ? 1 : 0)).put(bytes);
-    return request.array();
   }
 
   /// {@return local ballot and replay progress}
@@ -381,7 +362,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
   }
 
-  private static Status readStatus(Paxos group, ByteBuffer reply) {
+  private static Status readStatus(PaxosGroup group, ByteBuffer reply) {
     var phase =
         switch (reply.get()) {
           case 0 -> Status.Phase.FOLLOWER;
