@@ -30,6 +30,11 @@ class PackageTest {
   }
 
   @Test
+  void packetDeliveryCanRunWithoutAProtocol() throws URISyntaxException {
+    checkBoundary("transport", "abd|raft|paxos|coordination|machine|internal");
+  }
+
+  @Test
   void replayNeedsOnlyTheApplicationRule() throws URISyntaxException {
     checkBoundary("machine", "abd|raft|paxos|coordination|internal");
     checkBoundary("internal", "abd|raft|paxos|coordination|machine");

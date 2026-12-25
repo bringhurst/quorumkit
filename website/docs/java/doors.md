@@ -23,8 +23,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 import org.quorumkit.abd.Abd;
 import org.quorumkit.abd.Store;
-import org.quorumkit.abd.Transport;
 import org.quorumkit.machine.Codec;
+import org.quorumkit.transport.Transport;
 
 record Address(String group, int door) {}
 
@@ -120,5 +120,5 @@ To choose each packet and crash point yourself, [run the sign on a
 virtual clock](./sign.md).
 
 [client]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/Client.java
-[transport]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/Transport.java
+[transport]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/transport/Transport.java
 [store]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/abd/FileStore.java

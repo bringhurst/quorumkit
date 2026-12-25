@@ -1,18 +1,19 @@
-package org.quorumkit.abd;
+package org.quorumkit.transport;
 
 import org.jspecify.annotations.NullMarked;
 
 /// How does a reply get home? Each message carries a group and a destination. The network checks
 /// who sent it. A reply takes another trip through [#send]. Packets can disappear or arrive late.
 ///
-/// Calls must return promptly. Drop a packet on congestion or loss of connectivity. The peer's
-/// timer retries missing requests. A client owns only its registration. Multiple groups can share
-/// this transport.
+/// Give each group a unique name across all users of this transport. Peer 0 can serve both the sign
+/// and the till. A client owns only its registration. Calls may come from several threads. Return
+/// promptly. Drop a packet on congestion or loss of connectivity. Each protocol decides which
+/// packets to retry.
 @NullMarked
 public interface Transport {
   /// Reserve one local route. Reject an existing owner.
   ///
-  /// @param group register name
+  /// @param group name of the group that owns this route
   /// @param peer local identity in this group
   /// @param receiver destination for packets from authenticated peers
   /// @return registration to close when the peer stops
@@ -20,7 +21,7 @@ public interface Transport {
 
   /// Try to send one packet. Establish the sender's identity at the destination.
   ///
-  /// @param group register name
+  /// @param group group of both peers
   /// @param sender local identity
   /// @param destination receiving peer
   /// @param packet owned bytes the transport may keep

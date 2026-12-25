@@ -58,6 +58,9 @@ machine only after the vote survives a crash.
   both in the queue and during the first disk write.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
+- `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
+  Give every group a unique name. The transport authenticates the sender.
+  Each protocol owns its wire format, admission checks and retry timer.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
