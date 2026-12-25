@@ -25,6 +25,11 @@ class PackageTest {
   }
 
   @Test
+  void directPaxosCanRunWithoutTheRing() throws URISyntaxException {
+    checkBoundary("paxos(?!\\.ring\\.)", "paxos\\.ring");
+  }
+
+  @Test
   void aRegisterCanRunWithoutALog() throws URISyntaxException {
     checkBoundary("abd", "raft|paxos|coordination");
   }

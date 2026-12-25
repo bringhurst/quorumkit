@@ -142,6 +142,13 @@ Use a file system with working locks, atomic rename and directory sync.
 Keep the lock file in place. Stop the peer if its latest image is lost.
 A copy of the directory could reserve the same number on a second host.
 
+## Pass one name around a ring
+
+Try the [one-slot drawing](../website/docs/java/ring.md). Open a
+`org.quorumkit.paxos.ring.Unicast` group. Give A, B and C one disk each.
+A sends a vote to B. B announces the winner. Drop that announcement and
+let C try another path. A vote saved at B can decide both ballots.
+
 ## Try the same sale on Paxos
 
 [Run two cashiers](../website/docs/java/cashiers.md) on separate platform

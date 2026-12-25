@@ -80,7 +80,11 @@ public record Step<C, R>(
     private final int to;
     private final byte[] bytes;
 
-    Packet(int to, byte[] bytes) {
+    /// Copy the encoded packet for delivery to one peer.
+    ///
+    /// @param to destination peer number
+    /// @param bytes packet body
+    public Packet(int to, byte[] bytes) {
       this.to = to;
       this.bytes = bytes.clone();
     }
@@ -90,7 +94,7 @@ public record Step<C, R>(
       return to;
     }
 
-    /// {@return a copy of the packet body to pass to [Replica#receive]}
+    /// {@return a copy of the packet body to pass to the receiving replica}
     public byte[] bytes() {
       return bytes.clone();
     }

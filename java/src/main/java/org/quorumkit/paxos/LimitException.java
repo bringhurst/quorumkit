@@ -21,7 +21,10 @@ public final class LimitException extends IllegalStateException {
   /// Resource that prevented admission.
   private final Limit limit;
 
-  LimitException(Limit limit) {
+  /// Report a refusal before admission.
+  ///
+  /// @param limit resource the proposer exhausted
+  public LimitException(Limit limit) {
     super(limit == Limit.BALLOTS ? "Paxos ballots exhausted" : "Paxos log full");
     this.limit = limit;
   }

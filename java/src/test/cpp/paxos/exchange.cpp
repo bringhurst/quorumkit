@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "quorumkit/paxos/driver.hpp"
+#include "quorumkit/paxos/ring/unicast.hpp"
 
 namespace {
 namespace paxos = quorumkit::paxos;
@@ -51,6 +52,24 @@ void Checkpoint() {
   assert(peer.Submit("Moon").submitted == 4);
 }
 
+// Java saved B's promise on ABC. Take A's packet, save the second
+// vote in C++ and leave the announcement for C to relay in Java.
+void Ring() {
+  Disk disk;
+  auto b = paxos::ring::Unicast::Reopen({"moon", 1, 3}, disk);
+  assert(b.GetStatus().pinned.ballot == 1 && b.GetStatus().accepted == 0);
+  std::ifstream vote("vote", std::ios::binary);
+  const std::string packet(std::istreambuf_iterator<char>{vote}, {});
+  const auto won = b.Receive(0, packet);
+  assert(won.ready.at(0).command == std::string("星") + '\0');
+  assert(won.outgoing.at(0).to == 2);
+
+  std::ofstream notice("notice", std::ios::binary);
+  notice.exceptions(std::ios::badbit | std::ios::failbit);
+  notice << won.outgoing.front().bytes;
+  notice.close();
+}
+
 void Exchange(std::size_t turn) {
   const std::array<std::string, 4> names{"Steve", "", "星", "Shirley"};
   Disk disk;
@@ -75,7 +94,9 @@ void Exchange(std::size_t turn) {
 
 int main(int argc, char** argv) {
   assert(argc == 2);
-  if (std::string_view(argv[1]) == "checkpoint") {
+  if (std::string_view(argv[1]) == "ring") {
+    quorumkit::test::WithLock("votes.lock", false, Ring);
+  } else if (std::string_view(argv[1]) == "checkpoint") {
     quorumkit::test::WithLock("votes.lock", false, Checkpoint);
   } else {
     quorumkit::test::TakeTurn("votes.lock", argv[1], Exchange);

@@ -8,7 +8,8 @@ import org.jspecify.annotations.NullMarked;
 public final class StoppedException extends IllegalStateException {
   private static final long serialVersionUID = 1L;
 
-  StoppedException() {
+  /// Report a call on a closed peer.
+  public StoppedException() {
     super("Paxos replica closed");
   }
 }

@@ -1,5 +1,6 @@
 package org.quorumkit.paxos;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
+import org.quorumkit.paxos.ring.Unicast;
 
 @NullMarked
 class ExchangeTest {
@@ -76,6 +78,37 @@ class ExchangeTest {
       assertEquals(
           List.of(new Step.Applied<>(4, "Moon", "星\0SteveMoon")), peer.prepare().applied());
       assertEquals(5, peer.submit("").submittedSlot());
+    }
+  }
+
+  @Test
+  void reopenTheTerminalVoterOnEachSideOfItsSave(@TempDir Path home) throws Exception {
+    var ring = new Unicast("moon", 3);
+    var disk = Store.file(home.resolve("votes"));
+    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
+    try (var a = ring.create(0, Store.memory(), names);
+        var c = ring.create(2, Store.memory(), names)) {
+      byte[] vote;
+      try (var b = ring.create(1, disk, names)) {
+        var prepare = a.propose(List.of(0, 1, 2), "星\0");
+        var promise = b.receive(0, prepare.outgoing().getFirst().bytes());
+        vote = a.receive(1, promise.outgoing().getFirst().bytes()).outgoing().getFirst().bytes();
+        Files.write(home.resolve("vote"), vote);
+        exchange(home, "locked");
+      }
+
+      exchange(home, "ring");
+      var notice = Files.readAllBytes(home.resolve("notice"));
+      try (var b = ring.reopen(1, disk, names)) {
+        assertEquals(1, b.status().accepted());
+        assertEquals(List.of(0, 1, 2), b.status().path());
+        var again = b.receive(0, vote);
+        assertEquals(List.of(0, 1), again.passed());
+        assertArrayEquals(notice, again.outgoing().getFirst().bytes());
+        var relay = c.receive(1, notice);
+        var won = a.receive(2, relay.outgoing().getFirst().bytes());
+        assertEquals("星\0", won.applied().getFirst().command());
+      }
     }
   }
 

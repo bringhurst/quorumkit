@@ -13,13 +13,21 @@ import org.quorumkit.internal.FileLease;
 /// store from its first load through its last save. A file store also has to exclude another object
 /// or process opening the same path.
 @NullMarked
-final class StoreLease implements AutoCloseable {
+public final class StoreLease implements AutoCloseable {
   private static final Set<Store> ACTIVE = Collections.newSetFromMap(new IdentityHashMap<>());
 
   private final Store store;
   private final Optional<FileLease> file;
 
-  StoreLease(Store store) throws IOException {
+  private boolean closed;
+
+  /// Borrow a disk for a driver. Hold the lease from before the first load until after the last
+  /// save. The built-in replicas take this lease themselves.
+  ///
+  /// @param store disk for one peer
+  /// @throws IOException if the file lock fails
+  /// @throws IllegalStateException if another driver holds this store
+  public StoreLease(Store store) throws IOException {
     this.store = store;
     synchronized (ACTIVE) {
       if (!ACTIVE.add(store)) {
@@ -37,8 +45,14 @@ final class StoreLease implements AutoCloseable {
     }
   }
 
+  /// Release the disk for another driver. Closing twice has no effect.
   @Override
-  public void close() {
+  public synchronized void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+
     try {
       if (file.isPresent()) {
         file.orElseThrow().close();

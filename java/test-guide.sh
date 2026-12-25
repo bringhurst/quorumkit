@@ -110,6 +110,7 @@ main() {
   check checkpoint SavedTill
   check balance Balance
   check cashiers Cashiers
+  check ring Drawing
   check checkout CounterSale
   check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"
