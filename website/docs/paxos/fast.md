@@ -287,6 +287,29 @@ report from each peer in memory. Learning releases slot one once per
 handle. A restart can learn it again. Save the order number and receipt
 in the application before answering the customer.
 
+## Can a separate reader find the sale?
+
+Run `.lake/build/smoke-cmake/paxos_fast_replay` after `./test.sh`.
+[The checker][observer] reads the bytes at each save. It checks the
+promise, command and sender on the wire. Lose every report of a fast
+vote and stop all five peers. Reopen just three. The first becomes the
+coordinator. Duplicate the second voter's promise. Can the coordinator
+issue a name before hearing from the third voter?
+
+The run tries the same 4,860 cases as the C example. It delivers all
+direct proposals for a case before starting recovery. Each voter that
+answered reported the same thing it would have reported if the missing
+two had voted later. The search above also tries those later saves.
+The driver always includes the coordinator's own promise.
+
+The checker tries all nine ways to fill in the two missing reports. It
+predicts the command before recovery starts. It checks both rounds from
+the saves, including the fast votes since replaced on disk. Each of the
+440 hidden sales survives. Try `Controls` in the same file. It moves a
+reply ahead of a save, puts an old disk back, prints a receipt too soon
+and tries selling the drawing twice. Each fails a different check.
+
+[observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/fast_replay.cpp
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Fast.lean
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/fast/drawing.hpp
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/fast/drawing.cpp

@@ -245,6 +245,8 @@ Run commands from the repository root unless a command changes directory.
 - Run `paxos_fast` to race two names against a three-voter prepare.
   The model tries every pair of missing votes and checks both decisions
   against the saves. Two weaker rules must each yield a double sale.
+  `paxos_fast_replay` reads native disk images and packets on its own.
+  It starts a classic prepare after losing every fast vote report.
 - For storage, transport or driver work, build with
   `cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON`, then run
   `cmake --build build --parallel` and
