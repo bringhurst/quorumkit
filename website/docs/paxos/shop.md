@@ -96,8 +96,14 @@ find `cut after write`. The next event restarts a peer with a promise it
 may never have sent.
 
 The [test's vote history][oracle] counts the disks that saved each vote.
-It checks every choice, including the ones no peer learned about. At
-`heal`, new failures stop. We let old packets finish, restart everyone,
+A [second reader][reference] decodes the disk and the votes in each
+promise. It checks that a promise describes the disk at the time the
+peer made it. After a takeover, which order must the new owner propose
+in slot 1? Check the highest vote among the first distinct promises.
+Keep the old votes in the test even after the disks change.
+
+The test checks every choice, including the ones no peer learned about.
+At `heal`, new failures stop. We let old packets finish, restart everyone,
 prepare one leader and check that the whole shop can take another order.
 
 Open `drawing.replay`. Find `order 6f7264657231`. That's the first
@@ -124,4 +130,5 @@ and whole disk images. Use it only with test data.
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/drawing.c
 [simulator]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/simulation.cpp
 [oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp
+[reference]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/reference.hpp
 [journal]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/journal.hpp

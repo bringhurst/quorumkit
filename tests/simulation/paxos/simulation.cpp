@@ -183,7 +183,10 @@ class Simulation {
     }
 
     Log(now_, " deliver ", sequence);
-    Act(to, [&](Driver& driver) { return driver.Receive(from, packet.bytes); });
+    Act(to, [&](Driver& driver) {
+      oracle_.Received({"drawing", to, quorum_}, from, packet.bytes);
+      return driver.Receive(from, packet.bytes);
+    });
   }
 
   void Drain() {
