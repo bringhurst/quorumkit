@@ -68,9 +68,9 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   /// @param store empty store for this peer
   /// @param machine application rule shared by all peers
   /// @return a new follower owned by this thread
-  /// @throws IOException if the disk cannot be read or written
+  /// @throws IOException if the disk cannot be locked, read or written
   /// @throws IllegalArgumentException if the peer is outside the group
-  /// @throws IllegalStateException if the store already has an image
+  /// @throws IllegalStateException if the store is in use or already has an image
   public <S, C, R> Replica<S, C, R> create(int peer, Store store, StateMachine<S, C, R> machine)
       throws IOException {
     return new Replica<>(this, peer, store, machine, /* create= */ true);
@@ -86,10 +86,10 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   /// @param store the peer's promise and votes
   /// @param machine application rule to run in slot order
   /// @return a follower owned by this thread
-  /// @throws IOException if the disk cannot be read
+  /// @throws IOException if the disk cannot be locked or read
   /// @throws IllegalArgumentException if the peer is outside the group
-  /// @throws IllegalStateException if the image is missing, damaged or belongs to another peer or
-  ///   group
+  /// @throws IllegalStateException if the store is in use or its image is missing, damaged or
+  ///   belongs to another peer or group
   public <S, C, R> Replica<S, C, R> reopen(int peer, Store store, StateMachine<S, C, R> machine)
       throws IOException {
     return new Replica<>(this, peer, store, machine, /* create= */ false);

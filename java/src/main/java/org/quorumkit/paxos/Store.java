@@ -6,7 +6,8 @@ import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
 /// One peer's last promise and highest vote per slot. Keep the store across restarts. Never roll it
-/// back or give a second writer the same peer number.
+/// back or give a second writer the same peer number. A replica borrows the store until close. A
+/// custom store must exclude other objects and processes that can write to the same disk.
 @NullMarked
 public interface Store {
   /// Read the latest complete image. Only a new peer can start without one.
@@ -22,9 +23,11 @@ public interface Store {
   /// @throws IOException if the write failed or its outcome is unknown
   void save(byte[] image) throws IOException;
 
-  /// Use a file in an existing directory on a file system with atomic rename and directory sync.
+  /// Use a file in a private local directory with file locks, atomic rename and directory sync. The
+  /// replica locks a sibling with `.lock` added to the name. Leave that file in place across
+  /// restarts. All writers must honor the same lock and path. Avoid links to either file.
   ///
-  /// @param path file reserved for this peer
+  /// @param path file reserved for this peer, without a `.lock` suffix
   /// @return a store that syncs the file and its directory on each write
   static Store file(Path path) {
     return new FileStore(path);

@@ -146,13 +146,34 @@ class ReplicaTest {
   }
 
   @Test
+  void onlyOneReplicaCanSpendTheNextBallot() throws IOException {
+    var group = Paxos.majority("moon", 1);
+    var disk = Store.memory();
+    try (var peer = group.create(0, disk, NAMES)) {
+      assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
+      peer.prepare();
+      assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
+    }
+
+    try (var next = group.reopen(0, disk, NAMES)) {
+      next.prepare();
+      assertEquals(2, next.status().ballot());
+    }
+  }
+
+  @Test
   void reopenTheDiskAndCheckItsOwner(@TempDir Path directory) throws IOException {
     var path = directory.resolve("peer");
     var group = Paxos.majority("moon", 1);
     assertThrows(IllegalStateException.class, () -> group.reopen(0, Store.file(path), NAMES));
     assertFalse(Files.exists(path));
+    assertThrows(IllegalArgumentException.class, () -> Store.file(directory.resolve("peer.lock")));
+    assertThrows(IllegalArgumentException.class, () -> Store.file(directory.resolve("peer.LOCK")));
+
     try (var first = group.create(0, Store.file(path), NAMES)) {
       first.prepare();
+      var alias = Store.file(directory.resolve(".").resolve("peer"));
+      assertThrows(IOException.class, () -> group.reopen(0, alias, NAMES));
       first.submit("Steve");
       first.submit("Shirley");
     }
@@ -207,7 +228,8 @@ class ReplicaTest {
         assertThrows(IOException.class, () -> peer.submit("Steve"));
         assertThrows(IllegalStateException.class, peer::retry);
       }
-      try (var back = group.reopen(0, disk, NAMES)) {
+      failing.cutPower = false;
+      try (var back = group.reopen(0, failing, NAMES)) {
         back.prepare();
         assertEquals(after ? "Steve" : "Moon", back.readLocal());
       }

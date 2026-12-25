@@ -9,6 +9,10 @@ add_executable(abd_exchange EXCLUDE_FROM_ALL ../src/test/cpp/abd/exchange.cpp)
 target_compile_options(abd_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(abd_exchange PRIVATE QuorumKit::Abd quorumkit_record_io)
 
+add_executable(paxos_exchange EXCLUDE_FROM_ALL ../src/test/cpp/paxos/exchange.cpp)
+target_compile_options(paxos_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_exchange PRIVATE QuorumKit::Paxos)
+
 add_library(quorumkit_java_abd OBJECT abd/bridge.cpp)
 target_link_libraries(quorumkit_java_abd PRIVATE QuorumKit::Abd quorumkit_record_io)
 
