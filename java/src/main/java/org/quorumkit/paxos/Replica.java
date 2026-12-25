@@ -179,7 +179,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// @param command order to replicate
   /// @return the assigned slot, outgoing packets and any newly applied commands
   /// @throws IllegalArgumentException if the order exceeds [Paxos#MAX_COMMAND_BYTES]
-  /// @throws LimitException if every slot has been assigned
+  /// @throws LimitException if the live window is full or the leader has used [Long#MAX_VALUE]
   /// @throws IllegalStateException if this peer has no prepared ballot
   /// @throws IOException if the local vote could not be saved
   public Step<C, R> submit(C command) throws IOException {
@@ -204,7 +204,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// recover it. Use [#readThrough] to check the exact ticket before answering the caller.
   ///
   /// @return the new ticket and the results of this step
-  /// @throws LimitException if every slot has been assigned
+  /// @throws LimitException if the live window is full or the leader has used [Long#MAX_VALUE]
   /// @throws IllegalStateException if this peer has no prepared ballot
   /// @throws IOException if saving the marker failed
   public Step<C, R> beginReadBarrier() throws IOException {

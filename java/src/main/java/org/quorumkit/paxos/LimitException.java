@@ -13,7 +13,8 @@ public final class LimitException extends IllegalStateException {
   public enum Limit {
     /// This proposer has no higher ballot in its sequence.
     BALLOTS,
-    /// The leader has assigned every slot in the log.
+    /// The leader has filled the live window. A checkpoint can open more slots up to
+    /// [Long#MAX_VALUE].
     SLOTS
   }
 
