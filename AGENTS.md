@@ -60,7 +60,10 @@ machine only after the vote survives a crash.
   drawing and value. `bpcon_cpp` discards both inputs before reading it.
   `org.quorumkit.bpcon.Verifier` calls that check through `java/native/bpcon/`
   before decoding a name. Keep the codec outside the downcall. Compare the
-  JDK and Go signatures in `VerifierTest`. With OpenSSL 3, run
+  JDK and Go signatures in `VerifierTest`. `bpcon.Client` asks each
+  cashier for a receipt under one deadline. Check each reply with the
+  same verifier. `ClientTest` leaves one cashier silent and passes the
+  good receipt over a loopback socket. With OpenSSL 3, run
   `cd java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.

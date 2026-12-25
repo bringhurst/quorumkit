@@ -15,17 +15,23 @@ use the same four voters. Try checking the receipt against each drawing.
 In a shop, take the group, configuration, voter keys and slot from a
 trusted record. A cashier who gets to pick the keys can pick every signer.
 
+Now ask two cashiers for another copy. One hands Ada a receipt with
+one damaged signature. Which answer should Ada take home?
+
 Save this as `java/Check.java`:
 
 ```java
+import java.time.Duration;
+import java.util.List;
 import org.quorumkit.bpcon.Certificate;
+import org.quorumkit.bpcon.Client;
 import org.quorumkit.bpcon.Drawing;
 import org.quorumkit.bpcon.VerificationException;
 import org.quorumkit.bpcon.Verifier;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.shop.MoonVotes;
 
-void main() {
+void main() throws Exception {
   var drawing = MoonVotes.drawing();
   var evidence = new Certificate(MoonVotes.receipt());
   var verifier = new Verifier<>(Codec.utf8());
@@ -41,6 +47,17 @@ void main() {
   } catch (VerificationException failure) {
     IO.println("Mars: " + failure.reason());
   }
+
+  Client.Cashier first =
+      (shop, time) -> {
+        var copy = MoonVotes.receipt();
+        copy[copy.length - 1] ^= 1;
+        return new Certificate(copy);
+      };
+  Client.Cashier second = (shop, time) -> new Certificate(MoonVotes.receipt());
+  var client = new Client<>(verifier, List.of(first, second));
+  var another = client.lookup(drawing, Duration.ofSeconds(5));
+  IO.println("Same winner: " + winner.equals(another.value()));
 }
 ```
 
@@ -56,6 +73,7 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 ```text
 Ballot 258: Steve\0
 Mars: WRONG_STATEMENT
+Same winner: true
 ```
 
 Why print the last zero? All six bytes went into each signature. The
@@ -69,8 +87,27 @@ right away. Only a successful check gives you a `VerifiedDecision<String>`.
 Keep its `drawing()` with the name. Checking it again needs no network,
 clock or disk. A build without the verifier reports `UNAVAILABLE`.
 
+## Who has a good copy?
+
+`lookup` asks each cashier once on a separate virtual thread. One
+cashier can forward all three signed votes. Ada checks each reply with
+her offline verifier. One passing receipt settles the question. The
+client interrupts the remaining calls and leaves the routes open.
+
+The two cashiers above read copies in memory. [Try a socket][online]
+with one silent cashier. A route must honor interruption, use the time
+left on Ada's deadline and limit the reply to `Certificate.MAX_BYTES`.
+Give the codec time to finish too. Try `Duration.ZERO` to see the call
+time out before either route starts.
+
+What if both copies are bad? `NoDecisionException` counts unreachable
+cashiers and rejected replies by reason. A timeout or a missing receipt
+leaves Ada free to ask again about the same drawing. Looking up a
+receipt starts no ballot.
+
 What did Ada pay? These signatures establish the winning name. For the
 amount she paid, ask the till for [the sale receipt](lost-receipt.md).
 
+[online]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/ClientTest.java
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/MoonVotes.java
 [go]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.h
