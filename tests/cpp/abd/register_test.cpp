@@ -212,6 +212,56 @@ void CheckIdentity() {
   assert(peer.GetStatus().local.counter == 1);
 }
 
+void WriterPolicy() {
+  Disk a;
+  Disk b;
+  Disk c;
+  const Options multi{"sign", 1, 3, std::nullopt, "Moon"};
+  {
+    auto single = Register::Create(Shop(0), a);
+    auto writer = Register::Create(multi, b);
+    Silent(writer.Receive(0, To(single.BeginWrite("Steve"), 1)));
+    const auto query = writer.BeginWrite("Shirley");
+    Silent(single.Receive(1, To(query, 0)));
+    assert(writer.GetStatus().phase == Phase::kQuery);
+    assert(To(query, 0) == To(writer.Retry(), 0));
+  }
+
+  Reject<std::runtime_error>([&] { Register::Reopen(Shop(1), b); });
+  Reject<std::runtime_error>([&] { Register::Reopen({"sign", 0, 3, std::nullopt, "Moon"}, a); });
+
+  auto alone = Register::Create({"door", 0, 1, std::nullopt, "Moon"}, c);
+  const auto step = alone.BeginWrite("");
+  assert(std::get<WriteReceipt>(step.completed.value()).tag == (Tag{1, 0}));
+  assert(step.outgoing.empty() && c.image->generation == 2);
+  assert(std::get<ReadResult>(alone.BeginRead().completed.value()).value.empty());
+}
+
+void LostReservation() {
+  Disk a;
+  Disk b;
+  const Options options{"sign", 0, 3, std::nullopt, "Moon"};
+  auto bo = Register::Create({"sign", 1, 3, std::nullopt, "Moon"}, b);
+  Image old;
+  {
+    auto ada = Register::Create(options, a);
+    old = *a.image;
+    const auto query = ada.BeginWrite("Steve");
+    const auto report = bo.Receive(0, To(query, 1));
+    const auto copy = ada.Receive(1, To(report, 0));
+    (void)bo.Receive(0, To(copy, 1));
+  }
+
+  // The host restored an intact old image. Bo has proof that a later
+  // reservation existed. Stop before sending another name under it.
+  a.image = old;
+  auto ada = Register::Reopen(options, a);
+  const auto query = ada.BeginWrite("Shirley");
+  const auto report = bo.Receive(0, To(query, 1));
+  Reject<std::runtime_error>([&] { (void)ada.Receive(1, To(report, 0)); });
+  Reject<std::logic_error>([&] { (void)ada.Retry(); });
+}
+
 void Packets() {
   Disk a;
   Disk b;
@@ -247,5 +297,7 @@ int main() {
   FailedSave(false);
   FailedSave(true);
   CheckIdentity();
+  WriterPolicy();
+  LostReservation();
   Packets();
 }

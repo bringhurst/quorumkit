@@ -21,8 +21,8 @@ inline constexpr size_t kMaxValue = 65536;
 struct Options {
   std::string group;  // A fresh name for this register, 1 to 255 bytes.
   Peer peer;
-  uint64_t size;  // Fixed membership, numbered 0 through size - 1.
-  Peer writer;
+  uint64_t size;               // Fixed membership, numbered 0 through size - 1.
+  std::optional<Peer> writer;  // Sole writer, or std::nullopt for all members.
   std::string initial;
   std::string encoding = "bytes";  // The agreed value format, 1 to 255 bytes.
 };
@@ -110,7 +110,11 @@ class Register {
   // A busy peer or a write at a reader throws std::logic_error before
   // admission. Stop on counter exhaustion. Safety needs no clock.
   [[nodiscard]] Step BeginRead();
+
+  // A sole writer can copy right away. With several writers, query a
+  // majority before reserving the new tag. A receipt covers both trips.
   [[nodiscard]] Step BeginWrite(std::string value);
+
   [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view bytes);
   [[nodiscard]] Step Retry();  // Resend the same request to missing peers.
   [[nodiscard]] Status GetStatus() const;

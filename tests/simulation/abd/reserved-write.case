@@ -1,0 +1,31 @@
+# Cut power after the query and before Bo sends his first packet with Steve.
+writers 3
+write ask 1 Steve
+deliver report 2 ask
+cut 1 after
+deliver reserve 1 report
+restart 1
+write retry 1 Shirley
+sequence retry 2
+deliver next 0 retry
+deliver copy 1 next
+deliver saved 0 copy
+deliver second 1 saved
+receipt second 2
+
+# Charlie has never written. His first operation needs counter three.
+write charlie 2 star
+sequence charlie 1
+deliver fromA 0 charlie
+deliver star 2 fromA
+deliver savedAtB 1 star
+deliver last 2 savedAtB
+receipt last 3
+stop 2
+restart 2
+read readBack 2
+deliver fromB 1 readBack
+deliver again 2 fromB
+deliver confirmed 0 again
+deliver answer 2 confirmed
+answer answer star

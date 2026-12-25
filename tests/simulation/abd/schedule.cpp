@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -67,7 +69,7 @@ struct Sent {
 
 class Shop {
  public:
-  explicit Shop(uint64_t size) : servers_(size) {
+  explicit Shop(uint64_t size, std::optional<Peer> writer = 0) : writer_(writer), servers_(size) {
     for (Peer peer = 0; peer < size; ++peer) {
       auto& server = servers_[peer];
       server.handle.emplace(Register::Create(Group(peer), server));
@@ -140,7 +142,7 @@ class Shop {
   }
 
  private:
-  Options Group(Peer peer) const { return {"sign", peer, servers_.size(), 0, "Moon"}; }
+  Options Group(Peer peer) const { return {"sign", peer, servers_.size(), writer_, "Moon"}; }
 
   void CheckHistory() const {
     const auto result = history_.Check();
@@ -182,6 +184,7 @@ class Shop {
     Check(sent_.emplace(label, Sent{peer, std::move(step)}).second, "Repeated step name");
   }
 
+  const std::optional<Peer> writer_;
   std::vector<Server> servers_;
   History history_{"Moon"};
   std::map<std::string, Sent> sent_;
@@ -222,6 +225,60 @@ void Fanout(uint64_t size) {
   const auto& step = shop.Result("read" + std::to_string(remote - 1));
   Check(std::get<ReadResult>(step.completed.value()).value == "Steve", "Wrong answer");
   shop.Finish();
+}
+
+// Freeze both queries before delivering either copy. Try all four
+// deliveries in every order, then all four acknowledgments in every
+// order. An acknowledgment can describe a higher tag than the request.
+void Race(const std::array<int, 4>& copies, const std::array<int, 4>& acks) {
+  Shop shop(3, std::nullopt);
+  shop.Begin("ada", 0, "Steve");
+  shop.Begin("bo", 1, "Shirley");
+  shop.Deliver("aReport", 2, "ada");
+  shop.Deliver("bReport", 2, "bo");
+  shop.Deliver("aCopy", 0, "aReport");
+  shop.Deliver("bCopy", 1, "bReport");
+
+  constexpr std::array<Peer, 4> destinations{1, 2, 0, 2};
+  for (int i : copies) {
+    shop.Deliver("ack" + std::to_string(i), destinations[i], i < 2 ? "aCopy" : "bCopy");
+  }
+
+  std::array<bool, 2> finished{};
+  for (int i : acks) {
+    const Peer writer = i / 2;
+    const auto label = "done" + std::to_string(i);
+    shop.Deliver(label, writer, "ack" + std::to_string(i));
+    const auto& done = shop.Result(label).completed;
+    Check(done.has_value() != finished[writer], "Expected a single receipt on the first reply");
+    if (done) {
+      Check(std::get<WriteReceipt>(*done).tag == Tag{1, writer}, "Wrong writer on a tied counter");
+      finished[writer] = true;
+    }
+  }
+
+  shop.Stop(0);
+  shop.Stop(1);
+  shop.Restart(0);
+  shop.Restart(1);
+  shop.Begin("ask", 2, std::nullopt);
+  shop.Deliver("answer", 0, "ask");
+  shop.Deliver("copy", 2, "answer");
+  shop.Deliver("saved", 1, "copy");
+  shop.Deliver("charlie", 2, "saved");
+  const auto& result = std::get<ReadResult>(shop.Result("charlie").completed.value());
+  Check(result.value == "Shirley" && result.tag == Tag{1, 1}, "Lost the higher tag");
+  shop.Finish();
+}
+
+void Race() {
+  std::array copies{0, 1, 2, 3};
+  do {
+    std::array acks{0, 1, 2, 3};
+    do {
+      Race(copies, acks);
+    } while (std::next_permutation(acks.begin(), acks.end()));
+  } while (std::next_permutation(copies.begin(), copies.end()));
 }
 
 void Event(Shop& shop, std::istringstream& line, const std::string& op) {
@@ -287,8 +344,8 @@ void Run(const std::string& path) {
       if (!shop) {
         uint64_t size = 0;
         line >> size;
-        Check(op == "group" && size > 0 && size <= 64, "Expected group size");
-        shop = std::make_unique<Shop>(size);
+        Check((op == "group" || op == "writers") && size > 0 && size <= 64, "Expected group size");
+        shop = std::make_unique<Shop>(size, op == "writers" ? std::nullopt : std::optional<Peer>{0});
       } else {
         Event(*shop, line, op);
       }
@@ -310,10 +367,12 @@ int main(int argc, char** argv) {
       for (const auto size : {2, 3, 4, 5, 64}) {
         quorumkit::abd::test::Fanout(size);
       }
+    } else if (argc == 2 && std::string_view(argv[1]) == "--race") {
+      quorumkit::abd::test::Race();
     } else if (argc == 3 && std::string_view(argv[1]) == "--replay") {
       quorumkit::abd::test::Run(argv[2]);
     } else {
-      throw std::invalid_argument("Usage: abd_schedule --replay FILE | --fanout");
+      throw std::invalid_argument("Usage: abd_schedule --replay FILE | --fanout | --race");
     }
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
