@@ -1,4 +1,4 @@
-import QuorumKit.BPCon.History.Refinement
+import QuorumKit.BPCon.History.Consensus
 
 /-!
 # Where did the fourth cashier get Steve?
@@ -137,5 +137,10 @@ private theorem later : Learned view done again := by
 
 example : steve.name = again.name := recovered.agreement original later
 example : customer again.name := recovered.validity later
+
+-- The two receipts use different voters and different ballots.
+example : QuorumKit.Specification.Consensus customer [⟨"Bo", "Steve"⟩, ⟨"Ada", "Steve"⟩] := by
+  apply recovered.consensus
+  exact .tell (.tell .empty "Ada" _ (by decide) ⟨1, original⟩) "Bo" _ (by decide) ⟨2, later⟩
 
 end HistoryTests.BPCon
