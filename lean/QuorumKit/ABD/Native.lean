@@ -71,4 +71,110 @@ def acknowledged (size queries copies owner sequence counter writer : UInt64) (a
   else if shop.eligible (answers.map (·.peer)) && answers.all (Ack.confirms id wanted) then 2
   else 1
 
+/-! ## Can the host release a receipt now?
+
+A one-door write produces a save and a receipt together. Keep both in
+one frame. The host can look at the save first and release the receipt
+after the disk confirms it. See `History.start_saved` and `History.restart`.
+-/
+
+structure Frame where
+  shop : Register
+  step : Step ByteArray
+  save : ByteArray
+
+/-- A new generation is the only reason to replace an image. -/
+def frame (shop : Register) (previous : Nat) (step : Step ByteArray) : Frame :=
+  let r := step.next
+  let save := if r.disk.generation = previous then ByteArray.empty
+    else Record.image shop r.site.peer r.disk
+  ⟨shop, step, save⟩
+
+@[export quorumkit_lean_abd_open]
+def openPeer (name : ByteArray) (peer size writer : UInt64) (initial encoding : ByteArray)
+    (create : Bool) (generation : UInt64) (data : ByteArray) : Option Frame := do
+  let writers := if writer = 0xffff_ffff_ffff_ffff then Writers.multi else .single writer.toNat
+  let shop : Register := ⟨name, size.toNat, writers, encoding, initial⟩
+  guard (shop.valid peer.toNat)
+
+  if create then
+    let fresh : Replica ByteArray := { site := shop.site peer.toNat, disk := .initial initial }
+    return frame shop 0 { next := fresh }
+
+  let boot ← Record.recover shop peer.toNat generation.toNat data
+  return frame shop generation.toNat { next := boot }
+
+@[export quorumkit_lean_abd_begin]
+def start (f : Frame) (writing : Bool) (value : ByteArray) : Except Failure Frame := do
+  let r := f.step.next
+  let step ← r.beginCall (if writing then some value else none)
+  return frame f.shop r.disk.generation step
+
+@[export quorumkit_lean_abd_receive]
+def deliver (f : Frame) (sender : UInt64) (data : ByteArray) : Except Failure Frame := do
+  let r := f.step.next
+  let some message := Record.decode f.shop sender.toNat data
+    | return frame f.shop r.disk.generation { next := r }
+
+  let step ← r.receive sender.toNat message
+  return frame f.shop r.disk.generation step
+
+@[export quorumkit_lean_abd_retry]
+def retry (f : Frame) : Except Failure Frame :=
+  let r := f.step.next
+  .ok (frame f.shop r.disk.generation r.retry)
+
+/-- Match `quorumkit_abd_status`. Only a successful event owns a new frame. -/
+@[export quorumkit_lean_abd_status]
+def status : Except Failure Frame → UInt8
+  | .ok _ => 0
+  | .error .exhausted => 3
+  | .error .conflict => 4
+  | .error .busy => 5
+  | .error .notWriter => 6
+  | .error .lostReservation => 7
+
+@[export quorumkit_lean_abd_save]
+def save (f : Frame) : ByteArray := f.save
+
+@[export quorumkit_lean_abd_generation]
+def generation (f : Frame) : UInt64 :=
+  if f.save.isEmpty then 0 else UInt64.ofNat f.step.next.disk.generation
+
+private def destinations (peers : List Nat) : UInt64 :=
+  peers.foldl (fun mask peer => mask ||| (1 <<< UInt64.ofNat peer)) 0
+
+/-- The fields of `quorumkit_abd_step`, in declaration order. The C
+handle owns the byte arrays until the next call. -/
+@[export quorumkit_lean_abd_fields]
+def fields (f : Frame) : Array UInt64 :=
+  let r := f.step.next
+  let phase : Nat := match r.pending with
+    | .idle => 0
+    | .query .. => 1
+    | .copy .. => 2
+  let pending := if phase = 0 then 0 else r.disk.sequence
+  let started := (f.step.started.map Request.sequence).getD 0
+  let (kind, completed, tag) := match f.step.completed with
+    | none => (0, 0, Tag.initial)
+    | some (.read id cell) => (1, id.sequence, cell.tag)
+    | some (.written id tag) => (2, id.sequence, tag)
+  let mask := (f.step.send.map fun out => destinations out.peers).getD 0
+
+  #[UInt64.ofNat r.disk.cell.tag.counter, UInt64.ofNat r.disk.cell.tag.writer, UInt64.ofNat phase,
+    UInt64.ofNat pending, UInt64.ofNat started, UInt64.ofNat kind, UInt64.ofNat completed,
+    UInt64.ofNat tag.counter, UInt64.ofNat tag.writer, mask]
+
+@[export quorumkit_lean_abd_packet]
+def packet (f : Frame) : ByteArray :=
+  match f.step.send with
+  | some out => Record.packet f.shop f.step.next.site.peer out.message
+  | none => ByteArray.empty
+
+@[export quorumkit_lean_abd_value]
+def value (f : Frame) : ByteArray :=
+  match f.step.completed with
+  | some (.read _ cell) => cell.value
+  | _ => ByteArray.empty
+
 end QuorumKit.ABD.Native

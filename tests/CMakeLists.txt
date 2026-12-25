@@ -17,6 +17,12 @@ target_compile_options(abd_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(abd_c PRIVATE QuorumKit::AbdC)
 add_test(NAME abd_c COMMAND abd_c)
 
+add_executable(abd_peer c/abd/peer.c)
+set_target_properties(abd_peer PROPERTIES C_STANDARD 11)
+target_compile_options(abd_peer PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(abd_peer PRIVATE QuorumKit::AbdC)
+add_test(NAME abd_peer COMMAND abd_peer)
+
 if(TARGET QuorumKit::BPConC)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
   add_executable(bpcon_pair c/bpcon/pair.c)

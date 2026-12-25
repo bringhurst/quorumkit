@@ -193,8 +193,10 @@ separate decisions if we take them on.
   Only the proof can see the history. Keep the native import graph free of
   history modules and specifications.
 - `c/` owns the Lean runtime. ABD, Paxos and Raft have separate headers
-  and targets. `c/src/abd/` passes tags and peer numbers to Lean. The host
-  owns the bytes. `cpp/core/` wraps the Raft C API.
+  and targets. `c/src/abd/register.c` checks individual batches.
+  `c/src/abd/handle.c` keeps a whole register step alive. Save its image
+  before `quorumkit_abd_release`. Run `abd_peer` to cut a one-door write
+  before and after publication. `cpp/core/` wraps the Raft C API.
 - `python/src/quorumkit/abd.py` calls the register rules through `ctypes`.
   Check integers before conversion and cap reply iterators. The host sets
   `QUORUMKIT_NATIVE` to the absolute library path. Run `python/test.sh`

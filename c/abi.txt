@@ -1,5 +1,13 @@
 quorumkit_abd_acknowledged
+quorumkit_abd_begin_read
+quorumkit_abd_begin_write
+quorumkit_abd_close
+quorumkit_abd_create
 quorumkit_abd_install
+quorumkit_abd_receive
+quorumkit_abd_release
+quorumkit_abd_reopen
+quorumkit_abd_retry
 quorumkit_abd_select
 quorumkit_abd_successor
 quorumkit_abd_valid
