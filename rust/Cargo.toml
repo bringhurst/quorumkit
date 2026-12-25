@@ -1,0 +1,14 @@
+[package]
+name = "quorumkit"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/bringhurst/quorumkit"
+description = "Rust bindings for QuorumKit's compiled Lean rules"
+include = ["src/**", "examples/**", "tests/**", "README.md"]
+
+[lints.rust]
+missing_docs = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
