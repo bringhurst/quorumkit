@@ -39,6 +39,8 @@ machine only after the vote survives a crash.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
   the latest complete image. A driver borrows the store until close.
+  Match a fresh read by group, slot and original ballot. Apply through
+  the matching marker before returning the state. See `tests/cpp/paxos/read.cpp`.
   `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
 - `compat/braft/` owns braft formats and peer behavior. `java/native/`

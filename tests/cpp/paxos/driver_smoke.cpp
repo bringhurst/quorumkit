@@ -10,21 +10,11 @@ namespace {
 
 using quorumkit::paxos::Driver;
 using quorumkit::paxos::Options;
-using quorumkit::paxos::Peer;
 using quorumkit::paxos::Phase;
 using quorumkit::paxos::Step;
 using quorumkit::paxos::Stopped;
 using quorumkit::paxos::test::Notebook;
-
-// Hold onto a Step to duplicate a packet or deliver it after a crash.
-const std::string& To(const Step& step, Peer peer, unsigned skip = 0) {
-  for (const auto& packet : step.outgoing) {
-    if (packet.to == peer && skip-- == 0) {
-      return packet.bytes;
-    }
-  }
-  throw std::logic_error("Missing packet");
-}
+using quorumkit::paxos::test::To;
 
 void LostDecision() {
   Notebook first, second, third;

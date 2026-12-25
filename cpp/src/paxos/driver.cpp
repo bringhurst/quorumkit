@@ -26,7 +26,7 @@ Ballot NextBallot(const Options& options, Ballot floor) {
 // Each slot has its own set of replies. A peer can accept slot 2 before
 // it hears about slot 1. See Paxos Made Simple, section 3.
 struct Proposal {
-  Command command;
+  Entry entry;
   uint64_t accepted_by = 0;
   bool chosen = false;
 };
@@ -87,21 +87,25 @@ class Driver::State {
   }
 
   Step Submit(std::string_view command) {
-    CheckRunning();
-    if (phase_ != Phase::kLeader) {
-      throw std::logic_error("Prepare a ballot before submitting commands");
-    }
+    const Slot slot = NextSlot();
     if (command.size() > kMaxCommandBytes) {
       throw std::invalid_argument("Paxos command exceeds 1024 bytes");
-    }
-    if (proposals_.size() == kMaxSlots) {
-      throw LogFull();
     }
 
     Change change(running_);
     Step step;
-    step.submitted = proposals_.size() + 1;
-    Issue(step, step.submitted, std::string(command), SendTime::kNow);
+    step.submitted = slot;
+    Issue(step, slot, std::string(command), SendTime::kNow);
+    Persist();
+    return step;
+  }
+
+  Step BeginReadBarrier() {
+    const Slot slot = NextSlot();
+    Change change(running_);
+    Step step;
+    step.started_read = ReadBarrier{options_.group, slot, ballot_};
+    Issue(step, slot, Marker{ballot_}, SendTime::kNow);
     Persist();
     return step;
   }
@@ -119,7 +123,7 @@ class Driver::State {
     switch (message.kind) {
       case Kind::kPrepare:
         if (Promise(message.ballot)) {
-          Send(step, peer, {Kind::kPromise, message.ballot, 0, std::nullopt, disk_.accepted});
+          Send(step, peer, {Kind::kPromise, message.ballot, 0, {}, disk_.accepted});
         } else {
           Send(step, peer, {Kind::kPreempted, disk_.promised});
         }
@@ -130,7 +134,7 @@ class Driver::State {
         }
         break;
       case Kind::kAccept:
-        if (Accept(message.slot, message.ballot, message.command)) {
+        if (Accept(message.slot, message.ballot, message.entry)) {
           Persist();
           Send(step, peer, {Kind::kAccepted, message.ballot, message.slot});
         } else {
@@ -145,7 +149,7 @@ class Driver::State {
       case Kind::kDecision:
         // A delayed decision still counts after a change of leader.
         Observe(message.ballot);
-        Learn(step, message.slot, message.command);
+        Learn(step, message.slot, message.entry);
         break;
       case Kind::kPreempted:
         Observe(message.ballot);
@@ -171,7 +175,7 @@ class Driver::State {
     for (Slot sent = 0; current != proposals_.end() && sent < kSendWindow; ++sent, ++current) {
       const auto& [slot, proposal] = *current;
       const auto kind = proposal.chosen ? Kind::kDecision : Kind::kAccept;
-      Broadcast(step, {kind, ballot_, slot, proposal.command});
+      Broadcast(step, {kind, ballot_, slot, proposal.entry});
     }
 
     step.more = current != proposals_.end();
@@ -211,6 +215,25 @@ class Driver::State {
     }
   }
 
+  Slot NextSlot() const {
+    CheckRunning();
+    if (phase_ != Phase::kLeader) {
+      throw std::logic_error("Prepare a ballot before submitting commands");
+    }
+    if (proposals_.size() == kMaxSlots) {
+      throw LogFull();
+    }
+
+    // The prepare table includes our own disk. We reissued every slot
+    // through its high vote. Tagged.unseen uses this empty slot to rule
+    // out a marker from a previous read.
+    const Slot slot = proposals_.size() + 1;
+    if (disk_.accepted.contains(slot)) {
+      throw std::logic_error("Paxos slot already occupied");
+    }
+    return slot;
+  }
+
   void Persist() { lease_.store.Save(EncodeImage(options_, disk_)); }
 
   void Observe(Ballot ballot) {
@@ -235,17 +258,17 @@ class Driver::State {
     return true;
   }
 
-  bool Accept(Slot slot, Ballot ballot, const Command& command) {
+  bool Accept(Slot slot, Ballot ballot, const Entry& entry) {
     const auto old = disk_.accepted.find(slot);
     const bool present = old != disk_.accepted.end();
     const auto previous = present ? old->second.ballot : 0;
-    if (!quorumkit_paxos_accept(disk_.promised, previous, ballot, present && old->second.command == command)) {
+    if (!quorumkit_paxos_accept(disk_.promised, previous, ballot, present && old->second.entry == entry)) {
       return false;
     }
 
     Observe(ballot);
     disk_.promised = ballot;
-    disk_.accepted.insert_or_assign(slot, Vote{ballot, command});
+    disk_.accepted.insert_or_assign(slot, Vote{ballot, entry});
     return true;
   }
 
@@ -283,7 +306,7 @@ class Driver::State {
     }
   }
 
-  Command RecoverSlot(Slot slot) const {
+  Entry RecoverSlot(Slot slot) const {
     std::vector<quorumkit_paxos_promise> replies;
     for (const auto& [peer, log] : promises_) {
       const auto found = log.find(slot);
@@ -295,19 +318,19 @@ class Driver::State {
       throw std::logic_error("Invalid Paxos prepare certificate");
     }
     if (source == options_.quorum.size) {
-      return std::nullopt;  // A hole before a later vote. Propose a no-op.
+      return std::monostate{};  // A hole before a later vote. Propose a no-op.
     }
-    return promises_.at(source).at(slot).command;
+    return promises_.at(source).at(slot).entry;
   }
 
-  void Issue(Step& step, Slot slot, Command command, SendTime when) {
-    if (!Accept(slot, ballot_, command)) {
+  void Issue(Step& step, Slot slot, const Entry& entry, SendTime when) {
+    if (!Accept(slot, ballot_, entry)) {
       throw std::logic_error("The proposer lost its own ballot");
     }
 
-    proposals_.emplace(slot, Proposal{command});
+    proposals_.emplace(slot, Proposal{entry});
     if (when == SendTime::kNow) {
-      Broadcast(step, {Kind::kAccept, ballot_, slot, command});
+      Broadcast(step, {Kind::kAccept, ballot_, slot, entry});
     }
     Count(step, options_.peer, slot, when);
   }
@@ -322,23 +345,30 @@ class Driver::State {
     proposal.accepted_by |= uint64_t{1} << peer;
     if (quorumkit_paxos_learned(options_.quorum, proposal.accepted_by)) {
       proposal.chosen = true;
-      Learn(step, slot, proposal.command);
+      Learn(step, slot, proposal.entry);
       if (when == SendTime::kNow) {
-        Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.command});
+        Broadcast(step, {Kind::kDecision, ballot_, slot, proposal.entry});
       }
     }
   }
 
-  void Learn(Step& step, Slot slot, const Command& command) {
-    const auto [entry, added] = decisions_.emplace(slot, command);
-    if (!added && entry->second != command) {
+  void Learn(Step& step, Slot slot, const Entry& value) {
+    const auto [entry, added] = decisions_.emplace(slot, value);
+    if (!added && entry->second != value) {
       throw std::logic_error("Conflicting Paxos decisions");
     }
 
     // Releasing slot 1 may unlock a whole suffix waiting behind it.
     while (decisions_.contains(delivered_ + 1)) {
       ++delivered_;
-      step.ready.push_back({delivered_, decisions_.at(delivered_)});
+      const auto& next = decisions_.at(delivered_);
+      Decision ready{delivered_, std::nullopt};
+      if (const auto* command = std::get_if<std::string>(&next)) {
+        ready.command = *command;
+      } else if (const auto* marker = std::get_if<Marker>(&next)) {
+        ready.barrier = ReadBarrier{options_.group, delivered_, marker->origin};
+      }
+      step.ready.push_back(std::move(ready));
     }
   }
 
@@ -368,7 +398,7 @@ class Driver::State {
   Slot resume_ = 1;
 
   Slot delivered_ = 0;
-  std::map<Slot, Command> decisions_;
+  std::map<Slot, Entry> decisions_;
 };
 
 Driver Driver::Create(Options options, Store& store) {
@@ -386,6 +416,7 @@ Driver::~Driver() = default;
 Status Driver::GetStatus() const { return state_->GetStatus(); }
 Step Driver::Prepare() { return state_->Prepare(); }
 Step Driver::Submit(std::string_view command) { return state_->Submit(command); }
+Step Driver::BeginReadBarrier() { return state_->BeginReadBarrier(); }
 Step Driver::Receive(Peer from, std::string_view packet) { return state_->Receive(from, packet); }
 Step Driver::Retry() { return state_->Retry(); }
 

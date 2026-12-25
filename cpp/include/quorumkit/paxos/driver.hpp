@@ -63,10 +63,21 @@ struct Packet {
   std::string bytes;
 };
 
+// A new owner can recover the marker in a higher ballot. The ticket
+// keeps the ballot that started the read. Compare all three fields.
+struct ReadBarrier {
+  std::string group;
+  Slot slot;
+  Ballot ballot;
+
+  bool operator==(const ReadBarrier&) const = default;
+};
+
 struct Decision {
   Slot slot;
-  // A new leader can fill a hole with a no-op. An empty string is a real command.
+  // An empty string is a command. A hole has neither a command nor a marker.
   std::optional<std::string> command;
+  std::optional<ReadBarrier> barrier = std::nullopt;
 };
 
 struct Step {
@@ -74,6 +85,7 @@ struct Step {
   std::vector<Packet> outgoing;
   std::vector<Decision> ready;
   bool more = false;  // Call Retry after draining this batch to send the next one.
+  std::optional<ReadBarrier> started_read = std::nullopt;
 };
 
 enum class Phase { kFollower, kPreparing, kLeader };
@@ -133,6 +145,12 @@ class Driver {
   // Throws std::logic_error without a leader, std::invalid_argument
   // for oversized commands and LogFull when all slots have been used.
   [[nodiscard]] Step Submit(std::string_view command);
+
+  // Start one fresh read on a prepared leader. Keep started_read until
+  // the same ticket appears in ready. Apply through that marker before
+  // reading the state. A preempted leader can lose the slot. A full log
+  // throws LogFull. A retry of the read needs a new ticket.
+  [[nodiscard]] Step BeginReadBarrier();
 
   // Drop malformed packets, packets for other groups and sender mismatches.
   [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view packet);

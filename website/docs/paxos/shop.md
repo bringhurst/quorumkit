@@ -22,6 +22,7 @@ cmake --build build/shop
 ```text
 Receipts at A: 0
 Slot 1: Steve
+Bo reads: Steve
 ```
 
 Open [shop.cpp][shop]. The three cashiers are peers 0, 1 and 2. The
@@ -36,6 +37,24 @@ C asks B to accept Steve again under C's ballot. [Why is that safe?](./index.md)
 Try removing the call to `b.Receive` just after `a.Submit`. Only A ever
 wrote Steve. C and B find an empty slot. `result.ready.at(0)` is now
 out of reach. Look for the first missing packet in `To`.
+
+## Can Bo trust C's sign?
+
+Bo asks C for the name. A different cashier could have sold another
+name by now. `BeginReadBarrier()` starts a new vote in slot 2. Keep
+`started_read`, the ticket for this call. It names the group, slot and
+original ballot. In the example B votes and C applies the marker.
+The sign still says *Steve*.
+
+Apply each `ready` entry in order. Only a `barrier` equal to Bo's ticket
+can answer him. Read the state after applying through that entry. A
+single voter can finish in the starting step. A new leader can also
+recover the marker and finish the read. [Try taking away the reply][reads].
+
+What if the new leader puts *Shirley* in slot 2? Bo's marker lost.
+Start a fresh read or tell Bo the deadline passed. A local answer can
+be stale. Discard the ticket on timeout or restart. `Retry()` repeats
+the same vote. A new `BeginReadBarrier()` spends another slot.
 
 ## Run a peer
 
@@ -54,8 +73,8 @@ writer per store.
   call `Receive(sender, packet.bytes)` with the authenticated sender.
   A host must trust peers to follow the protocol.
 - Run every `Step.ready` in order, including results from `Prepare` and
-  `Receive`. A missing command means a no-op. An empty string is a real
-  command. On restart, begin at the initial application state.
+  `Receive`. An empty string runs the application. A hole has neither
+  a command nor a marker. On restart, begin at the initial state.
 - Send a batch and check `Step.more`. While it's true, call `Retry()`
   for the next batch. Java callers use `step.more()` and `peer.retry()`.
 - Call `Retry()` again when the host's timer expires. A leader repeats
@@ -86,7 +105,7 @@ the pass. Keep draining the batches even on a network with no loss.
 | Resource | Limit per group or peer |
 | --- | --- |
 | Group name | 1 to 255 bytes. Use nonblank UTF-8 with Java. |
-| One command | 0 to 1,024 bytes. A missing command marks a hole the leader filled. |
+| One entry | A hole, a command of 0 to 1,024 bytes or an eight-byte read marker. |
 | Slots and local outstanding proposals | 65,536 each, starting at 1. Every slot can hold a full command. |
 | One disk image | 68,485,437 bytes. Each vote needs up to 1,045 bytes. |
 | One packet | 68,485,434 bytes for a full promise. An accept needs at most 1,347 bytes. |
@@ -100,7 +119,11 @@ These sizes count encoded bytes. Budget separately for maps, application
 results and copies, including the Java bridge. Keep the experiment small.
 A 64-row prepare table could hold 4 GiB of commands alone.
 
-Use the same limits on every peer. Check existing orders against the
+Use the same build on every peer. Disk images and packets use tag 0 for
+a hole, 1 for a command and 2 for a marker. A peer that cannot decode a
+marker rejects the record. Upgrade every peer before starting a read.
+
+Check existing orders against the
 command limit before deploying. A peer rejects an image that exceeds
 these limits. Never clear an unreadable disk to get a peer running.
 
@@ -207,6 +230,7 @@ contain unnecessary events.
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/shop.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/driver.hpp
 [limits]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/limits.cpp
+[reads]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/read.cpp
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos.h
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/drawing.c
 [simulator]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/simulation.cpp

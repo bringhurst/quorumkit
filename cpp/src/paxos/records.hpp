@@ -1,16 +1,24 @@
 #pragma once
 
 #include <map>
+#include <variant>
 
 #include "quorumkit/paxos/driver.hpp"
 
 namespace quorumkit::paxos {
 
-using Command = std::optional<std::string>;
+struct Marker {
+  Ballot origin;
+
+  bool operator==(const Marker&) const = default;
+};
+
+// The first case fills a hole. An empty string still runs the application.
+using Entry = std::variant<std::monostate, std::string, Marker>;
 
 struct Vote {
   Ballot ballot;
-  Command command;
+  Entry entry;
 };
 
 using Votes = std::map<Slot, Vote>;
@@ -28,7 +36,7 @@ struct Message {
   Kind kind;
   Ballot ballot;
   Slot slot = 0;
-  Command command = std::nullopt;
+  Entry entry = {};
   Votes votes = {};
 };
 

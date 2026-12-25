@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -24,5 +25,15 @@ struct Notebook final : Store {
     }
   }
 };
+
+// Hold onto a Step to duplicate a packet or deliver it after a crash.
+inline const std::string& To(const Step& step, Peer peer, size_t skip = 0) {
+  for (const auto& packet : step.outgoing) {
+    if (packet.to == peer && skip-- == 0) {
+      return packet.bytes;
+    }
+  }
+  throw std::logic_error("Missing packet");
+}
 
 }  // namespace quorumkit::paxos::test
