@@ -24,9 +24,9 @@ void Header(Writer& out, const Options& options, std::string_view format) {
 }
 
 void CheckHeader(Reader& in, const Options& options, Peer peer, std::string_view format) {
-  if (in.Bytes() != format || in.Bytes() != options.group || in.Number() != options.quorum.size ||
-      in.Number() != options.quorum.prepare_count || in.Number() != options.quorum.accept_count ||
-      in.Number() != peer) {
+  if (in.Bytes(format.size()) != format || in.Bytes(kMaxGroupBytes) != options.group ||
+      in.Number() != options.quorum.size || in.Number() != options.quorum.prepare_count ||
+      in.Number() != options.quorum.accept_count || in.Number() != peer) {
     throw InvalidPacket();
   }
 }
@@ -43,7 +43,7 @@ Command ReadCommand(Reader& in) {
     case 0:
       return std::nullopt;
     case 1:
-      return in.Bytes();
+      return in.Bytes(kMaxCommandBytes);
     default:
       throw InvalidPacket();
   }
@@ -67,8 +67,13 @@ void WriteVotes(Writer& out, const Votes& votes) {
 }
 
 Votes ReadVotes(Reader& in, Ballot through) {
+  const auto count = in.Number(4);
+  if (count > kMaxSlots || count > in.data.size() / 17) {
+    throw InvalidPacket();
+  }
+
   Votes votes;
-  for (auto remaining = in.Number(4); remaining > 0; --remaining) {
+  for (auto remaining = count; remaining > 0; --remaining) {
     const Slot slot = ReadSlot(in);
     const Ballot ballot = in.Number();
     if (ballot == 0 || ballot > through || !votes.emplace(slot, Vote{ballot, ReadCommand(in)}).second) {
@@ -89,6 +94,10 @@ std::string EncodeImage(const Options& options, const Disk& disk) {
 }
 
 Disk Recover(const Options& options, std::string_view image) {
+  if (image.size() > kMaxImageBytes) {
+    throw InvalidPacket();
+  }
+
   Reader in{image};
   CheckHeader(in, options, options.peer, "PaxosDisk1");
 
@@ -125,7 +134,7 @@ std::string EncodeMessage(const Options& options, const Message& message) {
 }
 
 std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet) {
-  if (from >= options.quorum.size || from == options.peer) {
+  if (from >= options.quorum.size || from == options.peer || packet.size() > kMaxPacketBytes) {
     return std::nullopt;
   }
 

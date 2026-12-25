@@ -70,9 +70,9 @@ struct Reader {
     return result;
   }
 
-  std::string Bytes() {
+  std::string Bytes(size_t limit = std::string_view::npos) {
     const auto size = Number(4);
-    if (size > data.size()) {
+    if (size > limit || size > data.size()) {
       throw InvalidPacket();
     }
 

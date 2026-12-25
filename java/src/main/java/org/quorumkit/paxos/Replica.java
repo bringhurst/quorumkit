@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
@@ -61,6 +62,10 @@ public final class Replica<S, C, R> implements AutoCloseable {
     var name = group.group().getBytes(UTF_8);
     var image = store.load();
     var bytes = image.orElseGet(() -> new byte[0]);
+    if (bytes.length > Paxos.MAX_IMAGE_BYTES) {
+      throw new IllegalStateException("Paxos image exceeds the log limit");
+    }
+
     var request =
         ByteBuffer.allocate(Integer.BYTES + name.length + 3 * Long.BYTES + 1 + bytes.length);
     request.putInt(name.length).put(name);
@@ -93,6 +98,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   ///
   /// @param command order to replicate
   /// @return the assigned slot, outgoing packets and any newly applied commands
+  /// @throws IllegalArgumentException if the order exceeds [Paxos#MAX_COMMAND_BYTES]
   /// @throws IllegalStateException if this peer has no prepared ballot
   /// @throws IOException if the local vote could not be saved
   public Step<C, R> submit(C command) throws IOException {
@@ -100,7 +106,16 @@ public final class Replica<S, C, R> implements AutoCloseable {
       throw new IllegalStateException("Prepare a ballot before submitting commands");
     }
 
-    return event(SUBMIT, 0, () -> machine.commands().encode(command));
+    return event(
+        SUBMIT,
+        0,
+        () -> {
+          var bytes = machine.commands().encode(command);
+          if (bytes.length > Paxos.MAX_COMMAND_BYTES) {
+            throw new IllegalArgumentException("Paxos command exceeds 1024 bytes");
+          }
+          return bytes;
+        });
   }
 
   /// Deliver a single packet. The transport authenticates the peer before calling this method.
@@ -110,10 +125,15 @@ public final class Replica<S, C, R> implements AutoCloseable {
   /// @return outgoing replies and any orders now ready in slot order
   /// @throws IOException if the reply required a write that failed
   public Step<C, R> receive(int sender, byte[] packet) throws IOException {
+    checkOpen();
+    if (packet.length > Paxos.MAX_PACKET_BYTES) {
+      return new Step<>(0, List.of(), List.of());
+    }
     return event(RECEIVE, sender, () -> packet);
   }
 
-  /// Repeat accepts and decisions as leader. A proposer awaiting promises starts a fresh ballot.
+  /// A leader sends another batch of up to 256 slots. While [Step#more] is true, send the outgoing
+  /// packets and call this method again. A proposer waiting for promises starts a fresh ballot.
   ///
   /// @return packets and results from the retry, or an empty step on a follower
   /// @throws IOException if the new ballot could not be saved
@@ -125,7 +145,17 @@ public final class Replica<S, C, R> implements AutoCloseable {
     checkOpen();
     running = true;
     try {
-      var reply = handle.call(operation, sender, request.get());
+      // A codec or size check can reject an order before the driver sees it.
+      var bytes = request.get();
+      return admitted(operation, sender, bytes);
+    } finally {
+      running = false;
+    }
+  }
+
+  private Step<C, R> admitted(int operation, int sender, byte[] request) throws IOException {
+    try {
+      var reply = handle.call(operation, sender, request);
       var image = bytes(reply);
       if (image.length != 0) {
         // The native call staged the whole step. Publish nothing until its last write survives.
@@ -134,6 +164,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
       status = readStatus(reply);
       long slot = reply.getLong();
+      boolean more = reply.get() != 0;
       var applied = new ArrayList<Step.Applied<C, R>>();
       for (int left = reply.getInt(); left > 0; left--) {
         long position = reply.getLong();
@@ -151,13 +182,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
       for (int left = reply.getInt(); left > 0; left--) {
         outgoing.add(new Step.Packet(Math.toIntExact(reply.getLong()), bytes(reply)));
       }
-      return new Step<>(slot, outgoing, applied);
+      return new Step<>(slot, outgoing, applied, more);
     } catch (IOException | RuntimeException | Error failure) {
       closed = true;
       handle.close();
       throw failure;
-    } finally {
-      running = false;
     }
   }
 

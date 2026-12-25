@@ -2,6 +2,7 @@ package org.quorumkit.paxos;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -19,8 +20,12 @@ final class FileStore implements Store {
 
   @Override
   public Optional<byte[]> load() throws IOException {
-    try {
-      return Optional.of(Files.readAllBytes(file.path()));
+    try (var input = Files.newInputStream(file.path(), LinkOption.NOFOLLOW_LINKS)) {
+      var bytes = input.readNBytes(Paxos.MAX_IMAGE_BYTES + 1);
+      if (bytes.length > Paxos.MAX_IMAGE_BYTES) {
+        throw new IOException("Paxos image exceeds the log limit");
+      }
+      return Optional.of(bytes);
     } catch (NoSuchFileException missing) {
       return Optional.empty();
     }

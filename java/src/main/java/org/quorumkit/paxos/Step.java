@@ -10,17 +10,31 @@ import org.jspecify.annotations.NullMarked;
 /// @param submittedSlot slot assigned by this submission, or zero for another event
 /// @param outgoing packets to deliver with this replica's authenticated identity
 /// @param applied commands released in slot order, skipping no-ops
+/// @param more call [Replica#retry] after sending this batch to continue the pass
 @NullMarked
-public record Step<C, R>(long submittedSlot, List<Packet> outgoing, List<Applied<C, R>> applied) {
+public record Step<C, R>(
+    long submittedSlot, List<Packet> outgoing, List<Applied<C, R>> applied, boolean more) {
   /// Take a snapshot of one event's results.
   ///
   /// @param submittedSlot slot assigned to the new command, or zero
   /// @param outgoing packets ready for delivery
   /// @param applied results released to the application
-  public Step(long submittedSlot, List<Packet> outgoing, List<Applied<C, R>> applied) {
+  /// @param more another batch is ready to send
+  public Step(
+      long submittedSlot, List<Packet> outgoing, List<Applied<C, R>> applied, boolean more) {
     this.submittedSlot = submittedSlot;
     this.outgoing = List.copyOf(outgoing);
     this.applied = List.copyOf(applied);
+    this.more = more;
+  }
+
+  /// Record one complete batch.
+  ///
+  /// @param submittedSlot slot assigned to the new command, or zero
+  /// @param outgoing packets ready for delivery
+  /// @param applied results released to the application
+  public Step(long submittedSlot, List<Packet> outgoing, List<Applied<C, R>> applied) {
+    this(submittedSlot, outgoing, applied, /* more= */ false);
   }
 
   /// One order and its receipt. A slot assignment can survive in a caller's memory after another

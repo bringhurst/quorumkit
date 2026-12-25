@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -19,9 +20,18 @@ using Peer = uint64_t;
 using Slot = uint64_t;
 using Ballot = uint64_t;
 
-// The teaching driver recovers the whole log in one step. Limit how many
-// slots a sparse prepare reply can ask the new leader to fill.
+// A single vote for the last slot can require filling every earlier hole.
+// Reserve room for a full command at every slot. Two sparse logs can
+// contribute different votes to the same takeover.
 inline constexpr Slot kMaxSlots = 65536;
+inline constexpr std::size_t kMaxGroupBytes = 255;
+inline constexpr std::size_t kMaxCommandBytes = 1024;
+inline constexpr Slot kSendWindow = 256;
+
+// Each vote has two 64-bit numbers, a tag and a four-byte length. The
+// largest record is a disk image. A full promise uses three fewer bytes.
+inline constexpr std::size_t kMaxImageBytes = 62 + kMaxGroupBytes + kMaxSlots * (21 + kMaxCommandBytes);
+inline constexpr std::size_t kMaxPacketBytes = kMaxImageBytes - 3;
 
 struct Options {
   std::string group;  // Unique to this fixed membership and history.
@@ -44,6 +54,7 @@ struct Step {
   Slot submitted = 0;  // A slot assignment alone gives no receipt.
   std::vector<Packet> outgoing;
   std::vector<Decision> ready;
+  bool more = false;  // Call Retry after draining this batch to send the next one.
 };
 
 enum class Phase { kFollower, kPreparing, kLeader };
@@ -80,14 +91,15 @@ class Driver {
 
   // Requires a prepared leader. Match a decision to the submitted command
   // and slot. A later leader can fill an undecided slot with another value.
-  [[nodiscard]] Step Submit(std::string command);
+  // Reject commands over kMaxCommandBytes before assigning a slot.
+  [[nodiscard]] Step Submit(std::string_view command);
 
   // Drop malformed packets, packets for other groups and sender mismatches.
   [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view packet);
 
-  // A preparing peer starts a higher ballot. A leader repeats its accepts
-  // and decisions so a restarted follower can catch up. The host chooses
-  // when to retry and which peer should try to lead.
+  // A preparing peer starts a higher ballot. A leader sends up to
+  // kSendWindow slots. While Step.more is true, drain the packets and
+  // call Retry again. A new pass starts at slot one.
   [[nodiscard]] Step Retry();
 
  private:
