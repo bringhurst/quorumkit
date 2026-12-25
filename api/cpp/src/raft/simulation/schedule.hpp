@@ -1,0 +1,86 @@
+#ifndef QUORUMKIT_RAFT_SIMULATION_SCHEDULE_HPP
+#define QUORUMKIT_RAFT_SIMULATION_SCHEDULE_HPP
+
+#include <deque>
+#include <map>
+#include <random>
+#include <stdexcept>
+
+#include "quorumkit/raft/driver.hpp"
+#include "volatile_storage.hpp"
+
+namespace quorumkit::raft::simulation {
+
+// Can a packet outlive its sender? Leave requests and replies on the
+// network across a crash. Driver::Complete checks the original token
+// before letting a reply reach a restarted peer.
+struct Voter {
+  detail::MemoryDisk disk;
+  std::unique_ptr<Driver> driver;
+  uint64_t generation = 0;
+
+  ReplicaView View() const;
+  bool Applied(LogPosition position) const;
+};
+
+struct Applied {
+  size_t peer;
+  LogPosition position;
+  std::string command;
+};
+
+// The scheduler owns time and delivery. The driver decides when to
+// campaign, commit and apply each entry (Raft, Figure 2).
+class Schedule {
+ public:
+  Schedule(size_t count, uint64_t seed);
+  void Start(size_t peer);
+  void Send(size_t peer);
+
+  template <typename Predicate>
+  bool Wait(TimeMs timeout, Predicate ready) {
+    if (now_ > UINT64_MAX - UINT32_MAX) {
+      throw std::overflow_error("Raft simulation clock exhausted");
+    }
+
+    const auto end = now_ + timeout;
+    while (!ready()) {
+      if (now_ == end) {
+        return false;
+      }
+
+      Advance(end);
+    }
+
+    return true;
+  }
+
+  TimeMs Now() const { return now_; }
+  std::vector<Voter> voters;
+  std::deque<Applied> applied;
+
+ private:
+  struct Flight {
+    size_t sender;
+    RequestToken token;
+    std::optional<Request> request;
+    std::optional<Reply> reply;
+  };
+
+  void Advance(TimeMs end);
+  void Deliver(Flight flight);
+  void Enqueue(Flight flight);
+  Reply Receive(Driver& driver, const Request& request, RequestKind kind) const;
+
+  std::vector<std::string> names_;
+  TimeMs now_ = 0;
+  std::mt19937_64 elections_;
+  std::mt19937_64 delays_;
+  std::multimap<TimeMs, Flight> network_;
+};
+
+void Check(std::error_code error);
+
+}  // namespace quorumkit::raft::simulation
+
+#endif
