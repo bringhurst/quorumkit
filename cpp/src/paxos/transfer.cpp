@@ -53,7 +53,7 @@ Fetch ReadRequest(bytes::Reader& in) {
 
 }  // namespace
 
-std::string EncodeTransfer(const Options& options, std::string_view format, const Transfer& value) {
+std::string EncodeTransfer(const Group& options, std::string_view format, const Transfer& value) {
   bytes::Writer out;
   Header(out, options, "PaxosCopy1");
   out.Bytes(format);
@@ -69,11 +69,12 @@ std::string EncodeTransfer(const Options& options, std::string_view format, cons
   return std::move(out.data);
 }
 
-std::optional<Transfer> DecodeTransfer(const Options& options, std::string_view format, Peer from,
+std::optional<Transfer> DecodeTransfer(const Group& options, std::string_view format, Peer from,
                                        std::string_view packet) {
   // Two names, the fixed header, request and one page.
   constexpr size_t kMaxTransfer = kMaxGroupBytes + kMaxFormatBytes + 128 + kChunkBytes;
-  if (from == options.peer || from >= options.quorum.size || format.empty() || packet.size() > kMaxTransfer) {
+  if (from == options.peer || from >= options.size || format.empty() ||
+      packet.size() > kMaxTransfer + options.overhead) {
     return std::nullopt;
   }
 
@@ -92,7 +93,7 @@ std::optional<Transfer> DecodeTransfer(const Options& options, std::string_view 
 
     // During takeover the ballot owner fetches a promised copy. During
     // catch-up the owner serves its checkpoint to a learner.
-    const auto owner = (request.copy.ballot - 1) % options.quorum.size;
+    const auto owner = (request.copy.ballot - 1) % options.size;
     if (owner != from && owner != options.peer) {
       return std::nullopt;
     }

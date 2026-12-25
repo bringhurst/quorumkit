@@ -84,7 +84,9 @@ rollback and keep the authoritative name on stable storage.
 The format name takes 1 to 255 bytes. The state takes up to 8 MiB. At
 cut zero the state is empty. A later cut can also have an empty state.
 The slot number tells those cases apart. Full-log groups keep their own
-`PaxosDisk1` format.
+`PaxosDisk1` format. [Named voting sets](./shop.md#can-d-run-the-drawing)
+use `SetPaxosDisk1` and `SetPaxosDisk2`. After the group size, write both
+lists of masks in place of the two thresholds.
 
 ## Can B replace the till halfway through a copy?
 
@@ -100,8 +102,9 @@ cmake --build build/drawing --target paxos_transfer
 Open [the transfer test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/transfer.cpp).
 B pins the bytes at the promise. The request names B, the takeover ballot,
 B's generation, the cut, the total length, the checksum and the next byte
-offset. Both directions check the group, quorum sizes, application format
-and authenticated sender. The transfer packets use `PaxosCopy1`.
+offset. Both directions check the group, voting policy, application format
+and authenticated sender. Transfer packets use `PaxosCopy1` for counts
+and `SetPaxosCopy1` for named sets.
 
 [The receiver](https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/transfer.cpp)
 asks for one page of up to 64 KiB at a time. It ignores duplicates, gaps

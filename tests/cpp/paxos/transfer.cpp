@@ -1,5 +1,6 @@
 #include "transfer.hpp"
 
+#include <bit>
 #include <cassert>
 #include <cstdint>
 #include <stdexcept>
@@ -113,6 +114,43 @@ void VotePages() {
   assert(std::get<Marker>(row.votes.at(300).entry).origin == 2);
 }
 
+// Fill both tables with triples that include peer 63. A different
+// final triple changes the policy even when the header size stays put.
+void LongestPolicy() {
+  std::vector<uint64_t> triples;
+  for (uint64_t pair = 3; triples.size() < 65; ++pair) {
+    if (std::popcount(pair) == 2) {
+      triples.push_back((uint64_t{1} << 63) | pair);
+    }
+  }
+  const auto extra = triples.back();
+  triples.pop_back();
+
+  const std::string format(kMaxFormatBytes, 'f');
+  FamilyOptions options{std::string(kMaxGroupBytes, 'g'), 1, 64, triples, triples, format};
+  const Group source(options);
+  options.peer = 63;
+  const Group target(options);
+  assert(source.overhead == kMaxFamilyOverhead);
+
+  const Pinned state(1, 64, 7, {1, std::string(kChunkBytes, 'a')});
+  PinnedVotes pin{64, {}, state.Id()};
+  for (Slot slot = 2; slot <= kSendWindow + 2; ++slot) {
+    pin.votes.emplace(slot, Vote{1, std::string(kMaxCommandBytes, 's')});
+  }
+
+  const auto page = EncodeMessage(source, pin.Read(64, 0).value(), format);
+  assert(page.size() == kMaxCheckpointPacketBytes + kMaxFamilyOverhead);
+  assert(DecodeMessage(target, 1, page, format).value().votes.size() == kSendWindow);
+  const auto chunk = EncodeTransfer(source, format, state.Read({state.Id(), 0}).value());
+  assert(DecodeTransfer(target, format, 1, chunk));
+
+  options.prepares.back() = extra;
+  const Group other(options);
+  assert(!DecodeMessage(other, 1, page, format));
+  assert(!DecodeTransfer(other, format, 1, chunk));
+}
+
 void LearnerRequests() {
   Message missing{Kind::kMissing, 0, 1};
   missing.last = kSendWindow;
@@ -205,9 +243,9 @@ void Damage() {
   assert(!DecodeTransfer(kC, "till/1", 1, bytes + "x"));
   assert(!DecodeTransfer(kC, "till/1", 0, bytes));
   assert(!DecodeTransfer(kC, "till/2", 1, bytes));
-  assert(!DecodeTransfer({"sun", 2, kC.quorum}, "till/1", 1, bytes));
-  assert(!DecodeTransfer({"moon", 0, kC.quorum}, "till/1", 1, bytes));
-  assert(!DecodeTransfer({"moon", 2, {3, 3, 1}}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(Options{"sun", 2, kC.quorum}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(Options{"moon", 0, kC.quorum}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(Options{"moon", 2, {3, 3, 1}}, "till/1", 1, bytes));
   assert(!DecodeTransfer(kC, "till/1", 1, EncodeTransfer(kB, "till/1", Chunk{first, "Ad"})));
 
   bytes.back() ^= 1;
@@ -258,6 +296,7 @@ void Size(size_t length) {
 int main() {
   quorumkit::paxos::PromisedCopy();
   quorumkit::paxos::VotePages();
+  quorumkit::paxos::LongestPolicy();
   quorumkit::paxos::LearnerRequests();
   quorumkit::paxos::ReplaceDuringTransfer();
   quorumkit::paxos::ChangeBallot();

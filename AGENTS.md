@@ -74,6 +74,9 @@ machine only after the vote survives a crash.
 - `cpp/src/paxos/host.hpp` gives both Paxos drivers the same ballot
   sequence, store lease and stop rule after a failed step.
   `cpp/src/paxos/` owns the fixed group and direct Paxos disk image.
+  `group.cpp` checks the counts or named sets once at open. Match the
+  whole policy in `record_header.hpp`, including on a checkpoint page.
+  `paxos_grid` reopens E after a sale and checks both ways to recover it.
   `records.cpp` packs a checkpoint, promise and suffix into one generation.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
   `transfer.cpp` pins the promised checkpoint and checks each page against

@@ -3,7 +3,7 @@
 #include <map>
 #include <variant>
 
-#include "quorumkit/paxos/driver.hpp"
+#include "group.hpp"
 
 namespace quorumkit::paxos {
 
@@ -42,9 +42,9 @@ struct Generation {
 
 // Stage the replacement from the current disk. Keep the old generation
 // live until the store finishes publishing all the new bytes.
-std::string EncodeGeneration(const Options& options, std::string_view format, uint64_t number,
+std::string EncodeGeneration(const Group& options, std::string_view format, uint64_t number,
                              const Checkpoint& checkpoint, const Disk& disk);
-Generation RecoverGeneration(const Options& options, std::string_view format, std::string_view image);
+Generation RecoverGeneration(const Group& options, std::string_view format, std::string_view image);
 
 enum class Kind : uint8_t {
   kPrepare,
@@ -86,10 +86,10 @@ struct Message {
   Slot last = 0;
 };
 
-std::string EncodeImage(const Options& options, const Disk& disk);
-Disk Recover(const Options& options, std::string_view image);
-std::string EncodeMessage(const Options& options, const Message& message, std::string_view format = {});
-std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet,
+std::string EncodeImage(const Group& options, const Disk& disk);
+Disk Recover(const Group& options, std::string_view image);
+std::string EncodeMessage(const Group& options, const Message& message, std::string_view format = {});
+std::optional<Message> DecodeMessage(const Group& options, Peer from, std::string_view packet,
                                      std::string_view format = {});
 
 }  // namespace quorumkit::paxos

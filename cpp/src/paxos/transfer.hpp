@@ -29,8 +29,8 @@ struct Chunk {
 
 using Transfer = std::variant<Fetch, Chunk>;
 
-std::string EncodeTransfer(const Options& options, std::string_view format, const Transfer& value);
-std::optional<Transfer> DecodeTransfer(const Options& options, std::string_view format, Peer from,
+std::string EncodeTransfer(const Group& options, std::string_view format, const Transfer& value);
+std::optional<Transfer> DecodeTransfer(const Group& options, std::string_view format, Peer from,
                                        std::string_view packet);
 
 // A voter keeps one pin until the next ballot or a restart. The source

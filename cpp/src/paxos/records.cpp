@@ -151,7 +151,7 @@ bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint&
 
 // B promised ballot six while the till was on its way. Store the till
 // and B's latest promise in one record. A torn field stops recovery.
-std::string EncodeGeneration(const Options& options, std::string_view format, uint64_t number,
+std::string EncodeGeneration(const Group& options, std::string_view format, uint64_t number,
                              const Checkpoint& checkpoint, const Disk& disk) {
   if (!ValidGeneration(format, number, checkpoint) ||
       (!disk.accepted.empty() && disk.accepted.rbegin()->first > LastOpenSlot(checkpoint.cut))) {
@@ -172,9 +172,9 @@ std::string EncodeGeneration(const Options& options, std::string_view format, ui
   return std::move(out.data);
 }
 
-Generation RecoverGeneration(const Options& options, std::string_view format, std::string_view image) {
+Generation RecoverGeneration(const Group& options, std::string_view format, std::string_view image) {
   constexpr size_t kTrailer = 4 + 8;
-  if (image.size() < kTrailer || image.size() > kMaxGenerationBytes) {
+  if (image.size() < kTrailer || image.size() > kMaxGenerationBytes + options.overhead) {
     throw InvalidPacket();
   }
 
@@ -205,7 +205,7 @@ Generation RecoverGeneration(const Options& options, std::string_view format, st
   return saved;
 }
 
-std::string EncodeImage(const Options& options, const Disk& disk) {
+std::string EncodeImage(const Group& options, const Disk& disk) {
   Writer out;
   Header(out, options, "PaxosDisk1");
   out.Long(disk.promised);
@@ -213,8 +213,8 @@ std::string EncodeImage(const Options& options, const Disk& disk) {
   return std::move(out.data);
 }
 
-Disk Recover(const Options& options, std::string_view image) {
-  if (image.size() > kMaxImageBytes) {
+Disk Recover(const Group& options, std::string_view image) {
+  if (image.size() > kMaxImageBytes + options.overhead) {
     throw InvalidPacket();
   }
 
@@ -228,7 +228,7 @@ Disk Recover(const Options& options, std::string_view image) {
   return disk;
 }
 
-std::string EncodeMessage(const Options& options, const Message& message, std::string_view format) {
+std::string EncodeMessage(const Group& options, const Message& message, std::string_view format) {
   Writer out;
   if (format.empty()) {
     Header(out, options, "Paxos1");
@@ -275,10 +275,10 @@ std::string EncodeMessage(const Options& options, const Message& message, std::s
   return std::move(out.data);
 }
 
-std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet,
+std::optional<Message> DecodeMessage(const Group& options, Peer from, std::string_view packet,
                                      std::string_view format) {
   const size_t limit = format.empty() ? kMaxPacketBytes : kMaxCheckpointPacketBytes;
-  if (from >= options.quorum.size || from == options.peer || packet.size() > limit) {
+  if (from >= options.size || from == options.peer || packet.size() > limit + options.overhead) {
     return std::nullopt;
   }
 
@@ -314,7 +314,7 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
 
     // Peer i owns ballots i + 1, i + 1 + size, ... . An acceptor sends
     // its replies back to that owner. A preemption carries the higher floor.
-    const Peer owner = (message.ballot - 1) % options.quorum.size;
+    const Peer owner = (message.ballot - 1) % options.size;
     switch (message.kind) {
       case Kind::kOffer:
         if (format.empty() || from != owner) {
