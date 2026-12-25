@@ -21,6 +21,13 @@ java {
 // Compile the shop's till and instrumentation with their tests. Keep both out of the library.
 sourceSets.test.java.srcDir('examples')
 
+// Read the same Moon roster and signed votes as the C tests.
+processTestResources {
+    from('../tests/c/bpcon') {
+        include 'moon.keys', 'moon.votes'
+    }
+}
+
 dependencies {
     implementation libs.jackson
 
