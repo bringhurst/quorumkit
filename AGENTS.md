@@ -233,6 +233,9 @@ Run commands from the repository root unless a command changes directory.
   count policies and the grid in `tests/simulation/paxos/simulation.cpp`.
   `reference.hpp` reads both headers. `oracle.hpp` checks the voters
   against each set independently of the driver's quorum rules.
+- Run `paxos_fast` to race two names against a three-voter prepare.
+  The model tries every pair of missing votes and checks both decisions
+  against the saves. Two weaker rules must each yield a double sale.
 - For storage, transport or driver work, build with
   `cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON`, then run
   `cmake --build build --parallel` and
