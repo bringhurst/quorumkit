@@ -321,6 +321,31 @@ must enroll valid, distinct keys and protect the signing keys. A signed
 decision tells Ada who won. It cannot tell her whether the shop has
 already charged her.
 
+### Which bytes can Ada throw away?
+
+Give a [C++ cashier][cpp] a `Drawing` from the shop and a `Certificate`
+pointing into a network buffer. When can the network reuse the buffer?
+
+```sh
+cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
+cmake --build build/receipt --target bpcon_cpp
+./build/receipt/bpcon_cpp
+```
+
+```text
+moon slot 3: 6 verified bytes
+```
+
+Link `QuorumKit::BPCon` and include `quorumkit/bpcon/verifier.hpp`.
+Call `quorumkit::bpcon::Verify(drawing, certificate)`. Once the call
+returns, the network can overwrite the buffer. Use `std::get_if` on
+the result to look for a `VerifiedDecision`. It owns a copy of the
+drawing, ballot and winning name. A `Rejection` tells you which check
+failed. [The example][take] clears the key list and fills the network
+buffer with zeros. Ada still has all six bytes, including the final zero.
+
+[cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/verifier.hpp
+[take]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/verifier.cpp
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h
 [checker]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/verify.c
 [verify]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/verify.c

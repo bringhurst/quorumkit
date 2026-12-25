@@ -47,6 +47,9 @@ machine only after the vote survives a crash.
   `c/src/bpcon/verify.c` checks every Ed25519 signature with the trusted
   voter keys. `bpcon_c` reads a Go fixture and `bpcon_sign` signs a
   full 64-voter receipt. Check the optional exports in `c/bpcon-abi.txt`.
+  `cpp/src/bpcon/verifier.cpp` checks a borrowed `Certificate` and
+  returns either a `Rejection` or a `VerifiedDecision` that owns the
+  drawing and value. `bpcon_cpp` discards both inputs before reading it.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
   `Specification/Consensus.lean` asks what two learners can announce
