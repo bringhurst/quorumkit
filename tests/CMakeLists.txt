@@ -36,6 +36,11 @@ if(TARGET QuorumKit::BPConC)
   target_link_libraries(bpcon_cpp PRIVATE QuorumKit::BPCon)
   target_compile_options(bpcon_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   add_test(NAME bpcon_cpp COMMAND bpcon_cpp)
+
+  add_executable(bpcon_desk cpp/bpcon/voter.cpp)
+  target_link_libraries(bpcon_desk PRIVATE QuorumKit::BPCon QuorumKit::BPConC OpenSSL::Crypto Threads::Threads)
+  target_compile_options(bpcon_desk PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  add_test(NAME bpcon_desk COMMAND bpcon_desk)
 endif()
 
 add_executable(paxos_c c/paxos/drawing.c)

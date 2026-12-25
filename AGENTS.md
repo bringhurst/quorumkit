@@ -61,6 +61,9 @@ machine only after the vote survives a crash.
   `cpp/src/bpcon/verifier.cpp` checks a borrowed `Certificate` and
   returns either a `Rejection` or a `VerifiedDecision` that owns the
   drawing and value. `bpcon_cpp` discards both inputs before reading it.
+  `cpp/src/bpcon/voter.cpp` borrows one signing identity per voter.
+  Keep `Save` ahead of `Sign` in `Publish`. `bpcon_desk` cuts power on
+  both sides of each call. Pass the bytes from `Pack` to `Verify`.
   `org.quorumkit.bpcon.Verifier` calls that check through `java/native/bpcon/`
   before decoding a name. Keep the codec outside the downcall. Compare the
   JDK and Go signatures in `VerifierTest`. `bpcon.Client` asks each

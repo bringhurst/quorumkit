@@ -17,7 +17,7 @@ target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC PRIVATE $<BUILD_INTER
 add_library(QuorumKit::Abd ALIAS quorumkit_abd)
 
 if(TARGET QuorumKit::BPConC)
-  add_library(quorumkit_bpcon STATIC src/bpcon/verifier.cpp)
+  add_library(quorumkit_bpcon STATIC src/bpcon/verifier.cpp src/bpcon/voter.cpp)
   set_target_properties(quorumkit_bpcon PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME BPCon)
   target_compile_features(quorumkit_bpcon PUBLIC cxx_std_20)
   target_include_directories(quorumkit_bpcon PUBLIC

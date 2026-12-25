@@ -458,6 +458,50 @@ buffer with zeros. Ada still has all six bytes, including the final zero.
 [Try it in Java](../java/verify.md). What happens when the same four
 voters work at the Mars shop?
 
+### What if the power fails inside Save?
+
+A is ready to vote. Its disk reports an error. The last write might
+already have reached the disk. Should A sign? What will A tell the next
+cashier if the new vote survived?
+
+Run [the C++ voters][desk] with the build from the previous example:
+
+```sh
+cmake --build build/receipt --target bpcon_desk
+./build/receipt/bpcon_desk
+```
+
+```text
+ABD: 385 bytes match the Go receipt
+ACD: Steve after all 12 power cuts
+```
+
+Follow `PowerCut`. A promises, approves and votes. Try losing power
+before and after each save and before and after each signature. For all
+four cuts during the vote, C and D have already voted for Steve. A
+reopens its disk and joins them in ballot 259. The new cashier can
+clear Steve whether A reports the old vote or an empty vote column.
+
+Include [`quorumkit/bpcon/voter.hpp`][voter-cpp] and link `QuorumKit::BPCon`.
+Give `Voter::Create` a drawing, an `Identity` and a function that checks
+the name against authenticated orders for that drawing. Try dropping
+the last zero from Steve. The blank pages still pass. The order check
+returns false and A refuses to approve.
+
+`Identity` ties the disk to one signing key. `Voter` borrows it until
+close. The host must prevent a second writer from using the same key
+and disk, including in another process. `Save` must wait for stable
+storage. Only then can `Sign` run. An exception stops the voter. Use
+`Voter::Reopen` only when `Load` can return the latest complete image.
+Keep the voter offline if the disk went missing or may have rolled back.
+
+`GetStatus` shows the floor, the last approval and vote ballots and the
+number of approval entries. `Pack` puts the votes into one receipt. Try
+packing B's vote twice. `Verify` rejects the receipt. Check every receipt
+before showing a customer the winner.
+
+[desk]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/voter.cpp
+[voter-cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/voter.hpp
 [cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/verifier.hpp
 [take]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/verifier.cpp
 [c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h
