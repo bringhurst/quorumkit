@@ -136,6 +136,16 @@ foreach(model receipts drawing)
 endforeach()
 target_compile_options(byzantine_drawing PRIVATE -O2)
 
+# Check both failing schedules against signed statements and voter images.
+if(TARGET QuorumKit::BPConC)
+  add_executable(bpcon_replay simulation/byzantine/replay.cpp)
+  target_link_libraries(bpcon_replay PRIVATE QuorumKit::BPConC OpenSSL::Crypto)
+  target_compile_features(bpcon_replay PRIVATE cxx_std_20)
+  target_compile_options(bpcon_replay PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  add_test(NAME bpcon_replay COMMAND bpcon_replay)
+  set_tests_properties(bpcon_replay PROPERTIES LABELS simulation TIMEOUT 60)
+endif()
+
 # Only calls and replies reach the register checker. No driver is linked.
 add_executable(abd_history simulation/abd/history_test.cpp)
 add_executable(abd_explore simulation/abd/explore.cpp)

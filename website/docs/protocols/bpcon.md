@@ -593,6 +593,51 @@ the same effect on disk. Keep one such proof. Repeated deliveries that
 change nothing need no step. There are no queues, timers, retries or
 other crashes. The search checks safety in this small model.
 
+### What would the signatures tell Ada?
+
+Play the [same two schedules][replay] on the C voters. Use the test
+keys from the Moon drawing. Predict which receipts will pass the
+verifier when A comes back with last week's disk.
+
+```sh
+cmake -S tests -B build/receipt -DQUORUMKIT_BUILD_BPCON=ON
+cmake --build build/receipt --target bpcon_replay
+./build/receipt/bpcon_replay
+```
+
+```text
+Repeated B: rejected. Both receipts say Steve.
+Latest disk: only Shirley.
+Old disk: Steve and Shirley.
+```
+
+The first schedule stops at the permission with B's page twice. The
+cashier tries again with ACD and recovers Steve. Deliver the old receipt
+after the new one. Both still pass.
+
+The second schedule reaches A with an instruction for ballot one.
+A's latest disk says two. A refuses. D votes for Steve. B and D alone
+cannot settle the drawing. A and C go on to vote for Shirley in two.
+
+Now break just the store. Give A the earlier image it really wrote.
+A votes for Steve in one. A's signed page for two is still in flight.
+That page says A never voted. Ada can get three votes for Steve and Bo
+can get three for Shirley. Both receipts pass. The host broke the rule
+that protects an honest voter's memory. Leave A offline if the store
+cannot establish which image is current.
+
+[A second observer][observer] knows B can lie. It rebuilds each image
+and signed message from the calls, checks each Ed25519 signature and
+keeps every honest vote across saves. It spots A's lower ballot at the
+save and the two possible winners before C sends the last vote. Try
+hiding a save from the observer, passing off approvals as votes,
+repeating a signer or changing a signature. Each check fails.
+
+These are three scripted runs with two names and two ballots. The
+search above counts the states in the symbolic model.
+
+[replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/replay.cpp
+[observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/history.hpp
 [race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/drawing.cpp
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Steps.lean
