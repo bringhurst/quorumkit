@@ -52,22 +52,41 @@ void Checkpoint() {
   assert(peer.Submit("Moon").submitted == 4);
 }
 
+std::string Vote() {
+  std::ifstream vote("vote", std::ios::binary);
+  vote.exceptions(std::ios::badbit | std::ios::failbit);
+  return std::string(std::istreambuf_iterator<char>{vote}, {});
+}
+
+void Reply(const std::string& bytes) {
+  std::ofstream notice("notice", std::ios::binary);
+  notice.exceptions(std::ios::badbit | std::ios::failbit);
+  notice << bytes;
+  notice.close();
+}
+
+// B prepared with ABC in Java. E can complete column BE in C++.
+void Grid() {
+  Disk disk;
+  const paxos::FamilyOptions options{"月", 4, 6, {7, 56}, {9, 18, 36}, "names/1"};
+  auto e = paxos::Driver::Reopen(options, disk);
+  const auto reply = e.Receive(1, Vote());
+  assert(e.GetStatus().promised == 2 && reply.ready.empty());
+  assert(reply.outgoing.at(0).to == 1);
+  Reply(reply.outgoing.front().bytes);
+}
+
 // Java saved B's promise on ABC. Take A's packet, save the second
 // vote in C++ and leave the announcement for C to relay in Java.
 void Ring() {
   Disk disk;
   auto b = paxos::ring::Unicast::Reopen({"moon", 1, 3}, disk);
   assert(b.GetStatus().pinned.ballot == 1 && b.GetStatus().accepted == 0);
-  std::ifstream vote("vote", std::ios::binary);
-  const std::string packet(std::istreambuf_iterator<char>{vote}, {});
-  const auto won = b.Receive(0, packet);
+  const auto won = b.Receive(0, Vote());
   assert(won.ready.at(0).command == std::string("星") + '\0');
   assert(won.outgoing.at(0).to == 2);
 
-  std::ofstream notice("notice", std::ios::binary);
-  notice.exceptions(std::ios::badbit | std::ios::failbit);
-  notice << won.outgoing.front().bytes;
-  notice.close();
+  Reply(won.outgoing.front().bytes);
 }
 
 void Exchange(std::size_t turn) {
@@ -96,6 +115,8 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   if (std::string_view(argv[1]) == "ring") {
     quorumkit::test::WithLock("votes.lock", false, Ring);
+  } else if (std::string_view(argv[1]) == "grid") {
+    quorumkit::test::WithLock("votes.lock", false, Grid);
   } else if (std::string_view(argv[1]) == "checkpoint") {
     quorumkit::test::WithLock("votes.lock", false, Checkpoint);
   } else {

@@ -1,5 +1,6 @@
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "handle.hpp"
 #include "quorumkit/paxos/driver.hpp"
@@ -8,6 +9,21 @@
 
 namespace quorumkit::paxos::java {
 namespace {
+
+// Each mask names the voters in one minimal set. C++ checks the policy
+// against the saved disk before the first packet leaves the replica.
+std::vector<uint64_t> Masks(bytes::Reader& in) {
+  const auto count = in.Number(4);
+  if (count == 0 || count > 64) {
+    throw bytes::InvalidPacket();
+  }
+
+  std::vector<uint64_t> masks(count);
+  for (auto& mask : masks) {
+    mask = in.Number();
+  }
+  return masks;
+}
 
 class Bridge final : public quorumkit::java::Handle {
  public:
@@ -85,30 +101,46 @@ class Bridge final : public quorumkit::java::Handle {
     kCreateWithCheckpoints,
     kReopenWithCheckpoints,
     kSaveCheckpoint,
-    kCatchUp
+    kCatchUp,
+    kCreateSets,
+    kReopenSets
   };
 
+  template <class Group>
+  Step Open(Group options, bytes::Reader& in, bool create) {
+    checkpoints_ = options.checkpoint_format.has_value();
+    if (in.Byte()) {
+      store_.image.emplace(in.data);
+    } else {
+      in.End();
+    }
+
+    driver_.emplace(create ? Driver::Create(std::move(options), store_) : Driver::Reopen(std::move(options), store_));
+    Step step;
+    step.restored = driver_->GetCheckpoint();
+    return step;
+  }
+
   Step Run(Op op, Peer peer, std::string_view request) {
+    if ((op == Op::kCreateSets || op == Op::kReopenSets) && !driver_) {
+      bytes::Reader in{request};
+      FamilyOptions group{in.Bytes(kMaxGroupBytes), peer, in.Number(), Masks(in), Masks(in)};
+      auto format = in.Bytes(kMaxFormatBytes);
+      if (!format.empty()) {
+        group.checkpoint_format = std::move(format);
+      }
+      return Open(std::move(group), in, op == Op::kCreateSets);
+    }
+
     const bool create = op == Op::kCreate || op == Op::kCreateWithCheckpoints;
     const bool reopen = op == Op::kReopen || op == Op::kReopenWithCheckpoints;
     if ((create || reopen) && !driver_) {
       bytes::Reader in{request};
       Options options{in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
-      checkpoints_ = op == Op::kCreateWithCheckpoints || op == Op::kReopenWithCheckpoints;
-      if (checkpoints_) {
+      if (op == Op::kCreateWithCheckpoints || op == Op::kReopenWithCheckpoints) {
         options.checkpoint_format = in.Bytes(kMaxFormatBytes);
       }
-
-      if (in.Byte()) {
-        store_.image.emplace(in.data);
-      } else {
-        in.End();
-      }
-
-      driver_.emplace(create ? Driver::Create(std::move(options), store_) : Driver::Reopen(std::move(options), store_));
-      Step step;
-      step.restored = driver_->GetCheckpoint();
-      return step;
+      return Open(std::move(options), in, create);
     }
 
     if (!driver_) {

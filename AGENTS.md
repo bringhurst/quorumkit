@@ -111,6 +111,9 @@ machine only after the vote survives a crash.
   Keep user codecs on the caller's side of `abd.Client`. Test cancellation
   both in the queue and during the first disk write.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
+  `paxos.PaxosGroup` opens the same log with `Paxos` counts or `VotingSets`.
+  Check `paxos.Header` against `cpp/src/paxos/group.cpp` and the native
+  bridge. `VotingSetsTest` lets a column finish a sale and stalls a takeover.
   `paxos.Replica` uses the machine's state codec for checkpoint groups.
   Publish the generation in Java before restoring the till or applying the
   suffix. Check both owners in `paxos.ExchangeTest`.

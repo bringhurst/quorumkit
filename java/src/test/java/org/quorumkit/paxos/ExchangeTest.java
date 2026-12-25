@@ -82,6 +82,50 @@ class ExchangeTest {
   }
 
   @Test
+  void completeTheColumnInCpp(@TempDir Path home) throws Exception {
+    var group =
+        new VotingSets("月", 6, List.of(56L, 7L), List.of(36L, 9L, 18L)).withCheckpoints("names/1");
+    var disk = Store.file(home.resolve("votes"));
+    var names =
+        StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name)
+            .snapshotsWith(Codec.utf8());
+    try (var a = group.create(0, Store.memory(), names);
+        var b = group.create(1, Store.memory(), names);
+        var c = group.create(2, Store.memory(), names)) {
+      var prepare = b.prepare();
+      b.receive(0, to(a.receive(1, to(prepare, 0)), 1));
+      b.receive(2, to(c.receive(1, to(prepare, 2)), 1));
+      var request = to(b.submit("星\0"), 4);
+      try (var e = group.create(4, disk, names)) {
+        assertEquals(0, e.status().promised());
+        Files.write(home.resolve("vote"), request);
+      }
+
+      exchange(home, "grid");
+      var vote = Files.readAllBytes(home.resolve("notice"));
+      try (var e = group.reopen(4, disk, names)) {
+        assertEquals(2, e.status().promised());
+        assertArrayEquals(vote, to(e.receive(1, request), 1));
+        var sale = b.receive(4, vote);
+        assertEquals("星\0", sale.applied().getFirst().command());
+        e.receive(1, to(sale, 4));
+        assertEquals(1, e.saveCheckpoint());
+      }
+    }
+    try (var e = group.reopen(4, disk, names)) {
+      assertEquals("星\0", e.readLocal());
+    }
+  }
+
+  private static byte[] to(Step<String, String> step, int peer) {
+    return step.outgoing().stream()
+        .filter(packet -> packet.to() == peer)
+        .findFirst()
+        .orElseThrow()
+        .bytes();
+  }
+
+  @Test
   void reopenTheTerminalVoterOnEachSideOfItsSave(@TempDir Path home) throws Exception {
     var ring = new Unicast("moon", 3);
     var disk = Store.file(home.resolve("votes"));

@@ -171,9 +171,14 @@ Paxos peers write down Steve, then crash the proposer before it hears
 the second vote.
 
 Start with [Paxos.majority](src/main/java/org/quorumkit/paxos/Paxos.java)
-or choose separate prepare and accept counts. Call `group.create` on a
-new store to save the peer's identity. After a crash, call `group.reopen`
-with the same store. A missing image stops recovery.
+or choose separate prepare and accept counts. To name the voters that
+must answer, [pull the plug on a column](../website/docs/java/grid.md).
+`VotingSets` and `Paxos` both implement `PaxosGroup`. Each works with a
+managed client, a step driver or a simulation.
+
+Call `group.create` on a new store to save the peer's identity. After a
+crash, call `group.reopen` with the same store. A missing image stops
+recovery.
 Use `Store.file(path)` for an atomic replacement on disk and `Store.memory()`
 for a simulation. A replica borrows the store from the first load through
 close. For a file named `votes`, leave `votes.lock` beside it. The lock

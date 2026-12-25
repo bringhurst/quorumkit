@@ -52,7 +52,7 @@ final class Service<S, R> {
 
   private record Turn<S, R>(@Nullable Call<S, R> call, Inbox.@Nullable Packet packet) {}
 
-  private final Paxos group;
+  private final PaxosGroup group;
   private final int peer;
   private final Transport transport;
   private final CompletableFuture<Boolean> started = new CompletableFuture<>();
@@ -67,7 +67,7 @@ final class Service<S, R> {
   private boolean more;
   private long retryAt;
 
-  private Service(Paxos group, int peer, Transport transport) {
+  private Service(PaxosGroup group, int peer, Transport transport) {
     this.group = group;
     this.peer = peer;
     this.transport = transport;
@@ -75,7 +75,11 @@ final class Service<S, R> {
   }
 
   static <S, C, R> Client<S, C, R> start(
-      Paxos group, int peer, StateMachine<S, C, R> machine, Transport transport, Open<S, R> open)
+      PaxosGroup group,
+      int peer,
+      StateMachine<S, C, R> machine,
+      Transport transport,
+      Open<S, R> open)
       throws IOException {
     if (peer < 0 || peer >= group.size()) {
       throw new IllegalArgumentException("Peer outside the Paxos group");
@@ -98,7 +102,7 @@ final class Service<S, R> {
     return new Client<>(service, machine.commands());
   }
 
-  Paxos group() {
+  PaxosGroup group() {
     return group;
   }
 

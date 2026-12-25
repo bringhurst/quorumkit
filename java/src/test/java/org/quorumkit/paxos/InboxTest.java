@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import org.jspecify.annotations.NullMarked;
@@ -118,7 +119,12 @@ class InboxTest {
 
   @Test
   void followOneCheckpointThroughBothQueues() throws IOException {
-    var shop = Paxos.majority("月", 2).withCheckpoints("売上/1");
+    followCheckpoint(Paxos.majority("月", 2));
+    followCheckpoint(new VotingSets("月", 2, List.of(3L), List.of(3L)));
+  }
+
+  private static void followCheckpoint(PaxosGroup group) throws IOException {
+    var shop = group.withCheckpoints("売上/1");
     var inbox = new Inbox(shop, System::nanoTime);
     try (var a = shop.create(0, Store.memory(), TILL);
         var b = shop.create(1, Store.memory(), TILL)) {

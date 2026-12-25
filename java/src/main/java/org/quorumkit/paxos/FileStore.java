@@ -29,7 +29,7 @@ final class FileStore implements Store {
 
   @Override
   public Optional<byte[]> load() throws IOException {
-    return file.recover(Paxos.MAX_GENERATION_BYTES);
+    return file.recover(Paxos.MAX_GENERATION_BYTES + Header.MAX_OVERHEAD);
   }
 
   @Override
