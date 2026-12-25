@@ -87,6 +87,78 @@ the new cashier needs? Peer zero. Try 3, 5 and 64 replies. Each iteration
 times the C call that checks the replies and selects one source for a
 single slot. The host already has the command bytes.
 
+## How often does a fast round save a trip?
+
+Ada wants *Steve*. Bo wants *Shirley*. Suppose B hears Bo first and
+the other four hear Ada first. Can Ada still win in two hops? Unplug E
+and try again. [Run both drawings](paxos_drawing.cpp):
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='Paxos(Fast|Classic)' --benchmark_min_time=0.25s \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true \
+  --benchmark_out=drawings.json --benchmark_out_format=json
+```
+
+Start with five fresh voters and one slot. A prepares with three
+promises. Finish the prepare and deliver any invitations before timing.
+At tick zero send the orders. Each hop takes one tick. Process ties in
+send order. Charge no virtual time for saves or computation. Stop the
+virtual clock when A learns the decision. Drain the rest of the packets
+and check that every live cashier learns the same name exactly once.
+
+- **PaxosClassic** sends one copy of each order to A. A gives the slot
+  to the first arrival. Three votes decide it. A learns at tick three.
+- **PaxosFast** sends one copy to each voter. Each saves the first order
+  and sends its vote to all four neighbors. Four matching votes let A
+  finish at tick two. A split can still give one customer four votes.
+- If A has no answer at tick four, start a fresh classic prepare. ABC
+  answer first. Allow two hops for promises and two more for votes.
+  A learns at tick eight. Count one recovery attempt for that drawing.
+
+Give Ada the counter alone in `Solo`. In `Race`, try all 32 ways the two
+customers can divide the five first votes. Repeat those same orders in `Offline`
+with E unplugged after setup. `Occasional` gives Bo one turn in 32. Run
+all 32 races among 992 solo orders. `Lost` starts like `Solo` and drops
+every vote report to A until recovery.
+
+| Fast workload | Drawings | Split votes | A learns fast | Recovery attempts |
+| --- | ---: | ---: | ---: | ---: |
+| Solo | 1 | 0 | 1 | 0 |
+| Occasional | 1,024 | 30 | 1,004 | 20 |
+| Race | 32 | 30 | 12 | 20 |
+| Offline | 32 | 28 | 4 | 28 |
+| Lost | 1 | 0 | 0 | 1 |
+
+Classic needed recovery only in `Lost`. The JSON gives the rates per
+drawing as `split_rate`, `fast_rate` and `recovery_rate`. These are
+frequencies in this workload. A real shop needs its own arrival data.
+
+Here are medians of five Release runs on Apple silicon. Each row shows
+mean work per drawing and two latency percentiles. Count every peer
+packet sent, even one we drop. Peak counts queued packets after drops.
+Count customer traffic separately at 64 bytes per copy (`client_copies`)
+plus any framing the host adds. No reply to the customer is timed.
+
+| Drawing | Packets | Peak | Wire bytes | Saves | Disk bytes | Tick p50 | Tick p99 | µs p50 | µs p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast Solo | 20 | 20 | 2,140 | 5 | 590 | 2 | 2 | 23.83 | 26.46 |
+| Classic Solo | 16 | 6 | 1,624 | 5 | 755 | 3 | 3 | 4.92 | 5.21 |
+| Fast Occasional | 20.63 | 20 | 2,202.19 | 5.20 | 613.05 | 2 | 8 | 24.00 | 62.75 |
+| Classic Occasional | 16 | 6 | 1,624 | 5 | 755 | 3 | 3 | 4.92 | 5.17 |
+| Fast Race | 40 | 20 | 4,130 | 11.25 | 1,327.5 | 8 | 8 | 62.42 | 67.17 |
+| Classic Race | 16 | 6 | 1,624 | 5 | 755 | 3 | 3 | 4.88 | 5.17 |
+| Fast Offline | 39.63 | 12 | 4,022.88 | 11 | 1,298 | 8 | 8 | 43.79 | 48.17 |
+| Classic Offline | 14 | 4 | 1,490 | 4 | 604 | 3 | 3 | 4.17 | 4.38 |
+| Fast Lost | 52 | 20 | 5,324 | 15 | 1,770 | 8 | 8 | 58.04 | 64.04 |
+| Classic Lost | 32 | 6 | 3,264 | 15 | 2,265 | 8 | 8 | 10.75 | 11.62 |
+
+The occasional race moves the fast drawing's 99th percentile from two
+ticks to eight. Even alone, Ada pays for 20 peer packets. The wall
+clock includes all the work through the last delivery and the checks,
+on one thread with memory stores. The JSON gives those times in
+nanoseconds. Actual network and disk delays depend on the host.
+
 ## What does one missing reply cost?
 
 A sends 64-byte orders to B. B votes for every order. Drop the last
