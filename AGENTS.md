@@ -25,7 +25,9 @@ machine only after the vote survives a crash.
   `Families.lean` names minimal prepare and accept sets with bit masks.
   `Families.intersect` finds a common voter. `History/Families.lean`
   traces a follower's vote to the owner's prepare. Both quorum rules
-  use `Protected.preserves` in `History/Agreement.lean`. Check each
+  use `Protected.preserves` in `History/Agreement.lean`. Follow a
+  named set through a checkpoint in `History/FamilyRecovery.lean`.
+  `Family.Mirrors.issue` checks each proposal against the full log. Check each
   failure set in `HistoryTests.Grid` and both choices in `HistoryTests.Columns`.
   `quorumkit_paxos_families_create` copies the masks and checks the policy
   once. `History.select_family_command` verifies the command lookup.
