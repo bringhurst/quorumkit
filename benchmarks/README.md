@@ -46,6 +46,36 @@ the new cashier needs? Peer zero. Try 3, 5 and 64 replies. Each iteration
 times the C call that checks the replies and selects one source for a
 single slot. The host already has the command bytes.
 
+## What does one missing reply cost?
+
+A sends 64-byte orders to B. B votes for every order. Drop the last
+acknowledgment. Keep C offline. Try the four cases in
+[`paxos_log.cpp`](paxos_log.cpp) with `--benchmark_filter=Paxos`.
+
+- **`PaxosRetry`** times one call at A. Count the packets and their bytes.
+- **`PaxosIdle`** calls `Retry()` at B, which has no proposals to send.
+- **`PaxosDuplicate`** delivers the last accept again at B. Count the
+  bytes B writes to disk and the size of its reply.
+- **`PaxosTakeover`** brings C up empty. Start the clock at `Prepare()`.
+  Stop when C has processed B's promise and saved its own votes. Count
+  bytes written by both peers and all packets through C's first accepts.
+
+The disks hold strings in memory. Times include encoding. The host
+pays for delivery and sync separately. The raw JSON records `packets`,
+`wire_bytes` and `disk_bytes` for the operations that count them.
+
+Here is a starting point from `b313acb` on Apple silicon. Times are the
+median of five Release runs with `--benchmark_min_time=0.15s`.
+
+| Orders | A retry | Retry bytes | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1.9 µs | 2,176 | 0.85 µs | 746 | 9.8 µs | 1,558 | 3,037 |
+| 256 | 62 µs | 69,632 | 13 µs | 21,826 | 298 µs | 43,718 | 91,573 |
+| 1,024 | 250 µs | 278,528 | 51 µs | 87,106 | 1,193 µs | 174,278 | 365,749 |
+
+A sent 2,048 packets for the longest log. B wrote 87,106 bytes to
+answer with 67. Its idle retry took about 2 ns at both lengths tested.
+
 ## Compare runs
 
 [Open the benchmark history](https://quorumkit.org/docs/benchmarks/)
