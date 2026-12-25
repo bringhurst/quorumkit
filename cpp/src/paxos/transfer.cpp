@@ -90,12 +90,17 @@ std::optional<Transfer> DecodeTransfer(const Options& options, std::string_view 
       return std::nullopt;
     }
 
+    // During takeover the ballot owner fetches a promised copy. During
+    // catch-up the owner serves its checkpoint to a learner.
     const auto owner = (request.copy.ballot - 1) % options.quorum.size;
-    if (kind == 0 && from == owner && request.copy.source == options.peer) {
+    if (owner != from && owner != options.peer) {
+      return std::nullopt;
+    }
+    if (kind == 0 && request.copy.source == options.peer) {
       in.End();
       return request;
     }
-    if (kind != 1 || from != request.copy.source || owner != options.peer) {
+    if (kind != 1 || from != request.copy.source) {
       return std::nullopt;
     }
 

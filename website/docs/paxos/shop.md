@@ -82,7 +82,8 @@ writer per store.
 - Call `Retry()` again when the host's timer expires. A leader repeats
   accepts and decisions. A proposer waiting for promises tries a higher
   ballot. During a transfer it asks for missing votes or checkpoint bytes.
-  A follower waits for a packet or a call to `Prepare()`.
+  A follower can [ask a leader for a gap](./power.md#can-c-catch-up-without-an-election)
+  with `CatchUp(peer)`.
 
 What if B saves Steve and loses the reply? A sends the same accept
 again. B checks its promise and looks up the slot. A matching ballot

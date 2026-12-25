@@ -191,6 +191,14 @@ class Driver {
   // Drop malformed packets, packets for other groups and sender mismatches.
   [[nodiscard]] Step Receive(Peer authenticated_sender, std::string_view packet);
 
+  // A follower asks one peer for the next gap, up to kSendWindow slots.
+  // Only a leader answers. Apply each reply and ask again after progress.
+  // Retry repeats a missing checkpoint page. CatchUp starts a fresh request
+  // and can change sources. Neither call gives a learner a ballot.
+  // A full live window needs a local checkpoint before the next request.
+  // Throws LogFull in that case. Returns no packet at the last legal slot.
+  [[nodiscard]] Step CatchUp(Peer source);
+
   // Retry a missing page of votes or checkpoint bytes. Call Prepare to
   // change sources. Without a quorum of replies, Retry starts a higher ballot
   // and can throw BallotsExhausted. A leader sends up to kSendWindow live

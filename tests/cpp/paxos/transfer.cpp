@@ -113,6 +113,43 @@ void VotePages() {
   assert(std::get<Marker>(row.votes.at(300).entry).origin == 2);
 }
 
+void LearnerRequests() {
+  Message missing{Kind::kMissing, 0, 1};
+  missing.last = kSendWindow;
+  const auto wire = EncodeMessage(kC, missing);
+  const auto gap = DecodeMessage(kB, 2, wire).value();
+  assert(gap.slot == 1 && gap.last == kSendWindow);
+  assert(!DecodeMessage(kB, 0, wire));
+  assert(!DecodeMessage(kB, 2, wire + "x"));
+  assert(!DecodeMessage(kB, 2, wire, "till/1"));
+  for (size_t n = 0; n < wire.size(); ++n) {
+    assert(!DecodeMessage(kB, 2, wire.substr(0, n)));
+  }
+
+  missing.last = kSendWindow + 1;
+  assert(!DecodeMessage(kB, 2, EncodeMessage(kC, missing)));
+  missing.slot = 0;
+  missing.last = 1;
+  assert(!DecodeMessage(kB, 2, EncodeMessage(kC, missing)));
+  missing.slot = 2;
+  assert(!DecodeMessage(kB, 2, EncodeMessage(kC, missing)));
+  missing.slot = 1;
+  missing.ballot = 3;
+  assert(!DecodeMessage(kB, 2, EncodeMessage(kC, missing)));
+
+  Message offer{Kind::kOffer, 2};
+  assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer, "till/1"), "till/1"));
+  const Pinned till(1, 2, 5, {kLastSlot, "Ada"});
+  offer.copy = till.Id();
+  const auto packet = EncodeMessage(kB, offer, "till/1");
+  assert(DecodeMessage(kC, 1, packet, "till/1").value().copy == till.Id());
+  assert(!DecodeMessage(kC, 0, packet, "till/1"));
+  assert(!DecodeMessage(kC, 1, packet, "till/2"));
+  assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer)));
+  offer.ballot = 3;  // C owns this ballot. B cannot offer it to C.
+  assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer, "till/1"), "till/1"));
+}
+
 void ReplaceDuringTransfer() {
   std::string receipts(2 * kChunkBytes + 1, 'a');
   receipts[kChunkBytes] = '\0';
@@ -221,6 +258,7 @@ void Size(size_t length) {
 int main() {
   quorumkit::paxos::PromisedCopy();
   quorumkit::paxos::VotePages();
+  quorumkit::paxos::LearnerRequests();
   quorumkit::paxos::ReplaceDuringTransfer();
   quorumkit::paxos::ChangeBallot();
   quorumkit::paxos::Damage();

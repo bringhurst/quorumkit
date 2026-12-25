@@ -64,6 +64,19 @@ void LastTicket() {
   assert(back.GetStatus().delivered == kLastSlot);
 }
 
+void LastRequest() {
+  const Options learner{"moon", 1, {3, 2, 2}, "name/1"};
+  const Options owner{"moon", 0, learner.quorum, "name/1"};
+  Notebook disk;
+  disk.image = EncodeGeneration(learner, "name/1", 10, {kLastSlot - 1, "Ada"}, {4, {}});
+  auto b = Driver::Reopen(learner, disk);
+  const auto gap = DecodeMessage(owner, 1, To(b.CatchUp(0), 0), "name/1").value();
+  assert(gap.slot == kLastSlot && gap.last == kLastSlot);
+  const auto sold = EncodeMessage(owner, {Kind::kDecision, 4, kLastSlot, "Bo"}, "name/1");
+  assert(b.Receive(0, sold).ready.at(0).command == "Bo");
+  assert(b.CatchUp(0).outgoing.empty());
+}
+
 void LateCashier() {
   const Options first{"moon", 0, {3, 2, 2}, "name/1"};
   const Options second{"moon", 1, first.quorum, "name/1"};
@@ -103,5 +116,6 @@ void LateCashier() {
 int main() {
   quorumkit::paxos::test::OneMoreSale();
   quorumkit::paxos::test::LastTicket();
+  quorumkit::paxos::test::LastRequest();
   quorumkit::paxos::test::LateCashier();
 }

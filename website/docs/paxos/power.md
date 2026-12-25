@@ -114,6 +114,41 @@ packet buffers. B can keep using its newer state while C copies the old
 one. Losing the pin on restart can force a fresh prepare. This test drives
 the transfer code directly and chooses when to replace the source.
 
+## Can C catch up without an election?
+
+C has applied slot 1. The decision for slot 4 arrives. A is still taking
+orders. What should C ask for?
+
+```sh
+cmake --build build/drawing --target paxos_catch_up
+./build/drawing/paxos_catch_up
+```
+
+In [the first drawing][gap], C calls `CatchUp(0)` to ask A for slots
+2 and 3. A sends the two decisions to C. Lose slot 2 and deliver slot 3
+twice. The next request asks for slot 2 alone. It releases three results:
+an empty command, a read marker and Bo's sale. A has only voted for the
+next order. C gets no decision for it.
+
+Now restart C. Its votes survived. The decisions in memory are gone.
+Call `CatchUp` again, even if A once heard that C had every decision.
+Only a leader answers. A can send up to 256 decisions through the first
+gap. A stops at the first slot it hasn't chosen in its ballot. Process
+the replies and ask again after progress or a timeout. A quiet peer
+can also mean a lost packet. Use a read barrier for a fresh read.
+
+What if A has erased slot 1? A offers a checkpoint. C asks for one page
+at a time. `Retry()` repeats the current page request. `CatchUp` starts
+a new request and can name another peer. A shares one pinned copy among
+learners. If a newer offer displaces the copy mid-transfer, start again.
+A learner with a full live window must save its own applied prefix before
+asking for more.
+
+C saves the copy with its own promise and later votes. Restore the till
+before applying `Step.ready`. See `InFlight()` for a sale that arrives
+before the copy. C stays a follower. Taking over still needs a prepare
+quorum. Both cases use the [same installation rule][installation].
+
 ## What if the last vote is on page three?
 
 B has a checkpoint through slot 1 and another 513 votes. Only the last
@@ -307,6 +342,8 @@ compares each applied order with that history. Try dropping `--long`
 for the 197-slot run in the regular test suite.
 
 [windows]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/windows.cpp
+[gap]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/catch_up.cpp
+[installation]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Compaction.lean
 [pages]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/pages.cpp
 [oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp
 [broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle_test.cpp
