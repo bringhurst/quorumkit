@@ -34,6 +34,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
   private final Store store;
+  private final StoreLease lease;
   private final StateMachine<S, C, R> machine;
   private S state;
   private Status status;
@@ -49,10 +50,16 @@ public final class Replica<S, C, R> implements AutoCloseable {
     this.store = store;
     this.machine = machine;
     state = machine.initialState();
-    var request = openRequest(group, store);
-
     handle = NativeHandle.paxos();
     try {
+      lease = new StoreLease(store);
+    } catch (IOException | RuntimeException | Error failure) {
+      handle.close();
+      throw failure;
+    }
+
+    try {
+      var request = openRequest(group, store);
       var reply = handle.call(create ? CREATE : REOPEN, peer, request);
       var image = bytes(reply);
       if (image.length != 0) {
@@ -60,8 +67,16 @@ public final class Replica<S, C, R> implements AutoCloseable {
       }
       status = readStatus(reply);
     } catch (IOException | RuntimeException | Error failure) {
-      handle.close();
+      release(handle, lease);
       throw failure;
+    }
+  }
+
+  private static void release(NativeHandle handle, StoreLease lease) {
+    try {
+      handle.close();
+    } finally {
+      lease.close();
     }
   }
 
@@ -192,7 +207,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
       return new Step<>(slot, outgoing, applied, more);
     } catch (IOException | RuntimeException | Error failure) {
       closed = true;
-      handle.close();
+      release(handle, lease);
       throw failure;
     }
   }
@@ -226,7 +241,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
     if (!closed) {
       checkOpen();
       closed = true;
-      handle.close();
+      release(handle, lease);
     }
   }
 }

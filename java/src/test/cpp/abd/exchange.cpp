@@ -1,9 +1,7 @@
-#include <fcntl.h>
-#include <unistd.h>
+#include "../exchange.hpp"
 
 #include <array>
 #include <cassert>
-#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -67,18 +65,5 @@ void Exchange(size_t turn) {
 
 int main(int argc, char** argv) {
   assert(argc == 2);
-  const int file = open("lock", O_RDWR);
-  assert(file >= 0);
-  struct flock lock{};
-  lock.l_type = F_WRLCK;
-  lock.l_whence = SEEK_SET;
-
-  const int result = fcntl(file, F_SETLK, &lock);
-  if (std::string_view(argv[1]) == "locked") {
-    assert(result == -1 && (errno == EACCES || errno == EAGAIN));
-  } else {
-    assert(result == 0);
-    Exchange(std::stoul(argv[1]));
-  }
-  assert(close(file) == 0);
+  quorumkit::test::TakeTurn("lock", argv[1], Exchange);
 }

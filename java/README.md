@@ -156,7 +156,10 @@ or choose separate prepare and accept counts. Call `group.create` on a
 new store to save the peer's identity. After a crash, call `group.reopen`
 with the same store. A missing image stops recovery.
 Use `Store.file(path)` for an atomic replacement on disk and `Store.memory()`
-for a simulation. Keep a single writer and the same store for every restart.
+for a simulation. A replica borrows the store from the first load through
+close. For a file named `votes`, leave `votes.lock` beside it. The lock
+survives image replacement. Every process must use the same path and
+honor the lock. Never give a second machine a copy of the peer identity.
 
 The [Paxos peer](src/main/java/org/quorumkit/paxos/Replica.java) runs on
 one platform thread. Choose when to call `prepare` and `retry`. Deliver
