@@ -65,6 +65,58 @@ to pick the two quorum sizes. For five cashiers, try three promises and
 three votes. Which rule would you use if the cashier running the drawing
 lost power every few minutes?
 
+## What if A and D share a power cord?
+
+The shop adds a sixth cashier. Put A, B and C upstairs. Put D, E and F
+downstairs. Ask either floor for promises. Let two cashiers in the same
+column choose a name. That's three possible pairs: AD, BE and CF.
+
+```text
+A  B  C
+D  E  F
+```
+
+Pull the plug on AD. Can B finish a sale in the current ballot? Can B
+start a new ballot? Try the same questions with A and B away.
+
+```sh
+lake build QuorumKit.Paxos.Families
+lake env lean --run examples/paxos/Grid.lean
+```
+
+```text
+Closed AD: prepare=false accept=true
+Closed AB: prepare=true accept=true
+Closed ABC: prepare=true accept=false
+some { ballot := 2, value := "Ada" }
+```
+
+BE and CF survive the first outage. Both floors lost a cashier. The
+second outage leaves DEF and CF. Losing the whole top floor leaves
+one way to prepare and no way to choose a new order.
+
+Look at [the last drawing][grid]. B and E saved Ada at ballot 1.
+The cashier asks DEF at ballot 2. Only E reports Ada. What makes that
+one answer enough? Every floor meets every pair. E's vote rules out
+an empty slot. Try adding AB to the pairs. DEF could miss both votes.
+
+This is the grid in [Flexible Paxos, §4.3, Figure 3b][flex] with six
+cashiers. The [Lean rule][families] lists each minimal set as a mask.
+A is bit zero. AD is `1 + 8`. Keep the masks in increasing order and
+leave out supersets. Each phase allows 1 to 64 masks over the same 1 to
+64 peers. `Families.intersect` finds a common voter in any two sets of
+answers that pass their respective phases.
+
+[Check all 64 outages][grid-tests]. The calculation asks which voting
+sets survive. A sale also needs a live proposer with a prepared ballot,
+working disks and delivery of the required packets. A driver that saves
+its own vote needs the proposer's disk even when another pair votes.
+The native log uses count thresholds. This example runs in Lean.
+
+[grid]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/Grid.lean
+[families]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Families.lean
+[grid-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Grid.lean
+
 ## What if somebody reports a higher vote?
 
 Suppose Ada won ballot 1. B reports Ada at 1. D reports a vote from

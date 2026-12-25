@@ -22,6 +22,9 @@ machine only after the vote survives a crash.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.
+  `Families.lean` names minimal prepare and accept sets with bit masks.
+  `Families.intersect` finds a common voter. Check each failure set in
+  `HistoryTests.Grid`. Keep count thresholds on their own fast path.
   `Steps.lean` models saves and restarts. `Reachable.lean` builds an
   `Execution` from those steps. Compare `HistoryTests/Takeover.lean` with
   `HoleBeforeAChosenSlot` in `tests/cpp/paxos/driver_smoke.cpp`.

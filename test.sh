@@ -16,6 +16,7 @@ lake build HistoryTests
 lake env lean -DwarningAsError=true tests/lean/client_history.lean
 lake env lean -DwarningAsError=true examples/abd/Sign.lean
 lake env lean -DwarningAsError=true examples/paxos/Drawing.lean
+lake env lean -DwarningAsError=true --run examples/paxos/Grid.lean
 lake env lean -DwarningAsError=true examples/raft/FirstVote.lean
 lake env lean -DwarningAsError=true examples/recipes/Revision.lean
 
