@@ -35,7 +35,9 @@ machine only after the vote survives a crash.
   `java/native/ffi/` owns the reply buffer contract. Each protocol decodes
   its own events. Keep application code outside the native call.
 - `org.quorumkit.machine` holds Java codecs and the application rule.
-  `org.quorumkit.raft` and `org.quorumkit.paxos` run it on their own logs.
+  `org.quorumkit.abd` uses the codec for one register value. Stage the image
+  in `java/native/abd/` and save it from Java before releasing the step.
+  `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
 
 ## Write for the next reader

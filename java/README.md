@@ -80,6 +80,41 @@ advances virtual time. Repeat the seed and calls to replay the packet schedule.
 [SimulationTest](src/test/java/org/quorumkit/raft/SimulationTest.java) covers lost
 leaders, partitions, stale terms, snapshot transfer and membership changes.
 
+## Ask for the current name
+
+How can Bo finish Ada's write? [Run a read that writes back](../website/docs/abd/index.md).
+For one door, a read can finish in the call that starts it.
+
+```java
+import org.quorumkit.abd.Abd;
+import org.quorumkit.abd.Store;
+import org.quorumkit.machine.Codec;
+
+class Sign {
+  public static void main(String[] args) throws Exception {
+    var sign = Abd.singleWriter("door", 1, 0);
+    try (var peer = sign.create(0, Store.inMemory(), "Moon", Codec.utf8())) {
+      var receipt = peer.beginWrite("Steve").written().orElseThrow();
+      var answer = peer.beginRead().read().orElseThrow();
+      System.out.println(receipt.tag().equals(answer.tag()));
+      System.out.println(answer.value());
+    }
+  }
+}
+```
+
+With several doors, keep the request number in `step.started()`. Send
+each `step.outgoing()` packet to its destination. Call `receive` there
+with the authenticated sender. Keep serving the other doors while a
+local call waits. On timeout, `retry()` repeats the same request. Only
+`step.read()` and `step.written()` can give you the answer.
+
+Use a separate [store](src/main/java/org/quorumkit/abd/Store.java) for
+each peer. Save one complete generation before returning. A failed save
+stops the handle. Call `reopen` with the same group, original initial
+bytes and encoding after checking that the disk survived. An interrupted
+write can still take effect. A second `beginWrite` creates a new order.
+
 ## Try the same sale on Paxos
 
 Give [two tills](../website/docs/java/two-tills.md) the same
