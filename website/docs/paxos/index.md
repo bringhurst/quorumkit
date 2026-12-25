@@ -134,6 +134,26 @@ messages, durable saves and a fixed policy. A restart leaves the last
 saved image in place. The model lets the owner pick genuine promises
 separately for each slot. It makes no timing or progress guarantee.
 
+### What if E has already erased the vote?
+
+[Run the drawing again][columns]. This time E saves Ada's receipt in a
+checkpoint through slot one before answering the prepare. DEF now
+reports three empty vote tables. Where can E put Bo?
+
+E's reply closes slot one. E has to start with the saved till. The
+first free slot is two. Follow [the recovery proof][family-recovery]
+from `Mirrors.install` through `Mirrors.promise` to `Mirrors.issue`.
+Every successful save has a matching step in the full log. Above the
+greatest reported cut, the replies give exactly the votes that the
+full log would show. A delayed reply carries its own cut.
+
+The proof assumes each checkpoint came from applying a consecutive
+chosen prefix. `Printed.same_cut` shows why two cashiers get the same
+till at the same cut. This needs the same initial state and a
+deterministic application rule at both tills.
+
+[family-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/FamilyRecovery.lean
+
 ### Can we check the masks another way?
 
 On three peers there are seven nonempty sets of voters. A prepare

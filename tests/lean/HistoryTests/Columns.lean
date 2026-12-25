@@ -1,4 +1,4 @@
-import QuorumKit.Paxos.History.Families
+import QuorumKit.Paxos.History.FamilyRecovery
 
 /-!
 # Who carries Ada from BE to CF?
@@ -90,5 +90,54 @@ example : ada.value = recovered.value := by
     simp at member
     rcases member with rfl | rfl <;> decide
   exact takeover.agreement earlier later
+
+-- This time E saves the till before promising ballot five. What can
+-- the next cashier learn from E's empty slot?
+private def paid : Checkpoint String := ⟨1, "Ada"⟩
+private def name (_ value : String) := value
+private def disk (p : Peer) := History.trim ⟨0, "Moon"⟩ (be p).disk
+private def closed := Mirrors.write disk 4 ((disk 4).install paid)
+
+private theorem printed : Printed grid be name "Moon" paid := by
+  refine ⟨["Ada"], rfl, ?_⟩
+  intro i value found
+  cases i with
+  | zero =>
+    simp at found
+    subst value
+    refine ⟨1, [1, 4], by decide, ?_⟩
+    intro p present
+    simp at present
+    rcases present with rfl | rfl <;> exact List.mem_cons_self
+  | succ i => simp at found
+
+private theorem checkpoint : Mirrors grid owner name "Moon" closed be :=
+  (Mirrors.start first name "Moon").install 4 printed
+
+example : (closed 4).suffix.accepted 1 = none ∧ (closed 4).accept 1 ⟨5, "Bo"⟩ = none := by decide
+
+private def ask (disks : Peer → Compact String String) (p : Peer) :=
+  Mirrors.write disks p (((disks p).prepare 5).getD (disks p))
+
+private def ready := ask (ask (ask closed 4) 3) 5
+private def rows : History.Replies String := [(3, {}), (4, (be 4).disk), (5, {})]
+private def cuts (p : Peer) := (closed p).checkpoint
+private def bo : Vote String := ⟨5, "Bo"⟩
+
+-- Only E reports a cut. Slot two is the first place Bo can go.
+example : ∃ full, Mirrors grid owner name "Moon"
+    (Mirrors.write ready 4 (((ready 4).accept 2 bo).getD (ready 4)))
+    (save downstairs 4 { downstairs 4 with disk := full, votes := (2, bo) :: (downstairs 4).votes }) := by
+  have one : Mirrors grid owner name "Moon" (ask closed 4) e :=
+    checkpoint.promise (b := 5) (by decide) rfl
+  have two : Mirrors grid owner name "Moon" (ask (ask closed 4) 3) de :=
+    one.promise (b := 5) (by decide) rfl
+  have three : Mirrors grid owner name "Moon" ready downstairs :=
+    two.promise (b := 5) (by decide) rfl
+
+  refine three.issue (rows := rows) (copies := cuts) (fresh := "Bo") (by decide) rfl ?_ (by decide) rfl rfl
+  intro row present
+  simp [rows] at present
+  rcases present with rfl | rfl | rfl <;> exact List.mem_cons_self
 
 end HistoryTests.Columns
