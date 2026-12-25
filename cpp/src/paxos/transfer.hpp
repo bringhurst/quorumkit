@@ -15,17 +15,6 @@ namespace quorumkit::paxos {
 // generation from the promise and pin its bytes for that ballot.
 inline constexpr uint32_t kChunkBytes = 64 * 1024;
 
-struct CopyId {
-  Peer source;
-  Ballot ballot;
-  uint64_t generation;
-  Slot cut;
-  uint32_t size;
-  uint32_t checksum;
-
-  bool operator==(const CopyId&) const = default;
-};
-
 struct Fetch {
   CopyId copy;
   uint32_t offset;

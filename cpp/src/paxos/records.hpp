@@ -59,17 +59,32 @@ Generation RecoverGeneration(const Options& options, std::string_view format, st
 
 enum class Kind : uint8_t { kPrepare, kPromise, kAccept, kAccepted, kDecision, kPreempted };
 
+// One checkpoint offered by one promise. The source and ballot also
+// identify the only peers that can serve and fetch its pages.
+struct CopyId {
+  Peer source;
+  Ballot ballot;
+  uint64_t generation;
+  Slot cut;
+  uint32_t size;
+  uint32_t checksum;
+
+  bool operator==(const CopyId&) const = default;
+};
+
 struct Message {
   Kind kind;
   Ballot ballot;
   Slot slot = 0;
   Entry entry = {};
   Votes votes = {};
+  std::optional<CopyId> copy = std::nullopt;
 };
 
 std::string EncodeImage(const Options& options, const Disk& disk);
 Disk Recover(const Options& options, std::string_view image);
-std::string EncodeMessage(const Options& options, const Message& message);
-std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet);
+std::string EncodeMessage(const Options& options, const Message& message, std::string_view format = {});
+std::optional<Message> DecodeMessage(const Options& options, Peer from, std::string_view packet,
+                                     std::string_view format = {});
 
 }  // namespace quorumkit::paxos
