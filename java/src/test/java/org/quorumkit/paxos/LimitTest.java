@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.paxos.LimitException.Limit;
+import org.quorumkit.shop.ShopNetwork;
 
 @NullMarked
 class LimitTest {
@@ -23,6 +24,30 @@ class LimitTest {
     record.putInt(10).put("PaxosDisk1".getBytes(UTF_8)).putInt(4).put("moon".getBytes(UTF_8));
     record.putLong(1).putLong(1).putLong(1).putLong(0);
     record.putLong(promise).putInt(votes);
+  }
+
+  @Test
+  void aManagedRefusalLeavesTheCashierOpen() throws IOException {
+    var network = new ShopNetwork();
+
+    for (var limit : Limit.values()) {
+      var disk = Store.memory();
+      if (limit == Limit.BALLOTS) {
+        var record = ByteBuffer.allocate(66);
+        header(record, -1L, 0);
+        disk.save(record.array());
+      } else {
+        var record = ByteBuffer.allocate(66 + 21);
+        header(record, 1, 1);
+        record.putLong(65536).putLong(1).put((byte) 1).putInt(0);
+        disk.save(record.array());
+      }
+
+      try (var peer = Paxos.majority("moon", 1).reopenClient(0, disk, NAMES, network)) {
+        assertEquals(limit, assertThrows(LimitException.class, () -> peer.submit("Steve")).limit());
+        assertEquals(limit, assertThrows(LimitException.class, peer::readWithQuorum).limit());
+      }
+    }
   }
 
   @Test

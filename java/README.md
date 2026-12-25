@@ -144,6 +144,13 @@ A copy of the directory could reserve the same number on a second host.
 
 ## Try the same sale on Paxos
 
+[Run two cashiers](../website/docs/java/cashiers.md) on separate platform
+threads. Open each with `group.createClient`. Use `group.reopenClient`
+after a restart. `client.submit(order)` returns the applied result.
+`client.readWithQuorum()` waits for a fresh marker. Pass a `Duration`
+to either call to set the time available. Both allow five seconds by
+default. Save the original order for a retry after `OutcomeUnknownException`.
+
 [Ask for the balance](../website/docs/java/balance.md) while the old
 leader is cut off. `beginReadBarrier()` marks a new slot. Keep its
 `startedRead()` ticket. Wait for `readThrough(ticket)` to return the
