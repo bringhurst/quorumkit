@@ -23,6 +23,7 @@ module.exports = {
         'java/lost-receipt',
         'java/retry',
         'java/balance',
+        'java/cashiers',
         'java/restart',
         'java/cover',
         'java/printer',

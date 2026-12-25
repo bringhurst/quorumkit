@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.OptionalInt;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
+import org.quorumkit.transport.Transport;
 
 /// Who can paint the sign? Choose [#singleWriter] for one cashier or [#multiWriter] to let any
 /// cashier write. Each peer can read the sign and help copy the answer to a majority.

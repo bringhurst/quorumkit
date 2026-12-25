@@ -1,7 +1,10 @@
 /// Can the shop recover a sale after losing the receipt? Give each peer its own [Store]. Run one
 /// drawing in slot 1 or use the prepared ballot for a whole log.
 ///
-/// Start with [Paxos#majority]. Call [Replica#prepare] on one peer. Deliver the packets in each
+/// Start with [Paxos#majority]. Open a [Client] with [Paxos#createClient] at each peer. Send orders
+/// to one cashier with [Client#submit]. Ask for the balance with [Client#readWithQuorum].
+///
+/// To drive the steps yourself, call [Replica#prepare] on one peer. Deliver the packets in each
 /// [Step] to [Replica#receive] on their destinations. Once the proposer becomes a leader, it can
 /// [submit orders][Replica#submit]. A customer can collect a receipt when the matching order
 /// appears in [Step#applied]. Use unique order numbers to recognize retries.

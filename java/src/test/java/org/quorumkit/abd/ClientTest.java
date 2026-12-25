@@ -22,6 +22,7 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.quorumkit.machine.Codec;
+import org.quorumkit.transport.Transport;
 
 @NullMarked
 @Timeout(15)

@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.StateMachine;
+import org.quorumkit.transport.Transport;
 
 /// How many replies does the cashier need? With five peers, four promises let a leader choose each
 /// order with two votes. Every set of four includes someone from any pair of voters.
@@ -56,6 +57,43 @@ public record Paxos(String group, int size, int prepareCount, int acceptCount) {
   public static Paxos majority(String group, int size) {
     int count = size / 2 + 1;
     return new Paxos(group, size, count, count);
+  }
+
+  /// Open a new peer on its own platform thread. The first caller starts a ballot. Keep the store
+  /// and transport available until the client closes.
+  ///
+  /// @param <S> application state
+  /// @param <C> command type
+  /// @param <R> receipt type
+  /// @param peer local peer number
+  /// @param store empty disk to borrow
+  /// @param machine deterministic rule shared by the group
+  /// @param transport authenticated routes for this group
+  /// @return a client ready to serve calls and packets
+  /// @throws IOException if opening or saving the disk failed
+  public <S, C, R> Client<S, C, R> createClient(
+      int peer, Store store, StateMachine<S, C, R> machine, Transport transport)
+      throws IOException {
+    return Service.start(this, peer, machine, transport, rule -> create(peer, store, rule));
+  }
+
+  /// Restart a managed peer with its original disk. A takeover can recover a sale whose receipt was
+  /// lost before the restart.
+  ///
+  /// @param <S> application state
+  /// @param <C> command type
+  /// @param <R> receipt type
+  /// @param peer local peer number
+  /// @param store original disk to borrow
+  /// @param machine original application rule
+  /// @param transport authenticated routes for this group
+  /// @return a client ready to serve calls and packets
+  /// @throws IOException if opening or reading the disk failed
+  /// @throws IllegalStateException for a missing, damaged or foreign image
+  public <S, C, R> Client<S, C, R> reopenClient(
+      int peer, Store store, StateMachine<S, C, R> machine, Transport transport)
+      throws IOException {
+    return Service.start(this, peer, machine, transport, rule -> reopen(peer, store, rule));
   }
 
   /// Create a new peer on the calling platform thread. Save the group and peer identity in an empty
