@@ -1,0 +1,51 @@
+plugins {
+    id 'java-library'
+    alias(libs.plugins.errorProne)
+    alias(libs.plugins.shadow)
+    alias(libs.plugins.spotbugs)
+    alias(libs.plugins.spotless)
+}
+
+group = 'org.quorumkit'
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(libs.versions.java.get())
+    withSourcesJar()
+    withJavadocJar()
+}
+
+// Compile the shop's till and instrumentation with their tests. Keep both out of the library.
+sourceSets.test.java.srcDir('examples')
+
+// Read the same Moon roster and signed votes as the C tests.
+processTestResources {
+    from('../../tests/c/bpcon') {
+        include 'moon.keys', 'moon.votes'
+    }
+}
+
+dependencies {
+    implementation libs.jackson
+
+    testImplementation platform(libs.junit.bom)
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.launcher
+
+    testImplementation platform(libs.opentelemetry.bom)
+    testImplementation libs.opentelemetry.api
+    testImplementation libs.opentelemetry.sdk.testing
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+// Applied scripts cannot import plugin classes from this build's classpath.
+ext.javaBlockFormat = com.diffplug.gradle.spotless.JavaExtension
+apply from: 'gradle/quality.gradle'
+apply from: 'gradle/native.gradle'
+apply from: 'gradle/standalone.gradle'

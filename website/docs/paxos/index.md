@@ -187,7 +187,7 @@ checks that copying from that peer gives the proposed command. Destroy
 the handle on the same thread when the group closes.
 
 [grid-c]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/grid.c
-[families-c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos.h
+[families-c]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h
 [family-lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Native.lean
 [columns]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Columns.lean
 [family-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Families.lean

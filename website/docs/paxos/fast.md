@@ -314,11 +314,11 @@ and tries selling the drawing twice. Each fails a different check.
 
 [observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/fast_replay.cpp
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Fast.lean
-[peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/fast/drawing.hpp
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/paxos/fast/drawing.hpp
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/fast/drawing.cpp
-[records]: https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/fast/records.cpp
+[records]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/fast/records.cpp
 [caller]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/fast.c
-[header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/fast.h
+[header]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos/fast.h
 [binding]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Native/Fast.lean
 [lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Fast/Native.lean
 [replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/FastDrawing.lean

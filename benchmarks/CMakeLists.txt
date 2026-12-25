@@ -9,7 +9,7 @@ add_executable(quorumkit_benchmarks
   paxos_save.cpp
 )
 
-target_include_directories(quorumkit_benchmarks PRIVATE ../cpp/src/paxos)
+target_include_directories(quorumkit_benchmarks PRIVATE ../api/cpp/src/paxos)
 target_link_libraries(quorumkit_benchmarks PRIVATE
   QuorumKit::Abd QuorumKit::PaxosC QuorumKit::Paxos QuorumKit::FastPaxos
   QuorumKit::RaftCore QuorumKit::Raft

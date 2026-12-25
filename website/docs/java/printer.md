@@ -97,7 +97,7 @@ Expiry handles the laptop that never comes back.
 
 Run `Tree.stateMachine()` on each replica. Pass a quick lookup of the current
 leader to `Coordination.serve` in place of the simulation. The service
-implements [Coordination.Endpoint](https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/coordination/Coordination.java).
+implements [Coordination.Endpoint](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/coordination/Coordination.java).
 A remote client needs only Java and an endpoint that carries one JSON
 request and reply, passes on the remaining timeout and respects
 interruption. Authenticate callers and restrict each to its own session.

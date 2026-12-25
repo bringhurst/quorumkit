@@ -89,7 +89,7 @@ cmake --build build/drawing --target paxos_generation
 ./build/drawing/paxos_generation
 ```
 
-[The disk codec](https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/records.cpp)
+[The disk codec](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/records.cpp)
 packs one generation into one file. The first part names `PaxosDisk2`,
 the group, the three quorum numbers, the peer and the application
 format. Then come the generation number, promise, cut and application
@@ -128,7 +128,7 @@ offset. Both directions check the group, voting policy, application format
 and authenticated sender. Transfer packets use `PaxosCopy1` for counts
 and `SetPaxosCopy1` for named sets.
 
-[The receiver](https://github.com/bringhurst/quorumkit/blob/master/cpp/src/paxos/transfer.cpp)
+[The receiver](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/transfer.cpp)
 asks for one page of up to 64 KiB at a time. It ignores duplicates, gaps
 and replies from an earlier ballot. A missing page leaves the request
 unchanged. An empty till takes one empty reply. A failed final checksum

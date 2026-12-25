@@ -13,7 +13,7 @@ keeps the first spelling. A [cashier][cashiers] takes the order. The
 [printer] gives Ada one copy, even if the caller asks twice. Which of
 those three jobs needs to know how many votes it takes to sell a name?
 
-Save this as `CounterSale.java` in `java/`. Use the [same tools](./first-order.md#open-for-business)
+Save this as `CounterSale.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
 as before. The build puts the example classes with their tests.
 
 ```sh
@@ -121,8 +121,8 @@ Try switching just the sign to `Cashiers.sign(replica)`. Give it a Raft
 replica whose state is the current name. The adapter takes a quorum read.
 The same checkout can still use either book.
 
-[checkout]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/Checkout.java
-[cashiers]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/Cashiers.java
-[printer]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/ReceiptPrinter.java
-[tests]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/shop/CheckoutTest.java
-[guide]: https://github.com/bringhurst/quorumkit/blob/master/java/test-guide.sh
+[checkout]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Checkout.java
+[cashiers]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Cashiers.java
+[printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ReceiptPrinter.java
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/CheckoutTest.java
+[guide]: https://github.com/bringhurst/quorumkit/blob/master/api/java/test-guide.sh

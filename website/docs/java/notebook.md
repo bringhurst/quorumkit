@@ -13,7 +13,7 @@ Give each voter a directory. Close D's notebook after the approval.
 Open it again for the vote. Predict which ballot numbers we'll see in
 D's approval and vote columns each time we open it.
 
-Save this as `java/Notebook.java`:
+Save this as `api/java/Notebook.java`:
 
 ```java
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -95,7 +95,7 @@ void main(String[] args) throws Exception {
 ```
 
 Use JDK 25 and OpenSSL 3.5 or later with its development headers. Run
-from `java/`. Give the shop a new directory each time. `MoonVotes`
+from `api/java/`. Give the shop a new directory each time. `MoonVotes`
 uses public test keys. Anyone can sign with them.
 
 ```sh
@@ -146,4 +146,4 @@ writers apart. It has no way to tell which copy is newest. [Try the old
 disk](../bpcon/replay.md#what-would-the-signatures-tell-ada). Leave D offline
 if you lose the directory or have any doubt about the latest image.
 
-[identity]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/bpcon/FileIdentity.java
+[identity]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/bpcon/FileIdentity.java

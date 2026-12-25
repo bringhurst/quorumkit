@@ -25,6 +25,10 @@ separate decisions if we take them on.
 
 ## Where a change belongs
 
+Start at [api/](api/README.md) for a caller in each language. Put examples
+under the language that runs them. Keep the Lean programs in `lean/examples/`
+and the protocols and proofs in `lean/QuorumKit/`.
+
 - `lean/QuorumKit/Foundation/` holds mathematics such as majority intersection.
   Keep the participant type general. Check voter IDs and duplicates in Raft.
 - `Foundation/Overlap.lean` counts the honest witnesses on two receipts.
@@ -76,33 +80,33 @@ separate decisions if we take them on.
   check to the learner. Follow the byte fixture in `HistoryTests.Signed`.
   `QUORUMKIT_BUILD_BPCON=ON ./test.sh` adds the `BPConNative` archive
   and OpenSSL to the C library. Keep the crash protocols independent.
-  `c/src/bpcon/voter.c` checks signed pages and approvals before asking
+  `api/c/src/bpcon/voter.c` checks signed pages and approvals before asking
   Lean for the next save. Run `bpcon_voter` to recover the Moon drawing
   with B offline. Run `bpcon_full` to fill voter 63's approval column.
-  `c/src/bpcon/signatures.c` checks both signatures and builds the
+  `api/c/src/bpcon/signatures.c` checks both signatures and builds the
   roster fingerprints. `verify.c` checks all the votes. `bpcon_c` reads
   the test receipt and `bpcon_sign` signs a full 64-voter receipt.
-  Match `c/bpcon-abi.txt`, the C++ namespace and the Java bridge. The
+  Match `api/c/bpcon-abi.txt`, the C++ namespace and the Java bridge. The
   link must fail if a caller expects smaller key or signature buffers.
-  `cpp/src/bpcon/verifier.cpp` checks a borrowed `Certificate` and
+  `api/cpp/src/bpcon/verifier.cpp` checks a borrowed `Certificate` and
   returns either a `Rejection` or a `VerifiedDecision` that owns the
   drawing and value. `bpcon_cpp` discards both inputs before reading it.
-  `cpp/src/bpcon/voter.cpp` borrows one signing identity per voter.
+  `api/cpp/src/bpcon/voter.cpp` borrows one signing identity per voter.
   Keep `Save` ahead of `Sign` in `Publish`. `bpcon_desk` cuts power on
   both sides of each call. Pass the bytes from `Pack` to `Verify`.
-  `org.quorumkit.bpcon.Verifier` calls that check through `java/native/bpcon/`
+  `org.quorumkit.bpcon.Verifier` calls that check through `api/java/native/bpcon/`
   before decoding a name. Keep the codec outside the downcall. Compare the
   JDK and Go signatures in `VerifierTest`. `bpcon.Client` asks each
   cashier for a receipt under one deadline. Check each reply with the
   same verifier. `ClientTest` leaves one cashier silent and passes the
-  good receipt over a loopback socket. `java/native/bpcon/voter.cpp`
+  good receipt over a loopback socket. `api/java/native/bpcon/voter.cpp`
   returns the image and text from C. Keep the order check, disk write
   and both signatures in Java. `bpcon.VoterTest` checks the Go receipt
   and restarts at each save and signing call. `bpcon.FileIdentity` checks
   both keys, locks a private directory and marks the first save. Check a
   missing image and a missing mark in `FileIdentityTest`. With OpenSSL
   3.5 or later, run
-  `cd java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
+  `cd api/java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.
   `Specification/Consensus.lean` asks what two learners can announce
@@ -166,10 +170,10 @@ separate decisions if we take them on.
   in `Fast/Reachable.lean` derives the agreement premises from those
   events. Run `HistoryTests.FastDrawing` to lose a whole set of replies.
   `HistoryTests.Fast` tries every choice of counts on five peers.
-  `c/src/paxos/fast.c` passes the whole command to `Paxos/Native/Fast.lean`.
+  `api/c/src/paxos/fast.c` passes the whole command to `Paxos/Native/Fast.lean`.
   `History.Fast.invite_command` checks the row returned to the host.
   `fast_paxos_c` tries every way of hiding two of five voters.
-  `cpp/src/paxos/fast/drawing.cpp` freezes one invitation. Follow a
+  `api/cpp/src/paxos/fast/drawing.cpp` freezes one invitation. Follow a
   customer from `Propose` to `Cast`, `Report` and `Hear`. A restart
   needs only the promise and the last vote. Check the last voter's
   interrupted save in `fast_paxos_cpp`. Keep direct Paxos, Fast and
@@ -178,10 +182,10 @@ separate decisions if we take them on.
   the promise. Pass the full value to the successor after saving the vote.
   `Paxos/History/Ring.lean` projects these events onto ordinary Paxos.
   Check `Run.one_route`, `Run.chosen` and `Notice.chosen` before changing
-  a hop. `c/src/paxos/ring.c` passes the saved path and the incoming
+  a hop. `api/c/src/paxos/ring.c` passes the saved path and the incoming
   prefix to `Paxos/Native/Ring.lean`. `History/Ring/Native.lean` checks
   the host's command comparison. Run `ring_paxos_c` to follow both
-  ballots. `cpp/src/paxos/ring/` owns the one-slot unicast peer, disk
+  ballots. `api/cpp/src/paxos/ring/` owns the one-slot unicast peer, disk
   and wire records. Follow `Collect` into `Advance` and `Announce`.
   `ring_paxos_cpp` cuts power on both sides of each promise and vote.
   `paxos_ring` tries two paths ending at B. `paxos_ring_replay` checks
@@ -192,30 +196,30 @@ separate decisions if we take them on.
 - `Raft/History/` models executions and proves properties across steps.
   Only the proof can see the history. Keep the native import graph free of
   history modules and specifications.
-- `c/` owns the Lean runtime. ABD, Paxos and Raft have separate headers
-  and targets. `c/src/abd/register.c` checks individual batches.
-  `c/src/abd/handle.c` keeps a whole register step alive. Save its image
+- `api/c/` owns the Lean runtime. ABD, Paxos and Raft have separate headers
+  and targets. `api/c/src/abd/register.c` checks individual batches.
+  `api/c/src/abd/handle.c` keeps a whole register step alive. Save its image
   before `quorumkit_abd_release`. Run `abd_peer` to cut a one-door write
-  before and after publication. `cpp/core/` wraps the Raft C API.
-- `python/src/quorumkit/abd.py` calls the register rules through `ctypes`.
+  before and after publication. `api/cpp/core/` wraps the Raft C API.
+- `api/python/src/quorumkit/abd.py` calls the register rules through `ctypes`.
   Check integers before conversion and cap reply iterators. The host sets
-  `QUORUMKIT_NATIVE` to the absolute library path. Run `python/test.sh`
+  `QUORUMKIT_NATIVE` to the absolute library path. Run `api/python/test.sh`
   with the installed library directory to check the wheel in isolation.
-- `cpp/src/abd/register.cpp` holds the store lease and publishes the image
+- `api/cpp/src/abd/register.cpp` holds the store lease and publishes the image
   from `ABD.Native.frame`. Keep the client, server and records in Lean.
   Map the released step to typed C++ packets and results.
-- `rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
-  private and document the lifetime of each pointer. Run `rust/test.sh`
-  with the installed library directory. It builds `examples/sign.rs`
+- `api/rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
+  private and document the lifetime of each pointer. Run `api/rust/test.sh`
+  with the installed library directory. It builds `api/rust/examples/sign.rs`
   from the packaged crate in a separate Cargo project.
 - Java's `internal.AtomicFile` syncs a sibling file, renames it and syncs
   the directory. Sync the directory again on recovery in case a process
   died after rename. `internal.FileLease` locks a separate file across image
   replacements. The register and Paxos stores own their image formats.
-- `cpp/src/paxos/host.hpp` gives the Paxos drivers a ballot allocator,
+- `api/cpp/src/paxos/host.hpp` gives the Paxos drivers a ballot allocator,
   a store lease and a stop rule after a failed step. Fast Paxos takes
   two positions per coordinator in the ballot sequence.
-  `cpp/src/paxos/` owns the fixed group and direct Paxos disk image.
+  `api/cpp/src/paxos/` owns the fixed group and direct Paxos disk image.
   `group.cpp` checks the counts or named sets once at open. Match the
   whole policy in `record_header.hpp`, including on a checkpoint page.
   `paxos_grid` reopens E after a sale and checks both ways to recover it.
@@ -244,21 +248,21 @@ separate decisions if we take them on.
   the prefixes before and after B restarts with `RestartBehindAHole`
   in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
   from a no-op.
-  `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
-  Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
-- `compat/braft/` owns braft formats and peer behavior. `java/native/`
+- `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
+  Share the byte reader in `api/cpp/src/bytes/` when the wire formats agree.
+- `compat/braft/` owns braft formats and peer behavior. `api/java/native/`
   connects the Java FFM client to the driver. Reuse the codecs and stores.
-  `java/native/ffi/` owns the reply buffer contract. Each protocol decodes
+  `api/java/native/ffi/` owns the reply buffer contract. Each protocol decodes
   its own events. Keep application code outside the native call.
 - `org.quorumkit.machine` holds Java codecs and the application rule.
   `org.quorumkit.abd` uses the codec for one register value. Stage the image
-  in `java/native/abd/` and save it from Java before releasing the step.
+  in `api/java/native/abd/` and save it from Java before releasing the step.
   `abd.Service` owns a live register's thread, packet queue and retry timer.
   Keep user codecs on the caller's side of `abd.Client`. Test cancellation
   both in the queue and during the first disk write.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
   `paxos.PaxosGroup` opens the same log with `Paxos` counts or `VotingSets`.
-  Check `paxos.Header` against `cpp/src/paxos/group.cpp` and the native
+  Check `paxos.Header` against `api/cpp/src/paxos/group.cpp` and the native
   bridge. `VotingSetsTest` lets a column finish a sale and stalls a takeover.
   `paxos.Replica` uses the machine's state codec for checkpoint groups.
   Publish the generation in Java before restoring the till or applying the
@@ -267,7 +271,7 @@ separate decisions if we take them on.
   Follow the fourth matching vote from C++ to Java in `paxos.ExchangeTest`.
   `FastPaxosTest` cuts power before and after Java saves a winning vote.
   `paxos.ring.Replica` drives one unicast drawing. The Paxos bridges
-  stage the last image in `java/native/paxos/staging.hpp`. Follow the
+  stage the last image in `api/java/native/paxos/staging.hpp`. Follow the
   disk lease and save in `paxos.internal.DrawingHost` before handing a
   packet to the next voter. `paxos.ExchangeTest` reopens the
   terminal voter in C++ and passes its announcement back to Java.
@@ -278,7 +282,7 @@ separate decisions if we take them on.
   choice in `InboxTest` when changing a wire header or packet kind.
   Keep the native decoder responsible for admitting every packet.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
-- `java/examples/org/quorumkit/shop/Checkout.java` borrows a sign, a book
+- `api/java/examples/org/quorumkit/shop/Checkout.java` borrows a sign, a book
   and a printer. Pass one deadline through all three. Keep protocol imports
   in `Cashiers.java` and check both providers in `CheckoutTest`.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
@@ -429,9 +433,10 @@ Run commands from the repository root unless a command changes directory.
   Check crash recovery, sanitizer jobs and stock braft interoperability.
 - For packaging, [move the installed SDK](website/docs/how-to/package.md)
   and link a fresh consumer. Check the overlay in `ports/`.
-- With JDK 25, run `cd java && ./gradlew build && ./test-guide.sh`.
+- With JDK 25, run `cd api/java && ./gradlew build && ./test-guide.sh`.
   Use named imports in code and examples. Keep versions in
-  `java/gradle/libs.versions.toml` and check exceptions in `java/gradle/quality.gradle`.
+  `api/java/gradle/libs.versions.toml`. Check exceptions in
+  `api/java/gradle/quality.gradle`.
 - Run `cd website && node --test scripts/benchmarks.test.mjs && npm run build`.
   Check rendered pages and source links against the checkout.
 

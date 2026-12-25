@@ -51,14 +51,14 @@ jobs:
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
       - name: Run the Rust sign from the packaged crate
-        run: ./rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
+        run: ./api/rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
       - name: Run adapter simulations
         run: |
           cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation
       - name: Run the Python sign from the installed wheel
-        run: ./python/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
+        run: ./api/python/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
 
   sanitizers:
     runs-on: ubuntu-26.04

@@ -38,7 +38,7 @@ This combines the artifact with the published history. Restore
 ## Run the Java guide
 
 With the [Java build tools](docs/java/first-order.md#open-for-business)
-installed, run `cd ../java && ./gradlew build && ./test-guide.sh` from
+installed, run `cd ../api/java && ./gradlew build && ./test-guide.sh` from
 `website/`. The script runs each page's `java` block against the standalone
 jar and compares stdout with the `text` block. Add a `check` line to the
 script for each new program.

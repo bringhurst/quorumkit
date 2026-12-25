@@ -13,7 +13,7 @@ should Ada see on her receipt?
 Ask Ada to keep her order number. She gives the next cashier the same
 three things: her name, number 7 and *Steve*. Bo has a number 7 too.
 
-Save this as `Copy.java` in `java/`. Use the [same tools](./first-order.md#open-for-business)
+Save this as `Copy.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
 as before. The build puts the shop's [Till][till] with its tests.
 
 ```sh
@@ -96,6 +96,6 @@ rule. Each copy carries every order and the balance at the time of sale.
 Ada's $99 after Bo has spent another dollar. See [Ongaro's dissertation,
 section 6.3][clients] for the cost of keeping old answers.
 
-[till]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/Till.java
-[tests]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/shop/TillTest.java
+[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Till.java
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/TillTest.java
 [clients]: https://web.stanford.edu/~ouster/cgi-bin/papers/OngaroPhD.pdf

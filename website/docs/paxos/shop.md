@@ -14,7 +14,7 @@ Which name will C put on the sign?
 run this from the repository root:
 
 ```sh
-cmake -S examples/paxos -B build/shop -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
+cmake -S api/cpp/examples/paxos -B build/shop -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
 cmake --build build/shop
 ./build/shop/shop
 ```
@@ -344,12 +344,12 @@ contain unnecessary events.
 [till]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/reduction_test.cpp
 [reducer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/minimize.hpp
 
-[shop]: https://github.com/bringhurst/quorumkit/blob/master/examples/paxos/shop.cpp
-[driver]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/driver.hpp
+[shop]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/paxos/shop.cpp
+[driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/paxos/driver.hpp
 [progress]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/progress.cpp
 [limits]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/limits.cpp
 [reads]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/read.cpp
-[c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos.h
+[c]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/drawing.c
 [simulator]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/simulation.cpp
 [oracle]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle.hpp

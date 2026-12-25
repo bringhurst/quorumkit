@@ -49,7 +49,7 @@ add_test(NAME installed_ring_cpp COMMAND installed_ring_cpp)
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
-    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
+    "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
     "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
 endif()
 
@@ -61,7 +61,7 @@ add_executable(installed_abd ../cpp/abd/register_test.cpp)
 target_link_libraries(installed_abd PRIVATE QuorumKit::Abd)
 add_test(NAME installed_abd COMMAND installed_abd)
 
-add_executable(installed_sign ../../examples/abd/sign.cpp)
+add_executable(installed_sign ../../api/cpp/examples/abd/sign.cpp)
 target_link_libraries(installed_sign PRIVATE QuorumKit::Abd)
 add_test(NAME installed_sign COMMAND installed_sign)
 set_tests_properties(installed_sign PROPERTIES PASS_REGULAR_EXPRESSION "Receipts for Ada: 0[\r\n]+Bo: Steve[\r\n]+Charlie: Steve")
@@ -76,7 +76,7 @@ foreach(name catch_up compact grid limits read)
   add_test(NAME installed_paxos_${name} COMMAND installed_paxos_${name})
 endforeach()
 
-add_executable(installed_shop ../../examples/paxos/shop.cpp)
+add_executable(installed_shop ../../api/cpp/examples/paxos/shop.cpp)
 target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")

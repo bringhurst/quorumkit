@@ -103,7 +103,7 @@ on that session. It sends the same request number. You get the path of
 the last successful edit, or an empty result for a failed comparison.
 An expired session has lost that slot.
 
-[CoordinationTest](https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/coordination/CoordinationTest.java)
+[CoordinationTest](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/coordination/CoordinationTest.java)
 loses a reply, takes a snapshot, kills the leader and recovers the path
 on its successor.
 

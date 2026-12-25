@@ -3,9 +3,9 @@ name: vcpkg
 on:
   push:
     branches: [master]
-    paths: ['ports/quorumkit/**', 'tests/vcpkg/**', 'examples/observability/**', '.github/workflows/vcpkg.yml']
+    paths: ['ports/quorumkit/**', 'tests/vcpkg/**', 'api/cpp/examples/observability/**', '.github/workflows/vcpkg.yml']
   pull_request:
-    paths: ['ports/quorumkit/**', 'tests/vcpkg/**', 'examples/observability/**', '.github/workflows/vcpkg.yml']
+    paths: ['ports/quorumkit/**', 'tests/vcpkg/**', 'api/cpp/examples/observability/**', '.github/workflows/vcpkg.yml']
   workflow_dispatch:
 
 permissions:
@@ -59,7 +59,7 @@ jobs:
         if: matrix.package == 'native'
         run: |
           # Use the example's manifest for OpenTelemetry and spdlog.
-          cmake -S examples/observability -B observe -G Ninja \
+          cmake -S api/cpp/examples/observability -B observe -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DCMAKE_PREFIX_PATH="$PWD/consumer/vcpkg_installed/x64-linux"

@@ -35,10 +35,10 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
       - name: Run the JUnit tests, simulations and Java quality checks
-        working-directory: java
+        working-directory: api/java
         run: ./gradlew build -Pbpcon=true
       - name: Run the Java guide and check its output
-        working-directory: java
+        working-directory: api/java
         run: ./test-guide.sh
       - name: Save test and analysis reports
         if: always()
@@ -46,6 +46,6 @@ jobs:
         with:
           name: java-reports
           path: |
-            java/build/reports/
-            java/build/test-results/**/*.xml
-            java/build/docs/javadoc/
+            api/java/build/reports/
+            api/java/build/test-results/**/*.xml
+            api/java/build/docs/javadoc/

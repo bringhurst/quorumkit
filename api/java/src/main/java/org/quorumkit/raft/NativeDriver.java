@@ -1,0 +1,170 @@
+package org.quorumkit.raft;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
+import org.quorumkit.internal.NativeHandle;
+
+/// One downcall runs one event. Copy the answer before the next call. This keeps application code,
+/// exceptions and transport callbacks out of the native stack.
+@NullMarked
+final class NativeDriver implements AutoCloseable {
+  // Operation numbers in bridge.cpp.
+  enum Op {
+    OPEN(0),
+    TICK(1),
+    SUBMIT(2),
+    READ(3),
+    CHECK_READ(4),
+    CANCEL_READ(5),
+    RECEIVE(6),
+    COMPLETE(7),
+    SNAPSHOT(8),
+    VOTERS(9),
+    TRANSFER(10),
+    RESTART(11);
+
+    final int code;
+
+    Op(int code) {
+      this.code = code;
+    }
+  }
+
+  private final NativeHandle handle = NativeHandle.raft();
+
+  @Override
+  public void close() {
+    handle.close();
+  }
+
+  Response call(long now, Op op, Request request) {
+    return new Response(handle.call(op.code, now, request.toByteArray()));
+  }
+
+  /// Write the fields that `api/java/native/raft/bridge.cpp` reads for one operation. Integers use
+  /// network byte order. A string carries its byte count and a final payload uses the rest.
+  static final class Request extends ByteArrayOutputStream {
+    @CanIgnoreReturnValue
+    Request number(long value) {
+      writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(value).array());
+      return this;
+    }
+
+    @CanIgnoreReturnValue
+    Request count(int value) {
+      writeBytes(ByteBuffer.allocate(Integer.BYTES).putInt(value).array());
+      return this;
+    }
+
+    Request text(String value) {
+      var bytes = value.getBytes(UTF_8);
+      return count(bytes.length).payload(bytes);
+    }
+
+    @CanIgnoreReturnValue
+    Request peers(List<String> peers) {
+      count(peers.size());
+      peers.forEach(this::text);
+      return this;
+    }
+
+    @CanIgnoreReturnValue
+    Request payload(byte[] bytes) {
+      writeBytes(bytes);
+      return this;
+    }
+  }
+
+  /// Read the common header once. Leave the cursor at the first application event so the engine can
+  /// apply commands in order and then dispatch the outgoing packets.
+  static final class Response {
+    final Cursor events;
+    final int code;
+    final String error;
+    final long id;
+    final byte[] reply;
+    final Status status;
+    final long deadline;
+
+    private Response(ByteBuffer input) {
+      events = new Cursor(input);
+      code = events.tag();
+      error = events.text();
+      id = events.number();
+      reply = events.bytes();
+      status = events.status();
+      deadline = events.number();
+    }
+  }
+
+  static final class Cursor {
+    private final ByteBuffer input;
+
+    Cursor(ByteBuffer input) {
+      this.input = input;
+    }
+
+    private Status status() {
+      var role =
+          switch (tag()) {
+            case 0 -> Status.Role.FOLLOWER;
+            case 1 -> Status.Role.CANDIDATE;
+            case 2 -> Status.Role.LEADER;
+            default -> throw new IllegalStateException("Unknown replica role");
+          };
+
+      return new Status(
+          role,
+          number(),
+          Optional.of(text()).filter(s -> !s.isEmpty()),
+          number(),
+          number(),
+          number(),
+          number(),
+          number(),
+          tag() != 0,
+          tag() != 0,
+          tag() != 0,
+          peers(),
+          peers());
+    }
+
+    int tag() {
+      return input.get();
+    }
+
+    int count() {
+      return input.getInt();
+    }
+
+    long number() {
+      return input.getLong();
+    }
+
+    byte[] bytes() {
+      byte[] value = new byte[count()];
+      input.get(value);
+      return value;
+    }
+
+    String text() {
+      return new String(bytes(), UTF_8);
+    }
+
+    private List<String> peers() {
+      List<String> peers = new ArrayList<>();
+      for (int left = count(); left > 0; left--) {
+        peers.add(text());
+      }
+
+      return List.copyOf(peers);
+    }
+  }
+}

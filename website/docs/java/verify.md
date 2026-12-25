@@ -19,7 +19,7 @@ trusted record. A cashier who gets to pick the keys can pick every signer.
 Now ask two cashiers for another copy. One hands Ada a receipt with
 one damaged signature. Which answer should Ada take home?
 
-Save this as `java/Check.java`:
+Save this as `api/java/Check.java`:
 
 ```java
 import java.time.Duration;
@@ -62,7 +62,7 @@ void main() throws Exception {
 }
 ```
 
-Install OpenSSL 3.5 or later with its development headers. Run from `java/`
+Install OpenSSL 3.5 or later with its development headers. Run from `api/java/`
 with JDK 25. The last two class path entries hold `MoonVotes`, the test
 roster and the receipt.
 
@@ -135,8 +135,8 @@ After an error, close the voter. If you have the latest complete disk,
 use `Voter.reopen` and try a higher ballot. Keep A offline if the disk
 might have rolled back. [Why does the last write matter?](../bpcon/receipt.md#what-if-the-power-fails-inside-save)
 
-[identity]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/bpcon/Identity.java
-[voters]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/VoterTest.java
-[online]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/ClientTest.java
-[shop]: https://github.com/bringhurst/quorumkit/blob/master/java/examples/org/quorumkit/shop/MoonVotes.java
+[identity]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/bpcon/Identity.java
+[voters]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/bpcon/VoterTest.java
+[online]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/bpcon/ClientTest.java
+[shop]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/MoonVotes.java
 [go]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.go

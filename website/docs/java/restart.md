@@ -9,7 +9,7 @@ At noon we saved a picture of the shop. The sign said *Steve*. At
 
 Which name do we get when we reopen? Try it with a single voter and a
 real directory. Save this as `Lunch.java` and run
-[`moon Lunch.java build/lunch`](./first-order.md#open-for-business) from `java/`.
+[`moon Lunch.java build/lunch`](./first-order.md#open-for-business) from `api/java/`.
 Pick a fresh directory each time you run the whole program.
 
 ```java
@@ -81,7 +81,7 @@ with `"a", "b", "c"`. A durable `open` can return while the other two
 are still out to lunch. `awaitLeadership` waits for **this** voter to
 win. If B wins, waiting on A won't find B.
 
-Your [Transport](https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/raft/Transport.java)
+Your [Transport](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/raft/Transport.java)
 registers routes by group and peer. Authenticate the sender before
 handing a packet to the receiver. Return promptly and complete the reply
 asynchronously. Each replica runs on one platform thread. Callers can
@@ -90,7 +90,7 @@ use virtual threads.
 Already running A with a transport? Start B on an empty store with
 `peerConfigB.joinAsLearner().open(moonNames)`. Once B can receive packets,
 call `leadership.addVoter("b", membershipTimeout)` on A. Repeat for C.
-[LiveGroupTest](https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/raft/LiveGroupTest.java)
+[LiveGroupTest](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/raft/LiveGroupTest.java)
 runs this sequence in one JVM. A leadership handle lasts one term. If
 the call times out, check the [voter list](../raft/changing-voters.md)
 before trying again. Closing B releases its directory. Removing its vote

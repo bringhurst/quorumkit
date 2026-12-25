@@ -85,7 +85,7 @@ If your application takes over the driver's work, link `QuorumKit::RaftCore`
 for the Raft C++ transition wrapper. The C targets are `QuorumKit::RaftC`,
 `QuorumKit::AbdC`, `QuorumKit::PaxosC`, `QuorumKit::FastPaxosC` and
 `QuorumKit::RingPaxosC`.
-Check the C exports in `c/abi.txt`. QuorumKit is unreleased. Build the
+Check the C exports in `api/c/abi.txt`. QuorumKit is unreleased. Build the
 library, headers and callers from the same revision. Use a fresh group
 when the format changes. A missing or unreadable disk stops an existing
 voter. For stock braft interoperability, see the [adapter build](/compat/braft/).
@@ -97,7 +97,7 @@ install the OpenSSL development package (version 3.5 or later) and pass
 `-DQUORUMKIT_BUILD_BPCON=ON` when configuring the SDK. Link
 `QuorumKit::BPConC` for C or `QuorumKit::BPCon` for C++.
 Ship the matching `libcrypto` runtime if you link
-it dynamically. The extra exports are in `c/bpcon-abi.txt`.
+it dynamically. The extra exports are in `api/c/bpcon-abi.txt`.
 
 Set `QUORUMKIT_BUILD_BPCON=ON` in the environment when running `./test.sh`
 or either sanitizer script directly. Pass `-DTEST_BPCON=ON` to the
@@ -106,7 +106,7 @@ or either sanitizer script directly. Pass `-DTEST_BPCON=ON` to the
 ## Observe a replica
 
 Once the shop can elect a leader, how do you tell when it changes?
-The [observability example](https://github.com/bringhurst/quorumkit/tree/master/examples/observability)
+The [observability example](https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/observability)
 samples `ReplicaView` on either side of an election and passes the
 samples to a reporting thread. Only the example needs spdlog and
 OpenTelemetry. To time a change, [check the benchmark history](../benchmarks.mdx)

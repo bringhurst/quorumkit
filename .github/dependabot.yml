@@ -11,7 +11,7 @@ updates:
         patterns: ['react', 'react-dom']
 
   - package-ecosystem: gradle
-    directory: /java
+    directory: /api/java
     schedule:
       interval: weekly
     groups:
@@ -21,7 +21,7 @@ updates:
   # The overlay in ports/quorumkit uses the consuming project's baseline.
   - package-ecosystem: vcpkg
     directories:
-      - /examples/observability
+      - /api/cpp/examples/observability
       - /tests/vcpkg
     schedule:
       interval: weekly

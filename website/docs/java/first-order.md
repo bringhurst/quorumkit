@@ -15,7 +15,7 @@ Ada *Steve*. What's wrong with her receipt?
 ## Put the question in the order
 
 The person changing the sign has the old name right there. Let's have
-them hand it back. Save this as `Moon.java` in the `java/` directory of
+them hand it back. Save this as `Moon.java` in the `api/java/` directory of
 [a QuorumKit checkout](https://github.com/bringhurst/quorumkit).
 
 ```java
@@ -55,7 +55,7 @@ line tools and run `brew install cmake ninja protobuf`.
 From the repository root:
 
 ```sh
-cd java
+cd api/java
 ./gradlew build
 
 moon() {

@@ -87,7 +87,7 @@ room for 16 approvals and one vote. A permission carries at most one
 signed page per voter. A page holds no other signed statements.
 
 [cashiers]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/voter.c
-[voter]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/voter.c
+[voter]: https://github.com/bringhurst/quorumkit/blob/master/api/c/src/bpcon/voter.c
 [full]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/full.c
 
 ## Check a receipt offline
@@ -218,12 +218,12 @@ What if `Load` returns a complete image from the wrong day?
 [Give A yesterday's disk](./replay.md) and see what Ada can prove.
 
 [desk]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/voter.cpp
-[voter-cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/voter.hpp
-[cpp]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/bpcon/verifier.hpp
+[voter-cpp]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/bpcon/voter.hpp
+[cpp]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/bpcon/verifier.hpp
 [take]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/bpcon/verifier.cpp
-[c]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/bpcon.h
-[checker]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/verify.c
+[c]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/bpcon.h
+[checker]: https://github.com/bringhurst/quorumkit/blob/master/api/c/src/bpcon/verify.c
 [verify]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/verify.c
 [fixture]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/fixture.go
-[signatures]: https://github.com/bringhurst/quorumkit/blob/master/c/src/bpcon/signatures.c
+[signatures]: https://github.com/bringhurst/quorumkit/blob/master/api/c/src/bpcon/signatures.c
 [sign]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/bpcon/sign.c

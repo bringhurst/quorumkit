@@ -82,6 +82,6 @@ morning. [Follow the proof](../paxos/index.md#how-fresh-is-the-balance).
 Try [the takeover test][test]. Lose power after two peers have saved
 the marker. Can the third peer recover it and finish the read?
 
-[ticket]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/ReadBarrier.java
-[replica]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/paxos/Replica.java
-[test]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/paxos/ReadTest.java
+[ticket]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/ReadBarrier.java
+[replica]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Replica.java
+[test]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/ReadTest.java
