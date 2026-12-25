@@ -130,6 +130,25 @@ thing. Installing one after the four votes gives `(10, 10, 0)`.
 [The proof][journal-proof] checks that every save advances one sequence.
 A voter at the last sequence must stop before another save.
 
+## What happens after 65,536 promises?
+
+B's next save carries a hole, an empty order and a read marker.
+Look for `Rotate` in [the log test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/log.cpp).
+Predict which of those slots B can recover from an empty segment.
+
+```sh
+cmake --build build/drawing --target paxos_log
+./build/drawing/paxos_log
+```
+
+All three votes are in the new base. [The writer](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/log.cpp)
+starts with B's disk after the vote. `Growth` checks the usual case
+with room in the segment. In group `moon` with three voters and format
+`till/1`, a promise takes 105 bytes. A vote for a 64-byte order takes
+182 bytes. Try an 8 MiB till and 65,535 earlier votes. Both sizes stay
+the same. B also keeps the till and its checksum ready to share with
+another leader.
+
 ## Which file should B trust?
 
 Open a private directory with

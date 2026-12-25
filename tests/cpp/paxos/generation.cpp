@@ -113,7 +113,7 @@ void Limits() {
     } catch (const std::invalid_argument&) {
     }
   };
-  invalid("", 1, {});
+  invalid("", 1, {1, ""});
   invalid(format + "x", 1, {});
   invalid(format, 0, {});
   invalid(format, 1, {0, "x"});
