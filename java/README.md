@@ -115,6 +115,21 @@ stops the handle. Call `reopen` with the same group, original initial
 bytes and encoding after checking that the disk survived. An interrupted
 write can still take effect. A second `beginWrite` creates a new order.
 
+For a local disk give [FileStore](src/main/java/org/quorumkit/abd/FileStore.java)
+a private, existing directory. The store holds a file lock. Close the
+register first. This example reopens door zero after the first start.
+
+```java
+try (var store = new org.quorumkit.abd.FileStore(directory);
+    var door = sign.reopen(0, store, "Moon", Codec.utf8())) {
+  System.out.println(door.status().local());
+}
+```
+
+Use a file system with working locks, atomic rename and directory sync.
+Keep the lock file in place. Stop the peer if its latest image is lost.
+A copy of the directory could reserve the same number on a second host.
+
 ## Try the same sale on Paxos
 
 Give [two tills](../website/docs/java/two-tills.md) the same

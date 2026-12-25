@@ -33,6 +33,8 @@ machine only after the vote survives a crash.
   owns the bytes. `cpp/core/` wraps the Raft C API.
 - `cpp/src/abd/` owns the register's client, server and disk generation.
   Persist the local pair and both counters before releasing a step.
+- Java's `internal.AtomicFile` syncs a sibling file, renames it and syncs
+  the directory. The register and Paxos stores own their image formats.
 - `cpp/src/paxos/` owns the fixed group, ballot sequence and disk image.
   `cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   Share the byte reader in `cpp/src/bytes/` when the wire formats agree.
