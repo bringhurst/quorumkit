@@ -20,6 +20,7 @@ namespace {
 // and Lynch and Shvartsman, section 4.1 for the race between two writers.
 enum class Trial { kSign, kRace };
 enum class Fault { kNone, kSkipCopy, kCountTwice, kReuseTag };
+enum class Read { kCopy, kCheckReports };
 enum class Phase { kIdle, kQuery, kCopy, kDone };
 enum class Mail { kRequest, kReply, kDelivered };
 enum class Name { kMoon, kSteve, kShirley };
@@ -58,7 +59,7 @@ struct State {
 
 class Model {
  public:
-  Model(Trial trial, Fault fault) : trial_(trial), fault_(fault) {}
+  Model(Trial trial, Fault fault, Read read = Read::kCopy) : trial_(trial), fault_(fault), read_(read) {}
 
   State Start() const {
     State state;
@@ -171,6 +172,8 @@ class Model {
   void Receive(State& state, int id, int peer) const {
     auto& client = state.client[id];
     client.mail[peer] = Mail::kDelivered;
+    // At the second reply, selected still holds the first server's answer.
+    const bool matches = client.selected == client.replies[peer];
     if (client.phase == Phase::kQuery && client.replies[peer].tag > client.selected.tag) {
       client.selected = client.replies[peer];
     }
@@ -178,13 +181,15 @@ class Model {
     if (std::count(client.mail.begin(), client.mail.end(), Mail::kDelivered) < 2) {
       return;
     }
-    if (client.phase == Phase::kCopy || fault_ == Fault::kSkipCopy) {
+    const bool writer = trial_ == Trial::kRace && id != 2;
+    const bool skip = fault_ == Fault::kSkipCopy || (read_ == Read::kCheckReports && matches);
+    if (client.phase == Phase::kCopy || (!writer && skip)) {
       Complete(state, id);
       return;
     }
 
     // Drop the unused query. It can only produce a late read-only reply.
-    if (trial_ == Trial::kRace && id != 2) {
+    if (writer) {
       const int counter = client.selected.tag / 2 + 1;
       client.selected = {fault_ == Fault::kReuseTag ? 2 : 2 * counter + id, id == 0 ? Name::kSteve : Name::kShirley};
     }
@@ -214,23 +219,33 @@ class Model {
 
   Trial trial_;
   Fault fault_;
+  Read read_;
 };
 
-// Count every pair of first responders on five servers. With just two
-// saves, a query of the other three still returns Moon.
-int StaleReads(int saves) {
+enum class First { kWrite, kShortRead };
+
+// Count every pair of responder sets on five servers. Two matching
+// replies can leave three other doors showing Moon.
+int StaleReads(First first, int saves, int queries) {
   int stale = 0;
   for (unsigned saved = 0; saved < 32; ++saved) {
     if (std::popcount(saved) != saves) {
       continue;
     }
     for (unsigned answers = 0; answers < 32; ++answers) {
-      if (std::popcount(answers) != 3) {
+      if (std::popcount(answers) != queries) {
         continue;
       }
       History sign("Moon");
       sign.BeginWrite({0, 1}, "Steve");
-      sign.Written({0, 1});
+      if (first == First::kShortRead) {
+        // Bo returned the interrupted writer's name on the strength of these copies.
+        sign.BeginRead({2, 1});
+        sign.Read({2, 1}, "Steve");
+      } else {
+        sign.Written({0, 1});
+      }
+
       sign.BeginRead({1, 1});
       sign.Read({1, 1}, (saved & answers) ? "Steve" : "Moon");
       stale += std::holds_alternative<Conflict>(sign.Check());
@@ -239,8 +254,8 @@ int StaleReads(int saves) {
   return stale;
 }
 
-void Run(const std::string& name, Trial trial, Fault fault, const std::string& failure) {
-  const Model model(trial, fault);
+void Run(const std::string& name, Trial trial, Fault fault, const std::string& failure, Read read = Read::kCopy) {
+  const Model model(trial, fault, read);
   const auto result = simulation::Explore(model.Start(), model, 250000);
   result.Print(name);
   assert(result.cutoffs == 0 && result.failure == failure);
@@ -254,12 +269,16 @@ int main() {
   using namespace quorumkit::abd::test;
   const Model tiny(Trial::kSign, Fault::kNone);
   assert(quorumkit::simulation::Explore(tiny.Start(), tiny, 1).cutoffs > 0);
-  assert(StaleReads(2) == 10);
-  assert(StaleReads(3) == 0);
+  assert(StaleReads(First::kWrite, 2, 3) == 10);
+  assert(StaleReads(First::kWrite, 3, 3) == 0);
+  assert(StaleReads(First::kShortRead, 2, 2) == 30);
+  assert(StaleReads(First::kShortRead, 4, 2) == 0);
 
   Run("sign", Trial::kSign, Fault::kNone, "");
+  Run("matching-sign", Trial::kSign, Fault::kNone, "", Read::kCheckReports);
   Run("skip-copy", Trial::kSign, Fault::kSkipCopy, "no legal register history");
   Run("duplicate-ack", Trial::kSign, Fault::kCountTwice, "no legal register history");
   Run("race", Trial::kRace, Fault::kNone, "");
+  Run("matching-race", Trial::kRace, Fault::kNone, "", Read::kCheckReports);
   Run("reuse-tag", Trial::kRace, Fault::kReuseTag, "one tag names two values");
 }

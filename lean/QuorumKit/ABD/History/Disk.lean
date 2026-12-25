@@ -29,7 +29,7 @@ namespace Trace
 variable {α : Type} (log : Trace α)
 
 /-- A query uses one request and reports from this call. Writers query
-before reserving. Readers copy the selected pair before returning it. -/
+before reserving. Readers need enough durable copies of the selected pair. -/
 def Queried (op : Call α) (untilTime : Nat) (id : Request) (cell : Cell α) : Prop :=
   ∃ answers best, select log.group id answers = some best ∧ best.cell = cell ∧
     ∀ r ∈ answers, ∃ t, op.start ≤ t ∧ t ≤ untilTime ∧ log.disk t r.peer = r.cell

@@ -46,6 +46,30 @@ private def later : Ack := ⟨id, 1, steve.tag, shirley.tag⟩
 #guard Client.propagated group [first, { later with saved := moon.tag }] copying == copying
 #guard Client.propagated group [first, later] copying == .finished steve
 
+-- Each reply must show the same tag and value. A late agreement cannot
+-- replace a candidate that Bo has already started copying.
+private def agrees := { b with cell := steve }
+private def quick (g : Group) (reports : List (Report String)) :=
+  Client.queryWithCopies g reports (.querying id)
+
+#guard quick group [a, agrees] == .finished steve
+#guard quick group [a, b] == copying
+#guard quick group [a, a] == .querying id
+#guard quick group [a, { agrees with request := reserve 1 1 }] == .querying id
+#guard quick group [a, { agrees with cell := { steve with value := "Moon" } }] == copying
+#guard quick group [a, { agrees with cell := { steve with tag := moon.tag } }] == copying
+#guard Client.queryWithCopies group [a, agrees] copying == copying
+
+-- A query of two intersects every propagation of four. Two matching
+-- reports alone cannot protect the next query of two.
+private def five : Group := ⟨[0, 1, 2, 3, 4], 2, 4⟩
+private def fourCopies := [a, agrees, { a with peer := 2 }, { a with peer := 3 }]
+
+#guard quick five [a, agrees] == copying
+#guard quick five fourCopies == .finished steve
+#guard quick five (fourCopies ++ [{ a with peer := 4, cell := shirley }]) == .copying id shirley
+#guard quick { five with queries := 4, propagations := 2 } [a, agrees] == .querying id
+
 open QuorumKit.Specification.AtomicRegister
 
 private def ada : Call String := ⟨0, 0, .write "Steve" none⟩

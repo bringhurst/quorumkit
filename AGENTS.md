@@ -17,6 +17,8 @@ machine only after the vote survives a crash.
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
   contract and `ABD/History/Read.lean` for the quorum witness. Follow the
   [sign](website/docs/abd/index.md) through `ABD/History/Linearizability.lean`.
+  `ABD/Copies.lean` tries finishing a read from matching query replies.
+  `ABD/History/Copies.lean` checks the same disk evidence on that path.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.
