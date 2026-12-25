@@ -21,10 +21,13 @@ using Peer = uint64_t;
 using Slot = uint64_t;
 using Ballot = uint64_t;
 
-// A single vote for the last slot can require filling every earlier hole.
-// Reserve room for a full command at every slot. Two sparse logs can
-// contribute different votes to the same takeover.
+// A single vote can require filling every earlier hole since the cut.
+// Keep at most this many live slots. A full log always starts at slot 1.
 inline constexpr Slot kMaxSlots = 65536;
+
+// Fit every position in a positive Java long. A checkpoint opens room
+// for more votes without changing the absolute slot on a ticket.
+inline constexpr Slot kLastSlot = INT64_MAX;
 inline constexpr std::size_t kMaxGroupBytes = 255;
 inline constexpr std::size_t kMaxCommandBytes = 1024;
 inline constexpr Slot kSendWindow = 256;
@@ -175,7 +178,8 @@ class Driver {
   // Requires a prepared leader. Match a decision to the submitted command
   // and slot. A later leader can fill an undecided slot with another value.
   // Throws std::logic_error without a leader, std::invalid_argument
-  // for oversized commands and LogFull when all slots have been used.
+  // for oversized commands and LogFull at the end of the live window.
+  // A checkpoint can advance the window up to kLastSlot.
   [[nodiscard]] Step Submit(std::string_view command);
 
   // Start one fresh read on a prepared leader. Keep started_read until

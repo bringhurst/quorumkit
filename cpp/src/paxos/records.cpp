@@ -45,9 +45,9 @@ Entry ReadEntry(Reader& in, Ballot ballot) {
   }
 }
 
-Slot ReadSlot(Reader& in) {
+Slot ReadSlot(Reader& in, Slot last) {
   const auto slot = in.Number();
-  if (slot == 0 || slot > kMaxSlots) {
+  if (slot == 0 || slot > last) {
     throw InvalidPacket();
   }
   return slot;
@@ -64,17 +64,19 @@ void WriteVotes(Writer& out, const Votes& votes, Slot cut = 0) {
   }
 }
 
-Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0, Slot limit = kMaxSlots) {
+Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0, Slot limit = kMaxSlots, Slot after = 0) {
+  const Slot first = after == 0 ? cut : after;
+  const Slot last = LastOpenSlot(cut);
   const auto count = in.Number(4);
-  if (count > limit || count > kMaxSlots - cut || count > in.data.size() / 17) {
+  if (first > last || count > limit || count > last - first || count > in.data.size() / 17) {
     throw InvalidPacket();
   }
 
   Votes votes;
   for (auto remaining = count; remaining > 0; --remaining) {
-    const Slot slot = ReadSlot(in);
+    const Slot slot = ReadSlot(in, last);
     const Ballot ballot = in.Number();
-    if (slot <= cut || ballot == 0 || ballot > through ||
+    if (slot <= first || ballot == 0 || ballot > through ||
         !votes.emplace(slot, Vote{ballot, ReadEntry(in, ballot)}).second) {
       throw InvalidPacket();
     }
@@ -93,7 +95,7 @@ std::optional<CopyId> ReadCopy(Reader& in, Peer from, Ballot ballot) {
   const auto generation = in.Number();
   const auto size = in.Number(4);
   const auto checksum = in.Number();
-  if (cut > kMaxSlots || generation == 0 || size > kMaxStateBytes || checksum > UINT32_MAX) {
+  if (cut > kLastSlot || generation == 0 || size > kMaxStateBytes || checksum > UINT32_MAX) {
     throw InvalidPacket();
   }
 
@@ -119,13 +121,12 @@ void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
   }
 
   message.slot = in.Number();
-  message.last = ReadSlot(in);
+  message.last = ReadSlot(in, LastOpenSlot(cut));
   if (message.slot >= message.last || (message.slot != 0 && message.slot <= cut)) {
     throw InvalidPacket();
   }
 
-  const Slot after = message.slot == 0 ? cut : message.slot;
-  message.votes = ReadVotes(in, message.ballot - 1, after, kSendWindow);
+  message.votes = ReadVotes(in, message.ballot - 1, cut, kSendWindow, message.slot);
   if (message.votes.empty() || message.votes.rbegin()->first > message.last ||
       (message.votes.rbegin()->first < message.last && message.votes.size() != kSendWindow)) {
     throw InvalidPacket();
@@ -133,7 +134,7 @@ void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
 }
 
 bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint& checkpoint) {
-  return !format.empty() && format.size() <= kMaxFormatBytes && number != 0 && checkpoint.cut <= kMaxSlots &&
+  return !format.empty() && format.size() <= kMaxFormatBytes && number != 0 && checkpoint.cut <= kLastSlot &&
          checkpoint.state.size() <= kMaxStateBytes && (checkpoint.cut != 0 || checkpoint.state.empty());
 }
 
@@ -143,7 +144,8 @@ bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint&
 // and B's latest promise in one record. A torn field stops recovery.
 std::string EncodeGeneration(const Options& options, std::string_view format, uint64_t number,
                              const Checkpoint& checkpoint, const Disk& disk) {
-  if (!ValidGeneration(format, number, checkpoint)) {
+  if (!ValidGeneration(format, number, checkpoint) ||
+      (!disk.accepted.empty() && disk.accepted.rbegin()->first > LastOpenSlot(checkpoint.cut))) {
     throw std::invalid_argument("Invalid Paxos checkpoint or generation");
   }
 
@@ -287,6 +289,7 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
     // Peer i owns ballots i + 1, i + 1 + size, ... . An acceptor sends
     // its replies back to that owner. A preemption carries the higher floor.
     const Peer owner = (message.ballot - 1) % options.quorum.size;
+    const Slot last = format.empty() ? kMaxSlots : kLastSlot;
     switch (message.kind) {
       case Kind::kPrepare:
       case Kind::kAccept:
@@ -295,7 +298,7 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
           return std::nullopt;
         }
         if (message.kind != Kind::kPrepare) {
-          message.slot = ReadSlot(in);
+          message.slot = ReadSlot(in, last);
           message.entry = ReadEntry(in, message.ballot);
         }
         break;
@@ -303,7 +306,7 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
         if (format.empty() || owner != from) {
           return std::nullopt;
         }
-        message.slot = ReadSlot(in);
+        message.slot = ReadSlot(in, last);
         break;
       case Kind::kPromise:
       case Kind::kVotePage:
@@ -312,7 +315,7 @@ std::optional<Message> DecodeMessage(const Options& options, Peer from, std::str
           return std::nullopt;
         }
         if (message.kind == Kind::kAccepted) {
-          message.slot = ReadSlot(in);
+          message.slot = ReadSlot(in, last);
         } else {
           ReadPromise(in, message, from, !format.empty());
         }

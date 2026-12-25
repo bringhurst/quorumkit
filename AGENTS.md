@@ -57,6 +57,9 @@ machine only after the vote survives a crash.
   through `ReceiveTransfer` to `Lead` before changing takeover.
   Restore `Step.restored` before
   applying `Step.ready`. See `tests/cpp/paxos/compact.cpp`.
+  `LastOpenSlot` caps each live suffix at 65,536 absolute slots above
+  the local cut. Run `paxos_windows --long` to miss three windows,
+  lose a checkpoint source and recover every receipt.
   `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
   the latest complete image. A driver borrows the store until close.
   Match a fresh read by group, slot and original ballot. Apply through

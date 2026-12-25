@@ -14,7 +14,7 @@ namespace {
 // other pages have a fixed size except the last. Check the offset before
 // subtracting it from the length.
 bool Valid(CopyId id) {
-  return id.ballot != 0 && id.generation != 0 && id.cut != 0 && id.cut <= kMaxSlots && id.size <= kMaxStateBytes;
+  return id.ballot != 0 && id.generation != 0 && id.cut != 0 && id.cut <= kLastSlot && id.size <= kMaxStateBytes;
 }
 
 bool Valid(Fetch request) {

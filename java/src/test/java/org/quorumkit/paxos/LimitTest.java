@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.zip.Adler32;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.quorumkit.machine.Codec;
@@ -64,6 +66,49 @@ class LimitTest {
       assertArrayEquals(before, disk.load().orElseThrow());
       assertEquals("Steve", peer.submit("Steve").applied().getFirst().result());
     }
+  }
+
+  // A saved name with no open votes. Exercise slots too high to reach by running the shop.
+  private static Store checkpoint(long cut) throws IOException {
+    var record = ByteBuffer.allocate(128);
+    record.putInt(10).put("PaxosDisk2".getBytes(UTF_8)).putInt(4).put("moon".getBytes(UTF_8));
+    record.putLong(1).putLong(1).putLong(1).putLong(0);
+    record.putInt(6).put("name/1".getBytes(UTF_8));
+    record.putLong(7).putLong(4).putLong(cut);
+    record.putInt(3).put("Ada".getBytes(UTF_8)).putInt(0);
+
+    record.putInt(record.position());
+    var checksum = new Adler32();
+    checksum.update(record.array(), 0, record.position());
+    record.putLong(checksum.getValue());
+    var disk = Store.memory();
+    disk.save(Arrays.copyOf(record.array(), record.position()));
+    return disk;
+  }
+
+  @Test
+  void theLastSlotFitsOnAReadTicket() throws IOException {
+    var shop = Paxos.majority("moon", 1).withCheckpoints("name/1");
+    var names = NAMES.snapshotsWith(Codec.utf8());
+    var disk = checkpoint(Long.MAX_VALUE - 2);
+    try (var peer = shop.reopen(0, disk, names)) {
+      assertEquals("Ada", peer.readLocal());
+      peer.prepare();
+      assertEquals(Long.MAX_VALUE - 1, peer.submit("Bo").submittedSlot());
+      var ticket = peer.beginReadBarrier().startedRead().orElseThrow();
+      assertEquals(Long.MAX_VALUE, ticket.slot());
+      assertEquals("Bo", peer.readThrough(ticket).orElseThrow().state());
+      assertEquals(Long.MAX_VALUE, peer.saveCheckpoint());
+    }
+
+    try (var back = shop.reopen(0, disk, names)) {
+      back.prepare();
+      assertEquals(Limit.SLOTS, assertThrows(LimitException.class, back::beginReadBarrier).limit());
+      assertEquals(Long.MAX_VALUE, back.status().cut());
+      assertEquals("Bo", back.readLocal());
+    }
+    var outside = checkpoint(Long.MIN_VALUE);
+    assertThrows(IllegalStateException.class, () -> shop.reopen(0, outside, names));
   }
 
   @Test

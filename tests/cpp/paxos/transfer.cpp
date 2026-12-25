@@ -58,7 +58,11 @@ void PromisedCopy() {
   offer.copy->cut = 2;  // The promise also reports a vote in this slot.
   reject();
   offer.votes.clear();
-  offer.copy->cut = kMaxSlots + 1;
+  offer.copy->cut = kLastSlot + 1;
+  reject();
+
+  offer.copy->cut = kMaxSlots;
+  offer.votes.emplace(2 * kMaxSlots + 1, Vote{1, Marker{1}});
   reject();
 }
 

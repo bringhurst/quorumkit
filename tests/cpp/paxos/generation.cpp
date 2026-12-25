@@ -96,11 +96,12 @@ void Damage() {
   Replace(76, 0, 0xbfef09fc);    // Vote above the promise.
   Replace(84, 0, 0xc0f60a01);    // State without a cut.
   Replace(104, 1, 0xc10a0a01);   // Vote in a closed slot.
+  Replace(102, 1, 0xc13a0a03);   // Slot 65,538 at cut one.
 }
 
 void Limits() {
   const std::string format(kMaxFormatBytes, 'f');
-  const Checkpoint last{kMaxSlots, std::string(kMaxStateBytes, 's')};
+  const Checkpoint last{kLastSlot, std::string(kMaxStateBytes, 's')};
   const auto image = EncodeGeneration(kPeer, format, UINT64_MAX, last, {});
   const auto back = RecoverGeneration(kPeer, format, image);
   assert(back.number == UINT64_MAX && back.checkpoint.state == last.state);
@@ -116,7 +117,7 @@ void Limits() {
   invalid(format + "x", 1, {});
   invalid(format, 0, {});
   invalid(format, 1, {0, "x"});
-  invalid(format, 1, {kMaxSlots + 1, ""});
+  invalid(format, 1, {kLastSlot + 1, ""});
   invalid(format, 1, {1, last.state + "x"});
 }
 

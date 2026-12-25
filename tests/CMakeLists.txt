@@ -37,7 +37,7 @@ add_executable(paxos_cpp cpp/paxos/driver_smoke.cpp)
 target_link_libraries(paxos_cpp PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_cpp COMMAND paxos_cpp)
 
-foreach(name compact generation limits publication read transfer)
+foreach(name compact generation limits publication read transfer window)
   add_executable(paxos_${name} cpp/paxos/${name}.cpp)
   target_compile_options(paxos_${name} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(paxos_${name} PRIVATE QuorumKit::Paxos)
@@ -46,6 +46,7 @@ endforeach()
 target_include_directories(paxos_generation PRIVATE ../cpp/src/paxos)
 target_include_directories(paxos_publication PRIVATE ../cpp/src/paxos)
 target_include_directories(paxos_transfer PRIVATE ../cpp/src/paxos)
+target_include_directories(paxos_window PRIVATE ../cpp/src/paxos)
 
 foreach(name vote append election snapshot threads)
   add_executable(${name}_cpp cpp/raft/${name}_smoke.cpp)
@@ -120,6 +121,13 @@ target_compile_options(paxos_pages PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(paxos_pages PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_pages COMMAND paxos_pages)
 set_tests_properties(paxos_pages PROPERTIES LABELS simulation TIMEOUT 120)
+
+# Restart all five disks between losing one checkpoint source and finding another.
+add_executable(paxos_windows simulation/paxos/windows.cpp)
+target_compile_options(paxos_windows PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_windows PRIVATE QuorumKit::Paxos)
+add_test(NAME paxos_windows COMMAND paxos_windows)
+set_tests_properties(paxos_windows PROPERTIES LABELS simulation TIMEOUT 60)
 
 add_executable(paxos_simulation simulation/paxos/main.cpp simulation/paxos/simulation.cpp)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
