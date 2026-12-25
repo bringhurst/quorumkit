@@ -1,4 +1,5 @@
 import QuorumKit.Paxos.History.Ring.Checks
+import QuorumKit.Paxos.History.Ring.Native
 
 /-!
 # How can C speak for A?

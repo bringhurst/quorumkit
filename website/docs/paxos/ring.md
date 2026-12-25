@@ -48,6 +48,36 @@ The last voter, C, starts the announcement. D and E carry it back to A
 and B. They add no votes. All five cashiers still belong to the group.
 A future ballot can put D and E on the voting path.
 
+## Try the same packet in C
+
+Link `QuorumKit::RingPaxosC` and include [`quorumkit/paxos/ring.h`][header].
+Run [the C drawing][native] and look for the two sends from A:
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target ring_paxos_c
+ctest --test-dir build/drawing -V -R '^ring_paxos_c$'
+```
+
+`first` names ballot 1 and the path A, B, C, D, E. The group has five
+members, so the first three positions vote. Pass each prepare to
+`quorumkit_paxos_ring_prepare`. Save the route and promise together.
+Give `quorumkit_paxos_ring_select` the three replies in voting order.
+It returns source 5, the row for a fresh name. A picks Steve.
+
+A starts with `QUORUMKIT_PAXOS_RING_LOCAL` and an empty list. For every
+later hop, pass the authenticated sender to `quorumkit_paxos_ring_advance`.
+On success, save Steve, append your own number and ask
+`quorumkit_paxos_ring_complete` if you can announce. C can. Check each
+trip back with `quorumkit_paxos_ring_notice`. A late announcement from C
+still travels on the path for ballot 1.
+
+The host checks the group on disks and packets. It owns the bytes and
+compares the incoming name with the saved one. [The binding proof][comparison]
+shows that passing the result of this comparison gives the same vote
+as passing both names. The rules leave storage, delivery and retry timing
+to the caller.
+
 ## Follow the saves
 
 How can C know A voted? C only heard from B. Start with the
@@ -84,6 +114,9 @@ disk per voter. A dishonest B could invent A's vote. The proof uses no
 clock. Finishing the drawing needs a working path and enough time for
 its messages to arrive.
 
+[header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/ring.h
+[native]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/ring.c
+[comparison]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ring/Native.lean
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Ring.lean
 [rule]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Ring.lean
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ring/Steps.lean

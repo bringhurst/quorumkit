@@ -37,8 +37,10 @@ machine only after the vote survives a crash.
   the promise. Pass the full value to the successor after saving the vote.
   `Paxos/History/Ring.lean` projects these events onto ordinary Paxos.
   Check `Run.one_route`, `Run.chosen` and `Notice.chosen` before changing
-  a hop. Build `QuorumKit.Paxos.History.Ring` separately. Keep direct
-  Paxos independent of the ring.
+  a hop. `c/src/paxos/ring.c` passes the saved path and the incoming
+  prefix to `Paxos/Native/Ring.lean`. `History/Ring/Native.lean` checks
+  the host's command comparison. Run `ring_paxos_c` to follow both
+  ballots. Keep direct Paxos independent of the ring.
 - `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
   Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.
 - `Raft/History/` models executions and proves properties across steps.

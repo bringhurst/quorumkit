@@ -7,6 +7,12 @@ quorumkit_initialize
 quorumkit_paxos_accept
 quorumkit_paxos_learned
 quorumkit_paxos_prepare
+quorumkit_paxos_ring_advance
+quorumkit_paxos_ring_complete
+quorumkit_paxos_ring_notice
+quorumkit_paxos_ring_prepare
+quorumkit_paxos_ring_select
+quorumkit_paxos_ring_valid
 quorumkit_paxos_select
 quorumkit_paxos_valid
 quorumkit_raft_append_entries

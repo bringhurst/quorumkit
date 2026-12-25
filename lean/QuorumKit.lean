@@ -2,6 +2,7 @@ import QuorumKit.ABD
 import QuorumKit.ABD.Native
 import QuorumKit.Paxos
 import QuorumKit.Paxos.Native
+import QuorumKit.Paxos.Native.Ring
 import QuorumKit.Raft
 import QuorumKit.Raft.Native
 
