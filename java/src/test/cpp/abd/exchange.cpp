@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 #include "quorumkit/abd/register.hpp"
 #include "record_io.hpp"
@@ -14,16 +15,28 @@ namespace {
 namespace abd = quorumkit::abd;
 namespace fs = std::filesystem;
 
+std::string Read(const fs::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  file.exceptions(std::ios::badbit | std::ios::failbit);
+  return std::string(std::istreambuf_iterator<char>{file}, {});
+}
+
+void Write(const fs::path& path, const std::string& bytes) {
+  std::ofstream file(path, std::ios::binary);
+  file.exceptions(std::ios::badbit | std::ios::failbit);
+  file.write(bytes.data(), bytes.size());
+  file.close();
+}
+
 // Can a C++ process spend the same number as the Java writer? Take the
 // same directory lock, reopen the last image and check both counters.
 // This fixture tests clean handoffs. The Java store tests publication.
 class Disk final : public abd::Store {
  public:
-  std::optional<abd::Image> Load() override {
-    std::ifstream file("image", std::ios::binary);
-    file.exceptions(std::ios::badbit | std::ios::failbit);
-    const std::string record(std::istreambuf_iterator<char>{file}, {});
+  explicit Disk(const fs::path& home = ".") : home_(home) {}
 
+  std::optional<abd::Image> Load() override {
+    const auto record = Read(home_ / "image");
     quorumkit::bytes::Reader in{record};
     const auto generation = in.Number();
     return abd::Image{generation, std::string(in.data)};
@@ -35,12 +48,12 @@ class Disk final : public abd::Store {
     record.Long(image.generation);
     record.data.append(image.bytes);
 
-    std::ofstream file("next", std::ios::binary);
-    file.exceptions(std::ios::badbit | std::ios::failbit);
-    file.write(record.data.data(), record.data.size());
-    file.close();
-    fs::rename("next", "image");
+    Write(home_ / "next", record.data);
+    fs::rename(home_ / "next", home_ / "image");
   }
+
+ private:
+  const fs::path home_;
 };
 
 void Exchange(size_t turn) {
@@ -61,9 +74,46 @@ void Exchange(size_t turn) {
   assert(receipt.request.sequence == 4 * turn + 3);
 }
 
+// A and B both reserved one in Java. B won the tie. A lost the reply to its first copy.
+// Can the delayed reply complete the next write after a change of hosts?
+void Writers() {
+  Disk first("first");
+  Disk second("second");
+  auto a = abd::Register::Reopen({"doors", 0, 2, std::nullopt, "Moon"}, first);
+  auto b = abd::Register::Reopen({"doors", 1, 2, std::nullopt, "Moon"}, second);
+  assert((a.GetStatus().local == abd::Tag{1, 1}));
+  assert((b.GetStatus().local == abd::Tag{1, 1}));
+
+  const auto query = a.BeginWrite("月");
+  const auto report = b.Receive(0, query.outgoing.at(0).bytes);
+  const auto copy = a.Receive(1, report.outgoing.at(0).bytes);
+  const auto stale = a.Receive(1, Read("late-ack"));
+  assert(!stale.completed && stale.outgoing.empty());
+  assert((a.GetStatus().pending == abd::Request{0, 2}));
+
+  const auto ack = b.Receive(0, copy.outgoing.at(0).bytes);
+  const auto done = a.Receive(1, ack.outgoing.at(0).bytes);
+  const auto& receipt = std::get<abd::WriteReceipt>(done.completed.value());
+  assert((receipt.tag == abd::Tag{2, 0}));
+  assert((receipt.request == abd::Request{0, 2}));
+
+  // Stop B after it saved a new counter. Java will deliver its outstanding copy to A.
+  const auto ask = b.BeginWrite(std::string("\0\xff", 2));
+  const auto answer = a.Receive(1, ask.outgoing.at(0).bytes);
+  const auto pending = b.Receive(0, answer.outgoing.at(0).bytes);
+  assert((b.GetStatus().pending == abd::Request{1, 2}));
+  assert((b.GetStatus().local == abd::Tag{3, 1}));
+  Write("late-copy", pending.outgoing.at(0).bytes);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   assert(argc == 2);
+  if (std::string_view(argv[1]) == "writers") {
+    quorumkit::test::WithLock("first/lock", false, [] { quorumkit::test::WithLock("second/lock", false, Writers); });
+    return 0;
+  }
+
   quorumkit::test::TakeTurn("lock", argv[1], Exchange);
 }
