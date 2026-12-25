@@ -91,9 +91,9 @@ The approval check above needs `f + 1` witnesses.
 | --- | --- |
 | Why can the cashier clear both names at first? | [Spend one instruction in PCon](../protocols/pcon.md). |
 | Can a later ballot pick a different winner? | [Trace both receipts through the proof](../protocols/bpcon.md#what-does-the-proof-erase). |
-| How can Ada check a copy at home? | [Check the signatures in C](../protocols/bpcon.md#check-a-receipt-offline) or [ask two cashiers in Java](../java/verify.md). |
-| When can a voter sign? | [Cut the power inside a C++ save](../protocols/bpcon.md#what-if-the-power-fails-inside-save). |
-| Can two receipts pass and still disagree? | [Give A an old disk](../protocols/bpcon.md#what-if-a-forgets-a-promise). |
+| How can Ada check a copy at home? | [Check the signatures in C](./receipt.md#check-a-receipt-offline) or [ask two cashiers in Java](../java/verify.md). |
+| When can a voter sign? | [Cut the power inside a C++ save](./receipt.md#what-if-the-power-fails-inside-save). |
+| Can two receipts pass and still disagree? | [Give A an old disk](./replay.md). |
 
 The Lean example starts with the three disks and assumes each page
 came from its owner. [Follow both ballots][ballots] with

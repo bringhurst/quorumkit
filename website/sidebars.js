@@ -66,6 +66,8 @@ module.exports = {
       items: [
         'protocols/pcon',
         'protocols/bpcon',
+        'bpcon/receipt',
+        'bpcon/replay',
       ],
     },
     {

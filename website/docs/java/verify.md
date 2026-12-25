@@ -78,7 +78,7 @@ Same winner: true
 ```
 
 Why print the last zero? All six bytes went into each signature. The
-[native verifier](../protocols/bpcon.md#check-a-receipt-offline) checks
+[native verifier](../bpcon/receipt.md#check-a-receipt-offline) checks
 all the votes before Java decodes the name. Java encodes it again to
 catch a codec that drops the zero. That would give `INVALID_VALUE`.
 Use a deterministic codec and an immutable value.
@@ -128,7 +128,7 @@ The native call gives A a new image and the text for its signature.
 A waits for `save` to return before calling `sign`. Both run in Java.
 After an error, close the voter. If you have the latest complete disk,
 use `Voter.reopen` and try a higher ballot. Keep A offline if the disk
-might have rolled back. [Why does the last write matter?](../protocols/bpcon.md#what-if-the-power-fails-inside-save)
+might have rolled back. [Why does the last write matter?](../bpcon/receipt.md#what-if-the-power-fails-inside-save)
 
 [identity]: https://github.com/bringhurst/quorumkit/blob/master/java/src/main/java/org/quorumkit/bpcon/Identity.java
 [voters]: https://github.com/bringhurst/quorumkit/blob/master/java/src/test/java/org/quorumkit/bpcon/VoterTest.java
