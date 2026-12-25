@@ -1,3 +1,4 @@
+import QuorumKit.Paxos.Acceptor
 import QuorumKit.Paxos.Learner
 import QuorumKit.Paxos.Proposer
 
@@ -113,5 +114,44 @@ in a fast round. Each needs a full fast quorum to claim the drawing. -/
 def Quorums.learned (q : Quorums) (vote : Vote α) (replies : List (Peer × Vote α)) : Bool :=
   q.valid && vote.ballot != 0 &&
     q.needed vote.ballot ≤ q.classic.count (supporters vote replies)
+
+/-- A owns rounds 1 and 2. B owns 3 and 4. Cycle through the fixed
+membership in order. Each coordinator can start a fresh classic round
+after a collision. -/
+def Quorums.owner (q : Quorums) (round : Ballot) : Peer :=
+  let index := ((round.toNat - 1) / 2) % q.classic.peers.length
+  q.classic.peers[index]?.getD 0
+
+/-- Save the promise before answering. The coordinator saves its own
+promise before asking for any others. -/
+def Quorums.prepare (q : Quorums) (peer sender : Peer) (round : Ballot) (disk : Acceptor α) :
+    Option (Acceptor α) :=
+  if q.valid && q.classic.peers.contains peer && sender == q.owner round then
+    disk.prepare round
+  else none
+
+/-- The coordinator can invite direct proposals in a free fast round.
+A classic round needs one name. A forced choice already has one. -/
+def Quorums.invite (q : Quorums) (coordinator : Peer) (round : Ballot)
+    (replies : List (Promise α)) (fresh : Option α) : Option (Permission α) :=
+  if coordinator != q.owner round then none
+  else
+    match q.recover round replies with
+    | none => none
+    | some (.only name) => some (.only name)
+    | some .free =>
+      match fresh with
+      | some name => some (.only name)
+      | none => if kind round == .fast then some .free else none
+
+/-- Authenticate the invitation from `sender` for this round. With
+`free` the value comes straight from a customer. Save the returned
+disk before reporting the vote. A repeat must name the same value. -/
+def Quorums.cast (q : Quorums) (peer sender : Peer) (disk : Acceptor α)
+    (invitation : Permission α) (vote : Vote α) : Option (Acceptor α) :=
+  if q.valid && q.classic.peers.contains peer && sender == q.owner vote.ballot &&
+      (kind vote.ballot == .fast || invitation != .free) && invitation.allows vote.value then
+    disk.accept 1 vote
+  else none
 
 end QuorumKit.Paxos.Fast

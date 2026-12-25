@@ -48,9 +48,12 @@ machine only after the vote survives a crash.
   fast round count the votes each customer could have won. Follow the
   common voter in `Paxos/History/Fast/Quorum.lean` through `pick_possible`
   in `Fast/Selection.lean`. `Drawing.forces` in `Paxos/History/Fast.lean`
-  carries a winner through every higher prepare. `HistoryTests.Fast`
-  tries every choice of counts on five peers. Keep direct Paxos, Fast
-  and Ring separate in `tests/lean/axiom_audit.lean`.
+  carries a winner through every higher prepare. `Fast/Steps.lean`
+  records promises, invitations, votes and restarts. `Run.drawing`
+  in `Fast/Reachable.lean` derives the agreement premises from those
+  events. Run `HistoryTests.FastDrawing` to lose a whole set of replies.
+  `HistoryTests.Fast` tries every choice of counts on five peers. Keep
+  direct Paxos, Fast and Ring separate in `tests/lean/axiom_audit.lean`.
 - `Paxos/Ring.lean` checks one unicast voting path. Keep the route with
   the promise. Pass the full value to the successor after saving the vote.
   `Paxos/History/Ring.lean` projects these events onto ordinary Paxos.
