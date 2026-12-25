@@ -27,6 +27,17 @@ set_target_properties(ring_paxos_c PROPERTIES C_STANDARD 11)
 target_link_libraries(ring_paxos_c PRIVATE QuorumKit::RingPaxosC)
 add_test(NAME ring_paxos_c COMMAND ring_paxos_c)
 
+add_executable(ring_paxos_cpp cpp/paxos/ring/unicast.cpp)
+target_link_libraries(ring_paxos_cpp PRIVATE QuorumKit::RingPaxos)
+target_compile_options(ring_paxos_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME ring_paxos_cpp COMMAND ring_paxos_cpp)
+
+add_executable(ring_paxos_records cpp/paxos/ring/records.cpp)
+target_include_directories(ring_paxos_records PRIVATE ../cpp/src/paxos/ring)
+target_link_libraries(ring_paxos_records PRIVATE QuorumKit::RingPaxos QuorumKit::Paxos)
+target_compile_options(ring_paxos_records PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME ring_paxos_records COMMAND ring_paxos_records)
+
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"

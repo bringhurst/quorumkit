@@ -41,6 +41,8 @@ target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 
 You have everything you need to [run a Raft election](../tutorials/first-replica.md).
 To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
+To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
+`QuorumKit::RingPaxos`.
 The rest of this page is for the day you're changing the library itself.
 
 ## Run with sanitizers

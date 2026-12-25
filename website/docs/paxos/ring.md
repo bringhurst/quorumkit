@@ -1,6 +1,6 @@
 ---
 sidebar_label: One unicast ring
-description: Follow three voters and two relays through a save, a crash and a late decision in Lean.
+description: Follow three voters and two relays through a save, a crash and a late decision in Lean, C and C++.
 ---
 
 # Who told C about Steve?
@@ -78,6 +78,65 @@ shows that passing the result of this comparison gives the same vote
 as passing both names. The rules leave storage, delivery and retry timing
 to the caller.
 
+## Restart B in C++
+
+What can A send after B loses power? Run [the C++ drawing][peer-test]
+from the repository root:
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target ring_paxos_cpp ring_paxos_records
+ctest --test-dir build/drawing -V -R '^ring_paxos_'
+```
+
+Start at `Shortcut`. A prepares the path and counts one reply each from
+A, B and C. C answers twice before B answers. How many votes can A send
+at that point? None. Once B answers, A can save its vote and send the
+name to B. Stop B after its save and restart A too. A's `Retry()` sends
+exactly the original packet. B checks the full name and the pinned path
+on disk. B sends the same two votes to C without another write.
+
+Now run through `ThirdVote` twice. D takes over with the path D, E, C
+and suggests *Shirley*. Only C can tell D about the first ballot.
+
+| What survived at C? | What can D send? |
+| --- | --- |
+| A promise alone | Shirley. D, E and C reported no votes. |
+| A vote for Steve | Steve. The vote survived even though C lost the announcement. |
+
+`PowerCut` stops the drawing before and after each of the three promises
+and three votes. The failed call throws. Reopen the last complete disk.
+A saved vote can outlive the call that tried to send it.
+
+### Drive one peer
+
+Link `QuorumKit::RingPaxos` and include
+[`quorumkit/paxos/ring/unicast.hpp`][peer]. Start a new drawing with
+`Unicast::Create({"moon", 0, 5}, store)` at A. Give the other peers
+numbers 1 through 4 and a store each. The [store contract](./shop.md)
+requires atomic publication and one writer per disk.
+
+1. Call `Propose({0, 1, 2, 3, 4}, "Steve")` at A. A saves the path
+   and sends prepares directly to B and C. The first three positions
+   must vote. The rest relay the decision.
+2. Send each packet in `outgoing` to its `to` peer. Call `Receive`
+   with the authenticated sender and bytes. Follow `route` and `passed`
+   in each step. Only a complete voting prefix can start the announcement.
+3. Apply each decision in `ready`. Match its command to the customer's
+   request before printing a receipt. Each handle releases slot one once.
+   `Unicast::Reopen` restores the promise and vote. Start its learner
+   empty. Keep receipts across restarts for any outside effects.
+4. On a timeout, call `Retry()` at the coordinator. Missing promises
+   need a fresh ballot. After saving a vote the coordinator can repeat
+   the voting trip. A broken path needs another `Propose` on a working
+   path. Keep the same group.
+
+Use 1 to 64 peers. A group name takes 1 to 255 bytes and a command
+can take up to 1,024 bytes. `RingDisk1` and `Ring1` each fit in 2 KiB.
+A packet carries the full name on the voting and decision trips. Its
+checksum catches accidental damage. The transport authenticates the
+sender. Keep the ring's disks and packets separate from direct Paxos.
+
 ## Follow the saves
 
 How can C know A voted? C only heard from B. Start with the
@@ -114,6 +173,8 @@ disk per voter. A dishonest B could invent A's vote. The proof uses no
 clock. Finishing the drawing needs a working path and enough time for
 its messages to arrive.
 
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/cpp/include/quorumkit/paxos/ring/unicast.hpp
+[peer-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/ring/unicast.cpp
 [header]: https://github.com/bringhurst/quorumkit/blob/master/c/include/quorumkit/paxos/ring.h
 [native]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/ring.c
 [comparison]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ring/Native.lean

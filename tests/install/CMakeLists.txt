@@ -24,6 +24,10 @@ set_target_properties(installed_ring_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_ring_c PRIVATE QuorumKit::RingPaxosC)
 add_test(NAME installed_ring_c COMMAND installed_ring_c)
 
+add_executable(installed_ring_cpp ../cpp/paxos/ring/unicast.cpp)
+target_link_libraries(installed_ring_cpp PRIVATE QuorumKit::RingPaxos)
+add_test(NAME installed_ring_cpp COMMAND installed_ring_cpp)
+
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
@@ -59,7 +63,8 @@ add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")
 
 set(installed_tests installed_c installed_abd_c installed_abd installed_sign
-    installed_paxos_c installed_ring_c installed_paxos installed_paxos_catch_up
+    installed_paxos_c installed_ring_c installed_ring_cpp
+    installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_limits installed_paxos_read
     installed_shop installed_core)
 
