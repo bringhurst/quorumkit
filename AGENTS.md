@@ -43,6 +43,8 @@ machine only after the vote survives a crash.
   ballots. `cpp/src/paxos/ring/` owns the one-slot unicast peer, disk
   and wire records. Follow `Collect` into `Advance` and `Announce`.
   `ring_paxos_cpp` cuts power on both sides of each promise and vote.
+  `paxos_ring` tries two paths ending at B. `paxos_ring_replay` checks
+  each hop against the bytes on disk in the three failing schedules.
   Keep direct Paxos independent of the ring.
 - `lean/QuorumKit/Raft/` holds executable rules and their local proofs.
   Start at `Raft/Replica.lean`. Keep a rule and its immediate lemmas together.

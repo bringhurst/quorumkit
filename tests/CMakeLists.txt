@@ -109,7 +109,7 @@ foreach(story one-door two-doors interrupted-write interrupted-reader old-copy m
 endforeach()
 
 # Enumerate message orders and power cuts in each small Paxos model.
-foreach(model ballots checkpoint)
+foreach(model ballots checkpoint ring)
   add_executable(paxos_${model} simulation/paxos/${model}.cpp)
   target_include_directories(paxos_${model} PRIVATE simulation/support)
   target_compile_features(paxos_${model} PRIVATE cxx_std_20)
@@ -117,6 +117,13 @@ foreach(model ballots checkpoint)
   add_test(NAME paxos_${model} COMMAND paxos_${model})
   set_tests_properties(paxos_${model} PROPERTIES LABELS simulation TIMEOUT 180)
 endforeach()
+
+# Run the three short ring counterexamples against the native peer.
+add_executable(paxos_ring_replay simulation/paxos/ring_replay.cpp)
+target_link_libraries(paxos_ring_replay PRIVATE QuorumKit::RingPaxos)
+target_compile_options(paxos_ring_replay PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME paxos_ring_replay COMMAND paxos_ring_replay)
+set_tests_properties(paxos_ring_replay PROPERTIES LABELS simulation TIMEOUT 60)
 
 # The oracle reads saved votes directly, including votes whose replies were lost.
 add_executable(paxos_oracle simulation/paxos/oracle_test.cpp)
