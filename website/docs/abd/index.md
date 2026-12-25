@@ -72,6 +72,21 @@ usable number is `INT64_MAX`. Stop on exhaustion or conflicting bytes
 for one tag. Only count a reply after its server has saved the pair
 or a newer one.
 
+## Read B and C in Rust
+
+Give [the Rust shop](https://github.com/bringhurst/quorumkit/tree/master/rust)
+the same two replies. Run this from a clean checkout with Rust and the
+[installed SDK](../how-to/package.md). Set `CMAKE_PREFIX_PATH` to the
+install directory.
+
+```sh
+./rust/test.sh "$CMAKE_PREFIX_PATH/lib"
+```
+
+Look for `Bo: Steve`. The host calls `Group::select` twice. The first
+call returns `Ok(None)`. The second names peer 2. Try passing B's reply
+twice. What does `Err(Error::Invalid)` tell you about the query?
+
 ## Lose every packet from Ada
 
 Where did Charlie get Steve? Run [the C++ sign][sign] with the

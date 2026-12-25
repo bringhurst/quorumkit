@@ -53,7 +53,7 @@ Java clients and simulations
     C++ bridge and drivers  ◄── host storage, packets and timers
           │
           ▼
-        C API     ◄── C applications
+        C API     ◄── C applications and Rust ABD calls
           │
           ▼
    Lean rules     ◄── Lean history proofs
@@ -84,6 +84,9 @@ cmake -S . -B build
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
+
+[Read the sign in Rust](rust/) through the ABD C API. The example keeps
+the names in memory and links to the installed SDK.
 
 For Java, add JDK 25, Ninja, `protoc` and the protobuf development library.
 The Gradle build compiles its own native bridge.

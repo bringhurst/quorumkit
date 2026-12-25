@@ -50,6 +50,8 @@ jobs:
           cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
+      - name: Run the Rust sign from the packaged crate
+        run: ./rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
       - name: Run adapter simulations
         run: |
           cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON

@@ -162,6 +162,10 @@ machine only after the vote survives a crash.
   owns the bytes. `cpp/core/` wraps the Raft C API.
 - `cpp/src/abd/` owns the register's client, server and disk generation.
   Persist the local pair and both counters before releasing a step.
+- `rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
+  private and document the lifetime of each pointer. Run `rust/test.sh`
+  with the installed library directory. It builds `examples/sign.rs`
+  from the packaged crate in a separate Cargo project.
 - Java's `internal.AtomicFile` syncs a sibling file, renames it and syncs
   the directory. Sync the directory again on recovery in case a process
   died after rename. `internal.FileLease` locks a separate file across image
