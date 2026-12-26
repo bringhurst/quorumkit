@@ -245,6 +245,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `tests/support/journal/` in scope. Check each new write or sync in
   `tests/cpp/paxos/power.cpp`. Run `paxos_rollback` against the installed
   SDK to see two customers get slot one after a lost publication.
+  `benchmarks/paxos_disk.cpp` uses the same calls to measure writes,
+  syncs and restart reads. Build the fixture with `head.hpp`. Keep the
+  expected sizes independent of the encoder.
   `log.cpp` takes the disk after a promise or vote. Use `paxos_log` to
   check the record size and the first vote after a full segment. The
   simulator reads each batch again in `tests/simulation/paxos/reference.hpp`

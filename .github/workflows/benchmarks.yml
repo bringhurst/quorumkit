@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libbenchmark-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DQUORUMKIT_BUILD_BENCHMARKS=ON
-          cmake --build build --target quorumkit_benchmarks --parallel 4
+          cmake --build build --target quorumkit_benchmarks paxos_disk --parallel 4
 
       - name: Measure five runs per input size
         run: |
@@ -41,6 +41,14 @@ jobs:
             .benchmarks |= map(select(.aggregate_name == "median") |
               .name |= sub("/iterations:100/manual_time_median$"; "/manual_time_median")) |
             select(.benchmarks | length > 0 and all(.real_time > 0))' results.json > medians.json
+
+      - name: Check the cost of publishing and reopening a voter
+        run: |
+          disk=./build/benchmarks/paxos_disk
+          for call in promise vote repeat marker replace rotate; do
+            "$disk" "$call" 8 1024 64 counts >> disk.txt
+          done
+          "$disk" checkpoint 514 1024 65537 sets >> disk.txt
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -72,6 +80,7 @@ jobs:
             results.json
             medians.json
             history.json
+            disk.txt
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
