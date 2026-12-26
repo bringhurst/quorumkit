@@ -465,9 +465,11 @@ Keep example metrics at most three levels deep. Use PascalCase, as in
 `Peer` to compare replicas. Record changing quantities such as terms and
 log indexes as values. Keep request IDs and payloads out of telemetry.
 Share names only for the same event, unit and outcome rules. Follow
-`CheckoutMetrics` in the Java shop for `Calls` and `CallDuration`.
+`CheckoutMetrics` in the Java and C++ shops for `Calls` and `CallDuration`.
 Count one result per call. An interrupted write after admission has
-outcome `Unknown`. Keep the recording on the caller's thread.
+outcome `Unknown`. Keep the recording on the caller's thread. Compare
+both readers with [the same predictions](api/cpp/examples/observability/calls.txt).
+Keep OpenTelemetry in the examples.
 
 ## Commits and pull requests
 
