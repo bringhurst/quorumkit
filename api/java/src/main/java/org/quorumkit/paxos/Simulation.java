@@ -28,7 +28,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   private final PaxosGroup group;
   private final StateMachine<S, C, R> machine;
   private final PacketSchedule network;
-  private final List<Store> disks = new ArrayList<>();
+  private final List<Journal> disks = new ArrayList<>();
   private final Map<Integer, Replica<S, C, R>> running = new HashMap<>();
   private final List<List<Step.Applied<C, R>>> receipts = new ArrayList<>();
   private final Map<Long, byte[]> chosen = new HashMap<>();
@@ -48,7 +48,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
 
     try {
       for (int peer = 0; peer < group.size(); peer++) {
-        var disk = Store.memory();
+        var disk = Journal.memory();
         disks.add(disk);
         receipts.add(new ArrayList<>());
         running.put(peer, group.create(peer, disk, machine));

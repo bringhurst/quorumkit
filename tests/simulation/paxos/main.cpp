@@ -16,7 +16,7 @@ namespace {
 // Can a second process reproduce a lost vote without knowing how we drew
 // a single random number? Record once, then drive a fresh group from the
 // file. A new build can try the file even if the source revision changed.
-constexpr auto kFormat = "QuorumKit.Paxos 1";
+constexpr auto kFormat = "QuorumKit.Paxos 2";
 constexpr auto kUsage = "Usage: paxos_simulation [[SEED] [--record FILE] | --replay FILE | --minimize FILE] [--trace]";
 
 struct Options {

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "../notebook.hpp"
 
@@ -13,7 +14,7 @@ namespace {
 // What if A asks for all five fast votes after reopening the drawing?
 // Check the whole policy on both disks and packets. A valid
 // checksum cannot tell us which shop saved the vote.
-using test::Notebook;
+using Notebook = test::DrawingStore;
 using test::Reject;
 
 const Group kA{"moon", 0, {5, 3, 3, 4}};
@@ -44,17 +45,20 @@ void Images() {
   Reject<std::runtime_error>([&] { (void)Drawing::Reopen(kOther, disk); });
   Reject<std::runtime_error>([&] { (void)Drawing::Reopen(kB, disk); });
   Reject<std::runtime_error>([&] { (void)Drawing::Reopen({"mars", 0, kA.quorum}, disk); });
-  Reject<std::runtime_error>([&] { (void)Driver::Reopen({"moon", 0, {5, 3, 3}}, disk); });
+  test::Notebook foreign;
+  foreign.Seed(1, *disk.image);
+  Reject<std::runtime_error>([&] { (void)Driver::Reopen({"moon", 0, {5, 3, 3}}, foreign); });
 
   const auto a = Drawing::Reopen(kA, disk);
   Reject<std::logic_error>([&] { (void)Drawing::Reopen(kA, disk); });
-  Reject<std::logic_error>([&] { (void)Driver::Reopen({"moon", 0, {5, 3, 3}}, disk); });
+  static_assert(!std::is_convertible_v<Store&, Journal&>);
   const auto status = a.GetStatus();
   assert(status.accepted == 1 && status.promised == 2 && status.open == 0 && status.preparing == 0);
 }
 
 void Packets() {
-  Notebook disk, direct;
+  Notebook disk;
+  MemoryJournal direct;
   auto b = Drawing::Create(kB, disk);
   auto owner = Driver::Create({"moon", 0, {5, 3, 3}}, direct);
   assert(b.Receive(0, test::To(owner.Prepare(), 1)).outgoing.empty());

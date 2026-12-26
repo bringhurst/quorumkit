@@ -66,17 +66,6 @@ inline uint64_t Size(const FamilyOptions& group) { return group.size; }
 // peer's public configuration and the numbers on the wire.
 class Reference : private Reader {
  public:
-  static Disk Image(const auto& options, std::string_view bytes) {
-    Reference in(bytes);
-    if (!options.checkpoint_format) {
-      in.Header("PaxosDisk1", options, options.peer);
-      const auto promised = in.Integer(8);
-      return {promised, in.Log(promised)};
-    }
-
-    return Base(options, bytes);
-  }
-
   // Can B still account for every published vote? Rebuild the full
   // notebook from the bytes handed to storage. Keep this reader free of
   // the driver's codecs, cursor planner and acceptor.

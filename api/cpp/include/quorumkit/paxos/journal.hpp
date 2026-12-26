@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -41,6 +42,11 @@ class Journal {
   // Publish the data and cursor together. On failure throw and reload
   // before any further save. The last update may already be durable.
   virtual void Save(Update update) = 0;
+
+ private:
+  template <class Storage>
+  friend struct StoreLease;
+  std::atomic_flag open_ = ATOMIC_FLAG_INIT;
 };
 
 // Keep the same object across simulated crashes. Process exit loses it.

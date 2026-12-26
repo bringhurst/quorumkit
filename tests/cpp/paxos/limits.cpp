@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "../../simulation/paxos/reader.hpp"
 #include "notebook.hpp"
 #include "quorumkit/paxos/driver.hpp"
 
@@ -12,7 +13,7 @@ namespace {
 
 // B's only vote is at slot 65,536. Will C run out of room trying to
 // take over? Build that disk directly. Keep these byte counts independent
-// of the driver's record reader. PaxosDisk1 uses network byte order.
+// of the driver's record reader. PaxosDisk2 uses network byte order.
 void Number(std::string& out, uint64_t n, unsigned width = 8) {
   while (width != 0) {
     out.push_back(static_cast<char>(n >> (8 * --width)));
@@ -22,16 +23,24 @@ void Number(std::string& out, uint64_t n, unsigned width = 8) {
 std::string Image(Ballot promise, uint32_t count, const std::string& votes) {
   std::string out;
   Number(out, 10, 4);
-  out += "PaxosDisk1";
+  out += "PaxosDisk2";
   Number(out, 4, 4);
   out += "moon";
   Number(out, 3);
   Number(out, 2);
   Number(out, 2);
   Number(out, 1);
+  Number(out, 0, 4);  // A full log has no checkpoint format.
+  Number(out, 1);     // Base sequence.
   Number(out, promise);
+  Number(out, 0);
+  Number(out, 0, 4);
   Number(out, count, 4);
-  return out + votes;
+  out += votes;
+
+  Number(out, out.size(), 4);
+  Number(out, test::Reader::Checksum(out));
+  return out;
 }
 
 std::string Order(Slot slot, const std::string& bytes) {
@@ -53,7 +62,7 @@ using test::To;
 void SparseTakeover() {
   const std::string name(kMaxCommandBytes, 's');
   Notebook second, third;
-  second.image = Image(1, 1, Order(kMaxSlots, name));
+  second.Seed(1, Image(1, 1, Order(kMaxSlots, name)));
   auto b = Driver::Reopen(kB, second);
   {
     auto c = Driver::Create(kC, third);
@@ -113,9 +122,9 @@ void CheckLengths() {
   const auto valid = Image(1, 1, vote);
   auto bad = [](std::string_view bytes) {
     Notebook broken;
-    broken.image.emplace(bytes);
+    broken.Seed(1, std::string(bytes));
     Reject<std::runtime_error>([&] { (void)Driver::Reopen(kB, broken); });
-    assert(broken.image == bytes);
+    assert(broken.image->base == bytes);
   };
 
   for (size_t n = 0; n < valid.size(); ++n) {
@@ -167,7 +176,7 @@ void CheckLengths() {
 void LastBallot() {
   // 2^64 - 1 belongs to C. B owns the number immediately before it.
   Notebook disk;
-  disk.image = Image(UINT64_MAX - 2, 0, "");
+  disk.Seed(1, Image(UINT64_MAX - 2, 0, ""));
   auto b = Driver::Reopen(kB, disk);
   assert(!b.Prepare().outgoing.empty());
   assert(b.GetStatus().ballot == UINT64_MAX - 1);

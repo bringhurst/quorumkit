@@ -2,9 +2,11 @@ package org.quorumkit.paxos;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 
 /// Which shop sent the vote? Pass the whole policy to the driver at open. The driver puts it on
@@ -56,20 +58,49 @@ final class Header {
     }
   }
 
-  static byte[] open(PaxosGroup group, Optional<byte[]> image) {
-    var name = group.group().getBytes(UTF_8);
-    var format = group.checkpointFormat().orElse("").getBytes(UTF_8);
-    var bytes = image.orElseGet(() -> new byte[0]);
-    int limit = format.length == 0 ? Paxos.MAX_IMAGE_BYTES : Paxos.MAX_GENERATION_BYTES;
-    if (bytes.length > limit + overhead(group)) {
-      throw new IllegalStateException("Paxos image exceeds the log limit");
+  static byte[] open(PaxosGroup group, Journal journal) throws IOException {
+    if (journal instanceof DirectoryJournal directory) {
+      var path = directory.path().toString().getBytes(UTF_8);
+      return header(
+          group,
+          Integer.BYTES + path.length,
+          out -> out.put((byte) 2).putInt(path.length).put(path));
     }
 
-    // For named sets the open call always includes a format length. Zero means a full log.
-    boolean includeFormat = group instanceof VotingSets || format.length != 0;
-    int header = Integer.BYTES + name.length + Long.BYTES + policyBytes(group);
-    int encoding = includeFormat ? Integer.BYTES + format.length : 0;
-    var out = ByteBuffer.allocate(header + encoding + 1 + bytes.length);
+    var loaded = ((Journal.Storage) journal).load();
+    if (loaded.isEmpty()) {
+      return header(group, 0, out -> out.put((byte) 0));
+    }
+
+    var saved = loaded.orElseThrow();
+    var cursor = saved.cursor();
+    var base = saved.base();
+    var segment = saved.segment();
+    if (base.remaining() > Paxos.MAX_GENERATION_BYTES + overhead(group)
+        || segment.remaining() != cursor.bytes()
+        || cursor.bytes() > 128 * 1024 * 1024) {
+      throw new IllegalStateException("Wrong Paxos journal length");
+    }
+
+    int bytes = 2 * Long.BYTES + 3 * Integer.BYTES + base.remaining() + segment.remaining();
+    return header(
+        group,
+        bytes,
+        out -> {
+          out.put((byte) 1)
+              .putLong(cursor.base())
+              .putLong(cursor.sequence())
+              .putInt(cursor.bytes());
+          out.putInt(base.remaining()).put(base);
+          out.putInt(segment.remaining()).put(segment);
+        });
+  }
+
+  private static byte[] header(PaxosGroup group, int storageBytes, Consumer<ByteBuffer> storage) {
+    var name = group.group().getBytes(UTF_8);
+    var format = group.checkpointFormat().orElse("").getBytes(UTF_8);
+    int header = 2 * Integer.BYTES + name.length + Long.BYTES + policyBytes(group) + format.length;
+    var out = ByteBuffer.allocate(header + 1 + storageBytes);
 
     out.putInt(name.length).put(name).putLong(group.size());
     switch (group) {
@@ -80,11 +111,8 @@ final class Header {
       }
     }
 
-    if (includeFormat) {
-      out.putInt(format.length).put(format);
-    }
-
-    out.put((byte) (image.isPresent() ? 1 : 0)).put(bytes);
+    out.putInt(format.length).put(format);
+    storage.accept(out);
     return out.array();
   }
 }

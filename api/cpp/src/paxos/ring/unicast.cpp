@@ -232,7 +232,7 @@ class Unicast::State {
   }
 
   Group group_;
-  StoreLease lease_;
+  StoreLease<Store> lease_;
   bool running_ = true;
   Disk disk_;
   Ballot highest_ = 0;

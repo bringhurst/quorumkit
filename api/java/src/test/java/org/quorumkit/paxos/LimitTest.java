@@ -1,7 +1,6 @@
 package org.quorumkit.paxos;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -21,11 +20,28 @@ class LimitTest {
   private static final StateMachine<String, String, String> NAMES =
       StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
 
-  // PaxosDisk1 for a single voter. Write the last vote directly to avoid 65,536 full rewrites.
-  private static void header(ByteBuffer record, long promise, int votes) {
-    record.putInt(10).put("PaxosDisk1".getBytes(UTF_8)).putInt(4).put("moon".getBytes(UTF_8));
+  // Start one ballot or slot from exhaustion. Write the base independently of the driver.
+  private static Journal.Storage base(long promise, long cut, boolean lastVote) throws IOException {
+    var record = ByteBuffer.allocate(160);
+    record.putInt(10).put("PaxosDisk2".getBytes(UTF_8)).putInt(4).put("moon".getBytes(UTF_8));
     record.putLong(1).putLong(1).putLong(1).putLong(0);
-    record.putLong(promise).putInt(votes);
+
+    var format = (cut == 0 ? "" : "name/1").getBytes(UTF_8);
+    var state = (cut == 0 ? "" : "Ada").getBytes(UTF_8);
+    record.putInt(format.length).put(format).putLong(1).putLong(promise).putLong(cut);
+    record.putInt(state.length).put(state).putInt(lastVote ? 1 : 0);
+    if (lastVote) {
+      record.putLong(65536).putLong(1).put((byte) 1).putInt(0);
+    }
+
+    record.putInt(record.position());
+    var checksum = new Adler32();
+    checksum.update(record.array(), 0, record.position());
+    record.putLong(checksum.getValue());
+
+    var disk = Journal.memory();
+    disk.save(new Journal.Cursor(1, 1, 0), Arrays.copyOf(record.array(), record.position()));
+    return disk;
   }
 
   @Test
@@ -33,17 +49,10 @@ class LimitTest {
     var network = new ShopNetwork();
 
     for (var limit : Limit.values()) {
-      var disk = Store.memory();
-      if (limit == Limit.BALLOTS) {
-        var record = ByteBuffer.allocate(66);
-        header(record, -1L, 0);
-        disk.save(record.array());
-      } else {
-        var record = ByteBuffer.allocate(66 + 21);
-        header(record, 1, 1);
-        record.putLong(65536).putLong(1).put((byte) 1).putInt(0);
-        disk.save(record.array());
-      }
+      var disk =
+          limit == Limit.BALLOTS
+              ? base(-1L, 0, /* lastVote= */ false)
+              : base(1, 0, /* lastVote= */ true);
 
       try (var peer = Paxos.majority("moon", 1).reopenClient(0, disk, NAMES, network)) {
         assertEquals(limit, assertThrows(LimitException.class, () -> peer.submit("Steve")).limit());
@@ -54,43 +63,23 @@ class LimitTest {
 
   @Test
   void spendTheLastBallotAndKeepSelling() throws IOException {
-    var disk = Store.memory();
-    var record = ByteBuffer.allocate(66);
-    header(record, -2L, 0);
-    disk.save(record.array());
+    var disk = base(-2L, 0, /* lastVote= */ false);
+
     try (var peer = Paxos.majority("moon", 1).reopen(0, disk, NAMES)) {
       peer.prepare();
       assertEquals("18446744073709551615", Long.toUnsignedString(peer.status().ballot()));
       var before = disk.load().orElseThrow();
       assertEquals(Limit.BALLOTS, assertThrows(LimitException.class, peer::prepare).limit());
-      assertArrayEquals(before, disk.load().orElseThrow());
+      assertEquals(before, disk.load().orElseThrow());
       assertEquals("Steve", peer.submit("Steve").applied().getFirst().result());
     }
-  }
-
-  // A saved name with no open votes. Exercise slots too high to reach by running the shop.
-  private static Store checkpoint(long cut) throws IOException {
-    var record = ByteBuffer.allocate(128);
-    record.putInt(10).put("PaxosDisk2".getBytes(UTF_8)).putInt(4).put("moon".getBytes(UTF_8));
-    record.putLong(1).putLong(1).putLong(1).putLong(0);
-    record.putInt(6).put("name/1".getBytes(UTF_8));
-    record.putLong(7).putLong(4).putLong(cut);
-    record.putInt(3).put("Ada".getBytes(UTF_8)).putInt(0);
-
-    record.putInt(record.position());
-    var checksum = new Adler32();
-    checksum.update(record.array(), 0, record.position());
-    record.putLong(checksum.getValue());
-    var disk = Store.memory();
-    disk.save(Arrays.copyOf(record.array(), record.position()));
-    return disk;
   }
 
   @Test
   void theLastSlotFitsOnAReadTicket() throws IOException {
     var shop = Paxos.majority("moon", 1).withCheckpoints("name/1");
     var names = NAMES.snapshotsWith(Codec.utf8());
-    var disk = checkpoint(Long.MAX_VALUE - 2);
+    var disk = base(4, Long.MAX_VALUE - 2, /* lastVote= */ false);
     try (var peer = shop.reopen(0, disk, names)) {
       assertEquals("Ada", peer.readLocal());
       peer.prepare();
@@ -107,23 +96,20 @@ class LimitTest {
       assertEquals(Long.MAX_VALUE, back.status().cut());
       assertEquals("Bo", back.readLocal());
     }
-    var outside = checkpoint(Long.MIN_VALUE);
+    var outside = base(4, Long.MIN_VALUE, /* lastVote= */ false);
     assertThrows(IllegalStateException.class, () -> shop.reopen(0, outside, names));
   }
 
   @Test
   void aFullLogCanStillServeTheLastOrder() throws IOException {
-    var disk = Store.memory();
-    var record = ByteBuffer.allocate(66 + 21);
-    header(record, 1, 1);
-    record.putLong(65536).putLong(1).put((byte) 1).putInt(0);
-    disk.save(record.array());
+    var disk = base(1, 0, /* lastVote= */ true);
+
     try (var peer = Paxos.majority("moon", 1).reopen(0, disk, NAMES)) {
       assertEquals(65536, peer.prepare().applied().getFirst().slot());
       var before = disk.load().orElseThrow();
       var refused = assertThrows(LimitException.class, () -> peer.submit("Steve"));
       assertEquals(Limit.SLOTS, refused.limit());
-      assertArrayEquals(before, disk.load().orElseThrow());
+      assertEquals(before, disk.load().orElseThrow());
       assertEquals(65536, peer.status().delivered());
       assertEquals("", peer.readLocal());
     }

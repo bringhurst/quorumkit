@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "quorumkit/paxos/driver.hpp"
 #include "quorumkit/paxos/fast/drawing.hpp"
@@ -39,7 +40,7 @@ class Disk final : public paxos::Store {
 // Java closes slot one with a name ending in a zero byte. Restore that
 // prefix and replay a marker and one more order. Leave Java the next cut.
 void Checkpoint() {
-  Disk disk;
+  paxos::DirectoryJournal disk("votes");
   auto peer = paxos::Driver::Reopen({"club", 0, {1, 1, 1}, "names/1"}, disk);
   const auto saved = peer.GetCheckpoint().value();
   assert(saved.cut == 1 && saved.state == std::string("星") + '\0');
@@ -81,7 +82,7 @@ void Fast() {
 
 // B prepared with ABC in Java. E can complete column BE in C++.
 void Grid() {
-  Disk disk;
+  paxos::DirectoryJournal disk("votes");
   const paxos::FamilyOptions options{"月", 4, 6, {7, 56}, {9, 18, 36}, "names/1"};
   auto e = paxos::Driver::Reopen(options, disk);
   const auto reply = e.Receive(1, Vote());
@@ -105,7 +106,7 @@ void Ring() {
 
 void Exchange(std::size_t turn) {
   const std::array<std::string, 4> names{"Steve", "", "星", "Shirley"};
-  Disk disk;
+  paxos::DirectoryJournal disk("votes");
   auto peer = paxos::Driver::Reopen({"drawing", 0, {1, 1, 1}}, disk);
   assert(peer.GetStatus().promised == turn);
 
@@ -132,10 +133,19 @@ int main(int argc, char** argv) {
   } else if (std::string_view(argv[1]) == "fast") {
     quorumkit::test::WithLock("votes.lock", false, Fast);
   } else if (std::string_view(argv[1]) == "grid") {
-    quorumkit::test::WithLock("votes.lock", false, Grid);
+    Grid();
   } else if (std::string_view(argv[1]) == "checkpoint") {
-    quorumkit::test::WithLock("votes.lock", false, Checkpoint);
+    Checkpoint();
+  } else if (std::string_view(argv[1]) == "drawing-locked") {
+    quorumkit::test::WithLock("votes.lock", true, [] {});
+  } else if (std::string_view(argv[1]) == "locked") {
+    try {
+      paxos::DirectoryJournal disk("votes");
+      assert(false);
+    } catch (const std::system_error& error) {
+      assert(error.code() == std::errc::operation_would_block);
+    }
   } else {
-    quorumkit::test::TakeTurn("votes.lock", argv[1], Exchange);
+    Exchange(std::stoull(argv[1]));
   }
 }

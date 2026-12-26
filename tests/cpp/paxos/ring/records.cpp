@@ -4,6 +4,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "../notebook.hpp"
@@ -13,7 +14,7 @@ namespace {
 
 // Does B's disk still say ABC after a restart? First damage one byte.
 // Then give B a valid checksum on a record it could never have saved.
-using test::Notebook;
+using Notebook = test::DrawingStore;
 using test::Reject;
 
 const Group kA{"moon", 0, 5};
@@ -47,19 +48,20 @@ void Images() {
   Reject<std::runtime_error>([&] { (void)Unicast::Reopen({"moon", 1, 4}, disk); });
   const auto b = Unicast::Reopen(kB, disk);
   Reject<std::logic_error>([&] { (void)Unicast::Reopen(kB, disk); });
-  Reject<std::logic_error>([&] { (void)Driver::Reopen({"moon", 1, {5, 3, 3}}, disk); });
+  static_assert(!std::is_convertible_v<Store&, Journal&>);
   assert(b.GetStatus().pinned == kRoute && b.GetStatus().accepted == 1);
 }
 
 void Packets() {
-  Notebook disk, direct;
+  Notebook disk;
+  MemoryJournal direct;
   disk.image = EncodeImage(kB, {kRoute, kSteve});
   auto b = Unicast::Reopen(kB, disk);
   auto other = Driver::Create({"moon", 1, {5, 3, 3}}, direct);
   const auto before = disk.image;
   const auto packet = EncodeMessage(kA, {Kind::kVote, kRoute, kSteve, {0}});
   assert(other.Receive(0, packet).outgoing.empty());
-  Notebook leader;
+  MemoryJournal leader;
   auto owner = Driver::Create({"moon", 0, {5, 3, 3}}, leader);
   assert(b.Receive(0, test::To(owner.Prepare(), 1)).outgoing.empty());
 

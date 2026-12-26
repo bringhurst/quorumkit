@@ -134,10 +134,11 @@ class Shop {
   Shop(quorumkit_paxos_configuration quorum, Log log) : quorum_(quorum), log_(log) {
     for (Peer peer = 0; peer < quorum_.size; ++peer) {
       auto& door = doors_[peer];
-      door.disk.publish = [this, peer](std::string image) {
-        oracle_.Saved(Group(peer), image);
-        CheckTill(peer, image);
-        doors_[peer].disk.image = std::move(image);
+      door.disk.publish = [this, peer](Journal::Update update) {
+        auto& store = doors_[peer].disk;
+        store.Commit(std::move(update));
+        oracle_.Saved(Group(peer), *store.image);
+        CheckTill(peer, *store.image);
       };
       door.driver.emplace(Driver::Create(Group(peer), door.disk));
     }
@@ -216,8 +217,8 @@ class Shop {
 
   // Compute the expected receipt table from saved votes alone. Even a
   // restart before the next delivery must recover the right bytes.
-  void CheckTill(Peer peer, const std::string& image) const {
-    const auto disk = Reference::Image(Group(peer), image);
+  void CheckTill(Peer peer, const Journal::Contents& image) const {
+    const auto disk = Reference::Recover(Group(peer), image);
     if (disk.copy.cut == 0) {
       return;
     }
@@ -275,7 +276,7 @@ class Shop {
   void TakeOver() {
     auto& e = doors_[4];
     const auto prepare = e.driver->Prepare();
-    promises_.push_back({"moon", "till/1", e.checkpoint, Reference::Image(Group(4), *e.disk.image)});
+    promises_.push_back({"moon", "till/1", e.checkpoint, Reference::Recover(Group(4), *e.disk.image)});
 
     for (Peer peer : {1, 2, 3, 0}) {
       auto& voter = doors_[peer];
@@ -315,7 +316,7 @@ class Shop {
 
   void Compare() {
     const auto replay = Recover(promises_).value();
-    const auto disk = Reference::Image(Group(4), *doors_[4].disk.image);
+    const auto disk = Reference::Recover(Group(4), *doors_[4].disk.image);
     auto till = replay.checkpoint;
     const Slot cut = log_ == Log::kCompact ? 2 : 0;
     assert(disk.copy.cut == cut && delivered_.size() == 7 - cut);

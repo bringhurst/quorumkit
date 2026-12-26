@@ -12,9 +12,9 @@ import java.util.Arrays;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
-import org.quorumkit.paxos.Store;
 import org.quorumkit.raft.Raft;
 import org.quorumkit.shop.Till.Order;
 import org.quorumkit.shop.Till.Receipt;
@@ -144,7 +144,7 @@ class TillTest {
     var till = Till.machine();
     var snapshots = till.snapshots().orElseThrow();
     byte[] image;
-    try (var peer = Paxos.majority("club", 1).create(0, Store.memory(), till)) {
+    try (var peer = Paxos.majority("club", 1).create(0, Journal.memory(), till)) {
       peer.prepare();
       for (int i = 1; i <= 100; i++) {
         var order = new Order("Ada", i, "星");

@@ -31,9 +31,9 @@ struct Door {
 
   Driver Open(Peer peer) {
     options.peer = peer;
-    disk.publish = [this](std::string bytes) {
-      oracle.Saved(options, bytes);
-      disk.image = std::move(bytes);
+    disk.publish = [this](Journal::Update update) {
+      disk.Commit(std::move(update));
+      oracle.Saved(options, *disk.image);
     };
     return Driver::Create(options, disk);
   }
@@ -90,7 +90,7 @@ void Drawing(const auto& group) {
 
   // No live votes remain on B's disk. A retry must find the frozen row.
   b.driver.SaveCheckpoint({kAda, "Ada"});
-  assert(Reference::Image(b.options, *b.disk.image).accepted.empty());
+  assert(Reference::Recover(b.options, *b.disk.image).accepted.empty());
   const auto retry = c.driver.Retry();
   assert(To(retry, 1) == To(second, 1));
   const auto page = b.From(2, retry);
@@ -102,11 +102,11 @@ void Drawing(const auto& group) {
   // Keep a second observer just before the last page. Show it the same
   // two writes at C. It should accept the checkpoint and reject the vote.
   auto missing = oracle;
-  std::vector<std::string> writes;
+  std::vector<Journal::Contents> writes;
   const auto save = c.disk.publish;
-  c.disk.publish = [&](std::string bytes) {
-    writes.push_back(bytes);
-    save(std::move(bytes));
+  c.disk.publish = [&](Journal::Update update) {
+    save(std::move(update));
+    writes.push_back(*c.disk.image);
   };
 
   const auto end = b.From(2, third);

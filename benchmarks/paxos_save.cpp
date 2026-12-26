@@ -2,13 +2,14 @@
 
 #include <algorithm>
 #include <chrono>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "log.hpp"
+#include "paxos_journal.hpp"
 #include "records.hpp"
 
 namespace quorumkit::paxos {
@@ -17,24 +18,9 @@ namespace {
 // B has an 8 MiB checkpoint and eight later votes. A asks B to promise
 // ballot four. How many bytes of the till does that change? Count what
 // B writes before it replies. See Paxos Made Simple, section 2.2.
-struct Notebook final : Store {
-  std::string image;
-  size_t written = 0;
-  size_t saves = 0;
-
-  std::optional<std::string> Load() override { return image; }
-
-  void Save(std::string next) override {
-    ++saves;
-    written += next.size();
-    image = std::move(next);
-  }
-};
-
 constexpr char kFormat[] = "name/1";
 
-// Build the starting disk once. Filling a window one order at a time
-// would charge setup for 65,535 progressively larger images.
+// Build the starting base once so every call begins with the same log.
 struct Log {
   explicit Log(const benchmark::State& state)
       : live(state.range(0)), checkpoint{static_cast<Slot>(state.range(1)), std::string(state.range(2), 's')} {}
@@ -61,10 +47,7 @@ std::string Log::Image(const Group& voter, Ballot ballot, uint64_t generation) c
     disk.accepted.emplace_hint(disk.accepted.end(), checkpoint.cut + i, Vote{ballot, std::string(64, 'x')});
   }
 
-  if (!voter.checkpoint_format) {
-    return EncodeImage(voter, disk);
-  }
-  return EncodeGeneration(voter, kFormat, generation, checkpoint, disk);
+  return EncodeGeneration(voter, voter.Format(), generation, checkpoint, disk);
 }
 
 // Use the same three voters in both policies. The named version lists
@@ -83,7 +66,7 @@ struct Samples {
   size_t restarts = 0;
 
   template <class Policy>
-  Driver Reopen(const Policy& voter, Notebook& store) {
+  Driver Reopen(const Policy& voter, CountingJournal& store) {
     const auto start = Clock::now();
     auto b = Driver::Reopen(voter, store);
     recovery += Clock::now() - start;
@@ -106,14 +89,16 @@ struct Samples {
   }
 };
 
-// A promise replaces the old ballot. A vote adds a slot, ballot,
-// entry tag and either a length and command or a read ballot.
+// A promise for group "moon" takes 99 bytes. Each vote in the batch
+// shares that header and ballot. See PaxosBatch1 in batch.cpp.
+size_t PromiseBytes(const Group& voter) { return 99 + voter.overhead + voter.Format().size(); }
+
 size_t Growth(const Message& request) {
   if (request.kind == Kind::kPrepare) {
     return 0;
   }
 
-  constexpr size_t header = 8 + 8 + 1;
+  constexpr size_t header = 8 + 1;
   if (const auto* command = std::get_if<std::string>(&request.entry)) {
     return header + 4 + command->size();
   }
@@ -132,14 +117,13 @@ void Measure(benchmark::State& state, Policy policy, Message request) {
   const auto format = owner.checkpoint_format.value_or("");
   const auto packet = EncodeMessage(owner, request, format);
   const auto original = log.Image(voter, 1, 1);
-  const size_t expected = original.size() + Growth(request);
+  const size_t expected = PromiseBytes(voter) + Growth(request);
 
   Samples samples;
   size_t written = 0;
   size_t reply = 0;
   for (auto _ : state) {
-    Notebook store;
-    store.image = original;
+    CountingJournal store(original);
     auto b = samples.Reopen(voter, store);
 
     const auto start = Clock::now();
@@ -147,7 +131,7 @@ void Measure(benchmark::State& state, Policy policy, Message request) {
     samples.Finish(state, start);
 
     if (step.outgoing.size() != 1 || step.outgoing.front().to != 0 || b.GetStatus().promised != request.ballot ||
-        store.saves != 1 || store.written != expected || store.written != store.image.size()) {
+        store.saves != 1 || store.written != expected || store.written != store.image->segment.size()) {
       throw std::logic_error("Expected one save and one reply to A");
     }
 
@@ -182,8 +166,7 @@ void Repeat(benchmark::State& state, Policy policy) {
   const auto packet = EncodeMessage(a, {Kind::kAccept, 1, last, std::string(64, 'x')}, format);
   const auto reply = EncodeMessage(voter, {Kind::kAccepted, 1, last}, format);
 
-  Notebook store;
-  store.image = log.Image(voter, 1, 1);
+  CountingJournal store(log.Image(voter, 1, 1));
 
   Samples samples;
   auto b = samples.Reopen(voter, store);
@@ -197,7 +180,7 @@ void Repeat(benchmark::State& state, Policy policy) {
     }
   }
 
-  samples.Report(state, store.image.size());
+  samples.Report(state, store.image->base.size());
   state.counters["saves"] = store.saves;
   state.counters["disk_bytes"] = store.written;
   state.counters["reply_bytes"] = reply.size();
@@ -214,12 +197,13 @@ void Replace(benchmark::State& state, Policy policy) {
 
   const auto original = log.Image(voter, 1, 1);
   const auto expected = log.Image(voter, 2, 3);
+  const Group group(voter);
+  const size_t bytes = 2 * PromiseBytes(group) + log.live * (8 + 1 + 4 + 64);
 
   Samples samples;
   size_t written = 0;
   for (auto _ : state) {
-    Notebook store;
-    store.image = original;
+    CountingJournal store(original);
     auto b = samples.Reopen(voter, store);
 
     const auto start = Clock::now();
@@ -228,9 +212,13 @@ void Replace(benchmark::State& state, Policy policy) {
     samples.Finish(state, start);
 
     if (prepare.outgoing.size() != 2 || accepts.outgoing.size() != 2 * std::min(log.live, kSendWindow) ||
-        b.GetStatus().phase != Phase::kLeader || store.saves != 2 || store.written != 2 * original.size() ||
-        store.image != expected) {
+        b.GetStatus().phase != Phase::kLeader || store.saves != 2 || store.written != bytes) {
       throw std::logic_error("Expected B to save its promise and reissue every vote");
+    }
+
+    const auto disk = journal::Log(group, store).Reopen();
+    if (EncodeGeneration(group, group.Format(), disk.number, disk.checkpoint, disk.suffix) != expected) {
+      throw std::logic_error("Takeover changed the recovered votes");
     }
 
     written = store.written;

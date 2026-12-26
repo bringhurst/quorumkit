@@ -23,7 +23,7 @@ class ReadTest {
   void restartReplaysTheOldTicketWithoutStartingAnotherRead(@TempDir Path directory)
       throws IOException {
     var group = Paxos.majority("till", 1);
-    var disk = Store.file(directory.resolve("till"));
+    var disk = Journal.directory(directory);
     ReadBarrier first;
     try (var peer = group.create(0, disk, TOTAL)) {
       assertThrows(IllegalStateException.class, peer::beginReadBarrier);

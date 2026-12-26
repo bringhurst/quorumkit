@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "host.hpp"
+#include "log.hpp"
 #include "pages.hpp"
 #include "records.hpp"
 #include "transfer.hpp"
@@ -28,29 +29,17 @@ class Driver::State {
  public:
   enum class Open { kCreate, kReopen };
 
-  State(Group options, Store& store, Open open) : options_(std::move(options)), lease_(store) {
-    const auto image = store.Load();
+  State(Group options, Journal& store, Open open) : options_(std::move(options)), lease_(store), log_(options_, store) {
     if (open == Open::kCreate) {
-      if (image) {
-        throw std::logic_error("Paxos store already has an image");
-      }
-      Persist();
+      log_.Create();
       return;
     }
 
     // A voter that forgot its promise could vote again in a past ballot.
-    if (!image) {
-      throw std::runtime_error("Missing Paxos image");
-    }
-    if (Format().empty()) {
-      disk_ = Recover(options_, *image);
-    } else {
-      auto saved = RecoverGeneration(options_, Format(), *image);
-      generation_ = saved.number;
-      checkpoint_ = Frozen(std::move(saved.checkpoint));
-      disk_ = std::move(saved.suffix);
-      delivered_ = checkpoint_.Cut();
-    }
+    auto saved = log_.Reopen();
+    checkpoint_ = Frozen(std::move(saved.checkpoint));
+    disk_ = std::move(saved.suffix);
+    delivered_ = checkpoint_.Cut();
     highest_ = disk_.promised;
   }
 
@@ -110,7 +99,7 @@ class Driver::State {
     Step step;
     step.submitted = slot;
     Issue(step, slot, std::string(command), SendTime::kNow);
-    Persist();
+    log_.Accept(checkpoint_.Get(), disk_, slot, slot);
     return step;
   }
 
@@ -120,7 +109,7 @@ class Driver::State {
     Step step;
     step.started_read = ReadBarrier{options_.name, slot, ballot_};
     Issue(step, slot, Marker{ballot_}, SendTime::kNow);
-    Persist();
+    log_.Accept(checkpoint_.Get(), disk_, slot, slot);
     return step;
   }
 
@@ -171,7 +160,7 @@ class Driver::State {
       case Kind::kAccept: {
         const auto result = Accept(message.slot, message.ballot, message.entry);
         if (result == QUORUMKIT_PAXOS_SAVE) {
-          Persist();
+          log_.Accept(checkpoint_.Get(), disk_, message.slot, message.slot);
         }
 
         if (result != QUORUMKIT_PAXOS_REFUSE) {
@@ -259,8 +248,8 @@ class Driver::State {
         return step;
       }
 
-      // The original promise might have been lost. A new ballot gets a
-      // fresh disk image from every peer that answers.
+      // The original promise might have been lost. Ask for a fresh
+      // report from each voter in the new ballot.
       return Prepare();
     }
 
@@ -301,26 +290,10 @@ class Driver::State {
     return slot;
   }
 
-  void Persist() {
-    if (Format().empty()) {
-      lease_.store.Save(EncodeImage(options_, disk_));
-    } else {
-      Publish(checkpoint_.Get());
-    }
-  }
-
-  void Publish(const Checkpoint& copy) {
-    if (generation_ == UINT64_MAX) {
-      throw std::overflow_error("Paxos disk generations exhausted");
-    }
-    lease_.store.Save(EncodeGeneration(options_, Format(), generation_ + 1, copy, disk_));
-    ++generation_;
-  }
-
   // C can vote while the host copies its till. Use C's current disk
   // at publication. Erase the old votes only after Save.
   void Install(Checkpoint copy) {
-    Publish(copy);
+    log_.Install(copy, disk_);
     checkpoint_ = Frozen(std::move(copy));
 
     const Slot cut = checkpoint_.Cut();
@@ -353,14 +326,14 @@ class Driver::State {
 
     Observe(ballot);
     disk_.promised = ballot;
-    Persist();
+    log_.Promise(checkpoint_.Get(), disk_);
     return true;
   }
 
   void Report(Step& step, Peer peer, Ballot ballot) {
     std::optional<CopyId> copy;
     if (checkpoint_.Cut() != 0) {
-      pin_.emplace(options_.peer, ballot, generation_, checkpoint_);
+      pin_.emplace(options_.peer, ballot, log_.Sequence(), checkpoint_);
       copy = pin_->Id();
     }
 
@@ -439,7 +412,7 @@ class Driver::State {
       // Share one pin across learners. Keep serving it through later
       // saves until somebody asks for a slot beyond the pinned cut.
       if (!pin_ || pin_->Id().cut < first) {
-        pin_.emplace(options_.peer, ballot_, generation_, checkpoint_);
+        pin_.emplace(options_.peer, ballot_, log_.Sequence(), checkpoint_);
       }
       Send(step, learner, {Kind::kOffer, ballot_, 0, {}, {}, pin_->Id()});
       return;
@@ -524,7 +497,7 @@ class Driver::State {
     promises_.clear();
 
     if (last != cut) {
-      Persist();
+      log_.Accept(checkpoint_.Get(), disk_, cut + 1, last);
       SendMissing(step);
     }
   }
@@ -669,10 +642,11 @@ class Driver::State {
   }
 
   const Group options_;
-  StoreLease lease_;
+  StoreLease<Journal> lease_;
+  journal::Log log_;
   bool running_ = true;
+
   Disk disk_;
-  uint64_t generation_ = 0;
   Frozen checkpoint_{Checkpoint{}};
   std::optional<Pinned> pin_;
   std::optional<PinnedVotes> pages_;
@@ -691,19 +665,19 @@ class Driver::State {
   std::map<Slot, Entry> decisions_;
 };
 
-Driver Driver::Create(Options options, Store& store) {
+Driver Driver::Create(Options options, Journal& store) {
   return Driver(std::make_unique<State>(std::move(options), store, State::Open::kCreate));
 }
 
-Driver Driver::Reopen(Options options, Store& store) {
+Driver Driver::Reopen(Options options, Journal& store) {
   return Driver(std::make_unique<State>(std::move(options), store, State::Open::kReopen));
 }
 
-Driver Driver::Create(FamilyOptions options, Store& store) {
+Driver Driver::Create(FamilyOptions options, Journal& store) {
   return Driver(std::make_unique<State>(std::move(options), store, State::Open::kCreate));
 }
 
-Driver Driver::Reopen(FamilyOptions options, Store& store) {
+Driver Driver::Reopen(FamilyOptions options, Journal& store) {
   return Driver(std::make_unique<State>(std::move(options), store, State::Open::kReopen));
 }
 

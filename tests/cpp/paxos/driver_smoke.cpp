@@ -9,6 +9,7 @@
 namespace {
 
 using quorumkit::paxos::Driver;
+using quorumkit::paxos::Journal;
 using quorumkit::paxos::Options;
 using quorumkit::paxos::Phase;
 using quorumkit::paxos::Step;
@@ -224,10 +225,10 @@ void FailedWrite(bool after) {
   {
     auto a = Driver::Create(options, disk);
     assert(a.Prepare().outgoing.empty());
-    disk.publish = [&](std::string image) {
+    disk.publish = [&](Journal::Update update) {
       Reject<Stopped>([&] { (void)a.Retry(); });
       if (after) {
-        disk.image = std::move(image);
+        disk.Commit(std::move(update));
       }
       throw std::runtime_error("Power cut");
     };

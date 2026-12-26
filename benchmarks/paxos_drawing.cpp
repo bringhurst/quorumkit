@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "paxos_journal.hpp"
 #include "quorumkit/paxos/driver.hpp"
 #include "quorumkit/paxos/fast/drawing.hpp"
 
@@ -194,7 +195,7 @@ class Shop {
     }
   }
 
-  std::array<Disk, kVoters> disks_;
+  std::array<std::conditional_t<kFast, Disk, CountingJournal>, kVoters> disks_;
   std::vector<Voter> tills_;
   std::deque<Message> queue_;
   std::array<bool, kVoters> learned_{};

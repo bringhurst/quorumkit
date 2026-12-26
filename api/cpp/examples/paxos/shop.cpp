@@ -1,28 +1,18 @@
 #include <iostream>
-#include <optional>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 #include "quorumkit/paxos/driver.hpp"
 
 namespace {
 
 using quorumkit::paxos::Driver;
+using quorumkit::paxos::MemoryJournal;
 using quorumkit::paxos::Peer;
 using quorumkit::paxos::Step;
 
 // Can C find Ada's order if A dies before B's reply arrives? Pass just
 // the packets we want to deliver. Each peer keeps its own simulated disk.
-class Disk final : public quorumkit::paxos::Store {
- public:
-  std::optional<std::string> Load() override { return image_; }
-  void Save(std::string image) override { image_ = std::move(image); }
-
- private:
-  std::optional<std::string> image_;
-};
-
 std::string To(const Step& step, Peer peer) {
   for (const auto& packet : step.outgoing) {
     if (packet.to == peer) {
@@ -36,7 +26,8 @@ std::string To(const Step& step, Peer peer) {
 
 int main() {
   const quorumkit_paxos_configuration quorum{3, 2, 2};
-  Disk disk_a, disk_b, disk_c;
+  MemoryJournal disk_a, disk_b, disk_c;
+
   auto b = Driver::Create({"moon", 1, quorum}, disk_b);
   auto c = Driver::Create({"moon", 2, quorum}, disk_c);
 

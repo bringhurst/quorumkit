@@ -53,12 +53,16 @@ class Oracle {
     }
   }
 
-  void Saved(const auto& options, std::string_view image) {
-    auto next = Reference::Image(options, image);
+  void Saved(const auto& options, const paxos::Journal::Contents& image) {
+    Observe(options, Reference::Recover(options, image));
+  }
+
+  void Observe(const auto& options, Disk next) {
     auto& old = disks_[options.peer];
+    Check(next.generation == old.generation + 1, "Disk skipped or repeated a generation");
     Check(old.promised <= next.promised, "Promise moved backwards");
+
     if (options.checkpoint_format) {
-      Check(next.generation == old.generation + 1, "Disk skipped or repeated a generation");
       Check(next.copy.cut >= old.copy.cut, "Cut moved backwards");
       for (Slot slot = old.copy.cut + 1; slot <= next.copy.cut; ++slot) {
         Check(decisions_.contains(slot), "Checkpoint skipped an unchosen slot");

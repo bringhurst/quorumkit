@@ -36,9 +36,9 @@ class ReplicaTest {
   @Test
   void recoverAChoiceBeforeTheCustomerGetsAReceipt() throws IOException {
     var group = Paxos.majority("drawing", 3);
-    var disk = Store.memory();
-    try (var second = group.create(1, Store.memory(), NAMES);
-        var third = group.create(2, Store.memory(), NAMES)) {
+    var disk = Journal.memory();
+    try (var second = group.create(1, Journal.memory(), NAMES);
+        var third = group.create(2, Journal.memory(), NAMES)) {
       byte[] delayed;
       try (var first = group.create(0, disk, NAMES)) {
         assertThrows(IllegalStateException.class, () -> first.submit("Steve"));
@@ -71,7 +71,7 @@ class ReplicaTest {
   void rejectLongNamesAndOrdersBeforeAssigningASlot() throws IOException {
     assertThrows(IllegalArgumentException.class, () -> Paxos.majority("星".repeat(86), 1));
     var group = Paxos.majority("星".repeat(85), 1);
-    try (var peer = group.create(0, Store.memory(), NAMES)) {
+    try (var peer = group.create(0, Journal.memory(), NAMES)) {
       peer.prepare();
       var limit = "s".repeat(Paxos.MAX_COMMAND_BYTES);
       assertThrows(IllegalArgumentException.class, () -> peer.submit(limit + "!"));
@@ -83,9 +83,9 @@ class ReplicaTest {
   @Test
   void oneMoreOrderNeedsAnotherBatch() throws IOException {
     var group = Paxos.majority("long", 3);
-    try (var first = group.create(0, Store.memory(), NAMES);
-        var second = group.create(1, Store.memory(), NAMES);
-        var third = group.create(2, Store.memory(), NAMES)) {
+    try (var first = group.create(0, Journal.memory(), NAMES);
+        var second = group.create(1, Journal.memory(), NAMES);
+        var third = group.create(2, Journal.memory(), NAMES)) {
       var promise = second.receive(0, to(first.prepare(), 1));
       first.receive(1, to(promise, 0));
       for (int i = 0; i < 256; i++) {
@@ -127,9 +127,9 @@ class ReplicaTest {
   private static void retryPage(PaxosGroup policy) throws IOException {
     var group = policy.withCheckpoints("f".repeat(255));
     var names = NAMES.snapshotsWith(Codec.utf8());
-    try (var a = group.create(0, Store.memory(), names);
-        var b = group.create(1, Store.memory(), names);
-        var c = group.create(2, Store.memory(), names)) {
+    try (var a = group.create(0, Journal.memory(), names);
+        var b = group.create(1, Journal.memory(), names);
+        var c = group.create(2, Journal.memory(), names)) {
       var promise = b.receive(0, to(a.prepare(), 1));
       a.receive(1, to(promise, 0));
       var vote = b.receive(0, to(a.submit("Moon"), 1));
@@ -161,10 +161,10 @@ class ReplicaTest {
   void fourPromisesLetTwoOfFiveKeepSelling() throws IOException {
     assertThrows(IllegalArgumentException.class, () -> new Paxos("moon", 5, 3, 2));
     var group = new Paxos("moon", 5, 4, 2);
-    try (var a = group.create(0, Store.memory(), NAMES);
-        var b = group.create(1, Store.memory(), NAMES);
-        var c = group.create(2, Store.memory(), NAMES);
-        var d = group.create(3, Store.memory(), NAMES)) {
+    try (var a = group.create(0, Journal.memory(), NAMES);
+        var b = group.create(1, Journal.memory(), NAMES);
+        var c = group.create(2, Journal.memory(), NAMES);
+        var d = group.create(3, Journal.memory(), NAMES)) {
       var prepare = a.prepare();
       var promise = to(b.receive(0, to(prepare, 1)), 0);
       a.receive(1, promise);
@@ -189,7 +189,7 @@ class ReplicaTest {
   @Test
   void onlyOneReplicaCanSpendTheNextBallot() throws IOException {
     var group = Paxos.majority("moon", 1);
-    var disk = Store.memory();
+    var disk = Journal.memory();
     try (var peer = group.create(0, disk, NAMES)) {
       assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
       peer.prepare();
@@ -205,61 +205,68 @@ class ReplicaTest {
   @Test
   void reopenTheDiskAndCheckItsOwner(@TempDir Path directory) throws IOException {
     var path = directory.resolve("peer");
+    var disk = Journal.directory(path);
     var group = Paxos.majority("moon", 1);
-    assertThrows(IllegalStateException.class, () -> group.reopen(0, Store.file(path), NAMES));
+    assertThrows(IOException.class, () -> group.reopen(0, disk, NAMES));
     assertFalse(Files.exists(path));
-    assertThrows(IllegalArgumentException.class, () -> Store.file(directory.resolve("peer.lock")));
-    assertThrows(IllegalArgumentException.class, () -> Store.file(directory.resolve("peer.LOCK")));
 
-    try (var first = group.create(0, Store.file(path), NAMES)) {
+    Files.createDirectory(path);
+    var head = path.resolve("current");
+    assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
+    assertFalse(Files.exists(head));
+
+    try (var first = group.create(0, disk, NAMES)) {
       first.prepare();
-      var alias = Store.file(directory.resolve(".").resolve("peer"));
+      var alias = Journal.directory(directory.resolve(".").resolve("peer"));
       assertThrows(IOException.class, () -> group.reopen(0, alias, NAMES));
       first.submit("Steve");
       first.submit("Shirley");
     }
 
-    var image = Files.readAllBytes(path);
+    var image = Files.readAllBytes(head);
     var other = Paxos.majority("sun", 1);
-    assertThrows(IllegalStateException.class, () -> other.reopen(0, Store.file(path), NAMES));
-    assertThrows(IllegalStateException.class, () -> group.create(0, Store.file(path), NAMES));
-    assertArrayEquals(image, Files.readAllBytes(path));
-    try (var recovered = group.reopen(0, Store.file(path), NAMES)) {
+    assertThrows(IllegalStateException.class, () -> other.reopen(0, disk, NAMES));
+    assertThrows(IllegalStateException.class, () -> group.create(0, disk, NAMES));
+    assertArrayEquals(image, Files.readAllBytes(head));
+
+    try (var recovered = group.reopen(0, disk, NAMES)) {
       assertEquals(1, recovered.status().promised());
       assertEquals(2, recovered.prepare().applied().size());
       assertEquals("Shirley", recovered.readLocal());
       assertEquals(2, recovered.status().ballot());
     }
 
-    Files.write(path, new byte[0]);
-    assertThrows(IllegalStateException.class, () -> group.reopen(0, Store.file(path), NAMES));
+    Files.write(head, new byte[0]);
+    assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
+
+    Files.delete(head);
+    assertThrows(IOException.class, () -> group.reopen(0, disk, NAMES));
+    assertThrows(IOException.class, () -> group.create(0, disk, NAMES));
   }
 
   @Test
-  void failedWriteStopsThePeerOnEitherSideOfTheRename() throws IOException {
+  void failedWriteStopsThePeerOnEitherSideOfPublication() throws IOException {
     var group = Paxos.majority("moon", 1);
     for (boolean after : List.of(false, true)) {
-      var disk = Store.memory();
+      var disk = Journal.memory();
       var failing =
-          new Store() {
+          new Journal.Storage() {
             private boolean cutPower;
 
             @Override
-            public Optional<byte[]> load() throws IOException {
+            public Optional<Journal.Contents> load() throws IOException {
               return disk.load();
             }
 
             @Override
-            public void save(byte[] image) throws IOException {
-              if (!cutPower) {
-                disk.save(image);
-                return;
+            public void save(Journal.Cursor next, byte[] data) throws IOException {
+              if (!cutPower || after) {
+                disk.save(next, data);
               }
 
-              if (after) {
-                disk.save(image);
+              if (cutPower) {
+                throw new IOException("Power cut");
               }
-              throw new IOException("Power cut");
             }
           };
 
@@ -280,7 +287,7 @@ class ReplicaTest {
 
   @Test
   void aForeignThreadCannotCloseTheHandle() throws Exception {
-    try (var peer = Paxos.majority("moon", 1).create(0, Store.memory(), NAMES);
+    try (var peer = Paxos.majority("moon", 1).create(0, Journal.memory(), NAMES);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       executor.submit(() -> assertThrows(IllegalStateException.class, peer::close)).get();
       peer.prepare();

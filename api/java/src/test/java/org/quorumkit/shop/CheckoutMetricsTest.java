@@ -30,6 +30,7 @@ import org.quorumkit.abd.Store;
 import org.quorumkit.abd.WriteUnknownException;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
+import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.raft.Raft;
 import org.quorumkit.raft.RejectedException;
@@ -107,8 +108,7 @@ class CheckoutMetricsTest {
                 .createClient(0, Store.inMemory(), "Moon", Codec.utf8(), network);
         var sign = Raft.inMemory("other").open(names);
         var orders =
-            Paxos.majority("orders", 1)
-                .createClient(0, org.quorumkit.paxos.Store.memory(), Till.machine(), network);
+            Paxos.majority("orders", 1).createClient(0, Journal.memory(), Till.machine(), network);
         var gifts = Raft.inMemory("gifts").open(Till.machine())) {
       assertEquals("Moon", shop.sign(sign).read(WAIT));
       assertEquals(1, shop.write(door, "Steve", WAIT).request().sequence());
@@ -232,8 +232,7 @@ class CheckoutMetricsTest {
 
     var caller = new CompletableFuture<Thread>();
     try (var orders =
-            Paxos.majority("orders", 1)
-                .createClient(0, org.quorumkit.paxos.Store.memory(), slow, new ShopNetwork());
+            Paxos.majority("orders", 1).createClient(0, Journal.memory(), slow, new ShopNetwork());
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       var interrupted =
           callers.submit(() -> {

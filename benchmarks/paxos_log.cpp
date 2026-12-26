@@ -1,11 +1,12 @@
 #include <benchmark/benchmark.h>
 
 #include <chrono>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "log.hpp"
+#include "paxos_journal.hpp"
 #include "quorumkit/paxos/driver.hpp"
 
 namespace quorumkit::paxos {
@@ -22,17 +23,6 @@ const std::string& To(const Step& step, Peer destination) {
   }
   throw std::runtime_error("Missing Paxos packet");
 }
-
-struct Disk final : Store {
-  std::optional<std::string> image;
-  size_t written = 0;
-
-  std::optional<std::string> Load() override { return image; }
-  void Save(std::string bytes) override {
-    written += bytes.size();
-    image = std::move(bytes);
-  }
-};
 
 constexpr quorumkit_paxos_configuration kQuorum{3, 2, 2};
 
@@ -59,8 +49,8 @@ Log Window(const benchmark::State& state) {
 }
 
 struct Shop {
-  Disk a;
-  Disk b;
+  CountingJournal a;
+  CountingJournal b;
   Driver leader;
   Driver voter;
   std::string last;
@@ -120,7 +110,7 @@ void PaxosMissing(benchmark::State& state) {
   const auto orders = static_cast<Slot>(state.range(0));
   const auto missing = static_cast<Slot>(state.range(1));
   const auto before = (orders - missing) / 2;
-  Disk first, second, third;
+  CountingJournal first, second, third;
   auto a = Driver::Create({"moon", 0, kQuorum}, first);
   auto b = Driver::Create({"moon", 1, kQuorum}, second);
   auto c = Driver::Create({"moon", 2, kQuorum}, third);
@@ -197,7 +187,7 @@ void Takeover(benchmark::State& state, Log log) {
   size_t packets = 0;
 
   for (auto _ : state) {
-    Disk b, c;
+    CountingJournal b, c;
     b.image = image;
     auto voter = Driver::Reopen(log.At(1), b);
     auto next = Driver::Create(log.At(2), c);
@@ -220,7 +210,10 @@ void Takeover(benchmark::State& state, Log log) {
     }
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
 
-    if (next.GetStatus().phase != Phase::kLeader || c.image->size() != image->size() || recovered.outgoing.empty()) {
+    const Group group(log.At(2));
+    const auto disk = journal::Log(group, c).Reopen();
+    if (next.GetStatus().phase != Phase::kLeader || disk.suffix.accepted.size() != log.live ||
+        recovered.outgoing.empty()) {
       throw std::runtime_error("Missing takeover votes");
     }
     if (log.cut && (!recovered.restored || recovered.restored->cut != log.cut ||
@@ -245,7 +238,7 @@ void PaxosPublish(benchmark::State& state) {
   const auto bytes = static_cast<size_t>(state.range(0));
   size_t written = 0;
   for (auto _ : state) {
-    Disk disk;
+    CountingJournal disk;
     auto seller = Driver::Create({"moon", 0, {1, 1, 1}, "name/1"}, disk);
     (void)seller.Prepare();
     (void)seller.Submit(std::string(64, 'x'));

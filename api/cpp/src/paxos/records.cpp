@@ -176,29 +176,6 @@ Generation RecoverGeneration(const Group& options, std::string_view format, std:
   return saved;
 }
 
-std::string EncodeImage(const Group& options, const Disk& disk) {
-  Writer out;
-  Header(out, options, "PaxosDisk1");
-  out.Long(disk.promised);
-  WriteVotes(out, disk.accepted);
-  return std::move(out.data);
-}
-
-Disk Recover(const Group& options, std::string_view image) {
-  if (image.size() > kMaxImageBytes + options.overhead) {
-    throw InvalidPacket();
-  }
-
-  Reader in{image};
-  CheckHeader(in, options, options.peer, "PaxosDisk1");
-
-  Disk disk;
-  disk.promised = in.Number();
-  disk.accepted = ReadVotes(in, disk.promised);
-  in.End();
-  return disk;
-}
-
 std::string EncodeMessage(const Group& options, const Message& message, std::string_view format) {
   Writer out;
   if (format.empty()) {

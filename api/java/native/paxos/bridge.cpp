@@ -1,11 +1,12 @@
 #include <optional>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "handle.hpp"
+#include "journal.hpp"
 #include "quorumkit/paxos/driver.hpp"
 #include "record_io.hpp"
-#include "staging.hpp"
 
 namespace quorumkit::paxos::java {
 namespace {
@@ -28,7 +29,6 @@ std::vector<uint64_t> Masks(bytes::Reader& in) {
 class Bridge final : public quorumkit::java::Handle {
  public:
   const std::string& Call(int op, uint64_t peer, std::string_view request) override {
-    store_.image.reset();
     output_ = {};
 
     // A limit rejects the call before a save. Keep the voter available
@@ -42,11 +42,16 @@ class Bridge final : public quorumkit::java::Handle {
     } catch (const LogFull&) {
       output_.Byte(2);
       return output_.data;
+    } catch (const std::system_error& failure) {
+      output_.Byte(3);
+      output_.Bytes(failure.what());
+      return output_.data;
     }
 
     const auto status = driver_->GetStatus();
     output_.Byte(0);
-    output_.Bytes(store_.image ? std::string_view(*store_.image) : std::string_view{});
+    store_.Write(output_);
+
     output_.Byte(static_cast<uint8_t>(status.phase));
     output_.Long(status.ballot);
     output_.Long(status.promised);
@@ -98,8 +103,6 @@ class Bridge final : public quorumkit::java::Handle {
     kRetry,
     kReopen,
     kRead,
-    kCreateWithCheckpoints,
-    kReopenWithCheckpoints,
     kSaveCheckpoint,
     kCatchUp,
     kCreateSets,
@@ -108,14 +111,15 @@ class Bridge final : public quorumkit::java::Handle {
 
   template <class Group>
   Step Open(Group options, bytes::Reader& in, bool create) {
-    checkpoints_ = options.checkpoint_format.has_value();
-    if (in.Byte()) {
-      store_.image.emplace(in.data);
-    } else {
-      in.End();
+    auto format = in.Bytes(kMaxFormatBytes);
+    if (!format.empty()) {
+      options.checkpoint_format = std::move(format);
+      checkpoints_ = true;
     }
 
-    driver_.emplace(create ? Driver::Create(std::move(options), store_) : Driver::Reopen(std::move(options), store_));
+    auto& journal = store_.Open(in);
+    driver_.emplace(create ? Driver::Create(std::move(options), journal) : Driver::Reopen(std::move(options), journal));
+
     Step step;
     step.restored = driver_->GetCheckpoint();
     return step;
@@ -125,22 +129,13 @@ class Bridge final : public quorumkit::java::Handle {
     if ((op == Op::kCreateSets || op == Op::kReopenSets) && !driver_) {
       bytes::Reader in{request};
       FamilyOptions group{in.Bytes(kMaxGroupBytes), peer, in.Number(), Masks(in), Masks(in)};
-      auto format = in.Bytes(kMaxFormatBytes);
-      if (!format.empty()) {
-        group.checkpoint_format = std::move(format);
-      }
       return Open(std::move(group), in, op == Op::kCreateSets);
     }
 
-    const bool create = op == Op::kCreate || op == Op::kCreateWithCheckpoints;
-    const bool reopen = op == Op::kReopen || op == Op::kReopenWithCheckpoints;
-    if ((create || reopen) && !driver_) {
+    if ((op == Op::kCreate || op == Op::kReopen) && !driver_) {
       bytes::Reader in{request};
       Options options{in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
-      if (op == Op::kCreateWithCheckpoints || op == Op::kReopenWithCheckpoints) {
-        options.checkpoint_format = in.Bytes(kMaxFormatBytes);
-      }
-      return Open(std::move(options), in, create);
+      return Open(std::move(options), in, op == Op::kCreate);
     }
 
     if (!driver_) {
@@ -168,7 +163,7 @@ class Bridge final : public quorumkit::java::Handle {
   }
 
   bool checkpoints_ = false;
-  Staging store_;
+  StagedJournal store_;
   std::optional<Driver> driver_;
   bytes::Writer output_;
 };

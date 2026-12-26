@@ -14,7 +14,7 @@ namespace {
 
 // B disappears. Can A reach C over a different link? Try a shortcut,
 // then try a new ballot. Only the new ballot can change the path.
-using test::Notebook;
+using Notebook = test::DrawingStore;
 using test::Reject;
 
 constexpr Peer A = 0, B = 1, C = 2, D = 3, E = 4;
