@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.machine.Transition;
-import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Step;
 import org.quorumkit.paxos.StoppedException;
 import org.quorumkit.paxos.Store;
@@ -164,8 +163,7 @@ class UnicastTest {
       assertThrows(
           IllegalArgumentException.class, () -> peer.propose(List.of(0, 1), "s".repeat(1025)));
       assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
-      assertThrows(
-          IllegalStateException.class, () -> Paxos.majority("moon", 3).reopen(0, disk, NAMES));
+      assertThrows(IllegalStateException.class, () -> group.create(0, disk, NAMES));
       worker.submit(() -> assertThrows(IllegalStateException.class, peer::retry)).get();
       assertEquals(0, peer.status().promised());
       assertEquals(1, peer.propose(List.of(0, 1), "").outgoing().size());

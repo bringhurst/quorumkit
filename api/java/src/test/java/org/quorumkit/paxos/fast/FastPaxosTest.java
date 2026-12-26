@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.machine.Transition;
-import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Step;
 import org.quorumkit.paxos.StoppedException;
 import org.quorumkit.paxos.Store;
@@ -188,8 +187,7 @@ class FastPaxosTest {
       worker.submit(() -> assertThrows(IllegalStateException.class, a::openFast)).get();
       assertThrows(
           IllegalStateException.class, () -> new Unicast("moon", 5).reopen(0, disk, NAMES));
-      assertThrows(
-          IllegalStateException.class, () -> Paxos.majority("moon", 5).create(0, disk, NAMES));
+      assertThrows(IllegalStateException.class, () -> group.create(63, disk, NAMES));
       assertThrows(IllegalArgumentException.class, () -> a.propose(127, "x".repeat(1025)));
       assertThrows(IllegalArgumentException.class, () -> a.recover("x".repeat(1025)));
       assertEquals(0, a.status().promised());

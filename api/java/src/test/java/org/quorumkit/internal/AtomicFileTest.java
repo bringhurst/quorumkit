@@ -16,9 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
-import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.StoppedException;
 import org.quorumkit.paxos.Store;
+import org.quorumkit.paxos.fast.FastPaxos;
 
 @NullMarked
 class AtomicFileTest {
@@ -83,27 +83,28 @@ class AtomicFileTest {
 
   @Test
   void retryTheDirectorySyncBeforeServingAVote(@TempDir Path home) throws IOException {
-    var path = home.resolve("votes");
-    var shop = Paxos.majority("club", 1);
+    var shop = new FastPaxos("club", 1, 1, 1, 1);
     var till = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
-    try (var peer = shop.create(0, Store.file(path), till)) {
-      peer.prepare();
-    }
 
     // First sync the old directory entry. Spend the next two syncs on a new promise.
     // The vote then fails on the file (4) or directory (5).
     for (int failAt : List.of(4, 5)) {
+      var path = home.resolve("votes" + failAt);
+      try (var peer = shop.create(0, Store.file(path), till)) {
+        assertEquals(0, peer.status().promised());
+      }
+
       var disk = new Disk(path, new Cut(failAt));
       try (var peer = shop.reopen(0, disk, till)) {
-        peer.prepare();
-        assertThrows(ClosedChannelException.class, () -> peer.submit(7L));
+        peer.openFast();
+        assertThrows(ClosedChannelException.class, () -> peer.propose(1, 7L));
         assertThrows(StoppedException.class, peer::retry);
       }
 
       var recovery = new Disk(path, new Cut(1));
       assertThrows(ClosedChannelException.class, () -> shop.reopen(0, recovery, till));
       try (var peer = shop.reopen(0, recovery, till)) {
-        peer.prepare();
+        peer.recover(0L);
         assertEquals(failAt == 4 ? 0L : 7L, peer.readLocal());
       }
     }
