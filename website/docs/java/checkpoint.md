@@ -132,6 +132,18 @@ repeats a missing page request on the same ballot. If that retry also
 times out, a new ballot can find another copy. [Try losing the page][timer]
 once and then losing every copy in the first ballot.
 
+## Can C use a late page if the checksum matches?
+
+B promises C a copy through slot 1. A read marker in slot 2 leaves
+the balance alone. B saves the same balance through slot 2 and restarts.
+C asks for a fresh copy. Just then the last page of the first copy
+arrives. Should C start taking orders?
+
+[Follow B from Java to C++ and back][exchange]. The two copies have
+identical bytes. The late page names the old ballot, generation and cut.
+C waits for the page that matches its new promise.
+
+[exchange]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/ExchangeTest.java
 [timer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/PageTimerTest.java
 [till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Till.java
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Replica.java
