@@ -1,23 +1,45 @@
 ---
 sidebar_label: Java
-description: Run a Java Raft replica, submit two commands and put the previous value on each receipt.
+description: Run one Raft voter in memory, then start three JVMs and check what each one applied.
 ---
 
 # Java: What was the Moon called before Steve?
 
-Ada has a small request. When she buys a new name for the Moon, she'd
-like the old one on the receipt. Something to tell the grandchildren.
+Ada buys a new name for the Moon. She wants the old one on her receipt.
+You read *Moon*. Bo buys *Shirley*. You sell Ada *Steve*. What should
+her receipt say?
 
-Easy. Read the name, change it to Steve, print the name you read.
+<span id="open-for-business" />
 
-Now put Bo in the shop. You read *Moon*. Bo buys *Shirley*. You sell
-Ada *Steve*. What's wrong with her receipt?
+## Getting started
 
-## Put the question in the order
+Use JDK 25, [Elan](https://github.com/leanprover/elan), CMake 3.24 or
+newer, Ninja, C and C++20 compilers, `protoc` and the protobuf development
+library. On Ubuntu, install `ninja-build protobuf-compiler libprotobuf-dev`
+alongside CMake and the compilers. On macOS, install the Xcode command
+line tools and run `brew install cmake ninja protobuf`.
 
-The person changing the sign has the old name right there. Let's have
-them hand it back. Use the [Java state machine][machine] to change the
-name and return the old one in the same step.
+From the root of [your checkout](https://github.com/bringhurst/quorumkit),
+build the JAR and native libraries. Keep this shell open in `api/java/`.
+The `moon` function runs a Java source file with the library on its class path.
+
+```sh
+cd api/java
+./gradlew build
+
+moon() {
+  java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+    -cp build/libs/quorumkit-all.jar "$@"
+}
+```
+
+<span id="put-the-question-in-the-order" />
+
+## One voter on one machine
+
+Put the question in the order. The [state machine][machine] has the
+old name in hand when it applies the new one. Return the old name to
+that customer. Save this as `Moon.java`.
 
 ```java
 import org.quorumkit.machine.Codec;
@@ -31,40 +53,15 @@ void main() throws InterruptedException {
           "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 
   try (var replica = Raft.inMemory("moon").open(moonNames)) {
-    // Each sale puts the previous name on that customer's receipt.
-    IO.println(replica.submit("Shirley")); // Bo buys the first name.
-    IO.println(replica.submit("Steve")); // Ada buys the next one.
+    IO.println(replica.submit("Shirley"));
+    IO.println(replica.submit("Steve"));
 
-    // The astronomers want the name on the sign now.
     IO.println(replica.readWithQuorum());
   }
 }
 ```
 
-There are two strings in that `Transition`. The first goes back on the
-shop sign. The second goes home with the customer. Try writing down the
-three lines of output before you run it.
-
-## Open for business
-
-Use JDK 25, [Elan](https://github.com/leanprover/elan), CMake 3.24 or
-newer, Ninja, C and C++20 compilers, `protoc` and the protobuf development
-library. On Ubuntu, install `ninja-build protobuf-compiler libprotobuf-dev`
-alongside CMake and the compilers. On macOS, install the Xcode command
-line tools and run `brew install cmake ninja protobuf`.
-
-Save the example as `api/java/Moon.java` in [your checkout](https://github.com/bringhurst/quorumkit).
-From the repository root:
-
 ```sh
-cd api/java
-./gradlew build
-
-moon() {
-  java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar "$@"
-}
-
 moon Moon.java
 ```
 
@@ -75,32 +72,88 @@ Steve
 ```
 
 Bo gets *Moon*. Ada gets *Shirley*. The astronomers get *Steve*.
+`submit` waits for the command to commit and this replica to apply it.
+The first value in `Transition` becomes the state. The second goes back
+to the caller. `readWithQuorum()` checks with a majority before answering.
 
-`submit` waits until the order commits and this replica applies it.
-Even if a third customer gets in before Ada collects her receipt, she
-gets the result of **her** order. `readWithQuorum()` checks with a
-majority before answering the astronomers.
+One voter makes a majority here. It elects itself before `open` returns.
+Run it again. Each run starts with a fresh log in memory.
+
+## Three voters in separate processes
+
+Can all three cashiers see Steve after a single sale? Start one JVM for
+each of `a`, `b` and `c`. Give each the same voter list and a directory
+of its own. Save this as `MoonPeer.java`.
+
+```java
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.nio.file.Path;
+import java.time.Duration;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.raft.Raft;
+import org.quorumkit.shop.PipeTransport;
+
+void main(String[] args) throws Exception {
+  var names = StateMachine.returningNewState("Moon", Codec.utf8(), (oldName, newName) -> newName);
+  var group = Raft.group("moon").localPeer(args[0]).directory(Path.of(args[1]));
+  var wait = Duration.ofSeconds(10);
+
+  try (var out = new FileOutputStream(FileDescriptor.out);
+      var pipes = new PipeTransport(args[0], System.in, out);
+      var replica = group.transport(pipes).bootstrap("a", "b", "c").open(names)) {
+    replica.awaitAppliedAfter(0, wait);
+
+    if (replica.status().leaderReady()) {
+      replica.submit("Steve");
+    }
+
+    long index = replica.status().appliedIndex();
+    while (replica.readLocal().equals("Moon")) {
+      replica.awaitAppliedAfter(index, wait);
+      index = replica.status().appliedIndex();
+    }
+
+    pipes.report(replica.readLocal());
+  }
+}
+```
+
+Run this from `api/java/` with Python 3.11 or newer. Gradle built the
+shop's [pipe transport][pipes] in `build/classes/java/test`. The
+[launcher](../raft/processes.md) passes the voter name and directory as
+`args[0]` and `args[1]`. It connects the JVMs with private pipes on this
+machine and removes the directories on exit.
+
+```sh
+python3 ../python/examples/cluster.py java --enable-native-access=ALL-UNNAMED \
+  -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar:build/classes/java/test MoonPeer.java
+```
+
+```text
+a: Steve
+b: Steve
+c: Steve
+```
+
+The first wait gives the group time to elect a leader and apply its
+opening entry. The leader submits *Steve*. Two voters can commit the
+sale. The third may hear about it on the next heartbeat. Each cashier
+checks its own sign with `readLocal()`. The launcher waits for all
+three reports, prints them in voter order and stops the group.
 
 ## How many times do we print the receipt?
 
-So far there's one voter. It elects itself before `open` returns. Add
-two more voters and all three will run the same transition. A voter
-recovering from a crash may run it again.
+Put `printer.print(previousName)` inside the transition and all three
+voters can print it. Recovery can print another copy. Give each voter
+the same rule and keep I/O at the counter. Put dates and order IDs in
+the command so every voter sees the same ones.
 
-Now imagine putting `printer.print(previousName)` inside that lambda.
-
-Print the result back at the counter. Give each voter the same starting
-state and the same rule for changing it. Use immutable values. If an
-order needs a date or an ID, put it in the command so every voter sees
-the same one.
-
-`Codec.utf8()` turns our command into bytes and back. The shared
-libraries in `build/native` let Java pass those bytes to the
-[same driver](../raft/architecture-overview.md) as the C++ shop.
-
-Run it again. Bo gets *Moon* again! Our one voter kept everything in
-memory. Keep that shell open. We'll use `moon` to
-[run three voters and pull the plug on one](./lost-leader.md).
+Use `bootstrap` once per new directory. [Reopen an existing voter](./restart.md)
+with its saved log. To see which orders survive an election,
+[crash the leader in a simulation](./lost-leader.md).
 
 ## Use the library in your own application
 
@@ -110,10 +163,10 @@ under `org.quorumkit.internal`. Keep the native access flag and point
 `build/docs/javadoc/index.html` for the API. To move the application,
 [pack the JAR and native SDK together](../how-to/package.md#will-the-java-bridge-find-the-driver).
 
-- Give a [Raft replica](./restart.md) a directory and recover its log after a restart.
 - Run [the same state machine on Paxos](./two-tills.md) or [read and write one value with ABD](./doors.md).
 - [Check a signed BPCon receipt](./verify.md) with the optional OpenSSL build.
 - [Coordinate workers](./printer.md) with sessions and fencing tokens.
 - [Time an order](./telemetry.md) and count the packets it took.
 
 [machine]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/machine/StateMachine.java
+[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/PipeTransport.java

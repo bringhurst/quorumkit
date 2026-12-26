@@ -7,7 +7,7 @@ function section(label, items, id) {
 }
 
 const raft = section('Raft', [
-  section('Examples', ['java/lost-leader', 'java/restart']),
+  section('Examples', ['raft/processes', 'java/lost-leader', 'java/restart']),
   section('Driver', [
     'reference/library',
     'reference/storage',
