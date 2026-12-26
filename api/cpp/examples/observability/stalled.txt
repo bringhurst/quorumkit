@@ -1,0 +1,13 @@
+ExampleApplication.QuorumKit.PacketBytesSent By Protocol=ABD 1690
+ExampleApplication.QuorumKit.PacketBytesSent By Protocol=Paxos 1108
+ExampleApplication.QuorumKit.PacketOffersDropped {packet} Protocol=ABD 14
+ExampleApplication.QuorumKit.PacketOffersDropped {packet} Protocol=Paxos 2
+ExampleApplication.QuorumKit.PacketsSent {packet} Protocol=ABD 17
+ExampleApplication.QuorumKit.PacketsSent {packet} Protocol=Paxos 16
+ExampleApplication.QuorumKit.SamplesDropped {sample} Protocol=ABD 8
+ExampleApplication.QuorumKit.SaveBytes By Outcome=Failed Protocol=ABD 118
+ExampleApplication.QuorumKit.SaveBytes By Outcome=Success Protocol=ABD 704
+ExampleApplication.QuorumKit.SaveBytes By Outcome=Success Protocol=Paxos 1272
+ExampleApplication.QuorumKit.SaveDuration s Outcome=Failed Protocol=ABD 1 0.125
+ExampleApplication.QuorumKit.SaveDuration s Outcome=Success Protocol=ABD 6 0.75
+ExampleApplication.QuorumKit.SaveDuration s Outcome=Success Protocol=Paxos 12 1.5

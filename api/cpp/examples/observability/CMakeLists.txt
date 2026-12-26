@@ -17,9 +17,16 @@ target_compile_features(observe_checkout PRIVATE cxx_std_20)
 target_link_libraries(observe_checkout PRIVATE QuorumKit::Abd QuorumKit::Paxos
   QuorumKit::RaftSimulation opentelemetry-cpp::metrics)
 
+add_executable(observe_io observe_io.cpp)
+target_compile_features(observe_io PRIVATE cxx_std_20)
+target_link_libraries(observe_io PRIVATE QuorumKit::Abd QuorumKit::Paxos opentelemetry-cpp::metrics)
+
 include(CTest)
 if(BUILD_TESTING)
   add_test(NAME observe_replica COMMAND observe_replica)
   add_test(NAME observe_indexes COMMAND observe_replica "${CMAKE_CURRENT_SOURCE_DIR}/raft.txt")
   add_test(NAME observe_checkout COMMAND observe_checkout "${CMAKE_CURRENT_SOURCE_DIR}/calls.txt")
+  add_test(NAME observe_io COMMAND observe_io "${CMAKE_CURRENT_SOURCE_DIR}/io.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stalled.txt")
+  set_tests_properties(observe_io PROPERTIES TIMEOUT 30)
 endif()
