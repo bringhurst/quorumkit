@@ -1,5 +1,12 @@
 find_package(benchmark CONFIG REQUIRED)
 
+# Run each disk case in its own process so peak RSS belongs to one case.
+add_subdirectory(../tests/support/journal journal)
+add_executable(paxos_disk paxos_disk.cpp)
+target_include_directories(paxos_disk PRIVATE ../api/cpp/src/paxos)
+target_compile_options(paxos_disk PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(paxos_disk PRIVATE journal_io quorumkit_record_io)
+
 add_executable(quorumkit_benchmarks
   abd.cpp
   native.cpp
