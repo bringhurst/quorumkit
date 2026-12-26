@@ -480,7 +480,9 @@ Count one packet per destination at the transport and one save per
 store call. See [the retry trace](api/cpp/examples/observability/README.md#did-b-write-the-vote-twice).
 Copy sizes and times into a small batch. Keep the exporter off the
 owner thread. Check the same packets, saves and receipts with the
-reporter stalled and with observation off.
+reporter stalled and with observation off. Run `observe_cost` to
+check that 100 Paxos groups share six lines. Check the traffic and
+save counts. Report timings separately for the caller and reporter.
 
 ## Commits and pull requests
 

@@ -212,6 +212,42 @@ log. Subtracting the cut from the delivered slot tells you nothing about
 apply lag. Leave that gauge out. Keep a failure detector's suspicion
 out of the vote count too.
 
+## How much did the chart cost Ada?
+
+Run `build/observability/observe_cost` in a Release build. A and B
+sell 100 tickets in each of 100 Paxos groups. A ticket takes four
+packets and two saves. How many lines does the shop put on the chart?
+
+[The example](observe_cost.cpp) runs each group twice on fresh memory
+journals. It alternates which run goes first. Both runs start after
+prepare. Time one 64-byte order from submission until both tills apply
+it and A gets B's reply. Start the next order with no packets in flight.
+
+* `off` runs the sale with observation off.
+* `on` adds a fresh batch for the six host events and records the call
+  on the customer thread. The example reserves space for all 10,000
+  batches before the first sale.
+* `report` times a separate thread recording each finished batch after
+  the sales. Collection and export fall outside all three intervals.
+
+Here are the medians of five runs on an Apple M3 with Apple Clang 21,
+`-O3` and OpenTelemetry C++ 1.29.0. Each run sorts 10,000 elapsed times
+per row and reads positions 5,000 and 9,900, counting from one.
+
+| Work | p50 (ns) | p99 (ns) |
+| --- | ---: | ---: |
+| `off` | 3,375 | 4,000 |
+| `on` | 3,958 | 5,209 |
+| `report` | 1,125 | 1,250 |
+
+The middle sale took an extra 583 ns. Try it on your machine. Disk
+syncs and network delays need their own measurements.
+
+Look for six lines: the call count and duration, packet count and
+bytes, save bytes and duration. Each order sends 422 bytes and saves
+360. The test checks those totals and the number of lines. Putting a
+group name on a line would turn six into 600. Timings can vary freely.
+
 ## Want a duration?
 
 Time the operation itself with the host's elapsed clock. For a snapshot,

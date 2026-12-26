@@ -25,6 +25,10 @@ add_executable(observe_inbox observe_inbox.cpp)
 target_compile_features(observe_inbox PRIVATE cxx_std_20)
 target_link_libraries(observe_inbox PRIVATE QuorumKit::Paxos opentelemetry-cpp::metrics)
 
+add_executable(observe_cost observe_cost.cpp)
+target_compile_features(observe_cost PRIVATE cxx_std_20)
+target_link_libraries(observe_cost PRIVATE QuorumKit::Paxos opentelemetry-cpp::metrics)
+
 include(CTest)
 if(BUILD_TESTING)
   add_test(NAME observe_replica COMMAND observe_replica)
@@ -34,5 +38,6 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/stalled.txt")
   add_test(NAME observe_inbox COMMAND observe_inbox "${CMAKE_CURRENT_SOURCE_DIR}/backlog.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/drained.txt")
-  set_tests_properties(observe_io observe_inbox PROPERTIES TIMEOUT 30)
+  add_test(NAME observe_cost COMMAND observe_cost)
+  set_tests_properties(observe_io observe_inbox observe_cost PROPERTIES TIMEOUT 30)
 endif()
