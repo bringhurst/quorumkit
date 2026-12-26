@@ -1,5 +1,5 @@
 //! Can the shop remember Ada's sale through a crash? Run three voters
-//! with [`raft::Simulation`] or choose a sign to copy with [`abd::Group`].
+//! with [`raft::Simulation`] or read a sign with [`abd::Simulation`].
 //! Link the native SDK from the same checkout.
 
 pub mod abd;
