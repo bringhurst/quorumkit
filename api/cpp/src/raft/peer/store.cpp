@@ -8,7 +8,7 @@
 // file also records the first voters. Recovery learns about later changes
 // from the snapshot and the log.
 
-namespace quorumkit::raft::java {
+namespace quorumkit::raft::peer {
 namespace {
 
 namespace files = braft::detail;
@@ -93,4 +93,4 @@ std::string Store::Image() const {
   return options_.data_directory.empty() ? image_ : Load(options_.data_directory, "image");
 }
 
-}  // namespace quorumkit::raft::java
+}  // namespace quorumkit::raft::peer

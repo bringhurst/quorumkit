@@ -1,12 +1,12 @@
 #include "dispatch.hpp"
 #include "transport.hpp"
 
-namespace quorumkit::raft::java {
+namespace quorumkit::raft::peer {
 namespace {
 
 namespace wire = braft::detail;
 
-// Java sends the whole image in one call. The driver still decides whether
+// Send the whole image in one call. The driver decides whether
 // to accept the image and when to publish, compact and load it.
 protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
                                    Writer& applied) {
@@ -94,4 +94,4 @@ Reply DecodeReply(RequestKind kind, Reader input) {
   return result;
 }
 
-}  // namespace quorumkit::raft::java
+}  // namespace quorumkit::raft::peer

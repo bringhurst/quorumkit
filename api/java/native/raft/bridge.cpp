@@ -6,6 +6,12 @@
 namespace quorumkit::raft::java {
 namespace {
 
+using peer::CheckDriver;
+using peer::InvalidPacket;
+using peer::Reader;
+using peer::Store;
+using peer::Writer;
+
 // Keep these numbers in sync with NativeDriver. All calls run on the thread
 // that opened the handle. No Java callback runs inside a driver event.
 enum class Op : int {
