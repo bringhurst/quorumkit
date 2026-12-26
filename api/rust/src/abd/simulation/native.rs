@@ -1,31 +1,10 @@
 //! Can Charlie's read overwrite Bo's answer? Borrow the whole group until
 //! Bo has copied his bytes. See `quorumkit/abd/simulation.h`.
 
-use super::{Error, Request, Tag, Writers};
-use crate::abd::{INCOMPLETE, check};
+use crate::abd::{Bytes, Error, INCOMPLETE, Request, Tag, Writers, check};
 use std::ffi::{c_int, c_void};
 use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
-use std::slice;
-
-#[repr(C)]
-struct Bytes {
-    data: *const u8,
-    size: usize,
-}
-
-impl Bytes {
-    fn borrow(value: &[u8]) -> Result<Self, Error> {
-        if value.len() > 65_536 {
-            return Err(Error::ValueTooLarge);
-        }
-
-        Ok(Self {
-            data: value.as_ptr(),
-            size: value.len(),
-        })
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,13 +30,8 @@ pub(super) struct Shop(NonNull<c_void>);
 
 impl Shop {
     pub fn open(peers: u64, seed: u64, writers: Writers, initial: &[u8]) -> Result<Self, Error> {
-        let writer = match writers {
-            Writers::One(peer) if peer < peers => peer,
-            Writers::One(_) => return Err(Error::Invalid),
-            Writers::All => u64::MAX,
-        };
-
-        let bytes = Bytes::borrow(initial)?;
+        let writer = writers.number(peers)?;
+        let bytes = Bytes::value(initial)?;
         let mut handle = ptr::null_mut();
 
         // SAFETY: C borrows initial until it returns. Only a successful
@@ -81,7 +55,7 @@ impl Shop {
     }
 
     pub fn begin_write(&mut self, peer: u64, value: &[u8]) -> Result<Call, Error> {
-        let bytes = Bytes::borrow(value)?;
+        let bytes = Bytes::value(value)?;
         let mut out = MaybeUninit::uninit();
 
         // SAFETY: self owns the group. C copies value before returning
@@ -113,12 +87,9 @@ impl Shop {
         };
 
         let value = match reply.kind {
-            1 if reply.value.size == 0 => Some(&[][..]),
-            1 => {
-                // SAFETY: C owns up to 65,536 initialized bytes until the
-                // next call. The answer borrows self for that lifetime.
-                Some(unsafe { slice::from_raw_parts(reply.value.data, reply.value.size) })
-            }
+            // SAFETY: C owns this read until the next call. The answer
+            // borrows the group for the lifetime of the slice.
+            1 => Some(unsafe { reply.value.view(&self.0) }),
             2 => None,
             _ => return Err(Error::Stopped),
         };
