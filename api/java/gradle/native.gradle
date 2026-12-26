@@ -6,7 +6,8 @@ def configureNative = tasks.register('configureNative', Exec) {
     description = 'Configure the Java bridge and its native dependencies.'
 
     commandLine 'cmake', '-S', 'native', '-B', nativeDir, '-G', 'Ninja',
-        '-DCMAKE_BUILD_TYPE=Release', "-DQUORUMKIT_BUILD_BPCON=${bpcon ? 'ON' : 'OFF'}"
+        '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_INSTALL_LIBDIR=lib',
+        "-DQUORUMKIT_BUILD_BPCON=${bpcon ? 'ON' : 'OFF'}"
 }
 
 def buildNative = tasks.register('buildNative', Exec) {
