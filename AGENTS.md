@@ -219,7 +219,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `NotWriter` leave the peer open. `api/cpp/src/abd/simulation.cpp` runs
   those same peers on in-memory disks. Run `abd_simulation` to lose Ada's
   receipt, restart a reader and race two writers. Match each call to the
-  group and the request number from the driver.
+  group and the request number from the driver. `abd_customers` checks
+  the names that reach callers after a crash. Keep tags and driver
+  request numbers out of that history.
 - `api/rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
   private and document the lifetime of each pointer. Run `api/rust/test.sh`
   with the installed library directory. It builds `api/rust/examples/sign.rs`

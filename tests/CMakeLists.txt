@@ -204,6 +204,13 @@ foreach(test abd_history abd_explore)
   set_tests_properties(${test} PROPERTIES LABELS simulation TIMEOUT 60)
 endforeach()
 
+add_executable(abd_customers simulation/abd/customers.cpp)
+target_compile_features(abd_customers PRIVATE cxx_std_20)
+target_compile_options(abd_customers PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(abd_customers PRIVATE QuorumKit::AbdSimulation)
+add_test(NAME abd_customers COMMAND abd_customers)
+set_tests_properties(abd_customers PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(abd_schedule simulation/abd/schedule.cpp)
 target_compile_options(abd_schedule PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(abd_schedule PRIVATE QuorumKit::Abd)
