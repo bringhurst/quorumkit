@@ -179,6 +179,37 @@ both files and replay exactly the published bytes. A short segment or
 a damaged publication stops B. Only an empty directory can start a new
 voter. Keep the whole directory safe from rollback.
 
+## Can two people buy slot one?
+
+A sent Steve a receipt. B is the only other voter with a copy. B
+restarts and A goes home. C wants to sell slot one to Shirley. Which
+file would you have to lose for that to happen?
+
+```sh
+cmake --build build/drawing --target paxos_power paxos_rollback
+ctest --test-dir build/drawing --output-on-failure -R '^paxos_power$'
+./build/drawing/paxos_rollback
+```
+
+```text
+Published vote: Steve in 1, Shirley in 2
+Rolled back: Steve and Shirley in 1
+```
+
+[Stop the writer](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/power.cpp)
+after each write, sync, rename, truncation and removal. Start a fresh
+voter on the same directory. On each side of the rename an independent
+reader checks the promise, checkpoint and every vote. Repeat with an
+I/O error at each call. A failed voter must stop. This checks process
+exit and the order of the calls. A real power loss also depends on the
+filesystem and drive honoring sync.
+
+Now [restore the earlier `current`](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/rollback.cpp).
+It has a good checksum. Steve's vote is still in the segment. The older
+cursor ends just before that vote. B reports an empty log to C and
+both vote for Shirley. Keep B offline if you cannot establish which
+publication was last.
+
 ## What's in one generation?
 
 Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).

@@ -78,7 +78,7 @@ add_executable(installed_paxos ../cpp/paxos/driver_smoke.cpp)
 target_link_libraries(installed_paxos PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_paxos COMMAND installed_paxos)
 
-foreach(name catch_up compact grid limits read)
+foreach(name catch_up compact grid limits read rollback)
   add_executable(installed_paxos_${name} ../cpp/paxos/${name}.cpp)
   target_link_libraries(installed_paxos_${name} PRIVATE QuorumKit::Paxos)
   add_test(NAME installed_paxos_${name} COMMAND installed_paxos_${name})
@@ -94,7 +94,7 @@ set(installed_tests installed_c installed_abd_c installed_abd_peer installed_abd
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
-    installed_shop installed_core installed_raft_simulation)
+    installed_paxos_rollback installed_shop installed_core installed_raft_simulation)
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
