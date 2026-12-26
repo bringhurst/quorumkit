@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "checkout_metrics.hpp"
 #include "host_metrics.hpp"
 #include "quorumkit/abd/register.hpp"
 #include "quorumkit/paxos/driver.hpp"
@@ -62,10 +63,15 @@ struct Shop {
   void Save(const std::string& bytes, Write write) {
     history.emplace_back(Event::kSave, bytes);
 
-    if (samples) {
-      samples->Save(bytes.size(), write, [&] { return now += 125ms; });
-    } else {
+    auto sync = [&] {
+      now += 125ms;
       write();
+    };
+
+    if (samples) {
+      samples->Save(bytes.size(), sync, [&] { return now; });
+    } else {
+      sync();
     }
   }
 };
@@ -148,35 +154,47 @@ class Notebook final : public paxos::Journal {
   paxos::MemoryJournal disk_;
 };
 
-History Till(HostSamples* samples) {
-  Shop shop{samples};
-  Notebook first(shop);
-  Notebook second(shop);
-  auto a = paxos::Driver::Create({"till", 0, {2, 2, 2}}, first);
-  auto b = paxos::Driver::Create({"till", 1, {2, 2, 2}}, second);
+struct Tills {
+  Shop host;
+  Notebook first{host};
+  Notebook second{host};
+  paxos::Driver a = paxos::Driver::Create({"till", 0, {2, 2, 2}}, first);
+  paxos::Driver b = paxos::Driver::Create({"till", 1, {2, 2, 2}}, second);
 
-  const auto promise = b.Receive(0, shop.Send(a.Prepare(), 1));
-  Check(a.Receive(1, shop.Send(promise, 0)).outgoing.empty());
-
-  const auto sale = a.Submit("Steve");
-  const auto vote = b.Receive(0, shop.Send(sale, 1));
-  const auto lost = shop.Send(vote, 0, false);
-  const auto again = b.Receive(0, shop.Send(a.Retry(), 1));
-  const auto reply = shop.Send(again, 0);
-  Check(lost == reply && second.Load().value().cursor.sequence == 3);
-
-  const auto decision = a.Receive(1, reply);
-  const auto heard = b.Receive(0, shop.Send(decision, 1));
-  Check(a.Receive(1, shop.Send(heard, 0)).outgoing.empty());
-
-  for (const auto* step : {&decision, &heard}) {
-    Check(step->ready.size() == 1 && step->ready.front().slot == sale.submitted &&
-          step->ready.front().command == "Steve");
+  explicit Tills(HostSamples* samples) : host{samples} {
+    const auto promise = b.Receive(0, host.Send(a.Prepare(), 1));
+    Check(a.Receive(1, host.Send(promise, 0)).outgoing.empty());
   }
 
-  Check(a.GetStatus().delivered == 1 && b.GetStatus().delivered == 1);
+  // Lose the first vote reply. Ask for the same order again after a quarter second.
+  std::string Finish(const paxos::Step& attempt, paxos::Slot slot, const std::string& order) {
+    const auto vote = b.Receive(0, host.Send(attempt, 1));
+    const auto lost = host.Send(vote, 0, false);
+    host.now += 250ms;
 
-  return std::move(shop.history);
+    const auto again = b.Receive(0, host.Send(a.Retry(), 1));
+    const auto reply = host.Send(again, 0);
+    Check(lost == reply && second.Load().value().cursor.sequence == 3);
+
+    const auto decision = a.Receive(1, reply);
+    const auto heard = b.Receive(0, host.Send(decision, 1));
+    Check(a.Receive(1, host.Send(heard, 0)).outgoing.empty());
+
+    for (const auto* step : {&decision, &heard}) {
+      Check(step->ready.size() == 1 && step->ready.front().slot == slot && step->ready.front().command == order);
+    }
+
+    Check(a.GetStatus().delivered == 1 && b.GetStatus().delivered == 1);
+    return decision.ready.front().command.value();
+  }
+};
+
+History Till(HostSamples* samples) {
+  Tills tills(samples);
+  const auto sale = tills.a.Submit("Steve");
+  tills.Finish(sale, sale.submitted, "Steve");
+
+  return std::move(tills.host.history);
 }
 
 void Export(const std::string& rows, const char* prediction) {
@@ -185,6 +203,40 @@ void Export(const std::string& rows, const char* prediction) {
   } else {
     std::cout << rows;
   }
+}
+
+// The Java till encodes Ada's ticket in 19 bytes. Give this till an
+// order of the same size. Start counting after the prepare. Lose A's
+// first offer too. How much of Ada's second is left for the printer?
+void SlowOrder(const char* prediction) {
+  auto reader = std::make_shared<shop::Reader>();
+  shop::sdk::MeterProvider provider;
+  provider.AddMetricReader(reader);
+  auto meter = provider.GetMeter("org.quorumkit.shop");
+
+  HostSamples samples(HostSamples::Protocol::kPaxos);
+  Tills tills(nullptr);
+  tills.host.samples = &samples;
+  shop::CheckoutMetrics calls(*meter, [&] { return tills.host.now; });
+  const std::string order = "Ada's ticket: Steve";
+  const auto deadline = tills.host.now + 1s;
+
+  const auto answer = calls.Measure(shop::Call::kPaxosSubmit, [&]() -> shop::Answer<std::string> {
+    const auto sale = tills.a.Submit(order);
+    const auto dropped = tills.host.Send(sale, 1, false);
+    tills.host.now += 250ms;
+
+    const auto retry = tills.a.Retry();
+    Check(retry.outgoing.at(0).bytes == dropped);
+    return tills.Finish(retry, sale.submitted, order);
+  });
+  Check(std::get<std::string>(answer) == order && deadline - tills.host.now == 250ms);
+
+  std::async(std::launch::async, [&] {
+    shop::HostMetrics reporter(*meter);
+    reporter.Record(samples);
+    Export(reader->CollectRows(), prediction);
+  }).get();
 }
 
 void Run(const char* first, const char* stalled) {
@@ -244,7 +296,11 @@ void Run(const char* first, const char* stalled) {
 
 int main(int argc, char** argv) {
   try {
-    Run(argc == 3 ? argv[1] : nullptr, argc == 3 ? argv[2] : nullptr);
+    if (argc == 2) {
+      SlowOrder(argv[1]);
+    } else {
+      Run(argc == 3 ? argv[1] : nullptr, argc == 3 ? argv[2] : nullptr);
+    }
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -77,8 +77,13 @@ final class CheckoutMetrics {
     return measure("Paxos", "Read", () -> peer.readWithQuorum(time).balance());
   }
 
+  /// Use the same call boundary for a host that drives the two voters itself.
+  Book paxosOrders(Book book) {
+    return orders("Paxos", book);
+  }
+
   Book orders(org.quorumkit.paxos.Client<Till, Order, Result> peer) {
-    return orders("Paxos", Cashiers.orders(peer));
+    return paxosOrders(Cashiers.orders(peer));
   }
 
   Book orders(Operations<Till, Order, Result> peer) {

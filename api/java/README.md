@@ -444,6 +444,12 @@ Run `./gradlew test --tests org.quorumkit.shop.HostMetricsTest`.
 [Follow the bytes in both shops](../cpp/examples/observability/README.md#did-b-write-the-vote-twice)
 through the retry, a disk error and a stalled exporter.
 
+How much of a one-second deadline did Ada spend at the till? Run
+`./gradlew test --tests org.quorumkit.shop.CheckoutDelayTest`.
+[Follow three attempts](../cpp/examples/observability/README.md#where-did-adas-second-go)
+through one call. The sale leaves 250 ms for the printer. Ada can
+retry the print with the same ticket.
+
 ## Check a change
 
 After `./gradlew build`, run `./test-guide.sh` to check the programs in the
