@@ -62,4 +62,20 @@ example : later.suffix.accepted 10 = some ⟨7, .barrier 1⟩ := rfl
 example : replay later [.vote 11 order] = none := rfl
 example : replay later [.promise 7] = none := rfl
 
+-- Sequence eight names the complete promise. Append the four votes in
+-- one step. A checkpoint saves a new base through sequence ten.
+#guard Native.planSave 7 7 0 102 == #[7, 8, 102]
+#guard Native.planSave 7 8 102 157 == #[7, 9, 259]
+#guard Native.planSave 7 9 259 0 == #[10, 10, 0]
+#guard Native.planSave 7 9 (2^27 - 102) 102 == #[7, 10, (2 : UInt64)^27]
+#guard Native.planSave 7 9 (2^27 - 101) 102 == #[10, 10, 0]
+#guard Native.planSave 1 65537 (65536 * 96) 102 == #[65538, 65538, 0]
+#guard Native.planSave 1 (2^64 - 1) 0 102 == #[]
+#guard Native.planSave (2^64 - 1) (2^64 - 1) 0 0 == #[]
+#guard Native.planSave 7 7 0 95 == #[]
+#guard Native.planSave 7 7 0 67962457 == #[]
+#guard Native.planSave 7 7 1 96 == #[]
+#guard Native.planSave 7 8 0 96 == #[]
+#guard Native.planSave 0 0 0 0 == #[]
+
 end HistoryTests.Journal

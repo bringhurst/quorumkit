@@ -1,3 +1,4 @@
+import QuorumKit.Paxos.History.Journal
 import QuorumKit.Paxos.Native
 
 /-!
@@ -48,6 +49,23 @@ theorem check_vote {α σ : Type} [DecidableEq α] (disk : Compact α σ) (cut s
         split <;> rfl
       · rfl
     · simp [live, Compact.accept]
+
+/-- The host writes the three numbers returned by `planSave`. No field
+loses high bits on its way through the native call. -/
+theorem plan_save (base sequence bytes size : UInt64) {next : Journal.Cursor}
+    (ok : Journal.Cursor.plan ⟨base.toNat, sequence.toNat, bytes.toNat⟩ size.toNat = some next) :
+    (Native.planSave base sequence bytes size).toList.map UInt64.toNat = [next.base, next.sequence, next.bytes] := by
+  have valid := (Journal.Cursor.planned ok).2.1
+  simp [Journal.Cursor.valid, Journal.Cursor.maxBytes] at valid
+
+  have small : ∀ n : Nat, n < 2^64 → n.toUInt64.toNat = n := by
+    intro n h
+    exact Nat.mod_eq_of_lt h
+
+  unfold Native.planSave
+  simp only [ok]
+  change [next.base.toUInt64.toNat, next.sequence.toUInt64.toNat, next.bytes.toUInt64.toNat] = _
+  rw [small next.base (by omega), small next.sequence (by omega), small next.bytes (by omega)]
 
 variable {α : Type} (command : Peer → α)
 

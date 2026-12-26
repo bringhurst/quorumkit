@@ -1,4 +1,5 @@
 import QuorumKit.Paxos.Checkpoint
+import QuorumKit.Paxos.Journal.Cursor
 
 /-!
 # How much of the till changed when B promised ballot four?

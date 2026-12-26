@@ -14,6 +14,39 @@ one published prefix and each reply waits for its save.
 
 namespace QuorumKit.Paxos.Journal
 
+namespace Cursor
+
+/-- A successful save advances exactly one sequence without wraparound.
+The new file starts empty. An append includes the whole batch. -/
+theorem planned {p next : Cursor} {size : Nat} (ok : p.plan size = some next) :
+    p.valid ∧ next.valid ∧ next.sequence = p.sequence + 1 ∧
+    ((next.base = next.sequence ∧ next.bytes = 0) ∨
+      (0 < size ∧ next.base = p.base ∧ next.bytes = p.bytes + size)) := by
+  unfold plan at ok
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+
+  -- Count the batch only on the append path. A new base resets both
+  -- the byte count and the number of batches to zero.
+  split at ok <;> cases ok <;> simp [valid, minBatch, maxBatch, maxBatches, maxBytes] at * <;> omega
+
+/-- A save cannot drop a suffix that still fits. This is the ordinary
+promise and vote path. An installation always starts a new base. -/
+theorem append {p : Cursor} {size : Nat} (live : p.valid) (room : p.sequence + 1 < 2^64)
+    (legal : minBatch ≤ size ∧ size ≤ maxBatch) (count : p.sequence - p.base < maxBatches)
+    (space : p.bytes + size ≤ maxBytes) :
+    p.plan size = some ⟨p.base, p.sequence + 1, p.bytes + size⟩ := by
+  have positive : size ≠ 0 := by
+    unfold minBatch at legal
+    omega
+
+  simp [plan, live, Nat.not_le.mpr room, positive, Nat.not_lt.mpr legal.1,
+    Nat.not_lt.mpr legal.2, Nat.ne_of_lt count, Nat.not_lt.mpr space]
+
+end Cursor
+
 variable {α σ : Type} [DecidableEq α] {base disk saved : Compact α σ}
   {changes : List (Change α σ)}
 

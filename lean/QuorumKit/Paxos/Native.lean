@@ -32,6 +32,17 @@ def actionCode : Journal.Action → UInt8
 def checkVote (cut slot promised previous ballot : UInt64) (sameEntry : Bool) : UInt8 :=
   actionCode (Journal.checkVote cut.toNat slot.toNat promised previous ballot sameEntry)
 
+@[export quorumkit_lean_paxos_cursor_valid]
+def cursorValid (base sequence bytes : UInt64) : Bool :=
+  Journal.Cursor.valid ⟨base.toNat, sequence.toNat, bytes.toNat⟩
+
+@[export quorumkit_lean_paxos_plan_save]
+def planSave (base sequence bytes size : UInt64) : Array UInt64 :=
+  let current : Journal.Cursor := ⟨base.toNat, sequence.toNat, bytes.toNat⟩
+  match current.plan size.toNat with
+  | none => #[]
+  | some p => #[p.base.toUInt64, p.sequence.toUInt64, p.bytes.toUInt64]
+
 @[export quorumkit_lean_paxos_promise]
 def promise (peer ballot previous : UInt64) : Promise Peer :=
   ⟨peer, ballot, if previous == 0 then none else some ⟨previous, peer⟩⟩

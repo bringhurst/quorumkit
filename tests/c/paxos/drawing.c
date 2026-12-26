@@ -98,7 +98,40 @@ static void retry(void) {
   assert(quorumkit_paxos_check_vote(UINT64_MAX, 1, 0, 0, 1, false) == QUORUMKIT_PAXOS_REFUSE);
 }
 
+// B publishes a promise and a four-vote takeover. The next checkpoint
+// must start an empty segment at ten. See tests/cpp/paxos/batch.cpp.
+static void publish(void) {
+  quorumkit_paxos_cursor cursor = {7, 7, 0};
+  assert(quorumkit_paxos_cursor_valid(cursor));
+  assert(quorumkit_paxos_plan_save(cursor, 102, &cursor));
+  assert(cursor.base == 7 && cursor.sequence == 8 && cursor.bytes == 102);
+  assert(quorumkit_paxos_plan_save(cursor, 157, &cursor));
+  assert(cursor.base == 7 && cursor.sequence == 9 && cursor.bytes == 259);
+  assert(quorumkit_paxos_plan_save(cursor, 0, &cursor));
+  assert(cursor.base == 10 && cursor.sequence == 10 && cursor.bytes == 0);
+
+  const uint64_t limit = 128 * 1024 * 1024;
+  quorumkit_paxos_cursor full = {7, 9, limit - 96};
+  assert(quorumkit_paxos_plan_save(full, 96, &cursor));
+  assert(cursor.base == 7 && cursor.sequence == 10 && cursor.bytes == limit);
+  assert(quorumkit_paxos_plan_save(full, 97, &cursor));
+  assert(cursor.base == 10 && cursor.sequence == 10 && cursor.bytes == 0);
+
+  const quorumkit_paxos_cursor last = {UINT64_MAX, UINT64_MAX, 0};
+  assert(quorumkit_paxos_cursor_valid(last));
+  assert(!quorumkit_paxos_plan_save(last, 96, &cursor));
+  assert(!quorumkit_paxos_plan_save(last, 0, &cursor));
+  assert(!quorumkit_paxos_plan_save(full, UINT64_MAX, &cursor));
+  assert(!quorumkit_paxos_plan_save(full, 96, NULL));
+  assert(cursor.base == 10 && cursor.sequence == 10 && cursor.bytes == 0);
+
+  full.bytes = limit + 1;
+  assert(!quorumkit_paxos_cursor_valid(full));
+  assert(!quorumkit_paxos_plan_save(full, 0, &cursor));
+}
+
 int main(void) {
+  publish();
   takeover();
   retry();
   delayed_replies();

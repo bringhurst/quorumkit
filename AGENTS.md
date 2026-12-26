@@ -165,6 +165,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   The host compares the complete entries. `History.check_vote` checks
   that comparison against `Compact.accept` and `Journal.vote`. Run
   `retry` in `tests/c/paxos/drawing.c` at the last open slot.
+  `Journal/Cursor.lean` checks the base, sequence and published byte
+  count. `Cursor.planned` and `History.plan_save` prove each save fits
+  the segment and every field reaches the host intact. Check `LastBatch`
+  and `FullTakeover` in `tests/cpp/paxos/batch.cpp` when changing limits.
 - `Paxos/Fast.lean` checks the highest round in a prepare. In a split
   fast round count the votes each customer could have won. Follow the
   common voter in `Paxos/History/Fast/Quorum.lean` through `pick_possible`

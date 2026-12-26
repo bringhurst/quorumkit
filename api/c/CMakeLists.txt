@@ -62,6 +62,7 @@ add_library(quorumkit_native SHARED
   src/abd/register.c
   src/abd/handle.c
   src/paxos/ballot.c
+  src/paxos/journal.c
   src/paxos/fast.c
   src/paxos/ring.c
   src/raft/replica.c

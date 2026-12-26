@@ -165,6 +165,26 @@ void Limits() {
   invalid({6, std::string(kMaxCommandBytes + 1, 'x')});
 }
 
+// A full segment can have room for more bytes. Try one extra promise
+// after the last legal sequence. The next write starts a new base.
+void LastBatch() {
+  const Group group(Options{"g", 0, {1, 1, 1}});
+  quorumkit_paxos_cursor current{1, 1, 0};
+  std::string segment;
+  for (size_t i = 1; i <= journal::kMaxBatches; ++i) {
+    auto promise = journal::EncodePromise(group, {1, i + 1}, i);
+    assert(promise.size() == 96);
+    assert(quorumkit_paxos_plan_save(current, promise.size(), &current));
+    segment += promise;
+    assert(current.base == 1 && current.sequence == i + 1 && current.bytes == segment.size());
+  }
+
+  const auto back = journal::Replay(group, {1, {}, {}}, current.sequence, segment);
+  assert(back.suffix.promised == journal::kMaxBatches);
+  assert(quorumkit_paxos_plan_save(current, 96, &current));
+  assert(current.base == back.number + 1 && current.sequence == current.base && current.bytes == 0);
+}
+
 void FullTakeover() {
   // Let any 63 voters prepare or choose. Both tables have 64 rows.
   std::vector<uint64_t> masks;
@@ -187,6 +207,13 @@ void FullTakeover() {
   assert(batch.size() == journal::kMaxBatchBytes);
   disk.accepted.clear();
 
+  quorumkit_paxos_cursor cursor{1, 1, 0};
+  assert(quorumkit_paxos_plan_save(cursor, batch.size(), &cursor));
+  assert(cursor.bytes == batch.size());
+  assert(!quorumkit_paxos_plan_save(cursor, batch.size() + 1, &cursor));
+  assert(quorumkit_paxos_plan_save(cursor, batch.size(), &cursor));
+  assert(cursor.base == 3 && cursor.sequence == 3 && cursor.bytes == 0);
+
   const auto back = journal::Replay(named, {1, {}, {}}, 2, batch);
   assert(back.suffix.accepted.size() == kMaxSlots);
   for (const auto& [slot, vote] : back.suffix.accepted) {
@@ -202,5 +229,6 @@ int main() {
   quorumkit::paxos::test::Damage();
   quorumkit::paxos::test::Sparse();
   quorumkit::paxos::test::Limits();
+  quorumkit::paxos::test::LastBatch();
   quorumkit::paxos::test::FullTakeover();
 }

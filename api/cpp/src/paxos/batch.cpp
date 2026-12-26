@@ -137,8 +137,7 @@ std::string EncodeVotes(const Group& group, Revision revision, const Disk& disk,
 }
 
 Generation Replay(const Group& group, Generation base, uint64_t sequence, std::string_view segment) {
-  if (!base.number || sequence < base.number || sequence - base.number > kMaxBatches ||
-      segment.size() > kMaxSegmentBytes) {
+  if (!quorumkit_paxos_cursor_valid({base.number, sequence, segment.size()})) {
     throw InvalidPacket();
   }
 
