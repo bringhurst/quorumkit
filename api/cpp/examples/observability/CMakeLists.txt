@@ -32,6 +32,7 @@ if(BUILD_TESTING)
   add_test(NAME observe_checkout COMMAND observe_checkout "${CMAKE_CURRENT_SOURCE_DIR}/calls.txt")
   add_test(NAME observe_io COMMAND observe_io "${CMAKE_CURRENT_SOURCE_DIR}/io.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/stalled.txt")
+  add_test(NAME observe_order COMMAND observe_io "${CMAKE_CURRENT_SOURCE_DIR}/slow.txt")
   add_test(NAME observe_inbox COMMAND observe_inbox "${CMAKE_CURRENT_SOURCE_DIR}/backlog.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/drained.txt")
   set_tests_properties(observe_io observe_inbox PROPERTIES TIMEOUT 30)

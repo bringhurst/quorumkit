@@ -1,0 +1,7 @@
+ExampleApplication.QuorumKit.CallDuration s Operation=Submit Outcome=Success Protocol=Paxos 1 0.75
+ExampleApplication.QuorumKit.Calls {call} Operation=Submit Outcome=Success Protocol=Paxos 1
+ExampleApplication.QuorumKit.PacketBytesSent By Protocol=Paxos 565
+ExampleApplication.QuorumKit.PacketOffersDropped {packet} Protocol=Paxos 2
+ExampleApplication.QuorumKit.PacketsSent {packet} Protocol=Paxos 7
+ExampleApplication.QuorumKit.SaveBytes By Outcome=Success Protocol=Paxos 262
+ExampleApplication.QuorumKit.SaveDuration s Outcome=Success Protocol=Paxos 2 0.25
