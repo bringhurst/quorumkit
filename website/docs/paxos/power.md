@@ -22,7 +22,7 @@ cmake --build build/drawing --target paxos_checkpoint
 checkpoint states=220 transitions=520 depth=12 terminals=10 cutoffs=0 complete
 ```
 
-Each **generation** holds the whole local record. It includes the
+In this model each **generation** holds the whole local record. It includes the
 promise, the till with its cut and receipts, and the votes above the
 cut. Here's how B publishes one generation:
 
@@ -60,10 +60,11 @@ A can still vote in that slot. A and C make a majority.
 
 B has a checkpoint through slot 1 and votes in slots 2 to 9.
 A asks B to promise ballot 4.
-Which of those eight votes changed? None. The driver writes the whole
-image on each new promise and vote. Try a shorter record in
-[the Lean model][journal]. Write `promise 4` and replay it against the
-previous image. Check the floor and all eight votes.
+Which of those eight votes changed? None. The driver appends one promise.
+For `moon` with three voters, majority quorums and format `till/1`,
+that takes 105 bytes plus a 67-byte publication. An 8 MiB till costs
+exactly the same as an empty one. In [the Lean model][journal], replay
+`promise 4` against the previous disk. Check the floor and all eight votes.
 
 Now give B a vote in slot 10 while it downloads a checkpoint through
 slot 9. [Save the vote first][journal-cases]. The checkpoint closes the
@@ -203,12 +204,14 @@ in Ada's name. A damaged generation stops recovery. An older file can
 have a valid checksum and lack B's latest promise. The host must prevent
 rollback and keep the authoritative name on stable storage.
 
-The format name takes 1 to 255 bytes. The state takes up to 8 MiB. At
-cut zero the state is empty. A later cut can also have an empty state.
-The slot number tells those cases apart. Full-log groups keep their own
-`PaxosDisk1` format. [Named voting sets](./shop.md#can-d-run-the-drawing)
-use `SetPaxosDisk1` and `SetPaxosDisk2`. After the group size, write both
-lists of masks in place of the two thresholds.
+Checkpoint groups give the format a name of 1 to 255 bytes. The state
+takes up to 8 MiB. At cut zero the state is empty. A later cut can also
+have an empty state. The slot number tells those cases apart. A full log
+leaves the format name empty and the cut at zero.
+
+[Named voting sets](./shop.md#can-d-run-the-drawing) use `SetPaxosDisk2`
+and `SetPaxosBatch1`. After the group size, write both lists of masks
+in place of the two thresholds.
 
 ## Can B replace the till halfway through a copy?
 
@@ -389,18 +392,20 @@ same request. C saves the till and can now give Bo slot 2.
 ### Start a group
 
 Choose a fresh group name and empty stores. Give each peer its own
-number and the same checkpoint format. This example opens B:
+number and the same checkpoint format. Give B an empty private directory
+called `votes`. Keep it for every restart.
 
 ```cpp
+quorumkit::paxos::DirectoryJournal disk("votes");
 const quorumkit::paxos::Options options{"moon", 1, {3, 2, 2}, "till/1"};
 auto b = quorumkit::paxos::Driver::Create(options, disk);
 ```
 
 The format names the application state and receipt encoding. Use
-`PaxosDisk2` and `Paxos2` on every peer in this group. The driver checks
-both versions and the format before using a disk or packet. Keep a group
-with full logs on its original format. Never clear a disk to change
-formats. It may hold the only copy of a vote.
+`PaxosDisk2` bases, `PaxosBatch1` batches and `Paxos2` packets on every
+peer in this group. The driver checks the versions and the format before
+using a disk or packet. Never clear a disk to change formats. It may
+hold the only copy of a vote.
 
 ### Save and restore the till
 

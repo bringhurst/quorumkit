@@ -25,8 +25,8 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 ```java
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
+import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
-import org.quorumkit.paxos.Store;
 import org.quorumkit.shop.ShopNetwork;
 import org.quorumkit.shop.Till;
 import org.quorumkit.shop.Till.Order;
@@ -35,11 +35,11 @@ import org.quorumkit.shop.Till.Receipt;
 void main() throws Exception {
   var shop = Paxos.majority("club", 2);
   var counter = new ShopNetwork();
-  var disk = Store.memory();
+  var disk = Journal.memory();
   var ada = new Order("Ada", 7, "Steve");
   var bo = new Order("Bo", 3, "Shirley");
 
-  try (var b = shop.createClient(1, Store.memory(), Till.machine(), counter)) {
+  try (var b = shop.createClient(1, Journal.memory(), Till.machine(), counter)) {
     try (var a = shop.createClient(0, disk, Till.machine(), counter)) {
       IO.println(a.submit(ada));
     }
@@ -94,8 +94,9 @@ records each sale and its answer together.
 Calls allow five seconds by default. Pass a `Duration` to spend the time
 left at checkout. The client preserves the interrupt flag. Closing it
 wakes a waiting caller and waits for the disk. The host keeps the store
-and the network. Use `Store.file(path)` on a durable local disk for a
-restart across processes.
+and the network. For a restart across processes, give each voter a private
+directory on a durable local disk. Pass `Journal.directory(path)` when
+creating the client. Use the same directory on every restart.
 
 ## What keeps the line moving?
 

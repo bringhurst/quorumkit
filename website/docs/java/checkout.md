@@ -27,8 +27,8 @@ import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import org.quorumkit.abd.Abd;
 import org.quorumkit.machine.Codec;
+import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
-import org.quorumkit.paxos.Store;
 import org.quorumkit.raft.Raft;
 import org.quorumkit.shop.Cashiers;
 import org.quorumkit.shop.Checkout;
@@ -47,7 +47,7 @@ void main() throws Exception {
 
   try (var sign =
           door.createClient(0, org.quorumkit.abd.Store.inMemory(), "Steve", Codec.utf8(), network);
-      var orders = club.createClient(0, Store.memory(), Till.machine(), network);
+      var orders = club.createClient(0, Journal.memory(), Till.machine(), network);
       var gifts = Raft.inMemory("gifts").open(Till.machine())) {
     var checkout = new Checkout(sign::read, Cashiers.orders(orders), printer::printOnce);
     var ada = new Ticket("club", "Ada", 7);

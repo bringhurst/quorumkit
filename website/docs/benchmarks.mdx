@@ -63,7 +63,7 @@ so compare times across rows using the numbers.
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
   the new leader has saved the recovered votes and can send accepts.
   [Each log](./paxos/shop.md) has three peers and 64-byte orders.
-  The raw results include packet and disk image sizes in bytes.
+  The raw results count bytes in packets and journal updates.
 - **PaxosWindow** repeats those four calls with eight live orders. The
   two numbers give the [cut](./paxos/power.md) and state size in bytes.
   **PaxosPublish** times a checkpoint with one later vote on disk.

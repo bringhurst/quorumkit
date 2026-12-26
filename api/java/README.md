@@ -204,14 +204,16 @@ must answer, [pull the plug on a column](../../website/docs/java/grid.md).
 `VotingSets` and `Paxos` both implement `PaxosGroup`. Each works with a
 managed client, a step driver or a simulation.
 
-Call `group.create` on a new store to save the peer's identity. After a
-crash, call `group.reopen` with the same store. A missing image stops
-recovery.
-Use `Store.file(path)` for an atomic replacement on disk and `Store.memory()`
-for a simulation. A replica borrows the store from the first load through
-close. For a file named `votes`, leave `votes.lock` beside it. The lock
-survives image replacement. Every process must use the same path and
-honor the lock. Never give a second machine a copy of the peer identity.
+Give each voter an empty private directory. Pass `Journal.directory(path)`
+to `group.create` to save the peer's identity. After a crash, call
+`group.reopen` with the same directory. A missing publication stops
+recovery. Java and C++ take the same writer lock from open through close.
+Never give a second machine a copy of the peer identity.
+
+Use `Journal.memory()` for a simulation. A custom [Journal.Storage](src/main/java/org/quorumkit/paxos/Journal.java)
+receives each new batch and the position to publish. A takeover can
+write a promise and reissue earlier votes in one call. Finish both
+saves before sending a packet or applying an order.
 
 What if the process died just after renaming the file? Both the Paxos
 and ABD stores sync the directory on recovery. A failed sync stops the
@@ -228,8 +230,8 @@ Deliver the replies and ask again after each gap or checkpoint. `retry()`
 repeats a lost checkpoint page request.
 
 Membership stays fixed. A full log replays up to 65,536 slots from
-the initial state. The driver writes a complete image at each change.
-Keep experiments small.
+the initial state. A promise or vote appends one batch. A checkpoint
+or a full segment starts a new base. [Follow a vote through a power cut](../../website/docs/paxos/power.md).
 
 For a new group, [save the till](../../website/docs/java/checkpoint.md)
 with `group.withCheckpoints("till/1")` and `machine.snapshotsWith(codec)`.

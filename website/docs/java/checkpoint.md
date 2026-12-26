@@ -109,17 +109,18 @@ learn. A missing reply tells B nothing about the latest balance. Use a
 Choose `withCheckpoints` when starting a fresh group. Give every peer
 the same format name and state codec. `Till.machine()` calls
 `snapshotsWith` to save all the receipts with the balance. The state
-can take up to 8 MiB. A full log has its own disk and packet formats.
-Keep that group on its original format.
+can take up to 8 MiB. Choose the format when creating the group. A full
+log leaves the format name empty.
 
 With a [step driver][replica], call `saveCheckpoint()` after applying
 the orders. It closes the slots through `status().delivered()` and
 returns the new cut. Finish any pending reads first. The driver drops
 read tickets through the cut. A new read needs a new marker.
 
-`Store.file(path)` publishes the checkpoint, promise and later votes
-as one [generation](../paxos/power.md#whats-in-one-generation). Call
-`club.reopen` with the same store and machine after a crash. `readLocal()`
+`Journal.directory(path)` gives Java and C++ the same [files and writer lock](../paxos/power.md#which-file-should-b-trust).
+A checkpoint starts a new base with the current promise and every vote
+above the cut. The next vote appends one batch. After a crash, call
+`club.reopen` with the same directory and machine. `readLocal()`
 now starts at the checkpoint. Prepare a fresh ballot to recover the
 suffix. A missing page can stall takeover. `retry()` asks for it again.
 Call `prepare()` for a new quorum if the source goes away.
