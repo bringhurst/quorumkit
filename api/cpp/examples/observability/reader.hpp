@@ -59,14 +59,15 @@ class Reader final : public sdk::MetricReader {
     return result;
   }
 
-  void Check(const char* path) {
+  void Check(const char* path) { Check(path, CollectRows()); }
+
+  static void Check(const char* path, const std::string& actual) {
     std::ifstream file(path);
     if (!file) {
       throw std::runtime_error("Missing predictions");
     }
     const std::string expected(std::istreambuf_iterator<char>{file}, {});
 
-    const auto actual = CollectRows();
     std::cout << actual;
     if (actual != expected) {
       throw std::runtime_error("Unexpected measurements");

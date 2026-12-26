@@ -425,6 +425,20 @@ Both readers check the same rows, including the two missing replies.
   interruption after admission and a lost disk reply.
 - `Failed` covers other errors such as a call on a closed client.
 
+### Did B write the vote twice?
+
+The transport drops B's reply. A asks for the same vote again.
+[HostMetrics](examples/org/quorumkit/shop/HostMetrics.java) counts both
+replies and one vote save at B. Use `batch.packet(bytes, queued)` for
+each offer. Call `batch.save(data.length, () -> disk.save(next, data))`
+around one journal write. Pass each finished batch to the reporter once.
+It calls `record` off the owner thread. A full batch drops samples.
+The host keeps processing packets and saves.
+
+Run `./gradlew test --tests org.quorumkit.shop.HostMetricsTest`.
+[Follow the bytes in both shops](../cpp/examples/observability/README.md#did-b-write-the-vote-twice)
+through the retry, a disk error and a stalled exporter.
+
 ## Check a change
 
 After `./gradlew build`, run `./test-guide.sh` to check the programs in the

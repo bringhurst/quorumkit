@@ -60,31 +60,80 @@ Both in-memory readers sort the measurements and check every row in
 A histogram ends with the sum in seconds. Run the Java check from
 `api/java/` with `./gradlew test --tests org.quorumkit.shop.CheckoutMetricsTest`.
 
+## Did B write the vote twice?
+
+Run `build/observability/observe_io`. A and B keep the gift till.
+A opens a ballot and sends the order for Steve. B saves the vote.
+The queue drops B's reply. What should change on disk when A asks
+again?
+
+1. Each voter saves a 102-byte base and a 99-byte promise.
+2. Each saves a 117-byte vote. B answers the retry with its saved vote.
+   Expect six saves and `2 * (102 + 99 + 117) = 636` bytes.
+3. Count two packets for the prepare, four for the two attempts
+   to get the vote and two for the decision. All eight offers cost
+   554 bytes. One of those offers failed.
+
+At the sign, A sends three copies of Steve. The first offer fails.
+B saves the second copy and loses the disk reply. B stops. After a
+restart B answers the third copy. That's three 99-byte packets and
+one 106-byte reply. The two initial images and A's write cost
+`117 + 117 + 118 = 352` bytes. Count B's 118 bytes under `Failed`.
+The error tells us how the store call ended. Reopening tells us what
+survived.
+
+The example uses memory disks. Its test clock charges 125 ms per
+save. Compare the first collection with [io.txt](io.txt). Now stop
+the exporter and run both stories again. Drop the first 17 offers
+at the sign. Its batch fills after three saves and 13 offers. The
+next eight events still reach the host. `SamplesDropped` goes up by
+eight. Read [stalled.txt](stalled.txt) as totals across both runs.
+A gap in the samples makes the other counts incomplete.
+
+[The C++ shop](observe_io.cpp) and
+[the Java shop](../../../java/src/test/java/org/quorumkit/shop/HostMetricsTest.java)
+repeat each schedule with observation off. They check the order and
+bytes of every packet and save, the receipt at the sign and the slot
+both tills apply. Only the test keeps the bytes. Give each owner a
+fresh batch when the reporter takes the previous one. Let the reporter
+record each batch once outside the driver and the store.
+
 ## What goes on the same chart?
 
 Start each name with `ExampleApplication.QuorumKit.`. Use your service
 name in place of `ExampleApplication` and separate deployments at the
-collector. Both [C++](checkout_metrics.hpp) and
-[Java](../../../java/examples/org/quorumkit/shop/CheckoutMetrics.java)
-use the following measurements:
+collector. Compare calls in [C++](checkout_metrics.hpp) and
+[Java](../../../java/examples/org/quorumkit/shop/CheckoutMetrics.java).
+Compare packets and saves in [C++](host_metrics.hpp) and
+[Java](../../../java/examples/org/quorumkit/shop/HostMetrics.java).
 
 | Name | Instrument | Unit | Start and stop | Labels | Lifetime |
 | --- | --- | --- | --- | --- | --- |
 | `Calls` | Counter | `{call}` | Add one when a call returns or throws. | `Protocol`, `Operation`, `Outcome` | Meter provider |
 | `CallDuration` | Histogram | `s` | Time that call from entry through queueing, retries and the final answer or error. | Same as `Calls` | Meter provider |
+| `PacketsSent` | Counter | `{packet}` | Count each offer to the transport for one destination, including retries. | `Protocol` | Meter provider |
+| `PacketBytesSent` | Counter | `By` | Count the encoded bytes at that offer. Exclude transport framing. | `Protocol` | Meter provider |
+| `PacketOffersDropped` | Counter | `{packet}` | Count offers the transport reports dropping. | `Protocol` | Meter provider |
+| `SaveDuration` | Histogram | `s` | Time one store call from entry through all syncs until it returns or throws. | `Protocol`, `Outcome` | Meter provider |
+| `SaveBytes` | Counter | `By` | Count the image, base or batch handed to that call once at completion. | `Protocol`, `Outcome` | Meter provider |
+| `SamplesDropped` | Counter | `{sample}` | When the reporter takes a batch, add the number of samples dropped for lack of room. | `Protocol` | Meter provider |
 
-A restart of the peer leaves both totals alone. A new provider starts
-at zero. Never split by group, request, payload or error text. Six
-pairs and six outcomes give at most 36 series per instrument.
+Restarting a peer leaves the totals alone. A new provider starts at
+zero. Never split by group, request, payload or error text. Six call
+pairs and six outcomes give at most 36 series per call instrument.
+The packet, save and sample counters cover ABD and direct Paxos. Each
+save instrument has at most four series across `Success` and `Failed`.
+Each packet or dropped sample counter has at most two. Keep physical
+writes and rotation in the [journal benchmark](../../../../benchmarks/README.md).
 
-| Protocol | Calls in the shop | Local facts to keep separate |
-| --- | --- | --- |
-| ABD | `Read`, `Write` | Query and copy phases, local tag |
-| Paxos | `Read`, `Submit` | Promise, recovery pages, delivered prefix and checkpoint cut |
-| Raft | `Read`, `Submit` | Election term and the gauges below |
-| Fast Paxos | None | Invitations, collisions and recovery |
-| Ring Paxos | None | Route and completed hops |
-| BPCon | None | Approvals, votes and receipt verification |
+| Protocol | Calls in the shop | Packets and saves | Local facts to keep separate |
+| --- | --- | --- | --- |
+| ABD | `Read`, `Write` | Packets and register images | Query and copy phases, local tag |
+| Paxos | `Read`, `Submit` | Packets, bases and batches | Promise, recovery pages, delivered prefix and checkpoint cut |
+| Raft | `Read`, `Submit` | None | Election term and the gauges below |
+| Fast Paxos | None | None | Invitations, collisions and recovery |
+| Ring Paxos | None | None | Route and completed hops |
+| BPCon | None | None | Approvals, votes and receipt verification |
 
 A `Read` here asks a quorum. Count `Success` when the caller gets an
 answer, including a refusal of credit by the till. `Refused` covers a
