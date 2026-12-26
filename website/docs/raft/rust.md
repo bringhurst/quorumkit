@@ -1,9 +1,9 @@
 ---
-sidebar_label: Run a shop in Rust
+sidebar_label: Rust
 description: Take an order in Rust, crash the leader and use a receipt to wait for replay in a Raft simulation.
 ---
 
-# How far should a restarted till replay?
+# Rust: How far should a restarted till replay?
 
 Ada pays $3. The cashier hands her a receipt and loses power. Bo pays
 $2 at the next till. When we plug the first till back in, how can we
@@ -43,16 +43,25 @@ fn main() -> Result<(), Error> {
 }
 ```
 
+## Run the shop
+
 Use Rust 1.85 or later with the [native build tools](../how-to/build-and-test.md).
-Run these commands from the repository root on Linux or macOS. The last
-one packages the crate, builds [this till](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/till.rs)
-in a separate project and checks its output.
+Build the SDK and the crate from the same checkout. From the repository
+root on Linux or macOS:
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build build --parallel 4
 cmake --install build --prefix "$PWD/build/sdk"
-./api/rust/test.sh build/sdk/lib
+
+export LIBRARY_PATH="$PWD/build/sdk/lib"
+if [[ $(uname) == Darwin ]]; then
+  export DYLD_LIBRARY_PATH="$LIBRARY_PATH"
+else
+  export LD_LIBRARY_PATH="$LIBRARY_PATH"
+fi
+
+cargo run --quiet --manifest-path api/rust/Cargo.toml --example till
 ```
 
 ```text
@@ -61,6 +70,22 @@ Total: 3
 After the election: 3
 After replay: 5
 ```
+
+Edit [till.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/till.rs)
+and repeat the last command. To start a separate application, keep the
+same shell open and run:
+
+```sh
+cargo new --vcs none build/shop-rs
+cargo add --manifest-path build/shop-rs/Cargo.toml --path api/rust
+cp api/rust/examples/till.rs build/shop-rs/src/main.rs
+cargo run --quiet --manifest-path build/shop-rs/Cargo.toml
+```
+
+The linker and loader need the SDK libraries together. Keep the Lean
+runtime and both simulation libraries beside `libquorumkit_native`.
+The example uses `i64` prices. You can also send a `String`, a `Vec<u8>`
+or a command that implements `quorumkit::Codec`.
 
 ## Read through Bo's receipt
 
@@ -103,3 +128,4 @@ can return `Error::TimedOut`. A failed decoder or a panic during replay
 stops the group. Dropping the shop discards its in-memory disks.
 
 For a live service, follow the [driver through a disk write](./architecture-overview.md).
+To read and write one value, [restart an ABD writer in Rust](../abd/rust.md).

@@ -103,6 +103,11 @@ request and reply, passes on the remaining timeout and respects
 interruption. Authenticate callers and restrict each to its own session.
 Session numbers are public.
 
+In a simulation, `Coordination.serve(cluster, sessionIdleTimeout)` shares
+the voters' clock with its local sessions. If your test wraps the endpoint
+to lose a reply, pass `cluster::nowMillis` as the second argument to
+`Coordination.connect` so the client uses the same clock.
+
 ## Who's at the head of the line?
 
 Try `boSession.election("/printer").campaign("Bo", acquisitionTimeout)`

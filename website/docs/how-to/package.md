@@ -56,12 +56,31 @@ prefixes in `CMAKE_PREFIX_PATH`.
 
 ## Will the Java bridge find the driver?
 
-Use the [Java build](https://github.com/bringhurst/quorumkit/tree/master/api/java#can-the-shop-move-to-another-machine)
-to include the bridge in the SDK. It puts `libquorumkit_java` beside
-`libquorumkit_native` and the Lean runtime. Copy the matching standalone
-JAR to the root of `stage` before packing it. After unpacking, run
-`./api/java/test-guide.sh "$package/relocated"` from the same checkout.
-The guide runs the sales, restarts and reads with the installed libraries.
+The [Java build](../java/first-order.md#open-for-business) puts
+`libquorumkit_java` beside `libquorumkit_native` and the Lean runtime.
+Build the rest of that SDK and copy the matching standalone JAR into
+it. From the checkout root:
+
+```sh
+cd api/java
+./gradlew build
+shop=$(mktemp -d)
+cmake --build build/native --parallel 4
+cmake --install build/native --prefix "$shop/stage"
+cp build/libs/quorumkit-all.jar "$shop/stage/"
+mv "$shop/stage" "$shop/sdk"
+
+./test-guide.sh "$shop/sdk"
+```
+
+The guide runs the sales, restarts and reads with the moved libraries.
+Pack the whole SDK for a host with the same platform and dependencies.
+To try [Moon.java](../java/first-order.md) with this copy, run:
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path="$shop/sdk/lib" \
+  -cp "$shop/sdk/quorumkit-all.jar" Moon.java
+```
 
 ## Record the build
 

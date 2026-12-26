@@ -3,19 +3,21 @@ module.exports = {
     'index',
     {
       type: 'category',
-      label: 'Start with C and C++',
+      label: 'Language APIs',
+      link: { type: 'doc', id: 'api/index' },
       collapsed: false,
       items: [
-        'how-to/build-and-test',
         'api/c',
         'tutorials/first-replica',
+        'java/first-order',
+        'raft/python',
+        'raft/rust',
       ],
     },
     {
       type: 'category',
-      label: 'Start with Java',
+      label: 'Java walkthroughs',
       items: [
-        'java/first-order',
         'java/lost-leader',
         'java/two-tills',
         'java/sign',
@@ -32,6 +34,7 @@ module.exports = {
         'java/verify',
         'java/notebook',
         'java/checkout',
+        'java/telemetry',
         'java/restart',
         'java/cover',
         'java/printer',
@@ -54,6 +57,7 @@ module.exports = {
       type: 'category',
       label: 'Test and ship',
       items: [
+        'how-to/build-and-test',
         'explanation/testing-architecture',
         { type: 'link', label: 'Replay a failure', href: '/compat/braft/simulation' },
         'benchmarks',
@@ -96,8 +100,6 @@ module.exports = {
       label: 'Raft',
       link: { type: 'doc', id: 'raft/index' },
       items: [
-        'raft/python',
-        'raft/rust',
         'raft/architecture-overview',
         'raft/raft-proof-guide',
         'raft/first-vote',

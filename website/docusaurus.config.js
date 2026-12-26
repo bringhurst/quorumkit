@@ -36,20 +36,24 @@ module.exports = {
         {
           to: '/docs/',
           label: 'Start here',
-          activeBaseRegex: '^/docs/($|tutorials/|how-to/build-and-test)',
+          activeBaseRegex: '^/docs/?$',
         },
-        { to: '/docs/java/first-order', label: 'Java', activeBaseRegex: '^/docs/java/' },
+        {
+          to: '/docs/api',
+          label: 'APIs',
+          activeBaseRegex: '^/docs/(api|java/|tutorials/|raft/(python|rust))',
+        },
         { to: '/docs/reference/library', label: 'Build a service', activeBaseRegex: '^/docs/(reference|recipes)/' },
         {
           to: '/docs/explanation/testing-architecture',
           label: 'Test and ship',
-          activeBaseRegex: '^/docs/(explanation/testing-architecture|benchmarks|how-to/package)',
+          activeBaseRegex: '^/docs/(explanation/testing-architecture|benchmarks|how-to/)',
         },
         { to: '/docs/paxos', label: 'Paxos', activeBaseRegex: '^/docs/paxos' },
         {
           to: '/docs/raft',
           label: 'Raft',
-          activeBaseRegex: '^/docs/(raft|explanation/(?!testing-architecture))',
+          activeBaseRegex: '^/docs/(raft(?!/(python|rust))|explanation/(?!testing-architecture))',
         },
         {
           to: '/docs/protocols',

@@ -136,9 +136,17 @@ the owner next takes a packet from that queue. [Try it with a clock you
 control][inbox]. A [checkpoint group](./checkpoint.md) has room for two
 pages of 256 votes from each voter in its recovery queue.
 
-Keep the groups small. Every voter rewrites its image. A slow disk, two
-cashiers competing for the ballot or loss of a quorum can cost a caller
-its deadline. For control of each delivery, [drive the steps](./lost-receipt.md).
+Each new promise or vote appends a batch. A checkpoint or a full
+segment starts a new base. A takeover can save a promise and reissue
+votes in one call. If you implement [Journal.Storage][journal], finish
+each save in order before releasing any packet or applying a command.
+[Follow a vote through a power cut](../paxos/power.md).
+
+A slow disk, two cashiers competing for the ballot or loss of a quorum
+can cost a caller its deadline. To choose when each packet arrives,
+[drive the steps](./lost-receipt.md).
+
+[journal]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Journal.java
 
 [inbox]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/InboxTest.java
 [client]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Client.java
