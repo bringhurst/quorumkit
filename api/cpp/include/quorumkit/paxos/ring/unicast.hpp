@@ -63,9 +63,10 @@ class Unicast {
 
   [[nodiscard]] Status GetStatus() const;
 
-  // Start a fresh ballot here. The path starts here and lists a majority
-  // of voters, then any relays. A previous vote can displace the proposed
-  // command. Compare the decision with the original request.
+  // Start above the saved promise and any higher ballot seen since open.
+  // The path starts here and lists a majority of voters, then any relays.
+  // A previous vote can displace the proposed command. Compare the
+  // decision with the original request.
   [[nodiscard]] Step Propose(Path path, std::string_view command);
 
   // Drop malformed packets and unexpected senders. A delayed decision

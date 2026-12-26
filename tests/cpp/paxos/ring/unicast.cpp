@@ -173,6 +173,95 @@ void NewBallot() {
   assert(shop[C].GetStatus().pinned.ballot == 8);
 }
 
+// A relays E's decision without promising or voting. A already knows
+// that the next prepare must clear ballot 5.
+void RelayTakesOver() {
+  Shop shop;
+  const auto first = shop.Start({E, B, C, A, D}, "Steve");
+  const auto second = shop.Send(E, first, B);
+  const auto notice = shop.Send(B, second, C);
+
+  // D expects the news from A. C cannot raise D's floor directly.
+  assert(shop[D].Receive(C, To(notice, A)).ready.empty());
+  (void)shop[D].Propose({D, B, C}, "Bo");
+  assert(shop[D].GetStatus().pinned.ballot == 4);
+
+  const auto disk = shop.disks[A].image;
+  Check(shop.Send(C, notice, A), "Steve");
+  assert(shop.disks[A].image == disk);
+  assert(shop[A].GetStatus().pinned.ballot == 0);
+
+  const auto next = shop.Start(kFirst, "Shirley");
+  assert(next.route.ballot == 6);
+
+  const auto hop = shop.Send(A, next, B);
+  const auto again = shop.Send(B, hop, C);
+  assert(again.ready.empty());
+  Check(shop.Send(C, again, D), "Steve");
+}
+
+// B turns down A's prepare for ballot 1 after promising 14 to D.
+Step Refuse(Shop& shop, const Step& prepare) {
+  (void)shop[D].Propose({D, B, C}, "Shirley");
+  (void)shop[D].Retry();
+  (void)shop.Send(D, shop[D].Retry(), B);
+  assert(shop[B].GetStatus().pinned.ballot == 14);
+
+  return shop.Send(A, prepare, B);
+}
+
+// A has already started 6 by the time B's answer arrives.
+void LateRefusal() {
+  Shop shop;
+  const auto refusal = Refuse(shop, shop[A].Propose(kFirst, "Steve"));
+  (void)shop[A].Retry();
+
+  const auto disk = shop.disks[A].image;
+  assert(shop.Send(B, refusal, A).outgoing.empty());
+  assert(shop.disks[A].image == disk);
+  assert(shop[A].GetStatus().pinned.ballot == 6);
+
+  const auto next = shop[A].Retry();
+  assert(shop[A].GetStatus().pinned.ballot == 16);
+  assert(shop.Send(A, next, B).outgoing.size() == 1);
+  assert(shop[B].GetStatus().pinned.ballot == 16);
+}
+
+// If B refuses the current prepare, an earlier promise from B cannot
+// revive it. A can start over on a path that skips B and D.
+void CurrentRefusal() {
+  Shop shop;
+  const auto start = shop[A].Propose(kFirst, "Steve");
+  const auto late = shop.Send(A, start, B);
+  const auto refusal = Refuse(shop, start);
+  (void)shop.Send(B, refusal, A);
+  (void)shop.Send(B, late, A);
+  assert(shop[A].GetStatus().promises == 1);
+
+  const auto next = shop.Start({A, C, E}, "Steve");
+  assert(next.route.ballot == 16);
+}
+
+// Only the refusal for the current path can stop the prepare.
+void DifferentPath() {
+  Shop shop;
+  const auto refusal = Refuse(shop, shop[A].Propose(kFirst, "Steve"));
+  const auto start = shop[A].Propose({A, C, E}, "Steve");
+  (void)shop.Send(B, refusal, A);
+
+  const auto left = shop.Send(A, start, C);
+  const auto right = shop.Send(A, start, E);
+  assert(shop.Send(C, left, A).outgoing.empty());
+  const auto first = shop.Send(E, right, A);
+  assert(first.route.ballot == 6);
+
+  const auto second = shop.Send(A, first, C);
+  Check(shop.Send(C, second, E), "Steve");
+
+  (void)shop[A].Propose(kFirst, "Ada");
+  assert(shop[A].GetStatus().pinned.ballot == 16);
+}
+
 // Cut the power on either side of each of six writes: three promises,
 // then three votes. Losing a write cannot release its packet or result.
 void PowerCut(size_t stop, bool published) {
@@ -234,6 +323,10 @@ int main() {
   ring::ThirdVote(false);
   ring::ThirdVote(true);
   ring::NewBallot();
+  ring::RelayTakesOver();
+  ring::LateRefusal();
+  ring::CurrentRefusal();
+  ring::DifferentPath();
   ring::OnePeer();
 
   for (size_t save = 1; save <= 6; ++save) {
