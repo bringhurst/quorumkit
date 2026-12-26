@@ -111,13 +111,26 @@ service name. Keep each name to three parts: application, library and
 measurement. Split by the `Peer` dimension to compare replicas. A new
 term changes the value on the same line.
 
-| Gauge under `ExampleApplication.QuorumKit` | What it measures |
-| --- | --- |
-| `RaftTerm` | The peer's current election term |
-| `RaftIsLeader` | 1 for a leader, 0 for any other role |
-| `RaftApplyLag` | Committed entries waiting for the state machine |
-| `RaftSnapshotIndex` | Last log index in the snapshot |
-| `RaftPeersWithErrors` | Peers with errors since their last valid append reply |
+Each collection reads one copy of the owner's view. A gauge reports
+that instant. It starts over with the next sample, including the first
+one after a restart. [C++](observe_replica.cpp) takes a copy after the
+election. [Java](../../../java/examples/org/quorumkit/shop/ShopTelemetry.java)
+reads the latest copy the replica published. Use one reporter per shop.
+It has room for two aliases, `counter` and `printer`. Each gauge has
+at most two series. The C++ example only opens the counter.
+
+| Gauge under `ExampleApplication.QuorumKit` | Unit | Label | Reading |
+| --- | --- | --- | --- |
+| `RaftTerm` | `{term}` | `Peer` | Current election term |
+| `RaftIsLeader` | `1` | `Peer` | 1 for a leader, 0 for any other role |
+| `RaftApplyLag` | `{entry}` | `Peer` | Committed entries waiting for the state machine |
+| `RaftSnapshotIndex` | `{index}` | `Peer` | Last log index in the snapshot |
+| `RaftPeersWithErrors` | `{peer}` | `Peer` | Peers with errors since their last valid append reply, C++ only |
+
+Suppose the last committed index is `2^64 - 1` and the last applied
+index is `2^64 - 4`. What should the chart show? Both readers subtract
+the unsigned positions first. They cap each reading at `2^63 - 1` to
+fit the chart. [Check the four readings](raft.txt). The lag is three.
 
 A Paxos checkpoint can lag thousands of slots behind a fully applied
 log. Subtracting the cut from the delivered slot tells you nothing about

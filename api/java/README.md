@@ -351,7 +351,7 @@ your application and pass it your `OpenTelemetry` instance. Here
 var shop = new ShopTelemetry(telemetry);
 
 try (var replica = Raft.inMemory("moon").open(moonNames);
-    var gauges = shop.observe(replica, "counter")) {
+    var gauges = shop.observe(ShopTelemetry.Peer.COUNTER, replica::status)) {
   var receipt = shop.trace("shop.sell", () -> replica.submit("Steve"));
   IO.println(receipt); // Moon
 }
@@ -362,9 +362,13 @@ leader flag, apply lag and snapshot index come from that one observation.
 Closing `gauges` unregisters the callback before the replica stops.
 
 To follow an election in Geneva MDM, plot `ExampleApplication.QuorumKit.RaftTerm`.
-Replace `ExampleApplication` with your service name. Give each peer a
-stable name such as `counter` or `printer`. Split the chart by `Peer` to
-see when each replica learns the new term. The
+Replace `ExampleApplication` with your service name. The shop has two
+aliases, `counter` and `printer`. Assign one per peer, even when two
+groups each call their local voter `a`. A second registration under a
+live alias fails. Closing one leaves the other and the meter running.
+A collection already underway can finish with the last copy it took.
+
+Split the chart by `Peer` to see when each replica learns the new term. The
 [C++ example](../cpp/examples/observability/README.md#plot-one-line-per-peer)
 uses the same gauge names.
 
