@@ -5,8 +5,14 @@
 //!
 //! See Attiya, Bar-Noy and Dolev, *Sharing Memory Robustly*, section 4.
 
+mod peer;
+mod register;
 mod simulation;
 
+pub use register::{
+    Completion, Image, MemoryStore, Options, Packet, Phase, Register, RegisterError, Status, Step,
+    Store,
+};
 pub use simulation::{Read, Simulation, Write};
 use std::ffi::{c_int, c_void};
 use std::fmt;
@@ -137,9 +143,13 @@ pub enum Error {
     WriteUnknown(Write),
     /// The caller could not decode the bytes from a completed read.
     Decode,
-    /// The host could not open the shop.
+    /// A peer reported a tag this writer has no record of reserving.
+    LostReservation,
+    /// The saved image is damaged or belongs to another register.
+    BadImage,
+    /// The host could not open the register or group.
     Unavailable,
-    /// The simulation stopped. A write may have taken effect.
+    /// The peer or group stopped. A write may have taken effect.
     Stopped,
     /// The native library returned an unexpected status.
     UnexpectedStatus(c_int),
@@ -158,7 +168,9 @@ impl fmt::Display for Error {
             Self::ReadTimeout(_) => f.write_str("the read is still waiting for replies"),
             Self::WriteUnknown(_) => f.write_str("the write may have reached a majority"),
             Self::Decode => f.write_str("could not decode the value"),
-            Self::Unavailable => f.write_str("could not open the ABD simulation"),
+            Self::LostReservation => f.write_str("ABD writer lost its reservation"),
+            Self::BadImage => f.write_str("invalid ABD image"),
+            Self::Unavailable => f.write_str("could not open ABD"),
             Self::Stopped => f.write_str("ABD stopped. A write may have taken effect"),
             Self::UnexpectedStatus(status) => write!(f, "unexpected ABD status {status}"),
         }
@@ -179,6 +191,8 @@ fn check(status: c_int) -> Result<(), Error> {
         4 => Err(Error::Conflict),
         5 => Err(Error::Busy),
         6 => Err(Error::NotWriter),
+        7 => Err(Error::LostReservation),
+        8 => Err(Error::BadImage),
         9 => Err(Error::Unavailable),
         10 => Err(Error::Stopped),
         other => Err(Error::UnexpectedStatus(other)),
