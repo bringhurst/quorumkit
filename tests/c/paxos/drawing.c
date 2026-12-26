@@ -50,6 +50,42 @@ static void delayed_replies(void) {
   assert(!quorumkit_paxos_select(group, 8, replies, 2, NULL));
 }
 
+// A and B have answered. Can a third row change the result? Only C
+// can add a vote. Put its reply in each position in the table.
+static void check_row(quorumkit_paxos_promise row) {
+  const quorumkit_paxos_configuration group = {3, 2, 2};
+  const bool valid = row.peer == 2 && row.ballot == 8 && row.accepted_ballot < 8;
+
+  for (size_t pos = 0; pos < 3; ++pos) {
+    quorumkit_paxos_promise replies[3];
+    replies[pos] = row;
+    replies[(pos + 1) % 3] = (quorumkit_paxos_promise){0, 8, 5};
+    replies[(pos + 2) % 3] = (quorumkit_paxos_promise){1, 8, 0};
+
+    uint64_t source = UINT64_MAX;
+    assert(quorumkit_paxos_select(group, 8, replies, 3, &source) == valid);
+    if (!valid) {
+      assert(source == UINT64_MAX);
+    } else if (row.accepted_ballot == 5) {
+      assert(source == 0 || source == 2);
+    } else {
+      assert(source == (row.accepted_ballot > 5 ? 2 : 0));
+    }
+  }
+}
+
+static void extra_reply(void) {
+  const uint64_t peers[] = {0, 1, 2, 3, 63, UINT64_MAX};
+
+  for (size_t i = 0; i < sizeof(peers) / sizeof(peers[0]); ++i) {
+    for (uint64_t ballot = 7; ballot <= 9; ++ballot) {
+      for (uint64_t prior = 0; prior <= 9; ++prior) {
+        check_row((quorumkit_paxos_promise){peers[i], ballot, prior});
+      }
+    }
+  }
+}
+
 // Enumerate every subset of five voters for each safe pair of thresholds.
 // Every member reports a different ballot, so the last responder in this
 // descending list has the oldest vote.
@@ -135,6 +171,7 @@ int main(void) {
   takeover();
   retry();
   delayed_replies();
+  extra_reply();
   all_quorums();
 
   assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){5, 3, 2}));

@@ -62,8 +62,11 @@ typedef struct {
   uint64_t accepted_ballot;
 } quorumkit_paxos_promise;
 
-// Pass one authenticated promise per peer for this ballot and slot. On
-// success, copy the command from *source. If *source equals group.size,
+// Pass one authenticated promise per peer for this ballot and slot.
+// Use accepted_ballot zero for no vote. Every vote must predate the
+// promise. A duplicate peer invalidates the whole table.
+//
+// On success, copy the command from *source. If *source equals group.size,
 // choose a fresh command. Failure leaves *source alone. Calls borrow the
 // arrays for their duration. Each calling thread joins the shared runtime.
 bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot,

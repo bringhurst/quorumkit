@@ -36,25 +36,10 @@ quorumkit_paxos_vote_action quorumkit_paxos_check_vote(uint64_t cut, uint64_t sl
   return quorumkit_lean_paxos_check_vote(cut, slot, promised, previous, ballot, same_entry);
 }
 
-static lean_object* promises(uint64_t size, uint64_t ballot, const quorumkit_paxos_promise* replies, size_t count) {
+// Check the array length before copying. Pass every row to Promise.validBatch.
+static lean_object* promises(uint64_t size, const quorumkit_paxos_promise* replies, size_t count) {
   if (!replies || count > size) {
     return NULL;
-  }
-
-  // Each reported command must have an unambiguous source. A promise
-  // reports votes stored before the peer advanced to this ballot.
-  uint64_t seen = 0;
-  for (size_t i = 0; i < count; ++i) {
-    const quorumkit_paxos_promise reply = replies[i];
-    if (reply.peer >= size || reply.accepted_ballot >= ballot) {
-      return NULL;
-    }
-
-    const uint64_t bit = UINT64_C(1) << reply.peer;
-    if (seen & bit) {
-      return NULL;
-    }
-    seen |= bit;
   }
 
   lean_object* answers = lean_alloc_array(count, count);
@@ -81,7 +66,7 @@ bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot
     return false;
   }
 
-  lean_object* answers = promises(group.size, ballot, replies, count);
+  lean_object* answers = promises(group.size, replies, count);
   if (!answers) {
     return false;
   }
@@ -162,7 +147,7 @@ bool quorumkit_paxos_families_select(const quorumkit_paxos_families* group, uint
     return false;
   }
 
-  lean_object* answers = promises(group->size, ballot, replies, count);
+  lean_object* answers = promises(group->size, replies, count);
   if (!answers) {
     return false;
   }
