@@ -114,7 +114,8 @@ if(QUORUMKIT_INSTALL)
 
   install(TARGETS quorumkit_native ${protocol_targets}
           EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-  install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" PATTERN "bpcon.h" EXCLUDE)
+  install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+          PATTERN "bpcon.h" EXCLUDE PATTERN "raft/peer.h" EXCLUDE)
   if(QUORUMKIT_BUILD_BPCON)
     install(FILES include/quorumkit/bpcon.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit")
   endif()

@@ -333,6 +333,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   from the transport. Match the peer and call number before using a reply.
   Drain application updates before sending requests. Run `raft_endpoint`
   to restart B after it saves an order and before it learns the commit.
+  `peer/peer.cpp` exposes that endpoint as `QuorumKit::RaftPeer` in
+  the braft build. Keep the call ticket on the sender. Use `raft_peer_c`
+  to try a stale ticket after reopen and fail a snapshot publication.
+  Check the installed ABI against `api/c/raft-peer-abi.txt`.
 - `api/python/examples/till.py` takes two sales through that crash. Keep
   `api/python/src/quorumkit/raft.py` focused on the caller. Each voter
   runs the same rule on its own state after the native call. Stop the group

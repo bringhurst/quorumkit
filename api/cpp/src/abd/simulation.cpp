@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "../instance.hpp"
 #include "../simulation/network.hpp"
 #include "quorumkit/abd/register.hpp"
 
@@ -55,7 +56,7 @@ struct Delivery {
 }  // namespace
 
 struct quorumkit_abd_simulation {
-  const uint64_t group = quorumkit::simulation::NewGroup();
+  const uint64_t group = quorumkit::NewInstance();
   const std::optional<Peer> writer;
   const std::string initial;
   std::vector<Door> doors;

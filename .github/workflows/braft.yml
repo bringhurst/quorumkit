@@ -90,7 +90,7 @@ jobs:
 
           # Build the SDK libraries the stock tests do not use.
           cmake --build interop-build --parallel 4 --target \
-            quorumkit_raft_simulation quorumkit_abd_simulation \
+            quorumkit_raft_simulation quorumkit_abd_simulation quorumkit_raft_peer \
             quorumkit_abd quorumkit_paxos quorumkit_fast_paxos quorumkit_ring_paxos
           cmake --install interop-build --prefix "$stage"
           mkdir "$package" "$prefix"

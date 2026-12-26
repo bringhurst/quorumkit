@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
 #include <map>
 #include <random>
@@ -8,20 +7,6 @@
 #include <utility>
 
 namespace quorumkit::simulation {
-
-// Two groups start with peer zero and request one. How can we tell
-// their receipts apart? Give each run of a protocol a fresh number.
-inline uint64_t NewGroup() {
-  static std::atomic<uint64_t> last{};
-  auto current = last.load();
-  do {
-    if (current == UINT64_MAX) {
-      throw std::overflow_error("Simulation IDs exhausted");
-    }
-  } while (!last.compare_exchange_weak(current, current + 1));
-
-  return current + 1;
-}
 
 // B's reply is in flight when A crashes. Leave it on the wire. The
 // driver that receives it checks which request it belongs to. Give each

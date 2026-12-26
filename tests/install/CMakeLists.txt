@@ -155,6 +155,21 @@ foreach(name driver driver_reads driver_replication driver_snapshot driver_stora
   list(APPEND installed_tests installed_${name})
 endforeach()
 
+if(TARGET QuorumKit::RaftPeer)
+  find_package(Threads REQUIRED)
+  add_executable(installed_raft_peer ../c/raft/peer.c)
+  target_compile_features(installed_raft_peer PRIVATE c_std_11)
+  target_link_libraries(installed_raft_peer PRIVATE QuorumKit::RaftPeer Threads::Threads)
+  add_test(NAME installed_raft_peer COMMAND installed_raft_peer)
+  list(APPEND installed_tests installed_raft_peer)
+
+  if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME installed_raft_peer_abi COMMAND "${CMAKE_COMMAND}"
+      "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/raft-peer-abi.txt"
+      "-DLIBRARY=$<TARGET_FILE:QuorumKit::RaftPeer>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
+  endif()
+endif()
+
 if(TEST_BRAFT OR TEST_BRAFT_RPC)
   find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
   add_executable(installed_braft ../../compat/braft/tests/driver_simulation.cpp)

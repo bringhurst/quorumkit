@@ -8,11 +8,44 @@ target_link_libraries(quorumkit_raft_host PUBLIC
 target_compile_options(quorumkit_raft_host PRIVATE -Wall -Wextra -Werror)
 set_target_properties(quorumkit_raft_host PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
 
+# Keep the driver and the adapter behind the C ABI. The default SDK
+# builds the rules and simulations without the protobuf dependency.
+set_target_properties(quorumkit_raft_host quorumkit_braft_packets quorumkit_braft_storage
+  quorumkit_braft_append quorumkit_braft_log quorumkit_braft_meta quorumkit_braft_snapshot
+  PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+include("${PROJECT_SOURCE_DIR}/cmake/Exports.cmake")
+add_library(quorumkit_raft_peer SHARED peer.cpp)
+set_target_properties(quorumkit_raft_peer PROPERTIES EXPORT_NAME RaftPeer)
+target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(quorumkit_raft_peer PRIVATE quorumkit_raft_host PUBLIC QuorumKit::RaftC)
+quorumkit_exports(quorumkit_raft_peer "${PROJECT_SOURCE_DIR}/api/c/raft-peer-abi.txt")
+add_library(QuorumKit::RaftPeer ALIAS quorumkit_raft_peer)
+
+if(QUORUMKIT_INSTALL)
+  if(APPLE)
+    set_target_properties(quorumkit_raft_peer PROPERTIES INSTALL_RPATH "@loader_path")
+  else()
+    set_target_properties(quorumkit_raft_peer PROPERTIES INSTALL_RPATH "$ORIGIN")
+  endif()
+
+  install(TARGETS quorumkit_raft_peer EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(FILES "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/peer.h"
+          DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/raft")
+endif()
+
 if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   add_executable(raft_endpoint "${PROJECT_SOURCE_DIR}/tests/cpp/raft/endpoint.cpp")
   target_compile_options(raft_endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host)
 
+  find_package(Threads REQUIRED)
+  add_executable(raft_peer_c "${PROJECT_SOURCE_DIR}/tests/c/raft/peer.c")
+  target_compile_features(raft_peer_c PRIVATE c_std_11)
+  target_compile_options(raft_peer_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_peer_c PRIVATE QuorumKit::RaftPeer Threads::Threads)
+
   add_test(NAME raft_endpoint COMMAND raft_endpoint)
-  set_tests_properties(raft_endpoint PROPERTIES LABELS simulation TIMEOUT 20)
+  add_test(NAME raft_peer_c COMMAND raft_peer_c)
+  set_tests_properties(raft_endpoint raft_peer_c PROPERTIES LABELS simulation TIMEOUT 20)
 endif()
