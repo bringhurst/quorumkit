@@ -15,6 +15,7 @@
 
 #include "../storage/file.hpp"
 #include "adler32.hpp"
+#include "head.hpp"
 #include "quorumkit/paxos/driver.hpp"
 #include "record_io.hpp"
 
@@ -24,10 +25,12 @@ namespace {
 // Which files can a crash leave behind? Suppose current names base.0
 // and the first 102 bytes of segment.0. Ignore any later bytes, next,
 // base.1 and segment.1. Only a rename can change that answer.
+using journal::Head;
+using journal::kHeadSize;
+using journal::kHeadVersion;
 using storage::File;
+
 constexpr size_t kBaseLimit = kMaxGenerationBytes + kMaxFamilyOverhead;
-constexpr std::string_view kVersion = "PaxosHead1";
-constexpr size_t kHeadSize = 4 + kVersion.size() + 1 + 3 * 8 + 4 + 3 * 8;
 constexpr int kFlags = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK;
 constexpr const char* kBase[] = {"base.0", "base.1"};
 constexpr const char* kSegment[] = {"segment.0", "segment.1"};
@@ -49,31 +52,9 @@ void CheckUpdate(const Journal::Cursor* current, const Journal::Update& update) 
   }
 }
 
-struct Head {
-  Journal::Cursor cursor;
-  uint8_t side;
-  size_t base_size;
-  uint32_t base_sum;
-  uint32_t segment_sum;
-};
-
-std::string Encode(const Head& head) {
-  bytes::Writer out;
-  out.Bytes(kVersion);
-  out.Byte(head.side);
-  out.Long(head.cursor.base);
-  out.Long(head.cursor.sequence);
-  out.Long(head.cursor.bytes);
-  out.Count(head.base_size);
-  out.Long(head.base_sum);
-  out.Long(head.segment_sum);
-  out.Long(bytes::Adler32(out.data));
-  return std::move(out.data);
-}
-
 Head Decode(std::string_view record) {
   bytes::Reader in{record};
-  if (record.size() != kHeadSize || in.Bytes(kVersion.size()) != kVersion) {
+  if (record.size() != kHeadSize || in.Bytes(kHeadVersion.size()) != kHeadVersion) {
     throw std::runtime_error("Unknown Paxos journal format");
   }
 
@@ -264,7 +245,7 @@ class DirectoryJournal::State {
       next.segment_sum = bytes::Adler32(update.data, next.segment_sum);
     }
 
-    Write(dir, "next", Encode(next));
+    Write(dir, "next", next.Encode());
     if (renameat(dir, "next", dir, "current") < 0) {
       throw std::system_error(storage::SysError(), "Publish Paxos journal");
     }
