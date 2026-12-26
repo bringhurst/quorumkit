@@ -6,7 +6,7 @@ using the handle again. See quorumkit/abd/simulation.h.
 
 import ctypes
 
-from quorumkit._simulation import library
+from quorumkit._native import Bytes, sibling
 from quorumkit.abd._rules import _Request, _Tag
 
 OK = 0
@@ -23,27 +23,7 @@ MAX_VALUE = 65_536
 
 _word = ctypes.c_uint64
 _handle = ctypes.c_void_p
-_lib = library("abd")
-
-
-class Bytes(ctypes.Structure):
-    _fields_ = [
-        ("data", ctypes.POINTER(ctypes.c_uint8)),
-        ("size", ctypes.c_size_t),
-    ]
-
-    @classmethod
-    def of(cls, data: bytes, limit: int = MAX_VALUE) -> "Bytes":
-        if type(data) is not bytes:
-            raise TypeError("Encode the value as bytes")
-        if len(data) > limit:
-            raise ValueError(f"Expected at most {limit} bytes")
-
-        buffer = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
-        return cls(buffer, len(data))
-
-    def copy(self) -> bytes:
-        return ctypes.string_at(self.data, self.size)
+_lib = sibling("abd_simulation")
 
 
 class Call(ctypes.Structure):

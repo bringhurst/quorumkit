@@ -6,8 +6,8 @@ it and the reply before the next event. See quorumkit/abd/register.h.
 
 import ctypes
 
-from quorumkit._native import library
-from quorumkit.abd._native import MAX_VALUE, Bytes
+from quorumkit._native import Bytes, library
+from quorumkit.abd._native import MAX_VALUE
 from quorumkit.abd._rules import _Tag
 
 MAX_RECORD = 2 * MAX_VALUE + 2 * 255 + 256

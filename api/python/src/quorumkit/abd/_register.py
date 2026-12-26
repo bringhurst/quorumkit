@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Self
 
-from quorumkit._native import uint64
+from quorumkit._native import Bytes, uint64
 from quorumkit._session import Session
 from quorumkit.abd import _native, _peer
 from quorumkit.abd._calls import BusyError, ReadResult, WriteReceipt, writer_id
@@ -166,12 +166,12 @@ class Register(Session):
         self._leased = False
         self._create = create
         self._group = _peer.Options(
-            _native.Bytes.of(options.name, 255),
+            Bytes.of(options.name, 255),
             self._peer,
             uint64(options.peers),
             writer_id(options.writer, options.peers),
-            _native.Bytes.of(options.initial),
-            _native.Bytes.of(options.encoding, 255),
+            Bytes.of(options.initial, _native.MAX_VALUE),
+            Bytes.of(options.encoding, 255),
         )
 
     def __enter__(self) -> Self:
@@ -193,7 +193,7 @@ class Register(Session):
 
                 image = _peer.Image(
                     uint64(saved.generation),
-                    _native.Bytes.of(saved.data, _peer.MAX_RECORD),
+                    Bytes.of(saved.data, _peer.MAX_RECORD),
                 )
                 result = _peer.reopen(self._group, image, self._handle, save)
 
@@ -269,11 +269,13 @@ class Register(Session):
 
     def begin_write(self, value: bytes) -> Step:
         """Start a new write of up to 65,536 bytes."""
-        return self._event(_peer.begin_write, _native.Bytes.of(value))
+        return self._event(
+            _peer.begin_write, Bytes.of(value, _native.MAX_VALUE)
+        )
 
     def receive(self, sender: int, packet: bytes) -> Step:
         """Deliver a complete packet from an authenticated sender."""
-        data = _native.Bytes.of(packet, _peer.MAX_RECORD)
+        data = Bytes.of(packet, _peer.MAX_RECORD)
         return self._event(_peer.receive, uint64(sender), data)
 
     def retry(self) -> Step:

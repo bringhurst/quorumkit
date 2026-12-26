@@ -5,9 +5,9 @@ See quorumkit/raft/simulation.h in the same SDK as the Lean rules.
 
 import ctypes
 
-from quorumkit._simulation import library
+from quorumkit._native import sibling
 
-_lib = library("raft")
+_lib = sibling("raft_simulation")
 
 OK = 0
 EMPTY = 1
