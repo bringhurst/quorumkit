@@ -54,6 +54,17 @@ Look at the `QuorumKit_DIR` line. If it points anywhere outside
 `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and include brpc and protobuf
 prefixes in `CMAKE_PREFIX_PATH`.
 
+## Will the Java bridge find the driver?
+
+Use the [Java build](https://github.com/bringhurst/quorumkit/tree/master/api/java#can-the-shop-move-to-another-machine)
+to include the bridge in the SDK. It puts `libquorumkit_java` beside
+`libquorumkit_native` and the Lean runtime. Copy the matching standalone
+JAR to the root of `stage` before packing it. After unpacking, run
+`./api/java/test-guide.sh "$package/relocated"` from the same checkout.
+The guide runs the sales, restarts and reads with the installed libraries.
+
+## Record the build
+
 Keep the archive, checksum, and inputs together so you can build and
 qualify the host with the exact SDK you just tested. If you start with
 the `quorumkit-stock-sdk` archive from Linux stock interop CI on

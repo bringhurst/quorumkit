@@ -21,7 +21,7 @@ block() {
 #######################################
 # Run a lesson against the standalone jar and compare its output.
 # Globals:
-#   WORK_DIR
+#   WORK_DIR, JAR, LIBRARY
 # Arguments:
 #   Page name, Java class name and any arguments for the program.
 # Outputs:
@@ -32,7 +32,7 @@ block() {
 check() {
   local page="../../website/docs/java/$1.md"
   local source="${WORK_DIR}/$2.java"
-  local classpath='build/libs/quorumkit-all.jar'
+  local classpath="${JAR}"
   case "$1" in
     retry|checkpoint|cashiers|checkout) classpath+=':build/classes/java/test' ;;
     verify|notebook) classpath+=':build/classes/java/test:build/resources/test' ;;
@@ -44,7 +44,7 @@ check() {
   block text "${page}" > "${WORK_DIR}/expected"
   [[ -s "${WORK_DIR}/expected" ]]
 
-  java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  java --enable-native-access=ALL-UNNAMED "-Djava.library.path=${LIBRARY}" \
     -cp "${classpath}" "${source}" "$@" > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
@@ -52,13 +52,13 @@ check() {
 #######################################
 # Check that a slot assignment cannot stand in for an applied sale.
 # Globals:
-#   WORK_DIR
+#   WORK_DIR, JAR
 # Returns:
 #   Fails if the client cannot fill the role or the step driver can.
 #######################################
 check_receipt_type() {
   local source="${WORK_DIR}/Cashier.java"
-  local classpath='build/libs/quorumkit-all.jar:build/classes/java/test'
+  local classpath="${JAR}:build/classes/java/test"
   local diagnostic="${WORK_DIR}/diagnostic"
   local peer
 
@@ -90,11 +90,21 @@ EOF
 #######################################
 # Give the lessons a fresh directory so the restart example owns its disk.
 # Globals:
-#   Sets WORK_DIR for the lessons and the exit trap.
+#   Sets WORK_DIR for the lessons and the exit trap, JAR and LIBRARY for Java.
 # Arguments:
-#   None
+#   Optional SDK directory from the same Java build.
 #######################################
 main() {
+  if [[ $# -gt 0 ]]; then
+    local sdk
+    sdk=$(cd "$1" && pwd -P)
+    readonly JAR="${sdk}/quorumkit-all.jar"
+    readonly LIBRARY="${sdk}/lib"
+  else
+    readonly JAR=build/libs/quorumkit-all.jar
+    readonly LIBRARY=build/native
+  fi
+
   cd "$(dirname "$0")"
   WORK_DIR=$(mktemp -d)
   readonly WORK_DIR

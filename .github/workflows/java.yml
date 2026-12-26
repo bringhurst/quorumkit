@@ -37,9 +37,17 @@ jobs:
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
         run: ./gradlew build -Pbpcon=true
-      - name: Run the Java guide and check its output
+      - name: Run the Java guide after moving the SDK
         working-directory: api/java
-        run: ./test-guide.sh
+        run: |
+          stage="$RUNNER_TEMP/stage"
+          sdk="$RUNNER_TEMP/sdk"
+          cmake --build build/native --parallel 4
+          cmake --install build/native --prefix "$stage"
+          cp build/libs/quorumkit-all.jar "$stage/"
+          mv "$stage" "$sdk"
+
+          ./test-guide.sh "$sdk"
       - name: Save test and analysis reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
