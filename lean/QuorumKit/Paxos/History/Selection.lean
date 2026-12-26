@@ -13,6 +13,14 @@ namespace QuorumKit.Paxos.History
 
 variable {α : Type}
 
+/-- The host authenticates the senders. The proposer checks that each
+member appears at most once and reports only earlier votes. -/
+theorem valid_batch_iff {members : List Peer} {b : Ballot} {rows : List (Promise α)} :
+    Promise.validBatch members b rows = true ↔
+      b ≠ 0 ∧ (rows.map Promise.peer).Nodup ∧ ∀ r ∈ rows, r.ballot = b ∧ r.peer ∈ members ∧
+        ∀ v, r.accepted = some v → v.ballot ≠ 0 ∧ v.ballot < b := by
+  simp [Promise.validBatch, Option.all_eq_true, and_assoc]
+
 theorem highest_empty {votes : List (Vote α)} (empty : highest votes = none) : votes = [] := by
   cases votes with
   | nil => rfl

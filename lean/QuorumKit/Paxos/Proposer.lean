@@ -21,6 +21,14 @@ structure Promise (α : Type) where
   accepted : Option (Vote α)
   deriving DecidableEq, Repr
 
+/-- A and B have answered. Can a second row from B change the name?
+Check the whole table, including rows beyond the quorum. Each peer
+gets one row. Its vote must predate the promise. -/
+def Promise.validBatch (members : List Peer) (ballot : Ballot) (replies : List (Promise α)) : Bool :=
+  ballot != 0 && decide (replies.map Promise.peer).Nodup &&
+    replies.all fun r => r.ballot == ballot && members.contains r.peer &&
+      r.accepted.all (fun v => v.ballot != 0 && v.ballot < ballot)
+
 def highest : List (Vote α) → Option (Vote α)
   | [] => none
   | vote :: rest =>
@@ -32,10 +40,8 @@ def highest : List (Vote α) → Option (Vote α)
 issues at most one value per slot, even after a timeout. -/
 def propose (c : Configuration) (ballot : Ballot) (replies : List (Promise α)) (fresh : α) :
     Option (Vote α) :=
-  -- Check every reply before selecting the highest vote. An outsider must
-  -- not influence the result even when enough members answered.
-  let current := replies.all fun r => r.ballot == ballot && c.peers.contains r.peer
-  if c.valid && ballot != 0 && current && c.prepareCount ≤ c.count (replies.map Promise.peer) then
+  if c.valid && Promise.validBatch c.peers ballot replies &&
+      c.prepareCount ≤ c.count (replies.map Promise.peer) then
     let best := highest (replies.filterMap Promise.accepted)
     some ⟨ballot, (best.map Vote.value).getD fresh⟩
   else none

@@ -81,6 +81,11 @@ private theorem complete : Reached group done := by
   have high : Reached group later := .step adopt (.accept 1 2 recovered _ (by decide) List.mem_cons_self rfl)
   exact .step high (.accept 1 1 noop _ (by decide) (List.mem_cons_of_mem _ List.mem_cons_self) rfl)
 
+-- B has voted at 3. Its earlier promise for 3 still passes for every slot.
+example (s : Slot) : Promise.validBatch group.peers 3 (State.project table 3 s) = true := by
+  apply complete.valid_batch (by decide) (by decide)
+  exact complete.frozen (p := 2) rfl
+
 -- A delayed accept for Shirley now meets B's higher promise.
 example : (done.logs 1).disk.accept 1 lost = none := by rfl
 

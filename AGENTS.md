@@ -134,6 +134,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.
+  Use `Promise.validBatch` in `Proposer.lean` before selecting a vote.
+  `Reached.valid_batch` in `History/Steps.lean` checks a distinct set
+  of genuine replies after later writes. The host authenticates each
+  sender and keeps the command bytes indexed by peer.
   `Families.lean` names minimal prepare and accept sets with bit masks.
   `Families.intersect` finds a common voter. `History/Families.lean`
   traces a follower's vote to the owner's prepare. Both quorum rules

@@ -27,6 +27,11 @@ example : grid.propose 2 promises.tail "Bo" = none := by decide
 example : grid.propose 3 promises "Bo" = none := by decide
 example : grid.propose 2 (⟨6, 2, none⟩ :: promises) "Bo" = none := by decide
 
+-- DEF have all answered. A repeated E or a vote from this ballot
+-- would give the cashier a bad row even with a whole floor present.
+example : grid.propose 2 (⟨4, 2, none⟩ :: promises) "Bo" = none := by decide
+example : grid.propose 2 (⟨0, 2, some ⟨2, "Bo"⟩⟩ :: promises) "Bo" = none := by decide
+
 -- AB would miss DEF. ADE would give E a role already covered by AD.
 example : ({ grid with accepts := [3, 9, 18, 36] }).valid = false := by decide
 example : ({ grid with accepts := [9, 18, 25, 36] }).valid = false := by decide

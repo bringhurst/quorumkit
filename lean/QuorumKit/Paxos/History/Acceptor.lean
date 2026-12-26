@@ -161,6 +161,19 @@ theorem Recorded.covered (run : Recorded log) {s : Slot} {v : Vote α}
   obtain ⟨saved, upper⟩ := run.sound.latest s w found
   exact ⟨w, found, lower, upper, run.one_vote sent saved⟩
 
+/-- Zero marks an empty slot at the C boundary. No saved vote can use it. -/
+theorem Recorded.nonzero (run : Recorded log) {s : Slot} {v : Vote α}
+    (sent : (s, v) ∈ log.votes) : v.ballot ≠ 0 := by
+  induction run with
+  | empty => contradiction
+  | prepare _ _ ih => exact ih sent
+  | accept _ saved ih =>
+    rcases List.mem_cons.mp sent with head | old
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj head
+      simp [Acceptor.accept, canAccept] at saved
+      exact saved.1.1.1
+    · exact ih old
+
 /-- A promise reports a real, lower vote whenever the slot is occupied.
 Every lower vote in the entire history was already covered at that cut. -/
 structure Report (log : Local α) (b : Ballot) (image : Acceptor α) : Prop where
