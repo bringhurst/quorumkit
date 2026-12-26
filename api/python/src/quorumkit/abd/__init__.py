@@ -7,6 +7,18 @@ that make this safe, see Attiya, Bar-Noy and Dolev, section 4.
 
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit.abd._calls import BusyError, ReadResult, WriteReceipt
+from quorumkit.abd._register import (
+    Image,
+    MemoryStore,
+    Options,
+    Packet,
+    Phase,
+    Register,
+    SaveError,
+    Status,
+    Step,
+    Store,
+)
 from quorumkit.abd._rules import (
     INITIAL,
     Ack,
@@ -36,12 +48,22 @@ __all__ = [
     "ConflictError",
     "Door",
     "Group",
+    "Image",
+    "MemoryStore",
+    "Options",
+    "Packet",
+    "Phase",
     "Read",
     "ReadResult",
     "ReadTimeoutError",
+    "Register",
     "Report",
     "Request",
+    "SaveError",
     "Simulation",
+    "Status",
+    "Step",
+    "Store",
     "Tag",
     "Write",
     "WriteReceipt",
