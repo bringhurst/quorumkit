@@ -225,8 +225,13 @@ cmake --build build/drawing --target paxos_generation
 packs one generation into one file. The first part names `PaxosDisk2`,
 the group, the three quorum numbers, the peer and the application
 format. Then come the generation number, promise, cut and application
-bytes. Count the votes after the cut. Each vote gives a slot, ballot
-and tagged entry. Integers use network byte order.
+bytes. Count the votes after the cut in increasing slot order. Gaps are
+legal. Each vote gives a slot, ballot and tagged entry. Integers use
+network byte order.
+
+[Swap slots 4 and 9](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/journal.cpp)
+and give the file a fresh checksum. B stops at slot 4. The writer always
+visits that slot before slot 9.
 
 The last 12 bytes hold the body length and the Adler-32 checksum of
 the body and length. The reader checks both before allocating the till
