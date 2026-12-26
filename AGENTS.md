@@ -343,6 +343,11 @@ and the protocols and proofs in `lean/QuorumKit/`.
   if an application error or interruption cuts replay short. Match the
   receipt by voter and position. Test with `api/python/test.sh` against
   the installed SDK.
+  For a live voter, follow `raft.Peer` in `_live.py` through
+  `quorumkit_raft_peer_next`. Copy each request before the next event.
+  Call the application before releasing a reply. Use `tests/test_peer.py`
+  to deliver B's old answer after A reopens. Run `examples/peer.py`
+  through `cluster.py` with the braft SDK.
 - `compat/braft/` owns braft formats and peer behavior. `api/java/native/`
   connects the Java FFM client to the driver. Reuse the codecs and stores.
   `api/java/native/ffi/` owns the reply buffer contract. Each protocol decodes

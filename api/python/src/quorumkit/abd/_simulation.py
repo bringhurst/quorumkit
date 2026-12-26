@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Generic, Literal, Self, TypeVar
 
 from quorumkit._codec import Codec
-from quorumkit._native import uint64
+from quorumkit._native import Bytes, uint64
 from quorumkit._simulation import SimulationSession, timeout
 from quorumkit.abd import _native as native
 from quorumkit.abd._calls import BusyError, ReadResult, WriteReceipt, writer_id
@@ -63,7 +63,7 @@ class Simulation(SimulationSession, Generic[T]):
         self._writer = writer_id(writer, peers)
         self._seed = uint64(seed)
         self._values = values
-        self._initial = native.Bytes.of(values.encode(initial))
+        self._initial = Bytes.of(values.encode(initial), native.MAX_VALUE)
 
     def __enter__(self) -> Self:
         return self._open(
@@ -147,7 +147,7 @@ class Door(Generic[T]):
     def begin_write(self, value: T) -> Write[T]:
         """Start one write. Use wait() to get its receipt."""
         with self._shop._call():
-            data = native.Bytes.of(self._shop._values.encode(value))
+            data = Bytes.of(self._shop._values.encode(value), native.MAX_VALUE)
             call = native.Call()
             self._shop._run(native.begin_write, uint64(self.number), data, call)
             return Write(self._shop, call)

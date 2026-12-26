@@ -1,18 +1,10 @@
 """Where does the clock run? Each simulator owns one virtual clock."""
 
-import ctypes
-import sys
 from collections.abc import Callable
 from typing import Self
 
-from quorumkit._native import path, uint64
+from quorumkit._native import uint64
 from quorumkit._session import Session
-
-
-def library(protocol: str) -> ctypes.CDLL:
-    suffix = "dylib" if sys.platform == "darwin" else "so"
-    name = f"libquorumkit_{protocol}_simulation.{suffix}"
-    return ctypes.CDLL(str(path.with_name(name)))
 
 
 def timeout(ms: int) -> int:
