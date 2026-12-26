@@ -22,6 +22,18 @@ typedef struct {
 // every peer that accepted the old value.
 bool quorumkit_paxos_valid(quorumkit_paxos_configuration group);
 
+// Direct and Ring Paxos number peers from zero. With three peers, A
+// owns 1, 4 and 7. Set floor to the highest ballot seen, including the
+// saved promise. On success, *next holds this peer's first ballot above
+// floor or zero if none remain. Save the new promise before sending
+// prepares. Failure leaves *next alone.
+bool quorumkit_paxos_next_ballot(uint64_t size, uint64_t peer, uint64_t floor, uint64_t* next);
+
+// Return the peer that owns a positive ballot. Compare it with the
+// authenticated sender of a prepare or accept. Invalid input and
+// runtime errors return UINT64_MAX.
+uint64_t quorumkit_paxos_ballot_owner(uint64_t size, uint64_t ballot);
+
 // Acceptor rules. On success, persist the incoming ballot as the promise
 // before replying. A prepare covers every slot. Report each slot's last
 // accepted ballot and command from that disk image.

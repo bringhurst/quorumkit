@@ -230,18 +230,22 @@ Use one group of 1 to 64 voters. The host checks the group identity,
 authenticates each sender and keeps one writer on each disk. Commands
 can hold 0 to 1,024 bytes, including zero bytes inside a name.
 
-1. Use `quorumkit_paxos_fast_prepare` at the coordinator first, then
+1. Find the next round with `quorumkit_paxos_fast_next_round`. Pass
+   the highest round you know, including the promise on disk. A zero
+   result after a successful call means you ran out of rounds of that
+   kind. See [`next_round`][lookup] for the owner and round checks.
+2. Use `quorumkit_paxos_fast_prepare` at the coordinator first, then
    at the other voters. Save each promise before sending it.
-2. Call `quorumkit_paxos_fast_invite` once with the first complete
+3. Call `quorumkit_paxos_fast_invite` once with the first complete
    prepare. A successful call can give you a pointer to the fresh
    command or to one of the replies. [Check the lookup][lookup].
    Copy the command before releasing those buffers. A null pointer
    opens the round to direct proposals. An empty command has a pointer
    and a length of zero.
-3. Each voter checks `quorumkit_paxos_fast_cast` with the invitation
+4. Each voter checks `quorumkit_paxos_fast_cast` with the invitation
    for this round and the command it heard. Save a successful vote
    before answering. A restart needs both the promise and the vote.
-4. Use `quorumkit_paxos_fast_learned` with one mask per round and
+5. Use `quorumkit_paxos_fast_learned` with one mask per round and
    command. Repeated replies set the same bit. Never add a vote for
    Shirley to Steve's mask.
 

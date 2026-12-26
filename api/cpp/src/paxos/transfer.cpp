@@ -93,7 +93,7 @@ std::optional<Transfer> DecodeTransfer(const Group& options, std::string_view fo
 
     // During takeover the ballot owner fetches a promised copy. During
     // catch-up the owner serves its checkpoint to a learner.
-    const auto owner = (request.copy.ballot - 1) % options.size;
+    const auto owner = quorumkit_paxos_ballot_owner(options.size, request.copy.ballot);
     if (owner != from && owner != options.peer) {
       return std::nullopt;
     }

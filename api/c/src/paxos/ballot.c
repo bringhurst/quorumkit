@@ -7,6 +7,8 @@
 // Lean decides which promise wins. The host can keep large commands in
 // its own store and use the winning peer number to retrieve the bytes.
 uint8_t quorumkit_lean_paxos_valid(uint64_t size, uint64_t prepares, uint64_t accepts);
+uint64_t quorumkit_lean_paxos_next_ballot(uint64_t size, uint64_t peer, uint64_t floor);
+uint64_t quorumkit_lean_paxos_ballot_owner(uint64_t size, uint64_t ballot);
 uint8_t quorumkit_lean_paxos_prepare(uint64_t promised, uint64_t ballot);
 uint8_t quorumkit_lean_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised, uint64_t previous,
                                         uint64_t ballot, uint8_t same_entry);
@@ -18,6 +20,23 @@ uint8_t quorumkit_lean_paxos_learned(uint64_t size, uint64_t prepares, uint64_t 
 bool quorumkit_paxos_valid(quorumkit_paxos_configuration group) {
   return group.size <= 64 && quorumkit_initialize() &&
          quorumkit_lean_paxos_valid(group.size, group.prepare_count, group.accept_count);
+}
+
+bool quorumkit_paxos_next_ballot(uint64_t size, uint64_t peer, uint64_t floor, uint64_t* next) {
+  if (!next || peer >= size || size > 64 || !quorumkit_initialize()) {
+    return false;
+  }
+
+  *next = quorumkit_lean_paxos_next_ballot(size, peer, floor);
+  return true;
+}
+
+uint64_t quorumkit_paxos_ballot_owner(uint64_t size, uint64_t ballot) {
+  if (size == 0 || size > 64 || ballot == 0 || !quorumkit_initialize()) {
+    return UINT64_MAX;
+  }
+
+  return quorumkit_lean_paxos_ballot_owner(size, ballot);
 }
 
 bool quorumkit_paxos_prepare(uint64_t promised, uint64_t ballot) {

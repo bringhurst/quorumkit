@@ -1,21 +1,24 @@
 #pragma once
 
 #include <exception>
-#include <limits>
 #include <stdexcept>
 
 #include "quorumkit/paxos/driver.hpp"
 
 namespace quorumkit::paxos {
 
-// A owns 1, 4, 7 in a three-peer group. If B has promised 5, which
-// ballot should A try? Jump to 7 and check for exhaustion before adding.
+// Direct and Ring Paxos share the same sequence. Ask before changing
+// state so a voter that spent its last ballot can still answer a peer.
 inline Ballot NextBallot(Peer peer, uint64_t size, Ballot floor) {
-  const auto offset = (peer + size - floor % size) % size + 1;
-  if (offset > std::numeric_limits<Ballot>::max() - floor) {
+  Ballot next;
+  if (!quorumkit_paxos_next_ballot(size, peer, floor, &next)) {
+    throw std::logic_error("Invalid Paxos ballot request");
+  }
+  if (next == 0) {
     throw BallotsExhausted();
   }
-  return floor + offset;
+
+  return next;
 }
 
 template <class Storage>

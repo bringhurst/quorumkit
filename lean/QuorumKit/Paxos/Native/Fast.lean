@@ -21,6 +21,13 @@ def rules (size prepares classic fast : UInt64) : Quorums :=
 @[export quorumkit_lean_fast_valid]
 def valid (q : Quorums) : Bool := q.valid
 
+@[export quorumkit_lean_fast_is_fast]
+def isFast (round : Ballot) : Bool := kind round == .fast
+
+@[export quorumkit_lean_fast_next_round]
+def nextRound (size peer floor : UInt64) (fast : Bool) : Ballot :=
+  QuorumKit.Paxos.Fast.nextRound size.toNat peer.toNat floor (if fast then .fast else .classic)
+
 @[export quorumkit_lean_fast_prepare]
 def prepare (q : Quorums) (peer sender promised round : UInt64) : Bool :=
   let disk : Acceptor Unit := { promised }

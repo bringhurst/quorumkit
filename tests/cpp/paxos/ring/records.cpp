@@ -126,6 +126,22 @@ void Limits() {
   assert(alone.GetStatus().pinned.ballot == UINT64_MAX);
 }
 
+// B has spent its last number. E can still put B on the voting path.
+void LastRoute() {
+  const Route previous{UINT64_MAX - 3, {1, 2, 3}};
+  Notebook disk;
+  disk.image = EncodeImage(kB, {previous, {}});
+  auto b = Unicast::Reopen(kB, disk);
+  Reject<BallotsExhausted>([&] { (void)b.Propose({1, 3, 4}, "Ada"); });
+  assert(b.GetStatus().pinned == previous);
+
+  const Group e{"moon", 4, 5};
+  const Route last{UINT64_MAX, {4, 1, 0}};
+  const auto promise = b.Receive(4, EncodeMessage(e, {Kind::kPrepare, last}));
+  assert(b.GetStatus().pinned == last);
+  assert(DecodeMessage(e, 1, test::To(promise, 4)).value().kind == Kind::kPromise);
+}
+
 }  // namespace
 }  // namespace quorumkit::paxos::ring
 
@@ -133,4 +149,5 @@ int main() {
   quorumkit::paxos::ring::Images();
   quorumkit::paxos::ring::Packets();
   quorumkit::paxos::ring::Limits();
+  quorumkit::paxos::ring::LastRoute();
 }

@@ -127,11 +127,21 @@ void Limits() {
   full.image = EncodeImage(last, {UINT64_MAX - 1, longVote});
   assert(full.image->size() <= kMaxRecordBytes);
   auto peer = Drawing::Reopen(last, full);
-  assert(peer.OpenFast().outgoing.size() == 63);
+  const auto prepare = peer.OpenFast();
+  assert(prepare.outgoing.size() == 63);
   assert(peer.GetStatus().promised == UINT64_MAX);
+  const auto saved = full.image;
   Reject<BallotsExhausted>([&] { (void)peer.Recover("Bo"); });
   Reject<BallotsExhausted>([&] { (void)peer.Retry(); });
-  assert(peer.GetStatus().accepted == longVote.round);
+  assert(peer.GetStatus().accepted == longVote.round && full.image == saved);
+
+  // Peer zero has no rounds left. It can still promise the last one to peer 63.
+  Notebook other;
+  other.image = EncodeImage(first, {UINT64_MAX - 1, longVote});
+  auto voter = Drawing::Reopen(first, other);
+  Reject<BallotsExhausted>([&] { (void)voter.OpenFast(); });
+  const auto reply = voter.Receive(63, test::To(prepare, 0));
+  assert(test::To(reply, 63) == bytes);
 }
 
 }  // namespace

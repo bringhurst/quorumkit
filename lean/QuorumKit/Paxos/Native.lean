@@ -18,6 +18,14 @@ def group (size prepares accepts : UInt64) : Configuration :=
 def valid (size prepares accepts : UInt64) : Bool :=
   validCounts size.toNat prepares.toNat accepts.toNat
 
+@[export quorumkit_lean_paxos_next_ballot]
+def nextBallot (size peer floor : UInt64) : Ballot :=
+  Ballot.next size.toNat peer.toNat floor
+
+@[export quorumkit_lean_paxos_ballot_owner]
+def ballotOwner (size ballot : UInt64) : Peer :=
+  Ballot.owner size.toNat ballot
+
 @[export quorumkit_lean_paxos_prepare]
 def prepare (promised ballot : Ballot) : Bool :=
   let disk : Acceptor Unit := { promised }

@@ -2,6 +2,45 @@
 
 #include "quorumkit/paxos.h"
 
+// Walk one number at a time. Try every owner at the start of a log,
+// across the signed limit and on the last two rows of ballots.
+static void ballots(void) {
+  for (uint64_t size = 1; size <= 64; ++size) {
+    const uint64_t floors[] = {0, 1, size, INT64_MAX, UINT64_MAX - size, UINT64_MAX - 1, UINT64_MAX};
+    for (size_t i = 0; i < sizeof floors / sizeof *floors; ++i) {
+      const uint64_t floor = floors[i];
+      for (uint64_t peer = 0; peer < size; ++peer) {
+        uint64_t first = 0;
+        for (uint64_t n = floor; n < UINT64_MAX; ++n) {
+          if (n % size == peer) {
+            first = n + 1;
+            break;
+          }
+        }
+
+        uint64_t next;
+        assert(quorumkit_paxos_next_ballot(size, peer, floor, &next));
+        assert(next == first);
+        if (next != 0) {
+          assert(quorumkit_paxos_ballot_owner(size, next) == peer);
+          assert(quorumkit_paxos_prepare(floor, next));
+        }
+      }
+    }
+  }
+
+  uint64_t next = 7;
+  assert(!quorumkit_paxos_next_ballot(0, 0, 1, &next));
+  assert(!quorumkit_paxos_next_ballot(65, 0, 1, &next));
+  assert(!quorumkit_paxos_next_ballot(3, 3, 1, &next));
+  assert(!quorumkit_paxos_next_ballot(3, 0, 1, NULL));
+  assert(next == 7);
+
+  assert(quorumkit_paxos_ballot_owner(0, 1) == UINT64_MAX);
+  assert(quorumkit_paxos_ballot_owner(65, 1) == UINT64_MAX);
+  assert(quorumkit_paxos_ballot_owner(3, 0) == UINT64_MAX);
+}
+
 // A and B accept Ada. B is the only witness at the second prepare.
 // See lean/examples/paxos/Drawing.lean for the same drawing in Lean.
 static void takeover(void) {
@@ -167,6 +206,7 @@ static void publish(void) {
 }
 
 int main(void) {
+  ballots();
   publish();
   takeover();
   retry();

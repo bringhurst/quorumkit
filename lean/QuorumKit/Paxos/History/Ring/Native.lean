@@ -1,3 +1,4 @@
+import QuorumKit.Paxos.History.Ballot
 import QuorumKit.Paxos.Native.Ring
 
 /-!
@@ -10,6 +11,15 @@ exactly the same answer as carrying the bytes through the vote rule.
 
 namespace QuorumKit.Paxos.History.Ring
 open QuorumKit.Paxos.Ring
+
+/-- The fresh ballot names the same coordinator for every path. The
+voters still check the full route before pinning it to their promise. -/
+theorem next_coordinator (size peer floor : UInt64) (path : ByteArray)
+    (ok : Native.nextBallot size peer floor ≠ 0) :
+    let n := Native.nextBallot size peer floor
+    (Native.Ring.route size n path).coordinator (Native.Ring.group size) = peer := by
+  exact (next_ballot (Native.Ring.group size) size peer
+    (by simp [Native.Ring.group, Configuration.majority]) ok).2.2
 
 variable {α : Type} [DecidableEq α]
 

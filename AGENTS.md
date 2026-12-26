@@ -134,6 +134,12 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
   quorum rules. One drawing and a log use the same slot rule. Follow the
   evidence from a saved promise to a chosen value in `Paxos/History/`.
+  `Ballot.next` picks the first number above the highest ballot seen.
+  Include the saved promise after a restart. Follow `next_promise` in
+  `History/Ballot.lean` into `Step.promise`. Ring uses the same sequence.
+  Fast gives each peer two columns. `History.Fast.next_round` checks
+  the coordinator and the kind of round. Run `HistoryTests.Ballots`
+  to see which peer can use the last number.
   Use `Promise.validBatch` in `Proposer.lean` before selecting a vote.
   `Reached.valid_batch` in `History/Steps.lean` checks a distinct set
   of genuine replies after later writes. The host authenticates each
@@ -251,9 +257,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the directory. Sync the directory again on recovery in case a process
   died after rename. `internal.FileLease` locks a separate file across image
   replacements. Use these helpers for register and one-slot drawing files.
-- `api/cpp/src/paxos/host.hpp` gives the Paxos drivers a ballot allocator,
-  a store lease and a stop rule after a failed step. Fast Paxos takes
-  two positions per coordinator in the ballot sequence.
+- `api/cpp/src/paxos/host.hpp` gives the Paxos drivers a store lease
+  and a stop rule after a failed step. Ask Lean for the next ballot
+  before changing state. On exhaustion the voter can still reply.
   `api/cpp/src/paxos/` owns the fixed group and direct Paxos journal.
   `group.cpp` checks the counts or named sets once at open. Match the
   whole policy in `record_header.hpp`, including on a checkpoint page.

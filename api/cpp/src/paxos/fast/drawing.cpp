@@ -100,10 +100,15 @@ class Drawing::State {
       CheckCommand(*command);
     }
 
-    // Assign two positions per coordinator. A owns offsets 0 and 1.
-    // The first position opens a fast round. The next recovers it.
-    const auto offset = 2 * group_.peer + (command ? 1 : 0);
-    const auto round = NextBallot(offset, 2 * group_.quorum.size, highest_);
+    const auto kind = command ? QUORUMKIT_PAXOS_CLASSIC_ROUND : QUORUMKIT_PAXOS_FAST_ROUND;
+    Ballot round;
+    if (!quorumkit_paxos_fast_next_round(group_.quorum.size, group_.peer, highest_, kind, &round)) {
+      throw std::logic_error("Invalid Fast Paxos round request");
+    }
+    if (round == 0) {
+      throw BallotsExhausted();
+    }
+
     if (!quorumkit_paxos_fast_prepare(group_.quorum, group_.peer, group_.peer, disk_.promised, round)) {
       throw std::logic_error("Invalid Fast Paxos round");
     }

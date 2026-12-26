@@ -52,6 +52,12 @@ Round zero still means no promise. -/
 def kind (round : Ballot) : Kind :=
   if round % 2 == 1 then .fast else .classic
 
+/-- Give A the first two columns. A collision in round 1 can go
+straight to round 2. After B promises 3, A must skip both columns. -/
+def nextRound (size peer : Nat) (floor : Ballot) (requested : Kind) : Ballot :=
+  let column := 2 * peer + (if requested = .fast then 0 else 1)
+  Ballot.next (2 * size) column floor
+
 /-- Which proposals can the coordinator allow? With `free` it can
 choose a fresh proposal. Only a fast round can invite direct proposals. -/
 inductive Permission (α : Type) where
