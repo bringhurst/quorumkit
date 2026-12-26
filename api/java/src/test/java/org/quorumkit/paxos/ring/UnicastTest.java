@@ -84,6 +84,36 @@ class UnicastTest {
     }
   }
 
+  @Test
+  void aRelayStartsAboveTheDecisionItPassedOn() throws IOException {
+    var group = new Unicast("moon", 3);
+    var disk = Store.memory();
+    try (var a = group.create(0, disk, NAMES);
+        var b = group.create(1, Store.memory(), NAMES);
+        var c = group.create(2, Store.memory(), NAMES)) {
+      var prepare = c.propose(List.of(2, 1, 0), "Steve");
+      var promise = b.receive(2, to(prepare, 1));
+      var vote = c.receive(1, to(promise, 2));
+      var decision = b.receive(2, to(vote, 1));
+
+      var before = disk.load().orElseThrow();
+      var relay = a.receive(1, to(decision, 0));
+      assertEquals(3, relay.ballot());
+      assertEquals("Steve", a.readLocal());
+      assertEquals(0, a.status().promised());
+      assertArrayEquals(before, disk.load().orElseThrow());
+
+      var next = a.propose(List.of(0, 1, 2), "Shirley");
+      assertEquals(4, a.status().promised());
+      var reply = b.receive(0, to(next, 1));
+      var first = a.receive(1, to(reply, 0));
+      var again = b.receive(0, to(first, 1));
+      assertEquals(4, again.ballot());
+      assertTrue(again.applied().isEmpty());
+      assertEquals("Steve", b.readLocal());
+    }
+  }
+
   // Each opening saves the identity. B next saves the promise, then the vote. Stop at the vote.
   private static final class Cut implements Store {
     private final Store disk = Store.memory();

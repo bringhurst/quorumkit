@@ -18,6 +18,7 @@ namespace {
 struct Campaign {
   std::string fresh;
   std::map<Peer, Vote> replies;
+  bool preempted = false;
 };
 
 }  // namespace
@@ -90,13 +91,16 @@ class Unicast::State {
         Prepare(step, sender, route);
         break;
       case Kind::kPromise:
-        if (campaign_ && route == disk_.pinned && highest_ == route.ballot) {
+        if (campaign_ && !campaign_->preempted && route == disk_.pinned) {
           Collect(step, sender, message->vote);
         }
         break;
       case Kind::kPreempted:
-        if (route == disk_.pinned) {
-          highest_ = std::max(highest_, message->floor);
+        // B can answer after A has moved to a path that skips B.
+        // Use B's promise when picking the next ballot on any path.
+        highest_ = std::max(highest_, message->floor);
+        if (campaign_ && route == disk_.pinned) {
+          campaign_->preempted = true;
         }
         break;
       case Kind::kVote:
@@ -104,6 +108,7 @@ class Unicast::State {
         break;
       case Kind::kDecision:
         if (quorumkit_paxos_ring_notice(View(group_, *message), group_.peer, sender)) {
+          highest_ = std::max(highest_, route.ballot);
           Announce(step, *message);
         }
         break;

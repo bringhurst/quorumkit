@@ -104,6 +104,17 @@ and suggests *Shirley*. Only C can tell D about the first ballot.
 | A promise alone | Shirley. D, E and C reported no votes. |
 | A vote for Steve | Steve. The vote survived even though C lost the announcement. |
 
+In `LateRefusal`, B turns down A's prepare for ballot 1. B has
+promised 14 to D. By the time the reply arrives, A has started
+ballot 6. Can A still finish? On the path A, B, C it needs a fresh
+prepare. A skips 11 and starts 16. Try `DifferentPath` to see A, C
+and E finish ballot 6 without B.
+
+`RelayTakesOver` gives A a different clue. A passes on the decision
+from ballot 5. Check A's disk. Its promise is still zero. A remembers
+5 in memory and starts its next prepare at 6. A restart restores the
+promise on disk.
+
 `PowerCut` stops the drawing before and after each of the three promises
 and three votes. The failed call throws. Reopen the last complete disk.
 A saved vote can outlive the call that tried to send it.
