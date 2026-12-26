@@ -4,6 +4,7 @@ Open a Simulation, wait_for_leader(), then submit the sale. The next
 leader's read_with_quorum() includes Ada's $3. Restart the first cashier
 and ask it to read_at_least() the position on her receipt.
 
+Use Peer for a live voter with a directory and a host transport.
 See Ongaro's thesis, sections 3.6 and 6.4.
 """
 
@@ -16,6 +17,15 @@ from typing import Generic, Self, TypeVar
 
 from quorumkit import _raft
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
+from quorumkit._live import (
+    ApplicationError,
+    Entry,
+    LogPosition,
+    NotLeaderError,
+    Peer,
+    Request,
+    Status,
+)
 from quorumkit._native import uint64
 from quorumkit._simulation import SimulationSession
 from quorumkit._simulation import timeout as _timeout
@@ -27,12 +37,17 @@ __all__ = [
     "ApplicationError",
     "Codec",
     "CrashedVoter",
+    "Entry",
     "Leader",
+    "LogPosition",
     "NotLeaderError",
     "OutcomeUnknownError",
+    "Peer",
     "Position",
     "Receipt",
+    "Request",
     "Simulation",
+    "Status",
     "Transition",
     "Voter",
 ]
@@ -42,16 +57,8 @@ C = TypeVar("C")
 R = TypeVar("R")
 
 
-class NotLeaderError(RuntimeError):
-    """This voter refused the call. Ask the shop for its current leader."""
-
-
 class OutcomeUnknownError(RuntimeError):
     """The leader took the order. It may still commit. Check before retrying."""
-
-
-class ApplicationError(RuntimeError):
-    """The application failed after commitment. The simulation has stopped."""
 
 
 @dataclass(frozen=True, slots=True)
