@@ -27,7 +27,7 @@ structure Route where
 namespace Route
 
 def coordinator (route : Route) (config : Configuration) : Peer :=
-  UInt64.ofNat ((route.ballot.toNat - 1) % config.peers.length)
+  Ballot.owner config.peers.length route.ballot
 
 def valid (route : Route) (name : String) (config : Configuration) : Bool :=
   let path := route.voters ++ route.relays

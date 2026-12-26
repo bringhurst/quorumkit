@@ -30,7 +30,7 @@ variable {α : Type}
 /-- A owns 1, 4, 7 in a group of three. A higher promise on disk rules
 out using the same number after restart. -/
 def owner (group : Configuration) (b : Ballot) : Peer :=
-  UInt64.ofNat ((b.toNat - 1) % group.peers.length)
+  Ballot.owner group.peers.length b
 
 def project (rows : Replies α) (b : Ballot) (s : Slot) : List (Promise α) :=
   rows.map fun (peer, image) => ⟨peer, b, image.accepted s⟩

@@ -1,3 +1,4 @@
+import QuorumKit.Paxos.History.Ballot
 import QuorumKit.Paxos.Native.Fast
 
 /-!
@@ -11,6 +12,38 @@ can let the customer send any name.
 namespace QuorumKit.Paxos.History.Fast
 
 open QuorumKit.Paxos.Fast
+
+/-- A and B each have a pair of columns. Dividing the column by two
+locates the coordinator. The low bit tells us which round it asked for. -/
+theorem next_round (size peer floor prepares classic fast : UInt64) (direct : Bool)
+    (ok : Native.Fast.nextRound size peer floor direct ≠ 0) :
+    let q := Native.Fast.rules size prepares classic fast
+    let n := Native.Fast.nextRound size peer floor direct
+    floor < n ∧ q.owner n = peer ∧ kind n = (if direct then .fast else .classic) := by
+  let n := Native.Fast.nextRound size peer floor direct
+  let requested : Kind := if direct then .fast else .classic
+  obtain ⟨inside, higher, same⟩ := next_column ok
+  change (n.toNat - 1) % (2 * size.toNat) = 2 * peer.toNat + (if requested = .fast then 0 else 1) at same
+
+  refine ⟨higher, ?_, ?_⟩
+  · have member : peer.toNat < size.toNat := by split at inside <;> omega
+    have index : (n.toNat - 1) / 2 % size.toNat = peer.toNat := by
+      rw [← Nat.mod_mul_right_div_self, same]
+      split <;> omega
+
+    change (Native.Fast.rules size prepares classic fast).owner n = peer
+    simp [Quorums.owner, Native.Fast.rules, index, List.getElem?_range member]
+  · have parity := congrArg (· % 2) same
+    rw [Nat.mod_mul_right_mod] at parity
+    have high : floor.toNat < n.toNat := higher
+    change kind n = requested
+    have odd : (n % 2 == 1) = true ↔ requested = .fast := by
+      rw [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_mod]
+      change n.toNat % 2 = 1 ↔ requested = .fast
+      cases choice : requested <;> simp [choice] at parity ⊢ <;> omega
+
+    simp only [kind, odd]
+    cases requested <;> rfl
 
 /-- Model the C caller's lookup. The row number indexes the array in
 arrival order. It need not be the peer's number. -/
