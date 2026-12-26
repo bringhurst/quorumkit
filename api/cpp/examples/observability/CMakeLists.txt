@@ -12,7 +12,13 @@ target_compile_features(observe_replica PRIVATE cxx_std_20)
 target_link_libraries(observe_replica PRIVATE QuorumKit::Raft quorumkit_test_support spdlog::spdlog
   opentelemetry-cpp::ostream_metrics_exporter opentelemetry-cpp::ostream_span_exporter)
 
+add_executable(observe_checkout observe_checkout.cpp)
+target_compile_features(observe_checkout PRIVATE cxx_std_20)
+target_link_libraries(observe_checkout PRIVATE QuorumKit::Abd QuorumKit::Paxos
+  QuorumKit::RaftSimulation opentelemetry-cpp::metrics)
+
 include(CTest)
 if(BUILD_TESTING)
   add_test(NAME observe_replica COMMAND observe_replica)
+  add_test(NAME observe_checkout COMMAND observe_checkout "${CMAKE_CURRENT_SOURCE_DIR}/calls.txt")
 endif()

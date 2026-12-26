@@ -1,0 +1,24 @@
+ExampleApplication.QuorumKit.CallDuration s Operation=Read Outcome=Failed Protocol=ABD 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Read Outcome=Interrupted Protocol=ABD 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Read Outcome=Success Protocol=ABD 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Read Outcome=Success Protocol=Paxos 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Read Outcome=Success Protocol=Raft 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Submit Outcome=Refused Protocol=Raft 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Submit Outcome=Success Protocol=Paxos 2 0.5
+ExampleApplication.QuorumKit.CallDuration s Operation=Submit Outcome=Success Protocol=Raft 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Submit Outcome=Timeout Protocol=Paxos 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Submit Outcome=Unknown Protocol=Raft 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Write Outcome=Success Protocol=ABD 1 0.25
+ExampleApplication.QuorumKit.CallDuration s Operation=Write Outcome=Unknown Protocol=ABD 1 0.25
+ExampleApplication.QuorumKit.Calls {call} Operation=Read Outcome=Failed Protocol=ABD 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Read Outcome=Interrupted Protocol=ABD 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Read Outcome=Success Protocol=ABD 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Read Outcome=Success Protocol=Paxos 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Read Outcome=Success Protocol=Raft 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Submit Outcome=Refused Protocol=Raft 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Submit Outcome=Success Protocol=Paxos 2
+ExampleApplication.QuorumKit.Calls {call} Operation=Submit Outcome=Success Protocol=Raft 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Submit Outcome=Timeout Protocol=Paxos 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Submit Outcome=Unknown Protocol=Raft 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Write Outcome=Success Protocol=ABD 1
+ExampleApplication.QuorumKit.Calls {call} Operation=Write Outcome=Unknown Protocol=ABD 1

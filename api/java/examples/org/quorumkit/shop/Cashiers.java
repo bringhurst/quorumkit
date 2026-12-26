@@ -66,13 +66,16 @@ public final class Cashiers {
   }
 
   public static Sign sign(Operations<String, String, String> replica) {
-    return time -> {
-      try {
-        return replica.readWithQuorum(milliseconds(time));
-      } catch (RequestTimeoutException expired) {
-        throw timeout(expired);
-      }
-    };
+    return time -> read(replica, time);
+  }
+
+  static <S> S read(Operations<S, ?, ?> replica, Duration time)
+      throws TimeoutException, InterruptedException {
+    try {
+      return replica.readWithQuorum(milliseconds(time));
+    } catch (RequestTimeoutException expired) {
+      throw timeout(expired);
+    }
   }
 
   // Raft measures time in whole milliseconds. Rounding up could spend the printer's time.
