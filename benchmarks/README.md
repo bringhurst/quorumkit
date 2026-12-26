@@ -328,6 +328,31 @@ With 8 MiB of state the promise wrote 8,389,396 bytes and the vote
 wrote 8,389,481. Reopening that base still reads 8,389,396 bytes.
 Here the mean time to reopen for the vote was 33.9 ms.
 
+## How many bytes cross the Java bridge?
+
+B has saved eight orders above a checkpoint. A sends a ninth, repeats
+it and starts a read. A then asks B for a fresh promise. How much does
+Java copy if B's till grows from zero bytes to 8 MiB?
+
+[Count the two buffers](../api/java/src/test/java/org/quorumkit/paxos/JournalBridgeTest.java)
+in `NativeHandle.call` for `moon`, three voters and format `name/1`.
+Each row gives the same counts for both tills. The request goes from
+Java to C++. Each reply includes B's status and one packet for A.
+
+| Call | Request bytes | Reply with `Journal.directory` | Reply with `Journal.Storage` |
+| --- | ---: | ---: | ---: |
+| Vote for a 64-byte order | 146 | 153 | 359 |
+| Repeat that vote | 146 | 153 | 153 |
+| Vote for a read marker | 86 | 153 | 299 |
+| Promise with nine votes and a marker | 69 | 967 | 1,096 |
+
+The directory owner writes the files in C++. A Java store gets each
+batch with 24 bytes for the cursor and length. The new order adds
+182 + 24 bytes to the reply. A retry needs no save. Naming AB, AC and
+BC adds 43 bytes per packet and another 43 per batch sent to Java.
+Reopening a voter also copies the saved till into Java to restore the
+application. These counts cover the four calls after open.
+
 ## What if B takes over with the same orders?
 
 A loses B's reply for the last order. `PaxosRepeat` keeps B open and

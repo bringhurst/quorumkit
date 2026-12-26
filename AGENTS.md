@@ -311,6 +311,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   For `Journal.Storage`, pass every update from `api/java/native/paxos/journal.hpp`
   to Java in order. Finish all saves before restoring the till or applying
   the suffix. Run `JournalPublicationTest` and `paxos.ExchangeTest`.
+  `JournalBridgeTest` counts the request and reply bytes for a directory
+  and a Java store. Keep the checkpoint off the path of a new vote.
   `paxos.fast.Replica` opens a fast round for direct customer orders.
   Follow the fourth matching vote from C++ to Java in `paxos.ExchangeTest`.
   `FastPaxosTest` cuts power before and after Java saves a winning vote.

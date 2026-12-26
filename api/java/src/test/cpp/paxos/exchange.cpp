@@ -81,14 +81,32 @@ void Fast() {
 }
 
 // B prepared with ABC in Java. E can complete column BE in C++.
-void Grid() {
+void Grid(bool checkpoint) {
   paxos::DirectoryJournal disk("votes");
-  const paxos::FamilyOptions options{"月", 4, 6, {7, 56}, {9, 18, 36}, "names/1"};
+  paxos::FamilyOptions options{"月", 4, 6, {7, 56}, {9, 18, 36}};
+  if (checkpoint) {
+    options.checkpoint_format = "names/1";
+  }
+
   auto e = paxos::Driver::Reopen(options, disk);
   const auto reply = e.Receive(1, Vote());
   assert(e.GetStatus().promised == 2 && reply.ready.empty());
   assert(reply.outgoing.at(0).to == 1);
   Reply(reply.outgoing.front().bytes);
+}
+
+// B promised a copy through slot one. The new checkpoint covers slot
+// two. Restart loses the old pin. C needs a new promise to fetch a page.
+void LostPage() {
+  paxos::DirectoryJournal disk("votes");
+  auto b = paxos::Driver::Reopen({"moon", 1, {3, 2, 2}, "names/1"}, disk);
+  const auto copy = b.GetCheckpoint().value();
+  assert(copy.cut == 2 && copy.state == std::string(65537, 'x'));
+  assert(b.GetStatus().promised == 3);
+  assert(b.Receive(2, Vote()).outgoing.empty());
+
+  (void)b.Prepare();
+  assert(b.GetStatus().promised == 5);
 }
 
 // Java saved B's promise on ABC. Take A's packet, save the second
@@ -133,7 +151,11 @@ int main(int argc, char** argv) {
   } else if (std::string_view(argv[1]) == "fast") {
     quorumkit::test::WithLock("votes.lock", false, Fast);
   } else if (std::string_view(argv[1]) == "grid") {
-    Grid();
+    Grid(false);
+  } else if (std::string_view(argv[1]) == "grid-checkpoint") {
+    Grid(true);
+  } else if (std::string_view(argv[1]) == "lost-page") {
+    LostPage();
   } else if (std::string_view(argv[1]) == "checkpoint") {
     Checkpoint();
   } else if (std::string_view(argv[1]) == "drawing-locked") {

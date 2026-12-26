@@ -3,6 +3,7 @@ package org.quorumkit.paxos;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -121,9 +122,15 @@ class ExchangeTest {
   }
 
   @Test
-  void completeTheColumnInCpp(@TempDir Path home) throws Exception {
-    var group =
-        new VotingSets("月", 6, List.of(56L, 7L), List.of(36L, 9L, 18L)).withCheckpoints("names/1");
+  void completeTheColumnInCpp(@TempDir Path directory) throws Exception {
+    var grid = new VotingSets("月", 6, List.of(56L, 7L), List.of(36L, 9L, 18L));
+    completeColumn(Files.createDirectory(directory.resolve("full")), grid);
+    completeColumn(
+        Files.createDirectory(directory.resolve("compact")), grid.withCheckpoints("names/1"));
+  }
+
+  private static void completeColumn(Path home, VotingSets group) throws Exception {
+    boolean compact = group.checkpointFormat().isPresent();
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
         StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name)
@@ -140,7 +147,7 @@ class ExchangeTest {
         Files.write(home.resolve("vote"), request);
       }
 
-      exchange(home, "grid");
+      exchange(home, compact ? "grid-checkpoint" : "grid");
       var vote = Files.readAllBytes(home.resolve("notice"));
       try (var e = group.reopen(4, disk, names)) {
         assertEquals(2, e.status().promised());
@@ -148,12 +155,69 @@ class ExchangeTest {
         var sale = b.receive(4, vote);
         assertEquals("星\0", sale.applied().getFirst().command());
         e.receive(1, to(sale, 4));
-        assertEquals(1, e.saveCheckpoint());
+        assertEquals("星\0", e.readLocal());
+        if (compact) {
+          assertEquals(1, e.saveCheckpoint());
+        }
       }
     }
+
     try (var e = group.reopen(4, disk, names)) {
-      assertEquals("星\0", e.readLocal());
+      assertEquals(2, e.status().promised());
+      assertEquals(compact ? "星\0" : "Moon", e.readLocal());
     }
+  }
+
+  // A read marker advances the cut without changing the till. Both copies have the same checksum.
+  // Can a late page for slot one complete a transfer through slot two? See CopyId in records.hpp.
+  @Test
+  void loseTheSourceWithTheLastPageInFlight(@TempDir Path home) throws Exception {
+    var group = Paxos.majority("moon", 3).withCheckpoints("names/1");
+    var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
+    var till =
+        StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name.repeat(65537))
+            .snapshotsWith(Codec.utf8());
+    try (var c = group.create(2, Journal.memory(), till)) {
+      byte[] late;
+      try (var a = group.create(0, Journal.memory(), till);
+          var b = group.create(1, disk, till)) {
+        a.receive(1, to(b.receive(0, to(a.prepare(), 1)), 0));
+        var vote = b.receive(0, to(a.submit("x"), 1));
+        b.receive(0, to(a.receive(1, to(vote, 0)), 1));
+        assertEquals(1, b.saveCheckpoint());
+
+        var marker = b.receive(0, to(a.beginReadBarrier(), 1));
+        b.receive(0, to(a.receive(1, to(marker, 0)), 1));
+        var fetch = lastPageRequest(b, c);
+        late = to(b.receive(2, fetch), 2);
+        assertArrayEquals(fetch, to(c.retry(), 1));
+        Files.write(home.resolve("vote"), fetch);
+        assertEquals(2, b.saveCheckpoint());
+      }
+
+      exchange(home, "lost-page");
+      try (var b = group.reopen(1, disk, till)) {
+        assertEquals(5, b.status().promised());
+        var fetch = lastPageRequest(b, c);
+        assertTrue(c.receive(1, late).outgoing().isEmpty());
+        assertEquals(Status.Phase.PREPARING, c.status().phase());
+        assertEquals("Moon", c.readLocal());
+        assertArrayEquals(fetch, to(c.retry(), 1));
+
+        c.receive(1, to(b.receive(2, fetch), 2));
+        assertEquals(2, c.status().cut());
+        assertEquals("x".repeat(65537), c.readLocal());
+        assertEquals(3, c.submit("y").submittedSlot());
+      }
+    }
+  }
+
+  private static byte[] lastPageRequest(
+      Replica<String, String, String> b, Replica<String, String, String> c) throws IOException {
+    var promise = b.receive(2, to(c.prepare(), 1));
+    var fetch = c.receive(1, to(promise, 2));
+    var first = b.receive(2, to(fetch, 1));
+    return to(c.receive(1, to(first, 2)), 1);
   }
 
   private static byte[] to(Step<String, String> step, int peer) {
