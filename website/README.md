@@ -19,6 +19,7 @@ Give each language one starting page in [Language APIs](docs/api/index.md).
 Start with setup, one local Raft example and a second example with a
 process per voter. Show how to run each program and what to expect.
 Link from the language README. Keep build steps here on the site.
+Use [RaftSdk.mdx](src/components/RaftSdk.mdx) for the shared native setup.
 
 Choose one home for the rest of the lesson:
 
@@ -54,7 +55,9 @@ This combines the artifact with the published history. Restore
 ## Check the language guides
 
 The [installed SDK tests](docs/how-to/package.md) build the C and C++
-examples. They compare the code and output with the guides. From the
+examples. They compare the code and output with the guides. An SDK built
+with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` adds both three-process runs to
+these tests. Use Python 3.11 or newer for the launcher. From the
 repository root, run `./api/python/test.sh build/sdk/lib` and
 `./api/rust/test.sh build/sdk/lib` with the SDK from either guide.
 These scripts check the examples against the packaged wheel and crate.

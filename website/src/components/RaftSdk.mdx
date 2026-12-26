@@ -1,0 +1,15 @@
+Install [the native build tools](/docs/how-to/build-and-test) on Linux
+or macOS. For the three-process example, add Python 3.11 or newer,
+`protoc` and the protobuf development library. On Ubuntu, install
+`protobuf-compiler libprotobuf-dev`. On macOS, run `brew install protobuf`.
+
+Build the SDK from the root of [your checkout](https://github.com/bringhurst/quorumkit).
+The braft option builds the packet and storage code for live voters.
+You can omit that option for the first example.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib \
+  -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
+cmake --build build --parallel 4
+cmake --install build --prefix "$PWD/build/sdk"
+```

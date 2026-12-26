@@ -8,7 +8,9 @@ description: Follow a Raft request from one process to another through the local
 A asks B to save a sale. The message says it came from A. How does B
 know who sent it?
 
-Run [the Java example](../java/first-order.md#three-voters-in-separate-processes).
+Run the shop in [C](../api/c.md#three-voters-in-separate-processes),
+[C++](../tutorials/first-replica.md#three-voters-in-separate-processes)
+or [Java](../java/first-order.md#three-voters-in-separate-processes).
 Each voter runs in its own process on one machine. Each owns a log, a
 clock and a copy of the sign. They all go down if the machine loses power.
 

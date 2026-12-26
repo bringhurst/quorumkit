@@ -1,102 +1,187 @@
 ---
 sidebar_label: C
-description: Run the Raft voting rule in C. Restart a voter with its saved term and vote, then ask it to vote again.
+description: Elect one Raft voter in C, then start three processes and check the name each one applied.
 ---
 
-# C: Does a vote survive a restart?
+import RaftSdk from '@site/src/components/RaftSdk.mdx'
 
-Two cashiers want to lead the Moon shop. A asks B for a vote in term 8.
-B says yes and restarts. C asks for B's vote in the same term. All three
-have the same log. What will B tell C? What if C tries again in term 9?
+# C: When can B change the sign?
 
-The [C API][header] lets you run one Raft decision at a time. Here
-`saved` plays the part of B's disk. A is candidate 1 and C is candidate 3.
+Ada pays to rename the Moon *Steve*. A takes the order. B has a copy
+on disk. Can B put Steve on the sign yet?
+
+## Getting started
+
+<RaftSdk />
+
+Build the [C examples][examples] against that SDK:
+
+```sh
+cmake -S api/c/examples/raft -B build/shop-c -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/shop-c
+```
+
+## One voter on one machine
+
+Start with A alone. [moon.c][moon] opens a one-voter simulation with
+seed 42. It gives the election and the sale ten seconds each on a
+virtual clock. Does the election put a name on the sign?
 
 ```c
 #include <stdio.h>
+#include <string.h>
 
-#include "quorumkit/raft.h"
+#include "quorumkit/raft/simulation.h"
+
+static int Rename(quorumkit_raft_simulation* shop) {
+  quorumkit_raft_sim_peer leader;
+  if (quorumkit_raft_sim_wait_for_leader(shop, 10000, &leader) != QUORUMKIT_RAFT_SIM_OK) {
+    return 1;
+  }
+
+  quorumkit_raft_sim_command command;
+  if (quorumkit_raft_sim_next(shop, &command) != QUORUMKIT_RAFT_SIM_EMPTY) {
+    return 1;
+  }
+
+  const uint8_t name[] = "Steve";
+  quorumkit_raft_sim_position sale;
+  if (quorumkit_raft_sim_submit(shop, leader, name, sizeof(name) - 1, 10000, &sale) != QUORUMKIT_RAFT_SIM_OK) {
+    return 1;
+  }
+
+  if (quorumkit_raft_sim_next(shop, &command) != QUORUMKIT_RAFT_SIM_OK || command.peer.id != leader.id ||
+      command.position.term != sale.term || command.position.index != sale.index || command.size != sizeof(name) - 1 ||
+      memcmp(command.data, name, command.size)) {
+    return 1;
+  }
+
+  printf("Moon: %.*s\n", (int)command.size, (const char*)command.data);
+  return quorumkit_raft_sim_next(shop, &command) == QUORUMKIT_RAFT_SIM_EMPTY ? 0 : 1;
+}
 
 int main(void) {
-  const quorumkit_raft_log_position tip = {.term = 7, .index = 6};
-  const quorumkit_raft_hard_state initial = {.term = 8};
-  quorumkit_raft_replica* b = quorumkit_raft_replica_create(initial, tip);
-
-  if (b == NULL) {
+  quorumkit_raft_simulation* shop;
+  if (quorumkit_raft_sim_open(1, 42, &shop) != QUORUMKIT_RAFT_SIM_OK) {
     return 1;
   }
 
-  quorumkit_raft_vote_request request = {.term = 8, .candidate = 1, .last_log = tip};
-  const quorumkit_raft_vote_result first = quorumkit_raft_request_vote(b, request);
-  const quorumkit_raft_hard_state saved = first.hard_state;
-  printf("A in term 8: %s\n", first.granted ? "yes" : "no");
-  quorumkit_raft_replica_destroy(b);
-
-  b = quorumkit_raft_replica_create(saved, tip);
-  if (b == NULL) {
-    return 1;
-  }
-
-  request.candidate = 3;
-  const quorumkit_raft_vote_result second = quorumkit_raft_request_vote(b, request);
-  printf("C in term 8: %s\n", second.granted ? "yes" : "no");
-
-  request.term = 9;
-  const quorumkit_raft_vote_result third = quorumkit_raft_request_vote(b, request);
-  printf("C in term 9: %s\n", third.granted ? "yes" : "no");
-
-  quorumkit_raft_replica_destroy(b);
-  return 0;
+  int result = Rename(shop);
+  quorumkit_raft_sim_close(shop);
+  return result;
 }
 ```
 
-## Run the vote
-
-Install [the native build tools](../how-to/build-and-test.md). From the
-root of the checkout on Linux or macOS, build the SDK and [vote.c][vote]:
-
 ```sh
-cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build --parallel 4
-cmake --install build --prefix "$PWD/build/sdk"
-
-cmake -S api/c/examples/raft -B build/vote -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
-cmake --build build/vote
-./build/vote/vote
+./build/shop-c/moon_c
 ```
 
 ```text
-A in term 8: yes
-C in term 8: no
-C in term 9: yes
+Moon: Steve
 ```
 
-`quorumkit_raft_request_vote` returns the answer and the term and vote
-B must remember. Restarting from `saved` leaves B's vote with A for all
-of term 8. In term 9 B has a fresh vote.
+A votes for itself. Its [opening entry](../tutorials/first-replica.md#hang-on-two)
+has no command, so the first `next` returns `EMPTY`. A can commit Ada's
+order on its own. The program checks the voter, term, index and bytes
+before printing the name. Closing the simulation discards the log.
 
-Change `saved` to `initial` in the second call to `quorumkit_raft_replica_create`.
-Rebuild and run again. Now both candidates get B's vote in term 8.
-[Run the same requests in Lean](../raft/first-vote.md) to see the rule
-behind each answer.
+## Three voters in separate processes
 
-## Use the rule in your own program
+Now a candidate needs another vote. In [peer.c][peer], each process opens a voter
+with its own directory. [pipes.h][pipes] connects it to the other two.
+`shop_wait` drives the clock and handles messages. It returns `SHOP_LEADER`
+when this voter can take Ada's order. What event does B wait for?
 
-Link your C11 target to the installed SDK:
+```c
+#include <string.h>
 
-```cmake
-find_package(QuorumKit CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE QuorumKit::RaftC)
+#include "pipes.h"
+
+static int Run(quorumkit_raft_peer* peer, const char* local) {
+  shop_pipes pipes = {0};
+  uint8_t sign[32] = "Moon";
+
+  for (;;) {
+    const shop_event event = shop_wait(&pipes, peer);
+
+    if (event.kind == SHOP_LEADER) {
+      const uint8_t name[] = "Steve";
+      const quorumkit_raft_bytes order = {name, sizeof(name) - 1};
+      quorumkit_raft_log_position position;
+
+      if (quorumkit_raft_peer_submit(peer, shop_now(), event.term, order, &position) != QUORUMKIT_RAFT_PEER_OK) {
+        return 1;
+      }
+    } else if (event.kind == SHOP_APPLY) {
+      if (event.command.size > sizeof(sign)) {
+        return 1;
+      }
+
+      memcpy(sign, event.command.data, event.command.size);
+
+      if (!shop_report(local, (quorumkit_raft_bytes){sign, event.command.size})) {
+        return 1;
+      }
+    } else {
+      return event.kind == SHOP_STOP ? 0 : 1;
+    }
+  }
+}
+
+int main(int argc, char** argv) {
+  if (argc != 3) {
+    return 1;
+  }
+
+  const char* voters[] = {"a", "b", "c"};
+  quorumkit_raft_peer* peer;
+  if (quorumkit_raft_peer_create("moon", argv[1], argv[2], voters, 3, shop_now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
+    return 1;
+  }
+
+  int result = Run(peer, argv[1]);
+  quorumkit_raft_peer_close(peer);
+  return result;
+}
 ```
 
-Keep each replica on the thread that created it. Authenticate requests
-and check the group and sender before handing them to the replica.
-Save any change to the term or vote on stable storage before replying,
-even on a refusal. Stop on a write error. Recover from the latest
-complete state and log. Destroy the handle when you're done.
+The [launcher](../raft/processes.md) starts `peer_c` three times. It
+passes each process its name (`argv[1]`) and directory (`argv[2]`).
+They share one machine and lose power together.
 
-To see an entire election, [crash the leader in a C simulation](../how-to/build-and-test.md#install-the-library).
-To drive your own network, follow the [Raft transitions](../reference/transitions.md).
+```sh
+python3 api/python/examples/cluster.py ./build/shop-c/peer_c
+```
 
-[header]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft.h
-[vote]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/vote.c
+```text
+a: Steve
+b: Steve
+c: Steve
+```
+
+Suppose A wins. B can save Steve and reply to A before it knows the
+order committed. B changes its sign on `SHOP_APPLY`, once it learns
+of the commit. The launcher waits for all three signs, stops the
+processes and removes the temporary logs.
+
+## Use the library in your own program
+
+Link your C11 target to `QuorumKit::RaftSimulation` for the first
+example or `QuorumKit::RaftPeer` for the second. Read [pipes.c][loop]
+alongside [the peer API][header] to see how a host checks each sender,
+applies commands and replies. Keep a voter on its opening thread.
+Create each directory once. Use `quorumkit_raft_peer_reopen` after a
+restart. Stop if recovery fails.
+
+<span id="run-the-vote"></span>
+<span id="use-the-rule-in-your-own-program"></span>
+
+Can B vote twice after a restart? [Run the vote](../raft/vote.md) and
+try giving B the wrong term and vote.
+
+[examples]: https://github.com/bringhurst/quorumkit/tree/master/api/c/examples/raft
+[moon]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/moon.c
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/peer.c
+[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/pipes.h
+[loop]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/pipes.c
+[header]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h

@@ -9,13 +9,14 @@ add_subdirectory(../../api/cpp/examples/raft moon)
 
 function(check_guide target source page)
   add_test(NAME installed_${target} COMMAND "${CMAKE_COMMAND}"
-    "-DPROGRAM=$<TARGET_FILE:${target}>"
+    "-DPROGRAM=$<TARGET_FILE:${target}>" "-DLAUNCHER=${ARGN}"
     "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../../api/${source}"
     "-DPAGE=${CMAKE_CURRENT_SOURCE_DIR}/../../website/docs/${page}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/guide.cmake")
 endfunction()
 
-check_guide(vote c/examples/raft/vote.c api/c.md)
+check_guide(vote c/examples/raft/vote.c raft/vote.md)
+check_guide(moon_c c/examples/raft/moon.c api/c.md)
 check_guide(moon cpp/examples/raft/moon.cpp tutorials/first-replica.md)
 
 add_executable(installed_c ../c/raft/vote_smoke.c)
@@ -112,7 +113,7 @@ target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")
 
-set(installed_tests vote moon installed_c installed_abd_c installed_abd_peer installed_abd installed_sign
+set(installed_tests vote moon_c moon installed_c installed_abd_c installed_abd_peer installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
@@ -156,6 +157,12 @@ foreach(name driver driver_reads driver_replication driver_snapshot driver_stora
 endforeach()
 
 if(TARGET QuorumKit::RaftPeer)
+  find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+  set(cluster "${CMAKE_CURRENT_SOURCE_DIR}/../../api/python/examples/cluster.py")
+  check_guide(peer_c c/examples/raft/peer.c api/c.md "${Python3_EXECUTABLE}" "${cluster}")
+  check_guide(peer_cpp cpp/examples/raft/peer.cpp tutorials/first-replica.md "${Python3_EXECUTABLE}" "${cluster}")
+  list(APPEND installed_tests peer_c peer_cpp)
+
   find_package(Threads REQUIRED)
   add_executable(installed_raft_peer ../c/raft/peer.c)
   target_compile_features(installed_raft_peer PRIVATE c_std_11)
