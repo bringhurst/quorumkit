@@ -106,3 +106,25 @@ opened it. Leaving the `with` block discards the disks.
 one door. For a live register, the host must authenticate senders and
 keep the [latest disk image](./index.md#can-a-one-door-shop-reply-right-away)
 through a restart.
+
+## The disk wrote Steve and reported an error. Now what?
+
+Run [reopen.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/reopen.py)
+with the same wheel. This shop has one door. Its first save creates
+the register. The second saves Steve, then raises an error. Can Ada
+print a receipt? What will Bo read?
+
+The [register](https://github.com/bringhurst/quorumkit/blob/master/api/python/src/quorumkit/abd/_register.py)
+waits for `Store.save` before it returns the packets and any receipt.
+The error stops the peer. Ada gets `abd.SaveError`. Bo reopens the
+same disk and reads Steve. Move the error above `super().save(image)`
+to lose the change. Bo now reads Moon. Try both cuts in
+[the register tests](https://github.com/bringhurst/quorumkit/blob/master/api/python/tests/test_register.py).
+
+Use `Options.create` once on an empty store. After a crash, use
+`Options.reopen` with the same identity, writer policy, encoding and
+initial bytes. A missing or damaged image keeps the peer offline.
+The [recovery proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Records.lean)
+assumes the store returns the latest complete image. Give one host
+exclusive access to each disk. Keep the register on its opening thread.
+`MemoryStore` loses its contents on process exit.
