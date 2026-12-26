@@ -19,6 +19,7 @@
 
 mod native;
 
+use crate::{Codec, milliseconds};
 use native::{Group, Peer};
 use std::fmt;
 use std::time::Duration;
@@ -61,46 +62,6 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The bytes each voter receives on the first sale and again on replay.
-/// A command must have the same meaning every time it is decoded.
-pub trait Command: Sized {
-    /// Encode one order in at most 65,536 bytes.
-    fn encode(self) -> Vec<u8>;
-
-    /// Recover one order or return `None` to stop the simulation.
-    fn decode(bytes: &[u8]) -> Option<Self>;
-}
-
-impl Command for i64 {
-    fn encode(self) -> Vec<u8> {
-        self.to_be_bytes().to_vec()
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        Some(Self::from_be_bytes(bytes.try_into().ok()?))
-    }
-}
-
-impl Command for String {
-    fn encode(self) -> Vec<u8> {
-        self.into_bytes()
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        std::str::from_utf8(bytes).ok().map(str::to_owned)
-    }
-}
-
-impl Command for Vec<u8> {
-    fn encode(self) -> Vec<u8> {
-        self
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        Some(bytes.to_vec())
-    }
-}
-
 /// One committed order in a particular simulation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -131,15 +92,6 @@ pub struct Receipt<R> {
     pub position: Position,
 }
 
-fn milliseconds(timeout: Duration) -> Result<u64, Error> {
-    let ms = u64::try_from(timeout.as_millis()).map_err(|_| Error::InvalidTimeout)?;
-    if !(1..=60_000).contains(&ms) || timeout != Duration::from_millis(ms) {
-        return Err(Error::InvalidTimeout);
-    }
-
-    Ok(ms)
-}
-
 type Rule<S, C, R> = Box<dyn Fn(&mut S, C) -> R>;
 
 /// A fixed group of Raft voters with a virtual clock and in-memory disks.
@@ -162,7 +114,7 @@ pub struct Simulation<S, C, R> {
     timeout_ms: u64,
 }
 
-impl<S: Clone, C: Command, R> Simulation<S, C, R> {
+impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
     /// Open three voters with seed 42. Call [`Self::wait_for_leader`] to begin.
     pub fn new(initial: S, apply: impl Fn(&mut S, C) -> R + 'static) -> Result<Self, Error> {
         Self::seeded(3, 42, initial, apply)
@@ -191,7 +143,7 @@ impl<S: Clone, C: Command, R> Simulation<S, C, R> {
     /// Set the wait for an election and the default for new voter handles.
     /// The initial wait is ten virtual seconds.
     pub fn set_timeout(&mut self, timeout: Duration) -> Result<(), Error> {
-        self.timeout_ms = milliseconds(timeout)?;
+        self.timeout_ms = milliseconds(timeout).ok_or(Error::InvalidTimeout)?;
         Ok(())
     }
 
@@ -277,7 +229,7 @@ pub struct Voter<'a, S, C, R> {
     timeout_ms: u64,
 }
 
-impl<S: Clone, C: Command, R> Voter<'_, S, C, R> {
+impl<S: Clone, C: Codec, R> Voter<'_, S, C, R> {
     /// This voter's number stays the same across restarts.
     pub fn number(&self) -> u64 {
         self.peer.number
@@ -285,7 +237,7 @@ impl<S: Clone, C: Command, R> Voter<'_, S, C, R> {
 
     /// Set the wait for calls through this handle only.
     pub fn set_timeout(&mut self, timeout: Duration) -> Result<(), Error> {
-        self.timeout_ms = milliseconds(timeout)?;
+        self.timeout_ms = milliseconds(timeout).ok_or(Error::InvalidTimeout)?;
         Ok(())
     }
 

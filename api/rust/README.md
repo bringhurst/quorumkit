@@ -48,7 +48,7 @@ cargo run --manifest-path api/rust/Cargo.toml --example till
 
 `Simulation::new` starts three voters with seed 42. Each voter gets a
 clone of the initial state. Use `i64`, `String` or `Vec<u8>` for orders,
-or implement `raft::Command`. Give the same command the same meaning on
+or implement `quorumkit::Codec`. Give the same command the same meaning on
 replay. The group stops if the rule panics or a voter fails to decode a
 committed order. Dropping the group discards its in-memory disks.
 
