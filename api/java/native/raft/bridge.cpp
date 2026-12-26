@@ -1,7 +1,7 @@
 #include <map>
 
+#include "endpoint.hpp"
 #include "handle.hpp"
-#include "transport.hpp"
 
 namespace quorumkit::raft::java {
 namespace {
@@ -9,7 +9,6 @@ namespace {
 using peer::CheckDriver;
 using peer::InvalidPacket;
 using peer::Reader;
-using peer::Store;
 using peer::Writer;
 
 // Keep these numbers in sync with NativeDriver. All calls run on the thread
@@ -40,188 +39,135 @@ class Bridge final : public quorumkit::java::Handle {
   Writer output;
 
   void Run(Op op, TimeMs now, Reader input) {
-    Writer reply;
     uint64_t index = 0;
+    std::string reply;
     std::error_code error;
 
-    if (op != Op::Open && !driver_) {
+    if (op == Op::Open) {
+      Open(now, input);
+    } else if (!endpoint_) {
       throw std::logic_error("Driver closed");
-    }
+    } else if (op == Op::Restart) {
+      reads_.clear();
+      endpoint_->Restart(now);
+    } else {
+      try {
+        error = Event(op, now, input, index, reply);
+      } catch (const InvalidPacket&) {
+        if (op != Op::Receive) {
+          throw;
+        }
 
-    try {
-      switch (op) {
-        case Op::Open:
-          Configure(input);
-          Start(now);
-          break;
-        case Op::Restart:
-          Start(now);
-          break;
-        case Op::Tick:
-          error = driver_->Tick(now);
-          break;
-        case Op::Submit: {
-          const auto term = input.Number();
-          LogPosition position{};
-          error = driver_->Submit(now, term, input.data, position);
-          index = position.index;
-          break;
-        }
-        case Op::Read: {
-          ReadQuorum read;
-          error = driver_->BeginReadQuorum(now, input.Number(), read);
-          if (!error) {
-            index = ++sequence_;
-            reads_.emplace(index, std::move(read));
-          }
-          break;
-        }
-        case Op::CheckRead:
-        case Op::CancelRead: {
-          const auto id = input.Number();
-          if (op == Op::CheckRead) {
-            error = driver_->CheckReadQuorum(reads_.at(id));
-          }
-          if (error != std::errc::resource_unavailable_try_again) {
-            reads_.erase(id);
-          }
-          break;
-        }
-        case Op::Receive: {
-          const protocol::Route route{config_.group_id, input.Bytes(), config_.local_peer};
-          reply.data = Receive(*driver_, now, route, input, *db_, applied_, snapshots_);
-          break;
-        }
-        case Op::Complete: {
-          auto request = calls_.extract(input.Number());
-          if (!request.empty()) {
-            const auto& token = request.mapped();
-            std::optional<Reply> response;
-            if (!input.data.empty()) {
-              try {
-                response = DecodeReply(token.kind, input);
-              } catch (const InvalidPacket&) {
-                // Finish malformed replies as lost calls to free the flight.
-              }
-            }
-
-            error = driver_->Complete(now, token, response ? &*response : nullptr);
-          }
-          break;
-        }
-        case Op::Snapshot:
-          error = driver_->SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
-            Writer snapshot;
-            snapshot.Snapshot(metadata);
-            snapshot.Bytes(input.data);
-            return SnapshotPublication{.error = db_->Publish(snapshot.data), .published = true};
-          });
-          break;
-        case Op::Voters: {
-          const auto term = input.Number();
-          error = driver_->ChangeVoters(now, term, input.Peers());
-          break;
-        }
-        case Op::Transfer: {
-          const auto term = input.Number();
-          error = driver_->TransferLeadership(now, term, input.Bytes());
-          break;
-        }
-        default:
-          throw InvalidPacket();
+        error = std::make_error_code(std::errc::invalid_argument);
+      } catch (const std::system_error& e) {
+        error = e.code();
       }
-    } catch (const InvalidPacket&) {
-      if (op != Op::Receive) {
-        throw;
-      }
-
-      error = std::make_error_code(std::errc::invalid_argument);
-    } catch (const std::system_error& e) {
-      if (!driver_) {
-        throw;
-      }
-
-      error = e.code();
     }
 
     ReplicaView view;
-    CheckDriver(driver_->GetView(view));
+    CheckDriver(endpoint_->driver().GetView(view));
 
     output = {};
     output.Byte(!error ? 0 : error == std::errc::resource_unavailable_try_again ? 1 : 2);
     output.Bytes(error ? error.message() : "");
     output.Long(index);
-    output.Bytes(reply.data);
+    output.Bytes(reply);
     WriteView(view);
 
-    output.data += applied_.data;
+    for (const auto& update : endpoint_->TakeUpdates()) {
+      output.Byte(static_cast<uint8_t>(update.kind));
+      output.Position(update.position);
+      output.Bytes(update.data);
+    }
     output.Byte(0);
-    applied_ = {};
 
-    auto requests = driver_->TakeRequests();
+    auto requests = endpoint_->TakeRequests();
     output.Count(requests.size());
-    for (auto& request : requests) {
-      output.Long(++sequence_);
-      output.Bytes(request.token.peer);
-      output.Bytes(Encode(request, *db_));
-      calls_.emplace(sequence_, std::move(request.token));
+    for (const auto& request : requests) {
+      output.Long(request.id);
+      output.Bytes(request.peer);
+      output.Bytes(request.packet);
     }
   }
 
-  void Configure(Reader input) {
-    config_.group_id = input.Bytes();
-    config_.local_peer = input.Bytes();
-    config_.initial_voters.peers = input.Peers();
-    const auto path = input.Bytes();
-    const bool create = input.Byte();
-    snapshots_ = input.Byte();
-    options_.seed = input.Number();
-    options_.election_timeout_ms = input.Number(4);
-    options_.election_jitter_ms = input.Number(4);
-    options_.heartbeat_ms = input.Number(4);
-    input.End();
-
-    db_ = std::make_unique<Store>(path, create, config_);
-  }
-
-  void Start(TimeMs now) {
-    calls_.clear();
-    reads_.clear();
-    driver_.reset();
-
-    Startup startup;
-    startup.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) {
-      const auto bytes = db_->Image();
-      if (!bytes.empty()) {
-        if (!snapshots_) {
-          throw std::logic_error("Store needs a snapshot codec");
+  std::error_code Event(Op op, TimeMs now, Reader input, uint64_t& index, std::string& reply) {
+    auto& driver = endpoint_->driver();
+    switch (op) {
+      case Op::Tick:
+        return driver.Tick(now);
+      case Op::Submit: {
+        const auto term = input.Number();
+        LogPosition position{};
+        auto error = driver.Submit(now, term, input.data, position);
+        index = position.index;
+        return error;
+      }
+      case Op::Read: {
+        ReadQuorum read;
+        auto error = driver.BeginReadQuorum(now, input.Number(), read);
+        if (!error) {
+          index = ++sequence_;
+          reads_.emplace(index, std::move(read));
         }
 
-        Reader image{bytes};
-        snapshot = image.Snapshot();
-        applied_.Byte(2);
-        applied_.Position(snapshot->position);
-        applied_.Bytes(image.Bytes());
-        image.End();
+        return error;
       }
+      case Op::CheckRead:
+      case Op::CancelRead: {
+        const auto id = input.Number();
+        std::error_code error;
+        if (op == Op::CheckRead) {
+          error = driver.CheckReadQuorum(reads_.at(id));
+        }
 
-      return std::error_code{};
-    };
-    startup.load_snapshot = [](const auto&) { return std::error_code{}; };
+        if (error != std::errc::resource_unavailable_try_again) {
+          reads_.erase(id);
+        }
 
-    auto apply = [&](uint64_t index, LogEntry entry) {
-      if (entry.kind == EntryKind::kData) {
-        applied_.Byte(1);
-        applied_.Position({entry.term, index});
-        applied_.Bytes(entry.data);
+        return error;
       }
+      case Op::Receive: {
+        const auto sender = input.Bytes();
+        reply = endpoint_->Receive(now, sender, input.data);
+        return {};
+      }
+      case Op::Complete: {
+        const auto sender = input.Bytes();
+        const auto id = input.Number();
+        return endpoint_->Complete(now, sender, id, input.data);
+      }
+      case Op::Snapshot:
+        return endpoint_->SaveSnapshot(now, input.data);
+      case Op::Voters: {
+        const auto term = input.Number();
+        return driver.ChangeVoters(now, term, input.Peers());
+      }
+      case Op::Transfer: {
+        const auto term = input.Number();
+        return driver.TransferLeadership(now, term, input.Bytes());
+      }
+      default:
+        throw InvalidPacket();
+    }
+  }
 
-      return std::error_code{};
-    };
+  void Open(TimeMs now, Reader input) {
+    ReplicaConfig config;
+    config.group_id = input.Bytes();
+    config.local_peer = input.Bytes();
+    config.initial_voters.peers = input.Peers();
+    const auto path = input.Bytes();
+    const bool create = input.Byte();
+    const bool snapshots = input.Byte();
 
-    std::error_code error;
-    driver_ = Driver::Open(config_, options_, db_->OpenLog(), startup, now, apply, error);
-    CheckDriver(error);
+    DriverOptions options;
+    options.seed = input.Number();
+    options.election_timeout_ms = input.Number(4);
+    options.election_jitter_ms = input.Number(4);
+    options.heartbeat_ms = input.Number(4);
+    input.End();
+
+    endpoint_ = std::make_unique<peer::Endpoint>(std::move(config), options, path, create, snapshots, now);
   }
 
   void WriteView(const ReplicaView& view) {
@@ -238,17 +184,11 @@ class Bridge final : public quorumkit::java::Handle {
     output.Byte(view.transferring);
     output.Peers(view.voters.peers);
     output.Peers(view.voters.old_peers);
-    output.Long(driver_->NextDeadline().value());
+    output.Long(endpoint_->driver().NextDeadline().value());
   }
 
-  ReplicaConfig config_;
-  DriverOptions options_;
-  bool snapshots_ = false;
-  std::unique_ptr<Store> db_;
-  std::unique_ptr<Driver> driver_;
-  Writer applied_;
+  std::unique_ptr<peer::Endpoint> endpoint_;
   uint64_t sequence_ = 0;
-  std::map<uint64_t, RequestToken> calls_;
   std::map<uint64_t, ReadQuorum> reads_;
 };
 

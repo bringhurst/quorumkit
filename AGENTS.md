@@ -329,6 +329,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `raft_simulation` to lose the leader between two sales. Check the replay
   and the late sale in `tests/c/raft/simulation.c`.
   Share the byte reader in `api/cpp/src/bytes/` when the wire formats agree.
+  `peer/endpoint.cpp` opens one voter over the braft log. Take the sender
+  from the transport. Match the peer and call number before using a reply.
+  Drain application updates before sending requests. Run `raft_endpoint`
+  to restart B after it saves an order and before it learns the commit.
 - `api/python/examples/till.py` takes two sales through that crash. Keep
   `api/python/src/quorumkit/raft.py` focused on the caller. Each voter
   runs the same rule on its own state after the native call. Stop the group
