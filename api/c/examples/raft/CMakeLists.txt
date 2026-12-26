@@ -6,3 +6,13 @@ find_package(QuorumKit CONFIG REQUIRED)
 add_executable(vote vote.c)
 target_compile_features(vote PRIVATE c_std_11)
 target_link_libraries(vote PRIVATE QuorumKit::RaftC)
+
+add_executable(moon_c moon.c)
+target_compile_features(moon_c PRIVATE c_std_11)
+target_link_libraries(moon_c PRIVATE QuorumKit::RaftSimulation)
+
+if(TARGET QuorumKit::RaftPeer)
+  add_executable(peer_c peer.c pipes.c)
+  target_compile_features(peer_c PRIVATE c_std_11)
+  target_link_libraries(peer_c PRIVATE QuorumKit::RaftPeer)
+endif()
