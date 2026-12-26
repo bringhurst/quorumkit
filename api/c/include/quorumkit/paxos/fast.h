@@ -26,6 +26,22 @@ typedef struct {
 
 bool quorumkit_paxos_fast_valid(quorumkit_paxos_fast_configuration group);
 
+typedef enum {
+  QUORUMKIT_PAXOS_NO_ROUND,
+  QUORUMKIT_PAXOS_FAST_ROUND,
+  QUORUMKIT_PAXOS_CLASSIC_ROUND
+} quorumkit_paxos_round_kind;
+
+// Return NO_ROUND for zero or a runtime failure. Only a fast round
+// can invite customers to propose directly.
+quorumkit_paxos_round_kind quorumkit_paxos_fast_kind(uint64_t round);
+
+// Set floor to the highest round seen, including the saved promise.
+// On success, *next holds this peer's first round of the requested
+// kind above floor or zero if none remain. Failure leaves *next alone.
+bool quorumkit_paxos_fast_next_round(uint64_t size, uint64_t peer, uint64_t floor, quorumkit_paxos_round_kind requested,
+                                     uint64_t* next);
+
 // Save the new promise before replying. The coordinator saves its own
 // promise first. A restart abandons any prepare in progress.
 bool quorumkit_paxos_fast_prepare(quorumkit_paxos_fast_configuration group, uint64_t peer, uint64_t sender,

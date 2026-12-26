@@ -23,6 +23,52 @@ static bool equal(Command x, Command y) {
   return x.size == y.size && (x.size == 0 || memcmp(x.bytes, y.bytes, x.size) == 0);
 }
 
+// Ask for the two rounds separately. After the last fast invitation,
+// the next classic round might no longer fit on disk.
+static void rounds(void) {
+  const quorumkit_paxos_round_kind fast = QUORUMKIT_PAXOS_FAST_ROUND;
+  const quorumkit_paxos_round_kind classic = QUORUMKIT_PAXOS_CLASSIC_ROUND;
+  const uint64_t floors[] = {0, 1, 2, 3, 10, INT64_MAX, UINT64_MAX - 128, UINT64_MAX - 1, UINT64_MAX};
+
+  for (uint64_t size = 1; size <= 64; ++size) {
+    for (size_t i = 0; i < sizeof floors / sizeof *floors; ++i) {
+      const uint64_t floor = floors[i];
+      for (uint64_t peer = 0; peer < size; ++peer) {
+        uint64_t odd = 0;
+        uint64_t even = 0;
+        for (uint64_t n = floor; n < UINT64_MAX && (!odd || !even); ++n) {
+          if (n / 2 % size != peer) {
+            continue;
+          }
+
+          if (n % 2 == 0) {
+            odd = n + 1;
+          } else {
+            even = n + 1;
+          }
+        }
+
+        uint64_t next;
+        assert(quorumkit_paxos_fast_next_round(size, peer, floor, fast, &next));
+        assert(next == odd);
+        assert(quorumkit_paxos_fast_kind(next) == (odd ? fast : QUORUMKIT_PAXOS_NO_ROUND));
+
+        assert(quorumkit_paxos_fast_next_round(size, peer, floor, classic, &next));
+        assert(next == even);
+        assert(quorumkit_paxos_fast_kind(next) == (even ? classic : QUORUMKIT_PAXOS_NO_ROUND));
+      }
+    }
+  }
+
+  uint64_t next = 7;
+  assert(!quorumkit_paxos_fast_next_round(0, 0, 0, fast, &next));
+  assert(!quorumkit_paxos_fast_next_round(65, 0, 0, classic, &next));
+  assert(!quorumkit_paxos_fast_next_round(3, 3, 0, fast, &next));
+  assert(!quorumkit_paxos_fast_next_round(3, 0, 0, QUORUMKIT_PAXOS_NO_ROUND, &next));
+  assert(!quorumkit_paxos_fast_next_round(3, 0, 0, classic, NULL));
+  assert(next == 7);
+}
+
 static void drawing(void) {
   assert(quorumkit_paxos_fast_valid(shop));
   assert(!quorumkit_paxos_fast_valid((Group){5, 3, 3, 3}));
@@ -188,6 +234,7 @@ static void bytes(void) {
 }
 
 int main(void) {
+  rounds();
   drawing();
   missing_replies();
   invalid();

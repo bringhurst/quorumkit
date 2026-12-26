@@ -12,6 +12,7 @@ quorumkit_abd_select
 quorumkit_abd_successor
 quorumkit_abd_valid
 quorumkit_initialize
+quorumkit_paxos_ballot_owner
 quorumkit_paxos_check_vote
 quorumkit_paxos_cursor_valid
 quorumkit_paxos_families_create
@@ -21,10 +22,13 @@ quorumkit_paxos_families_prepared
 quorumkit_paxos_families_select
 quorumkit_paxos_fast_cast
 quorumkit_paxos_fast_invite
+quorumkit_paxos_fast_kind
 quorumkit_paxos_fast_learned
+quorumkit_paxos_fast_next_round
 quorumkit_paxos_fast_prepare
 quorumkit_paxos_fast_valid
 quorumkit_paxos_learned
+quorumkit_paxos_next_ballot
 quorumkit_paxos_plan_save
 quorumkit_paxos_prepare
 quorumkit_paxos_ring_advance

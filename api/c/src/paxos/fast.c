@@ -9,6 +9,8 @@
 // it can compare commands even when they live in different buffers.
 lean_obj_res quorumkit_lean_fast_group(uint64_t size, uint64_t prepares, uint64_t classic, uint64_t fast);
 uint8_t quorumkit_lean_fast_valid(lean_obj_arg group);
+uint8_t quorumkit_lean_fast_is_fast(uint64_t round);
+uint64_t quorumkit_lean_fast_next_round(uint64_t size, uint64_t peer, uint64_t floor, uint8_t fast);
 uint8_t quorumkit_lean_fast_prepare(lean_obj_arg group, uint64_t peer, uint64_t sender, uint64_t promised,
                                     uint64_t round);
 lean_obj_res quorumkit_lean_fast_vote(uint64_t round, lean_obj_arg command);
@@ -29,6 +31,26 @@ static lean_obj_res rules(quorumkit_paxos_fast_configuration group) {
 
 bool quorumkit_paxos_fast_valid(quorumkit_paxos_fast_configuration group) {
   return fits(group) && quorumkit_lean_fast_valid(rules(group));
+}
+
+quorumkit_paxos_round_kind quorumkit_paxos_fast_kind(uint64_t round) {
+  if (round == 0 || !quorumkit_initialize()) {
+    return QUORUMKIT_PAXOS_NO_ROUND;
+  }
+
+  return quorumkit_lean_fast_is_fast(round) ? QUORUMKIT_PAXOS_FAST_ROUND : QUORUMKIT_PAXOS_CLASSIC_ROUND;
+}
+
+bool quorumkit_paxos_fast_next_round(uint64_t size, uint64_t peer, uint64_t floor, quorumkit_paxos_round_kind requested,
+                                     uint64_t* next) {
+  if (!next || peer >= size || size > 64 ||
+      (requested != QUORUMKIT_PAXOS_FAST_ROUND && requested != QUORUMKIT_PAXOS_CLASSIC_ROUND) ||
+      !quorumkit_initialize()) {
+    return false;
+  }
+
+  *next = quorumkit_lean_fast_next_round(size, peer, floor, requested == QUORUMKIT_PAXOS_FAST_ROUND);
+  return true;
 }
 
 bool quorumkit_paxos_fast_prepare(quorumkit_paxos_fast_configuration group, uint64_t peer, uint64_t sender,
