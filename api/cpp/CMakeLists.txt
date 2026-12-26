@@ -112,6 +112,13 @@ target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::RaftCore $<BUILD_INTERFAC
 # Language bindings share the clock, disks and network. Keep C++ out of
 # the C rules library and simulator code out of live replicas.
 include(../../cmake/Exports.cmake)
+add_library(quorumkit_abd_simulation SHARED src/abd/simulation.cpp)
+set_target_properties(quorumkit_abd_simulation PROPERTIES EXPORT_NAME AbdSimulation)
+target_compile_options(quorumkit_abd_simulation PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(quorumkit_abd_simulation PRIVATE QuorumKit::Abd PUBLIC QuorumKit::AbdC)
+quorumkit_exports(quorumkit_abd_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/abd-simulation-abi.txt")
+add_library(QuorumKit::AbdSimulation ALIAS quorumkit_abd_simulation)
+
 add_library(quorumkit_raft_simulation SHARED
   src/raft/simulation/schedule.cpp
   src/raft/simulation/simulation.cpp
@@ -123,13 +130,14 @@ quorumkit_exports(quorumkit_raft_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/ra
 add_library(QuorumKit::RaftSimulation ALIAS quorumkit_raft_simulation)
 
 if(QUORUMKIT_INSTALL)
+  set(simulators quorumkit_abd_simulation quorumkit_raft_simulation)
   if(APPLE)
-    set_target_properties(quorumkit_raft_simulation PROPERTIES INSTALL_RPATH "@loader_path")
+    set_target_properties(${simulators} PROPERTIES INSTALL_RPATH "@loader_path")
   else()
-    set_target_properties(quorumkit_raft_simulation PROPERTIES INSTALL_RPATH "$ORIGIN")
+    set_target_properties(${simulators} PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
-  install(TARGETS quorumkit_raft_simulation EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(TARGETS ${simulators} EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos
                   quorumkit_fast_paxos quorumkit_ring_paxos
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
