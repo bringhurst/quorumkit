@@ -47,12 +47,10 @@ and find out why we need the voter who never voted.
 
 ## Where do you want to start?
 
-- **Using C++?** [Install the library](./how-to/build-and-test.md), then
-  [elect yourself](./tutorials/first-replica.md). You'll see why your first
-  command gets index 2.
-- **Using Java?** [Take Ada's order](./java/first-order.md),
-  [crash the leader](./java/lost-leader.md) and
-  [hand over the printer](./java/printer.md).
+- **[Pick a language](./api/index.md).** Run a vote in [C](./api/c.md),
+  elect a leader in [C++](./tutorials/first-replica.md) or take an order
+  in [Java](./java/first-order.md). Crash the leader between sales in
+  [Python](./raft/python.md) or [Rust](./raft/rust.md).
 - **Build a service.** [Wire up the driver](./reference/library.md),
   [answer a read](./reference/reads.md), and [survive a lost reply](./recipes/versioned-value.md).
 - **Break it.** [Unplug a voter](./explanation/testing-architecture.md) or

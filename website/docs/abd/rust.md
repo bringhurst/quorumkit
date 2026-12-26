@@ -90,12 +90,16 @@ at that door invalidates the old call number.
 | `Err(Error::Busy)` | The door refused the second call. Finish the first one. |
 | `Err(Error::NotWriter)` | Take the write to Ada. |
 
-Want to give Bo a paintbrush too? Use `Writers::All` and
-[start two writes](https://github.com/bringhurst/quorumkit/tree/master/api/rust#did-adas-write-take-effect)
-before waiting on either. `Simulation::new` opens three doors with
-seed 42. Use `Simulation::seeded` to change the group size or the
-packet delays. The clock counts virtual milliseconds. The default
-wait is ten seconds.
+## What if Bo has paint too?
+
+Open the shop with `Writers::All`. Start `shop.begin_write(0, "Steve")?`
+and `shop.begin_write(1, "Shirley")?` before waiting on either. Call
+`wait(&mut shop)?` on each write and compare the tags. With the default
+seed of 42, both writers reserve counter one. Bo's writer number breaks
+the tie. Charlie sees *Shirley* with `shop.read_with_tag(2)?`.
+
+Use `Simulation::seeded` to change the group size or the packet delays.
+The clock counts virtual milliseconds. The default wait is ten seconds.
 
 Keep the shop on its opening thread. Dropping it discards its disks.
 A live host must authenticate senders and keep each door's latest
@@ -104,8 +108,10 @@ A live host must authenticate senders and keep each door's latest
 ## Can Bo reopen a disk that reported a failed write?
 
 Try [reopen.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/reopen.rs)
-with the same SDK. This shop has one door. Its disk saves Steve, then
-reports an error. Does Ada get a receipt?
+with the [Rust setup](../raft/rust.md#run-the-shop) and
+`cargo run --manifest-path api/rust/Cargo.toml --example reopen`.
+This shop has one door. Its disk saves Steve, then reports an error.
+Does Ada get a receipt?
 
 The [register](https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/abd/register.rs)
 waits for `Store::save` before releasing a step. Ada gets the disk
@@ -118,3 +124,14 @@ use `reopen` with the same group, peer, writer policy, initial bytes
 and encoding. The [recovery proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Records.lean)
 assumes the host has the latest complete image. Keep the peer offline
 if you lose it. `MemoryStore` loses its images at process exit.
+
+For several doors, send each packet in `step.outgoing` to `packet.to`.
+Pass the authenticated sender and `&packet.data` to `receive`. Process
+the returned step the same way. Match the request in `step.completed`
+to the call's `started` field. Use `retry` to resend the same request.
+
+Run the Cargo command with `--example sign` to drive a read yourself.
+In [sign.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/sign.rs),
+`Group::select` returns `Ok(None)` until a majority answers. Keep the
+selected peer's tag and bytes together. `Group::acknowledged` checks
+the replies to that copy. What if B already saved a later name?

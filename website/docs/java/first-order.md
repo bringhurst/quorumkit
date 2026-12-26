@@ -1,8 +1,9 @@
 ---
-sidebar_label: Take an order
+sidebar_label: Java
+description: Run a Java Raft replica, submit two commands and put the previous value on each receipt.
 ---
 
-# What was the Moon called before Steve?
+# Java: What was the Moon called before Steve?
 
 Ada has a small request. When she buys a new name for the Moon, she'd
 like the old one on the receipt. Something to tell the grandchildren.
@@ -15,8 +16,8 @@ Ada *Steve*. What's wrong with her receipt?
 ## Put the question in the order
 
 The person changing the sign has the old name right there. Let's have
-them hand it back. Save this as `Moon.java` in the `api/java/` directory of
-[a QuorumKit checkout](https://github.com/bringhurst/quorumkit).
+them hand it back. Use the [Java state machine][machine] to change the
+name and return the old one in the same step.
 
 ```java
 import org.quorumkit.machine.Codec;
@@ -52,6 +53,7 @@ library. On Ubuntu, install `ninja-build protobuf-compiler libprotobuf-dev`
 alongside CMake and the compilers. On macOS, install the Xcode command
 line tools and run `brew install cmake ninja protobuf`.
 
+Save the example as `api/java/Moon.java` in [your checkout](https://github.com/bringhurst/quorumkit).
 From the repository root:
 
 ```sh
@@ -59,8 +61,8 @@ cd api/java
 ./gradlew build
 
 moon() {
-    java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-        -cp build/libs/quorumkit-all.jar "$@"
+  java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+    -cp build/libs/quorumkit-all.jar "$@"
 }
 
 moon Moon.java
@@ -99,3 +101,19 @@ libraries in `build/native` let Java pass those bytes to the
 Run it again. Bo gets *Moon* again! Our one voter kept everything in
 memory. Keep that shell open. We'll use `moon` to
 [run three voters and pull the plug on one](./lost-leader.md).
+
+## Use the library in your own application
+
+Put `build/libs/quorumkit-all.jar` on the class path. It packages Jackson
+under `org.quorumkit.internal`. Keep the native access flag and point
+`java.library.path` at the matching libraries. Open
+`build/docs/javadoc/index.html` for the API. To move the application,
+[pack the JAR and native SDK together](../how-to/package.md#will-the-java-bridge-find-the-driver).
+
+- Give a [Raft replica](./restart.md) a directory and recover its log after a restart.
+- Run [the same state machine on Paxos](./two-tills.md) or [read and write one value with ABD](./doors.md).
+- [Check a signed BPCon receipt](./verify.md) with the optional OpenSSL build.
+- [Coordinate workers](./printer.md) with sessions and fencing tokens.
+- [Time an order](./telemetry.md) and count the packets it took.
+
+[machine]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/machine/StateMachine.java

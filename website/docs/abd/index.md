@@ -74,7 +74,7 @@ or a newer one.
 
 ## Read B and C in Rust
 
-Give [the Rust shop](https://github.com/bringhurst/quorumkit/tree/master/api/rust)
+Give [the Rust shop](../raft/rust.md#run-the-shop)
 the same two replies. Run this from a clean checkout with Rust and the
 [installed SDK](../how-to/package.md). Set `CMAKE_PREFIX_PATH` to the
 install directory.
@@ -175,7 +175,7 @@ restarts and give Ada another chance to collect her receipt.
 
 Bo picks Steve from C's reply. B saves Steve, then gets another order
 for Shirley. What happens if B replies with Shirley's tag? Give the
-[Python shop](https://github.com/bringhurst/quorumkit/tree/master/api/python)
+[Python shop](../raft/python.md#run-the-shop)
 the same [installed SDK](../how-to/package.md). Run this with Python
 3.11 or later, `venv` and pip.
 
@@ -194,7 +194,7 @@ tag in its answer. Why does that raise `ValueError`?
 A acknowledges B's second write. B shuts down before the reply arrives.
 Reopen B in Rust and start a third write. Can the old reply finish it?
 
-Build and move the [Java SDK](https://github.com/bringhurst/quorumkit/tree/master/api/java#can-the-shop-move-to-another-machine).
+Build and move the [Java SDK](../how-to/package.md#will-the-java-bridge-find-the-driver).
 Keep `shop` from that example. From the repository root, with Python 3.11
 or later, `venv`, pip and Rust 1.85 or later, run:
 

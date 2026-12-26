@@ -83,10 +83,14 @@ The order might have committed just before the reply went missing.
 `RejectedException` means the driver turned down the order. A
 `NotLeaderException` is one such rejection. Look up the leader again.
 
-An `OutcomeUnknownException` or an interrupted wait leaves you guessing.
-Resist the urge to send another *Steve*. Bo has already paid for *Shirley*.
-Give each order an ID and have the transition return the saved result
-when it sees that ID again. The replica never retries a write for you.
+A plain `InterruptedException` withdraws a write before the replica takes
+it. An `InterruptedWriteException` means the replica took the order.
+The thread keeps its interrupt flag in both cases.
+
+After `InterruptedWriteException` or `OutcomeUnknownException`, the sale
+can still commit. Give each order an ID and have the transition return
+[the saved receipt](./retry.md) when it sees that ID again. The replica
+never retries a write for you.
 
 ## Run that election again
 

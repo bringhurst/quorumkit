@@ -27,7 +27,8 @@ cmake --install build --prefix "$PWD/build/sdk"
 
 The script installs the wheel in a fresh environment. Look for the
 output of [doors.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/doors.py).
-To edit the program, follow the [Python setup](https://github.com/bringhurst/quorumkit/tree/master/api/python).
+To edit the program, follow the [Python setup](../raft/python.md#run-the-shop)
+and run `build/shop/bin/python api/python/examples/doors.py`.
 
 ```python
 """Ada lost her receipt. Can Bo still read Steve?"""
@@ -110,9 +111,9 @@ through a restart.
 ## The disk wrote Steve and reported an error. Now what?
 
 Run [reopen.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/reopen.py)
-with the same wheel. This shop has one door. Its first save creates
-the register. The second saves Steve, then raises an error. Can Ada
-print a receipt? What will Bo read?
+with `build/shop/bin/python api/python/examples/reopen.py`. This shop
+has one door. Its first save creates the register. The second saves
+Steve, then raises an error. Can Ada print a receipt? What will Bo read?
 
 The [register](https://github.com/bringhurst/quorumkit/blob/master/api/python/src/quorumkit/abd/_register.py)
 waits for `Store.save` before it returns the packets and any receipt.
@@ -128,3 +129,15 @@ The [recovery proof](https://github.com/bringhurst/quorumkit/blob/master/lean/Qu
 assumes the store returns the latest complete image. Give one host
 exclusive access to each disk. Keep the register on its opening thread.
 `MemoryStore` loses its contents on process exit.
+
+For several doors, send each packet in `step.outgoing` to `packet.to`.
+Pass the authenticated sender number and `packet.data` to `receive`.
+Process the returned step the same way. Match `step.completed.request`
+to the call's `started` field when an answer arrives. Call `retry` to
+repeat the pending request.
+
+To run the two halves of a read yourself, try
+`build/shop/bin/python api/python/examples/sign.py`. In [sign.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py),
+`Group.select` returns `None` until a majority answers. Keep the selected
+peer's tag and bytes together. `Group.acknowledged` checks the replies
+to that copy. What happens if B has already saved a later name?

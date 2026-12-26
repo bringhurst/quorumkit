@@ -116,6 +116,12 @@ for recovery across processes. Keep the store open until the client has
 closed. Use `createClient` once, then `reopenClient` on the same disk.
 The in-memory stores here live only for this run.
 
+Give `FileStore` a private, existing directory with working file locks,
+atomic rename and directory sync. Leave the lock file in place. A failed
+save stops the peer. Reopen the latest complete image with the original
+group, initial bytes and encoding. Keep the door offline if that image
+is lost. A second copy of the disk could spend the same number twice.
+
 To choose each packet and crash point yourself, [run the sign on a
 virtual clock](./sign.md).
 

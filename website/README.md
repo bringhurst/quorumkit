@@ -15,7 +15,11 @@ Both trees end up in `site-build/`. The build checks links between pages
 and GitHub links into this checkout. Link to the Lean file that explains
 the rule. A file that only imports its replacement fails the check.
 
-Put each walkthrough with the protocol it runs. Give readers a way to
+Give each language one starting page in [Language APIs](docs/api/index.md).
+Show a complete program, how to run it and the answer to expect. Link to
+that page from the language README. Keep the build steps here on the site.
+
+Put each further walkthrough with the protocol it runs. Give readers a way to
 find it from the [ABD sign](docs/abd/index.md), the
 [BPCon receipt](docs/bpcon/index.md), the [Paxos drawing](docs/paxos/index.md)
 or the [Raft election](docs/raft/index.md). The [protocol guide](docs/protocols/index.md)
@@ -35,7 +39,15 @@ This combines the artifact with the published history. Restore
 `static/benchmarks.json` after previewing. CI generates it on each
 `master` deployment. A manual deployment keeps the published data.
 
-## Run the Java guide
+## Check the language guides
+
+The [installed SDK tests](docs/how-to/package.md) build the C and C++
+examples. They compare the code and output with the guides. From the
+repository root, run `./api/python/test.sh build/sdk/lib` and
+`./api/rust/test.sh build/sdk/lib` with the SDK from either guide.
+These scripts check the examples against the packaged wheel and crate.
+
+### Run the Java guide
 
 With the [Java build tools](docs/java/first-order.md#open-for-business)
 installed, run `cd ../api/java && ./gradlew build && ./test-guide.sh` from

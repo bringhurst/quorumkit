@@ -9,7 +9,7 @@ C and C++20 compilers. Elan reads the Lean version from `lean-toolchain`.
 From the repository root, build the library and run its tests:
 
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
@@ -39,7 +39,8 @@ find_package(QuorumKit CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 ```
 
-You have everything you need to [run a Raft election](../tutorials/first-replica.md).
+You can now [restart a voter in C](../api/c.md) or
+[run a Raft election in C++](../tutorials/first-replica.md).
 To crash a leader from C, link `QuorumKit::RaftSimulation` and include
 `<quorumkit/raft/simulation.h>`. Follow [two sales](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
 through `Crash`. The virtual clock runs the same Raft drivers. Each voter
@@ -56,6 +57,17 @@ To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
 To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.
 The rest of this page is for the day you're changing the library itself.
+
+## Check a Java change
+
+With the [Java build tools](../java/first-order.md#open-for-business), run
+`cd api/java`, `./gradlew build` and `./test-guide.sh`. The build checks
+Javadoc, runs Error Prone, the Checker Framework, SpotBugs and Spotless,
+then runs tests against the standalone JAR. The guide runs the programs
+on the site and checks their output. Use `./gradlew spotlessApply` to
+format Java sources, Javadoc examples and guide programs. Import each
+class or static member by name. Keep dependency versions in the
+[catalog](https://github.com/bringhurst/quorumkit/blob/master/api/java/gradle/libs.versions.toml).
 
 ## Run with sanitizers
 
@@ -121,5 +133,6 @@ Once the shop can elect a leader, how do you tell when it changes?
 The [observability example](https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/observability)
 samples `ReplicaView` on either side of an election and passes the
 samples to a reporting thread. Only the example needs spdlog and
-OpenTelemetry. To time a change, [check the benchmark history](../benchmarks.mdx)
+OpenTelemetry. [Time an order in Java](../java/telemetry.md) to compare
+the two shops. To time a change, [check the benchmark history](../benchmarks.mdx)
 and measure both revisions on your own machine.

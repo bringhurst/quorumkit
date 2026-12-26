@@ -1,29 +1,16 @@
 ---
-sidebar_label: Run a shop in Python
+sidebar_label: Python
 description: Take two orders in a Python Raft simulation. Crash the leader between sales and check the till after replay.
 ---
 
-# Did the new cashier count Ada's $3?
+# Python: Did the new cashier count Ada's $3?
 
 Ada pays $3 to name the Moon *Steve*. The cashier prints her receipt
 and loses power. Bo walks up to the next cashier with $2. When we plug
 the first till back in, will it show $2, $3 or $5?
 
-## Open the shop
-
-Start with Python 3.11 or later, `venv`, pip and the [native build tools](../how-to/build-and-test.md).
-Run these commands at the root of the checkout on Linux or macOS:
-
-```sh
-cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build --parallel 4
-cmake --install build --prefix "$PWD/build/sdk"
-./api/python/test.sh build/sdk/lib
-```
-
-The last command builds a wheel, installs it in a fresh environment and
-runs [this shop](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/till.py).
-To change the prices and run it yourself, follow the [Python setup](https://github.com/bringhurst/quorumkit/tree/master/api/python).
+Give three Raft voters the same rule for a sale. `sell` returns the new
+balance for the till and a separate result for the customer.
 
 ```python
 """Ada pays $3. Will the next leader remember the sale?"""
@@ -50,12 +37,41 @@ with raft.Simulation(initial=0, commands=raft.INT64, apply=sell) as shop:
     print("After replay:", cashier.read_at_least(bo.position))
 ```
 
+## Run the shop
+
+Use Python 3.11 or later, `venv`, pip and the [native build tools](../how-to/build-and-test.md).
+Build the native SDK and the Python package from the same checkout.
+From the repository root on Linux or macOS:
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build build --parallel 4
+cmake --install build --prefix "$PWD/build/sdk"
+
+python3 -m venv build/shop
+build/shop/bin/python -m pip install ./api/python
+
+if [[ $(uname) == Darwin ]]; then
+  export QUORUMKIT_NATIVE="$PWD/build/sdk/lib/libquorumkit_native.dylib"
+else
+  export QUORUMKIT_NATIVE="$PWD/build/sdk/lib/libquorumkit_native.so"
+fi
+
+build/shop/bin/python api/python/examples/till.py
+```
+
 ```text
 Paid $3
 Total: 3
 After the election: 3
 After replay: 5
 ```
+
+Edit [till.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/till.py)
+and repeat the last command. To run your own file, give its path to
+`build/shop/bin/python`. Set `QUORUMKIT_NATIVE` to the absolute path of
+the trusted library before importing `raft` or `abd`. Keep the Lean
+runtime and both simulation libraries beside it.
 
 ## Follow Ada's receipt
 
@@ -64,6 +80,10 @@ The shop opens with three voters and a separate zero in each till.
 `submit(3)`. Raft orders the sale and each voter that applies it runs
 `sell`. The leader puts the new total in its till and returns the result
 on `ada`. That's where we get `Paid $3`.
+
+The shop uses signed 64-bit prices. Use `raft.UTF8` for names, `raft.BYTES`
+for raw bytes or a `raft.Codec` with your own `encode` and `decode` functions.
+Each encoded command can take up to 65,536 bytes.
 
 Print the receipt in the caller. A voter can run `sell` again during
 recovery. Imagine putting the printer inside `sell`. How many receipts
@@ -103,4 +123,5 @@ The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/
 runs the Raft drivers and their [Lean rules](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica/Campaign.lean).
 Python runs the application on the thread that opened the shop. Closing
 the shop discards its network and in-memory disks. For a live replica,
-start with [the C++ driver](../reference/library.md).
+start with [the C++ driver](../reference/library.md). To read and write
+one value, [restart an ABD writer in Python](../abd/python.md).
