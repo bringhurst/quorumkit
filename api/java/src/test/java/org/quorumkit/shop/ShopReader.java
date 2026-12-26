@@ -8,22 +8,27 @@ import io.opentelemetry.api.common.AttributeType;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
 import io.opentelemetry.sdk.metrics.data.MetricData;
-import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import org.jspecify.annotations.NullMarked;
 
-/// Did the two shops count the same calls? Compare the actual instruments, units and sorted labels
-/// with the same rows as the C++ reader. Each histogram has a count and a sum in seconds.
+/// Do the two shops agree? Compare the actual instruments, units and sorted labels with the same
+/// rows as the C++ reader. Each histogram has a count and a sum in seconds.
 @NullMarked
 final class ShopReader {
   private ShopReader() {}
 
-  static void check(InMemoryMetricReader reader, String prediction) throws IOException {
+  static void check(Collection<MetricData> metrics, String prediction) throws IOException {
     var rows = new ArrayList<String>();
-    for (var metric : reader.collectAllMetrics()) {
+    for (var metric : metrics) {
       switch (metric.getType()) {
+        case LONG_GAUGE -> {
+          for (var point : metric.getLongGaugeData().getPoints()) {
+            rows.add(labels(metric, point.getAttributes()) + " " + point.getValue());
+          }
+        }
         case LONG_SUM -> {
           var sum = metric.getLongSumData();
           assertTrue(sum.isMonotonic());

@@ -25,6 +25,7 @@
 
 #include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
+#include "reader.hpp"
 
 namespace {
 
@@ -32,8 +33,11 @@ namespace otel = opentelemetry;
 using quorumkit::raft::Role;
 using namespace std::chrono_literals;
 
+// Can the two charts disagree about an election? Capture everything in
+// one view on the driver thread. Keep its copy still through collection.
 struct Sample {
   Role role;
+  int64_t is_leader;
   int64_t term;
   int64_t apply_lag;
   int64_t snapshot_index;
@@ -47,6 +51,7 @@ int64_t GaugeValue(uint64_t value) {
 
 Sample Capture(const quorumkit::raft::ReplicaView& view) {
   return {.role = view.role,
+          .is_leader = view.role == Role::kLeader,
           .term = GaugeValue(view.term),
           .apply_lag = GaugeValue(view.committed - std::min(view.committed, view.applied)),
           .snapshot_index = GaugeValue(view.snapshot.index),
@@ -72,6 +77,41 @@ void ObserveValue(otel::metrics::ObserverResult result, void* state) {
 
   // The chart follows the counter through elections and restarts.
   otel::nostd::get<Observer>(result)->Observe(*static_cast<const int64_t*>(state), {{"Peer", "counter"}});
+}
+
+auto Observe(otel::metrics::Meter& meter, Sample& sample) {
+  const std::string prefix = "ExampleApplication.QuorumKit.";
+  auto term = meter.CreateInt64ObservableGauge(prefix + "RaftTerm", "", "{term}");
+  auto lag = meter.CreateInt64ObservableGauge(prefix + "RaftApplyLag",
+                                              "Committed entries waiting for the state machine", "{entry}");
+  auto snapshot = meter.CreateInt64ObservableGauge(prefix + "RaftSnapshotIndex", "", "{index}");
+  auto leader = meter.CreateInt64ObservableGauge(prefix + "RaftIsLeader", "", "1");
+
+  term->AddCallback(ObserveValue, &sample.term);
+  lag->AddCallback(ObserveValue, &sample.apply_lag);
+  snapshot->AddCallback(ObserveValue, &sample.snapshot_index);
+  leader->AddCallback(ObserveValue, &sample.is_leader);
+
+  return std::array{term, lag, snapshot, leader};
+}
+
+// Both log positions exceed the largest signed gauge. Subtract first
+// and the three entries still waiting to apply show up on both charts.
+void CheckHighIndexes(const char* prediction) {
+  quorumkit::raft::ReplicaView view{};
+  view.role = Role::kLeader;
+  view.term = UINT64_MAX;
+  view.committed = UINT64_MAX;
+  view.applied = UINT64_MAX - 3;
+  view.snapshot.index = UINT64_MAX - 4;
+
+  auto sample = Capture(view);
+  auto reader = std::make_shared<shop::Reader>();
+  shop::sdk::MeterProvider provider;
+  provider.AddMetricReader(reader);
+  auto meter = provider.GetMeter("quorumkit");
+  const auto gauges = Observe(*meter, sample);
+  reader->Check(prediction);
 }
 
 void ReportRole(const Sample& sample, otel::trace::Tracer& tracer, spdlog::logger& logger) {
@@ -115,7 +155,6 @@ std::array<Sample, 2> RunReplica() {
 
 bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::ostream& spans) {
   auto latest = samples.back();
-  int64_t is_leader = latest.role == Role::kLeader;
 
   // Set the timer well past the end of this run. Force a collection after the election.
   otel::sdk::metrics::PeriodicExportingMetricReaderOptions options;
@@ -133,19 +172,10 @@ bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::o
   const auto tracer = traces.GetTracer("quorumkit");
   const auto logger = spdlog::stderr_logger_mt("quorumkit");
 
-  const std::string prefix = "ExampleApplication.QuorumKit.";
-  const auto term_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftTerm");
-  const auto lag_gauge =
-      meter->CreateInt64ObservableGauge(prefix + "RaftApplyLag", "Committed entries waiting for the state machine");
-  const auto snapshot_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftSnapshotIndex");
-  const auto errors_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftPeersWithErrors");
-  const auto leader_gauge = meter->CreateInt64ObservableGauge(prefix + "RaftIsLeader");
-
-  term_gauge->AddCallback(ObserveValue, &latest.term);
-  lag_gauge->AddCallback(ObserveValue, &latest.apply_lag);
-  snapshot_gauge->AddCallback(ObserveValue, &latest.snapshot_index);
-  errors_gauge->AddCallback(ObserveValue, &latest.peers_with_errors);
-  leader_gauge->AddCallback(ObserveValue, &is_leader);
+  const auto gauges = Observe(*meter, latest);
+  const auto errors =
+      meter->CreateInt64ObservableGauge("ExampleApplication.QuorumKit.RaftPeersWithErrors", "", "{peer}");
+  errors->AddCallback(ObserveValue, &latest.peers_with_errors);
 
   for (const auto& sample : samples) {
     ReportRole(sample, *tracer, *logger);
@@ -177,8 +207,13 @@ bool Export(const std::array<Sample, 2>& samples) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
+    if (argc == 2) {
+      CheckHighIndexes(argv[1]);
+      return 0;
+    }
+
     // Hand copies of the view to the telemetry worker. The replica never
     // calls the logger, metrics SDK, or trace exporter.
     const auto samples = RunReplica();

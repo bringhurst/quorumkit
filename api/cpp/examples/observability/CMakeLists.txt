@@ -20,5 +20,6 @@ target_link_libraries(observe_checkout PRIVATE QuorumKit::Abd QuorumKit::Paxos
 include(CTest)
 if(BUILD_TESTING)
   add_test(NAME observe_replica COMMAND observe_replica)
+  add_test(NAME observe_indexes COMMAND observe_replica "${CMAKE_CURRENT_SOURCE_DIR}/raft.txt")
   add_test(NAME observe_checkout COMMAND observe_checkout "${CMAKE_CURRENT_SOURCE_DIR}/calls.txt")
 endif()

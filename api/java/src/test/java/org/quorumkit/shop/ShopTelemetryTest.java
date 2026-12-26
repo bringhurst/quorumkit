@@ -10,10 +10,17 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -24,6 +31,8 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.OutcomeUnknownException;
 import org.quorumkit.raft.Simulation;
+import org.quorumkit.raft.Status;
+import org.quorumkit.shop.ShopTelemetry.Peer;
 
 @NullMarked
 @Timeout(20)
@@ -41,7 +50,7 @@ class ShopTelemetryTest {
     var labels = Attributes.of(AttributeKey.stringKey("Peer"), "counter");
     try (var cluster = Simulation.group("orders").voters("a").open(ORDERS)) {
       var peer = cluster.peer("a");
-      try (var registration = shop.observe(peer, "counter")) {
+      try (var registration = shop.observe(Peer.COUNTER, peer::status)) {
         assertEquals(
             0L, gauges(labels).getOrDefault("ExampleApplication.QuorumKit.RaftIsLeader", -1L));
         assertEquals(0L, cluster.nowMillis());
@@ -66,7 +75,7 @@ class ShopTelemetryTest {
       }
 
       assertTrue(gauges(labels).isEmpty());
-      try (var registration = shop.observe(peer, "counter")) {
+      try (var registration = shop.observe(Peer.COUNTER, peer::status)) {
         cluster.crash(peer);
         assertTrue(gauges(labels).isEmpty());
       }
@@ -90,8 +99,8 @@ class ShopTelemetryTest {
     var labels = Set.of(Attributes.of(peer, "counter"), Attributes.of(peer, "printer"));
 
     try (var cluster = Simulation.group("orders").voters("a", "b").open(ORDERS);
-        var counter = shop.observe(cluster.peer("a"), "counter");
-        var printer = shop.observe(cluster.peer("b"), "printer")) {
+        var counter = shop.observe(Peer.COUNTER, cluster.peer("a")::status);
+        var printer = shop.observe(Peer.PRINTER, cluster.peer("b")::status)) {
       var metrics = telemetry.getMetrics();
       assertEquals(4, metrics.size());
 
@@ -100,6 +109,100 @@ class ShopTelemetryTest {
         assertEquals(2, points.size());
         assertEquals(
             labels, Set.copyOf(points.stream().map(point -> point.getAttributes()).toList()));
+      }
+    }
+  }
+
+  @Test
+  void subtractBeforeFittingTheAnswerOnTheChart() throws IOException {
+    // The log ends at 2^64 - 1. The owner has applied through 2^64 - 4.
+    var status =
+        new Status(
+            Status.Role.LEADER,
+            -1L,
+            Optional.of("a"),
+            -1L,
+            -1L,
+            -4L,
+            -5L,
+            0,
+            /* leaderReady= */ true,
+            /* changingVoters= */ false,
+            /* transferring= */ false,
+            List.of("a"),
+            List.of());
+    var copies = new AtomicInteger();
+
+    try (var registration =
+        shop.observe(
+            Peer.COUNTER,
+            () -> {
+              copies.incrementAndGet();
+              return status;
+            })) {
+      ShopReader.check(telemetry.getMetrics(), "/raft.txt");
+      assertEquals(1, copies.get());
+    }
+
+    assertEquals(3, ShopTelemetry.applyLag(Long.MIN_VALUE, Long.MAX_VALUE - 2));
+    assertEquals(Long.MAX_VALUE, ShopTelemetry.applyLag(-1L, 1));
+    assertEquals(0, ShopTelemetry.applyLag(1, -1L));
+  }
+
+  @Test
+  void closingOneChartLeavesBothGroupsRunning() throws Exception {
+    var captured = new CompletableFuture<Status>();
+    var resume = new CompletableFuture<Boolean>();
+
+    try (var orders = Simulation.group("orders").voters("a").open(ORDERS);
+        var gifts = Simulation.group("gifts").voters("a").open(ORDERS);
+        var readers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var a = orders.peer("a");
+      var b = gifts.peer("a");
+      var counter =
+          shop.observe(
+              Peer.COUNTER,
+              () -> {
+                var view = a.status();
+                captured.complete(view);
+                resume.join();
+                return view;
+              });
+
+      try (counter;
+          var printer = shop.observe(Peer.PRINTER, b::status)) {
+        assertThrows(IllegalStateException.class, () -> shop.observe(Peer.COUNTER, b::status));
+        var collection = readers.submit(telemetry::getMetrics);
+        try {
+          assertEquals(Status.Role.FOLLOWER, captured.get(5, TimeUnit.SECONDS).role());
+          assertEquals(3, orders.awaitLeader().submit(3L));
+          assertEquals(4, gifts.awaitLeader().submit(4L));
+          readers.submit(counter::close).get(5, TimeUnit.SECONDS);
+        } finally {
+          resume.complete(true);
+        }
+
+        // The paused reader gets one last view. Later collections see only the printer.
+        var first = collection.get();
+        assertEquals(4, first.size());
+        for (var metric : first) {
+          var points = metric.getLongGaugeData().getPoints();
+          assertEquals(2, points.size());
+          for (var point : points) {
+            if (point.getAttributes().equals(Peer.COUNTER.labels())) {
+              assertEquals(0, point.getValue());
+            }
+          }
+        }
+
+        assertEquals(4, gauges(Peer.PRINTER.labels()).size());
+        assertEquals(5, a.submit(2L));
+        assertEquals(7, b.submit(3L));
+      }
+
+      try (var replacement = shop.observe(Peer.COUNTER, b::status)) {
+        counter.close();
+        assertEquals(4, gauges(Peer.COUNTER.labels()).size());
       }
     }
   }

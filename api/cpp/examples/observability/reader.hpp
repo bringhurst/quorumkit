@@ -18,9 +18,9 @@
 
 namespace shop {
 
-// Can Java and C++ plot the same calls? Sort the points by name and
-// labels. Print the total for a counter and the count and sum for a
-// histogram. Compare both readers with the shop's prediction.
+// Can Java and C++ plot the same measurements? Sort the points by name
+// and labels. Print the value for a gauge, the total for a counter and
+// the count and sum for a histogram. Compare with the shop's prediction.
 namespace sdk = opentelemetry::sdk::metrics;
 
 class Reader final : public sdk::MetricReader {
@@ -81,7 +81,13 @@ class Reader final : public sdk::MetricReader {
       out << ' ' << key << '=' << opentelemetry::nostd::get<std::string>(value);
     }
 
-    if (instrument.type_ == sdk::InstrumentType::kCounter) {
+    if (instrument.type_ == sdk::InstrumentType::kObservableGauge) {
+      const auto& gauge = opentelemetry::nostd::get<sdk::LastValuePointData>(point.point_data);
+      if (!gauge.is_lastvalue_valid_) {
+        throw std::runtime_error("Missing gauge value");
+      }
+      out << ' ' << opentelemetry::nostd::get<int64_t>(gauge.value_);
+    } else if (instrument.type_ == sdk::InstrumentType::kCounter) {
       const auto& sum = opentelemetry::nostd::get<sdk::SumPointData>(point.point_data);
       if (!sum.is_monotonic_) {
         throw std::runtime_error("Expected a monotonic counter");

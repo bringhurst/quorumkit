@@ -469,7 +469,10 @@ Share names only for the same event, unit and outcome rules. Follow
 Count one result per call. An interrupted write after admission has
 outcome `Unknown`. Keep the recording on the caller's thread. Compare
 both readers with [the same predictions](api/cpp/examples/observability/calls.txt).
-Keep OpenTelemetry in the examples.
+Keep OpenTelemetry in the examples. Give each Raft chart a stable peer
+alias. Copy one view per sample and subtract unsigned log positions
+before fitting the lag on the chart. Check [the same four gauges](api/cpp/examples/observability/raft.txt)
+in `observe_indexes` and `ShopTelemetryTest`.
 
 ## Commits and pull requests
 
