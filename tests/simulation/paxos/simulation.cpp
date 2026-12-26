@@ -20,7 +20,7 @@ namespace quorumkit::paxos::test {
 // Can A's old accept arrive in the middle of B's takeover? Give every
 // packet a virtual delivery time and break ties by send order. A crash
 // leaves packets in flight. Replay checks every send before it enters
-// the queue and every disk image before it can reach the oracle.
+// the queue and every save before it can reach the oracle.
 template <class Group>
 class Simulation {
  public:
@@ -33,7 +33,7 @@ class Simulation {
       auto& node = peers_[peer];
       node.options = group;
       node.options.peer = peer;
-      node.disk.publish = [this, peer](std::string image) { Save(peers_[peer].options, std::move(image)); };
+      node.disk.publish = [this, peer](paxos::Journal::Update update) { Save(peers_[peer], std::move(update)); };
       node.driver.emplace(Driver::Create(node.options, node.disk));
       Log(now_, " create ", peer);
     }
@@ -136,17 +136,20 @@ class Simulation {
     journal_.Expect("event " + line.str());
   }
 
-  void Save(const Group& options, std::string image) {
-    Log(now_, " save ", options.peer, ' ', image.size(), " disk=", ++save_);
-    journal_.Expect("image " + Hex(image));
+  void Save(PeerState& peer, paxos::Journal::Update update) {
+    const auto& next = update.next;
+    Log(now_, " save ", peer.options.peer, ' ', update.data.size(), " disk=", ++save_, " base=", next.base,
+        " sequence=", next.sequence, " bytes=", next.bytes);
+    journal_.Expect((update.StartsBase() ? "base " : "batch ") + Hex(update.data));
+
     const auto cut = faults_ ? workload_.Cut() : 2;
     if (cut == 0) {
       Log("cut before write");
       throw PowerCut{};
     }
 
-    oracle_.Saved(options, image);
-    peers_[options.peer].disk.image = std::move(image);
+    peer.disk.Commit(std::move(update));
+    oracle_.Saved(peer.options, *peer.disk.image);
     if (cut == 1) {
       Log("cut after write");
       throw PowerCut{};

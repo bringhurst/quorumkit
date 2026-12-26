@@ -84,12 +84,7 @@ void Damage() {
   Reject(kImage, {"g", 1, {3, 3, 1}});
   Reject(kImage, {"h", 1, kPeer.quorum});
   Reject(kImage, kPeer, "till/2");
-  Reject(EncodeImage(kPeer, {}));
-  try {
-    (void)Recover(kPeer, kImage);
-    assert(false);
-  } catch (const std::runtime_error&) {
-  }
+  Reject(kImage, kPeer, "");
 
   Replace(13, '3', 0xc1930a03);  // Unknown disk format.
   Replace(68, 0, 0xbf8409fb);    // Generation zero.

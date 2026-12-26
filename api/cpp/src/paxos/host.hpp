@@ -18,8 +18,9 @@ inline Ballot NextBallot(Peer peer, uint64_t size, Ballot floor) {
   return floor + offset;
 }
 
+template <class Storage>
 struct StoreLease {
-  explicit StoreLease(Store& store) : store(store) {
+  explicit StoreLease(Storage& store) : store(store) {
     if (store.open_.test_and_set()) {
       throw std::logic_error("Paxos store already open");
     }
@@ -29,7 +30,7 @@ struct StoreLease {
   StoreLease(const StoreLease&) = delete;
   StoreLease& operator=(const StoreLease&) = delete;
 
-  Store& store;
+  Storage& store;
 };
 
 // What if the host runs out of memory while we build a reply? A

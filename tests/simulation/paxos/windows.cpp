@@ -119,7 +119,8 @@ class Shop {
   void Save(Peer id) {
     const auto copy = doors_[id].till.Save();
     At(id).SaveCheckpoint(copy);
-    const auto disk = Reference::Image(Group(id), *doors_[id].disk.image);
+
+    const auto disk = Reference::Recover(Group(id), *doors_[id].disk.image);
     assert(disk.copy.cut == copy.cut && disk.accepted.empty());
     assert(disk.state == std::to_string(issued_.at(copy.cut - 1)));
   }
@@ -161,7 +162,7 @@ class Shop {
   }
 
   void CheckVote(Peer id, Slot slot, Ballot ballot) const {
-    const auto disk = Reference::Image(Group(id), *doors_[id].disk.image);
+    const auto disk = Reference::Recover(Group(id), *doors_[id].disk.image);
     const auto& vote = disk.accepted.at(slot);
     assert(vote.ballot == ballot && vote.value.command == commands_.at(slot - 1));
   }

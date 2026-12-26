@@ -17,7 +17,7 @@ import org.jspecify.annotations.NullMarked;
 final class Inbox {
   private static final int WINDOW = 256;
   private static final int SLOT_BYTES = 16 * 1024 * 1024;
-  private static final int RECOVERY_BYTES = Paxos.MAX_IMAGE_BYTES - 3;
+  private static final int RECOVERY_BYTES = Paxos.MAX_PACKET_BYTES;
 
   static final class Packet {
     final int sender;

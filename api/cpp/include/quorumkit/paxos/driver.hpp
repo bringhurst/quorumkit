@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "quorumkit/paxos.h"
+#include "quorumkit/paxos/journal.hpp"
 
 namespace quorumkit::paxos {
 
@@ -34,17 +35,16 @@ inline constexpr Slot kSendWindow = 256;
 // One recovery or retry batch counts each destination's packet bytes.
 inline constexpr std::size_t kRetryBytes = 1024 * 1024;
 
-// Each vote has two 64-bit numbers, a tag and a four-byte length. In a
-// full log a promise uses three fewer bytes than a disk image.
-inline constexpr std::size_t kMaxImageBytes = 62 + kMaxGroupBytes + kMaxSlots * (21 + kMaxCommandBytes);
-inline constexpr std::size_t kMaxPacketBytes = kMaxImageBytes - 3;
+// A full-log promise can carry every vote. Each has two 64-bit numbers,
+// a tag and up to four bytes for the command length.
+inline constexpr std::size_t kMaxPacketBytes = 59 + kMaxGroupBytes + kMaxSlots * (21 + kMaxCommandBytes);
 
 // Checkpoint groups also name the state format. The disk holds the
 // state and its checksum. The promise names a copy at the sender.
 inline constexpr std::size_t kMaxFormatBytes = 255;
 inline constexpr std::size_t kMaxStateBytes = 8 * 1024 * 1024;
 inline constexpr std::size_t kMaxGenerationBytes =
-    kMaxImageBytes + 4 + kMaxFormatBytes + 8 + 8 + 4 + kMaxStateBytes + 4 + 8;
+    kMaxPacketBytes + 3 + 4 + kMaxFormatBytes + 8 + 8 + 4 + kMaxStateBytes + 4 + 8;
 
 // A vote page adds the previous and last slots to the promise header.
 inline constexpr std::size_t kMaxCheckpointPacketBytes =
@@ -62,7 +62,7 @@ class LogFull final : public std::length_error {
   LogFull() : std::length_error("Paxos log full") {}
 };
 
-// Discard this handle and recover the latest complete image.
+// Discard this handle and reopen the latest publication.
 class Stopped final : public std::logic_error {
  public:
   Stopped() : std::logic_error("Reopen the Paxos store after a failed step") {}
@@ -74,7 +74,7 @@ struct Options {
   quorumkit_paxos_configuration quorum;
 
   // Give every voter in a new checkpoint group the same format name.
-  // Leave this out for a full log. Each uses its own disk and packet format.
+  // Leave this out for a full log. A full log always has cut zero.
   std::optional<std::string> checkpoint_format = std::nullopt;
 };
 
@@ -147,9 +147,9 @@ struct Status {
   Slot cut = 0;     // Last slot covered by the checkpoint on disk.
 };
 
-// The driver borrows one store until close. Keep its identity and latest
-// image across restarts. The host must rule out rollback, a second copy
-// of the peer and writers in other processes.
+// Fast and Ring Paxos borrow one store per drawing until close. Keep its
+// identity and latest image across restarts. The host must rule out
+// rollback, a second copy of the peer and writers in other processes.
 class Store {
  public:
   virtual ~Store() = default;
@@ -160,6 +160,7 @@ class Store {
   virtual void Save(std::string image) = 0;
 
  private:
+  template <class Storage>
   friend struct StoreLease;
   std::atomic_flag open_ = ATOMIC_FLAG_INIT;
 };
@@ -171,17 +172,18 @@ class Store {
 // Stopped. Never reenter the driver during a save.
 class Driver {
  public:
-  // Start a new peer once. Save its identity before answering a request.
-  static Driver Create(Options options, Store& store);
+  // Borrow an empty journal until close. Save the peer's identity before
+  // answering any requests. Keep its journal safe from rollback.
+  static Driver Create(Options options, Journal& store);
 
-  // After a crash or failed save, reopen the complete surviving image.
-  // A missing, damaged or foreign image stops recovery.
-  static Driver Reopen(Options options, Store& store);
+  // After a crash or failed save, reopen the last published prefix.
+  // A missing, damaged or foreign journal stops recovery.
+  static Driver Reopen(Options options, Journal& store);
 
   // A group with named voting sets uses its own disk and packet headers.
   // The leader always includes its own promise and saves its own vote.
-  static Driver Create(FamilyOptions options, Store& store);
-  static Driver Reopen(FamilyOptions options, Store& store);
+  static Driver Create(FamilyOptions options, Journal& store);
+  static Driver Reopen(FamilyOptions options, Journal& store);
   ~Driver();
   Driver(Driver&&) noexcept;
 

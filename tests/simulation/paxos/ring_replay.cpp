@@ -98,7 +98,7 @@ struct History {
 };
 
 struct Drawing {
-  std::array<Notebook, 3> disks;
+  std::array<DrawingStore, 3> disks;
   std::array<std::optional<ring::Unicast>, 3> peers;
   History history;
   std::optional<Peer> fail;

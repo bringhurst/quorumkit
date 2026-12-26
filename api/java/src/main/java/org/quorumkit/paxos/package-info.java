@@ -1,4 +1,4 @@
-/// Can the shop recover a sale after losing the receipt? Give each peer its own [Store]. Run one
+/// Can the shop recover a sale after losing the receipt? Give each peer its own [Journal]. Run one
 /// drawing in slot 1 or use the prepared ballot for a whole log.
 ///
 /// Start with [Paxos#majority] or name the peers who must answer with [VotingSets]. Open a [Client]

@@ -17,7 +17,7 @@ void OneMoreSale() {
   constexpr Slot cut = 2 * kMaxSlots;
   constexpr Slot end = cut + kMaxSlots;
   Notebook disk;
-  disk.image = EncodeGeneration(kOne, "name/1", 7, {cut, "Steve"}, {1, {{end, {1, std::string("Ada")}}}});
+  disk.Seed(7, EncodeGeneration(kOne, "name/1", 7, {cut, "Steve"}, {1, {{end, {1, std::string("Ada")}}}}));
   {
     auto seller = Driver::Reopen(kOne, disk);
     const auto step = seller.Prepare();
@@ -44,7 +44,7 @@ void OneMoreSale() {
 
 void LastTicket() {
   Notebook disk;
-  disk.image = EncodeGeneration(kOne, "name/1", 10, {kLastSlot - 1, "Ada"}, {4, {}});
+  disk.Seed(10, EncodeGeneration(kOne, "name/1", 10, {kLastSlot - 1, "Ada"}, {4, {}}));
   {
     auto seller = Driver::Reopen(kOne, disk);
     (void)seller.Prepare();
@@ -68,7 +68,7 @@ void LastRequest() {
   const Options learner{"moon", 1, {3, 2, 2}, "name/1"};
   const Options owner{"moon", 0, learner.quorum, "name/1"};
   Notebook disk;
-  disk.image = EncodeGeneration(learner, "name/1", 10, {kLastSlot - 1, "Ada"}, {4, {}});
+  disk.Seed(10, EncodeGeneration(learner, "name/1", 10, {kLastSlot - 1, "Ada"}, {4, {}}));
   auto b = Driver::Reopen(learner, disk);
   const auto gap = DecodeMessage(owner, 1, To(b.CatchUp(0), 0), "name/1").value();
   assert(gap.slot == kLastSlot && gap.last == kLastSlot);
@@ -82,8 +82,8 @@ void LateCashier() {
   const Options second{"moon", 1, first.quorum, "name/1"};
   const Options third{"moon", 2, first.quorum, "name/1"};
   Notebook left, right, late;
-  left.image = EncodeGeneration(first, "name/1", 9, {kMaxSlots, "Ada"}, {1, {}});
-  right.image = EncodeGeneration(second, "name/1", 8, {kMaxSlots, "Ada"}, {1, {}});
+  left.Seed(9, EncodeGeneration(first, "name/1", 9, {kMaxSlots, "Ada"}, {1, {}}));
+  right.Seed(8, EncodeGeneration(second, "name/1", 8, {kMaxSlots, "Ada"}, {1, {}}));
   auto a = Driver::Reopen(first, left);
   auto b = Driver::Reopen(second, right);
   auto c = Driver::Create(third, late);

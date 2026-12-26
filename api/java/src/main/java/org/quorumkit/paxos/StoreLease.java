@@ -14,9 +14,9 @@ import org.quorumkit.internal.FileLease;
 /// or process opening the same path.
 @NullMarked
 public final class StoreLease implements AutoCloseable {
-  private static final Set<Store> ACTIVE = Collections.newSetFromMap(new IdentityHashMap<>());
+  private static final Set<Object> ACTIVE = Collections.newSetFromMap(new IdentityHashMap<>());
 
-  private final Store store;
+  private final Object store;
   private final Optional<FileLease> file;
 
   private boolean closed;
@@ -28,6 +28,14 @@ public final class StoreLease implements AutoCloseable {
   /// @throws IOException if the file lock fails
   /// @throws IllegalStateException if another driver holds this store
   public StoreLease(Store store) throws IOException {
+    this((Object) store);
+  }
+
+  StoreLease(Journal journal) throws IOException {
+    this((Object) journal);
+  }
+
+  private StoreLease(Object store) throws IOException {
     this.store = store;
     synchronized (ACTIVE) {
       if (!ACTIVE.add(store)) {

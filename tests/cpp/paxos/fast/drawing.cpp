@@ -15,7 +15,7 @@ namespace {
 // A opens a fast round and goes home. B saves Shirley and loses
 // power. Who can still sell the drawing? Try the same two orders as
 // HistoryTests.FastDrawing. Give E the last vote, then cut its power.
-using test::Notebook;
+using Notebook = test::DrawingStore;
 using test::Reject;
 using test::To;
 

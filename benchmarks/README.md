@@ -95,7 +95,7 @@ and try again. [Run both drawings](paxos_drawing.cpp):
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks \
-  --benchmark_filter='Paxos(Fast|Classic)' --benchmark_min_time=0.25s \
+  --benchmark_filter='Paxos(Fast|Classic)' --benchmark_min_time=0.05s \
   --benchmark_repetitions=5 --benchmark_report_aggregates_only=true \
   --benchmark_out=drawings.json --benchmark_out_format=json
 ```
@@ -142,16 +142,16 @@ plus any framing the host adds. No reply to the customer is timed.
 
 | Drawing | Packets | Peak | Wire bytes | Saves | Disk bytes | Tick p50 | Tick p99 | µs p50 | µs p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Fast Solo | 20 | 20 | 2,140 | 5 | 590 | 2 | 2 | 23.83 | 26.46 |
-| Classic Solo | 16 | 6 | 1,624 | 5 | 755 | 3 | 3 | 4.92 | 5.21 |
-| Fast Occasional | 20.63 | 20 | 2,202.19 | 5.20 | 613.05 | 2 | 8 | 24.00 | 62.75 |
-| Classic Occasional | 16 | 6 | 1,624 | 5 | 755 | 3 | 3 | 4.92 | 5.17 |
-| Fast Race | 40 | 20 | 4,130 | 11.25 | 1,327.5 | 8 | 8 | 62.42 | 67.17 |
-| Classic Race | 16 | 6 | 1,624 | 5 | 755 | 3 | 3 | 4.88 | 5.17 |
-| Fast Offline | 39.63 | 12 | 4,022.88 | 11 | 1,298 | 8 | 8 | 43.79 | 48.17 |
-| Classic Offline | 14 | 4 | 1,490 | 4 | 604 | 3 | 3 | 4.17 | 4.38 |
-| Fast Lost | 52 | 20 | 5,324 | 15 | 1,770 | 8 | 8 | 58.04 | 64.04 |
-| Classic Lost | 32 | 6 | 3,264 | 15 | 2,265 | 8 | 8 | 10.75 | 11.62 |
+| Fast Solo | 20 | 20 | 2,140 | 5 | 590 | 2 | 2 | 25.42 | 46.38 |
+| Classic Solo | 16 | 6 | 1,624 | 5 | 880 | 3 | 3 | 8.42 | 8.79 |
+| Fast Occasional | 20.63 | 20 | 2,202.19 | 5.20 | 613.05 | 2 | 8 | 24.88 | 65.50 |
+| Classic Occasional | 16 | 6 | 1,624 | 5 | 880 | 3 | 3 | 8.21 | 8.83 |
+| Fast Race | 40 | 20 | 4,130 | 11.25 | 1,327.5 | 8 | 8 | 65.75 | 69.13 |
+| Classic Race | 16 | 6 | 1,624 | 5 | 880 | 3 | 3 | 8.25 | 9.21 |
+| Fast Offline | 39.63 | 12 | 4,022.88 | 11 | 1,298 | 8 | 8 | 45.17 | 50.38 |
+| Classic Offline | 14 | 4 | 1,490 | 4 | 704 | 3 | 3 | 6.83 | 7.21 |
+| Fast Lost | 52 | 20 | 5,324 | 15 | 1,770 | 8 | 8 | 59.50 | 65.29 |
+| Classic Lost | 32 | 6 | 3,264 | 15 | 2,255 | 8 | 8 | 19.21 | 21.38 |
 
 The occasional race moves the fast drawing's 99th percentile from two
 ticks to eight. Even alone, Ada pays for 20 peer packets. The wall
@@ -173,21 +173,21 @@ acknowledgment. Keep C offline. Try the four cases in
   Stop when C has processed B's promise and saved its own votes. Count
   bytes written by both peers and all packets through C's first accepts.
 
-The disks hold strings in memory. Times include encoding. The host
-pays for delivery and sync separately. The raw JSON records `packets`,
-`wire_bytes` and `disk_bytes` for the operations that count them.
-
-Here is a starting point from `b313acb` on Apple silicon. Times are the
-median of five Release runs with `--benchmark_min_time=0.15s`.
+The disks hold journal records in memory. Times include encoding. The
+host pays for delivery and sync separately. The raw JSON records
+`packets`, `wire_bytes` and `disk_bytes` for the calls that count them.
+These are the medians of five Release runs on Apple silicon with
+`--benchmark_min_time=0.05s`.
 
 | Orders | A retry | Retry bytes | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 | 1.9 µs | 2,176 | 0.85 µs | 746 | 9.8 µs | 1,558 | 3,037 |
-| 256 | 62 µs | 69,632 | 13 µs | 21,826 | 298 µs | 43,718 | 91,573 |
-| 1,024 | 250 µs | 278,528 | 51 µs | 87,106 | 1,193 µs | 174,278 | 365,749 |
+| 8 | 1.65 µs | 2,176 | 192 ns | 0 | 12.3 µs | 913 | 3,037 |
+| 256 | 55.1 µs | 69,632 | 199 ns | 0 | 331 µs | 20,009 | 91,573 |
+| 1,024 | 57.7 µs | 69,632 | 200 ns | 0 | 1,180 µs | 79,145 | 156,853 |
 
-A sent 2,048 packets for the longest log. B wrote 87,106 bytes to
-answer with 67. Its idle retry took about 2 ns at both lengths tested.
+A sends up to 256 slots to two peers per call. B can answer a repeat
+with 67 bytes from the earlier vote. Its idle retry took about 4 ns at
+both lengths tested.
 
 ## How big is the gap?
 
@@ -227,7 +227,7 @@ notice the extra thousand sales?
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks \
-  --benchmark_filter='Paxos(Window|Publish)' --benchmark_min_time=0.1s \
+  --benchmark_filter='Paxos(Window|Publish)' --benchmark_min_time=0.05s \
   --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
 ```
 
@@ -237,13 +237,13 @@ each name give the cut and the size of the saved state in bytes. A and
 B save their checkpoints before timing starts. C has an empty disk.
 Count both directions of each checkpoint transfer and the votes C
 writes before sending accepts. These are medians from five Release runs
-at `ab7728a` on Apple silicon with the command above.
+on Apple silicon with the command above.
 
 | Cut | State bytes | A retry | B idle | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 | 64 | 2.13 µs | 3.45 ns | 2.92 µs | 852 | 49.4 µs | 1,984 | 3,549 |
-| 1,024 | 64 | 2.02 µs | 3.50 ns | 2.94 µs | 852 | 49.5 µs | 1,984 | 3,549 |
-| 1,024 | 65,537 | 1.98 µs | 3.45 ns | 147 µs | 66,325 | 814 µs | 198,403 | 69,252 |
+| 8 | 64 | 1.76 µs | 4.41 ns | 208 ns | 0 | 60.2 µs | 1,103 | 3,549 |
+| 1,024 | 64 | 1.79 µs | 4.41 ns | 209 ns | 0 | 59.8 µs | 1,103 | 3,549 |
+| 1,024 | 65,537 | 1.76 µs | 4.41 ns | 208 ns | 0 | 559 µs | 66,576 | 69,252 |
 
 The extra sales cost no bytes in these calls. A sends 16 packets and
 2,336 bytes on every retry. Each copy of the saved state costs space
@@ -253,8 +253,8 @@ the last byte. The takeover grows from 21 packets to 23.
 `PaxosPublish` times `SaveCheckpoint` at one voter. Start with two
 64-byte orders. Save the first name and keep the vote for the second.
 The application has already encoded the name. With 64 bytes of state,
-publication wrote 257 bytes in 1.00 µs. With 65,537 bytes it wrote
-65,730 bytes in 146 µs. The store counts bytes in memory. Include the
+publication wrote 257 bytes in 1.16 µs. With 65,537 bytes it wrote
+65,730 bytes in 287 µs. The store counts bytes in memory. Include the
 cost of encoding receipts and syncing files when sizing a real till.
 
 ## Does a lost reply cost a second save?
@@ -269,23 +269,24 @@ These are median wall times from five Release runs on Apple silicon with
 
 | B's disk | Orders after the cut | Reply bytes | Time |
 | --- | ---: | ---: | ---: |
-| Full log | 8 | 67 | 223 ns |
-| Full log | 256 | 67 | 231 ns |
-| Full log | 1,024 | 67 | 232 ns |
-| 64 bytes at slot 8 | 8 | 77 | 240 ns |
-| 64 bytes at slot 1,024 | 8 | 77 | 240 ns |
-| 65,537 bytes at slot 1,024 | 8 | 77 | 240 ns |
+| Full log | 8 | 67 | 192 ns |
+| Full log | 256 | 67 | 199 ns |
+| Full log | 1,024 | 67 | 200 ns |
+| 64 bytes at slot 8 | 8 | 77 | 208 ns |
+| 64 bytes at slot 1,024 | 8 | 77 | 209 ns |
+| 65,537 bytes at slot 1,024 | 8 | 77 | 208 ns |
 
 ## How much does one promise write?
 
 B has an 8 MiB checkpoint and eight later votes. A asks B to promise
-ballot four. How many bytes of the till changed? None. The current
-[image store](paxos_save.cpp) writes all 8 MiB again before B replies.
+ballot four. How many bytes of the till changed? None. B appends a
+[105-byte promise](paxos_save.cpp). The [directory journal](../website/docs/paxos/power.md#which-file-should-b-trust)
+also publishes a 67-byte record naming the last complete batch.
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks \
   --benchmark_filter='Paxos((Named)?(Vote|Promise|Repeat|Replace)|Marker)' \
-  --benchmark_min_time=100x --benchmark_repetitions=3
+  --benchmark_repetitions=3
 ```
 
 Read the three arguments as live votes, checkpoint slot and checkpoint
@@ -298,8 +299,9 @@ File sync and network delivery happen outside this experiment.
 
 How much time did setup take? `reopen_ns` gives the mean time per
 `Driver::Reopen`, including the copy from `Load`. `reopen_bytes` gives
-the size of that copy. The benchmark builds the starting image before
-either clock starts.
+the size of that copy. The benchmark builds the base before either
+clock starts. Each run uses 100 calls. Calibrating on the vote alone
+can spend hours reopening a large base.
 
 These are the middle results of three Release runs on Apple silicon.
 Each run reports the 50th and 99th of 100 calls sorted by elapsed time.
@@ -307,20 +309,24 @@ The raw `p50_ns` and `p99_ns` counters use nanoseconds.
 
 | Call | Live votes | Checkpoint at slot 1,024 | Disk bytes | Reply bytes | p50 (µs) | p99 (µs) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Promise | 8 | None | 746 | 743 | 1.50 | 1.58 |
-| Promise | 8 | 64 bytes | 852 | 781 | 3.50 | 3.63 |
-| Promise | 8 | 8 MiB | 8,389,396 | 781 | 34,500 | 35,745 |
-| Vote | 8 | None | 831 | 67 | 0.83 | 1.00 |
-| Vote | 65,535 | None | 5,570,626 | 67 | 3,312 | 3,491 |
-| Vote | 8 | 64 bytes | 937 | 77 | 2.88 | 3.04 |
-| Vote | 8 | 8 MiB | 8,389,481 | 77 | 17,334 | 17,775 |
-| Read marker | 8 | 8 MiB | 8,389,421 | 77 | 17,224 | 18,029 |
+| Promise | 8 | None | 99 | 743 | 1.67 | 1.79 |
+| Promise | 8 | 64 bytes | 105 | 781 | 1.67 | 1.75 |
+| Promise | 8 | 8 MiB | 105 | 781 | 4.58 | 10.79 |
+| Vote | 8 | None | 176 | 67 | 0.96 | 1.04 |
+| Vote | 65,535 | None | 176 | 67 | 2.21 | 5.79 |
+| Vote | 8 | 64 bytes | 182 | 77 | 1.04 | 1.13 |
+| Vote | 8 | 8 MiB | 182 | 77 | 1.92 | 7.75 |
+| Read marker | 8 | 8 MiB | 122 | 77 | 2.00 | 8.46 |
 
-A vote adds 85 bytes: a slot, a ballot, an entry tag, a length and
-64 bytes of order. A read marker needs 25 bytes. Both pay for every
-older vote and the checkpoint. Try `PaxosNamedPromise` and
-`PaxosNamedVote` to list the same majorities by name. Encoding AB, AC
-and BC for both phases adds 43 bytes to each image and reply.
+Each batch saves its ballot once. A vote adds 77 bytes: a slot, an
+entry tag, a length and 64 bytes of order. A marker adds 17 bytes.
+Try `PaxosNamedPromise` and `PaxosNamedVote` to list the same majorities
+by name. Encoding AB, AC and BC adds 43 bytes to each batch and reply.
+
+Compare the [same experiment at `f328fe2`](https://github.com/bringhurst/quorumkit/tree/f328fe2/benchmarks#how-much-does-one-promise-write).
+With 8 MiB of state the promise wrote 8,389,396 bytes and the vote
+wrote 8,389,481. Reopening that base still reads 8,389,396 bytes.
+Here the mean time to reopen for the vote was 33.9 ms.
 
 ## What if B takes over with the same orders?
 
@@ -336,16 +342,17 @@ on disk, including any that B has yet to send.
 
 | Call | Live votes | Checkpoint at slot 1,024 | Bytes read at open | Bytes written | p50 (µs) | p99 (µs) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Repeat | 8 | None | 746 | 0 | 0.208 | 0.292 |
-| Repeat | 8 | 8 MiB | 8,389,396 | 0 | 0.209 | 0.417 |
-| Replace | 8 | None | 746 | 1,492 | 9.83 | 31.67 |
-| Replace | 8 | 8 MiB | 8,389,396 | 16,778,792 | 37,160 | 39,355 |
-| Replace | 65,536 | None | 5,570,626 | 11,141,252 | 64,537 | 73,704 |
+| Repeat | 8 | None | 782 | 0 | 0.208 | 0.250 |
+| Repeat | 8 | 8 MiB | 8,389,396 | 0 | 0.209 | 0.375 |
+| Replace | 8 | None | 782 | 814 | 11.42 | 12.42 |
+| Replace | 8 | 8 MiB | 8,389,396 | 826 | 32.42 | 44.17 |
+| Replace | 65,536 | None | 5,570,662 | 5,046,470 | 70,984 | 78,868 |
 
 These are the middle results of three Release runs of 100 calls each
-on Apple silicon. The two saves write the checkpoint twice. List the
+on Apple silicon. For the 8 MiB till, B writes two 105-byte headers and
+eight votes at 77 bytes each. The checkpoint stays in place. List the
 same majorities by name with `PaxosNamedRepeat` and `PaxosNamedReplace`.
-Where do the extra 43 bytes per image show up?
+Where do the extra 43 bytes per batch show up?
 
 ## Compare runs
 

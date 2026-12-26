@@ -35,7 +35,7 @@ class InboxTest {
     var shop = Paxos.majority("月", 64);
     var now = new AtomicLong(100);
     var inbox = new Inbox(shop, now::get);
-    try (var peer = shop.create(63, Store.memory(), TILL)) {
+    try (var peer = shop.create(63, Journal.memory(), TILL)) {
       var prepare = peer.prepare().outgoing().getFirst().bytes();
       var order = new byte[] {1, 2};
       for (int i = 0; i < 512; i++) {
@@ -89,7 +89,7 @@ class InboxTest {
     }
     assertFalse(inbox.offer(2, new byte[] {1}));
 
-    try (var a = shop.create(0, Store.memory(), TILL)) {
+    try (var a = shop.create(0, Journal.memory(), TILL)) {
       var prepare = a.prepare().outgoing().getFirst().bytes();
       var recovery = Arrays.copyOf(prepare, shop.packetLimit() / 63);
       for (int sender = 1; sender <= 63; sender++) {
@@ -126,8 +126,8 @@ class InboxTest {
   private static void followCheckpoint(PaxosGroup group) throws IOException {
     var shop = group.withCheckpoints("売上/1");
     var inbox = new Inbox(shop, System::nanoTime);
-    try (var a = shop.create(0, Store.memory(), TILL);
-        var b = shop.create(1, Store.memory(), TILL)) {
+    try (var a = shop.create(0, Journal.memory(), TILL);
+        var b = shop.create(1, Journal.memory(), TILL)) {
       var promise = b.receive(0, deliver(inbox, 0, a.prepare(), InboxStatus::recovery));
       a.receive(1, deliver(inbox, 1, promise, InboxStatus::recovery));
 

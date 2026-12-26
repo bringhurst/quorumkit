@@ -17,20 +17,25 @@ namespace {
 // record for peer zero of group g. Both votes belong to ballot one.
 // Steve occupies slot one. An empty order occupies slot two.
 constexpr char kImage[] =
-    "\0\0\0\012PaxosDisk1"
+    "\0\0\0\012PaxosDisk2"
     "\0\0\0\1g"
     "\0\0\0\0\0\0\0\1"  // Size, prepare and accept counts.
     "\0\0\0\0\0\0\0\1"
     "\0\0\0\0\0\0\0\1"
     "\0\0\0\0\0\0\0\0"  // Peer.
+    "\0\0\0\0"          // Full log.
+    "\0\0\0\0\0\0\0\4"  // Base sequence.
     "\0\0\0\0\0\0\0\1"  // Promise.
+    "\0\0\0\0\0\0\0\0"  // Cut and empty state.
+    "\0\0\0\0"
     "\0\0\0\2"
     "\0\0\0\0\0\0\0\1"
     "\0\0\0\0\0\0\0\1"
     "\1\0\0\0\5Steve"
     "\0\0\0\0\0\0\0\2"
     "\0\0\0\0\0\0\0\1"
-    "\1\0\0\0\0";
+    "\1\0\0\0\0"
+    "\0\0\0\x86\0\0\0\0\x5e\x69\x06\xde";
 
 const Options kOptions{"g", 0, {1, 1, 1}};
 
@@ -46,7 +51,7 @@ void Reject(std::string_view problem, Action action) {
 
 void GoldenImage() {
   const std::string golden(kImage, sizeof(kImage) - 1);
-  const auto disk = Reference::Image(kOptions, golden);
+  const auto disk = Reference::Base(kOptions, golden);
   assert(disk.promised == 1 && disk.accepted.size() == 2);
   assert(disk.accepted.at(1).value.command == "Steve");
   assert(disk.accepted.at(2).value.command == "");
@@ -56,25 +61,27 @@ void GoldenImage() {
   (void)shop.Prepare();
   (void)shop.Submit("Steve");
   (void)shop.Submit("");
-  assert(saved.image == golden);
+  const auto replayed = Reference::Recover(kOptions, *saved.image);
+  assert(replayed.generation == disk.generation && replayed.promised == disk.promised);
+  assert(replayed.accepted == disk.accepted);
 
   // Replace the final command flag and omit the length. This is a hole.
-  const auto skip = golden.substr(0, golden.size() - 5) + '\0';
-  assert(!Reference::Image(kOptions, skip).accepted.at(2).value.command);
+  const auto skip = golden.substr(0, golden.size() - 17) + std::string("\0\0\0\0\x82\0\0\0\0\x45\0\6\xd9", 13);
+  assert(!Reference::Base(kOptions, skip).accepted.at(2).value.command);
   Notebook with_hole;
-  with_hole.image = skip;
+  with_hole.Seed(4, skip);
   auto recovered = Driver::Reopen(kOptions, with_hole);
   const auto step = recovered.Prepare();
   assert(step.ready.size() == 2 && !step.ready.at(1).command);
-  Reject("Short Paxos record", [&] { Reference::Image(kOptions, skip.substr(0, skip.size() - 1)); });
-  Reject("Trailing data in Paxos record", [&] { Reference::Image(kOptions, golden + '\0'); });
+  Reject("Wrong generation length", [&] { Reference::Base(kOptions, skip.substr(0, skip.size() - 1)); });
+  Reject("Wrong generation length", [&] { Reference::Base(kOptions, golden + '\0'); });
 }
 
 // A has promises from ABD. Then ABC vote. A count of three would
 // open the ballot too soon and print a receipt before any column voted.
 void CountTheWrongPeers() {
   constexpr char kGrid[] =
-      "\0\0\0\015SetPaxosDisk1"
+      "\0\0\0\015SetPaxosDisk2"
       "\0\0\0\1g"
       "\0\0\0\0\0\0\0\6"
       "\0\0\0\2"
@@ -85,19 +92,23 @@ void CountTheWrongPeers() {
       "\0\0\0\0\0\0\0\022"  // BE
       "\0\0\0\0\0\0\0\044"  // CF
       "\0\0\0\0\0\0\0\0"    // A
+      "\0\0\0\0"            // Full log.
+      "\0\0\0\0\0\0\0\1"    // Base sequence.
       "\0\0\0\0\0\0\0\0"    // No promise yet.
-      "\0\0\0\0";
+      "\0\0\0\0\0\0\0\0"    // No cut.
+      "\0\0\0\0\0\0\0\0"    // No state or votes.
+      "\0\0\0\x7a\0\0\0\0\x95\x80\6\x6e";
   const FamilyOptions a{"g", 0, 6, {7, 56}, {9, 18, 36}};
   Notebook disk;
   auto leader = Driver::Create(a, disk);
-  assert(disk.image == std::string(kGrid, sizeof(kGrid) - 1));
+  assert(disk.image->base == std::string(kGrid, sizeof(kGrid) - 1));
 
   auto changed = a;
   changed.accepts = {10, 17, 36};
-  Reject("Wrong voting set", [&] { Reference::Image(changed, *disk.image); });
+  Reject("Wrong voting set", [&] { Reference::Recover(changed, *disk.image); });
   auto fewer = a;
   fewer.prepares.pop_back();
-  Reject("Wrong number of voting sets", [&] { Reference::Image(fewer, *disk.image); });
+  Reject("Wrong number of voting sets", [&] { Reference::Recover(fewer, *disk.image); });
 
   Oracle oracle;
   oracle.Offered("Ada");
@@ -113,6 +124,7 @@ void CountTheWrongPeers() {
     group.peer = peer;
     auto& book = books[peer];
     auto voter = Driver::Create(group, book);
+    oracle.Saved(group, *book.image);
     const auto reply = voter.Receive(0, To(prepare, peer));
     oracle.Saved(group, *book.image);
     oracle.Received(a, peer, To(reply, 0));
@@ -148,9 +160,10 @@ void CountTheWrongPeers() {
 void ReadTickets() {
   Notebook disk;
   auto shop = Driver::Create(kOptions, disk);
-  (void)shop.Prepare();
   Oracle oracle;
-  oracle.Saved(kOptions, disk.image.value());
+  oracle.Saved(kOptions, *disk.image);
+  (void)shop.Prepare();
+  oracle.Saved(kOptions, *disk.image);
   const auto marker = shop.BeginReadBarrier();
   Reject("Marker without a read", [&] { oracle.Saved(kOptions, disk.image.value()); });
 
@@ -158,7 +171,8 @@ void ReadTickets() {
   assert(marker.started_read == ticket);
   Reject("Read ticket reused", [&] { (void)oracle.Read(kOptions); });
   const std::string tag("\2\0\0\0\0\0\0\0\1", 9);
-  assert(disk.image->ends_with(tag));
+  const auto& segment = disk.image->segment;
+  assert(segment.substr(segment.size() - 8 - tag.size(), tag.size()) == tag);
   oracle.Saved(kOptions, disk.image.value());
 
   auto delivered = marker.ready.at(0);
@@ -202,8 +216,8 @@ void CloseWithoutAChoice() {
   Reject("Disk skipped or repeated a generation", [&] { oracle.Saved(a, *first.image); });
 
   auto damaged = *first.image;
-  damaged[damaged.find("Ada")] = 'E';
-  Reject("Wrong generation checksum", [&] { Reference::Image(a, damaged); });
+  damaged.base[damaged.base.find("Ada")] = 'E';
+  Reject("Wrong generation checksum", [&] { Reference::Recover(a, damaged); });
   const auto takeover = next.Prepare();
   oracle.Saved(c, *third.image);
   const auto offer = leader.Receive(2, To(takeover, 0));
@@ -225,16 +239,22 @@ void CloseWithoutAChoice() {
 }
 
 void ForgetAChoice() {
-  std::vector<std::string> writes;
+  std::vector<Journal::Contents> writes;
   Notebook disk;
   auto shop = Driver::Create(kOptions, disk);
-  disk.publish = [&](std::string image) { writes.push_back(std::move(image)); };
+  Oracle oracle;
+  oracle.Saved(kOptions, *disk.image);
+
+  disk.publish = [&](Journal::Update update) {
+    disk.Commit(std::move(update));
+    writes.push_back(*disk.image);
+  };
+
   (void)shop.Prepare();
   const auto sale = shop.Submit("Steve");
   (void)shop.Prepare();
   assert(writes.size() == 4);
 
-  Oracle oracle;
   oracle.Offered("Steve");
   oracle.Offered("Frank");
   oracle.Saved(kOptions, writes[0]);
@@ -245,14 +265,14 @@ void ForgetAChoice() {
   wrong_ticket.barrier = ReadBarrier{"g", 1, 1};
   Reject("Read finished on an order or hole", [&] { oracle.Delivered("g", wrong_ticket, 0); });
 
-  auto missing = writes[0];
-  missing[missing.size() - 5] = 2;  // New promise, empty vote table.
-  Reject("Disk forgot a slot", [&] { oracle.Saved(kOptions, missing); });
+  auto missing = Reference::Recover(kOptions, writes[2]);
+  missing.accepted.clear();
+  Reject("Disk forgot a slot", [&] { oracle.Observe(kOptions, missing); });
   oracle.Saved(kOptions, writes[2]);
 
-  auto wrong = writes[3];
-  wrong.replace(wrong.find("Steve"), 5, "Frank");
-  Reject("Proposal ignored the highest reported vote", [&] { oracle.Saved(kOptions, wrong); });
+  auto wrong = Reference::Recover(kOptions, writes[3]);
+  wrong.accepted.at(1).value.command = "Frank";
+  Reject("Proposal ignored the highest reported vote", [&] { oracle.Observe(kOptions, wrong); });
   oracle.Saved(kOptions, writes[3]);
   assert(oracle.LastChoice() == 1);
 }

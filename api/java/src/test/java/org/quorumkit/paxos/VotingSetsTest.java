@@ -42,10 +42,10 @@ class VotingSetsTest {
     assertThrows(UnsupportedOperationException.class, group.prepares()::clear);
     assertThrows(UnsupportedOperationException.class, group.accepts()::clear);
 
-    var disk = Store.memory();
+    var disk = Journal.memory();
     var other = new VotingSets("moon", 6, GRID.prepares(), List.of(10L, 17L, 36L));
     try (var a = group.create(0, disk, TILL);
-        var b = other.create(1, Store.memory(), TILL)) {
+        var b = other.create(1, Journal.memory(), TILL)) {
       assertTrue(b.receive(0, a.prepare().outgoing().getFirst().bytes()).outgoing().isEmpty());
       assertEquals(0, b.status().promised());
     }
@@ -87,7 +87,7 @@ class VotingSetsTest {
     long last = voters(63);
     assertEquals(Long.MIN_VALUE, last);
     var group = new VotingSets("moon", 64, List.of(last), List.of(last));
-    try (var leader = group.create(63, Store.memory(), TILL)) {
+    try (var leader = group.create(63, Journal.memory(), TILL)) {
       leader.prepare();
       assertEquals(64, leader.status().ballot());
       assertEquals(3L, leader.submit(3L).applied().getFirst().result());
@@ -139,14 +139,14 @@ class VotingSetsTest {
   @Test
   void aWholeColumnCannotTakeOver() throws Exception {
     var wire = new ShopNetwork();
-    var disk = Store.memory();
+    var disk = Journal.memory();
     try (var b = GRID.createClient(1, disk, TILL, wire);
-        var e = GRID.createClient(4, Store.memory(), TILL, wire)) {
+        var e = GRID.createClient(4, Journal.memory(), TILL, wire)) {
       assertEquals(GRID, e.group());
       assertThrows(TimeoutException.class, () -> b.submit(9L, Duration.ofMillis(100)));
 
-      try (var a = GRID.createClient(0, Store.memory(), TILL, wire);
-          var c = GRID.createClient(2, Store.memory(), TILL, wire)) {
+      try (var a = GRID.createClient(0, Journal.memory(), TILL, wire);
+          var c = GRID.createClient(2, Journal.memory(), TILL, wire)) {
         assertEquals(GRID, a.group());
         assertEquals(GRID, c.group());
         assertEquals(3L, b.submit(3L));

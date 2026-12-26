@@ -60,8 +60,8 @@ class PageTimerTest {
   }
 
   private static void recover(Line line) throws Exception {
-    var left = Store.memory();
-    var right = Store.memory();
+    var left = Journal.memory();
+    var right = Journal.memory();
     saveTill(left, right);
 
     try (var a = GROUP.reopenClient(0, left, NAMES, line);
@@ -71,7 +71,7 @@ class PageTimerTest {
     }
   }
 
-  private static void saveTill(Store left, Store right) throws IOException {
+  private static void saveTill(Journal left, Journal right) throws IOException {
     try (var a = GROUP.create(0, left, NAMES);
         var b = GROUP.create(1, right, NAMES)) {
       var promise = b.receive(0, a.prepare().outgoing().getFirst().bytes());

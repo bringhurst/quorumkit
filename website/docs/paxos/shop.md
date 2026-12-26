@@ -92,17 +92,19 @@ A higher promise blocks that reply. Voting for Steve in the new ballot
 takes a new save.
 
 What if B loses its disk? A voter that starts over can forget a promise.
-Keep B offline until you recover the latest complete image.
+Keep B offline until you recover the latest published journal.
 
-`Driver::Create(options, store)` checks that `Store::Load` finds no image
-and saves the peer identity. Use it once. After a crash or failed write,
-discard the driver and call `Driver::Reopen(options, store)`. Reopen checks
-the group, peer and voting policy. Java uses `group.create` and `group.reopen`.
+Open a `DirectoryJournal` on an empty private directory for B. Use a
+`MemoryJournal` for a simulation. `Driver::Create(options, journal)`
+checks that the journal is empty and saves the peer identity. Use it
+once. After a crash or failed write, discard the driver and call
+`Driver::Reopen(options, journal)`. Reopen checks the group, peer,
+voting policy and format. Java uses `group.create` and `group.reopen`.
 
-`Store::Save` must replace the entire image atomically and wait for it
-to reach stable storage. Throw on error. Give one driver exclusive use
-of a store. Keep the store alive until the driver closes. Every write
-copies the current image. Full-log groups send all votes in one reply.
+Keep the journal alive until the driver closes. Each [save](./power.md#which-file-should-b-trust)
+publishes one new batch or a new base. A custom `Journal::Save` must
+make the data and cursor durable before returning. Throw on error.
+The driver stops and withholds every packet and receipt from that step.
 
 ## Can D run the drawing?
 
@@ -111,6 +113,7 @@ BE chose Ada. A and B have gone home. D asks C and F for promises and
 adds its own. Three replies. Can D start selling?
 
 ```cpp
+quorumkit::paxos::MemoryJournal disk;
 const quorumkit::paxos::FamilyOptions downstairs{"moon", 3, 6, {7, 56}, {9, 18, 36}};
 auto d = quorumkit::paxos::Driver::Create(downstairs, disk);
 ```
@@ -144,7 +147,7 @@ responder and checks every vote in those replies.
 
 Keep the driver on one thread from open through close. `FamilyOptions`
 uses `SetPaxos1` for full logs and `SetPaxos2` for checkpoint groups.
-Every packet and disk image carries both lists. Each list starts with
+Every packet, base and batch carries both lists. Each list starts with
 a four-byte length in masks. Each mask takes eight bytes. A peer drops
 a packet from a shop with different columns, even if the row and column
 sizes match. Reopening such a disk fails.
@@ -177,7 +180,7 @@ checkpoint closes those slots or another ballot takes over.
 
 B reports a single vote at slot 65,536. What does C have to save?
 One order and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
-Watch C save the whole image, send the first 256 slots and leave the rest
+Watch C save one batch, send the first 256 slots and leave the rest
 for `Retry()`. The next pass starts at the first missing slot. A higher
 ballot cancels the pass. Keep draining the batches even on a network
 with no loss. Here are the limits for a full log with count thresholds.
@@ -187,7 +190,9 @@ with no loss. Here are the limits for a full log with count thresholds.
 | Group name | 1 to 255 bytes. Use nonblank UTF-8 with Java. |
 | One entry | A hole, a command of 0 to 1,024 bytes or an eight-byte read marker. |
 | Slots and local outstanding proposals | 65,536 each, starting at 1. Every slot can hold a full command. |
-| One disk image | 68,485,437 bytes. Each vote needs up to 1,045 bytes. |
+| One base | 68,485,473 bytes. Each vote needs up to 1,045 bytes. |
+| One vote batch | 67,961,182 bytes. Each vote needs up to 1,037 bytes. |
+| One segment | Up to 128 MiB and 65,536 batches. |
 | One packet | 68,485,434 bytes for a full promise. An accept needs at most 1,347 bytes. |
 | Prepare table | One row per distinct peer up to the prepare count. Each row can hold 65,536 votes. |
 | Recovery or retry batch | Up to 256 slots and 1 MiB of slot traffic, counting each destination. |
@@ -202,16 +207,17 @@ results and copies, including the Java bridge. Keep the experiment small.
 A 64-row prepare table could hold 4 GiB of commands alone.
 
 For checkpoint groups, allow `kMaxGenerationBytes` (76,874,336 bytes)
-per image and `kMaxCheckpointPacketBytes` (268,137 bytes) per packet.
+per base and `kMaxCheckpointPacketBytes` (268,137 bytes) per packet.
 A [page of votes](./power.md#what-if-the-last-vote-is-on-page-three)
 carries up to 256 entries. A peer pins one vote table at its promise.
 Each accept or decision can take 259 extra bytes for the format name.
+A batch can take 255 extra bytes. Its header already counts the length.
 The same 1 MiB limit applies to slot traffic in a recovery or retry batch.
 Each copy of the till takes up to 8 MiB. Budget for the saved state, a
 pinned copy, a download and the state going to the application.
 
 For named sets, add up to `kMaxFamilyOverhead` (1,019 bytes) per
-packet or image, including checkpoint transfers. A prepare can collect
+packet, base or batch, including checkpoint transfers. A prepare can collect
 all 64 replies before a row fills. The retry budget includes each copy
 of the voting policy.
 
@@ -222,13 +228,10 @@ window. Save the applied prefix on each voter to keep up with new orders.
 can start a takeover to fetch a checkpoint. The last absolute slot is
 `kLastSlot` (2⁶³ − 1). It fits in a Java `long`.
 
-Use the same build on every peer. Disk images and packets use tag 0 for
-a hole, 1 for a command and 2 for a marker. A peer that cannot decode a
-marker rejects the record. Upgrade every peer before starting a read.
-
-Check existing orders against the
-command limit before deploying. A peer rejects an image that exceeds
-these limits. Never clear an unreadable disk to get a peer running.
+Use the same build on every peer. Journal records and packets use tag 0
+for a hole, 1 for a command and 2 for a marker. A peer rejects any other
+tag or a command over the limit. Never clear an unreadable disk to get
+a peer running.
 
 ## Can the voter still answer?
 
@@ -246,7 +249,7 @@ Likewise, a full log can still deliver the last order.
 Java's `Limit` lives inside `LimitException`. The first three refusals
 come before a save. A failed save leaves the outcome unknown. The host
 gets its store exception and no packets or receipts from the step.
-Reopen the peer before trying again. The new image may already be on disk.
+Reopen the peer before trying again. The last save may have succeeded.
 
 ## Call the rules from C
 
@@ -262,7 +265,7 @@ this check for each occupied slot when taking over a log.
 ## Replay a failure
 
 What happens when B loses power during the write? Try both outcomes:
-the old image survives or the new image survives. Give each packet its
+the old cursor survives or the new cursor survives. Give each packet its
 own delivery time. Leave old packets in flight across a crash.
 
 ```sh
@@ -303,7 +306,7 @@ prepare one leader and check that the whole shop can take another order
 and finish a fresh read.
 
 Open `drawing.replay`. Find `order 6f7264657231`. That's the first
-customer's request, `order1`, in hex. The next `image` line predicts
+customer's request, `order1`, in hex. The next `batch` line predicts
 the bytes the driver will try to save. Change one digit in the order
 and replay the file. Which prediction fails first?
 
@@ -317,7 +320,7 @@ column to inspect.
 The header names the revision at CMake configuration time. Keep the
 checkout with the file. On failure the test saves `paxos-SEED.replay`
 and prints the replay command. The journal contains synthetic orders
-and whole disk images. Use it only with test data.
+and the bytes of each base and batch. Use it only with test data.
 
 ## Which events do we need?
 
@@ -335,7 +338,7 @@ cmake --build build/paxos --target paxos_reduction_test
 Use `--minimize FILE` on the simulator when a driver check fails. It
 keeps the original file. The [reducer] removes groups of workload ticks,
 then single ticks. It tries empty orders too. Each attempt regenerates
-the outgoing packets and disk images. Only a run that reaches the same
+the outgoing packets and journal updates. Only a run that reaches the same
 failed check can replace the previous candidate. The result can still
 contain unnecessary events.
 

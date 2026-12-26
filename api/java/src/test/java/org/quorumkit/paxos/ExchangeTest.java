@@ -21,18 +21,18 @@ class ExchangeTest {
   @Test
   void onlyOneProcessCanTakeTheNextTurn(@TempDir Path directory) throws Exception {
     var group = Paxos.majority("drawing", 1);
-    var votes = directory.resolve("votes");
-    var disk = Store.file(votes);
+    var votes = Files.createDirectory(directory.resolve("votes"));
+    var disk = Journal.directory(votes);
     var machine = StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
 
     try (var peer = group.create(0, disk, machine)) {
       peer.prepare();
       peer.submit("Steve");
-      assertThrows(IOException.class, () -> group.reopen(0, Store.file(votes), machine));
+      assertThrows(IOException.class, () -> group.reopen(0, Journal.directory(votes), machine));
 
       // A rejected open through a second name must leave the first owner's lock intact.
-      Files.createLink(directory.resolve("alias.lock"), directory.resolve("votes.lock"));
-      var alias = Store.file(directory.resolve("alias"));
+      var parent = Files.createSymbolicLink(directory.resolve("alias"), directory);
+      var alias = Journal.directory(parent.resolve("votes"));
       assertThrows(IOException.class, () -> group.create(0, alias, machine));
       exchange(directory, "locked");
     }
@@ -59,7 +59,7 @@ class ExchangeTest {
   @Test
   void handTheCheckpointAndSuffixToTheNextOwner(@TempDir Path home) throws Exception {
     var group = Paxos.majority("club", 1).withCheckpoints("names/1");
-    var disk = Store.file(home.resolve("votes"));
+    var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
         StateMachine.returningNewState("", Codec.utf8(), String::concat)
             .snapshotsWith(Codec.utf8());
@@ -124,13 +124,13 @@ class ExchangeTest {
   void completeTheColumnInCpp(@TempDir Path home) throws Exception {
     var group =
         new VotingSets("月", 6, List.of(56L, 7L), List.of(36L, 9L, 18L)).withCheckpoints("names/1");
-    var disk = Store.file(home.resolve("votes"));
+    var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
         StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name)
             .snapshotsWith(Codec.utf8());
-    try (var a = group.create(0, Store.memory(), names);
-        var b = group.create(1, Store.memory(), names);
-        var c = group.create(2, Store.memory(), names)) {
+    try (var a = group.create(0, Journal.memory(), names);
+        var b = group.create(1, Journal.memory(), names);
+        var c = group.create(2, Journal.memory(), names)) {
       var prepare = b.prepare();
       b.receive(0, to(a.receive(1, to(prepare, 0)), 1));
       b.receive(2, to(c.receive(1, to(prepare, 2)), 1));
@@ -177,7 +177,7 @@ class ExchangeTest {
         var promise = b.receive(0, prepare.outgoing().getFirst().bytes());
         vote = a.receive(1, promise.outgoing().getFirst().bytes()).outgoing().getFirst().bytes();
         Files.write(home.resolve("vote"), vote);
-        exchange(home, "locked");
+        exchange(home, "drawing-locked");
       }
 
       exchange(home, "ring");

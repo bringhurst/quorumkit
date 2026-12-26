@@ -139,7 +139,7 @@ std::string Predict(const Orders& fast, Three heard, std::string_view fresh) {
 
 struct Shop {
   History history;
-  std::array<Notebook, 5> disks;
+  std::array<DrawingStore, 5> disks;
   std::array<std::optional<fast::Drawing>, 5> peers;
 
   static fast::Group Moon(Peer peer) { return {"moon", peer, {5, 3, 3, 4}}; }

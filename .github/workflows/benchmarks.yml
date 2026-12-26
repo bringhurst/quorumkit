@@ -36,8 +36,10 @@ jobs:
         run: |
           ./build/benchmarks/quorumkit_benchmarks --benchmark_repetitions=5 \
             --benchmark_report_aggregates_only=true --benchmark_out=results.json --benchmark_out_format=json
+          # Keep the same chart when a case fixes the sample count.
           jq -e 'select(all(.benchmarks[]; .error_occurred != true)) |
-            .benchmarks |= map(select(.aggregate_name == "median")) |
+            .benchmarks |= map(select(.aggregate_name == "median") |
+              .name |= sub("/iterations:100/manual_time_median$"; "/manual_time_median")) |
             select(.benchmarks | length > 0 and all(.real_time > 0))' results.json > medians.json
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

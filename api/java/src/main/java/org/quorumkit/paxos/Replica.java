@@ -1,5 +1,7 @@
 package org.quorumkit.paxos;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -32,19 +34,17 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private static final int RETRY = 4;
   private static final int REOPEN = 5;
   private static final int READ = 6;
-  private static final int CREATE_WITH_CHECKPOINTS = 7;
-  private static final int REOPEN_WITH_CHECKPOINTS = 8;
-  private static final int SAVE_CHECKPOINT = 9;
-  private static final int CATCH_UP = 10;
-  private static final int CREATE_SETS = 11;
-  private static final int REOPEN_SETS = 12;
+  private static final int SAVE_CHECKPOINT = 7;
+  private static final int CATCH_UP = 8;
+  private static final int CREATE_SETS = 9;
+  private static final int REOPEN_SETS = 10;
 
   private final Thread owner = Thread.currentThread();
   private final NativeHandle handle;
   private final PaxosGroup group;
   private final int peer;
   private final Set<ReadBarrier> markers = new HashSet<>();
-  private final Store store;
+  private final Journal store;
   private final StoreLease lease;
   private final StateMachine<S, C, R> machine;
   private S state;
@@ -52,7 +52,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   private boolean running;
   private boolean closed;
 
-  Replica(PaxosGroup group, int peer, Store store, StateMachine<S, C, R> machine, boolean create)
+  Replica(PaxosGroup group, int peer, Journal store, StateMachine<S, C, R> machine, boolean create)
       throws IOException {
     if (peer < 0 || peer >= group.size()) {
       throw new IllegalArgumentException("Peer outside the group");
@@ -76,21 +76,16 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
 
     try {
-      var request = Header.open(group, store.load());
+      var request = Header.open(group, store);
       int operation;
       if (group instanceof VotingSets) {
         operation = create ? CREATE_SETS : REOPEN_SETS;
-      } else if (group.checkpointFormat().isPresent()) {
-        operation = create ? CREATE_WITH_CHECKPOINTS : REOPEN_WITH_CHECKPOINTS;
       } else {
         operation = create ? CREATE : REOPEN;
       }
 
       var reply = call(handle, operation, peer, request);
-      var image = bytes(reply);
-      if (image.length != 0) {
-        store.save(image);
-      }
+      publish(store, reply);
       status = readStatus(group, reply);
       restore(reply);
     } catch (IOException | RuntimeException | Error failure) {
@@ -280,14 +275,33 @@ public final class Replica<S, C, R> implements AutoCloseable {
   }
 
   // The leading byte in api/java/native/paxos/bridge.cpp separates a full reply from a refusal.
-  private static ByteBuffer call(NativeHandle handle, int operation, int sender, byte[] request) {
+  private static ByteBuffer call(NativeHandle handle, int operation, int sender, byte[] request)
+      throws IOException {
     var reply = handle.call(operation, sender, request);
     return switch (reply.get()) {
       case 0 -> reply;
       case 1 -> throw new LimitException(LimitException.Limit.BALLOTS);
       case 2 -> throw new LimitException(LimitException.Limit.SLOTS);
+      case 3 -> throw new IOException(new String(bytes(reply), UTF_8));
       default -> throw new IllegalStateException("Unknown Paxos reply");
     };
+  }
+
+  // A takeover can save a promise and reissue old orders in one step. Finish both writes before
+  // restoring the till, applying orders or handing packets to the caller.
+  private static void publish(Journal store, ByteBuffer reply) throws IOException {
+    int count = reply.getInt();
+    if (count == 0) {
+      return;
+    }
+    if (count < 0 || !(store instanceof Journal.Storage storage)) {
+      throw new IllegalStateException("Unexpected Paxos journal updates");
+    }
+
+    for (int i = 0; i < count; i++) {
+      var next = new Journal.Cursor(reply.getLong(), reply.getLong(), reply.getInt());
+      storage.save(next, bytes(reply));
+    }
   }
 
   private Step<C, R> admitted(int operation, int sender, byte[] request) throws IOException {
@@ -296,17 +310,13 @@ public final class Replica<S, C, R> implements AutoCloseable {
       reply = call(handle, operation, sender, request);
     } catch (LimitException refused) {
       throw refused;
-    } catch (RuntimeException | Error failure) {
+    } catch (IOException | RuntimeException | Error failure) {
       stop();
       throw failure;
     }
 
     try {
-      var image = bytes(reply);
-      if (image.length != 0) {
-        // The native call staged the whole step. Publish nothing until its last write survives.
-        store.save(image);
-      }
+      publish(store, reply);
 
       long previousCut = status.cut();
       status = readStatus(group, reply);

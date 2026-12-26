@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "batch.hpp"
 #include "notebook.hpp"
 #include "records.hpp"
 
@@ -29,16 +30,20 @@ void PowerCut(bool renamed) {
     assert(seller.BeginReadBarrier().started_read == ticket);
     assert(seller.Submit("").ready.at(0).slot == 3);
 
-    disk.publish = [&](std::string replacement) {
+    disk.publish = [&](Journal::Update replacement) {
       Reject<Stopped>([&] { (void)seller.GetCheckpoint(); });
-      const auto before = RecoverGeneration(kOne, "till/1", *disk.image);
-      const auto after = RecoverGeneration(kOne, "till/1", replacement);
+      assert(replacement.StartsBase());
+
+      const auto& saved = *disk.image;
+      auto base = RecoverGeneration(kOne, "till/1", saved.base);
+      const auto before = journal::Replay(kOne, std::move(base), saved.cursor.sequence, saved.segment);
+      const auto after = RecoverGeneration(kOne, "till/1", replacement.data);
       assert(before.number == 5 && after.number == 6);
       assert(before.suffix.accepted.size() == 3 && after.suffix.accepted.size() == 2);
       assert(after.checkpoint.cut == 1 && after.checkpoint.state == receipt);
       assert(after.suffix.promised == 1 && after.suffix.accepted.begin()->first == 2);
       if (renamed) {
-        disk.image = std::move(replacement);
+        disk.Commit(std::move(replacement));
       }
       throw std::runtime_error("power cut");
     };
@@ -89,7 +94,7 @@ void Bootstrap() {
 
   Reject<std::runtime_error>([&] { (void)Driver::Reopen(kFull, disk); });
   Reject<std::runtime_error>([&] { (void)Driver::Reopen({"moon", 0, kOne.quorum, "till/2"}, disk); });
-  disk.image->back() ^= 1;
+  disk.image->base.back() ^= 1;
   Reject<std::runtime_error>([&] { (void)Driver::Reopen(kOne, disk); });
 
   Notebook old;
@@ -117,9 +122,10 @@ void LostReply(bool renamed, bool compact) {
     (void)seller.Receive(1, To(reply, 0));
     order = seller.Submit("Steve");
 
-    second.publish = [&](std::string image) {
+    second.publish = [&](Journal::Update update) {
+      assert(!update.StartsBase());
       if (renamed) {
-        second.image = std::move(image);
+        second.Commit(std::move(update));
       }
       throw std::runtime_error("power cut");
     };
@@ -128,9 +134,10 @@ void LostReply(bool renamed, bool compact) {
   }
 
   size_t saves = 0;
-  second.publish = [&](std::string image) {
+  second.publish = [&](Journal::Update update) {
+    assert(!update.StartsBase());
     ++saves;
-    second.image = std::move(image);
+    second.Commit(std::move(update));
   };
   auto back = Driver::Reopen(b, second);
   const auto reply = back.Receive(0, To(order, 1));
@@ -162,7 +169,7 @@ void LostReply(bool renamed, bool compact) {
 
 void LastGeneration() {
   Notebook disk;
-  disk.image = EncodeGeneration(kOne, "till/1", UINT64_MAX - 1, {1, "Ada"}, {1, {}});
+  disk.Seed(UINT64_MAX - 1, EncodeGeneration(kOne, "till/1", UINT64_MAX - 1, {1, "Ada"}, {1, {}}));
   auto seller = Driver::Reopen(kOne, disk);
   (void)seller.Prepare();
   const auto last = disk.image;

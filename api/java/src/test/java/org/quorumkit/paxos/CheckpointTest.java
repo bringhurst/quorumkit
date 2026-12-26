@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -26,7 +27,8 @@ class CheckpointTest {
 
   @Test
   void replayOnlyTheVotesAboveTheCut(@TempDir Path home) throws IOException {
-    var disk = Store.file(home.resolve("votes"));
+    var disk = Journal.directory(home);
+    var head = home.resolve("current");
     try (var a = SHOP.create(0, disk, TILL)) {
       assertEquals(0, a.saveCheckpoint());
       a.prepare();
@@ -35,9 +37,9 @@ class CheckpointTest {
       assertTrue(a.readThrough(ticket).isPresent());
       assertEquals(2, a.saveCheckpoint());
       assertTrue(a.readThrough(ticket).isEmpty());
-      var saved = disk.load().orElseThrow();
+      var saved = Files.readAllBytes(head);
       assertEquals(2, a.saveCheckpoint());
-      assertArrayEquals(saved, disk.load().orElseThrow());
+      assertArrayEquals(saved, Files.readAllBytes(head));
       assertEquals(3, a.submit(3L).submittedSlot());
     }
 
@@ -95,7 +97,7 @@ class CheckpointTest {
 
   @Test
   void rejectTheWrongFormatBeforeRunningTheMachine() throws IOException {
-    var disk = Store.memory();
+    var disk = Journal.memory();
     var full = Paxos.majority("club", 1);
     for (var name : List.of(" ", "星".repeat(86))) {
       assertThrows(
@@ -112,14 +114,14 @@ class CheckpointTest {
     assertThrows(IllegalStateException.class, () -> full.reopen(0, disk, TILL));
     var other = full.withCheckpoints("sum/2");
     assertThrows(IllegalStateException.class, () -> other.reopen(0, disk, TILL));
-    try (var a = full.create(0, Store.memory(), TILL)) {
+    try (var a = full.create(0, Journal.memory(), TILL)) {
       assertThrows(IllegalStateException.class, a::saveCheckpoint);
     }
   }
 
   @Test
   void failedDecodingReleasesTheStore() throws IOException {
-    var disk = Store.memory();
+    var disk = Journal.memory();
     try (var a = SHOP.create(0, disk, TILL)) {
       a.prepare();
       a.submit(7L);
@@ -141,7 +143,7 @@ class CheckpointTest {
 
   @Test
   void aLargeStateLeavesTheOldVotesInPlace() throws IOException {
-    var disk = Store.memory();
+    var disk = Journal.memory();
     var large =
         SUM.snapshotsWith(
             Codec.of(state -> new byte[Paxos.MAX_STATE_BYTES + 1], Codec.int64()::decode));
@@ -150,7 +152,7 @@ class CheckpointTest {
       a.submit(7L);
       var before = disk.load().orElseThrow();
       assertThrows(IllegalArgumentException.class, a::saveCheckpoint);
-      assertArrayEquals(before, disk.load().orElseThrow());
+      assertEquals(before, disk.load().orElseThrow());
       assertEquals(0, a.status().cut());
       assertEquals(2, a.submit(3L).submittedSlot());
     }
@@ -159,20 +161,20 @@ class CheckpointTest {
   @Test
   void aFailedSaveCanLeaveEitherGeneration() throws IOException {
     for (boolean published : List.of(false, true)) {
-      var disk = Store.memory();
+      var disk = Journal.memory();
       var failing =
-          new Store() {
+          new Journal.Storage() {
             private boolean unplug;
 
             @Override
-            public Optional<byte[]> load() throws IOException {
+            public Optional<Journal.Contents> load() throws IOException {
               return disk.load();
             }
 
             @Override
-            public void save(byte[] image) throws IOException {
+            public void save(Journal.Cursor next, byte[] data) throws IOException {
               if (!unplug || published) {
-                disk.save(image);
+                disk.save(next, data);
               }
               if (unplug) {
                 throw new IOException("Power cut");

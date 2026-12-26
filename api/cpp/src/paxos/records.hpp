@@ -96,8 +96,6 @@ struct Message {
   Slot last = 0;
 };
 
-std::string EncodeImage(const Group& options, const Disk& disk);
-Disk Recover(const Group& options, std::string_view image);
 std::string EncodeMessage(const Group& options, const Message& message, std::string_view format = {});
 std::optional<Message> DecodeMessage(const Group& options, Peer from, std::string_view packet,
                                      std::string_view format = {});

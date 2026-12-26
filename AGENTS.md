@@ -223,11 +223,11 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - Java's `internal.AtomicFile` syncs a sibling file, renames it and syncs
   the directory. Sync the directory again on recovery in case a process
   died after rename. `internal.FileLease` locks a separate file across image
-  replacements. The register and Paxos stores own their image formats.
+  replacements. Use these helpers for register and one-slot drawing files.
 - `api/cpp/src/paxos/host.hpp` gives the Paxos drivers a ballot allocator,
   a store lease and a stop rule after a failed step. Fast Paxos takes
   two positions per coordinator in the ballot sequence.
-  `api/cpp/src/paxos/` owns the fixed group and direct Paxos disk image.
+  `api/cpp/src/paxos/` owns the fixed group and direct Paxos journal.
   `group.cpp` checks the counts or named sets once at open. Match the
   whole policy in `record_header.hpp`, including on a checkpoint page.
   `paxos_grid` reopens E after a sale and checks both ways to recover it.
@@ -260,8 +260,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `SendMissing` visits the slots still waiting for replies. Keep vote
   replies separate from news that a decision arrived. Run `paxos_progress`
   to check both limits on a retry and catch up after losing every decision.
-  `Driver::Create` saves a new peer's identity. `Driver::Reopen` needs
-  the latest complete image. A driver borrows the store until close.
+  `Driver::Create` saves a new peer's identity. `Driver::Reopen` checks
+  the base and every published batch. A driver borrows the journal until
+  close. Append promises and votes. Start a new base at checkpoint or
+  rotation. Use the published sequence when pinning a copy.
   Match a fresh read by group, slot and original ballot. Apply through
   the matching marker before returning the state. See `tests/cpp/paxos/read.cpp`.
   `paxos_holes` races Shirley in slot 1 against C's prepare. Compare
@@ -301,12 +303,14 @@ and the protocols and proofs in `lean/QuorumKit/`.
   Check `paxos.Header` against `api/cpp/src/paxos/group.cpp` and the native
   bridge. `VotingSetsTest` lets a column finish a sale and stalls a takeover.
   `paxos.Replica` uses the machine's state codec for checkpoint groups.
-  Publish the generation in Java before restoring the till or applying the
-  suffix. Check both owners in `paxos.ExchangeTest`.
+  `Journal.directory` opens the C++ directory owner and writer lock.
+  For `Journal.Storage`, pass every update from `api/java/native/paxos/journal.hpp`
+  to Java in order. Finish all saves before restoring the till or applying
+  the suffix. Run `JournalPublicationTest` and `paxos.ExchangeTest`.
   `paxos.fast.Replica` opens a fast round for direct customer orders.
   Follow the fourth matching vote from C++ to Java in `paxos.ExchangeTest`.
   `FastPaxosTest` cuts power before and after Java saves a winning vote.
-  `paxos.ring.Replica` drives one unicast drawing. The Paxos bridges
+  `paxos.ring.Replica` drives one unicast drawing. Both drawing bridges
   stage the last image in `api/java/native/paxos/staging.hpp`. Follow the
   disk lease and save in `paxos.internal.DrawingHost` before handing a
   packet to the next voter. `paxos.ExchangeTest` reopens the

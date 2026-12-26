@@ -19,10 +19,11 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.quorumkit.abd.Abd;
+import org.quorumkit.abd.Store;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
+import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
-import org.quorumkit.paxos.Store;
 import org.quorumkit.raft.Raft;
 import org.quorumkit.shop.Cashiers.InterruptedSaleException;
 import org.quorumkit.shop.Cashiers.SaleUnknownException;
@@ -48,10 +49,9 @@ class CheckoutTest {
     var printer = new ReceiptPrinter();
     try (var sign =
             Abd.singleWriter("sign", 1, 0)
-                .createClient(
-                    0, org.quorumkit.abd.Store.inMemory(), "Steve", Codec.utf8(), network);
+                .createClient(0, Store.inMemory(), "Steve", Codec.utf8(), network);
         var orders =
-            Paxos.majority("orders", 1).createClient(0, Store.memory(), Till.machine(), network);
+            Paxos.majority("orders", 1).createClient(0, Journal.memory(), Till.machine(), network);
         var returns = Raft.inMemory("returns").open(Till.machine());
         var otherSign = Raft.inMemory("other").open(names)) {
       var sales = new Checkout(sign::read, Cashiers.orders(orders), printer::printOnce);
@@ -188,7 +188,7 @@ class CheckoutTest {
 
     var second = new SlowTill();
     var shop = Paxos.majority("orders", 1);
-    try (var orders = shop.createClient(0, Store.memory(), second.machine(), new ShopNetwork())) {
+    try (var orders = shop.createClient(0, Journal.memory(), second.machine(), new ShopNetwork())) {
       trial.run(second, Cashiers.orders(orders));
     }
   }

@@ -23,7 +23,7 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
   default int packetLimit() {
     int extra = Header.overhead(this);
     if (checkpointFormat().isEmpty()) {
-      return Paxos.MAX_IMAGE_BYTES - 3 + extra;
+      return Paxos.MAX_PACKET_BYTES + extra;
     }
 
     // Allow both names, a checkpoint identity and the range of this page.
@@ -31,8 +31,8 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
   }
 
   /// Choose checkpoint storage for a new group. Use the same name and [StateMachine#snapshotsWith]
-  /// codec at every peer. Include all receipts needed to answer retries. This group has its own
-  /// disk and packet formats. Keep existing full logs on their original format.
+  /// codec at every peer. Include all receipts needed to answer retries. Each record names the
+  /// format chosen at creation.
   ///
   /// @param format nonblank UTF-8 name for the state encoding, up to 255 bytes
   /// @return a group ready to use [Replica#saveCheckpoint]
@@ -51,7 +51,7 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
   /// @return a client ready to serve calls and packets
   /// @throws IOException if opening or saving the disk failed
   default <S, C, R> Client<S, C, R> createClient(
-      int peer, Store store, StateMachine<S, C, R> machine, Transport transport)
+      int peer, Journal store, StateMachine<S, C, R> machine, Transport transport)
       throws IOException {
     return Service.start(this, peer, machine, transport, rule -> create(peer, store, rule));
   }
@@ -68,9 +68,9 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
   /// @param transport authenticated routes for this group
   /// @return a client ready to serve calls and packets
   /// @throws IOException if opening or reading the disk failed
-  /// @throws IllegalStateException for a missing, damaged or foreign image
+  /// @throws IllegalStateException for a missing, damaged or foreign journal
   default <S, C, R> Client<S, C, R> reopenClient(
-      int peer, Store store, StateMachine<S, C, R> machine, Transport transport)
+      int peer, Journal store, StateMachine<S, C, R> machine, Transport transport)
       throws IOException {
     return Service.start(this, peer, machine, transport, rule -> reopen(peer, store, rule));
   }
@@ -87,8 +87,8 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
   /// @return a new follower owned by this thread
   /// @throws IOException if the disk cannot be locked, read or written
   /// @throws IllegalArgumentException if the peer is outside the group
-  /// @throws IllegalStateException if the store is in use or already has an image
-  default <S, C, R> Replica<S, C, R> create(int peer, Store store, StateMachine<S, C, R> machine)
+  /// @throws IllegalStateException if the journal is in use or already has a base
+  default <S, C, R> Replica<S, C, R> create(int peer, Journal store, StateMachine<S, C, R> machine)
       throws IOException {
     return new Replica<>(this, peer, store, machine, /* create= */ true);
   }
@@ -105,9 +105,9 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
   /// @return a follower owned by this thread
   /// @throws IOException if the disk cannot be locked or read
   /// @throws IllegalArgumentException if the peer is outside the group
-  /// @throws IllegalStateException if the store is in use or its image is missing, damaged or
-  ///   belongs to another peer or group
-  default <S, C, R> Replica<S, C, R> reopen(int peer, Store store, StateMachine<S, C, R> machine)
+  /// @throws IllegalStateException if the journal is in use, missing, damaged or belongs to another
+  ///   peer or group
+  default <S, C, R> Replica<S, C, R> reopen(int peer, Journal store, StateMachine<S, C, R> machine)
       throws IOException {
     return new Replica<>(this, peer, store, machine, /* create= */ false);
   }

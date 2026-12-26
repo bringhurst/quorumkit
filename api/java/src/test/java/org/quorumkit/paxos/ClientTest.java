@@ -74,19 +74,19 @@ class ClientTest {
     var network = new Network();
     var sign = Abd.singleWriter("sign", 1, 0);
     var shop = Paxos.majority("orders", 2);
-    var disk = Store.memory();
+    var disk = Journal.memory();
 
     try (var door =
         sign.createClient(0, org.quorumkit.abd.Store.inMemory(), "Moon", Codec.utf8(), network)) {
       assertThrows(
           IllegalStateException.class, () -> shop.reopenClient(0, disk, Till.machine(), network));
       try (var a = shop.createClient(0, disk, Till.machine(), network);
-          var b = shop.createClient(1, Store.memory(), Till.machine(), network);
+          var b = shop.createClient(1, Journal.memory(), Till.machine(), network);
           var callers = Executors.newVirtualThreadPerTaskExecutor()) {
         assertEquals(shop, a.group());
         assertThrows(
             IllegalStateException.class,
-            () -> shop.createClient(0, Store.memory(), Till.machine(), network));
+            () -> shop.createClient(0, Journal.memory(), Till.machine(), network));
         assertThrows(TimeoutException.class, () -> a.submit(BO, Duration.ZERO));
 
         network.dropNext.set(true);
@@ -104,7 +104,7 @@ class ClientTest {
   @Test
   void aManagedCashierRestoresTheSameReceipts() throws Exception {
     var shop = Paxos.majority("orders", 1).withCheckpoints("till/1");
-    var disk = Store.memory();
+    var disk = Journal.memory();
     try (var a = shop.create(0, disk, Till.machine())) {
       a.prepare();
       a.submit(ADA);
@@ -123,9 +123,9 @@ class ClientTest {
   void losingTheAssignedSlotNeverHandsAdaBosReceipt() throws Exception {
     var shop = Paxos.majority("orders", 3);
     var network = new Network();
-    try (var a = shop.createClient(0, Store.memory(), Till.machine(), network);
-        var b = shop.createClient(1, Store.memory(), Till.machine(), network);
-        var c = shop.createClient(2, Store.memory(), Till.machine(), network);
+    try (var a = shop.createClient(0, Journal.memory(), Till.machine(), network);
+        var b = shop.createClient(1, Journal.memory(), Till.machine(), network);
+        var c = shop.createClient(2, Journal.memory(), Till.machine(), network);
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       assertEquals(100, a.readWithQuorum().balance());
       network.mute = 0;
@@ -148,8 +148,8 @@ class ClientTest {
   void aLostVoteReplyCanLeaveAnOrderChosen() throws Exception {
     var shop = Paxos.majority("orders", 2);
     var network = new Network();
-    var disk = Store.memory();
-    try (var b = shop.createClient(1, Store.memory(), Till.machine(), network)) {
+    var disk = Journal.memory();
+    try (var b = shop.createClient(1, Journal.memory(), Till.machine(), network)) {
       try (var a = shop.createClient(0, disk, Till.machine(), network)) {
         assertEquals(100, a.readWithQuorum().balance());
         network.mute = 1;
@@ -172,28 +172,28 @@ class ClientTest {
   void anOrderCanExpireWhileTheCashierWaitsForPromises() throws Exception {
     var shop = Paxos.majority("orders", 2);
     var network = new Network();
-    try (var a = shop.createClient(0, Store.memory(), Till.machine(), network)) {
+    try (var a = shop.createClient(0, Journal.memory(), Till.machine(), network)) {
       assertThrows(TimeoutException.class, () -> a.submit(ADA, SHORT));
-      try (var b = shop.createClient(1, Store.memory(), Till.machine(), network)) {
+      try (var b = shop.createClient(1, Journal.memory(), Till.machine(), network)) {
         assertEquals(new Receipt(BO, 99), a.submit(BO));
         assertEquals(99, b.readWithQuorum().balance());
       }
     }
   }
 
-  private static final class SlowDisk implements Store {
-    final Store disk = Store.memory();
+  private static final class SlowDisk implements Journal.Storage {
+    final Journal.Storage disk = Journal.memory();
     final CountDownLatch saving = new CountDownLatch(1);
     final CountDownLatch resume = new CountDownLatch(1);
     int saves;
 
     @Override
-    public Optional<byte[]> load() throws IOException {
+    public Optional<Journal.Contents> load() throws IOException {
       return disk.load();
     }
 
     @Override
-    public void save(byte[] image) throws IOException {
+    public void save(Journal.Cursor next, byte[] data) throws IOException {
       // Creation and the first promise precede the vote for Ada.
       if (++saves == 3) {
         saving.countDown();
@@ -206,7 +206,7 @@ class ClientTest {
           throw new IOException(interrupted);
         }
       }
-      disk.save(image);
+      disk.save(next, data);
     }
   }
 
@@ -216,9 +216,9 @@ class ClientTest {
     var network = new Network();
     var disk = new SlowDisk();
     var replies = new ArrayBlockingQueue<Step.Packet>(520);
-    try (var a = shop.create(0, Store.memory(), Till.machine());
+    try (var a = shop.create(0, Journal.memory(), Till.machine());
         var b = shop.createClient(1, disk, Till.machine(), network);
-        var c = shop.create(2, Store.memory(), Till.machine())) {
+        var c = shop.create(2, Journal.memory(), Till.machine())) {
       network.bind("orders", 0, (sender, bytes) -> replies.offer(new Step.Packet(0, bytes)));
       network.bind("orders", 2, (sender, bytes) -> replies.offer(new Step.Packet(2, bytes)));
       var inbox = network.routes.get(new Route("orders", 1));
@@ -290,8 +290,8 @@ class ClientTest {
   void closeWakesTheCallerAndReleasesTheRoute() throws Exception {
     var shop = Paxos.majority("orders", 2);
     var network = new Network();
-    var a = shop.createClient(0, Store.memory(), Till.machine(), network);
-    try (var b = shop.createClient(1, Store.memory(), Till.machine(), network);
+    var a = shop.createClient(0, Journal.memory(), Till.machine(), network);
+    try (var b = shop.createClient(1, Journal.memory(), Till.machine(), network);
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       assertEquals(100, a.readWithQuorum().balance());
       network.mute = 0;
@@ -313,19 +313,19 @@ class ClientTest {
   void theDiskCanFailAfterSavingTheSale() throws Exception {
     var shop = Paxos.majority("orders", 1);
     var network = new Network();
-    var disk = Store.memory();
+    var disk = Journal.memory();
     var failing =
-        new Store() {
+        new Journal.Storage() {
           private int saves;
 
           @Override
-          public Optional<byte[]> load() throws IOException {
+          public Optional<Journal.Contents> load() throws IOException {
             return disk.load();
           }
 
           @Override
-          public void save(byte[] image) throws IOException {
-            disk.save(image);
+          public void save(Journal.Cursor next, byte[] data) throws IOException {
+            disk.save(next, data);
             if (++saves == 3) {
               throw new IOException("Lost disk reply");
             }
@@ -350,8 +350,8 @@ class ClientTest {
     var shop = Paxos.majority("orders", 2);
     var network = new Network();
     var till = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
-    var disk = Store.memory();
-    try (var a = shop.createClient(0, Store.memory(), till, network)) {
+    var disk = Journal.memory();
+    try (var a = shop.createClient(0, Journal.memory(), till, network)) {
       try (var b = shop.createClient(1, disk, till, network)) {
         assertEquals(shop, b.group());
         for (long i = 1; i <= 257; ++i) {
@@ -370,7 +370,7 @@ class ClientTest {
   void anOversizedOrderNeverReachesTheLog() throws Exception {
     var shop = Paxos.majority("orders", 1);
     var names = StateMachine.returningNewState("Moon", Codec.utf8(), (before, after) -> after);
-    try (var peer = shop.createClient(0, Store.memory(), names, new Network())) {
+    try (var peer = shop.createClient(0, Journal.memory(), names, new Network())) {
       assertThrows(IllegalArgumentException.class, () -> peer.submit("a".repeat(1025)));
       assertEquals("Moon", peer.readWithQuorum());
       assertEquals("", peer.submit(""));
