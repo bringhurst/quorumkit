@@ -379,6 +379,77 @@ eight votes at 77 bytes each. The checkpoint stays in place. List the
 same majorities by name with `PaxosNamedRepeat` and `PaxosNamedReplace`.
 Where do the extra 43 bytes per batch show up?
 
+## How much does B write to the directory?
+
+B has eight votes above an 8 MiB till. A asks B for one more vote.
+Count 182 bytes for the batch and 67 for `current`. Will a retry touch
+either file? What if the segment is full?
+
+```sh
+cmake --build build-perf --target paxos_disk --parallel 4
+disk=./build-perf/benchmarks/paxos_disk
+for call in promise vote marker repeat replace rotate checkpoint; do
+  "$disk" "$call" 8 1024 8388608 counts
+done
+"$disk" rotate 65536 1024 8388608 counts
+"$disk" checkpoint 65536 1024 8388608 counts
+```
+
+[Run one case per process](paxos_disk.cpp). The arguments give the
+call, number of live votes, cut, till size in bytes and quorum policy.
+Use `sets` to name the same majorities. A cut of zero selects a full
+log. Choose a local filesystem with room for two copies and point
+`TMPDIR` at it. Each case makes 100 fresh directories.
+
+- **Setup** writes and syncs the fixture and opens B. For a new base
+  with a checkpoint, A asks B for a copy. Hold up A's fetch.
+- **Call** times the same operation as the in-memory cases above.
+  `rotate` fills the segment with 65,536 promises during setup. Time
+  a vote for the last order at the new ballot. For a full log, time
+  the next promise. `checkpoint` closes one more slot. After the call,
+  fetch the page A was waiting for. Check the next page of votes too
+  if a checkpoint interrupted a long report.
+- **Restart** opens the directory with a new owner, syncs it, reads
+  `current`, checks the base and replays every published batch. Check
+  the cut and promise. The OS can serve reads from cache.
+
+Here is one Release run on an Apple M3 with APFS on an SSD. The three
+voters use count quorums. Each till holds 8 MiB at slot 1,024. Times
+are in milliseconds. The two numbers in each pair are the 50th and
+99th samples in order of elapsed time.
+
+| Call | Votes | Written bytes | File / directory syncs | Call p50 / p99 | Restart bytes | Restart p50 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Promise | 8 | 172 | 2 / 1 | 11.17 / 16.59 | 8,389,568 | 108.47 / 134.98 |
+| Vote | 8 | 249 | 2 / 1 | 11.22 / 29.13 | 8,389,645 | 117.58 / 239.31 |
+| Marker | 8 | 189 | 2 / 1 | 11.27 / 42.24 | 8,389,585 | 161.21 / 323.49 |
+| Repeat | 8 | 0 | 0 / 0 | 0.015 / 0.042 | 8,389,463 | 204.94 / 299.61 |
+| Replace | 8 | 960 | 4 / 2 | 20.36 / 59.66 | 8,390,289 | 227.37 / 316.55 |
+| Rotate | 8 | 8,389,463 | 3 / 2 | 113.60 / 222.77 | 8,389,463 | 155.56 / 464.23 |
+| Checkpoint | 8 | 8,389,378 | 3 / 2 | 211.51 / 317.93 | 8,389,378 | 223.38 / 308.33 |
+| Rotate | 65,536 | 13,959,343 | 3 / 2 | 186.98 / 437.29 | 13,959,343 | 217.92 / 527.18 |
+| Checkpoint | 65,536 | 13,959,258 | 3 / 2 | 213.80 / 584.65 | 13,959,258 | 205.80 / 560.70 |
+
+The 64-byte order costs 3.89 times its size in file writes. A rotation
+pays for every open vote at 85 bytes apiece. The next checkpoint saves
+85 bytes by closing one slot. A takeover writes `current` twice. A
+restart reads it once.
+
+`encoded` counts batch or base bytes. `written` includes each publication.
+[Count successful writes](../tests/support/journal/calls.cpp) and charge
+those bytes to `synced` after the file sync succeeds. Files use
+`F_FULLFSYNC` on macOS and `fsync` on Linux. Directories use `fsync`.
+These counts stop at the system calls. The filesystem and drive can
+write more data internally.
+
+`peak_kib` covers the whole process, including fixture construction.
+`elapsed_s` spans the 100 trials, including cleanup. For the full window,
+rotation took 89.82 seconds and peaked at 101,536 KiB. Setup alone took
+344 ms at the median. The checkpoint run took 73.07 seconds and peaked
+at 95,392 KiB. Read `setup`, `call` and `restart` percentiles in
+nanoseconds in the output. Repeat on your target disk under its usual
+load. CI saves a small set of these runs in `disk.txt`.
+
 ## Compare runs
 
 [Open the benchmark history](https://quorumkit.org/docs/benchmarks/)
@@ -386,7 +457,7 @@ for up to 100 measured commits on `master`. Open a row to see the times
 and commit links. [Download the data](https://quorumkit.org/benchmarks.json)
 in nanoseconds per operation.
 
-CI runs each case five times. The job summary compares median wall times
+CI runs each in-memory case five times. The job summary compares median wall times
 with the latest cached run on `master`. A cache miss skips the comparison.
 The published history survives cache eviction. Only pushes to `master`
 add measurements.

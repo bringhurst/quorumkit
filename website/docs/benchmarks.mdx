@@ -75,6 +75,18 @@ point on a chart, Linux CI runs that case five times and takes the
 middle time. The charts keep up to 100 measured commits on `master`.
 A rerun replaces the earlier measurement for that commit.
 
+## What does B pay for a file sync?
+
+A 64-byte order with a checkpoint adds 182 bytes to B's journal and
+67 bytes to publish the new end. The directory owner syncs two files
+and one directory. Drop the reply. How many syncs does the retry need?
+
+[Run the disk cases](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-much-does-b-write-to-the-directory)
+or open `disk.txt` in the artifact below. Look for `repeat`. Both sync
+counts fall to zero. Try `rotate` to fill the segment and make B write
+the till again. Each case times setup, the call and restart separately.
+The charts above use in-memory stores.
+
 Shared runners vary. Before blaming a change, [run the benchmark locally](https://github.com/bringhurst/quorumkit/tree/master/benchmarks)
 on the same machine with the same build flags. Find the raw results in the
 `native-benchmarks` artifact on the [workflow run](https://github.com/bringhurst/quorumkit/actions/workflows/benchmarks.yml).
