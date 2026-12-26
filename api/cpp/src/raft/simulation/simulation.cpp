@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "../../instance.hpp"
 #include "../../simulation/network.hpp"
 #include "schedule.hpp"
 
@@ -21,7 +22,7 @@ bool ValidTimeout(uint64_t ms) { return ms > 0 && ms <= 60000; }
 }  // namespace
 
 struct quorumkit_raft_simulation {
-  const uint64_t group = quorumkit::simulation::NewGroup();
+  const uint64_t group = quorumkit::NewInstance();
   Schedule schedule;
   std::string command;
   bool stopped = false;
