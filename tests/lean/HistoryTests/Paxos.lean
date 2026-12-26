@@ -40,6 +40,12 @@ example : propose group 5 [⟨1, 5, none⟩, ⟨1, 5, none⟩] "Steve" = none :=
 example : propose group 6 replies "Steve" = none := by decide
 example : propose group 5 (⟨4, 5, some ⟨4, "Bo"⟩⟩ :: replies) "Steve" = none := by decide
 
+-- A and B suffice. A third row still has to tell a possible story.
+example : propose group 5 (⟨1, 5, none⟩ :: replies) "Steve" = none := by decide
+example : propose group 5 (⟨3, 5, some ⟨0, "Bo"⟩⟩ :: replies) "Steve" = none := by decide
+example : propose group 5 (⟨3, 5, some ⟨5, "Bo"⟩⟩ :: replies) "Steve" = none := by decide
+example : propose group 5 (⟨3, 5, some ⟨6, "Bo"⟩⟩ :: replies) "Steve" = none := by decide
+
 example : learned group ada [(1, ada), (1, ada), (4, ada), (2, bo), (3, ⟨5, "Ada"⟩)] = false := by decide
 example : learned group ada [(1, ada), (2, ada)] = true := by decide
 

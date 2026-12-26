@@ -55,6 +55,13 @@ ballot for one name in the drawing. Nobody else may use that number.
    voted, it can use the name it drew. Each acceptor checks its promise
    and saves its vote before replying.
 
+What if B answers twice? Keep one reply from each authenticated sender.
+[The proposer][proposer] checks the whole table in `Promise.validBatch`.
+A second row from B fails the check even if the other rows give C a
+quorum. Each vote must come from an earlier ballot. B can vote again
+before C gets the reply. See `Reached.valid_batch` in [the step proof][steps]
+for why B's original reply still passes.
+
 A quorum of saved votes for the same proposal *chooses* the winner.
 A [learner] can announce the result once it sees enough matching replies.
 The power can fail between those two events. That's how Ada can win

@@ -88,8 +88,7 @@ including those outside the first complete prepare set. -/
 def Checked.propose (policy : Checked) (ballot : Ballot) (replies : List (Promise α)) (fresh : α) :
     Option (Vote α) :=
   let group := policy.group
-  let current := replies.all fun r => r.ballot == ballot && group.peers.contains r.peer
-  if ballot != 0 && current && group.covers group.prepares (replies.map Promise.peer) then
+  if Promise.validBatch group.peers ballot replies && group.covers group.prepares (replies.map Promise.peer) then
     let best := highest (replies.filterMap Promise.accepted)
     some ⟨ballot, (best.map Vote.value).getD fresh⟩
   else none

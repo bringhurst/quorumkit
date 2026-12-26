@@ -139,6 +139,42 @@ theorem recorded (p : Peer) : Recorded (state.logs p) := by
       · simpa [vote, same] using ih
     | freeze | restart => exact ih
 
+private theorem member {p b image} (sent : (b, image) ∈ (state.logs p).promises) : p ∈ group.peers := by
+  induction run with
+  | start => contradiction
+  | step prior event ih =>
+    cases event with
+    | promise peer _ _ inside _ _ =>
+      by_cases here : p = peer
+      · exact here.symm ▸ inside
+      · exact ih (by simpa [promise, here] using sent)
+    | issue | accept =>
+      apply ih
+      simp only [vote] at sent
+      split at sent
+      · subst p
+        exact sent
+      · exact sent
+    | freeze | restart => exact ih sent
+
+/-- C may receive B's promise long after B has voted again. Check the
+image B sent. Each slot still passes the proposer's admission rule. -/
+theorem valid_batch {b : Ballot} {rows : Replies α} (positive : b ≠ 0)
+    (distinct : (rows.map Prod.fst).Nodup) (sent : state.Genuine b rows) (s : Slot) :
+    Promise.validBatch group.peers b (project rows b s) = true := by
+  refine valid_batch_iff.mpr ⟨positive, ?_, ?_⟩
+  · simpa [project, Function.comp_def] using distinct
+
+  intro reply present
+  obtain ⟨⟨p, image⟩, row, rfl⟩ := List.mem_map.mp present
+  have promised := sent (p, image) row
+  have recorded := run.recorded p
+  refine ⟨rfl, run.member promised, ?_⟩
+
+  intro v found
+  obtain ⟨saved, lower⟩ := (recorded.report promised).origin s v found
+  exact ⟨recorded.nonzero saved, lower⟩
+
 /-- A delayed promise cannot change an active leader's table. A new
 prepare has to raise its local promise first. -/
 theorem frozen {p b rows} (leader : state.phase p = .leading b rows) : state.Genuine b rows := by

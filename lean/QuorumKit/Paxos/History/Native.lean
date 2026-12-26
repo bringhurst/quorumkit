@@ -76,6 +76,13 @@ private def lookupVote (vote : Vote Peer) : Vote α :=
 def lookupPromise (reply : Promise Peer) : Promise α :=
   ⟨reply.peer, reply.ballot, reply.accepted.map (lookupVote command)⟩
 
+/-- Replacing peer numbers with commands preserves every admission check. -/
+private theorem lookup_batch (members : List Peer) (b : Ballot) (rows : List (Promise Peer)) :
+    Promise.validBatch members b (rows.map (lookupPromise command)) = Promise.validBatch members b rows := by
+  simp only [Promise.validBatch, lookupPromise, lookupVote, List.map_map, Function.comp_def,
+    List.all_map, Option.all_map]
+  rfl
+
 private theorem lookup_answers (answers : Array (Promise Peer)) :
     (answers.toList.map (lookupPromise command)).filterMap Promise.accepted =
       (answers.toList.filterMap Promise.accepted).map (lookupVote command) := by
@@ -110,7 +117,7 @@ theorem select_command (size prepares accepts ballot : UInt64) (answers : Array 
     exact (impossible (UInt64.le_trans success small)).elim
   | some vote =>
     -- The two quorums count the same peers. Only the payload changes.
-    simp only [propose, lookup, highest_lookup, List.all_map, List.map_map,
+    simp only [propose, lookup, highest_lookup, lookup_batch, List.map_map,
       Function.comp_def, lookupPromise]
     simp only [propose] at issued
     split at issued
@@ -136,7 +143,7 @@ theorem select_family_command (policy : Families.Checked) (ballot : UInt64)
     exact (impossible (UInt64.le_trans success small)).elim
   | some vote =>
     simp only [Families.propose, dite_eq_left policy.valid, Families.Checked.propose, lookup,
-      highest_lookup, List.all_map, List.map_map, Function.comp_def, lookupPromise]
+      highest_lookup, lookup_batch, List.map_map, Function.comp_def, lookupPromise]
     simp only [Families.Checked.propose] at issued
     split at issued
     · rename_i enough

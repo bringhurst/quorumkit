@@ -77,11 +77,8 @@ def report (replies : List (Promise α)) (peer : Peer) : Option (Vote α) :=
 /-- Keep one authenticated answer per voter for this round. Check the
 whole certificate before looking for a candidate. -/
 def Quorums.prepared (q : Quorums) (round : Ballot) (replies : List (Promise α)) : Bool :=
-  let peers := replies.map Promise.peer
-  q.valid && round != 0 && decide peers.Nodup &&
-    (replies.all fun r => r.ballot == round && q.classic.peers.contains r.peer &&
-      r.accepted.all (fun v => v.ballot != 0 && v.ballot < round)) &&
-    q.classic.prepareCount ≤ q.classic.count peers
+  q.valid && Promise.validBatch q.classic.peers round replies &&
+    q.classic.prepareCount ≤ q.classic.count (replies.map Promise.peer)
 
 variable [DecidableEq α]
 
