@@ -31,6 +31,7 @@ quorumkit_paxos_learned
 quorumkit_paxos_next_ballot
 quorumkit_paxos_plan_save
 quorumkit_paxos_prepare
+quorumkit_paxos_prepare_full
 quorumkit_paxos_ring_advance
 quorumkit_paxos_ring_complete
 quorumkit_paxos_ring_notice

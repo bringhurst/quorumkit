@@ -134,6 +134,7 @@ static void all_quorums(void) {
       const quorumkit_paxos_configuration group = {5, prepare, accept};
       assert(quorumkit_paxos_valid(group) == (prepare + accept > 5));
       if (prepare + accept <= 5) {
+        assert(!quorumkit_paxos_prepare_full(group, prepare));
         continue;
       }
 
@@ -145,6 +146,10 @@ static void all_quorums(void) {
             replies[count++] = (quorumkit_paxos_promise){id - 1, 6, id};
           }
         }
+
+        // Close the table on the first quorum. Selection also works
+        // with a larger set of distinct promises.
+        assert(quorumkit_paxos_prepare_full(group, count) == (count == prepare));
 
         uint64_t source = UINT64_MAX;
         assert(quorumkit_paxos_select(group, 6, replies, count, &source) == (count >= prepare));
@@ -218,7 +223,14 @@ int main(void) {
   assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){0, 0, 0}));
   assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){65, 33, 33}));
   assert(!quorumkit_paxos_valid((quorumkit_paxos_configuration){3, UINT64_MAX, 1}));
-  assert(quorumkit_paxos_learned((quorumkit_paxos_configuration){64, 64, 1}, UINT64_C(1) << 63));
+
+  const quorumkit_paxos_configuration all = {64, 64, 1};
+  assert(!quorumkit_paxos_prepare_full((quorumkit_paxos_configuration){0, 0, 0}, 0));
+  assert(!quorumkit_paxos_prepare_full((quorumkit_paxos_configuration){65, 33, 33}, 33));
+  assert(!quorumkit_paxos_prepare_full(all, 63));
+  assert(quorumkit_paxos_prepare_full(all, 64));
+  assert(!quorumkit_paxos_prepare_full(all, UINT64_MAX));
+  assert(quorumkit_paxos_learned(all, UINT64_C(1) << 63));
 
   assert(!quorumkit_paxos_prepare(8, 8));
 
