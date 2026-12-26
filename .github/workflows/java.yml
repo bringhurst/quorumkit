@@ -28,7 +28,7 @@ jobs:
       - name: Install the packet and storage build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libprotobuf-dev libssl-dev protobuf-compiler
+          sudo apt-get install -y ninja-build libprotobuf-dev libssl-dev protobuf-compiler python3-venv
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -48,6 +48,8 @@ jobs:
           mv "$stage" "$sdk"
 
           ./test-guide.sh "$sdk"
+      - name: Pass two ABD disks between all five languages
+        run: ./tests/interop/abd/test.sh "$RUNNER_TEMP/sdk"
       - name: Save test and analysis reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

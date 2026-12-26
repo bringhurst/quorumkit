@@ -15,3 +15,13 @@ Pick a language below to follow the vote or run the whole shop.
 [Build the SDK](../website/docs/how-to/build-and-test.md) from the same
 checkout as your application binding. Each language keeps its own examples.
 Find the [Lean programs](../lean/examples/) beside the rules they run.
+
+## Can another host finish a write?
+
+[Pass two ABD disks between all five languages](../website/docs/abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
+Each host reopens the same register and delivers a packet from the last
+host. Follow the [C peer](c/include/quorumkit/abd/register.h) through
+[C++](cpp/include/quorumkit/abd/register.hpp),
+[Java](java/src/main/java/org/quorumkit/abd/Register.java),
+[Python](python/src/quorumkit/abd/_register.py) and
+[Rust](rust/src/abd/register.rs).

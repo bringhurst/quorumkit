@@ -189,6 +189,34 @@ Bo keeps that pair through the second trip. `Group.acknowledged` asks
 whether B and C have saved that tag or a later one. Give B the initial
 tag in its answer. Why does that raise `ValueError`?
 
+## Can Rust reopen a sign last used by C?
+
+A acknowledges B's second write. B shuts down before the reply arrives.
+Reopen B in Rust and start a third write. Can the old reply finish it?
+
+Build and move the [Java SDK](https://github.com/bringhurst/quorumkit/tree/master/api/java#can-the-shop-move-to-another-machine).
+Keep `shop` from that example. From the repository root, with Python 3.11
+or later, `venv`, pip and Rust 1.85 or later, run:
+
+```sh
+./tests/interop/abd/test.sh "$shop/sdk"
+```
+
+```text
+Python -> C++ -> C -> Rust -> Java -> Python: tag (5, 1)
+```
+
+Follow [the Rust writer](https://github.com/bringhurst/quorumkit/blob/master/tests/interop/abd/write.rs).
+A's acknowledgment names request `(1, 2)`. B still needs a reply for
+`(1, 3)`. It retries the same copy of all 65,536 bytes. Java delivers
+that copy to A, reads it back and starts a write of zero bytes.
+What will Python read after the last restart?
+
+[The test](https://github.com/bringhurst/quorumkit/blob/master/tests/interop/abd/handoff.py)
+checks both disk images and the packet left at each handoff. It closes
+one host before opening the next. For a power cut during a save, try
+[the two cuts in C](#can-a-one-door-shop-reply-right-away).
+
 ## Take a door offline in C++
 
 What if Bo loses power after painting B? Open [the interrupted read][reader].
