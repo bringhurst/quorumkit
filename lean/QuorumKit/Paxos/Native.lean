@@ -18,6 +18,13 @@ def group (size prepares accepts : UInt64) : Configuration :=
 def valid (size prepares accepts : UInt64) : Bool :=
   validCounts size.toNat prepares.toNat accepts.toNat
 
+/-- Reserve one row per voter at its first reply. Close the table
+as soon as it fills. Wait for the last page of every row before
+selecting a value. -/
+@[export quorumkit_lean_paxos_prepare_full]
+def prepareFull (size prepares accepts rows : UInt64) : Bool :=
+  valid size prepares accepts && rows == prepares
+
 @[export quorumkit_lean_paxos_next_ballot]
 def nextBallot (size peer floor : UInt64) : Ballot :=
   Ballot.next size.toNat peer.toNat floor
