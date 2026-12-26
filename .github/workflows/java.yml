@@ -48,10 +48,11 @@ jobs:
           mv "$stage" "$sdk"
 
           ./test-guide.sh "$sdk"
-      - name: Run three Python voters against the same SDK
+      - name: Run the Python and Rust voter groups against the same SDK
         run: |
           test -f "$RUNNER_TEMP/sdk/lib/libquorumkit_raft_peer.so"
           ./api/python/test.sh "$RUNNER_TEMP/sdk/lib"
+          ./api/rust/test.sh "$RUNNER_TEMP/sdk/lib"
       - name: Pass two ABD disks between all five languages
         run: ./tests/interop/abd/test.sh "$RUNNER_TEMP/sdk"
       - name: Save test and analysis reports

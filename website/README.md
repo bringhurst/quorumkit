@@ -60,7 +60,9 @@ with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` adds both three-process runs to
 these tests. Use Python 3.11 or newer for the launcher. From the
 repository root, run `./api/python/test.sh build/sdk/lib` and
 `./api/rust/test.sh build/sdk/lib` with the SDK from either guide.
-These scripts check the examples against the packaged wheel and crate.
+Both scripts use `tests/install/guide.sh` to match each program to its
+source and expected output. They run the examples from the packaged
+wheel and crate. Use the braft SDK to include the three-process runs.
 
 ### Run the Java guide
 

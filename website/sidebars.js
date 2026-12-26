@@ -11,6 +11,7 @@ const raft = section('Raft', [
     'raft/vote',
     'raft/processes',
     'raft/python-replay',
+    'raft/rust-replay',
     'java/lost-leader',
     'java/restart',
   ]),

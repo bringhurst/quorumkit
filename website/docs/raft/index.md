@@ -56,7 +56,7 @@ what each leader could have learned from earlier terms.
 | Can B vote twice after a restart? | [Recover a vote in C](./vote.md) |
 | When does A become leader? | [Run an election in C++](../tutorials/first-replica.md) |
 | How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
-| How far should a restarted voter replay? | [Read through a receipt in Rust](./rust.md) |
+| How far should a restarted voter replay? | [Read through a receipt in Rust](./rust-replay.md) |
 | Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
 | Can I run three voters in one process? | [Count sales in Python](./python-replay.md) or [rename the Moon in Java](../java/lost-leader.md) |
 | How do three processes talk? | [Follow a request between voters](./processes.md) |

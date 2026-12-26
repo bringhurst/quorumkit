@@ -20,22 +20,7 @@ python="${work}/shop/bin/python"
 "${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
 cp examples/*.py tests/test_*.py "${work}"
 
-# Run the programs readers copy from the guides.
-for lesson in raft/python:one:1 raft/python:peer:2 raft/python-replay:till:1 abd/python:doors:1; do
-  IFS=: read -r page program number <<< "${lesson}"
-  guide="../../website/docs/${page}.md"
-
-  for lang in python text; do
-    awk -v lang="${lang}" -v example="${number}" '
-      $0 == "```" lang { show = (++seen == example); next }
-      $0 == "```" { show = 0 }
-      show { print }
-    ' "${guide}" > "${work}/${program}.${lang}"
-  done
-
-  cmp "${work}/${program}.python" "examples/${program}.py"
-  [[ -s "${work}/${program}.text" ]]
-done
+../../tests/install/guide.sh python "${work}"
 
 cd "${work}"
 "${python}" -I -Werror -m unittest discover -v

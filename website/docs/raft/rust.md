@@ -1,131 +1,187 @@
 ---
 sidebar_label: Rust
-description: Take an order in Rust, crash the leader and use a receipt to wait for replay in a Raft simulation.
+description: Run one Raft voter in a Rust simulation and three voters in separate processes with their own logs.
 ---
 
-# Rust: How far should a restarted till replay?
+import RaftSdk from '@site/src/components/RaftSdk.mdx'
 
-Ada pays $3. The cashier hands her a receipt and loses power. Bo pays
-$2 at the next till. When we plug the first till back in, how can we
-ask it to show a balance that includes Bo's order?
+# Rust: Who owns the old name?
 
-## Borrow a cashier
+Ada wants a receipt that says what the Moon was called before she
+renamed it *Steve*. Can we give her the old name and keep the new one
+on the sign?
 
-Open the shop with a zero balance and a rule for each sale. The rule
-gets a mutable reference to one voter's total and the price on the
-order. Its return value goes on the receipt.
+## Getting started {#run-the-shop}
 
-```rust
-//! Ada pays $3. Will the next leader remember the sale?
+<RaftSdk />
 
-use quorumkit::raft::{Error, Simulation};
-
-fn sell(total: &mut i64, price: i64) -> String {
-    *total += price;
-    format!("Paid ${price}")
-}
-
-fn main() -> Result<(), Error> {
-    let mut shop = Simulation::new(0, sell)?;
-    let mut leader = shop.wait_for_leader()?;
-    let ada = leader.submit(3)?;
-    println!("{}", ada.result);
-    println!("Total: {}", leader.read_with_quorum()?);
-
-    let stopped = leader.crash()?;
-    let mut replacement = shop.wait_for_leader()?;
-    println!("After the election: {}", replacement.read_with_quorum()?);
-
-    let bo = replacement.submit(2)?;
-    let mut cashier = shop.restart(&stopped)?;
-    println!("After replay: {}", cashier.read_at_least(bo.position)?);
-    Ok(())
-}
-```
-
-## Run the shop
-
-Use Rust 1.85 or later with the [native build tools](../how-to/build-and-test.md).
-Build the SDK and the crate from the same checkout. From the repository
-root on Linux or macOS:
+Use Rust 1.85 or newer. Build the crate and SDK from the same checkout.
+Keep the libraries together. Tell the linker and loader where to find
+them. Run the rest of the commands in this shell at the repository root:
 
 ```sh
-cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build --parallel 4
-cmake --install build --prefix "$PWD/build/sdk"
-
 export LIBRARY_PATH="$PWD/build/sdk/lib"
 if [[ $(uname) == Darwin ]]; then
   export DYLD_LIBRARY_PATH="$LIBRARY_PATH"
 else
   export LD_LIBRARY_PATH="$LIBRARY_PATH"
 fi
+```
 
-cargo run --quiet --manifest-path api/rust/Cargo.toml --example till
+## One voter on one machine
+
+[one.rs][one] opens a shop with one voter, a log in memory and a virtual
+clock. The voter owns a `String`. `mem::replace` moves the new name
+onto the sign. Where does the old one go?
+
+```rust
+//! What was the Moon called before Steve?
+
+use quorumkit::raft::{Error, Simulation};
+use std::mem;
+
+fn main() -> Result<(), Error> {
+    let mut shop = Simulation::seeded(1, 42, String::from("Moon"), mem::replace)?;
+    let mut leader = shop.wait_for_leader()?;
+
+    let receipt = leader.submit("Steve")?;
+    println!("Before: {}", receipt.result);
+    println!("After: {}", leader.read_with_quorum()?);
+    Ok(())
+}
+```
+
+```sh
+cargo run --quiet --manifest-path api/rust/Cargo.toml --example one
 ```
 
 ```text
-Paid $3
-Total: 3
-After the election: 3
-After replay: 5
+Before: Moon
+After: Steve
 ```
 
-Edit [till.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/till.rs)
-and repeat the last command. To start a separate application, keep the
-same shell open and run:
+One voter can elect itself and commit the sale. `submit` waits for the
+leader to apply the change. The return value of `mem::replace` goes into
+`receipt.result`. The read borrows the name now on the sign.
+
+## Three voters in separate processes
+
+Give each cashier a sign and a private log. Just one cashier takes Ada's
+order. When can the others put *Steve* on their signs?
+
+[peer.rs][peer] runs once per cashier. The [pipe helper][pipes] waits
+for a message or a Raft timer. The thread that owns the voter handles
+both. `apply` borrows a command for one call and copies the name onto
+this cashier's sign.
+
+```rust
+//! Can all three cashiers see Steve?
+
+mod shop_pipes;
+
+use quorumkit::raft::{Entry, Peer, StateMachine};
+use shop_pipes::Pipes;
+use std::error::Error;
+use std::time::Instant;
+use std::{env, io};
+
+struct Sign {
+    name: String,
+}
+
+impl StateMachine for Sign {
+    fn apply(&mut self, order: Entry<'_>) -> io::Result<()> {
+        self.name = String::from_utf8(order.data.to_vec()).map_err(io::Error::other)?;
+        Ok(())
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut args = env::args().skip(1);
+    let local = args.next().ok_or("missing voter name")?;
+    let directory = args.next().ok_or("missing directory")?;
+
+    let voters = ["a", "b", "c"];
+    let sign = Sign {
+        name: String::from("Moon"),
+    };
+    let mut peer = Peer::create("moon", &local, directory, &voters, sign, Instant::now())?;
+    let mut pipes = Pipes::new(&local)?;
+    let mut proposed = false;
+
+    while peer.state()?.name == "Moon" {
+        let status = peer.status()?;
+        if status.leader_ready && !proposed {
+            peer.propose(Instant::now(), status.term, b"Steve")?;
+            proposed = true;
+        }
+
+        pipes.step(&mut peer)?;
+    }
+
+    let name = peer.state()?.name.clone();
+    pipes.report(&mut peer, &name)
+}
+```
+
+Enable the crate's `raft-peer` feature. Run the [launcher](./processes.md)
+with the program you just built. It gives each process a voter name,
+a directory and private pipes. A power cut on this machine stops all
+three voters.
+
+```sh
+cargo build --manifest-path api/rust/Cargo.toml --target-dir build/rust \
+  --features raft-peer --example peer
+python3 api/python/examples/cluster.py build/rust/debug/examples/peer
+```
+
+```text
+a: Steve
+b: Steve
+c: Steve
+```
+
+The leader can commit once a second voter saves the order and replies.
+Each cashier changes the sign when its own voter learns of the commit.
+`report` keeps serving messages until all three have answered. The
+launcher stops them and removes the temporary directories.
+
+## Start your own application
+
+Try the first example in a separate crate:
 
 ```sh
 cargo new --vcs none build/shop-rs
 cargo add --manifest-path build/shop-rs/Cargo.toml --path api/rust
-cp api/rust/examples/till.rs build/shop-rs/src/main.rs
+cp api/rust/examples/one.rs build/shop-rs/src/main.rs
 cargo run --quiet --manifest-path build/shop-rs/Cargo.toml
 ```
 
-The linker and loader need the SDK libraries together. Keep the Lean
-runtime and both simulation libraries beside `libquorumkit_native`.
-The example uses `i64` prices. You can also send a `String`, a `Vec<u8>`
-or a command that implements `quorumkit::Codec`.
+To host a [live voter][driver], add `--features raft-peer` to `cargo add`.
+Use `Peer::create` once per directory. Call `Peer::reopen` on restart
+with fresh application state. If you save snapshots, implement `snapshot`
+and `restore` on every voter. Replay can run `apply` again. Keep printing
+and other I/O outside it.
 
-## Read through Bo's receipt
+Call `tick` by the deadline in `status`. Send each request from
+`take_requests` over an authenticated channel. Keep its ticket until
+`complete`. Pass the sender from the channel to `receive` and `complete`.
+On timeout, complete the call with its destination and an empty slice.
+[Follow one packet](./processes.md#follow-one-packet) from A to B.
 
-`wait_for_leader()` borrows the shop because one sale can advance all
-three voters. `submit(3)` waits for the leader to apply Ada's order.
-`ada.result` belongs to the caller. Try printing it again after the
-crash. Now try calling `leader.submit(2)` there. The compiler will
-point to the call to `crash()` that consumed `leader`.
+`propose` returns a log position. Match the term, index and bytes in
+`apply` before issuing a receipt. The order can still commit after a
+timeout. [Give it a number](../java/retry.md) before retrying.
 
-That leaves the shop free to elect a replacement. Its `read_with_quorum()`
-checks with a fresh majority. [Why does it count Ada's $3?](./index.md)
+<span id="borrow-a-cashier" />
+<span id="read-through-bos-receipt" />
+<span id="lose-a-receipt" />
 
-Take Bo's order at the new till. His receipt gives us `bo.position`,
-the term and index of his sale in this shop. The first till restarts
-on its own disk with an empty balance. `read_at_least(bo.position)`
-waits for it to replay both sales. A later order can show up too.
-This read needs no new quorum check.
+What if a cashier loses power between sales? [Restart a till and replay
+through Bo's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
+For a single value, [restart an ABD writer](../abd/rust.md).
 
-Each voter runs `sell` on its own state. The [native scheduler](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/simulation/schedule.cpp)
-runs the Raft drivers on a virtual clock. The [Rust caller](https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/raft.rs)
-applies each command after the driver returns. Keep the rule deterministic
-and print the receipt in the caller. Replay runs the rule again.
-
-## Lose a receipt
-
-The default shop has three voters and seed 42. Give `leader` one virtual
-millisecond with `leader.set_timeout(std::time::Duration::from_millis(1))?`.
-Now match on `leader.submit(3)`. Which error will you get?
-
-| Result | What the shop knows |
-| --- | --- |
-| `Ok(receipt)` | The leader applied the order. Take `receipt.result` to the customer. |
-| `Err(Error::NotLeader)` | This voter refused the order. Look up the leader again. |
-| `Err(Error::OutcomeUnknown)` | The leader took the order. Check its outcome before charging again. |
-
-You'll get `OutcomeUnknown`. The sale can still reach a majority.
-[Run the late sale](https://github.com/bringhurst/quorumkit/blob/master/api/rust/tests/raft.rs)
-to see Bo's receipt include Ada's $3. A wait for a leader or a read
-can return `Error::TimedOut`. A failed decoder or a panic during replay
-stops the group. Dropping the shop discards its in-memory disks.
-
-For a live service, follow the [driver through a disk write](./architecture-overview.md).
-To read and write one value, [restart an ABD writer in Rust](../abd/rust.md).
+[one]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/one.rs
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/peer.rs
+[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/shop_pipes/mod.rs
+[driver]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/raft/peer.rs
