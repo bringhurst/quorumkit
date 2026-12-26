@@ -1,80 +1,73 @@
 ---
-sidebar_label: Elect yourself in C++
+sidebar_label: C++
+description: Open a Raft driver in C++, elect a leader and apply the first order in the log.
 ---
 
-# An election you can't lose
+# C++: Where did the first log entry go?
 
-Ada wants to name the Moon Steve. Our shop has one computer, A, with
-peer ID `"a"`. To accept the order it needs a leader. As luck would
-have it, A is the entire electorate.
+Ada wants to name the Moon Steve. Our shop has one computer, A. To
+accept the order A needs a leader. A is the entire electorate.
 
-With the [SDK installed](../how-to/build-and-test.md#install-the-library),
-make a directory called `first` in the repository root. Save the program
-below as `first/main.cpp`. It borrows the tests' in-memory disk, so the
-Moon gets its old name back when the program exits.
-
-Before you run it, guess what number the `printf` will print. Count how
-many times we call `Submit`.
+Open a [Raft driver][driver] and advance the clock to the election.
+We call `Submit` once. What index will `apply` print?
 
 ```cpp
-#include <cstdio>
+#include <cstdint>
+#include <iostream>
 #include <memory>
+#include <system_error>
+#include <utility>
 
 #include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
 
+namespace raft = quorumkit::raft;
+
 int main() {
-  using namespace quorumkit::raft;
+  auto apply = [](uint64_t index, const raft::LogEntry& entry) {
+    if (entry.kind == raft::EntryKind::kData) {
+      std::cout << index << ": The Moon is now called " << entry.data << ".\n";
+    }
 
-  test::Disk disk;
-  std::error_code ec;
-  auto driver = Driver::Open(
-      {.group_id = "moon", .local_peer = "a", .initial_voters = {{"a"}, {}}},
-      {}, std::make_unique<test::MemoryStorage>(disk), {}, 0,
-      [](uint64_t index, const LogEntry& entry) {
-        if (entry.kind == EntryKind::kData) {
-          std::printf("%llu: The Moon is now called %s.\n",
-                      static_cast<unsigned long long>(index), entry.data.c_str());
-        }
+    return std::error_code{};
+  };
 
-        return std::error_code{};
-      },
-      ec);
+  raft::test::Disk disk;
+  auto storage = std::make_unique<raft::test::MemoryStorage>(disk);
+  raft::ReplicaConfig config{.group_id = "moon", .local_peer = "a", .initial_voters = {{"a"}, {}}};
+
+  std::error_code error;
+  auto driver = raft::Driver::Open(config, {}, std::move(storage), {}, 0, apply, error);
 
   if (!driver) {
+    std::cerr << error.message() << '\n';
     return 1;
   }
 
   const auto now = driver->NextDeadline().value();
-  ReplicaView view;
+  raft::ReplicaView view;
   if (driver->Tick(now) || driver->GetView(view)) {
     return 1;
   }
 
-  LogPosition position;
+  raft::LogPosition position;
   return driver->Submit(now, view.term, "Steve", position) ? 1 : 0;
 }
 ```
 
-The driver comes from the SDK. Our borrowed disk lives in `tests/support/`.
-Give the shop both in `first/CMakeLists.txt`:
+## Run the shop
 
-```cmake
-cmake_minimum_required(VERSION 3.24)
-project(Moon LANGUAGES C CXX)
-find_package(QuorumKit CONFIG REQUIRED)
-add_subdirectory(../tests/support support)
-
-add_executable(moon main.cpp)
-target_link_libraries(moon PRIVATE QuorumKit::Raft quorumkit_test_support)
-```
-
-From the repository root, point CMake at the SDK and run the shop:
+Install [the native build tools](../how-to/build-and-test.md). From the
+root of the checkout on Linux or macOS, build the SDK and [moon.cpp][moon]:
 
 ```sh
-cmake -S first -B build/first -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
-cmake --build build/first
-./build/first/moon
+cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build build --parallel 4
+cmake --install build --prefix "$PWD/build/sdk"
+
+cmake -S api/cpp/examples/raft -B build/moon -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/moon
+./build/moon/moon
 ```
 
 ```text
@@ -83,20 +76,35 @@ cmake --build build/first
 
 ## Hang on. Two?
 
-We submitted **one** command. So what took the first spot in the log?
-Look at the call to `Tick` just before `GetView`.
+`Tick` runs the election. A votes for itself, wins and opens its term
+with a **no-op**. That entry takes index 1. Our callback prints only
+data entries, so the first thing we see is Ada's order at index 2.
 
-We gave `Tick` the exact time the election timer would ring. A votes
-for itself, wins 100% of the vote, and opens its term with a **no-op**.
-That's a real log entry with no order for the shop to fill. It takes
-index 1. Our callback prints only data entries, so the first thing we
-see is Ada's order at index 2.
+A can commit an order all by itself. By the time `Submit` returns,
+`apply` has already printed Steve. Try giving `initial_voters` the value
+`{{"a", "b", "c"}, {}}`. Rebuild and run again. A needs a second vote.
+Nobody has delivered a single message to B or C. The program exits with
+status 1 and prints nothing.
 
-A can also commit that order all by itself. By the time `Submit`
-returns, the callback has already printed Steve. That's a pretty good
-turnaround for a dollar.
+## Use the driver in your own program
 
-Try running the program again with `{{"a", "b", "c"}, {}}` as the
-initial voters. This time it exits with status 1 and prints nothing.
-A can't win on its own, and nobody has delivered a single message to
-B or C. Let's [follow the request that B needs to hear](../raft/architecture-overview.md).
+Link your C++20 target to the installed SDK:
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE QuorumKit::Raft)
+```
+
+The example borrows an [in-memory disk][disk] from the tests. Its log
+lasts until the program exits. Give a live voter its own [durable store](../reference/storage.md).
+Keep the driver on one thread and pass it a monotonic clock in milliseconds.
+
+In a larger group, `Submit` gives you a position. Wait for the matching
+order in `apply` before handing out a receipt. A voter can replay that
+order after a restart. Keep the printer outside the callback. Follow
+[one request around the event loop](../reference/library.md) to see how
+B's vote reaches A.
+
+[driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/driver.hpp
+[moon]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/moon.cpp
+[disk]: https://github.com/bringhurst/quorumkit/blob/master/tests/support/memory_storage.hpp

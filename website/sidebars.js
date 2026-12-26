@@ -3,10 +3,11 @@ module.exports = {
     'index',
     {
       type: 'category',
-      label: 'Start with C++',
+      label: 'Start with C and C++',
       collapsed: false,
       items: [
         'how-to/build-and-test',
+        'api/c',
         'tutorials/first-replica',
       ],
     },

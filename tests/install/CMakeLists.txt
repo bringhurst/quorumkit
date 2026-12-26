@@ -4,6 +4,20 @@ enable_testing()
 find_package(QuorumKit CONFIG REQUIRED)
 add_subdirectory(../support support)
 
+add_subdirectory(../../api/c/examples/raft vote)
+add_subdirectory(../../api/cpp/examples/raft moon)
+
+function(check_guide target source page)
+  add_test(NAME installed_${target} COMMAND "${CMAKE_COMMAND}"
+    "-DPROGRAM=$<TARGET_FILE:${target}>"
+    "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../../api/${source}"
+    "-DPAGE=${CMAKE_CURRENT_SOURCE_DIR}/../../website/docs/${page}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/guide.cmake")
+endfunction()
+
+check_guide(vote c/examples/raft/vote.c api/c.md)
+check_guide(moon cpp/examples/raft/moon.cpp tutorials/first-replica.md)
+
 add_executable(installed_c ../c/raft/vote_smoke.c)
 set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
@@ -98,7 +112,7 @@ target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")
 
-set(installed_tests installed_c installed_abd_c installed_abd_peer installed_abd installed_sign
+set(installed_tests vote moon installed_c installed_abd_c installed_abd_peer installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
