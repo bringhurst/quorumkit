@@ -241,6 +241,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   after the other side is durable. `paxos_journal` checks a torn tail,
   missing files and a second owner. Share the lock and file helpers in
   `api/cpp/src/storage/file.hpp` with braft.
+  `paxos_power` builds the same directory owner with the calls in
+  `tests/support/journal/` in scope. Check each new write or sync in
+  `tests/cpp/paxos/power.cpp`. Run `paxos_rollback` against the installed
+  SDK to see two customers get slot one after a lost publication.
   `log.cpp` takes the disk after a promise or vote. Use `paxos_log` to
   check the record size and the first vote after a full segment. The
   simulator reads each batch again in `tests/simulation/paxos/reference.hpp`
