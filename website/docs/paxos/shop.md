@@ -1,5 +1,5 @@
 ---
-sidebar_label: Lose a reply in C++
+sidebar_label: 'C and C++: Lose a reply'
 description: Crash a Multi-Paxos leader between a vote and its reply, then replay a whole schedule of failures.
 ---
 
@@ -108,7 +108,7 @@ The driver stops and withholds every packet and receipt from that step.
 
 ## Can D run the drawing?
 
-Return to the [two floors](./index.md#what-if-a-and-d-share-a-power-cord).
+Return to the [two floors](./grid.md).
 BE chose Ada. A and B have gone home. D asks C and F for promises and
 adds its own. Three replies. Can D start selling?
 

@@ -1,5 +1,5 @@
 ---
-sidebar_label: Reopen a BPCon voter
+sidebar_label: 'Java: Reopen a voter'
 description: Save an approval for Shirley, close the voter and see which name it can vote for after lunch.
 ---
 

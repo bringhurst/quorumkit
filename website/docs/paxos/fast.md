@@ -1,5 +1,5 @@
 ---
-sidebar_label: Two missing votes
+sidebar_label: 'Fast Paxos: Two missing votes'
 description: Ask whether D and E could have settled a Fast Paxos drawing before the new cashier took over.
 ---
 

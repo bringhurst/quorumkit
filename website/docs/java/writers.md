@@ -1,5 +1,5 @@
 ---
-sidebar_label: Two writers
+sidebar_label: 'Java: Race two writers'
 description: Race two Java writers, restart both and ask a third door for the name.
 ---
 

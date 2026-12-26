@@ -292,7 +292,7 @@ after reboot. The voter disk alone has no record of Ada's announcement.
 
 [`Run.consensus`][learn] checks the announced names against the customer
 proposals and proves they agree. The shop can still receive no answer
-at all. Compare [an ordinary Paxos drawing](../paxos/index.md#who-proposed-steve-first).
+at all. Compare [an ordinary Paxos drawing](../paxos/agreement.md#who-proposed-steve-first).
 Both proofs use the same contract. Each starts with its own test for a
 valid set of votes.
 

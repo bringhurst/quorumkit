@@ -21,19 +21,10 @@ The examples run on Linux and macOS.
 
 ## What can I build next?
 
-- **A replicated log.** Drive [a Raft server in C++](../reference/library.md)
-  or [reopen a Java replica](../java/restart.md). Python and Rust run
-  Raft simulations with a virtual clock and in-memory disks.
-- **A shared value.** [Run an ABD register](../abd/index.md) in any of
-  the five languages. [Pass the same disks between them](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
-- **A Paxos service.** Call the [C rules](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h),
-  drive [a C++ replica](../paxos/shop.md) or give each [Java client](../java/cashiers.md)
-  a journal and transport.
-- **A protocol experiment.** Try [Fast Paxos](../paxos/fast.md),
-  [Ring Paxos](../paxos/ring.md) or [BPCon](../bpcon/index.md) in C,
-  C++ or Java. Each example decides one slot.
+[Choose a protocol](../guides.md) for the guarantee your shop needs.
+C, C++ and Java cover Raft, Paxos, ABD and BPCon. Python and Rust
+run Raft simulations and drive ABD registers. [Pass the same register
+between all five languages](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
 
-The native library runs the [Lean rules](../raft/first-vote.md).
-Read [what the proofs cover](../raft/raft-proof-guide.md) and
-[how to test the host](../explanation/testing-architecture.md) before
-putting a voter on your network.
+Ready to connect the pieces? [Build a checkout](../applications.md)
+or [test a crash](../explanation/testing-architecture.md).

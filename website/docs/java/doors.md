@@ -1,5 +1,5 @@
 ---
-sidebar_label: Keep two doors open
+sidebar_label: 'Java: Keep two doors open'
 description: Read and write the Moon sign on two live Java peers. Lose a route, close a peer and reopen its store.
 ---
 

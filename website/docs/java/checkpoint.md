@@ -1,5 +1,5 @@
 ---
-sidebar_label: Save the till
+sidebar_label: 'Java: Save the till'
 ---
 
 # Can we throw away Ada's vote?

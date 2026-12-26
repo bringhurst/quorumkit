@@ -1,3 +1,7 @@
+---
+sidebar_label: Package the SDK
+---
+
 # Does the SDK work on somebody else's computer?
 
 The shop passes its tests on your laptop. It even wins an election.

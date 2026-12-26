@@ -1,5 +1,5 @@
 ---
-sidebar_label: Crash the leader
+sidebar_label: 'Java: Crash the leader'
 ---
 
 # The receipt outlives the cash register

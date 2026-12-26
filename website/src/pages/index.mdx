@@ -1,6 +1,6 @@
 ---
 title: What is QuorumKit?
-description: QuorumKit is a library for experiments with consensus and replicated state machines.
+description: QuorumKit is an experimental library for replicated state machines and atomic registers.
 hide_table_of_contents: true
 ---
 
@@ -8,43 +8,30 @@ hide_table_of_contents: true
 
 # What is QuorumKit?
 
-QuorumKit is a library for experiments with consensus and replicated
-state machines.
+QuorumKit is an experimental library for replicated state machines and
+atomic registers. It runs protocol rules written in Lean.
 
 Your shop has three servers and one telescope. Ada and Bo both try to
 buy it. Ada's order reaches one server first. Bo's reaches another.
 Who gets the telescope?
 
 Give all three servers an identical list of orders. Now each can run
-the same little program. Sell the telescope to the
-first customer on the list. Tell the second one it's sold out.
+the same little program. Sell the telescope to the first customer on
+the list. Tell the second one it's sold out.
 
-That's a *replicated state machine*. The interesting part is getting
-three computers to agree on the list, especially if one dies halfway
-through a sale.
+That's a *replicated state machine*. How do three computers agree on
+the list if one dies halfway through a sale?
 
 ## What can I try?
 
-[Open a shop](/docs/) where a dollar buys the right to name the Moon.
-[Choose a language](/docs/api) to run your first example in C, C++,
-Java, Python or Rust. Then [cut the network](/docs/java/lost-leader)
-between the cashier and the other two servers. What can the cashier
-tell the next customer?
-
-Run [Raft](/docs/raft) in the shop. Follow a decision all the way
-from a [vote in Lean](/docs/explanation/first-vote) to a
-[disk write you can interrupt](/docs/explanation/testing-architecture#run-three-crash-tests).
-The [proof guide](/docs/explanation/raft-proof-guide) asks what a customer
-can count on after a crash.
+[Run your first example](/docs/api) in C, C++, Java, Python or Rust.
+Then [follow a sale through a crash](/docs/raft) or [run a drawing
+for the telescope](/docs/paxos).
 
 ## Why a majority?
 
-Suppose you have five servers. Could you finish a sale with two votes?
-[Run a Paxos drawing in Lean](/docs/paxos).
-
-Now let one voter sign two different winning tickets. How many
-signatures would you trust? [Try BPCon with four voters](/docs/bpcon).
-Then [compare protocols](/docs/protocols) by asking what each one
-promises to the customer.
+Two of the three servers save Ada's order. One dies. Which server can
+help the next leader remember her? [Try the election](/docs/explanation/elections)
+or [explore the documentation](/docs/).
 
 </div>

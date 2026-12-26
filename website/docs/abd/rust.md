@@ -1,5 +1,5 @@
 ---
-sidebar_label: Restart a writer in Rust
+sidebar_label: 'Rust: Restart a writer'
 description: Read an ABD register in Rust after a write times out. Recover two doors and follow the name to a third.
 ---
 
@@ -44,16 +44,11 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-Use Rust 1.85 or later with the [native build tools](../how-to/build-and-test.md).
-Run these commands from the root of the checkout on Linux or macOS.
-The last command builds [doors.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/doors.rs)
-from the packaged crate in a separate project.
+Follow the [Rust setup](../raft/rust.md#run-the-shop). From the checkout
+root, run [doors.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/doors.rs):
 
 ```sh
-cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build --parallel 4
-cmake --install build --prefix "$PWD/build/sdk"
-./api/rust/test.sh build/sdk/lib
+cargo run --quiet --manifest-path api/rust/Cargo.toml --example doors
 ```
 
 ```text
@@ -74,6 +69,14 @@ it to his own. Now Charlie can find Steve through Bo. Try calling
 the name. The [Lean peer](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Replica.lean)
 chooses the pair and checks the replies. Follow the [proof of write-back](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Read.lean)
 to see why [Bo needs both trips](./index.md#try-both-trips).
+
+## Read B and C in Rust
+
+Give the [reader](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/sign.rs)
+the same replies as [the C shop](./c.md). Run `./api/rust/test.sh build/sdk/lib`
+to check the packaged crate in a separate project. Look for `Bo: Steve`.
+The first call to `Group::select` returns `Ok(None)`. The second names
+peer 2. Try passing B's reply twice. Why does it return `Err(Error::Invalid)`?
 
 ## What if Ada wants her receipt?
 
@@ -103,7 +106,7 @@ The clock counts virtual milliseconds. The default wait is ten seconds.
 
 Keep the shop on its opening thread. Dropping it discards its disks.
 A live host must authenticate senders and keep each door's latest
-[complete disk image](./index.md#can-a-one-door-shop-reply-right-away).
+[complete disk image](./c.md#can-a-one-door-shop-reply-right-away).
 
 ## Can Bo reopen a disk that reported a failed write?
 

@@ -1,5 +1,5 @@
 ---
-sidebar_label: Around the ring
+sidebar_label: 'Java: Follow the ring'
 ---
 
 # What did B save before lunch?

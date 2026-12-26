@@ -1,5 +1,5 @@
 ---
-sidebar_label: Sign and check a receipt
+sidebar_label: 'C and C++: Sign a receipt'
 description: Print a BPCon receipt in C, check it offline and cut the power to a C++ voter as it signs.
 ---
 
