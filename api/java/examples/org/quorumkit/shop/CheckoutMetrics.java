@@ -67,6 +67,16 @@ final class CheckoutMetrics {
     return time -> measure("Raft", "Read", () -> sign.read(time));
   }
 
+  int balance(Operations<Till, Order, Result> peer, Duration time)
+      throws InterruptedException, TimeoutException, IOException {
+    return measure("Raft", "Read", () -> Cashiers.read(peer, time).balance());
+  }
+
+  int balance(org.quorumkit.paxos.Client<Till, Order, Result> peer, Duration time)
+      throws InterruptedException, TimeoutException, IOException {
+    return measure("Paxos", "Read", () -> peer.readWithQuorum(time).balance());
+  }
+
   Book orders(org.quorumkit.paxos.Client<Till, Order, Result> peer) {
     return orders("Paxos", Cashiers.orders(peer));
   }

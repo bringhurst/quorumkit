@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.quorumkit.abd.Abd;
+import org.quorumkit.abd.Client;
 import org.quorumkit.abd.Store;
 import org.quorumkit.abd.WriteUnknownException;
 import org.quorumkit.machine.Codec;
@@ -149,9 +150,7 @@ class CheckoutMetricsTest {
     check(Map.of(labels("Raft", "Submit", "Refused"), 1L, labels("Raft", "Submit", "Unknown"), 1L));
   }
 
-  @Test
-  void aLostDiskReplyCanLeaveTheNewNameOnTheSign() throws Exception {
-    var disk = Store.inMemory();
+  private void loseDiskReply(Abd group, Store disk, ShopNetwork network) throws Exception {
     var failing =
         new Store() {
           @Override
@@ -168,12 +167,18 @@ class CheckoutMetricsTest {
           }
         };
 
-    var network = new ShopNetwork();
-    var group = Abd.singleWriter("door", 1, 0);
     try (var door = group.createClient(0, failing, "Moon", Codec.utf8(), network)) {
       assertThrows(WriteUnknownException.class, () -> shop.write(door, "Steve", WAIT));
       assertThrows(IllegalStateException.class, () -> shop.sign(door).read(WAIT));
     }
+  }
+
+  @Test
+  void aLostDiskReplyCanLeaveTheNewNameOnTheSign() throws Exception {
+    var disk = Store.inMemory();
+    var network = new ShopNetwork();
+    var group = Abd.singleWriter("door", 1, 0);
+    loseDiskReply(group, disk, network);
 
     try (var back = group.reopenClient(0, disk, "Moon", Codec.utf8(), network)) {
       assertEquals("Steve", shop.sign(back).read(WAIT));
@@ -189,13 +194,8 @@ class CheckoutMetricsTest {
             1L));
   }
 
-  @Test
-  void leaveBeforeAdmission() throws Exception {
-    var network = new ShopNetwork();
-    try (var door =
-            Abd.singleWriter("sign", 1, 0)
-                .createClient(0, Store.inMemory(), "Moon", Codec.utf8(), network);
-        var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+  private void interruptRead(Client<String> door) throws Exception {
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       var caller = new CompletableFuture<Thread>();
       var start = new CompletableFuture<Duration>();
       var interrupted =
@@ -211,8 +211,56 @@ class CheckoutMetricsTest {
       start.complete(WAIT);
       assertTrue(interrupted.get());
     }
+  }
+
+  @Test
+  void leaveBeforeAdmission() throws Exception {
+    try (var door =
+        Abd.singleWriter("sign", 1, 0)
+            .createClient(0, Store.inMemory(), "Moon", Codec.utf8(), new ShopNetwork())) {
+      interruptRead(door);
+    }
 
     check(Map.of(labels("ABD", "Read", "Interrupted"), 1L));
+  }
+
+  @Test
+  void bothReadersSeeThirteenCallsAndTwoLostReplies() throws Exception {
+    var network = new ShopNetwork();
+    var disk = Store.inMemory();
+    var group = Abd.singleWriter("sign", 1, 0);
+    loseDiskReply(group, disk, network);
+
+    try (var back = group.reopenClient(0, disk, "Moon", Codec.utf8(), network)) {
+      interruptRead(back);
+      assertEquals("Steve", shop.sign(back).read(WAIT));
+      assertEquals(2, shop.write(back, "Shirley", WAIT).tag().counter());
+    }
+
+    var receipt = new Receipt(ADA, 99);
+    try (var cluster =
+        Simulation.group("orders").voters("a", "b", "c").seed(42).open(Till.machine())) {
+      var leader = cluster.awaitLeader();
+      var follower = cluster.peer(leader.localPeer().equals("a") ? "b" : "a");
+      assertThrows(RejectedException.class, () -> shop.orders(follower).submit(ADA, WAIT));
+
+      // The first round trip needs at least two ticks. Let the order finish during the read.
+      var book = shop.orders(leader);
+      assertThrows(SaleUnknownException.class, () -> book.submit(ADA, Duration.ofMillis(1)));
+      assertEquals(99, shop.balance(leader, WAIT));
+      assertEquals(receipt, book.submit(ADA, WAIT));
+    }
+
+    try (var gifts =
+        Paxos.majority("gifts", 1).createClient(0, Journal.memory(), Till.machine(), network)) {
+      var book = shop.orders(gifts);
+      assertThrows(TimeoutException.class, () -> book.submit(ADA, Duration.ZERO));
+      assertEquals(receipt, book.submit(ADA, WAIT));
+      assertEquals(receipt, book.submit(ADA, WAIT));
+      assertEquals(99, shop.balance(gifts, WAIT));
+    }
+
+    ShopReader.check(reader, "/calls.txt");
   }
 
   @Test

@@ -21,8 +21,12 @@ java {
 // Compile the shop's till and instrumentation with their tests. Keep both out of the library.
 sourceSets.test.java.srcDir('examples')
 
-// Read the same Moon roster and signed votes as the C tests.
+// Compare both shop readers against one prediction. Use the C tests' Moon roster and votes.
 processTestResources {
+    from('../cpp/examples/observability') {
+        include 'calls.txt'
+    }
+
     from('../../tests/c/bpcon') {
         include 'moon.keys', 'moon.votes'
     }
