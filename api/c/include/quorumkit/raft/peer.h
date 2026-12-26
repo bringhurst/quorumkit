@@ -1,0 +1,103 @@
+#ifndef QUORUMKIT_RAFT_PEER_H
+#define QUORUMKIT_RAFT_PEER_H
+
+#include "quorumkit/raft.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// B saved the sale. When can its cashier print a receipt? Apply the
+// command when the driver reports the commit. Saving the entry and
+// learning the commit can take separate calls (Raft, section 5.3).
+typedef struct quorumkit_raft_peer quorumkit_raft_peer;
+
+typedef enum {
+  QUORUMKIT_RAFT_PEER_OK,
+  QUORUMKIT_RAFT_PEER_EMPTY,
+  QUORUMKIT_RAFT_PEER_INVALID,      // Bad argument, packet, sender or ticket.
+  QUORUMKIT_RAFT_PEER_NOT_LEADER,   // The peer refused this proposal.
+  QUORUMKIT_RAFT_PEER_NEEDS_DRAIN,  // Finish the previous event first.
+  QUORUMKIT_RAFT_PEER_STOPPED,      // Close the peer. A sale may have committed.
+} quorumkit_raft_peer_result;
+
+typedef struct {
+  const uint8_t* data;
+  size_t size;
+} quorumkit_raft_bytes;
+
+// Keep this ticket with the local call. Only its issuing handle can
+// consume it. Discard outstanding calls when the process exits.
+typedef struct {
+  uint64_t instance;
+  uint64_t number;
+} quorumkit_raft_ticket;
+
+typedef enum {
+  QUORUMKIT_RAFT_APPLY,
+  QUORUMKIT_RAFT_RESTORE,
+  QUORUMKIT_RAFT_SEND,
+} quorumkit_raft_effect_kind;
+
+typedef struct {
+  quorumkit_raft_effect_kind kind;
+  quorumkit_raft_bytes bytes;
+  quorumkit_raft_log_position position;  // APPLY and RESTORE
+  const char* destination;               // SEND
+  quorumkit_raft_ticket ticket;          // SEND
+} quorumkit_raft_effect;
+
+typedef struct {
+  uint64_t term;
+  uint64_t committed;
+  uint64_t applied;
+  uint64_t deadline_ms;
+  bool leader_ready;
+} quorumkit_raft_peer_view;
+
+// Open one voter on the calling thread. Use and close it on that thread.
+// Use a private directory per voter. Create once with 1 to 512 distinct
+// voters including local. Reopen reads the saved identity and voters.
+// Use names of 1 to 256 bytes. Pass a monotonic clock in milliseconds.
+// Only OK sets an output. A failed open leaves the store for inspection.
+quorumkit_raft_peer_result quorumkit_raft_peer_create(const char* group, const char* local, const char* directory,
+                                                      const char* const* voters, size_t count, uint64_t now_ms,
+                                                      quorumkit_raft_peer** out);
+quorumkit_raft_peer_result quorumkit_raft_peer_reopen(const char* group, const char* local, const char* directory,
+                                                      uint64_t now_ms, quorumkit_raft_peer** out);
+void quorumkit_raft_peer_close(quorumkit_raft_peer* peer);
+
+// After opening and after each event call next through EMPTY. Restore a
+// snapshot or apply each command in order before sending requests or the
+// reply. Close on application failure. Output bytes and names last until
+// the next event or close. Copy anything needed for asynchronous I/O.
+quorumkit_raft_peer_result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect* out);
+quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out);
+
+// Tick by the next deadline. Only a ready leader can take a sale here.
+// Submit borrows up to 64 MiB and returns its proposed log position.
+// Match term, index and bytes at APPLY to find the result. A timeout or
+// a change of leader after admission leaves the outcome unknown.
+quorumkit_raft_peer_result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, uint64_t now_ms);
+quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
+                                                      quorumkit_raft_bytes command, quorumkit_raft_log_position* out);
+
+// Authenticate each sender against the roster before delivery. Take its
+// name from the connection. Borrow packets up to 68 MiB for this call.
+// Complete each SEND once with the destination's reply or zero bytes on
+// failure or timeout. A late reply to a finished call has no effect.
+quorumkit_raft_peer_result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
+                                                       quorumkit_raft_bytes request, quorumkit_raft_bytes* reply);
+quorumkit_raft_peer_result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
+                                                        quorumkit_raft_ticket ticket, quorumkit_raft_bytes reply);
+
+// Capture the application state through the last applied entry. Borrow
+// up to 64 MiB for this call. Keep the same codec across all voters.
+quorumkit_raft_peer_result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                        quorumkit_raft_bytes state);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

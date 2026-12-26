@@ -50,6 +50,16 @@ Try [the same sale in Python](../raft/python.md) with an installed wheel.
 
 [Build a Rust till](../raft/rust.md) and link the packaged crate to the SDK.
 
+To host a voter in C, install `protoc` and the protobuf development
+library. Configure with `-DQUORUMKIT_BUILD_BRAFT_COMPAT=ON` and install
+the SDK again. Link `QuorumKit::RaftPeer` and include
+[`<quorumkit/raft/peer.h>`](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h).
+Follow [A's request to B](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/peer.c)
+in `Three`. Each voter owns a directory. The host drives the clock,
+authenticates senders and applies each command before sending replies.
+Keep each call ticket until its reply or timeout. Reopening A gives it
+a fresh set of tickets.
+
 To [lose Ada's write receipt](../abd/c.md#can-bo-finish-an-interrupted-write-in-c),
 link `QuorumKit::AbdSimulation` and include `<quorumkit/abd/simulation.h>`.
 
