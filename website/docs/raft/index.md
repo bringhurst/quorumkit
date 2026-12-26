@@ -53,7 +53,7 @@ what each leader could have learned from earlier terms.
 | --- | --- |
 | What can one replica do next? | [Local decisions][rules] in `QuorumKit.Raft` |
 | What can a proof know about earlier steps? | [Cluster history][history] in `QuorumKit.Raft.History` |
-| Can B vote twice after a restart? | [Recover a vote in C](../api/c.md) |
+| Can B vote twice after a restart? | [Recover a vote in C](./vote.md) |
 | When does A become leader? | [Run an election in C++](../tutorials/first-replica.md) |
 | How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
 | How far should a restarted voter replay? | [Read through a receipt in Rust](./rust.md) |

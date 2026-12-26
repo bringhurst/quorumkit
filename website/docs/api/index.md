@@ -9,7 +9,7 @@ description: Run your first QuorumKit program in C, C++, Java, Python or Rust. E
 How do I run my first Raft group? Pick a language for a complete
 example, build instructions and expected output.
 
-- [**C: Restart a voter.**](./c.md) Ask for a second vote in the same term.
+- [**C: Apply a rename.**](./c.md) Check when each voter can change its sign.
 - [**C++: Elect a leader.**](../tutorials/first-replica.md) Submit an order and find it in the log.
 - [**Java: Change the Moon's name.**](../java/first-order.md) Return the old name on each receipt.
 - [**Python: Crash the leader.**](../raft/python.md) Ask the next cashier for the total.

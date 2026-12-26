@@ -5,7 +5,7 @@ example, build instructions and expected output.
 
 | Source | First example |
 | --- | --- |
-| [C](c/) | [Restart a voter](https://quorumkit.org/docs/api/c) |
+| [C](c/) | [Apply a rename](https://quorumkit.org/docs/api/c) |
 | [C++](cpp/) | [Elect a leader](https://quorumkit.org/docs/tutorials/first-replica) |
 | [Java](java/) | [Return the previous value](https://quorumkit.org/docs/java/first-order) |
 | [Python](python/) | [Crash a leader between sales](https://quorumkit.org/docs/raft/python) |

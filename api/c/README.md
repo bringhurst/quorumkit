@@ -1,6 +1,6 @@
 # QuorumKit for C
 
-Call the Raft and Paxos rules, run an ABD register or simulate a group
-on a virtual clock. Your code controls storage and message delivery.
+Host a Raft voter, call the Paxos rules or run an ABD register.
+Use a virtual clock to test an election or a crash.
 
-[Get started with C: restart a Raft voter](https://quorumkit.org/docs/api/c)
+[Get started with C: run one voter and then three](https://quorumkit.org/docs/api/c)

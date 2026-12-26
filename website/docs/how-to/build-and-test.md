@@ -39,7 +39,7 @@ find_package(QuorumKit CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 ```
 
-You can now [restart a voter in C](../api/c.md) or
+You can now [submit an order in C](../api/c.md) or
 [run a Raft election in C++](../tutorials/first-replica.md).
 To crash a leader from C, link `QuorumKit::RaftSimulation` and include
 `<quorumkit/raft/simulation.h>`. Follow [two sales](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
