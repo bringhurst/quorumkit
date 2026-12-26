@@ -17,7 +17,7 @@ from typing import Generic, Self, TypeVar
 from quorumkit import _raft
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._native import uint64
-from quorumkit._simulation import Session
+from quorumkit._simulation import SimulationSession
 from quorumkit._simulation import timeout as _timeout
 
 __all__ = [
@@ -84,7 +84,7 @@ class Receipt(Generic[R]):
     position: Position
 
 
-class Simulation(Session, Generic[S, C, R]):
+class Simulation(SimulationSession, Generic[S, C, R]):
     """Run 1 to 64 Raft voters with in-memory disks and a virtual clock.
 
     Use a with block on one thread. Each voter starts with its own copy of
