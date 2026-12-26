@@ -2,10 +2,10 @@
 #define QUORUMKIT_RAFT_SIMULATION_SCHEDULE_HPP
 
 #include <deque>
-#include <map>
 #include <random>
 #include <stdexcept>
 
+#include "../../simulation/network.hpp"
 #include "quorumkit/raft/driver.hpp"
 #include "volatile_storage.hpp"
 
@@ -69,14 +69,12 @@ class Schedule {
 
   void Advance(TimeMs end);
   void Deliver(Flight flight);
-  void Enqueue(Flight flight);
   Reply Receive(Driver& driver, const Request& request, RequestKind kind) const;
 
   std::vector<std::string> names_;
   TimeMs now_ = 0;
   std::mt19937_64 elections_;
-  std::mt19937_64 delays_;
-  std::multimap<TimeMs, Flight> network_;
+  quorumkit::simulation::Network<Flight> network_;
 };
 
 void Check(std::error_code error);

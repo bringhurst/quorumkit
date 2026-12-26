@@ -111,6 +111,36 @@ image. In `Cut(false)` the disk still says Moon. In `Cut(true)` it says
 Steve. Neither caller took home a receipt. Follow [the proof][lookup]
 from `start_image` to `deliver_image` to see which bytes the host gets.
 
+## Can Bo finish an interrupted write in C?
+
+Turn off B and C. Ada writes Steve at A. Give her 100 milliseconds.
+What will Bo read if the whole shop loses power before Ada gets a
+receipt?
+
+```sh
+cmake --build build/register --target abd_simulation
+ctest --test-dir build/register -R '^abd_simulation$' --output-on-failure
+```
+
+Follow `InterruptedWrite` in [the C shop](https://github.com/bringhurst/quorumkit/blob/master/tests/c/abd/simulation.c).
+`quorumkit_abd_sim_begin_write` returns a call number. Pass it to
+`quorumkit_abd_sim_wait`. The clock advances as packets arrive. Each
+trip takes 1 to 14 virtual milliseconds in each direction. With two
+peers down, Ada gets `QUORUMKIT_ABD_INCOMPLETE`. She can wait again
+on the same call. Starting another write would get `QUORUMKIT_ABD_BUSY`.
+
+Crash A. The call number dies with it. Bring A and B back on their
+original disks. Bo reads Steve and paints B. Now switch off A and
+bring C back. Which name does Charlie find through B and C?
+
+Link `QuorumKit::AbdSimulation` for [these calls](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/abd/simulation.h).
+Every door runs the same [Lean peer][peer]. The simulator owns the
+clock, packet delays and in-memory disks. It retries the waiting
+request once when the network empties. A crash leaves packets in
+flight. The simulator drops packets to offline peers and any packet
+that would put more than 64 MiB on the wire. Close the simulation to
+discard the disks. Use the same seed and calls to repeat the run.
+
 ## Lose every packet from Ada
 
 Where did Charlie get Steve? Run [the C++ sign][sign] with the

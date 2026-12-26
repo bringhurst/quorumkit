@@ -61,7 +61,7 @@ void InterruptedWrite() {
   assert(query.started && !query.completed && query.outgoing.size() == 2);
   assert(bo.GetStatus().pending == query.started && bo.GetStatus().phase == Phase::kQuery);
   assert(To(query, 0) == To(bo.Retry(), 0));
-  Reject<std::logic_error>([&] { (void)bo.BeginRead(); });
+  Reject<Busy>([&] { (void)bo.BeginRead(); });
 
   Step copy;
   {
@@ -83,7 +83,7 @@ void InterruptedWrite() {
   assert(name.request == *query.started && name.value == "Steve" && name.tag == (Tag{1, 0}));
   Silent(bo.Receive(2, To(ack, 1)));
   Silent(bo.Retry());
-  Reject<std::logic_error>([&] { (void)bo.BeginWrite("Shirley"); });
+  Reject<NotWriter>([&] { (void)bo.BeginWrite("Shirley"); });
 
   const auto read = charlie.BeginRead();
   const auto report = bo.Receive(2, To(read, 1));

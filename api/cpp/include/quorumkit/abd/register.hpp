@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -92,6 +93,17 @@ class Store {
   std::atomic_flag open_ = ATOMIC_FLAG_INIT;
 };
 
+// These two refusals leave the peer and any pending call alone.
+class Busy final : public std::logic_error {
+ public:
+  Busy() : std::logic_error("A register call is already pending") {}
+};
+
+class NotWriter final : public std::logic_error {
+ public:
+  NotWriter() : std::logic_error("Only the designated writer can change this sign") {}
+};
+
 // Create, use and destroy the register on one host thread. Keep the
 // store alive until close.
 // Never call back into the register from Load or Save. A failed save
@@ -108,8 +120,8 @@ class Register {
   Register(Register&&) noexcept;
 
   // Each peer can have one pending call and keep serving its neighbors.
-  // A busy peer or a write at a reader throws std::logic_error before
-  // admission. Stop on counter exhaustion. Safety needs no clock.
+  // A second call throws Busy. A write at a reader throws NotWriter.
+  // Stop on counter exhaustion. Safety needs no clock.
   [[nodiscard]] Step BeginRead();
 
   // A sole writer can copy right away. With several writers, query a

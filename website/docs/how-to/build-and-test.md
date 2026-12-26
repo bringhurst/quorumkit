@@ -49,6 +49,9 @@ Try [the same sale in Python](../raft/python.md) with an installed wheel.
 
 [Build a Rust till](../raft/rust.md) and link the packaged crate to the SDK.
 
+To [lose Ada's write receipt](../abd/index.md#can-bo-finish-an-interrupted-write-in-c),
+link `QuorumKit::AbdSimulation` and include `<quorumkit/abd/simulation.h>`.
+
 To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
 To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.

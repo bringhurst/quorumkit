@@ -215,7 +215,13 @@ and the protocols and proofs in `lean/QuorumKit/`.
   with the installed library directory to check the wheel in isolation.
 - `api/cpp/src/abd/register.cpp` holds the store lease and publishes the image
   from `ABD.Native.frame`. Keep the client, server and records in Lean.
-  Map the released step to typed C++ packets and results.
+  Map the released step to typed C++ packets and results. `Busy` and
+  `NotWriter` leave the peer open. `api/cpp/src/abd/simulation.cpp` runs
+  those same peers on in-memory disks. Run `abd_simulation` to lose Ada's
+  receipt, restart a reader and race two writers. Match each call to the
+  group and the request number from the driver. `abd_customers` checks
+  the names that reach callers after a crash. Keep tags and driver
+  request numbers out of that history.
 - `api/rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
   private and document the lifetime of each pointer. Run `api/rust/test.sh`
   with the installed library directory. It builds `api/rust/examples/sign.rs`
@@ -284,6 +290,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   and the installed crate with `api/rust/test.sh`.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
+  ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.
+  Keep the election and network seeds separate. Deliver tied packets in
+  send order, including packets from a peer that has since crashed.
   Follow a receipt from `quorumkit_raft_sim_submit` to `quorumkit_raft_sim_next`.
   Apply each command to the named voter outside the native call. Run
   `raft_simulation` to lose the leader between two sales. Check the replay

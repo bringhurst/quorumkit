@@ -154,10 +154,10 @@ class Register::State {
 
   Step Publish(quorumkit_abd_status result, const quorumkit_abd_image& save) {
     if (result == QUORUMKIT_ABD_BUSY) {
-      throw std::logic_error("A register call is already pending");
+      throw Busy();
     }
     if (result == QUORUMKIT_ABD_NOT_WRITER) {
-      throw std::logic_error("Only the designated writer can change this sign");
+      throw NotWriter();
     }
     if (result == QUORUMKIT_ABD_INVALID) {
       throw std::invalid_argument("Invalid register group, peer or initial value");
