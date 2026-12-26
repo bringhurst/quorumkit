@@ -35,7 +35,9 @@ void WriteVotes(Writer& out, const Votes& votes, Slot cut = 0) {
   }
 }
 
-Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0, Slot limit = kMaxSlots, Slot after = 0) {
+enum class VoteSource { kBase, kPromise };
+
+Votes ReadVotes(Reader& in, VoteSource source, Ballot through, Slot cut = 0, Slot limit = kMaxSlots, Slot after = 0) {
   const Slot first = after == 0 ? cut : after;
   const Slot last = LastOpenSlot(cut);
   const auto count = in.Number(4);
@@ -44,11 +46,20 @@ Votes ReadVotes(Reader& in, Ballot through, Slot cut = 0, Slot limit = kMaxSlots
   }
 
   Votes votes;
+  Slot floor = first;
   for (auto remaining = count; remaining > 0; --remaining) {
     const Slot slot = ReadSlot(in, last);
     const Ballot ballot = in.Number();
-    if (slot <= first || ballot == 0 || ballot > through ||
-        !votes.emplace(slot, Vote{ballot, ReadEntry(in, ballot)}).second) {
+    if (slot <= floor || ballot == 0 || ballot > through) {
+      throw InvalidPacket();
+    }
+
+    // The base always walks the table in slot order. A promise can
+    // list its votes in any order, once per slot.
+    if (source == VoteSource::kBase) {
+      floor = slot;
+      votes.emplace_hint(votes.end(), slot, Vote{ballot, ReadEntry(in, ballot)});
+    } else if (!votes.emplace(slot, Vote{ballot, ReadEntry(in, ballot)}).second) {
       throw InvalidPacket();
     }
   }
@@ -89,14 +100,14 @@ void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
     if (message.kind == Kind::kVotePage) {
       throw InvalidPacket();
     }
-    message.votes = ReadVotes(in, message.ballot - 1);
+    message.votes = ReadVotes(in, VoteSource::kPromise, message.ballot - 1);
     return;
   }
 
   message.copy = ReadCopy(in, from, message.ballot);
   const Slot cut = message.copy ? message.copy->cut : 0;
   if (message.kind == Kind::kPromise) {
-    message.votes = ReadVotes(in, message.ballot - 1, cut, kSendWindow);
+    message.votes = ReadVotes(in, VoteSource::kPromise, message.ballot - 1, cut, kSendWindow);
     return;
   }
 
@@ -106,7 +117,7 @@ void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
     throw InvalidPacket();
   }
 
-  message.votes = ReadVotes(in, message.ballot - 1, cut, kSendWindow, message.slot);
+  message.votes = ReadVotes(in, VoteSource::kPromise, message.ballot - 1, cut, kSendWindow, message.slot);
   if (message.votes.empty() || message.votes.rbegin()->first > message.last ||
       (message.votes.rbegin()->first < message.last && message.votes.size() != kSendWindow)) {
     throw InvalidPacket();
@@ -171,7 +182,7 @@ Generation RecoverGeneration(const Group& options, std::string_view format, std:
     throw InvalidPacket();
   }
 
-  saved.suffix.accepted = ReadVotes(in, saved.suffix.promised, saved.checkpoint.cut);
+  saved.suffix.accepted = ReadVotes(in, VoteSource::kBase, saved.suffix.promised, saved.checkpoint.cut);
   in.End();
   return saved;
 }

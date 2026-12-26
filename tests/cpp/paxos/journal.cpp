@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include "batch.hpp"
 #include "notebook.hpp"
@@ -141,6 +142,48 @@ void ReadBatches(const auto& voter) {
   reject(saved.segment, 9);
 }
 
+// Each vote for a hole takes two 8-byte numbers and a tag.
+void SwapHoles(std::string& record, size_t trailer) {
+  const auto first = record.size() - trailer - 2 * 17;
+  for (size_t i = 0; i < 17; ++i) {
+    std::swap(record.at(first + i), record.at(first + 17 + i));
+  }
+}
+
+// Can the base list slot nine before slot four? The writer walks a
+// sorted table. Swap two complete votes and give the record a fresh
+// checksum. Both readers should reject the file.
+void SlotOrder(const auto& voter) {
+  const auto format = voter.checkpoint_format.value_or("");
+  const paxos::Disk votes{6, {{4, {1, {}}}, {9, {6, {}}}}};
+  Notebook disk;
+  disk.Seed(7, EncodeGeneration(voter, format, 7, {}, votes));
+  assert(Reference::Recover(voter, *disk.image).accepted.size() == 2);
+  assert(Driver::Reopen(voter, disk).GetStatus().promised == 6);
+
+  // The trailer holds a 4-byte length and an 8-byte checksum.
+  auto& base = disk.image->base;
+  SwapHoles(base, 12);
+
+  const auto sum = Reader::Checksum(std::string_view(base).substr(0, base.size() - 8));
+  for (size_t i = 0; i < 8; ++i) {
+    base[base.size() - 1 - i] = static_cast<char>(sum >> (8 * i));
+  }
+
+  const auto broken = disk.image;
+  Reject<std::runtime_error>([&] { (void)Driver::Reopen(voter, disk); });
+  Reject<std::runtime_error>([&] { (void)Reference::Recover(voter, *disk.image); });
+  assert(disk.image == broken);
+
+  // A packet from B can still list the same two votes in either order.
+  auto a = voter;
+  a.peer = 0;
+  auto reply = EncodeMessage(voter, {Kind::kPromise, 7, 0, {}, votes.accepted}, format);
+  SwapHoles(reply, 0);
+  assert(DecodeMessage(a, voter.peer, reply, format).value().votes.size() == 2);
+  assert(Reference::Promise(a, voter.peer, reply).value().disk.accepted.size() == 2);
+}
+
 void Rotation() {
   Home home;
   {
@@ -247,6 +290,8 @@ int main() {
   quorumkit::paxos::test::Positions(memory);
   quorumkit::paxos::test::ReadBatches(quorumkit::paxos::test::kB);
   quorumkit::paxos::test::ReadBatches(quorumkit::paxos::FamilyOptions{"g", 1, 3, {3, 5, 6}, {3, 5, 6}, "till/1"});
+  quorumkit::paxos::test::SlotOrder(quorumkit::paxos::test::kB);
+  quorumkit::paxos::test::SlotOrder(quorumkit::paxos::FamilyOptions{"g", 1, 3, {3, 5, 6}, {3, 5, 6}});
   quorumkit::paxos::test::Rotation();
   quorumkit::paxos::test::UnpublishedTail();
   quorumkit::paxos::test::Damage();

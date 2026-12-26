@@ -105,7 +105,7 @@ class Reference : private Reader {
       disk.copy = {cut, disk.generation, state.size(), Checksum(state)};
       disk.state = state;
     }
-    disk.accepted = in.Log(disk.promised, cut);
+    disk.accepted = in.Log(disk.promised, cut, Order::kIncreasing);
     return disk;
   }
 
@@ -147,7 +147,7 @@ class Reference : private Reader {
                 reply.last > copy.cut && reply.last - copy.cut <= 65536,
             "Wrong vote page range");
     }
-    reply.disk = Disk{ballot, in.Log(ballot - 1, copy.cut), copy};
+    reply.disk = Disk{ballot, in.Log(ballot - 1, copy.cut, Order::kAny), copy};
     if (receiver.checkpoint_format) {
       Check(reply.disk.accepted.size() <= 256, "Too many votes in a promise page");
     }
@@ -240,7 +240,9 @@ class Reference : private Reader {
     return value;
   }
 
-  Votes Log(Ballot limit, Slot cut = 0) {
+  enum class Order { kIncreasing, kAny };
+
+  Votes Log(Ballot limit, Slot cut, Order order) {
     Votes votes;
     const auto count = Integer(4);
     Check(count <= 65536, "Too many votes");
@@ -249,6 +251,10 @@ class Reference : private Reader {
       const auto ballot = Integer(8);
       Check(slot > cut && slot <= INT64_MAX && slot - cut <= 65536 && !votes.contains(slot), "Invalid slot on disk");
       Check(ballot > 0 && ballot <= limit, "Invalid vote ballot");
+      if (order == Order::kIncreasing && !votes.empty()) {
+        Check(slot > votes.rbegin()->first, "Votes out of order in Paxos base");
+      }
+
       votes.emplace(slot, Vote{ballot, Entry(ballot)});
     }
     Check(bytes_.empty(), "Trailing data in Paxos record");
