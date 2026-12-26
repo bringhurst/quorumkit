@@ -50,9 +50,14 @@ shared libraries together and keep the notices in
 The default package includes the C and C++ APIs for ABD, Paxos and Raft.
 Run [the Paxos shop](../api/cpp/examples/paxos/shop.cpp) with an in-memory
 journal. Give each [durable voter](../website/docs/paxos/power.md) its
-own directory. To crash a Raft leader and replay the orders, link the
-[C simulator](../api/c/include/quorumkit/raft/simulation.h) with
-`QuorumKit::RaftSimulation`. Ship its shared library with the client.
+own directory.
+
+To crash a leader and replay the orders, link the
+[Raft simulator](../api/c/include/quorumkit/raft/simulation.h) with
+`QuorumKit::RaftSimulation`. To read the sign after a writer loses its
+receipt, link the [ABD simulator](../api/c/include/quorumkit/abd/simulation.h)
+with `QuorumKit::AbdSimulation`. Ship each simulator's shared library
+with the client that uses it.
 
 See [the target list](quorumkit/usage) for Fast and Ring Paxos and the
 individual Raft transitions. For the [braft packet driver](../compat/braft/docs/index.md),

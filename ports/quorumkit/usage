@@ -11,7 +11,8 @@ To simulate a leader crash, link QuorumKit::RaftSimulation and include
 quorumkit/raft/simulation.h.
 
 For an atomic register, link QuorumKit::Abd and include
-quorumkit/abd/register.hpp.
+quorumkit/abd/register.hpp. To simulate a lost write receipt,
+link QuorumKit::AbdSimulation and include quorumkit/abd/simulation.h.
 
 For a single drawing, link QuorumKit::FastPaxos or QuorumKit::RingPaxos.
 The C targets are QuorumKit::AbdC, QuorumKit::PaxosC, QuorumKit::FastPaxosC,
