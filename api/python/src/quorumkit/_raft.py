@@ -4,14 +4,10 @@ See quorumkit/raft/simulation.h in the same SDK as the Lean rules.
 """
 
 import ctypes
-import sys
 
-from quorumkit._native import path
+from quorumkit._simulation import library
 
-_suffix = "dylib" if sys.platform == "darwin" else "so"
-_lib = ctypes.CDLL(
-    str(path.with_name(f"libquorumkit_raft_simulation.{_suffix}"))
-)
+_lib = library("raft")
 
 OK = 0
 EMPTY = 1

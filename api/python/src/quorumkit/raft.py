@@ -10,15 +10,15 @@ See Ongaro's thesis, sections 3.6 and 6.4.
 from __future__ import annotations
 
 import copy
-import threading
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from types import TracebackType
 from typing import Generic, Self, TypeVar
 
 from quorumkit import _raft
+from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._native import uint64
+from quorumkit._simulation import Session
+from quorumkit._simulation import timeout as _timeout
 
 __all__ = [
     "BYTES",
@@ -84,45 +84,7 @@ class Receipt(Generic[R]):
     position: Position
 
 
-@dataclass(frozen=True, slots=True)
-class Codec(Generic[C]):
-    """Encode one command and recover it from the same bytes on every voter."""
-
-    encode: Callable[[C], bytes]
-    decode: Callable[[bytes], C]
-
-
-def _encode_int(value: int) -> bytes:
-    if type(value) is not int:
-        raise TypeError("Expected an integer order")
-
-    return value.to_bytes(8, "big", signed=True)
-
-
-def _decode_int(data: bytes) -> int:
-    if len(data) != 8:
-        raise ValueError("Expected an eight-byte order")
-
-    return int.from_bytes(data, "big", signed=True)
-
-
-def _bytes(data: bytes) -> bytes:
-    return data
-
-
-INT64 = Codec(_encode_int, _decode_int)
-UTF8 = Codec[str](str.encode, bytes.decode)
-BYTES = Codec(_bytes, _bytes)
-
-
-def _timeout(ms: int) -> int:
-    if not 1 <= uint64(ms) <= 60_000:
-        raise ValueError("Wait for 1 to 60,000 virtual milliseconds")
-
-    return ms
-
-
-class Simulation(Generic[S, C, R]):
+class Simulation(Session, Generic[S, C, R]):
     """Run 1 to 64 Raft voters with in-memory disks and a virtual clock.
 
     Use a with block on one thread. Each voter starts with its own copy of
@@ -142,6 +104,7 @@ class Simulation(Generic[S, C, R]):
         voters: int = 3,
         seed: int = 42,
     ) -> None:
+        super().__init__(_raft.close)
         if not 1 <= uint64(voters) <= 64:
             raise ValueError("A group needs 1 to 64 voters")
 
@@ -151,66 +114,8 @@ class Simulation(Generic[S, C, R]):
         self._initial = copy.deepcopy(initial)
         self._states = [copy.deepcopy(initial) for _ in range(voters)]
 
-        self._owner: threading.Thread | None = None
-        self._handle = _raft.Handle()
-        self._busy = False
-
-    def __getstate__(self) -> None:
-        raise TypeError("A simulation has one owner and cannot be copied")
-
     def __enter__(self) -> Self:
-        if self._owner is not None:
-            raise RuntimeError("Enter a simulation only once")
-
-        self._owner = threading.current_thread()
-        try:
-            status = _raft.open_group(
-                len(self._states), self._seed, self._handle
-            )
-            if status != _raft.OK:
-                raise RuntimeError("Could not start the Raft voters")
-        except BaseException:
-            self._stop()
-            raise
-
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        self.close()
-
-    def _check_owner(self) -> None:
-        if threading.current_thread() is not self._owner:
-            raise RuntimeError("Use the simulation on the opening thread")
-        if self._busy:
-            raise RuntimeError("A simulation call is already in progress")
-
-    def _stop(self) -> None:
-        if self._handle:
-            handle = self._handle
-            self._handle = _raft.Handle()
-            _raft.close(handle)
-
-    def close(self) -> None:
-        """Discard the voters and disks. Exiting the with block does this."""
-        self._check_owner()
-        self._stop()
-
-    @contextmanager
-    def _call(self) -> Iterator[None]:
-        self._check_owner()
-        if not self._handle:
-            raise RuntimeError("The simulation has stopped")
-
-        self._busy = True
-        try:
-            yield
-        finally:
-            self._busy = False
+        return self._open(_raft.open_group, len(self._states), self._seed)
 
     def _drain(
         self, order: tuple[_raft.Peer, _raft.Position] | None
