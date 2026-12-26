@@ -25,7 +25,13 @@ namespace sdk = opentelemetry::sdk::metrics;
 
 class Reader final : public sdk::MetricReader {
  public:
-  sdk::AggregationTemporality GetAggregationTemporality(sdk::InstrumentType) const noexcept override {
+  sdk::AggregationTemporality GetAggregationTemporality(sdk::InstrumentType type) const noexcept override {
+    // A cumulative reader can repeat the last point after the peer has gone.
+    // A gauge needs just the values observed during this collection.
+    if (type == sdk::InstrumentType::kObservableGauge) {
+      return sdk::AggregationTemporality::kDelta;
+    }
+
     return sdk::AggregationTemporality::kCumulative;
   }
 
@@ -41,8 +47,8 @@ class Reader final : public sdk::MetricReader {
     std::vector<std::string> rows;
     for (const auto& scope : samples.scope_metric_data_) {
       for (const auto& metric : scope.metric_data_) {
-        if (metric.aggregation_temporality != sdk::AggregationTemporality::kCumulative) {
-          throw std::runtime_error("Expected cumulative measurements");
+        if (metric.aggregation_temporality != GetAggregationTemporality(metric.instrument_descriptor.type_)) {
+          throw std::runtime_error("Unexpected collection interval");
         }
 
         for (const auto& point : metric.point_data_attr_) {

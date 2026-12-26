@@ -1,0 +1,2 @@
+ExampleApplication.QuorumKit.QueueDepth {packet} Peer=counter Protocol=Paxos Queue=Recovery 1
+ExampleApplication.QuorumKit.QueueDepth {packet} Peer=counter Protocol=Paxos Queue=Slots 512
