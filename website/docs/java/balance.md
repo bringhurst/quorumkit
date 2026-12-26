@@ -1,5 +1,5 @@
 ---
-sidebar_label: Ask for the balance
+sidebar_label: 'Java: Ask for the balance'
 ---
 
 # Can the old cashier answer Bo?
@@ -67,7 +67,7 @@ the marker. A later leader can carry it through a takeover. The learner
 waits for the exact marker and applies the prefix through that slot.
 `readThrough` returns the state at the time you check. It can include
 later orders too. A ticket from yesterday says nothing about sales this
-morning. [Follow the proof](../paxos/index.md#how-fresh-is-the-balance).
+morning. [Follow the proof](../paxos/log.md#how-fresh-is-the-balance).
 
 ## Run the step driver
 

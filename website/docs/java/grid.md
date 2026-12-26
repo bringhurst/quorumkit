@@ -1,5 +1,5 @@
 ---
-sidebar_label: Pull the plug on a column
+sidebar_label: 'Java: Lose a column'
 description: Try the same outage before and after a ballot opens in a six-cashier Paxos shop.
 ---
 
@@ -82,7 +82,7 @@ happened in slot one.
 
 Try replacing AD with AB in `cords`. The constructor rejects it. DEF
 could take over without hearing from anyone who chose the order.
-[Check all 64 outages](../paxos/index.md#what-if-a-and-d-share-a-power-cord)
+[Check all 64 outages](../paxos/grid.md)
 or [run the drawing in C++](../paxos/shop.md#can-d-run-the-drawing).
 
 ## Give each peer the same shop

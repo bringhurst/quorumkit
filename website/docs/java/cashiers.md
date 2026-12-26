@@ -1,5 +1,5 @@
 ---
-sidebar_label: Open two cashiers
+sidebar_label: 'Java: Open two cashiers'
 ---
 
 # Who answers when A goes home?

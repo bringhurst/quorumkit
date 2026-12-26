@@ -1,3 +1,5 @@
+const { navigation } = require('./navigation')
+
 /** @type {import('@docusaurus/types').Config} */
 module.exports = {
   title: 'QuorumKit',
@@ -38,28 +40,7 @@ module.exports = {
           label: 'Start here',
           activeBaseRegex: '^/docs/?$',
         },
-        {
-          to: '/docs/api',
-          label: 'APIs',
-          activeBaseRegex: '^/docs/(api|java/|tutorials/|raft/(python|rust))',
-        },
-        { to: '/docs/reference/library', label: 'Build a service', activeBaseRegex: '^/docs/(reference|recipes)/' },
-        {
-          to: '/docs/explanation/testing-architecture',
-          label: 'Test and ship',
-          activeBaseRegex: '^/docs/(explanation/testing-architecture|benchmarks|how-to/)',
-        },
-        { to: '/docs/paxos', label: 'Paxos', activeBaseRegex: '^/docs/paxos' },
-        {
-          to: '/docs/raft',
-          label: 'Raft',
-          activeBaseRegex: '^/docs/(raft(?!/(python|rust))|explanation/(?!testing-architecture))',
-        },
-        {
-          to: '/docs/protocols',
-          label: 'Protocols',
-          activeBaseRegex: '^/docs/protocols',
-        },
+        ...navigation(),
         { type: 'docSidebar', docsPluginId: 'braft', sidebarId: 'braftSidebar', label: 'braft' },
         { href: 'https://github.com/bringhurst/quorumkit', label: 'GitHub', position: 'right' },
       ],

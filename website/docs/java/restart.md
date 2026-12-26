@@ -1,5 +1,5 @@
 ---
-sidebar_label: Reopen a store
+sidebar_label: 'Java: Reopen a store'
 ---
 
 # We took one more order after the backup

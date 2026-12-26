@@ -22,10 +22,8 @@ It depends what we asked them.
 
 Counting to two only gets us so far.
 
-This is a field guide to the papers. To run the rules in QuorumKit,
-try [a Raft election](../raft/index.md), [a Paxos drawing](../paxos/index.md)
-or [an ABD read](../abd/index.md). What if B can lie about its vote?
-[Print a BPCon receipt](../bpcon/index.md) with four voters.
+This is a field guide to the papers. For code you can run in QuorumKit,
+start with the [protocol guides](../guides.md).
 
 ## Pick a promise
 

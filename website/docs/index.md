@@ -1,66 +1,33 @@
 ---
 slug: /
 sidebar_label: Start here
-description: Run a replicated shop, simulate a crash and check what a receipt promises.
+description: Find a runnable example, choose a protocol, build a service or test a change to QuorumKit.
 ---
 
 # QuorumKit
 
-How soon can you send a receipt? Let's find out by running a shop on
-several computers. QuorumKit lets us try a sale, crash a computer at the
-worst possible moment and check what the others remember.
+QuorumKit is an experimental library for replicated state machines and
+atomic registers. The examples run a shop where a dollar buys the
+right to rename the Moon.
 
-Here's the business plan. For a dollar, anyone can rename the Moon.
+Ada buys *Steve*. The cashier sends a receipt and loses power. Can the
+next cashier still find the sale?
 
-At 9:00, Ada pays her dollar. You send her a receipt that says **Steve**.
-A minute later your server dies. Now a small, extremely vocal group of
-astronomers wants to know what to put in the almanac.
+## Run an example
 
-You'd like to keep a second copy of the name. Easy enough. The trick
-is deciding when it's safe to send Ada that receipt. Suppose you wait
-until a majority of your computers have written down her order. How
-many computers do you need to keep taking orders if any one can die?
-
-| Computers | Votes for a majority | Votes left after one dies |
-| ---: | ---: | ---: |
-| 1 | 1 | 0 |
-| 2 | 2 | 1 |
-| 3 | 2 | 2 |
-
-Three! Say A and B wrote down Steve and A died. B and C can still
-agree on the next order. Better yet, B was there for the first one.
-Every pair you pick has somebody in common with the pair that took
-Ada's dollar.
-
-Now suppose C takes the next order. How do we make sure it knows about
-Steve? B has to do something with the information it has. That's where
-we need a protocol.
-
-In [Raft](./raft/index.md), B checks C's log before voting for C.
-In [Paxos](./paxos/index.md), B tells C about Steve when C asks for
-a promise. You can run both rules in Lean. What happens if C never
-hears from B?
-
-What if B tells Ada it voted for Steve and tells Bo it voted for
-Shirley? Hire a fourth voter. [Run a BPCon drawing](./bpcon/index.md)
-and find out why we need the voter who never voted.
+[Choose a language](./api/index.md) for the code, setup commands and
+expected output. Then [crash the leader](./java/lost-leader.md) and
+ask a second cashier what the Moon is called.
 
 ## Where do you want to start?
 
-- **[Pick a language](./api/index.md).** Run a vote in [C](./api/c.md),
-  elect a leader in [C++](./tutorials/first-replica.md) or take an order
-  in [Java](./java/first-order.md). Crash the leader between sales in
-  [Python](./raft/python.md) or [Rust](./raft/rust.md).
-- **Build a service.** [Wire up the driver](./reference/library.md),
-  [answer a read](./reference/reads.md), and [survive a lost reply](./recipes/versioned-value.md).
-- **Break it.** [Unplug a voter](./explanation/testing-architecture.md) or
-  [replay a partition](/compat/braft/simulation) without a network.
-  [See how fast a follower catches up](./benchmarks.mdx).
-- **Prove it.** [Give Bo a paintbrush](./abd/index.md) and find out why
-  a read can finish a write. Then [pick a fight with Raft](./raft/raft-proof-guide.md).
-  Each puzzle leads to the Lean code that settles it.
-- **Compare protocols.** [What do we need to agree on?](./protocols/index.md)
-  Try a Paxos ballot, ask SWIM where C went and pass a token around
-  the print shop.
-- **Already running braft?** [Choose an adapter](/compat/braft/) and
-  [rehearse the trip back](/compat/braft/handoff).
+- **[Protocol guides](./guides.md).** Choose Raft, Paxos, ABD or BPCon.
+  Follow a decision from a running example to the proof in Lean.
+- **[Applications](./applications.md).** Retry an order, hand over a
+  printer or find out why a receipt took a second to arrive.
+- **[Build and test](./how-to/build-and-test.md).** Build the SDK,
+  interrupt a disk write, check the benchmarks and test a release.
+- **[Compare protocols](./protocols/index.md).** Read the papers by
+  asking what has to agree, who can fail and how work resumes.
+- **[braft adapter](/compat/braft/).** Choose an adapter, replay a
+  partition and rehearse a handoff with stock braft.

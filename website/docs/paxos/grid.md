@@ -1,0 +1,135 @@
+---
+sidebar_label: 'Flexible Paxos: Voting sets'
+---
+
+# What if A and D share a power cord?
+
+The [drawing](./index.md) now has six cashiers. Put A, B and C
+upstairs. Put D, E and F downstairs. Ask either floor for promises. Let two cashiers in the same
+column choose a name. That's three possible pairs: AD, BE and CF.
+
+```text
+A  B  C
+D  E  F
+```
+
+Pull the plug on AD. Can B finish a sale in the current ballot? Can B
+start a new ballot? Try the same questions with A and B away.
+
+```sh
+lake build QuorumKit.Paxos.Families
+lake env lean --run lean/examples/paxos/Grid.lean
+```
+
+```text
+Closed AD: prepare=false accept=true
+Closed AB: prepare=true accept=true
+Closed ABC: prepare=true accept=false
+some { ballot := 2, value := "Ada" }
+```
+
+BE and CF survive the first outage. Both floors lost a cashier. The
+second outage leaves DEF and CF. Losing the whole top floor leaves
+one way to prepare and no way to choose a new order.
+
+Look at [the last drawing][grid]. B and E saved Ada at ballot 1.
+The cashier asks DEF at ballot 2. Only E reports Ada. What makes that
+one answer enough? Every floor meets every pair. E's vote rules out
+an empty slot. Try adding AB to the pairs. DEF could miss both votes.
+
+This is the grid in [Flexible Paxos, §4.3, Figure 3b][flex] with six
+cashiers. The [Lean rule][families] lists each minimal set as a mask.
+A is bit zero. AD is `1 + 8`. Keep the masks in increasing order and
+leave out supersets. Each phase allows 1 to 64 masks over the same 1 to
+64 peers. `Families.intersect` finds a common voter in any two sets of
+answers that pass their respective phases.
+
+[Check all 64 outages][grid-tests]. The calculation asks which voting
+sets survive. A sale also needs a live proposer with a prepared ballot,
+working disks and delivery of the required packets. A driver that saves
+its own vote needs the proposer's disk even when another pair votes.
+Try named sets in Lean, C, [the C++ log](./shop.md#can-d-run-the-drawing)
+or [a Java shop](../java/grid.md).
+
+## Can two different columns choose different names?
+
+[Replay two ballots][columns] with `lake build HistoryTests.Columns`.
+A gets promises from ABC and saves Ada at ballot 1. BE chooses Ada.
+Then E takes over at ballot 5. E draws Bo. Ask DEF for promises and
+look at the vote E reports to itself. E has to propose Ada. Now CF
+can choose Ada without either of the first two votes on its disks.
+
+[Follow the saves][family-proof] into `Family.Run.protects`. Every
+accept comes from an owner who saved the proposal. Each prepare
+reports real disk images. E's promise links the second proposal to the
+first choice. `Protected.preserves` follows those links back through
+as many ballots as it takes. `Family.Run.agreement` shows that any
+two choices for one slot in the run agree.
+
+This proof assumes honest voters, one owner per ballot, authentic
+messages, durable saves and a fixed policy. A restart leaves the last
+saved image in place. The model lets the owner pick genuine promises
+separately for each slot. It makes no timing or progress guarantee.
+
+## What if E has already erased the vote?
+
+[Run the drawing again][columns]. This time E saves Ada's receipt in a
+checkpoint through slot one before answering the prepare. DEF now
+reports three empty vote tables. Where can E put Bo?
+
+E's reply closes slot one. E has to start with the saved till. The
+first free slot is two. Follow [the recovery proof][family-recovery]
+from `Mirrors.install` through `Mirrors.promise` to `Mirrors.issue`.
+Every successful save has a matching step in the full log. Above the
+greatest reported cut, the replies give exactly the votes that the
+full log would show. A delayed reply carries its own cut.
+
+The proof assumes each checkpoint came from applying a consecutive
+chosen prefix. `Printed.same_cut` shows why two cashiers get the same
+till at the same cut. This needs the same initial state and a
+deterministic application rule at both tills.
+
+
+## Can we check the masks another way?
+
+On three peers there are seven nonempty sets of voters. A prepare
+table can include or skip each set. That gives 128 tables. Pair each
+one with each of the 128 accept tables. How many pairs will pass?
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target paxos_grid_c
+./build/drawing/paxos_grid_c
+```
+
+```text
+three doors: 129 legal pairs of 16384
+six doors: prepare=15 accept=37 both=13
+```
+
+[Open the C test][grid-c]. Remove empty tables and tables with redundant
+sets. Send some cashiers upstairs and the rest downstairs. Can the top
+floor prepare while the bottom floor chooses an order? Reject that
+policy. Try all eight splits. Compare the result with the check in
+`quorumkit_paxos_families_create`.
+
+For six cashiers the test returns to the shop's two rows and three
+columns. Of 64 possible outages, 15 leave a row, 37 leave a column and
+13 leave both. The [C interface][families-c] copies the tables once.
+Use `quorumkit_paxos_families_prepared` to check who answered. Gather
+their complete reports. `quorumkit_paxos_families_select` picks a peer
+for each slot. `select_family_command` in [the lookup proof][family-lookup]
+checks that copying from that peer gives the proposed command. Destroy
+the handle on the same thread when the group closes.
+
+[family-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/FamilyRecovery.lean
+[grid-c]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/grid.c
+[families-c]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h
+[family-lookup]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Native.lean
+[columns]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Columns.lean
+[family-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Families.lean
+[grid]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Grid.lean
+[families]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Families.lean
+[grid-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Grid.lean
+[drawing]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Drawing.lean
+[flex]: https://arxiv.org/abs/1608.06696

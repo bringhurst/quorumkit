@@ -1,5 +1,5 @@
 ---
-sidebar_label: Read the sign twice
+sidebar_label: 'Java: Read the sign twice'
 description: Lose every packet from a writer and watch two Java readers recover the name.
 ---
 

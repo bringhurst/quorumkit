@@ -1,0 +1,186 @@
+---
+sidebar_label: 'Proofs: Order the calls'
+---
+
+# Put the day back in order
+
+A **register** acts like one variable that readers and writers share.
+[Linearizability][spec] asks us to tell the story as if each operation
+happened once in a single order. When one call finishes before another
+starts, the story has to put them in that order too.
+
+In [the interrupted write](./index.md), Ada never got an answer. We can
+include her pending write to explain Bo's read of Steve. Try explaining
+a later read of Moon. Where can we put the write that makes that possible?
+
+[The broken history][broken] proves there's nowhere to put it. Now
+open [the execution with write-back][working]. Here's how the proof
+accounts for both Ada and Bo.
+
+1. [Follow the paint][disk]. A new name comes from the writer. A copy
+   comes from an earlier disk. Go back far enough and we reach the
+   reservation that gave the name its number.
+2. [Find a shared door][read]. A later query reaches a server that
+   acknowledged the earlier operation. The number on its disk can only
+   go up. The query picks at least that number.
+3. [Give each call a place][order]. Put the writes in number order.
+   Put Bo's read just after the write of Steve. Put readers of the
+   same tag in the order they got their answers. Break a tie by start time.
+4. [Check the account][proof]. A later read can see the same number.
+   A later write must take a higher one. The order respects real time
+   and explains the name on every completed read.
+
+## What if Bo can write too?
+
+Both writers ask the doors for the largest tag. Both see zero. Ada
+writes *Steve* with `(1, 0)`. Bo writes *Shirley* with `(1, 1)`. Let
+Bo get his receipt first. What does Charlie read after Ada gets hers?
+
+```sh
+lake build HistoryTests.Writers
+```
+
+[Follow the race][writers]. At event five, C has already saved Shirley.
+It can still acknowledge Ada's request for Steve. Both calls finish.
+Charlie's query reaches A and C. Both tags have counter one. The second
+part is the writer number, so Charlie copies **Shirley**.
+
+The [writer rule][client] takes the larger of the highest counter it
+saw and its own last reservation, then adds one. Why save the local
+counter too? An earlier packet from this writer can still be on the
+way. A restart must never give that number a second meaning.
+
+The [reservation proof][disk] uses the writer number to find a single
+durable counter. The [real-time proof][proof] uses the shared door again.
+If Bo had started after Ada finished, his query would have found at
+least her tag. He would have needed counter two or higher. See
+[Lynch and Shvartsman, §§4.1–4.2][mw].
+
+## Can a late reply finish a new read?
+
+Bo starts request one, copies Steve and loses power. He starts a new
+read. Now C's acknowledgment for request one arrives. Can Bo go home?
+
+```sh
+lake build HistoryTests.SignSteps
+```
+
+Follow `interrupted` in [the test][steps]. Reopening B clears the
+pending call. The [peer][peer] takes request two from the number Bo
+saved on disk. C's old reply leaves the new query alone.
+
+Try the one-door shop at the end of the test. The answer can come
+back in the first step. [The proof][start] checks that even this step
+has a fresh request number in the next generation. The host must save
+that generation before handing over the answer.
+
+## Can Bo save a trip?
+
+A and B both show *Steve* at `(7, 0)`. In a shop with three doors,
+what would Bo learn by sending the same pair back to A and B?
+Both disks already have it. The two reports can stand in for the two
+write-back replies.
+
+Try the [short read][short] in Lean. Count only reports for the current
+request with the exact tag and value Bo selected. Check those doors
+against the **propagation** threshold. If they fall short, take the
+usual second trip. The [proof][copies] finds the disk and time behind
+each report. This gives the same `Queried` and `Saved` evidence used by
+`Trace.linearizable`.
+
+Now use five doors. Query two and copy to four. A and B have Steve.
+C, D and E still have Moon. If Bo returned Steve on two matching
+answers, Charlie could ask C and D and go home with Moon. There are
+30 such disjoint pairs of pairs. Four copies rule them all out.
+[Change the thresholds][broken] and run `lake build HistoryTests.ABD`.
+
+This experiment runs in Lean and the small model below. The register API
+takes both trips.
+
+## What does the theorem assume?
+
+`QuorumKit.ABD.History.Trace.linearizable` covers finite client histories
+of one fixed register with a fixed writer policy. Calls by one client run in order.
+After a crash a client with an outstanding request starts a fresh session.
+Each reservation survives a restart. A server keeps its last complete
+image. Each report and acknowledgment describes a real observation during
+the call. The proof allows old copies to arrive late.
+
+The proof uses no clock. The two-trip reader needs replies from enough
+servers on each trip. A sole writer needs one trip. Each writer
+in the multi-writer model needs two.
+With a majority reachable, working disks and eventual delivery of retries
+and replies, even a server that has moved on to Shirley can help Bo finish.
+A partition can leave him waiting.
+
+## Find the shortest bad morning
+
+How many messages does it take to catch the missing write-back? Try
+[this small model][model]. A server can read its disk now and send an
+answer that reaches the customer several steps later.
+
+```sh
+cmake -S tests -B build/sign
+cmake --build build/sign --target abd_history abd_explore
+ctest --test-dir build/sign -V -R '^abd_(history|explore)$'
+```
+
+In `sign`, the first event puts Steve on any one of three disks and
+stops the writer. Bo starts a read. Charlie starts his when Bo finishes.
+In `race`, two writers start together. Each asks a majority and adds
+one to the highest counter it sees. Its own number breaks ties. Charlie
+reads after both finish.
+
+Each phase sends once to each server. A step delivers one request or
+one reply. Two replies end the phase. Late queries and replies have no
+effect and leave the model. Late copies can still change a disk. Each
+of the three clients has room for one message per server. There are no
+timers, retries, duplicates or further failures in these runs. The
+`matching` runs let readers finish on two identical reports.
+
+| Run | States | Steps explored | Greatest depth | Final states | Cutoffs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `sign` | 1,191 | 3,480 | 19 | 5 | 0 |
+| `matching-sign` | 492 | 1,326 | 18 | 5 | 0 |
+| `race` | 10,010 | 39,438 | 27 | 6 | 0 |
+| `matching-race` | 10,082 | 39,564 | 26 | 6 | 0 |
+
+The [search][search] visits states in order of distance from the start.
+It compares complete states. Hitting the limit of 250,000 states makes
+the run incomplete and fails the test. These counts cover the two
+schedules above with every possible delivery order in the model.
+
+Look for `skip-copy` in the output. After the first event, four deliveries
+let Bo read Steve and four more let Charlie read Moon. That's a shortest
+counterexample in this graph. `duplicate-ack` lets each reader count one
+reply twice. `reuse-tag` lets both writers give different names the same
+number. Each test checks for its own failure.
+
+The [customer's checker][checker] sees calls and replies. It tries each
+legal next call on one variable, remembering the set of calls it has
+placed and the current name. It can include a write that lost its reply.
+A rejected write has no effect. The result gives an order or the first
+prefix with no explanation. The race also checks that Charlie read the
+higher tag. That extra check needs the protocol's view of the disks.
+
+Now [try a drawing](../paxos/index.md). What changes when Bo and Ada each
+want to pick a winner that nobody else can replace?
+
+[model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/explore.cpp
+[search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/support/explore.hpp
+[checker]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/history.hpp
+[spec]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AtomicRegister.lean
+[broken]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/ABD.lean
+[working]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Sign.lean
+[writers]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Writers.lean
+[client]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Client.lean
+[short]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Copies.lean
+[copies]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Copies.lean
+[mw]: https://groups.csail.mit.edu/tds/papers/Lynch/FTCS97.pdf
+[disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Disk.lean
+[steps]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/SignSteps.lean
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Replica.lean
+[start]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Replica.lean
+[read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Read.lean
+[order]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Order.lean
+[proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Linearizability.lean

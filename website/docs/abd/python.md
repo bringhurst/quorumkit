@@ -1,5 +1,5 @@
 ---
-sidebar_label: Lose a receipt in Python
+sidebar_label: 'Python: Lose a receipt'
 description: Time out a Python ABD write. Read through two doors after a power cut, then take the original writer offline.
 ---
 
@@ -14,21 +14,9 @@ door again. Can Charlie still find the name?
 
 ## Open three doors
 
-Use Python 3.11 or later with `venv`, pip and the
-[native build tools](../how-to/build-and-test.md). On Linux or macOS,
-run this at the root of the checkout:
-
-```sh
-cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build --parallel 4
-cmake --install build --prefix "$PWD/build/sdk"
-./api/python/test.sh build/sdk/lib
-```
-
-The script installs the wheel in a fresh environment. Look for the
-output of [doors.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/doors.py).
-To edit the program, follow the [Python setup](../raft/python.md#run-the-shop)
-and run `build/shop/bin/python api/python/examples/doors.py`.
+Follow the [Python setup](../raft/python.md#run-the-shop). From the
+checkout root, run [doors.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/doors.py)
+with `build/shop/bin/python api/python/examples/doors.py`.
 
 ```python
 """Ada lost her receipt. Can Bo still read Steve?"""
@@ -72,6 +60,17 @@ his door and Ada's. His [second trip](./index.md#try-both-trips) leaves
 Steve on both disks. Now Charlie can find Steve at Bo's door. To see
 the tag too, replace `bo.read()` with `bo.read_with_tag()`.
 
+## What if B changes the name before replying?
+
+Bo picks Steve from C's reply. B saves Steve, then gets another order
+for Shirley. What happens if B replies with Shirley's tag?
+
+Run `./api/python/test.sh build/sdk/lib` to test the installed wheel.
+Find `tag, name = doors[source]` in [sign.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py).
+Bo keeps that pair through the second trip. `Group.acknowledged` checks
+whether B and C saved that tag or a later one. Give B the initial tag
+in its answer. Why does that raise `ValueError`?
+
 ## Can Ada still get a receipt?
 
 Try leaving Ada online. Catch `abd.WriteUnknownError as error`, restart
@@ -103,9 +102,9 @@ timeout from 1 to 60,000 milliseconds. The default is 10,000. Repeat the calls
 and seed to repeat the packet delays. Keep the shop on the thread that
 opened it. Leaving the `with` block discards the disks.
 
-[Read the proof](./index.md#put-the-day-back-in-order) to see why the answer survives the loss of
+[Read the proof](./history.md) to see why the answer survives the loss of
 one door. For a live register, the host must authenticate senders and
-keep the [latest disk image](./index.md#can-a-one-door-shop-reply-right-away)
+keep the [latest disk image](./c.md#can-a-one-door-shop-reply-right-away)
 through a restart.
 
 ## The disk wrote Steve and reported an error. Now what?

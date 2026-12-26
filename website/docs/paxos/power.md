@@ -6,7 +6,7 @@ description: Try every power cut while a voter saves Ada's receipt and Steve's n
 # Which copy survives the power cut?
 
 A and B sell the telescope to Ada. A sends B the next order, *Steve*,
-in slot 2. B has started writing a [checkpoint](./index.md#when-can-b-erase-a-vote)
+in slot 2. B has started writing a [checkpoint](./checkpoint.md)
 through slot 1. Can B finish the write after it votes for Steve?
 
 Try it in [the model][model]. Put Steve's vote between the file sync

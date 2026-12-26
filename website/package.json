@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "start": "docusaurus start",
-    "prebuild": "node --test scripts/source-links.test.mjs",
+    "prebuild": "node --test scripts/navigation.test.mjs scripts/source-links.test.mjs",
     "build": "docusaurus build --out-dir site-build",
     "serve": "docusaurus serve --dir site-build"
   },

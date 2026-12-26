@@ -59,6 +59,7 @@ what each leader could have learned from earlier terms.
 | How far should a restarted voter replay? | [Read through a receipt in Rust](./rust.md) |
 | Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
 | Can I run three voters in one process? | [Count sales in Python](./python.md) or [rename the Moon in Java](../java/lost-leader.md) |
+| How do I reopen a store? | [Recover a Java snapshot and log](../java/restart.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |
 
 For a second opinion on the election, compare [Raft, Viewstamped

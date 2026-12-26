@@ -1,135 +1,91 @@
+// Give each lesson one home. Link to it from the other paths through the shop.
+function section(label, items, id) {
+  const category = { type: 'category', label, items }
+
+  if (id) category.link = { type: 'doc', id }
+  return category
+}
+
+const raft = section('Raft', [
+  section('Examples', ['java/lost-leader', 'java/restart']),
+  section('Driver', [
+    'reference/library',
+    'reference/storage',
+    'reference/replication',
+    'reference/reads',
+    'reference/transitions',
+  ]),
+  section('Elections and replication', [
+    'raft/architecture-overview',
+    'raft/first-vote',
+    'raft/elections',
+    'raft/log-matching',
+    'raft/commit',
+  ]),
+  section('Recovery and membership', [
+    'raft/crash-cuts',
+    'raft/snapshots',
+    'raft/changing-voters',
+    'raft/voter-recovery',
+  ]),
+  section('Reads and receipts', ['raft/client-history', 'raft/fresh-reads', 'raft/leases']),
+  section('Proofs', ['raft/raft-proof-guide', 'raft/reading-list']),
+], 'raft/index')
+
+const paxos = section('Paxos', [
+  section('Examples', [
+    'paxos/shop',
+    'java/cashiers',
+    'java/balance',
+    'java/checkpoint',
+  ]),
+  section('Variants', ['paxos/grid', 'java/grid', 'paxos/fast', 'java/fast', 'paxos/ring', 'java/ring']),
+  section('Proofs', ['paxos/agreement', 'paxos/log', 'paxos/checkpoint']),
+  'paxos/power',
+], 'paxos/index')
+
+const abd = section('ABD', [
+  section('Examples', ['abd/c', 'abd/cpp', 'java/sign', 'java/writers', 'java/doors', 'abd/python', 'abd/rust']),
+  'abd/history',
+], 'abd/index')
+
+const bpcon = section('BPCon', [
+  section('Examples', ['bpcon/receipt', 'java/verify', 'java/notebook']),
+  section('Proofs', ['protocols/pcon', 'protocols/bpcon']),
+  'bpcon/replay',
+], 'bpcon/index')
+
 module.exports = {
   docsSidebar: [
     'index',
-    {
-      type: 'category',
-      label: 'Language APIs',
-      link: { type: 'doc', id: 'api/index' },
-      collapsed: false,
-      items: [
-        'api/c',
-        'tutorials/first-replica',
-        'java/first-order',
-        'raft/python',
-        'raft/rust',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Java walkthroughs',
-      items: [
-        'java/lost-leader',
-        'java/two-tills',
-        'java/sign',
-        'java/writers',
-        'java/doors',
-        'java/lost-receipt',
-        'java/retry',
-        'java/checkpoint',
-        'java/balance',
-        'java/cashiers',
-        'java/grid',
-        'java/fast',
-        'java/ring',
-        'java/verify',
-        'java/notebook',
-        'java/checkout',
-        'java/telemetry',
-        'java/restart',
-        'java/cover',
-        'java/printer',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Build a service',
-      items: [
-        'reference/library',
-        'reference/storage',
-        'reference/replication',
-        'reference/reads',
-        'recipes/versioned-value',
-        'recipes/fenced-work',
-        'reference/transitions',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Test and ship',
-      items: [
-        'how-to/build-and-test',
-        'explanation/testing-architecture',
-        { type: 'link', label: 'Replay a failure', href: '/compat/braft/simulation' },
-        'benchmarks',
-        'how-to/package',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'ABD',
-      link: { type: 'doc', id: 'abd/index' },
-      items: [
-        'abd/python',
-        'abd/rust',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'BPCon',
-      link: { type: 'doc', id: 'bpcon/index' },
-      items: [
-        'protocols/pcon',
-        'protocols/bpcon',
-        'bpcon/receipt',
-        'bpcon/replay',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Paxos',
-      link: { type: 'doc', id: 'paxos/index' },
-      items: [
-        'paxos/shop',
-        'paxos/power',
-        'paxos/ring',
-        'paxos/fast',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Raft',
-      link: { type: 'doc', id: 'raft/index' },
-      items: [
-        'raft/architecture-overview',
-        'raft/raft-proof-guide',
-        'raft/first-vote',
-        'raft/elections',
-        'raft/log-matching',
-        'raft/commit',
-        'raft/crash-cuts',
-        'raft/snapshots',
-        'raft/changing-voters',
-        'raft/voter-recovery',
-        'raft/client-history',
-        'raft/fresh-reads',
-        'raft/leases',
-        'raft/reading-list',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Compare protocols',
-      link: { type: 'doc', id: 'protocols/index' },
-      items: [
-        'protocols/quorums',
-        'protocols/logs',
-        'protocols/paxos',
-        'protocols/paxos/hilbert-paxos',
-        'protocols/faults',
-        'protocols/membership',
-        'protocols/termination',
-      ],
-    },
-    { type: 'link', label: 'Use braft', href: '/compat/braft/' },
+    section('Language APIs', [
+      'api/c',
+      'tutorials/first-replica',
+      'java/first-order',
+      'raft/python',
+      'raft/rust',
+    ], 'api/index'),
+    section('Protocol guides', [raft, paxos, abd, bpcon], 'guides'),
+    section('Applications', [
+      section('Orders and receipts', ['java/two-tills', 'java/lost-receipt', 'recipes/versioned-value', 'java/retry']),
+      section('Coordination', ['java/cover', 'recipes/fenced-work', 'java/printer']),
+      'java/checkout',
+      'java/telemetry',
+    ], 'applications'),
+    section('Build and test', [
+      'explanation/testing-architecture',
+      'benchmarks',
+      'how-to/package',
+    ], 'how-to/build-and-test'),
+    section('Compare protocols', [
+      'protocols/quorums',
+      'protocols/logs',
+      'protocols/paxos',
+      'protocols/paxos/hilbert-paxos',
+      'protocols/faults',
+      'protocols/membership',
+      'protocols/termination',
+    ], 'protocols/index'),
+    { type: 'link', label: 'braft adapter', href: '/compat/braft/' },
   ],
 }

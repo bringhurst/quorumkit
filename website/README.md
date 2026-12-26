@@ -19,11 +19,22 @@ Give each language one starting page in [Language APIs](docs/api/index.md).
 Show a complete program, how to run it and the answer to expect. Link to
 that page from the language README. Keep the build steps here on the site.
 
-Put each further walkthrough with the protocol it runs. Give readers a way to
-find it from the [ABD sign](docs/abd/index.md), the
-[BPCon receipt](docs/bpcon/index.md), the [Paxos drawing](docs/paxos/index.md)
-or the [Raft election](docs/raft/index.md). The [protocol guide](docs/protocols/index.md)
-compares the papers.
+Choose one home for the rest of the lesson:
+
+- [Protocol guides](docs/guides.md) cover implementations. Start each
+  protocol with one decision. Put language walkthroughs under Examples
+  and the argument behind the decision under Proofs. Give longer topics
+  their own pages. Link back to the language page for setup.
+- [Applications](docs/applications.md) cover work the caller owns, such
+  as retries, receipts, coordination and measuring a sale.
+- [Build and test](docs/how-to/build-and-test.md) covers the toolchain,
+  failure tests, benchmarks and packaging.
+- [Compare protocols](docs/protocols/index.md) covers the papers. Link
+  to a runnable guide when QuorumKit implements the rule.
+
+Keep published URLs and anchors working. The navigation bar follows the
+sidebar. Use an absolute `slug: /path` to keep a published route when
+moving a file. `npm run build` checks that every page has one home.
 
 ## Preview the benchmark charts
 

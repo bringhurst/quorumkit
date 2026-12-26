@@ -1,5 +1,5 @@
 ---
-sidebar_label: One unicast ring
+sidebar_label: 'Ring Paxos: Unicast'
 description: Follow three voters and two relays through a save, a crash and a late decision in Lean, C and C++.
 ---
 

@@ -1,5 +1,5 @@
 ---
-sidebar_label: Check a BPCon receipt
+sidebar_label: 'Java: Check a receipt'
 description: Verify a BPCon decision in Java and ask two cashiers for another copy under one deadline.
 ---
 
