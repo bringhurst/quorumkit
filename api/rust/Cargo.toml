@@ -11,6 +11,10 @@ include = ["src/**", "examples/**", "tests/**", "README.md"]
 [features]
 raft-peer = []
 
+[[example]]
+name = "peer"
+required-features = ["raft-peer"]
+
 [lints.rust]
 missing_docs = "deny"
 
