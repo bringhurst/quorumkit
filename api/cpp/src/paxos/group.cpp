@@ -83,7 +83,7 @@ std::string Group::Version(std::string_view format) const {
 
 bool Group::Prepared(const std::map<Peer, Row>& promises) const {
   if (!sets_) {
-    return promises.size() == counts_.prepare_count;
+    return quorumkit_paxos_prepare_full(counts_, promises.size());
   }
 
   uint64_t mask = 0;

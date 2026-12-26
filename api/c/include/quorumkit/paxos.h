@@ -74,6 +74,12 @@ typedef struct {
   uint64_t accepted_ballot;
 } quorumkit_paxos_promise;
 
+// Reserve one row per authenticated voter for this ballot. The first
+// page reserves the row. Return true for a valid group with exactly
+// prepare_count rows. Stop adding voters there. Finish every row
+// before calling quorumkit_paxos_select for any slot.
+bool quorumkit_paxos_prepare_full(quorumkit_paxos_configuration group, uint64_t rows);
+
 // Pass one authenticated promise per peer for this ballot and slot.
 // Use accepted_ballot zero for no vote. Every vote must predate the
 // promise. A duplicate peer invalidates the whole table.

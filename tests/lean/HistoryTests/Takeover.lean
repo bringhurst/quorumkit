@@ -37,7 +37,11 @@ private def two := accept one 0 2 order
 private def sold := accept two 1 2 order
 
 private theorem ready : Reached group leader := by
-  have init : Reached group start := .start (by decide)
+  have valid : (Native.group 3 2 2).valid = true := by
+    rw [valid_group]
+    decide
+
+  have init : Reached group start := .start valid
   have opened : Reached group a := .step init (.promise 0 1 _ (by decide) (.inl rfl) rfl)
   have promised : Reached group b := .step opened
     (.promise 1 1 _ (by decide) (.inr ⟨{}, List.mem_cons_self⟩) rfl)
@@ -68,10 +72,15 @@ private theorem prepared : Reached group takeover := by
   have opened : Reached group c := .step voted (.promise 2 3 _ (by decide) (.inl rfl) rfl)
   have promised : Reached group promise := .step opened
     (.promise 1 3 _ (by decide) (.inr ⟨(sold.logs 2).disk, List.mem_cons_self⟩) rfl)
-  refine .step promised (.freeze 3 table rfl (by decide) rfl (by decide) ?_)
-  intro row member
-  simp [table] at member
-  rcases member with rfl | rfl <;> exact List.mem_cons_self
+
+  have sent : promise.Genuine 3 table := by
+    intro row member
+    simp [table] at member
+    rcases member with rfl | rfl <;> exact List.mem_cons_self
+
+  have ready := freeze_prepare (size := 3) (prepares := 2) (accepts := 2)
+    promised rfl (by decide) (by decide) sent (by decide)
+  exact .step promised ready.1
 
 private theorem complete : Reached group done := by
   have gap : Reached group fill := .step prepared

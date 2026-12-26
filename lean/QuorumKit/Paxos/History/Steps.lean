@@ -139,7 +139,7 @@ theorem recorded (p : Peer) : Recorded (state.logs p) := by
       · simpa [vote, same] using ih
     | freeze | restart => exact ih
 
-private theorem member {p b image} (sent : (b, image) ∈ (state.logs p).promises) : p ∈ group.peers := by
+theorem promise_member {p b image} (sent : (b, image) ∈ (state.logs p).promises) : p ∈ group.peers := by
   induction run with
   | start => contradiction
   | step prior event ih =>
@@ -169,7 +169,7 @@ theorem valid_batch {b : Ballot} {rows : Replies α} (positive : b ≠ 0)
   obtain ⟨⟨p, image⟩, row, rfl⟩ := List.mem_map.mp present
   have promised := sent (p, image) row
   have recorded := run.recorded p
-  refine ⟨rfl, run.member promised, ?_⟩
+  refine ⟨rfl, run.promise_member promised, ?_⟩
 
   intro v found
   obtain ⟨saved, lower⟩ := (recorded.report promised).origin s v found

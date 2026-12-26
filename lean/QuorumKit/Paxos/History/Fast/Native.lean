@@ -1,4 +1,5 @@
 import QuorumKit.Paxos.History.Ballot
+import QuorumKit.Paxos.History.Prepare
 import QuorumKit.Paxos.Native.Fast
 
 /-!
@@ -44,6 +45,29 @@ theorem next_round (size peer floor prepares classic fast : UInt64) (direct : Bo
 
     simp only [kind, odd]
     cases requested <;> rfl
+
+/-- Both kinds of round collect the same number of promises. A full
+set of valid replies passes the first check in `Quorums.recover`.
+The fast quorum still decides which names could have won. -/
+theorem prepared {α : Type} {size prepares classic fast round : UInt64} {rows : List (Promise α)}
+    (valid : (Native.Fast.rules size prepares classic fast).valid = true)
+    (batch : Promise.validBatch (Native.group size prepares classic).peers round rows = true)
+    (full : Native.prepareFull size prepares classic rows.length.toUInt64 = true) :
+    (Native.Fast.rules size prepares classic fast).prepared round rows = true := by
+  have counts : (Native.group size prepares classic).valid = true := (Bool.and_eq_true_iff.mp valid).1
+  obtain ⟨_, distinct, checked⟩ := valid_batch_iff.mp batch
+  have members : rows.map Promise.peer ⊆ (Native.group size prepares classic).peers := by
+    intro peer member
+    obtain ⟨row, present, rfl⟩ := List.mem_map.mp member
+    exact (checked row present).2.1
+
+  have enough := prepare_full_iff counts distinct members
+  rw [List.length_map] at enough
+  apply Bool.and_eq_true_iff.mpr
+  refine ⟨Bool.and_eq_true_iff.mpr ⟨valid, batch⟩, decide_eq_true ?_⟩
+  change prepares.toNat ≤ (Native.group size prepares classic).count (rows.map Promise.peer)
+  rw [count_rows counts distinct members, List.length_map, enough.mp full]
+  exact Nat.le_refl _
 
 /-- Model the C caller's lookup. The row number indexes the array in
 arrival order. It need not be the peer's number. -/

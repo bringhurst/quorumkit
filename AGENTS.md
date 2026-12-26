@@ -144,6 +144,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `Reached.valid_batch` in `History/Steps.lean` checks a distinct set
   of genuine replies after later writes. The host authenticates each
   sender and keeps the command bytes indexed by peer.
+  `Native.prepareFull` closes a count quorum on the first page from
+  its last voter. Wait for all pages before selecting any command.
+  Follow `freeze_prepare` in `History/Prepare.lean` into `Step.freeze`.
+  `History.Fast.prepared` checks the same count for both kinds of round.
   `Families.lean` names minimal prepare and accept sets with bit masks.
   `Families.intersect` finds a common voter. `History/Families.lean`
   traces a follower's vote to the owner's prepare. Both quorum rules

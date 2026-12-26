@@ -289,6 +289,13 @@ Try delivering Shirley to B now. The promise for 3 rules it out. See
 `LatePromise` for a restart that leaves two replies for A in flight.
 One belongs to an old ballot. The other arrives after A froze its table.
 
+Suppose B needs three pages to report its votes. Can A take B's
+place while C waits for page two? C has its own promise and the first
+page from B. That's two voters. `quorumkit_paxos_prepare_full` tells C
+to stop adding voters. C waits for the rest of B's pages before choosing
+any commands. [Drop page two](./power.md#what-if-the-last-vote-is-on-page-three)
+and watch C ask for it again.
+
 ### Which packet reaches B first?
 
 Leave A's first order in the network. Give C ballot 3 and send its
@@ -508,6 +515,13 @@ by that owner. `Recorded.one_vote` shows that an owner can never
 save a second value at that ballot and slot. The table behind the vote
 consists of real promises. Two chosen values in one slot must agree.
 
+[`valid_group`][prepare-table] checks that numbering the voters from
+zero gives each one a unique name. That lets the native code check
+intersection using just the three counts. `freeze_prepare` shows that
+counting one row per sender gives the same quorum as looking up
+each member in the table. The host has to assemble complete replies
+from distinct voters for the same ballot.
+
 The model assumes honest peers, authentic messages, one owner per disk
 and recovery of a complete image. It allows delivery of any earlier
 saved evidence. The C++ tests compare particular runs. The host still
@@ -527,6 +541,7 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Quorum.lean
 [numbering]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Ballot.lean
 [owner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ballot.lean
+[prepare-table]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Prepare.lean
 [acceptor]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Acceptor.lean
 [proposer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Proposer.lean
 [learner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Learner.lean

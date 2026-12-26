@@ -10,6 +10,7 @@ uint8_t quorumkit_lean_paxos_valid(uint64_t size, uint64_t prepares, uint64_t ac
 uint64_t quorumkit_lean_paxos_next_ballot(uint64_t size, uint64_t peer, uint64_t floor);
 uint64_t quorumkit_lean_paxos_ballot_owner(uint64_t size, uint64_t ballot);
 uint8_t quorumkit_lean_paxos_prepare(uint64_t promised, uint64_t ballot);
+uint8_t quorumkit_lean_paxos_prepare_full(uint64_t size, uint64_t prepares, uint64_t accepts, uint64_t rows);
 uint8_t quorumkit_lean_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised, uint64_t previous,
                                         uint64_t ballot, uint8_t same_entry);
 lean_obj_res quorumkit_lean_paxos_promise(uint64_t peer, uint64_t ballot, uint64_t previous);
@@ -53,6 +54,11 @@ quorumkit_paxos_vote_action quorumkit_paxos_check_vote(uint64_t cut, uint64_t sl
   }
 
   return quorumkit_lean_paxos_check_vote(cut, slot, promised, previous, ballot, same_entry);
+}
+
+bool quorumkit_paxos_prepare_full(quorumkit_paxos_configuration group, uint64_t rows) {
+  return group.size <= 64 && quorumkit_initialize() &&
+         quorumkit_lean_paxos_prepare_full(group.size, group.prepare_count, group.accept_count, rows);
 }
 
 // Check the array length before copying. Pass every row to Promise.validBatch.

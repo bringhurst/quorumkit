@@ -238,7 +238,9 @@ class Drawing::State {
 
   void Collect(Step& step, Peer peer, const Vote& vote) {
     prepare_->replies.emplace(peer, vote);
-    if (prepare_->replies.size() != group_.quorum.prepare_count) {
+
+    const auto& q = group_.quorum;
+    if (!quorumkit_paxos_prepare_full({q.size, q.prepare_count, q.classic_count}, prepare_->replies.size())) {
       return;
     }
 

@@ -1,3 +1,4 @@
+import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 
 /-!
@@ -82,6 +83,10 @@ private def replies : List (Promise String) :=
   [⟨1, 2, some shirley⟩, ⟨0, 2, some steve⟩, ⟨2, 2, some steve⟩]
 private def fixed := askC.send 0 2 (.only "Steve")
 private def recovered : Vote String := ⟨2, "Steve"⟩
+
+-- A, B and C fill the prepare table. A fast win needs four votes.
+example : rules.prepared 2 replies = true :=
+  History.Fast.prepared (size := 5) (prepares := 3) (classic := 3) (fast := 4) rfl rfl rfl
 
 private theorem classic : Run rules customer fixed := by
   have one : Run rules customer askA := .prepare sale 0 2 _ (.inl rfl) rfl
