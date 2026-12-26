@@ -236,6 +236,11 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `batch.cpp` replays promises and consecutive votes from that base.
   Use `CheckVote` for both live and recovered entries. Run `paxos_batch`
   to cut a takeover at each byte and fill every slot with a 1 KiB order.
+  `journal.cpp` publishes the base and segment under one name, `current`.
+  Sync the directory on open and after rename. Reuse a file name only
+  after the other side is durable. `paxos_journal` checks a torn tail,
+  missing files and a second owner. Share the lock and file helpers in
+  `api/cpp/src/storage/file.hpp` with braft.
   `transfer.cpp` pins the promised checkpoint and checks each page against
   its source, ballot, generation and offset. `pages.hpp` pins long vote
   tables at the same promise. Finish every row before selecting a slot.

@@ -32,6 +32,7 @@ add_library(quorumkit_paxos STATIC
   src/paxos/batch.cpp
   src/paxos/driver.cpp
   src/paxos/group.cpp
+  src/paxos/journal.cpp
   src/paxos/records.cpp
   src/paxos/transfer.cpp
 )

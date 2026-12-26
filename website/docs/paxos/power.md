@@ -130,6 +130,35 @@ thing. Installing one after the four votes gives `(10, 10, 0)`.
 [The proof][journal-proof] checks that every save advances one sequence.
 A voter at the last sequence must stop before another save.
 
+## Which file should B trust?
+
+Open a private directory with
+[`DirectoryJournal`](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/paxos/journal.hpp).
+It takes the writer lock until you destroy it. Try the interrupted append
+in [the directory test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/journal.cpp).
+
+```sh
+cmake --build build/drawing --target paxos_journal
+./build/drawing/paxos_journal
+```
+
+`current` names a base and the published part of one segment. It takes
+67 bytes, including the cursor and checksums. To publish a vote, append
+the batch and sync the segment. Extend the segment checksum with the new
+bytes. Write `next`, sync it, rename it to `current` and sync the directory.
+An error at any point means B has to reopen. The vote may have made it.
+
+Suppose `current` names `base.0` and `segment.0`. For a checkpoint,
+write `base.1` and an empty `segment.1`. Sync both files and the directory.
+Publish `current` the same way as for a vote. Now B can delete the first
+pair. The next checkpoint can use those names again.
+
+On open, [sync the directory](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/journal.cpp)
+in case the last process died just after rename. Read `current`, check
+both files and replay exactly the published bytes. A short segment or
+a damaged publication stops B. Only an empty directory can start a new
+voter. Keep the whole directory safe from rollback.
+
 ## What's in one generation?
 
 Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).
