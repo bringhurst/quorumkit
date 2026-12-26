@@ -1,0 +1,4 @@
+ExampleApplication.QuorumKit.RaftApplyLag {entry} Peer=counter 3
+ExampleApplication.QuorumKit.RaftIsLeader 1 Peer=counter 1
+ExampleApplication.QuorumKit.RaftSnapshotIndex {index} Peer=counter 9223372036854775807
+ExampleApplication.QuorumKit.RaftTerm {term} Peer=counter 9223372036854775807
