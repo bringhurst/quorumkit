@@ -1,9 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 project(QuorumKitJava LANGUAGES C CXX)
 
+# Build the bridge and the SDK against one copy of the Lean runtime.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-add_subdirectory(../../cpp quorumkit)
-add_subdirectory(../../../compat/braft braft)
+set(QUORUMKIT_BUILD_BRAFT_COMPAT ON)
+set(BUILD_TESTING OFF)
+option(QUORUMKIT_INSTALL "Install the bridge with the native SDK" ${PROJECT_IS_TOP_LEVEL})
+add_subdirectory(../../.. quorumkit)
 
 add_executable(abd_exchange EXCLUDE_FROM_ALL ../src/test/cpp/abd/exchange.cpp)
 target_compile_options(abd_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -50,3 +53,14 @@ foreach(target quorumkit_java quorumkit_java_abd quorumkit_java_raft
   target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
   set_target_properties(${target} PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
 endforeach()
+
+if(QUORUMKIT_INSTALL)
+  include(GNUInstallDirs)
+  if(APPLE)
+    set_target_properties(quorumkit_java PROPERTIES INSTALL_RPATH "@loader_path")
+  else()
+    set_target_properties(quorumkit_java PROPERTIES INSTALL_RPATH "$ORIGIN")
+  endif()
+
+  install(TARGETS quorumkit_java LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+endif()

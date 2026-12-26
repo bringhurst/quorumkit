@@ -51,6 +51,28 @@ Open `build/docs/javadoc/index.html` for the API. Start with
 [StateMachine](src/main/java/org/quorumkit/machine/StateMachine.java) and
 [Raft](src/main/java/org/quorumkit/raft/Raft.java).
 
+## Can the shop move to another machine?
+
+After `./gradlew build`, stay in `api/java`. Build the rest of the
+native SDK and put the standalone JAR beside it. Move the directory
+before running the [Java guide](../../website/docs/java/first-order.md).
+
+```sh
+shop=$(mktemp -d)
+cmake --build build/native --parallel 4
+cmake --install build/native --prefix "$shop/stage"
+cp build/libs/quorumkit-all.jar "$shop/stage/"
+mv "$shop/stage" "$shop/sdk"
+
+./test-guide.sh "$shop/sdk"
+```
+
+On a host with the same platform and library dependencies, run `Moon.java`
+with `-Djava.library.path="$shop/sdk/lib"` and `-cp "$shop/sdk/quorumkit-all.jar"`.
+The Java bridge finds the native library beside it. Keep the matching
+Lean runtime there too. The [package checks](../../website/docs/how-to/package.md)
+show how to link C and C++ against the same SDK.
+
 ## Check a signed decision
 
 [Check Ada's receipt](../../website/docs/java/verify.md) with
