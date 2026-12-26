@@ -114,8 +114,8 @@ void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
 }
 
 bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint& checkpoint) {
-  return !format.empty() && format.size() <= kMaxFormatBytes && number != 0 && checkpoint.cut <= kLastSlot &&
-         checkpoint.state.size() <= kMaxStateBytes && (checkpoint.cut != 0 || checkpoint.state.empty());
+  return format.size() <= kMaxFormatBytes && number != 0 && checkpoint.cut <= kLastSlot &&
+         checkpoint.state.size() <= kMaxStateBytes && (checkpoint.cut ? !format.empty() : checkpoint.state.empty());
 }
 
 }  // namespace

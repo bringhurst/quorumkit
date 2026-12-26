@@ -14,7 +14,7 @@
 
 #include "batch.hpp"
 #include "notebook.hpp"
-#include "reader.hpp"
+#include "reference.hpp"
 
 namespace quorumkit::paxos::test {
 namespace {
@@ -26,7 +26,7 @@ namespace fs = std::filesystem;
 const Options kB{"g", 1, {3, 2, 2}, "till/1"};
 const std::string kBase = EncodeGeneration(kB, "till/1", 1, {}, {});
 const std::string kPromise = journal::EncodePromise(kB, {1, 2}, 6);
-const Disk kSale{6, {{1, {6, "Steve"}}}};
+const paxos::Disk kSale{6, {{1, {6, "Steve"}}}};
 const std::string kVote = journal::EncodeVotes(kB, {1, 3}, kSale, 1, 1);
 const std::string kCopy = EncodeGeneration(kB, "till/1", 4, {1, "Ada"}, kSale);
 
@@ -103,6 +103,42 @@ void Positions(Journal& store) {
   const auto back = Recover(store);
   assert(back.number == 3 && back.suffix.promised == 6 && back.suffix.accepted.size() == 1);
   assert(std::get<std::string>(back.suffix.accepted.at(1).entry) == "Steve");
+}
+
+// Check the same cut, marker, hole and two orders after every batch.
+// A higher ballot can replace an earlier vote for one of these slots.
+void ReadBatches(const auto& voter) {
+  const auto base = EncodeGeneration(voter, "till/1", 7, {1, "Ada"}, {4, {{4, {1, Marker{1}}}}});
+  const paxos::Disk sales{6, {{2, {6, {}}}, {3, {6, ""}}, {4, {6, Marker{1}}}, {5, {6, std::string("B\0o", 3)}}}};
+  const auto promise = journal::EncodePromise(voter, {7, 8}, 6);
+  const auto votes = journal::EncodeVotes(voter, {7, 9}, sales, 2, 5);
+
+  Journal::Contents saved{{7, 8, promise.size()}, base, promise};
+  const auto before = Reference::Recover(voter, saved);
+  assert(before.promised == 6 && before.copy.generation == 8 && before.accepted.size() == 1);
+  assert(before.accepted.at(4).ballot == 1 && before.accepted.at(4).value.origin == 1);
+
+  saved.segment += votes;
+  saved.cursor = {7, 9, saved.segment.size()};
+  const auto after = Reference::Recover(voter, saved);
+  assert(after.promised == 6 && after.copy.generation == 9 && after.accepted.size() == 4);
+  assert(after.copy.cut == 1 && after.state == "Ada");
+  assert(!after.accepted.at(2).value.command && after.accepted.at(3).value.command == "");
+  assert(after.accepted.at(4).ballot == 6 && after.accepted.at(4).value.origin == 1);
+  assert(after.accepted.at(5).value.command == std::string("B\0o", 3));
+
+  auto reject = [&](const std::string& segment, uint64_t sequence) {
+    Journal::Contents broken{{7, sequence, segment.size()}, base, segment};
+    Reject<std::runtime_error>([&] { (void)Reference::Recover(voter, broken); });
+  };
+  reject(votes, 8);
+  reject(promise + votes, 8);
+  reject(promise + votes.substr(0, votes.size() - 1), 9);
+  reject(promise + journal::EncodePromise(voter, {7, 9}, 6), 9);
+  reject(promise + votes + journal::EncodeVotes(voter, {7, 10}, sales, 4, 4), 10);
+
+  saved.segment.back() ^= 1;
+  reject(saved.segment, 9);
 }
 
 void Rotation() {
@@ -209,6 +245,8 @@ void Damage() {
 int main() {
   quorumkit::paxos::MemoryJournal memory;
   quorumkit::paxos::test::Positions(memory);
+  quorumkit::paxos::test::ReadBatches(quorumkit::paxos::test::kB);
+  quorumkit::paxos::test::ReadBatches(quorumkit::paxos::FamilyOptions{"g", 1, 3, {3, 5, 6}, {3, 5, 6}, "till/1"});
   quorumkit::paxos::test::Rotation();
   quorumkit::paxos::test::UnpublishedTail();
   quorumkit::paxos::test::Damage();

@@ -127,7 +127,7 @@ add_executable(paxos_cpp cpp/paxos/driver_smoke.cpp)
 target_link_libraries(paxos_cpp PRIVATE QuorumKit::Paxos)
 add_test(NAME paxos_cpp COMMAND paxos_cpp)
 
-foreach(name batch catch_up compact generation grid journal limits progress publication read transfer window)
+foreach(name batch catch_up compact generation grid journal limits log progress publication read transfer window)
   add_executable(paxos_${name} cpp/paxos/${name}.cpp)
   target_compile_options(paxos_${name} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(paxos_${name} PRIVATE QuorumKit::Paxos)
@@ -137,7 +137,7 @@ endforeach()
 target_include_directories(paxos_batch PRIVATE simulation/paxos)
 target_include_directories(paxos_journal PRIVATE simulation/paxos)
 
-foreach(name batch generation journal progress publication transfer window)
+foreach(name batch generation journal log progress publication transfer window)
   target_include_directories(paxos_${name} PRIVATE ../api/cpp/src/paxos)
 endforeach()
 

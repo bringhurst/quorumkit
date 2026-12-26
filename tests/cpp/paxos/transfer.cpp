@@ -27,7 +27,7 @@ Chunk RoundTrip(const Pinned& source, Fetch request) {
 }
 
 void PromisedCopy() {
-  const Pinned till(1, 3, 21, {1, "Ada"});
+  const Pinned till(1, 3, 21, Frozen({1, "Ada"}));
   Message offer{Kind::kPromise, 3};
   const auto first = EncodeMessage(kB, offer, "till/1");
   assert(!DecodeMessage(kC, 1, first, "till/1").value().copy);
@@ -73,7 +73,7 @@ void VotePages() {
   const std::string format(kMaxFormatBytes, 'f');
   const Options b{std::string(kMaxGroupBytes, 'g'), 1, kB.quorum, format};
   const Options c{b.group, 2, kB.quorum, format};
-  const Pinned state(1, 3, 7, {1, "Ada"});
+  const Pinned state(1, 3, 7, Frozen({1, "Ada"}));
   PinnedVotes pin{3, {}, state.Id()};
   for (Slot slot = 2; slot <= 257; ++slot) {
     pin.votes.emplace(slot, Vote{1, std::string(kMaxCommandBytes, 's')});
@@ -133,7 +133,7 @@ void LongestPolicy() {
   const Group target(options);
   assert(source.overhead == kMaxFamilyOverhead);
 
-  const Pinned state(1, 64, 7, {1, std::string(kChunkBytes, 'a')});
+  const Pinned state(1, 64, 7, Frozen({1, std::string(kChunkBytes, 'a')}));
   PinnedVotes pin{64, {}, state.Id()};
   for (Slot slot = 2; slot <= kSendWindow + 2; ++slot) {
     pin.votes.emplace(slot, Vote{1, std::string(kMaxCommandBytes, 's')});
@@ -177,7 +177,7 @@ void LearnerRequests() {
 
   Message offer{Kind::kOffer, 2};
   assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer, "till/1"), "till/1"));
-  const Pinned till(1, 2, 5, {kLastSlot, "Ada"});
+  const Pinned till(1, 2, 5, Frozen({kLastSlot, "Ada"}));
   offer.copy = till.Id();
   const auto packet = EncodeMessage(kB, offer, "till/1");
   assert(DecodeMessage(kC, 1, packet, "till/1").value().copy == till.Id());
@@ -192,13 +192,13 @@ void ReplaceDuringTransfer() {
   std::string receipts(2 * kChunkBytes + 1, 'a');
   receipts[kChunkBytes] = '\0';
   receipts.back() = 'z';
-  Checkpoint disk{12, receipts};
+  Frozen disk({12, receipts});
   const Pinned first(1, 3, 21, disk);
   Download copy(first.Id());
   const auto page = RoundTrip(first, copy.Next().value());
   assert(!copy.Receive(page));
 
-  disk = {14, std::string(receipts.size(), 'b')};
+  disk = Frozen({14, std::string(receipts.size(), 'b')});
   const Pinned newer(1, 3, 22, disk);
   const auto second = copy.Next().value();
   assert(second.offset == kChunkBytes && !newer.Read(second));
@@ -217,23 +217,27 @@ void ReplaceDuringTransfer() {
 }
 
 void ChangeBallot() {
-  const Checkpoint till{4, std::string(kChunkBytes + 1, 'a')};
+  const Frozen till({4, std::string(kChunkBytes + 1, 'a')});
+  const Frozen shared = till;
+  assert(&shared.Get() == &till.Get());
+
   const Pinned first(1, 3, 7, till);
   Download old(first.Id());
   assert(!old.Receive(RoundTrip(first, old.Next().value())));
   const auto late = RoundTrip(first, old.Next().value());
 
   // C tries again at ballot six. The saved state happens to be the same.
-  const Pinned second(1, 6, 8, till);
+  const Pinned second(1, 6, 8, shared);
+  assert(first.Id().checksum == second.Id().checksum);
   Download current(second.Id());
   assert(!current.Receive(RoundTrip(second, current.Next().value())));
   assert(!current.Receive(late));
   assert(current.Next().value().offset == kChunkBytes);
-  assert(current.Receive(RoundTrip(second, current.Next().value())).value().state == till.state);
+  assert(current.Receive(RoundTrip(second, current.Next().value())).value().state == till.Get().state);
 }
 
 void Damage() {
-  const Pinned source(1, 3, 21, {1, "Ada"});
+  const Pinned source(1, 3, 21, Frozen({1, "Ada"}));
   Download copy(source.Id());
   const auto first = copy.Next().value();
   auto bytes = EncodeTransfer(kB, "till/1", source.Read(first).value());
@@ -275,7 +279,7 @@ void Damage() {
 
 void Size(size_t length) {
   const Checkpoint till{7, std::string(length, 'r')};
-  const Pinned source(1, 3, 17, till);
+  const Pinned source(1, 3, 17, Frozen(till));
   Download copy(source.Id());
   size_t pages = 0;
   while (auto request = copy.Next()) {

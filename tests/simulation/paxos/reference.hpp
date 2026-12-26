@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "quorumkit/paxos/driver.hpp"
+#include "quorumkit/paxos/journal.hpp"
 #include "reader.hpp"
 
 namespace quorumkit::paxos::test {
@@ -73,6 +74,30 @@ class Reference : private Reader {
       return {promised, in.Log(promised)};
     }
 
+    return Base(options, bytes);
+  }
+
+  // Can B still account for every published vote? Rebuild the full
+  // notebook from the bytes handed to storage. Keep this reader free of
+  // the driver's codecs, cursor planner and acceptor.
+  static Disk Recover(const auto& options, const paxos::Journal::Contents& saved) {
+    const auto& cursor = saved.cursor;
+    Check(cursor.base && cursor.sequence >= cursor.base && cursor.sequence - cursor.base <= 65536,
+          "Invalid journal sequence");
+    Check(cursor.bytes == saved.segment.size() && cursor.bytes <= 134217728, "Wrong journal length");
+
+    auto disk = Base(options, saved.base);
+    Check(disk.generation == cursor.base, "Wrong journal base");
+    Reference segment(saved.segment);
+    while (disk.generation < cursor.sequence) {
+      segment.Batch(options, cursor.base, disk);
+    }
+    Check(segment.Empty(), "Extra batch in journal");
+    return disk;
+  }
+
+  static Disk Base(const auto& options, std::string_view bytes) {
+    Reference in(bytes);
     Check(bytes.size() >= 12, "Missing generation trailer");
     Reference end(bytes.substr(bytes.size() - 12));
     Check(end.Integer(4) == bytes.size() - 12, "Wrong generation length");
@@ -85,7 +110,7 @@ class Reference : private Reader {
     disk.promised = in.Integer(8);
     const auto cut = in.Integer(8);
     const auto state = in.Bytes();
-    Check(disk.generation != 0 && cut <= INT64_MAX, "Invalid generation or cut");
+    Check(disk.generation != 0 && cut <= INT64_MAX && (!cut || options.checkpoint_format), "Invalid generation or cut");
     Check(state.size() <= 8388608 && (cut || state.empty()), "Invalid checkpoint length");
     if (cut != 0) {
       disk.copy = {cut, disk.generation, state.size(), Checksum(state)};
@@ -171,7 +196,59 @@ class Reference : private Reader {
     Check(sender < Size(options) && Integer(8) == sender, "Wrong Paxos peer");
     if (options.checkpoint_format) {
       Check(Bytes() == *options.checkpoint_format, "Wrong checkpoint format");
+    } else if (format == "PaxosDisk2" || format == "PaxosBatch1") {
+      Check(Bytes().empty(), "Checkpoint in a full log");
     }
+  }
+
+  void Batch(const auto& options, uint64_t base, Disk& disk) {
+    const auto length = Reference(bytes_).Integer(4);
+    Check(length >= 96 && length <= 67962456, "Invalid batch length");
+    const auto frame = Take(length);
+    Reference in(frame.substr(4, length - 12));
+    Check(Reference(frame.substr(length - 8)).Integer(8) == Checksum(frame.substr(0, length - 8)),
+          "Wrong batch checksum");
+    in.Header("PaxosBatch1", options, options.peer);
+    Check(in.Integer(8) == base && in.Integer(8) == disk.generation + 1, "Gap in journal");
+
+    const auto count = in.Integer(4);
+    const auto ballot = in.Integer(8);
+    Check(count <= 65536, "Too many votes in a batch");
+    Check(ballot && ballot >= disk.promised && (count || ballot > disk.promised), "Stale ballot in journal");
+
+    Slot previous = 0;
+    for (uint64_t i = 0; i < count; ++i) {
+      const auto slot = in.Integer(8);
+      Check(slot > disk.copy.cut && slot <= INT64_MAX && slot - disk.copy.cut <= 65536, "Closed or distant slot");
+      Check(!i || slot == previous + 1, "Gap in takeover");
+      const auto old = disk.accepted.find(slot);
+      Check(old == disk.accepted.end() || old->second.ballot < ballot, "Second save in the same ballot");
+      disk.accepted.insert_or_assign(slot, Vote{ballot, in.Entry(ballot)});
+      previous = slot;
+    }
+    Check(in.Empty(), "Trailing bytes in batch");
+
+    disk.promised = ballot;
+    ++disk.generation;
+    if (disk.copy.cut) {
+      disk.copy.generation = disk.generation;
+    }
+  }
+
+  Value Entry(Ballot ballot) {
+    const auto tag = Integer(1);
+    Check(tag <= 2, "Invalid entry tag");
+
+    Value value;
+    if (tag == 1) {
+      const auto bytes = Bytes();
+      Check(bytes.size() <= 1024, "Oversized order");
+      value.command.emplace(bytes);
+    } else if (tag == 2) {
+      value.origin = Integer(8);
+      Check(value.origin > 0 && value.origin <= ballot, "Invalid read origin");
+    }
+    return value;
   }
 
   Votes Log(Ballot limit, Slot cut = 0) {
@@ -181,20 +258,9 @@ class Reference : private Reader {
     for (uint64_t i = 0; i < count; ++i) {
       const auto slot = Integer(8);
       const auto ballot = Integer(8);
-      const auto tag = Integer(1);
       Check(slot > cut && slot <= INT64_MAX && slot - cut <= 65536 && !votes.contains(slot), "Invalid slot on disk");
       Check(ballot > 0 && ballot <= limit, "Invalid vote ballot");
-      Check(tag <= 2, "Invalid entry tag");
-
-      Value value;
-      if (tag == 1) {
-        value.command.emplace(Bytes());
-        Check(value.command->size() <= 1024, "Oversized order");
-      } else if (tag == 2) {
-        value.origin = Integer(8);
-        Check(value.origin > 0 && value.origin <= ballot, "Invalid read origin");
-      }
-      votes.emplace(slot, Vote{ballot, std::move(value)});
+      votes.emplace(slot, Vote{ballot, Entry(ballot)});
     }
     Check(bytes_.empty(), "Trailing data in Paxos record");
     return votes;

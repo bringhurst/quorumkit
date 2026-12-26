@@ -241,6 +241,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   after the other side is durable. `paxos_journal` checks a torn tail,
   missing files and a second owner. Share the lock and file helpers in
   `api/cpp/src/storage/file.hpp` with braft.
+  `log.cpp` takes the disk after a promise or vote. Use `paxos_log` to
+  check the record size and the first vote after a full segment. The
+  simulator reads each batch again in `tests/simulation/paxos/reference.hpp`
+  without calling the driver codecs or Lean checks.
   `transfer.cpp` pins the promised checkpoint and checks each page against
   its source, ballot, generation and offset. `pages.hpp` pins long vote
   tables at the same promise. Finish every row before selecting a slot.

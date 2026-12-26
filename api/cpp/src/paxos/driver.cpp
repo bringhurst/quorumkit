@@ -47,29 +47,30 @@ class Driver::State {
     } else {
       auto saved = RecoverGeneration(options_, Format(), *image);
       generation_ = saved.number;
-      checkpoint_ = std::move(saved.checkpoint);
+      checkpoint_ = Frozen(std::move(saved.checkpoint));
       disk_ = std::move(saved.suffix);
-      delivered_ = checkpoint_.cut;
+      delivered_ = checkpoint_.Cut();
     }
     highest_ = disk_.promised;
   }
 
   Status GetStatus() const {
     CheckRunning();
-    return {phase_, ballot_, disk_.promised, delivered_, checkpoint_.cut};
+    return {phase_, ballot_, disk_.promised, delivered_, checkpoint_.Cut()};
   }
 
   std::optional<Checkpoint> GetCheckpoint() const {
     CheckRunning();
-    if (checkpoint_.cut == 0) {
+    if (checkpoint_.Cut() == 0) {
       return std::nullopt;
     }
-    return checkpoint_;
+
+    return checkpoint_.Get();
   }
 
   void SaveCheckpoint(Checkpoint checkpoint) {
     CheckRunning();
-    if (Format().empty() || checkpoint.cut <= checkpoint_.cut || checkpoint.cut > delivered_ ||
+    if (Format().empty() || checkpoint.cut <= checkpoint_.Cut() || checkpoint.cut > delivered_ ||
         checkpoint.state.size() > kMaxStateBytes) {
       throw std::invalid_argument("Expected a new checkpoint through an applied slot");
     }
@@ -189,7 +190,7 @@ class Driver::State {
         // A delayed decision still counts after a change of leader.
         Observe(message.ballot);
         Learn(step, message.slot, message.entry);
-        if (message.slot <= LastOpenSlot(checkpoint_.cut)) {
+        if (message.slot <= LastOpenSlot(checkpoint_.Cut())) {
           Send(step, peer, {Kind::kReceived, message.ballot, message.slot});
         }
         break;
@@ -220,11 +221,11 @@ class Driver::State {
     if (delivered_ == limit) {
       return {};
     }
-    if (delivered_ == LastOpenSlot(checkpoint_.cut)) {
+    if (delivered_ == LastOpenSlot(checkpoint_.Cut())) {
       throw LogFull();
     }
 
-    Slot last = std::min(delivered_ + kSendWindow, LastOpenSlot(checkpoint_.cut));
+    Slot last = std::min(delivered_ + kSendWindow, LastOpenSlot(checkpoint_.Cut()));
     const auto next = decisions_.upper_bound(delivered_);
     if (next != decisions_.end()) {
       last = std::min(last, next->first - 1);
@@ -285,8 +286,8 @@ class Driver::State {
       throw std::logic_error("Prepare a ballot before submitting commands");
     }
 
-    const Slot last = proposals_.empty() ? checkpoint_.cut : proposals_.rbegin()->first;
-    if (last >= LastOpenSlot(checkpoint_.cut)) {
+    const Slot last = proposals_.empty() ? checkpoint_.Cut() : proposals_.rbegin()->first;
+    if (last >= LastOpenSlot(checkpoint_.Cut())) {
       throw LogFull();
     }
 
@@ -304,7 +305,7 @@ class Driver::State {
     if (Format().empty()) {
       lease_.store.Save(EncodeImage(options_, disk_));
     } else {
-      Publish(checkpoint_);
+      Publish(checkpoint_.Get());
     }
   }
 
@@ -320,8 +321,9 @@ class Driver::State {
   // at publication. Erase the old votes only after Save.
   void Install(Checkpoint copy) {
     Publish(copy);
-    checkpoint_ = std::move(copy);
-    const Slot cut = checkpoint_.cut;
+    checkpoint_ = Frozen(std::move(copy));
+
+    const Slot cut = checkpoint_.Cut();
     disk_.accepted.erase(disk_.accepted.begin(), disk_.accepted.upper_bound(cut));
     decisions_.erase(decisions_.begin(), decisions_.upper_bound(cut));
     proposals_.erase(proposals_.begin(), proposals_.upper_bound(cut));
@@ -357,7 +359,7 @@ class Driver::State {
 
   void Report(Step& step, Peer peer, Ballot ballot) {
     std::optional<CopyId> copy;
-    if (checkpoint_.cut != 0) {
+    if (checkpoint_.Cut() != 0) {
       pin_.emplace(options_.peer, ballot, generation_, checkpoint_);
       copy = pin_->Id();
     }
@@ -373,10 +375,10 @@ class Driver::State {
 
   // A cashier who missed more than a window needs a newer checkpoint
   // before it can vote or hold a decision that far ahead.
-  bool OpenSlot(Slot slot) const { return checkpoint_.cut < slot && slot <= LastOpenSlot(checkpoint_.cut); }
+  bool OpenSlot(Slot slot) const { return checkpoint_.Cut() < slot && slot <= LastOpenSlot(checkpoint_.Cut()); }
 
   quorumkit_paxos_vote_action Accept(Slot slot, Ballot ballot, const Entry& entry) {
-    const auto action = CheckVote(disk_, checkpoint_.cut, slot, ballot, entry);
+    const auto action = CheckVote(disk_, checkpoint_.Cut(), slot, ballot, entry);
     if (action != QUORUMKIT_PAXOS_SAVE) {
       return action;
     }
@@ -422,7 +424,7 @@ class Driver::State {
         greatest = row.copy;
       }
     }
-    if (greatest && greatest->cut > checkpoint_.cut) {
+    if (greatest && greatest->cut > checkpoint_.Cut()) {
       download_.emplace(*greatest);
       RequestPage(step);
       return;
@@ -433,7 +435,7 @@ class Driver::State {
   // A learner needs decisions. Sending the local votes here could
   // turn an unchosen sale into a receipt. Stop at the first open slot.
   void Repair(Step& step, Peer learner, Slot first, Slot last) {
-    if (first <= checkpoint_.cut) {
+    if (first <= checkpoint_.Cut()) {
       // Share one pin across learners. Keep serving it through later
       // saves until somebody asks for a slot beyond the pinned cut.
       if (!pin_ || pin_->Id().cut < first) {
@@ -488,11 +490,11 @@ class Driver::State {
     // Late decisions can advance our own till during the download. Only
     // ask the host to restore a state ahead of its current position.
     download_.reset();
-    if (copy->cut > checkpoint_.cut) {
+    if (copy->cut > checkpoint_.Cut()) {
       Install(std::move(*copy));
-      if (checkpoint_.cut > delivered_) {
-        step.restored = checkpoint_;
-        delivered_ = checkpoint_.cut;
+      if (checkpoint_.Cut() > delivered_) {
+        step.restored = checkpoint_.Get();
+        delivered_ = checkpoint_.Cut();
         Release(step);
       }
     }
@@ -506,7 +508,7 @@ class Driver::State {
 
   void Lead(Step& step) {
     phase_ = Phase::kLeader;
-    const Slot cut = checkpoint_.cut;
+    const Slot cut = checkpoint_.Cut();
     Slot last = cut;
     for (const auto& [id, row] : promises_) {
       if (!row.votes.empty()) {
@@ -671,7 +673,7 @@ class Driver::State {
   bool running_ = true;
   Disk disk_;
   uint64_t generation_ = 0;
-  Checkpoint checkpoint_;
+  Frozen checkpoint_{Checkpoint{}};
   std::optional<Pinned> pin_;
   std::optional<PinnedVotes> pages_;
 
