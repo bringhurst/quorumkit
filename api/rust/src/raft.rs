@@ -4,6 +4,9 @@
 //! the next leader for a quorum read. The $3 should still be in the till.
 //! See Ongaro's thesis, sections 3.6 and 6.4.
 //!
+//! Enable `raft-peer` to run a durable `Peer` with your own transport.
+//! Build the matching SDK with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON`.
+//!
 //! ```
 //! use quorumkit::raft::{Error, Simulation};
 //!
@@ -18,9 +21,13 @@
 //! ```
 
 mod native;
+#[cfg(feature = "raft-peer")]
+mod peer;
 
 use crate::{Codec, milliseconds};
-use native::{Group, Peer};
+use native::Group;
+#[cfg(feature = "raft-peer")]
+pub use peer::{Entry, LogPosition, Peer, PeerError, Request, StateMachine, Status, Ticket};
 use std::fmt;
 use std::time::Duration;
 
@@ -166,7 +173,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
 
     fn open_voter(
         &mut self,
-        call: impl FnOnce(&mut Group) -> Result<Peer, Error>,
+        call: impl FnOnce(&mut Group) -> Result<native::Peer, Error>,
     ) -> Result<Voter<'_, S, C, R>, Error> {
         let peer = self.advance(call)?;
         Ok(Voter {
@@ -188,7 +195,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
     fn run<T>(
         &mut self,
         call: impl FnOnce(&mut Group) -> Result<T, Error>,
-        mut applied: impl FnMut(&T, Peer, Position, R),
+        mut applied: impl FnMut(&T, native::Peer, Position, R),
     ) -> Result<T, Error> {
         let mut group = self.group.take().ok_or(Error::Stopped)?;
         let reply = call(&mut group);
@@ -211,7 +218,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
 
 /// A stopped cashier. Give this to [`Simulation::restart`] in the same shop.
 #[derive(Debug)]
-pub struct CrashedVoter(Peer);
+pub struct CrashedVoter(native::Peer);
 
 /// A running voter. Operations advance the whole simulation, so only one
 /// voter can borrow it at a time. A crash consumes the handle.
@@ -225,7 +232,7 @@ pub struct CrashedVoter(Peer);
 /// ```
 pub struct Voter<'a, S, C, R> {
     shop: &'a mut Simulation<S, C, R>,
-    peer: Peer,
+    peer: native::Peer,
     timeout_ms: u64,
 }
 
