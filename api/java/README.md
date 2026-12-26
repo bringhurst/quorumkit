@@ -372,6 +372,11 @@ Split the chart by `Peer` to see when each replica learns the new term. The
 [C++ example](../cpp/examples/observability/README.md#plot-one-line-per-peer)
 uses the same gauge names.
 
+For a Paxos client, use `shop.observeInbox(ShopTelemetry.Peer.COUNTER, client::inbox)`.
+Plot `ExampleApplication.QuorumKit.QueueDepth` by `Queue`. The peer
+keeps room for recovery traffic when the slot queue fills. Read
+[what happens to C's prepare](../cpp/examples/observability/README.md#can-c-get-a-promise).
+
 For coordination, pass `shop.traceExchanges(endpoint)` to
 `Coordination.connect`. Each exchange runs in the caller's trace. Use
 fixed operation names. Keep order IDs, commands, replies and exception

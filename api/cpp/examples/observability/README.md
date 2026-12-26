@@ -106,6 +106,7 @@ collector. Compare calls in [C++](checkout_metrics.hpp) and
 [Java](../../../java/examples/org/quorumkit/shop/CheckoutMetrics.java).
 Compare packets and saves in [C++](host_metrics.hpp) and
 [Java](../../../java/examples/org/quorumkit/shop/HostMetrics.java).
+See the [two input queues](#can-c-get-a-promise) for `QueueDepth`.
 
 | Name | Instrument | Unit | Start and stop | Labels | Lifetime |
 | --- | --- | --- | --- | --- | --- |
@@ -117,6 +118,7 @@ Compare packets and saves in [C++](host_metrics.hpp) and
 | `SaveDuration` | Histogram | `s` | Time one store call from entry through all syncs until it returns or throws. | `Protocol`, `Outcome` | Meter provider |
 | `SaveBytes` | Counter | `By` | Count the image, base or batch handed to that call once at completion. | `Protocol`, `Outcome` | Meter provider |
 | `SamplesDropped` | Counter | `{sample}` | When the reporter takes a batch, add the number of samples dropped for lack of room. | `Protocol` | Meter provider |
+| `QueueDepth` | Gauge | `{packet}` | Take one view of a peer. Count the packets waiting in each input queue at that instant. | `Peer`, `Protocol`, `Queue` | One sample |
 
 Restarting a peer leaves the totals alone. A new provider starts at
 zero. Never split by group, request, payload or error text. Six call
@@ -129,7 +131,7 @@ writes and rotation in the [journal benchmark](../../../../benchmarks/README.md)
 | Protocol | Calls in the shop | Packets and saves | Local facts to keep separate |
 | --- | --- | --- | --- |
 | ABD | `Read`, `Write` | Packets and register images | Query and copy phases, local tag |
-| Paxos | `Read`, `Submit` | Packets, bases and batches | Promise, recovery pages, delivered prefix and checkpoint cut |
+| Paxos | `Read`, `Submit` | Packets, bases and batches | Slot and recovery queues, promise, recovery pages, delivered prefix and checkpoint cut |
 | Raft | `Read`, `Submit` | None | Election term and the gauges below |
 | Fast Paxos | None | None | Invitations, collisions and recovery |
 | Ring Paxos | None | None | Route and completed hops |
@@ -148,6 +150,30 @@ The [benchmarks](../../../../benchmarks/README.md) also count work inside
 a call. A retry at the transport can send many packets. A takeover can
 write several batches. The receipt printer can time out after the till
 has answered. Keep those counts separate from the caller's result.
+
+## Can C get a promise?
+
+B stops to apply Steve. Another 512 copies of the decision pile up
+at B. C wants to take over. How many packets are waiting when C's
+prepare joins the queue?
+
+Run `build/observability/observe_inbox`. Look for `QueueDepth` at
+`Peer=counter`. Expect 512 in `Slots` and one in `Recovery`. The
+first copy is already at the till. When B resumes, C gets its promise
+and B answers the repeats. The till sees Steve once. [Both queues](backlog.txt)
+[drain to zero](drained.txt).
+
+The [C++ host](observe_inbox.cpp) takes a copy of both sizes on the
+owner thread. The [Java reader](../../../java/examples/org/quorumkit/shop/ShopTelemetry.java)
+takes one `client.inbox()` view under the queue lock. The Java test
+offers one more decision than B has room for. That refusal adds
+nothing to the depth. Two aliases and two queues give at most four
+series for `Protocol=Paxos`.
+
+Close the registration and collect again. Both readers should give
+no queue readings. A cumulative C++ reader can repeat an old point
+after the peer closes. The example asks for just the latest collection
+for gauges. Counters and histograms keep their totals.
 
 ## Plot one line per peer
 

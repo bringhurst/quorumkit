@@ -472,7 +472,9 @@ both readers with [the same predictions](api/cpp/examples/observability/calls.tx
 Keep OpenTelemetry in the examples. Give each Raft chart a stable peer
 alias. Copy one view per sample and subtract unsigned log positions
 before fitting the lag on the chart. Check [the same four gauges](api/cpp/examples/observability/raft.txt)
-in `observe_indexes` and `ShopTelemetryTest`.
+in `observe_indexes` and `ShopTelemetryTest`. Count waiting packets
+in each Paxos input queue from one view. After closing a gauge,
+check the next collection for stale points.
 
 Count one packet per destination at the transport and one save per
 store call. See [the retry trace](api/cpp/examples/observability/README.md#did-b-write-the-vote-twice).
