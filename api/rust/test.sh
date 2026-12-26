@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the Rust sign from a separate crate using the installed C library.
+# Build the Raft till and ABD sign from a packaged crate and installed SDK.
 set -euo pipefail
 
 library=$(cd "${1:?Pass the SDK library directory}" && pwd -P)
@@ -18,6 +18,11 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 export CARGO_TARGET_DIR="${work}/target"
 
+# Run exactly the program a reader copies from the Raft guide.
+guide=../../website/docs/raft/rust.md
+awk '/^```rust$/{show=1; next} /^```$/{show=0} show' "${guide}" | cmp - examples/till.rs
+awk '/^```text$/{show=1; next} /^```$/{show=0} show' "${guide}" > "${work}/till.txt"
+
 cargo fmt --check
 cargo clippy --offline --locked --all-targets -- -D warnings
 RUSTDOCFLAGS='-D warnings' cargo doc --offline --locked --no-deps
@@ -28,10 +33,15 @@ cargo package --offline --locked
 cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
 cargo new --offline --vcs none --bin shop
-cp quorumkit-*/examples/sign.rs shop/src/main.rs
+cp quorumkit-*/examples/till.rs shop/src/main.rs
+mkdir shop/src/bin
+cp quorumkit-*/examples/sign.rs shop/src/bin/
 
 cd shop
 cargo add --offline --path ../quorumkit-*/
-name=$(cargo run --offline --quiet)
+cargo run --offline --quiet --bin shop | tee actual.txt
+diff -u ../till.txt actual.txt
+
+name=$(cargo run --offline --quiet --bin sign)
 printf 'Bo: %s\n' "${name}"
 [[ ${name} == Steve ]]

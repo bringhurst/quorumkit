@@ -1,9 +1,28 @@
-# Which name can Bo take home?
+# Does the next leader remember Ada's order?
 
-Ada gets *Steve* to door C before the power fails. Bo reads B and C.
-B still says *Moon*. Ask the [Rust sign](examples/sign.rs) which name
-to copy. Now let B move on to *Shirley* before it answers the copy.
-What will Bo print?
+Ada pays $3 and takes her receipt. Cut the power at her till. Ask the
+new leader for the balance.
+
+```rust
+use quorumkit::raft::{Error, Simulation};
+
+fn main() -> Result<(), Error> {
+    let mut shop = Simulation::new(0, |total: &mut i64, price: i64| *total += price)?;
+    let mut leader = shop.wait_for_leader()?;
+    let ada = leader.submit(3)?;
+
+    let stopped = leader.crash()?;
+    assert_eq!(*shop.wait_for_leader()?.read_with_quorum()?, 3);
+    assert_eq!(*shop.restart(&stopped)?.read_at_least(ada.position)?, 3);
+    Ok(())
+}
+```
+
+The sale survives. Now [take a second order](examples/till.rs) at the
+new till. Pass its position to the first voter when it comes back. How
+far will it replay? Follow the [Rust walkthrough](https://quorumkit.org/docs/raft/rust).
+
+## Run the shop
 
 Use Rust 1.85 or later and the native SDK from this checkout. From the repository
 root on Linux or macOS:
@@ -15,16 +34,31 @@ cmake --install build --prefix "$PWD/build/sdk"
 ./api/rust/test.sh build/sdk/lib
 ```
 
-The last line reads `Bo: Steve`. The script builds a separate shop from
-the packaged crate and links it to `libquorumkit_native`. To run the
-example directly, point the linker and loader at the SDK:
+The script builds a separate shop from the packaged crate. Keep
+`libquorumkit_native`, `libquorumkit_raft_simulation` and the Lean
+runtime together. To run the example directly, point the linker and
+loader at the SDK:
 
 ```sh
 export LIBRARY_PATH="$PWD/build/sdk/lib"
 export LD_LIBRARY_PATH="$LIBRARY_PATH"       # Linux
 export DYLD_LIBRARY_PATH="$LIBRARY_PATH"  # macOS
-cargo run --manifest-path api/rust/Cargo.toml --example sign
+cargo run --manifest-path api/rust/Cargo.toml --example till
 ```
+
+`Simulation::new` starts three voters with seed 42. Each voter gets a
+clone of the initial state. Use `i64`, `String` or `Vec<u8>` for orders,
+or implement `raft::Command`. Give the same command the same meaning on
+replay. The group stops if the rule panics or a voter fails to decode a
+committed order. Dropping the group discards its in-memory disks.
+
+## Which name can Bo take home?
+
+Run the command above with `--example sign` to try an ABD read. Ada
+gets *Steve* to door C before the power fails. Bo reads B and C.
+B still says *Moon*. Ask the [Rust sign](examples/sign.rs) which name
+to copy. Now let B move on to *Shirley* before it answers the copy.
+What will Bo print?
 
 `quorumkit::abd` exposes the [register rules](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/abd.h).
 `Group::select` returns a peer number. Keep the corresponding tag and bytes

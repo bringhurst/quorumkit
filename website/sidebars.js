@@ -88,6 +88,7 @@ module.exports = {
       link: { type: 'doc', id: 'raft/index' },
       items: [
         'raft/python',
+        'raft/rust',
         'raft/architecture-overview',
         'raft/raft-proof-guide',
         'raft/first-vote',

@@ -1,5 +1,6 @@
-//! Which servers answered Bo? Use the same Lean rules as the C caller.
-//! The host owns the values, authenticates peers and saves each change
-//! before sending a reply. Link the native SDK from the same checkout.
+//! Can the shop remember Ada's sale through a crash? Run three voters
+//! with [`raft::Simulation`] or choose a sign to copy with [`abd::Group`].
+//! Link the native SDK from the same checkout.
 
 pub mod abd;
+pub mod raft;

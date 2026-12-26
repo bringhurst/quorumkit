@@ -268,6 +268,11 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the prefixes before and after B restarts with `RestartBehindAHole`
   in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
   from a no-op.
+- `api/rust/examples/till.rs` runs two sales across a Raft election.
+  Keep the native handle in `api/rust/src/raft/native.rs`. Borrow the
+  simulator through each command slice. A panic during application
+  must drop the handle. Check the next read in `api/rust/tests/raft.rs`
+  and the installed crate with `api/rust/test.sh`.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
   Follow a receipt from `quorumkit_raft_sim_submit` to `quorumkit_raft_sim_next`.

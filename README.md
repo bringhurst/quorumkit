@@ -92,8 +92,9 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-[Read the sign in Rust](api/rust/) through the ABD C API. The example keeps
-the names in memory and links to the installed SDK.
+[Run a Raft till in Rust](https://quorumkit.org/docs/raft/rust) or
+[read the ABD sign](api/rust/examples/sign.rs). Both examples link the
+[packaged crate](api/rust/) to the installed SDK.
 
 For Java, add JDK 25, Ninja, `protoc` and the protobuf development library.
 The Gradle build compiles its own native bridge.

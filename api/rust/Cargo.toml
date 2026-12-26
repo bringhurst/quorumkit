@@ -2,9 +2,10 @@
 name = "quorumkit"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/bringhurst/quorumkit"
-description = "Rust bindings for QuorumKit's compiled Lean rules"
+description = "Simulate a Raft group and run the QuorumKit ABD rules"
 include = ["src/**", "examples/**", "tests/**", "README.md"]
 
 [lints.rust]
