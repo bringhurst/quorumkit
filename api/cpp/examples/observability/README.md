@@ -98,6 +98,38 @@ both tills apply. Only the test keeps the bytes. Give each owner a
 fresh batch when the reporter takes the previous one. Let the reporter
 record each batch once outside the driver and the store.
 
+## Where did Ada's second go?
+
+Ada has a ticket for Steve and one second to get a printout. The
+printer times out. How long did the sale take?
+
+Run `ctest --test-dir build/observability -V -R '^observe_order$'`.
+[The two voters](observe_io.cpp) have already opened a ballot.
+Start the test clock when Ada submits her 19-byte order.
+
+| Time (ms) | What happened |
+| ---: | --- |
+| 0 to 125 | A saves its vote. The transport drops A's first offer to B. |
+| 125 to 375 | A waits for the retry timer. |
+| 375 to 500 | B gets the second offer and saves its vote. The transport drops the reply. |
+| 500 to 750 | A waits again. The third offer reaches B. B answers from disk. |
+| 750 | A announces the decision. Both tills show $99. A gets B's acknowledgment. |
+| 750 to 1,000 | The Java printer puts the receipt in the tray. Ada gets no reply. |
+
+Each save costs 125 ms. Each wait costs 250 ms. The test clock
+charges nothing for delivery or application. The two saves account
+for a quarter second of one successful 750 ms call. Count seven
+offers: three accepts and one decision at 91 bytes each, two votes
+and an acknowledgment at 67 each. That's 565 bytes including the two
+dropped offers. The two journals each get one 131-byte vote.
+
+Both readers check [these seven lines](slow.txt). Run the
+[Java checkout](../../../java/src/test/java/org/quorumkit/shop/CheckoutDelayTest.java)
+from `api/java/` with `./gradlew test --tests org.quorumkit.shop.CheckoutDelayTest`.
+Ada still has her ticket and the till's answer. Try printing again
+with the same ticket. The tray holds one receipt and the balance
+stays at $99. Only the shop can check the tray.
+
 ## What goes on the same chart?
 
 Start each name with `ExampleApplication.QuorumKit.`. Use your service
