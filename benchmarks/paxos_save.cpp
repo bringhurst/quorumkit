@@ -259,21 +259,25 @@ void PaxosReplace(benchmark::State& state) { Replace(state, Majority); }
 
 void PaxosNamedReplace(benchmark::State& state) { Replace(state, Named); }
 
+// Reopening an 8 MiB base can take thousands of times as long as the
+// vote. Calibrating on the vote alone would spend hours reopening it.
+void Sample(benchmark::internal::Benchmark* cases) { cases->Iterations(100)->UseManualTime(); }
+
 // Vary the number of live votes, then the cut, then the checkpoint size.
 void Images(benchmark::internal::Benchmark* cases) {
   cases->Args({0, 0, 0})->Args({8, 0, 0})->Args({1024, 0, 0})->Args({kMaxSlots - 1, 0, 0});
   cases->Args({8, 8, 64})->Args({8, 1024, 64})->Args({8, 1024, kMaxStateBytes});
 }
 
-BENCHMARK(PaxosPromise)->Apply(Images)->UseManualTime();
-BENCHMARK(PaxosVote)->Apply(Images)->UseManualTime();
-BENCHMARK(PaxosMarker)->Args({8, 0, 0})->Args({8, 1024, kMaxStateBytes})->UseManualTime();
-BENCHMARK(PaxosNamedPromise)->Args({8, 0, 0})->Args({8, 1024, 64})->UseManualTime();
-BENCHMARK(PaxosNamedVote)->Args({8, 0, 0})->Args({8, 1024, 64})->UseManualTime();
-BENCHMARK(PaxosRepeat)->Args({8, 0, 0})->Args({8, 1024, kMaxStateBytes})->UseManualTime();
-BENCHMARK(PaxosNamedRepeat)->Args({8, 0, 0})->Args({8, 1024, 64})->UseManualTime();
-BENCHMARK(PaxosReplace)->Args({8, 0, 0})->Args({kMaxSlots, 0, 0})->Args({8, 1024, kMaxStateBytes})->UseManualTime();
-BENCHMARK(PaxosNamedReplace)->Args({8, 0, 0})->Args({8, 1024, 64})->UseManualTime();
+BENCHMARK(PaxosPromise)->Apply(Images)->Apply(Sample);
+BENCHMARK(PaxosVote)->Apply(Images)->Apply(Sample);
+BENCHMARK(PaxosMarker)->Args({8, 0, 0})->Args({8, 1024, kMaxStateBytes})->Apply(Sample);
+BENCHMARK(PaxosNamedPromise)->Args({8, 0, 0})->Args({8, 1024, 64})->Apply(Sample);
+BENCHMARK(PaxosNamedVote)->Args({8, 0, 0})->Args({8, 1024, 64})->Apply(Sample);
+BENCHMARK(PaxosRepeat)->Args({8, 0, 0})->Args({8, 1024, kMaxStateBytes})->Apply(Sample);
+BENCHMARK(PaxosNamedRepeat)->Args({8, 0, 0})->Args({8, 1024, 64})->Apply(Sample);
+BENCHMARK(PaxosReplace)->Args({8, 0, 0})->Args({kMaxSlots, 0, 0})->Args({8, 1024, kMaxStateBytes})->Apply(Sample);
+BENCHMARK(PaxosNamedReplace)->Args({8, 0, 0})->Args({8, 1024, 64})->Apply(Sample);
 
 }  // namespace
 }  // namespace quorumkit::paxos
