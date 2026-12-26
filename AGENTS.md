@@ -474,6 +474,12 @@ alias. Copy one view per sample and subtract unsigned log positions
 before fitting the lag on the chart. Check [the same four gauges](api/cpp/examples/observability/raft.txt)
 in `observe_indexes` and `ShopTelemetryTest`.
 
+Count one packet per destination at the transport and one save per
+store call. See [the retry trace](api/cpp/examples/observability/README.md#did-b-write-the-vote-twice).
+Copy sizes and times into a small batch. Keep the exporter off the
+owner thread. Check the same packets, saves and receipts with the
+reporter stalled and with observation off.
+
 ## Commits and pull requests
 
 Keep each commit focused, buildable and easy to review. Give it a short
