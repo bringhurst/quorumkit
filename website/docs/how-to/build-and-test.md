@@ -45,6 +45,7 @@ To crash a leader from C, link `QuorumKit::RaftSimulation` and include
 through `Crash`. The virtual clock runs the same Raft drivers. Each voter
 has an in-memory disk that lasts until the group closes. `LateSale` gives
 the first order one millisecond. Does it show up on the next read?
+Try [the same sale in Python](../raft/python.md) with an installed wheel.
 
 To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
 To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link

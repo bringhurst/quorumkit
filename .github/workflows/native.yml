@@ -57,7 +57,7 @@ jobs:
           cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation
-      - name: Run the Python sign from the installed wheel
+      - name: Run the Raft shop and ABD sign from the installed wheel
         run: ./api/python/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
 
   sanitizers:

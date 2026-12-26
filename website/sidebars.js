@@ -87,6 +87,7 @@ module.exports = {
       label: 'Raft',
       link: { type: 'doc', id: 'raft/index' },
       items: [
+        'raft/python',
         'raft/architecture-overview',
         'raft/raft-proof-guide',
         'raft/first-vote',

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quorumkit"
 version = "0.0.0"
-description = "Python bindings for QuorumKit's compiled Lean rules"
+description = "Simulate a Raft group and run the QuorumKit ABD rules"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
