@@ -18,10 +18,14 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 export CARGO_TARGET_DIR="${work}/target"
 
-# Run exactly the program a reader copies from the Raft guide.
-guide=../../website/docs/raft/rust.md
-awk '/^```rust$/{show=1; next} /^```$/{show=0} show' "${guide}" | cmp - examples/till.rs
-awk '/^```text$/{show=1; next} /^```$/{show=0} show' "${guide}" > "${work}/till.txt"
+# Run the programs readers copy from the guides.
+for pair in raft:till abd:doors; do
+  guide="../../website/docs/${pair%:*}/rust.md"
+  program="${pair#*:}"
+
+  awk '/^```rust$/{show=1; next} /^```$/{show=0} show' "${guide}" | cmp - "examples/${program}.rs"
+  awk '/^```text$/{show=1; next} /^```$/{show=0} show' "${guide}" > "${work}/${program}.txt"
+done
 
 cargo fmt --check
 cargo clippy --offline --locked --all-targets -- -D warnings
@@ -35,12 +39,15 @@ tar -xzf target/package/quorumkit-*.crate
 cargo new --offline --vcs none --bin shop
 cp quorumkit-*/examples/till.rs shop/src/main.rs
 mkdir shop/src/bin
-cp quorumkit-*/examples/sign.rs shop/src/bin/
+cp quorumkit-*/examples/{sign,doors}.rs shop/src/bin/
 
 cd shop
 cargo add --offline --path ../quorumkit-*/
 cargo run --offline --quiet --bin shop | tee actual.txt
 diff -u ../till.txt actual.txt
+
+cargo run --offline --quiet --bin doors | tee actual.txt
+diff -u ../doors.txt actual.txt
 
 name=$(cargo run --offline --quiet --bin sign)
 printf 'Bo: %s\n' "${name}"

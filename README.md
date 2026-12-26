@@ -93,8 +93,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 [Run a Raft till in Rust](https://quorumkit.org/docs/raft/rust) or
-[read the ABD sign](api/rust/examples/sign.rs). Both examples link the
-[packaged crate](api/rust/) to the installed SDK.
+[restart an ABD register](https://quorumkit.org/docs/abd/rust).
+Both examples link the [packaged crate](api/rust/) to the installed SDK.
 
 For Java, add JDK 25, Ninja, `protoc` and the protobuf development library.
 The Gradle build compiles its own native bridge.

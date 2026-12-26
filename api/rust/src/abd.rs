@@ -1,9 +1,13 @@
 //! Bo sees Moon at B and Steve at C. Which name should he copy?
-//! Ask [`Group::select`] for the peer whose bytes to send. Wait for
+//! Try [`Simulation::read`] with two doors online. To run the rules
+//! one at a time, ask [`Group::select`] for the peer to copy. Wait for
 //! [`Group::acknowledged`] before returning those bytes to Bo.
 //!
 //! See Attiya, Bar-Noy and Dolev, *Sharing Memory Robustly*, section 4.
 
+mod simulation;
+
+pub use simulation::{Read, ReadResult, Simulation, Write, WriteReceipt, Writers};
 use std::ffi::c_int;
 use std::fmt;
 
@@ -70,7 +74,7 @@ pub struct Ack {
     pub saved: Tag,
 }
 
-/// A refused call. A valid short list of replies can still grow.
+/// What the caller knows about a failed operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     /// Invalid group, request, tag or batch of replies.
@@ -79,6 +83,24 @@ pub enum Error {
     Exhausted,
     /// A tag names two different values.
     Conflict,
+    /// A previous call at this door is still pending.
+    Busy,
+    /// This door refused a write. Take it to the designated writer.
+    NotWriter,
+    /// The value needs more than 65,536 bytes.
+    ValueTooLarge,
+    /// Use 1 to 60,000 whole milliseconds.
+    InvalidTimeout,
+    /// Give this read more time with [`Read::wait`].
+    ReadTimeout(Read),
+    /// The write can still take effect. Use [`Write::wait`] for its receipt.
+    WriteUnknown(Write),
+    /// The caller could not decode the bytes from a completed read.
+    Decode,
+    /// The host could not open the shop.
+    Unavailable,
+    /// The simulation stopped. A write may have taken effect.
+    Stopped,
     /// The native library returned an unexpected status.
     UnexpectedStatus(c_int),
 }
@@ -89,6 +111,15 @@ impl fmt::Display for Error {
             Self::Invalid => f.write_str("invalid ABD input"),
             Self::Exhausted => f.write_str("ABD writer counter exhausted"),
             Self::Conflict => f.write_str("two values for one ABD tag"),
+            Self::Busy => f.write_str("wait for the previous call at this door"),
+            Self::NotWriter => f.write_str("only the designated writer can write"),
+            Self::ValueTooLarge => f.write_str("ABD value exceeds 65,536 bytes"),
+            Self::InvalidTimeout => f.write_str("expected 1 to 60,000 whole milliseconds"),
+            Self::ReadTimeout(_) => f.write_str("the read is still waiting for replies"),
+            Self::WriteUnknown(_) => f.write_str("the write may have reached a majority"),
+            Self::Decode => f.write_str("could not decode the value"),
+            Self::Unavailable => f.write_str("could not open the ABD simulation"),
+            Self::Stopped => f.write_str("ABD stopped. A write may have taken effect"),
             Self::UnexpectedStatus(status) => write!(f, "unexpected ABD status {status}"),
         }
     }
@@ -106,6 +137,10 @@ fn check(status: c_int) -> Result<(), Error> {
         1 => Err(Error::Invalid),
         3 => Err(Error::Exhausted),
         4 => Err(Error::Conflict),
+        5 => Err(Error::Busy),
+        6 => Err(Error::NotWriter),
+        9 => Err(Error::Unavailable),
+        10 => Err(Error::Stopped),
         other => Err(Error::UnexpectedStatus(other)),
     }
 }

@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/bringhurst/quorumkit"
-description = "Simulate a Raft group and run the QuorumKit ABD rules"
+description = "Run Raft and ABD simulations with the QuorumKit native SDK"
 include = ["src/**", "examples/**", "tests/**", "README.md"]
 
 [lints.rust]

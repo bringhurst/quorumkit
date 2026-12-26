@@ -65,6 +65,7 @@ module.exports = {
       link: { type: 'doc', id: 'abd/index' },
       items: [
         'abd/python',
+        'abd/rust',
       ],
     },
     {

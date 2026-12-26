@@ -1,7 +1,8 @@
 //! Will the restarted voter count Ada twice? Repeat the C and Python sales
 //! with a till that adds each order to the previous balance.
 
-use quorumkit::raft::{Command, Error, Simulation};
+use quorumkit::Codec;
+use quorumkit::raft::{Error, Simulation};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
@@ -179,7 +180,7 @@ fn check_limits_before_advancing_time() -> Result<(), Error> {
 
 struct Unreadable;
 
-impl Command for Unreadable {
+impl Codec for Unreadable {
     fn encode(self) -> Vec<u8> {
         vec![255]
     }
