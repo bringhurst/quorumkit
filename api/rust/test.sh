@@ -39,7 +39,7 @@ tar -xzf target/package/quorumkit-*.crate
 cargo new --offline --vcs none --bin shop
 cp quorumkit-*/examples/till.rs shop/src/main.rs
 mkdir shop/src/bin
-cp quorumkit-*/examples/{sign,doors}.rs shop/src/bin/
+cp quorumkit-*/examples/{sign,doors,reopen}.rs shop/src/bin/
 
 cd shop
 cargo add --offline --path ../quorumkit-*/
@@ -48,6 +48,10 @@ diff -u ../till.txt actual.txt
 
 cargo run --offline --quiet --bin doors | tee actual.txt
 diff -u ../doors.txt actual.txt
+
+reopened=$(cargo run --offline --quiet --bin reopen)
+printf '%s\n' "${reopened}"
+[[ ${reopened} == $'Lost contact after the write\nAfter restart: Steve' ]]
 
 name=$(cargo run --offline --quiet --bin sign)
 printf 'Bo: %s\n' "${name}"

@@ -79,6 +79,53 @@ fn main() -> Result<(), Error> {
 Both writers reserve counter one. Bo's writer number breaks the tie.
 Charlie reads Shirley. Use `read_with_tag(2)` to get the winning tag too.
 
+## Did the disk save Steve?
+
+Use `abd::Options` to run one peer with your own storage and network.
+Start with one door. Can Ada get her receipt in the first step?
+
+```rust
+use quorumkit::abd::{Completion, MemoryStore, Options, RegisterError, Writers};
+
+fn main() -> Result<(), RegisterError> {
+    let sign = Options {
+        name: b"sign",
+        peers: 1,
+        writers: Writers::One(0),
+        initial: b"Moon",
+        encoding: b"bytes",
+    };
+    let mut disk = MemoryStore::default();
+
+    let mut ada = sign.create(0, &mut disk)?;
+    let sale = ada.begin_write(b"Steve")?;
+    assert!(matches!(sale.completed, Some(Completion::Written(_))));
+    drop(ada);
+
+    let mut bo = sign.reopen(0, &mut disk)?;
+    let Some(Completion::Read(answer)) = bo.begin_read()?.completed else {
+        panic!("one door has all the replies");
+    };
+    assert_eq!(answer.value, b"Steve");
+    Ok(())
+}
+```
+
+A single door has a majority. Now run `--example reopen` to
+[lose contact with the disk](examples/reopen.rs) after saving Steve.
+Ada gets `RegisterError::Store`. Bo can read Steve after a restart.
+
+For a larger group send each `step.outgoing` packet to `packet.to`.
+Call `receive` with the authenticated sender number and `&packet.data`.
+Process the step it returns the same way. Match the request in each
+completion to the call's `started` field. Use `retry` to resend the
+same request and `status` to check which call is pending.
+
+Each peer borrows one `Store` until you drop the peer. Publish the
+`Image` and its generation together on stable storage before returning
+from `save`. Protect against rollback. `MemoryStore` lasts only for this
+process.
+
 ## Which name can Bo take home?
 
 Run the command above with `--example sign` to try an ABD read. Ada
