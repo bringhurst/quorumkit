@@ -226,6 +226,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   group and the request number from the driver. `abd_customers` checks
   the names that reach callers after a crash. Keep tags and driver
   request numbers out of that history.
+- `api/rust/src/abd/simulation.rs` lends the shop to each `wait`. Drop
+  the borrow after decoding the answer. `api/rust/examples/doors.rs`
+  loses the writer's receipt. Keep the original `Write` with the error
+  so a caller can wait again. Raft and ABD share `quorumkit::Codec`.
 - `api/rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
   private and document the lifetime of each pointer. Run `api/rust/test.sh`
   with the installed library directory. It builds `api/rust/examples/sign.rs`

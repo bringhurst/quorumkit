@@ -1,0 +1,102 @@
+---
+sidebar_label: Restart a writer in Rust
+description: Read an ABD register in Rust after a write times out. Recover two doors and follow the name to a third.
+---
+
+# Can a write survive a missing receipt?
+
+Ada writes *Steve*. Only her door has power. After 100 milliseconds
+she still has no receipt. Pull the plug on that last door. Will Bo
+read *Moon* or *Steve* when the power returns?
+
+## Open the sign
+
+Use `Writers::One(0)` to let Ada choose the name. Her door is number
+zero. Bo and Charlie read at doors one and two.
+
+```rust
+//! Ada lost her receipt. Can Bo still read Steve?
+
+use quorumkit::abd::{Error, Simulation, Writers};
+use std::time::Duration;
+
+fn main() -> Result<(), Error> {
+    let mut shop = Simulation::new(Writers::One(0), String::from("Moon"))?;
+    shop.set_timeout(Duration::from_millis(100))?;
+    shop.crash(1)?;
+    shop.crash(2)?;
+
+    match shop.write(0, "Steve") {
+        Err(Error::WriteUnknown(_)) => println!("Ada got no receipt"),
+        Err(error) => return Err(error),
+        Ok(_) => println!("Ada got a receipt"),
+    }
+
+    shop.crash(0)?;
+    shop.restart(0)?;
+    shop.restart(1)?;
+    println!("Bo: {}", shop.read(1)?);
+
+    shop.crash(0)?;
+    shop.restart(2)?;
+    println!("Charlie: {}", shop.read(2)?);
+    Ok(())
+}
+```
+
+Use Rust 1.85 or later with the [native build tools](../how-to/build-and-test.md).
+Run these commands from the root of the checkout on Linux or macOS.
+The last command builds [doors.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/doors.rs)
+from the packaged crate in a separate project.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build build --parallel 4
+cmake --install build --prefix "$PWD/build/sdk"
+./api/rust/test.sh build/sdk/lib
+```
+
+```text
+Ada got no receipt
+Bo: Steve
+Charlie: Steve
+```
+
+## What did the crash leave behind?
+
+Ada saves Steve on her disk before sending it to the other doors.
+A receipt needs a second copy. Both neighbors are offline. The timeout
+leaves her write in flight. Crashing door zero loses her call.
+
+Bo reopens two doors. His read finds Steve at Ada's door and copies
+it to his own. Now Charlie can find Steve through Bo. Try calling
+`shop.read_with_tag(2)?` to see the counter and writer that went with
+the name. The [Lean peer](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Replica.lean)
+chooses the pair and checks the replies. Follow the [proof of write-back](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Read.lean)
+to see why [Bo needs both trips](./index.md#try-both-trips).
+
+## What if Ada wants her receipt?
+
+Leave door zero online. Match `Err(Error::WriteUnknown(call))` and
+restart door one. Use `call.wait(&mut shop)?` to wait for the original
+receipt. A wait borrows the whole shop because other doors can make
+progress too. The returned answer belongs to you. A crash or a new call
+at that door invalidates the old call number.
+
+| Result | What can I do? |
+| --- | --- |
+| `Err(Error::ReadTimeout(call))` | Bring a majority online and wait on `call` again. |
+| `Err(Error::WriteUnknown(call))` | Wait for the same receipt. A new write could overwrite another customer's name. |
+| `Err(Error::Busy)` | The door refused the second call. Finish the first one. |
+| `Err(Error::NotWriter)` | Take the write to Ada. |
+
+Want to give Bo a paintbrush too? Use `Writers::All` and
+[start two writes](https://github.com/bringhurst/quorumkit/tree/master/api/rust#did-adas-write-take-effect)
+before waiting on either. `Simulation::new` opens three doors with
+seed 42. Use `Simulation::seeded` to change the group size or the
+packet delays. The clock counts virtual milliseconds. The default
+wait is ten seconds.
+
+Keep the shop on its opening thread. Dropping it discards its disks.
+A live host must authenticate senders and keep each door's latest
+[complete disk image](./index.md#can-a-one-door-shop-reply-right-away).

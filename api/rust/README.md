@@ -35,9 +35,9 @@ cmake --install build --prefix "$PWD/build/sdk"
 ```
 
 The script builds a separate shop from the packaged crate. Keep
-`libquorumkit_native`, `libquorumkit_raft_simulation` and the Lean
-runtime together. To run the example directly, point the linker and
-loader at the SDK:
+`libquorumkit_native`, `libquorumkit_raft_simulation`,
+`libquorumkit_abd_simulation` and the Lean runtime together. To run
+the example directly, point the linker and loader at the SDK:
 
 ```sh
 export LIBRARY_PATH="$PWD/build/sdk/lib"
@@ -51,6 +51,33 @@ clone of the initial state. Use `i64`, `String` or `Vec<u8>` for orders,
 or implement `quorumkit::Codec`. Give the same command the same meaning on
 replay. The group stops if the rule panics or a voter fails to decode a
 committed order. Dropping the group discards its in-memory disks.
+
+## Did Ada's write take effect?
+
+Run `cargo run --manifest-path api/rust/Cargo.toml --example doors`.
+[Cut the power](examples/doors.rs) after a write times out. Only one
+disk has Steve. Bring two doors back online. Which name will Bo read?
+Follow the [ABD walkthrough](https://quorumkit.org/docs/abd/rust).
+
+Now give Bo a paintbrush too:
+
+```rust
+use quorumkit::abd::{Error, Simulation, Writers};
+
+fn main() -> Result<(), Error> {
+    let mut shop = Simulation::new(Writers::All, String::from("Moon"))?;
+    let ada = shop.begin_write(0, "Steve")?;
+    let bo = shop.begin_write(1, "Shirley")?;
+
+    println!("Ada: {:?}", ada.wait(&mut shop)?.tag);
+    println!("Bo: {:?}", bo.wait(&mut shop)?.tag);
+    println!("Charlie: {}", shop.read(2)?);
+    Ok(())
+}
+```
+
+Both writers reserve counter one. Bo's writer number breaks the tie.
+Charlie reads Shirley. Use `read_with_tag(2)` to get the winning tag too.
 
 ## Which name can Bo take home?
 

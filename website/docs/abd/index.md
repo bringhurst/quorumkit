@@ -87,6 +87,9 @@ Look for `Bo: Steve`. The host calls `Group::select` twice. The first
 call returns `Ok(None)`. The second names peer 2. Try passing B's reply
 twice. What does `Err(Error::Invalid)` tell you about the query?
 
+[Restart the writer in Rust](./rust.md) to see how Bo can find Steve
+after Ada loses her receipt.
+
 ## Can a one-door shop reply right away?
 
 Pull the plug just as A saves Steve. Does the next read find Moon
