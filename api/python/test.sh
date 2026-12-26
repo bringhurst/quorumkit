@@ -19,16 +19,22 @@ python="${work}/shop/bin/python"
 "${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
 cp examples/*.py tests/test_*.py "${work}"
 
-# Run exactly the program a reader copies from the Raft guide.
-guide=../../website/docs/raft/python.md
-awk '/^```python$/{show=1; next} /^```$/{show=0} show' "${guide}" | cmp - examples/till.py
-awk '/^```text$/{show=1; next} /^```$/{show=0} show' "${guide}" > "${work}/till.txt"
+# Run the programs readers copy from the guides.
+for pair in raft:till abd:doors; do
+  guide="../../website/docs/${pair%:*}/python.md"
+  program="${pair#*:}"
+
+  awk '/^```python$/{show=1; next} /^```$/{show=0} show' "${guide}" | cmp - "examples/${program}.py"
+  awk '/^```text$/{show=1; next} /^```$/{show=0} show' "${guide}" > "${work}/${program}.txt"
+done
 
 cd "${work}"
 "${python}" -I -Werror -m unittest discover -v
 
-"${python}" -I -Werror till.py | tee actual.txt
-diff -u till.txt actual.txt
+for program in till doors; do
+  "${python}" -I -Werror "${program}.py" | tee actual.txt
+  diff -u "${program}.txt" actual.txt
+done
 
 moon=$("${python}" -I -Werror moon.py)
 printf '%s\n' "${moon}"

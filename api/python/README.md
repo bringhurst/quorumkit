@@ -49,8 +49,9 @@ build/shop/bin/python api/python/examples/till.py
 ```
 
 On macOS use `libquorumkit_native.dylib`. Set an absolute path to a
-trusted library before importing `raft` or `abd`. Keep the Lean runtime
-and `libquorumkit_raft_simulation` beside it. The wheel uses `ctypes`.
+trusted library before importing `raft` or `abd`. Keep the Lean runtime,
+`libquorumkit_raft_simulation` and `libquorumkit_abd_simulation` beside
+it. The wheel uses `ctypes`.
 
 ## What goes in the log?
 
@@ -64,6 +65,36 @@ Use the simulation on the thread that entered the `with` block. Each
 wait takes up to 10,000 virtual milliseconds by default. A timed out
 sale raises `raft.OutcomeUnknownError`. Check the order before retrying.
 The voters and their in-memory disks live until the block ends.
+
+## What happens to a write after a timeout?
+
+Run [the three doors](examples/doors.py) with
+`build/shop/bin/python api/python/examples/doors.py`. Two doors lose
+power before Ada writes Steve. Ada gets no receipt. Bring two doors
+back. What name will Bo read?
+
+```python
+from quorumkit import abd
+
+with abd.Simulation(initial="Moon", values=abd.UTF8, writer=0) as shop:
+    ada, bo, charlie = shop.doors
+    bo.crash()
+    charlie.crash()
+
+    try:
+        ada.write("Steve", timeout_ms=100)
+    except abd.WriteUnknownError as error:
+        bo.restart()
+        print(error.pending.wait().tag)
+
+    print(bo.read())
+```
+
+Here Ada stays online. She can wait for the original write and get
+`Tag(counter=1, writer=0)`. Bo reads `Steve`. [Crash Ada too](https://quorumkit.org/docs/abd/python)
+to see how Bo can finish the write. Set `writer="all"` to let every
+door write. Start two calls with `begin_write` and ask each for its
+receipt with `wait()`.
 
 ## Which name can Bo take home?
 

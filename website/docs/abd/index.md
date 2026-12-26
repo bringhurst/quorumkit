@@ -165,6 +165,9 @@ Now shut down A again. Charlie can reach only C and B. Look at the two
 `Deliver` calls after `copy` in `Read`. Which door has to remember Steve
 when Bo goes home?
 
+[Run the same power cut in Python](./python.md). Change the order of
+restarts and give Ada another chance to collect her receipt.
+
 ## What if B changes the name before replying?
 
 Bo picks Steve from C's reply. B saves Steve, then gets another order

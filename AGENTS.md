@@ -209,10 +209,14 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `api/c/src/abd/handle.c` keeps a whole register step alive. Save its image
   before `quorumkit_abd_release`. Run `abd_peer` to cut a one-door write
   before and after publication. `api/cpp/core/` wraps the Raft C API.
-- `api/python/src/quorumkit/abd.py` calls the register rules through `ctypes`.
-  Check integers before conversion and cap reply iterators. The host sets
-  `QUORUMKIT_NATIVE` to the absolute library path. Run `api/python/test.sh`
-  with the installed library directory to check the wheel in isolation.
+- `api/python/src/quorumkit/abd/_rules.py` calls the register rules through
+  `ctypes`. Check integers before conversion and cap reply iterators.
+  `abd/_simulation.py` gives each door one disk. After a timeout, wait on
+  `pending` to keep the same request. Follow `api/python/examples/doors.py`
+  through Ada's two crashes. Share the codecs and the `with` block checks
+  with Raft. Set `QUORUMKIT_NATIVE` to the absolute library path. Run
+  `api/python/test.sh` with the installed library directory to check the
+  wheel in isolation.
 - `api/cpp/src/abd/register.cpp` holds the store lease and publishes the image
   from `ABD.Native.frame`. Keep the client, server and records in Lean.
   Map the released step to typed C++ packets and results. `Busy` and
