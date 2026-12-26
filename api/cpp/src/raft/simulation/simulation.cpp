@@ -1,8 +1,8 @@
 #include "quorumkit/raft/simulation.h"
 
-#include <atomic>
 #include <utility>
 
+#include "../../simulation/network.hpp"
 #include "schedule.hpp"
 
 // Ada has a position in the log. Can the cashier hand her a receipt?
@@ -16,24 +16,12 @@ using raft::simulation::Voter;
 
 namespace {
 
-uint64_t NewGroup() {
-  static std::atomic<uint64_t> last{};
-  auto current = last.load();
-  do {
-    if (current == UINT64_MAX) {
-      throw std::overflow_error("Raft simulation IDs exhausted");
-    }
-  } while (!last.compare_exchange_weak(current, current + 1));
-
-  return current + 1;
-}
-
 bool ValidTimeout(uint64_t ms) { return ms > 0 && ms <= 60000; }
 
 }  // namespace
 
 struct quorumkit_raft_simulation {
-  const uint64_t group = NewGroup();
+  const uint64_t group = quorumkit::simulation::NewGroup();
   Schedule schedule;
   std::string command;
   bool stopped = false;

@@ -30,7 +30,7 @@ bool Voter::Applied(LogPosition position) const {
   return entry.term == position.term && entry.kind == EntryKind::kData;
 }
 
-Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed), delays_(~seed) {
+Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed), network_(~seed) {
   for (size_t peer = 0; peer < count; ++peer) {
     names_.push_back(std::to_string(peer));
   }
@@ -67,11 +67,9 @@ void Schedule::Start(size_t peer) {
   Check(error);
 }
 
-void Schedule::Enqueue(Flight flight) { network_.emplace(now_ + 1 + delays_() % 14, std::move(flight)); }
-
 void Schedule::Send(size_t peer) {
   for (auto& outbound : voters[peer].driver->TakeRequests()) {
-    Enqueue({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
+    network_.Send(now_, {peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
   }
 }
 
@@ -106,7 +104,7 @@ void Schedule::Deliver(Flight flight) {
     // Give the reply its own delay. An offline voter causes a transport
     // failure at the sender, which frees the outstanding request.
     flight.request.reset();
-    Enqueue(std::move(flight));
+    network_.Send(now_, std::move(flight));
     return;
   }
 
@@ -117,7 +115,7 @@ void Schedule::Deliver(Flight flight) {
 }
 
 void Schedule::Advance(TimeMs end) {
-  auto next = network_.empty() ? end : std::min(end, network_.begin()->first);
+  auto next = std::min(end, network_.Next());
   for (const auto& voter : voters) {
     if (voter.driver) {
       next = std::min(next, voter.driver->NextDeadline().value_or(end));
@@ -133,9 +131,8 @@ void Schedule::Advance(TimeMs end) {
     }
   }
 
-  while (!network_.empty() && network_.begin()->first == now_) {
-    auto packet = network_.extract(network_.begin());
-    Deliver(std::move(packet.mapped()));
+  while (network_.Next() == now_) {
+    Deliver(network_.Take());
   }
 }
 
