@@ -36,6 +36,10 @@ for program in till doors; do
   diff -u "${program}.txt" actual.txt
 done
 
+reopened=$("${python}" -I -Werror reopen.py)
+printf '%s\n' "${reopened}"
+[[ ${reopened} == $'Lost contact after the write\nAfter restart: Steve' ]]
+
 moon=$("${python}" -I -Werror moon.py)
 printf '%s\n' "${moon}"
 [[ ${moon} == $'Ada replaced Moon\nAfter the election: Steve\nBo replaced Steve\nAfter replay: Shirley' ]]

@@ -96,6 +96,42 @@ to see how Bo can finish the write. Set `writer="all"` to let every
 door write. Start two calls with `begin_write` and ask each for its
 receipt with `wait()`.
 
+## Did the disk save Steve?
+
+Use `abd.Options` to run a peer with your own storage and network.
+Try a group of one first. How far does a single `begin_write` get?
+
+```python
+from quorumkit import abd
+
+sign = abd.Options(name=b"sign", peers=1, writer=0, initial=b"Moon")
+disk = abd.MemoryStore()
+
+with sign.create(0, disk) as ada:
+    sale = ada.begin_write(b"Steve")
+    print(sale.completed)
+
+with sign.reopen(0, disk) as bo:
+    answer = bo.begin_read().completed
+    if isinstance(answer, abd.ReadResult):
+        print(answer.value.decode())
+```
+
+Ada gets a `WriteReceipt` in the first step. Bo reads Steve. Now run
+`build/shop/bin/python api/python/examples/reopen.py`. The [test disk](examples/reopen.py)
+raises after saving Steve. Ada gets `abd.SaveError`. The original
+exception is in `__cause__`. The peer stops and Bo can reopen it.
+
+In a larger group, send each `step.outgoing` packet to `packet.to`.
+Give the receiver the authenticated sender number and `packet.data`
+with `receive`. Process the step it returns the same way. Match a
+completion's `request` to the call's `started` field. `retry` repeats
+the same request. Check `status.pending` for the local call.
+
+Keep one `abd.Store` per peer. Protect the latest `Image` and its
+generation from rollback. Publish them together on stable storage
+before `save` returns. `MemoryStore` lasts only for this process.
+
 ## Which name can Bo take home?
 
 Run `build/shop/bin/python api/python/examples/sign.py` to see what
