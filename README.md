@@ -60,8 +60,8 @@ Java clients and simulations
 ```
 
 The native library runs the compiled rules. [Crash a Raft leader in Python](https://quorumkit.org/docs/raft/python)
-or [read the ABD sign](api/python/examples/sign.py) with an installed wheel
-and the matching SDK.
+or [read the ABD sign after a power cut](https://quorumkit.org/docs/abd/python)
+with an installed wheel and the matching SDK.
 Find [all five language APIs and their examples](api/) in one place.
 
 ## What gets checked?

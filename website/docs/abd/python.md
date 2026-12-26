@@ -1,0 +1,108 @@
+---
+sidebar_label: Lose a receipt in Python
+description: Time out a Python ABD write. Read through two doors after a power cut, then take the original writer offline.
+---
+
+# Can Bo read a write that timed out?
+
+Ada paints *Steve* at the front door. The two side doors have lost
+power. A hundred milliseconds later Ada gives up. Then the front door
+goes dark too.
+
+Bring back Ada's door and Bo's. What will Bo read? Turn off Ada's
+door again. Can Charlie still find the name?
+
+## Open three doors
+
+Use Python 3.11 or later with `venv`, pip and the
+[native build tools](../how-to/build-and-test.md). On Linux or macOS,
+run this at the root of the checkout:
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build build --parallel 4
+cmake --install build --prefix "$PWD/build/sdk"
+./api/python/test.sh build/sdk/lib
+```
+
+The script installs the wheel in a fresh environment. Look for the
+output of [doors.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/doors.py).
+To edit the program, follow the [Python setup](https://github.com/bringhurst/quorumkit/tree/master/api/python).
+
+```python
+"""Ada lost her receipt. Can Bo still read Steve?"""
+
+from quorumkit import abd
+
+with abd.Simulation(initial="Moon", values=abd.UTF8, writer=0) as shop:
+    ada, bo, charlie = shop.doors
+    bo.crash()
+    charlie.crash()
+
+    try:
+        ada.write("Steve", timeout_ms=100)
+    except abd.WriteUnknownError:
+        print("Ada got no receipt")
+
+    ada.crash()
+    ada.restart()
+    bo.restart()
+    print("Bo:", bo.read())
+
+    ada.crash()
+    charlie.restart()
+    print("Charlie:", charlie.read())
+```
+
+```text
+Ada got no receipt
+Bo: Steve
+Charlie: Steve
+```
+
+## Where did Charlie get Steve?
+
+`writer=0` gives Ada the paint. Her door saves Steve before sending
+anything. A receipt needs a second door. When neither side door answers,
+`write` raises `abd.WriteUnknownError`.
+
+The crash loses Ada's call. Her disk still says Steve. Bo reads through
+his door and Ada's. His [second trip](./index.md#try-both-trips) leaves
+Steve on both disks. Now Charlie can find Steve at Bo's door. To see
+the tag too, replace `bo.read()` with `bo.read_with_tag()`.
+
+## Can Ada still get a receipt?
+
+Try leaving Ada online. Catch `abd.WriteUnknownError as error`, restart
+Bo's door and call `error.pending.wait()`. That gives Ada's original
+write time to reach Bo. A second `write` starts a new operation and
+could overwrite a later name.
+
+| What happened? | What can I do? |
+| --- | --- |
+| `abd.ReadTimeoutError` | Reconnect a majority and call `error.pending.wait()` for the same read. |
+| `abd.WriteUnknownError` | The write can still take effect. Wait again while the door has the call. |
+| `abd.BusyError` | The door refused another call. Wait for the first one. |
+| `PermissionError` | Take the write to the designated writer. |
+| `ValueError` on `wait()` | Check the timeout. A crash or a newer call at this door also ends the old call. |
+
+## What if Bo has paint too?
+
+Set `writer="all"`. Start `left = ada.begin_write("Steve")` and
+`right = bo.begin_write("Shirley")` with all three doors open. Ask
+for `left.wait()` and `right.wait()`. Both can get receipts. With the
+default seed of 42, both tags have counter one. Bo's writer number
+breaks the tie. Try `seed=0`. Which writer saw the other's paint
+before choosing a number?
+
+The [native simulator](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/abd/simulation.cpp)
+runs the [Lean peer](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Replica.lean)
+at each door. Waiting moves the whole shop's virtual clock. Set the
+timeout from 1 to 60,000 milliseconds. The default is 10,000. Repeat the calls
+and seed to repeat the packet delays. Keep the shop on the thread that
+opened it. Leaving the `with` block discards the disks.
+
+[Read the proof](./index.md#put-the-day-back-in-order) to see why the answer survives the loss of
+one door. For a live register, the host must authenticate senders and
+keep the [latest disk image](./index.md#can-a-one-door-shop-reply-right-away)
+through a restart.

@@ -59,7 +59,14 @@ module.exports = {
         'how-to/package',
       ],
     },
-    'abd/index',
+    {
+      type: 'category',
+      label: 'ABD',
+      link: { type: 'doc', id: 'abd/index' },
+      items: [
+        'abd/python',
+      ],
+    },
     {
       type: 'category',
       label: 'BPCon',
