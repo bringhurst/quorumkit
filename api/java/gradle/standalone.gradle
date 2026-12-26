@@ -18,6 +18,7 @@ def shadedTest = tasks.register('shadedTest', Test) {
     include '**/abd/*Test.class', '**/coordination/*Test.class', '**/paxos/*Test.class', '**/shop/Till*Test.class'
     include '**/bpcon/*Test.class', '**/paxos/fast/*Test.class', '**/paxos/ring/*Test.class'
     include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class', '**/shop/Checkout*Test.class'
+    include '**/shop/ShopTelemetryTest.class'
 
     doFirst {
         def classes = zipTree(shadowJar.archiveFile).matching {

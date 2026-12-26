@@ -5,11 +5,13 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.BatchCallback;
 import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.Tracer;
+import java.util.EnumSet;
+import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.coordination.Coordination;
-import org.quorumkit.raft.Replica;
 import org.quorumkit.raft.Status;
 
 /// How long did Ada wait for a receipt? A follower can apply the same order tomorrow during
@@ -21,8 +23,24 @@ final class ShopTelemetry {
     T run() throws InterruptedException;
   }
 
+  enum Peer {
+    COUNTER("counter"),
+    PRINTER("printer");
+
+    private final String alias;
+
+    Peer(String alias) {
+      this.alias = alias;
+    }
+
+    Attributes labels() {
+      return Attributes.of(AttributeKey.stringKey("Peer"), alias);
+    }
+  }
+
   private static final String METRIC_PREFIX = "ExampleApplication.QuorumKit.";
 
+  private final EnumSet<Peer> active = EnumSet.noneOf(Peer.class);
   private final Meter meter;
   private final Tracer tracer;
 
@@ -31,37 +49,71 @@ final class ShopTelemetry {
     tracer = telemetry.getTracer("org.quorumkit.shop");
   }
 
-  /// Give each peer a stable name such as `counter`. Close the callback before closing the replica.
-  BatchCallback observe(Replica<?, ?, ?> replica, String peer) {
-    // A dashboard can split the same four metrics by peer across elections and restarts.
-    var labels = Attributes.of(AttributeKey.stringKey("Peer"), peer);
+  private ObservableLongMeasurement gauge(String name, String unit) {
+    return meter.gaugeBuilder(METRIC_PREFIX + name).setUnit(unit).ofLongs().buildObserver();
+  }
 
-    var term = meter.gaugeBuilder(METRIC_PREFIX + "RaftTerm").ofLongs().buildObserver();
-    var leader = meter.gaugeBuilder(METRIC_PREFIX + "RaftIsLeader").ofLongs().buildObserver();
-    var lag = meter.gaugeBuilder(METRIC_PREFIX + "RaftApplyLag").ofLongs().buildObserver();
-    var snapshot =
-        meter.gaugeBuilder(METRIC_PREFIX + "RaftSnapshotIndex").ofLongs().buildObserver();
+  /// Use `replica::status` to read the latest view from the owner thread. Give each chart one
+  /// source. Close the registration before closing the replica or reusing its alias.
+  synchronized BatchCallback observe(Peer peer, Supplier<Status> view) {
+    if (active.contains(peer)) {
+      throw new IllegalStateException("Peer alias in use");
+    }
 
-    return meter.batchCallback(
-        () -> {
-          // Two status calls could straddle an election. Read one immutable view for all gauges.
-          Status status;
-          try {
-            status = replica.status();
-          } catch (IllegalStateException closed) {
-            // A collection already in progress can race with shutdown. Skip this sample.
-            return;
-          }
+    var labels = peer.labels();
+    var term = gauge("RaftTerm", "{term}");
+    var leader = gauge("RaftIsLeader", "1");
+    var lag = gauge("RaftApplyLag", "{entry}");
+    var snapshot = gauge("RaftSnapshotIndex", "{index}");
 
-          term.record(status.term(), labels);
-          leader.record(status.role() == Status.Role.LEADER ? 1 : 0, labels);
-          lag.record(status.commitIndex() - status.appliedIndex(), labels);
-          snapshot.record(status.snapshotIndex(), labels);
-        },
-        term,
-        leader,
-        lag,
-        snapshot);
+    var callback =
+        meter.batchCallback(
+            () -> {
+              // Two status calls could straddle an election. Read one view for all four gauges.
+              Status status;
+              try {
+                status = view.get();
+              } catch (IllegalStateException closed) {
+                // A collection already in progress can race with shutdown. Skip this sample.
+                return;
+              }
+
+              term.record(fit(status.term()), labels);
+              leader.record(status.role() == Status.Role.LEADER ? 1 : 0, labels);
+              lag.record(applyLag(status.commitIndex(), status.appliedIndex()), labels);
+              snapshot.record(fit(status.snapshotIndex()), labels);
+            },
+            term,
+            leader,
+            lag,
+            snapshot);
+
+    active.add(peer);
+    return new BatchCallback() {
+      private boolean closed;
+
+      @Override
+      public synchronized void close() {
+        if (!closed) {
+          callback.close();
+          release(peer);
+          closed = true;
+        }
+      }
+    };
+  }
+
+  private synchronized void release(Peer peer) {
+    active.remove(peer);
+  }
+
+  // The bridge copies all 64 bits. The chart accepts signed values.
+  private static long fit(long value) {
+    return value < 0 ? Long.MAX_VALUE : value;
+  }
+
+  static long applyLag(long committed, long applied) {
+    return Long.compareUnsigned(committed, applied) < 0 ? 0 : fit(committed - applied);
   }
 
   /// Trace one attempt in the caller's current context. Use a fixed name such as `shop.sell`. Leave

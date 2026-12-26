@@ -24,7 +24,7 @@ sourceSets.test.java.srcDir('examples')
 // Compare both shop readers against one prediction. Use the C tests' Moon roster and votes.
 processTestResources {
     from('../cpp/examples/observability') {
-        include 'calls.txt'
+        include 'calls.txt', 'raft.txt'
     }
 
     from('../../tests/c/bpcon') {

@@ -260,7 +260,7 @@ class CheckoutMetricsTest {
       assertEquals(99, shop.balance(gifts, WAIT));
     }
 
-    ShopReader.check(reader, "/calls.txt");
+    ShopReader.check(reader.collectAllMetrics(), "/calls.txt");
   }
 
   @Test
