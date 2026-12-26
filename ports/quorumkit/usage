@@ -3,9 +3,15 @@ Choose a C++20 driver from CMake:
     find_package(QuorumKit CONFIG REQUIRED)
     target_link_libraries(main PRIVATE QuorumKit::Paxos)
 
-Include quorumkit/paxos/driver.hpp. For Raft, link QuorumKit::Raft
-and include quorumkit/raft/driver.hpp. For an atomic register, link
-QuorumKit::Abd and include quorumkit/abd/register.hpp.
+Include quorumkit/paxos/driver.hpp. Give each voter a DirectoryJournal
+in its own private directory. Use MemoryJournal for simulations.
+
+For Raft, link QuorumKit::Raft and include quorumkit/raft/driver.hpp.
+To simulate a leader crash, link QuorumKit::RaftSimulation and include
+quorumkit/raft/simulation.h.
+
+For an atomic register, link QuorumKit::Abd and include
+quorumkit/abd/register.hpp.
 
 For a single drawing, link QuorumKit::FastPaxos or QuorumKit::RingPaxos.
 The C targets are QuorumKit::AbdC, QuorumKit::PaxosC, QuorumKit::FastPaxosC,
