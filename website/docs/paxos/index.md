@@ -496,8 +496,15 @@ of replies or restarts a peer. The network can repeat a saved reply,
 delay it or lose it. Follow `Reached.execution` in [the proof][reachable].
 It builds the premises of `Execution` in [the agreement proof][agreement].
 
-The ballot number names a single owner. Every accept traces back to
-a vote saved there. `Recorded.one_vote` shows that an owner can never
+A, B and C take turns numbering ballots. A saves a promise for 4,
+sends a prepare and crashes. Can A use 4 again? A reads 4 from disk.
+B owns 5 and C owns 6. [`Ballot.next`][numbering] gives A ballot 7.
+Each voter compares `Ballot.owner` with the sender of the prepare.
+Try the last 64-bit ballot with `lake build HistoryTests.Ballots`.
+
+[`next_promise`][owner] shows how saving that number starts the
+owner's turn in the model. Every accept traces back to a vote saved
+by that owner. `Recorded.one_vote` shows that an owner can never
 save a second value at that ballot and slot. The table behind the vote
 consists of real promises. Two chosen values in one slot must agree.
 
@@ -518,6 +525,8 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [repo]: https://github.com/bringhurst/quorumkit
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Drawing.lean
 [quorum]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Quorum.lean
+[numbering]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Ballot.lean
+[owner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ballot.lean
 [acceptor]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Acceptor.lean
 [proposer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Proposer.lean
 [learner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Learner.lean

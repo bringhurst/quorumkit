@@ -129,7 +129,7 @@ std::optional<Message> DecodeMessage(const Group& group, Peer sender, std::strin
         if (!quorumkit_paxos_fast_prepare(group.quorum, group.peer, sender, 0, round)) {
           return std::nullopt;
         }
-        if (message.kind == Kind::kOpen && round % 2 == 0) {
+        if (message.kind == Kind::kOpen && quorumkit_paxos_fast_kind(round) != QUORUMKIT_PAXOS_FAST_ROUND) {
           return std::nullopt;
         }
         if (message.kind == Kind::kAccept) {

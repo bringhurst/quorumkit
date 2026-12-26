@@ -188,10 +188,17 @@ void LastBallot() {
   auto c = Driver::Create(kC, last);
   const auto response = b.Receive(2, To(c.Prepare(), 1));
   (void)c.Receive(1, To(response, 2));
-  assert(!c.Prepare().outgoing.empty());
+  const auto prepare = c.Prepare();
   assert(c.GetStatus().ballot == UINT64_MAX);
   Reject<BallotsExhausted>([&] { (void)c.Prepare(); });
   assert(c.GetStatus().promised == UINT64_MAX);
+
+  // Neither peer can start another ballot. Finish the last one.
+  const auto promise = b.Receive(2, To(prepare, 1));
+  (void)c.Receive(1, To(promise, 2));
+  const auto vote = b.Receive(2, To(c.Submit("Steve"), 1));
+  const auto receipt = c.Receive(1, To(vote, 2));
+  assert(receipt.ready.size() == 1 && receipt.ready.front().command == "Steve");
 }
 
 void LastPeer() {

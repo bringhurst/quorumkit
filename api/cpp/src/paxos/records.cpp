@@ -267,13 +267,13 @@ std::optional<Message> DecodeMessage(const Group& options, Peer from, std::strin
       return message;
     }
 
-    if (message.ballot == 0) {
+    // An acceptor sends its replies back to the ballot owner. A
+    // preemption carries the higher floor, which can belong to anyone.
+    const Peer owner = quorumkit_paxos_ballot_owner(options.size, message.ballot);
+    if (owner == UINT64_MAX) {
       return std::nullopt;
     }
 
-    // Peer i owns ballots i + 1, i + 1 + size, ... . An acceptor sends
-    // its replies back to that owner. A preemption carries the higher floor.
-    const Peer owner = (message.ballot - 1) % options.size;
     switch (message.kind) {
       case Kind::kOffer:
         if (format.empty() || from != owner) {
