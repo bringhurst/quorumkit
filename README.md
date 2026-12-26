@@ -1,20 +1,24 @@
 # QuorumKit
 
-Ada pays a dollar to rename the Moon *Steve*. The cashier loses power
-just as the printer starts. Can the next cashier sell the same drawing to Bo?
+QuorumKit is an experimental library for building replicated state machines
+and atomic registers. It runs protocol rules written in Lean. Use Raft or
+Paxos to agree on a sequence of commands, or ABD to read and write a
+single value.
 
-QuorumKit is an experimental library for replicated state machines and
-atomic registers. Run the protocol rules in Lean, drive replicas from C++
-or Java, then [pull the plug between a disk write and a reply][crash].
+[Choose a language][apis] to run your first example:
+[C][c], [C++][cpp], [Java][java], [Python][python] or [Rust][rust].
 
-## Try one drawing
+## Example: Can a new ballot change the winner?
 
-Four voters run the shop. One can lie. A, B and D vote for Steve. B leaves
-with the only receipt. C approved Steve and never voted. Can the next
-cashier put Steve back on the ballot? What if C forgets its approval?
+In this example, you'll use QuorumKit's BPCon rules to check which
+names can go on a second ballot when one of four voters may lie.
 
-Install [Elan](https://github.com/leanprover/elan) and run this from the
-checkout root. Elan reads the Lean version from `lean-toolchain`.
+The shop holds a vote to name the Moon. A, B and D vote for *Steve*.
+B takes the only receipt home. C approved Steve and never voted.
+Can the next ballot include *Shirley*? What if C forgets its approval?
+
+Install [Elan](https://github.com/leanprover/elan) and run these commands
+from the checkout root. Elan reads the Lean version from `lean-toolchain`.
 
 ```sh
 lake build QuorumKit.BPCon.Acceptor
@@ -27,11 +31,13 @@ Shirley: false
 Steve after C forgets: false
 ```
 
-A and C both remember approving Steve. At least one is telling the truth.
-Erase C's approval and A is the only witness left. D approved Shirley.
-[Work through the three notebooks][bpcon] to see how D could vote for Steve.
-In [the example](lean/examples/bpcon/Witness.lean), give D `[steve]` in place of
-`[shirley]`. Which `#guard` will fail?
+A and D both report votes for Steve. That rules out Shirley. A and C
+remember approving Steve, so at least one is telling the truth. Erase
+C's approval and A is the only witness left. Now the shop has too
+little evidence to put Steve back on the ballot.
+
+[Read the three voters' records][bpcon] or [change an approval and run
+the example again](lean/examples/bpcon/Witness.lean).
 
 ## Which protocol fits?
 
@@ -59,10 +65,10 @@ Java clients and simulations
    Lean rules     ◄── Lean history proofs
 ```
 
-The native library runs the compiled rules. [Crash a Raft leader in Python](https://quorumkit.org/docs/raft/python)
-or [read the ABD sign after a power cut](https://quorumkit.org/docs/abd/python)
-with an installed wheel and the matching SDK.
-Find [all five language APIs and their examples](api/) in one place.
+The [language APIs](api/) share a native library that runs the compiled
+Lean rules. A host provides storage, transport and timers.
+Simulations use in-memory disks and a virtual clock so you can
+[cut power between a disk write and a reply][crash].
 
 ## What gets checked?
 
@@ -83,18 +89,17 @@ must pass. The host protects the keys and authenticates peer connections.
 
 ## Build and test
 
-For C and C++, add CMake 3.24 or newer, a C11 compiler and a C++20 compiler.
-The test run also checks the Lean proofs and examples.
+Install Elan, CMake 3.24 or newer, a C11 compiler and a C++20 compiler.
+The native tests also check the Lean proofs and examples.
 
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-[Run a Raft till in Rust](https://quorumkit.org/docs/raft/rust) or
-[restart an ABD register](https://quorumkit.org/docs/abd/rust).
-Both examples link the [packaged crate](api/rust/) to the installed SDK.
+The [Python][python] and [Rust][rust] guides show how to install the
+matching SDK and run a three-voter Raft simulation.
 
 For Java, add JDK 25, Ninja, `protoc` and the protobuf development library.
 The Gradle build compiles its own native bridge.
@@ -105,23 +110,25 @@ cd api/java
 ./test-guide.sh
 ```
 
-Next, [install the C++ library or enable BPCon][build], [crash a Java
-leader][java] or [compare takeover costs across revisions][benchmarks].
-The [protocol guide][guide] asks what three computers can still agree
-on after you unplug one of them.
+[Install the SDK or enable BPCon][build] · [Compare protocols][guide] · [Browse benchmarks][benchmarks]
 
 [abd]: https://quorumkit.org/docs/abd
 [agreement]: https://quorumkit.org/docs/protocols/bpcon#what-can-ada-announce
+[apis]: https://quorumkit.org/docs/api
 [benchmarks]: https://quorumkit.org/docs/benchmarks
 [bpcon]: https://quorumkit.org/docs/bpcon
 [braft]: https://quorumkit.org/compat/braft/
 [build]: https://quorumkit.org/docs/how-to/build-and-test
+[c]: https://quorumkit.org/docs/api/c
+[cpp]: https://quorumkit.org/docs/tutorials/first-replica
 [crash]: https://quorumkit.org/docs/explanation/testing-architecture
 [fast]: https://quorumkit.org/docs/paxos/fast
 [guide]: https://quorumkit.org/docs/protocols
-[java]: https://quorumkit.org/docs/java/lost-leader
+[java]: https://quorumkit.org/docs/java/first-order
 [paxos]: https://quorumkit.org/docs/paxos
 [proof]: https://quorumkit.org/docs/explanation/raft-proof-guide
+[python]: https://quorumkit.org/docs/raft/python
 [raft]: https://quorumkit.org/docs/raft
 [receipt]: https://quorumkit.org/docs/bpcon/receipt#check-a-receipt-offline
 [ring]: https://quorumkit.org/docs/paxos/ring
+[rust]: https://quorumkit.org/docs/raft/rust
