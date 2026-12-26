@@ -5,11 +5,18 @@
 //!
 //! See Attiya, Bar-Noy and Dolev, *Sharing Memory Robustly*, section 4.
 
+mod peer;
+mod register;
 mod simulation;
 
-pub use simulation::{Read, ReadResult, Simulation, Write, WriteReceipt, Writers};
-use std::ffi::c_int;
+pub use register::{
+    Completion, Image, MemoryStore, Options, Packet, Phase, Register, RegisterError, Status, Step,
+    Store,
+};
+pub use simulation::{Read, Simulation, Write};
+use std::ffi::{c_int, c_void};
 use std::fmt;
+use std::ptr::NonNull;
 
 /// A fixed set of servers numbered from zero.
 #[repr(C)]
@@ -46,6 +53,45 @@ pub struct Request {
     pub owner: u64,
     /// Positive sequence number unique to this owner across restarts.
     pub sequence: u64,
+}
+
+/// Who can write a new name? Every door can read and copy a name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Writers {
+    /// This peer alone can write. Peer numbers start at zero.
+    One(u64),
+    /// Each peer can start a write. It queries a majority first.
+    All,
+}
+
+impl Writers {
+    fn number(self, peers: u64) -> Result<u64, Error> {
+        match self {
+            Self::One(peer) if peer < peers => Ok(peer),
+            Self::One(_) => Err(Error::Invalid),
+            Self::All => Ok(u64::MAX),
+        }
+    }
+}
+
+/// The pair selected by a read. A server can already have a later tag.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadResult<T> {
+    /// Which read finished write-back.
+    pub request: Request,
+    /// The tag the reader sent on its second trip.
+    pub tag: Tag,
+    /// The name that went with that tag.
+    pub value: T,
+}
+
+/// A majority has saved this tag or a later one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WriteReceipt {
+    /// Which write received the acknowledgments.
+    pub request: Request,
+    /// The tag reserved by that writer.
+    pub tag: Tag,
 }
 
 /// One answer to a query. Keep its value bytes at the host.
@@ -97,9 +143,13 @@ pub enum Error {
     WriteUnknown(Write),
     /// The caller could not decode the bytes from a completed read.
     Decode,
-    /// The host could not open the shop.
+    /// A peer reported a tag this writer has no record of reserving.
+    LostReservation,
+    /// The saved image is damaged or belongs to another register.
+    BadImage,
+    /// The host could not open the register or group.
     Unavailable,
-    /// The simulation stopped. A write may have taken effect.
+    /// The peer or group stopped. A write may have taken effect.
     Stopped,
     /// The native library returned an unexpected status.
     UnexpectedStatus(c_int),
@@ -118,7 +168,9 @@ impl fmt::Display for Error {
             Self::ReadTimeout(_) => f.write_str("the read is still waiting for replies"),
             Self::WriteUnknown(_) => f.write_str("the write may have reached a majority"),
             Self::Decode => f.write_str("could not decode the value"),
-            Self::Unavailable => f.write_str("could not open the ABD simulation"),
+            Self::LostReservation => f.write_str("ABD writer lost its reservation"),
+            Self::BadImage => f.write_str("invalid ABD image"),
+            Self::Unavailable => f.write_str("could not open ABD"),
             Self::Stopped => f.write_str("ABD stopped. A write may have taken effect"),
             Self::UnexpectedStatus(status) => write!(f, "unexpected ABD status {status}"),
         }
@@ -139,6 +191,8 @@ fn check(status: c_int) -> Result<(), Error> {
         4 => Err(Error::Conflict),
         5 => Err(Error::Busy),
         6 => Err(Error::NotWriter),
+        7 => Err(Error::LostReservation),
+        8 => Err(Error::BadImage),
         9 => Err(Error::Unavailable),
         10 => Err(Error::Stopped),
         other => Err(Error::UnexpectedStatus(other)),
@@ -225,6 +279,43 @@ impl Group {
 
         check(status)?;
         Ok(true)
+    }
+}
+
+// A C input borrows one slice for one call. An output belongs to the
+// handle until the next event. See quorumkit/abd/register.h.
+#[repr(C)]
+struct Bytes {
+    data: *const u8,
+    size: usize,
+}
+
+impl Bytes {
+    fn borrow(data: &[u8]) -> Self {
+        Self {
+            data: data.as_ptr(),
+            size: data.len(),
+        }
+    }
+
+    fn value(data: &[u8]) -> Result<Self, Error> {
+        if data.len() > 65_536 {
+            return Err(Error::ValueTooLarge);
+        }
+
+        Ok(Self::borrow(data))
+    }
+
+    // Pass the handle that returned these bytes. Keep it idle until
+    // the borrow ends. A zero-length value can have a null pointer.
+    unsafe fn view(self, _owner: &NonNull<c_void>) -> &[u8] {
+        if self.size == 0 {
+            return &[];
+        }
+
+        // SAFETY: The caller holds the handle that owns these contiguous
+        // initialized bytes. The C API caps every record below 132 KiB.
+        unsafe { std::slice::from_raw_parts(self.data, self.size) }
     }
 }
 

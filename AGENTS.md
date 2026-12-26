@@ -235,6 +235,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the borrow after decoding the answer. `api/rust/examples/doors.rs`
   loses the writer's receipt. Keep the original `Write` with the error
   so a caller can wait again. Raft and ABD share `quorumkit::Codec`.
+- `api/rust/src/abd/register.rs` borrows a store for one peer. Take the
+  handle out before calling `Store::save`. A panic must close the peer.
+  Follow `api/rust/examples/reopen.rs` to see which name survived. Keep
+  packet bytes alive after the register closes.
 - `api/rust/src/abd.rs` passes slices to the ABD C API. Keep unsafe calls
   private and document the lifetime of each pointer. Run `api/rust/test.sh`
   with the installed library directory. It builds `api/rust/examples/sign.rs`

@@ -5,40 +5,11 @@
 
 mod native;
 
-use super::{Error, Request, Tag};
+use super::{Error, ReadResult, WriteReceipt, Writers};
 use crate::{Codec, milliseconds};
 use native::{Call, Shop};
 use std::marker::PhantomData;
 use std::time::Duration;
-
-/// Who can write a new name? Every door can read and copy a name.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Writers {
-    /// This peer alone can write. Peer numbers start at zero.
-    One(u64),
-    /// Each peer can start a write. It queries a majority first.
-    All,
-}
-
-/// The pair selected by a read. A server can already have a later tag.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReadResult<T> {
-    /// Which read finished write-back.
-    pub request: Request,
-    /// The tag the reader sent on its second trip.
-    pub tag: Tag,
-    /// The name that went with that tag.
-    pub value: T,
-}
-
-/// A majority has saved this tag or a later one.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WriteReceipt {
-    /// Which write received the acknowledgments.
-    pub request: Request,
-    /// The tag reserved by that writer.
-    pub tag: Tag,
-}
 
 /// A read in one shop. A crash or a newer call at this door ends its life.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

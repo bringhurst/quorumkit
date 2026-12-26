@@ -100,3 +100,21 @@ wait is ten seconds.
 Keep the shop on its opening thread. Dropping it discards its disks.
 A live host must authenticate senders and keep each door's latest
 [complete disk image](./index.md#can-a-one-door-shop-reply-right-away).
+
+## Can Bo reopen a disk that reported a failed write?
+
+Try [reopen.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/reopen.rs)
+with the same SDK. This shop has one door. Its disk saves Steve, then
+reports an error. Does Ada get a receipt?
+
+The [register](https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/abd/register.rs)
+waits for `Store::save` before releasing a step. Ada gets the disk
+error. Her handle stops. Drop it to release the borrow on the disk.
+Bo can now call `reopen` and read Steve. Move `self.disk.save(image)?`
+after the error check. Which name survives this time?
+
+Use `create` only for a new peer with an empty store. On restart,
+use `reopen` with the same group, peer, writer policy, initial bytes
+and encoding. The [recovery proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Records.lean)
+assumes the host has the latest complete image. Keep the peer offline
+if you lose it. `MemoryStore` loses its images at process exit.
