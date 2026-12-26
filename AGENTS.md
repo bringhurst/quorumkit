@@ -508,6 +508,9 @@ Run commands from the repository root unless a command changes directory.
   Check crash recovery, sanitizer jobs and stock braft interoperability.
 - For packaging, [move the installed SDK](website/docs/how-to/package.md)
   and link a fresh consumer. Check the overlay in `ports/`.
+  Run `./tests/interop/abd/test.sh "$sdk"` with the moved Java SDK.
+  Keep the packet and disk checks in `handoff.py` independent of the
+  five callers. Each host leaves one packet for the next host.
 - With JDK 25, run `cd api/java && ./gradlew build && ./test-guide.sh`.
   Use named imports in code and examples. Keep versions in
   `api/java/gradle/libs.versions.toml`. Check exceptions in

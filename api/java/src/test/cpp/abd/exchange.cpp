@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cassert>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -9,7 +10,6 @@
 #include <string_view>
 
 #include "quorumkit/abd/register.hpp"
-#include "record_io.hpp"
 
 namespace {
 namespace abd = quorumkit::abd;
@@ -37,18 +37,27 @@ class Disk final : public abd::Store {
 
   std::optional<abd::Image> Load() override {
     const auto record = Read(home_ / "image");
-    quorumkit::bytes::Reader in{record};
-    const auto generation = in.Number();
-    return abd::Image{generation, std::string(in.data)};
+    assert(record.size() > 8);
+
+    // Java puts a big-endian generation before the register image.
+    uint64_t generation = 0;
+    for (size_t i = 0; i < 8; ++i) {
+      generation = generation * 256 + static_cast<unsigned char>(record[i]);
+    }
+
+    return abd::Image{generation, record.substr(8)};
   }
 
   void Save(abd::Image image) override {
     assert(image.generation == Load()->generation + 1);
-    quorumkit::bytes::Writer record;
-    record.Long(image.generation);
-    record.data.append(image.bytes);
 
-    Write(home_ / "next", record.data);
+    std::string record;
+    for (int shift = 56; shift >= 0; shift -= 8) {
+      record.push_back(static_cast<char>(image.generation >> shift));
+    }
+
+    record.append(image.bytes);
+    Write(home_ / "next", record);
     fs::rename(home_ / "next", home_ / "image");
   }
 
@@ -74,7 +83,7 @@ void Exchange(size_t turn) {
   assert(receipt.request.sequence == 4 * turn + 3);
 }
 
-// A and B both reserved one in Java. B won the tie. A lost the reply to its first copy.
+// A and B both reserved one. B won the tie. A lost the reply to its first copy.
 // Can the delayed reply complete the next write after a change of hosts?
 void Writers() {
   Disk first("first");
@@ -97,7 +106,7 @@ void Writers() {
   assert((receipt.tag == abd::Tag{2, 0}));
   assert((receipt.request == abd::Request{0, 2}));
 
-  // Stop B after it saved a new counter. Java will deliver its outstanding copy to A.
+  // Stop B after saving a new counter. Leave its copy for the next host.
   const auto ask = b.BeginWrite(std::string("\0\xff", 2));
   const auto answer = a.Receive(1, ask.outgoing.at(0).bytes);
   const auto pending = b.Receive(0, answer.outgoing.at(0).bytes);

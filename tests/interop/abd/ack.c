@@ -1,0 +1,72 @@
+// Can B use an old acknowledgment for its next write? Deliver the copy
+// left by C++ to A. Save A's reply for the next host to try.
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "quorumkit/abd/register.h"
+
+// The parent owns A's lock. These two fixture records fit in 512 bytes.
+static quorumkit_abd_bytes Read(const char* name, uint8_t* data) {
+  FILE* file = fopen(name, "rb");
+  assert(file);
+
+  const size_t n = fread(data, 1, 512, file);
+  assert(feof(file) && !ferror(file) && n > 0);
+  assert(fclose(file) == 0);
+  return (quorumkit_abd_bytes){data, n};
+}
+
+static void Write(const char* name, quorumkit_abd_bytes bytes) {
+  FILE* file = fopen(name, "wb");
+  assert(file);
+
+  assert(fwrite(bytes.data, 1, bytes.size, file) == bytes.size);
+  assert(fclose(file) == 0);
+}
+
+int main(void) {
+  const quorumkit_abd_options shop = {.name = {(const uint8_t*)"doors", 5},
+                                      .peer = 0,
+                                      .size = 2,
+                                      .writer = QUORUMKIT_ABD_ALL_WRITERS,
+                                      .initial = {(const uint8_t*)"Moon", 4},
+                                      .encoding = {(const uint8_t*)"bytes", 5}};
+
+  uint8_t data[512];
+  const quorumkit_abd_bytes record = Read("first/image", data);
+  assert(record.size > 8);
+
+  uint64_t generation = 0;
+  for (int i = 0; i < 8; ++i) {
+    generation = generation * 256 + data[i];
+  }
+
+  quorumkit_abd_register* a = NULL;
+  const quorumkit_abd_image saved = {generation, {data + 8, record.size - 8}};
+  quorumkit_abd_image save;
+  quorumkit_abd_step step;
+  assert(quorumkit_abd_reopen(&shop, &saved, &a, &save) == QUORUMKIT_ABD_OK);
+  assert(!save.generation && quorumkit_abd_release(a, &step) == QUORUMKIT_ABD_OK);
+  assert(step.local.counter == 2 && step.local.writer == 0 && !step.pending);
+
+  const quorumkit_abd_bytes copy = Read("late-copy", data);
+  assert(quorumkit_abd_receive(a, 1, copy, &save) == QUORUMKIT_ABD_OK);
+  assert(save.generation == generation + 1);
+
+  FILE* next = fopen("first/next", "wb");
+  assert(next);
+
+  for (int shift = 56; shift >= 0; shift -= 8) {
+    assert(fputc((uint8_t)(save.generation >> shift), next) != EOF);
+  }
+
+  assert(fwrite(save.bytes.data, 1, save.bytes.size, next) == save.bytes.size);
+  assert(fclose(next) == 0);
+  assert(rename("first/next", "first/image") == 0);
+
+  assert(quorumkit_abd_release(a, &step) == QUORUMKIT_ABD_OK);
+  assert(step.local.counter == 3 && step.local.writer == 1 && step.destinations == 2);
+  Write("old-ack", step.packet);
+  quorumkit_abd_close(a);
+}

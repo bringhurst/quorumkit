@@ -1,0 +1,188 @@
+"""Can a late acknowledgment finish a new write after a restart?
+
+A and B both write with counter one. B wins the tie. Deliver a packet
+from the previous host at each restart. Check the exact packets and
+published images against the predicted counters at every handoff.
+See Lynch and Shvartsman, Robust Emulation of Shared Memory, section 4.
+"""
+
+import fcntl
+import struct
+import subprocess
+import sys
+import zlib
+from contextlib import contextmanager
+from pathlib import Path
+
+from quorumkit import abd
+
+SHOP = abd.Options(name=b"doors", peers=2, writer="all", initial=b"Moon")
+FIRST = Path("first")
+SECOND = Path("second")
+STAR = "星".encode()
+MOON = "月".encode()
+BINARY = b"\0\xff"
+LARGE = b"\xff" * 65536
+
+
+def word(n):
+    return struct.pack(">Q", n)
+
+
+def field(data):
+    return struct.pack(">I", len(data)) + data
+
+
+def header(version, peer):
+    return (
+        field(version)
+        + field(b"doors")
+        + word(2)
+        + word(2**64 - 1)
+        + field(b"bytes")
+        + field(b"Moon")
+        + word(peer)
+    )
+
+
+def check_image(peer, generation, sequence, reserved, counter, writer, value):
+    body = (
+        header(b"AbdDisk1", peer)
+        + word(generation)
+        + word(sequence)
+        + word(reserved)
+        + word(counter)
+        + word(writer)
+        + field(value)
+    )
+    expected = word(generation) + body + word(zlib.adler32(body))
+    path = (FIRST, SECOND)[peer] / "image"
+    assert path.read_bytes() == expected, (path, generation)
+
+
+def check_packet(name, sender, kind, owner, sequence, *fields):
+    request = bytes([kind]) + word(owner) + word(sequence)
+    expected = header(b"Abd1", sender) + request + b"".join(fields)
+    assert Path(name).read_bytes() == expected, name
+
+
+class Disk(abd.Store):
+    """Clean process handoff only. The caller holds the directory lock."""
+
+    def __init__(self, directory):
+        super().__init__()
+        self.path = directory / "image"
+
+    def load(self):
+        if not self.path.exists():
+            return None
+
+        data = self.path.read_bytes()
+        return abd.Image(int.from_bytes(data[:8], "big"), data[8:])
+
+    def save(self, image):
+        current = self.load()
+        assert image.generation == (current.generation + 1 if current else 1)
+
+        next_image = self.path.with_name("next")
+        next_image.write_bytes(word(image.generation) + image.data)
+        next_image.replace(self.path)
+
+
+@contextmanager
+def locked():
+    # C++ and Java take these locks themselves. Hold them across the
+    # Python calls and for the lifetime of each C and Rust child.
+    with (FIRST / "lock").open("a") as a, (SECOND / "lock").open("a") as b:
+        for file in a, b:
+            fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def packet(step, to):
+    (message,) = step.outgoing
+    assert message.to == to
+    return message.data
+
+
+def race():
+    with SHOP.create(0, Disk(FIRST)) as a, SHOP.create(1, Disk(SECOND)) as b:
+        left = a.begin_write(b"")
+        right = b.begin_write(STAR)
+        report_a = a.receive(1, packet(right, 0))
+        report_b = b.receive(0, packet(left, 1))
+        copy_a = a.receive(1, packet(report_b, 0))
+        copy_b = b.receive(0, packet(report_a, 1))
+
+        ack = a.receive(1, packet(copy_b, 0))
+        assert b.receive(0, packet(ack, 1)).completed == abd.WriteReceipt(
+            abd.Request(1, 1), abd.Tag(1, 1)
+        )
+
+        late = b.receive(0, packet(copy_a, 1))
+        Path("late-ack").write_bytes(packet(late, 0))
+
+
+def read():
+    with SHOP.reopen(0, Disk(FIRST)) as a, SHOP.reopen(1, Disk(SECOND)) as b:
+        ack = a.receive(1, Path("empty-copy").read_bytes())
+        assert b.receive(0, packet(ack, 1)).completed is None
+
+        query = a.begin_read()
+        report = b.receive(0, packet(query, 1))
+        copy = a.receive(1, packet(report, 0))
+        ack = b.receive(0, packet(copy, 1))
+        assert a.receive(1, packet(ack, 0)).completed == abd.ReadResult(
+            abd.Request(0, 4), abd.Tag(5, 1), b""
+        )
+
+
+def main(sdk):
+    FIRST.mkdir()
+    SECOND.mkdir()
+
+    with locked():
+        race()
+    check_image(0, 4, 1, 1, 1, 1, STAR)
+    check_image(1, 3, 1, 1, 1, 1, STAR)
+    check_packet("late-ack", 1, 4, 0, 1, word(1), word(0), word(1), word(1))
+
+    subprocess.run(["./native/abd_exchange", "writers"], check=True)
+    check_image(0, 6, 2, 2, 2, 0, MOON)
+    check_image(1, 6, 2, 3, 3, 1, BINARY)
+    check_packet("late-copy", 1, 3, 1, 2, word(3), word(1), field(BINARY))
+
+    with locked():
+        subprocess.run(["./native/ack"], check=True)
+        check_image(0, 7, 2, 2, 3, 1, BINARY)
+        check_packet("old-ack", 0, 4, 1, 2, word(3), word(1), word(3), word(1))
+
+        subprocess.run(["./target/debug/writer"], check=True)
+        check_image(0, 7, 2, 2, 3, 1, BINARY)
+        check_image(1, 8, 3, 4, 4, 1, LARGE)
+        check_packet("large-copy", 1, 3, 1, 3, word(4), word(1), field(LARGE))
+
+    subprocess.run(
+        [
+            "java",
+            "--enable-native-access=ALL-UNNAMED",
+            f"-Djava.library.path={sdk}/lib",
+            "-cp",
+            f"{sdk}/quorumkit-all.jar:.",
+            "org.quorumkit.abd.SignHandoff",
+        ],
+        check=True,
+    )
+    check_image(0, 9, 3, 2, 4, 1, LARGE)
+    check_image(1, 10, 4, 5, 5, 1, b"")
+    check_packet("empty-copy", 1, 3, 1, 4, word(5), word(1), field(b""))
+
+    with locked():
+        read()
+    check_image(0, 11, 4, 2, 5, 1, b"")
+    check_image(1, 10, 4, 5, 5, 1, b"")
+    print("Python -> C++ -> C -> Rust -> Java -> Python: tag (5, 1)")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
