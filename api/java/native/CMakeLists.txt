@@ -10,7 +10,7 @@ add_subdirectory(../../.. quorumkit)
 
 add_executable(abd_exchange EXCLUDE_FROM_ALL ../src/test/cpp/abd/exchange.cpp)
 target_compile_options(abd_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-target_link_libraries(abd_exchange PRIVATE QuorumKit::Abd quorumkit_record_io)
+target_link_libraries(abd_exchange PRIVATE QuorumKit::Abd)
 
 add_executable(paxos_exchange EXCLUDE_FROM_ALL ../src/test/cpp/paxos/exchange.cpp)
 target_compile_options(paxos_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
