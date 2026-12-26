@@ -1,5 +1,6 @@
 package org.quorumkit.shop;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -29,6 +31,10 @@ import org.quorumkit.coordination.Coordination;
 import org.quorumkit.coordination.Tree;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
+import org.quorumkit.paxos.Journal;
+import org.quorumkit.paxos.Paxos;
+import org.quorumkit.paxos.Status.Phase;
+import org.quorumkit.paxos.Step;
 import org.quorumkit.raft.OutcomeUnknownException;
 import org.quorumkit.raft.Simulation;
 import org.quorumkit.raft.Status;
@@ -205,6 +211,90 @@ class ShopTelemetryTest {
         assertEquals(4, gauges(Peer.COUNTER.labels()).size());
       }
     }
+  }
+
+  private static byte[] to(int peer, Step<String, String> step) {
+    return step.outgoing().stream()
+        .filter(packet -> packet.to() == peer)
+        .findFirst()
+        .orElseThrow()
+        .bytes();
+  }
+
+  @Test
+  void aPacketAtTheTillHasAlreadyLeftTheQueue() throws Exception {
+    var applying = new CompletableFuture<String>();
+    var resume = new CompletableFuture<Boolean>();
+    var sales = new AtomicInteger();
+    var slow =
+        StateMachine.returningNewState(
+            "Moon",
+            Codec.utf8(),
+            (old, name) -> {
+              sales.incrementAndGet();
+              applying.complete(name);
+              resume.join();
+              return name;
+            });
+
+    var group = Paxos.majority("orders", 3);
+    var network = new ShopNetwork();
+    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+    var replies = new ArrayBlockingQueue<byte[]>(513);
+    var takeover = new ArrayBlockingQueue<byte[]>(1);
+    var copies = new AtomicInteger();
+
+    try (var a = group.create(0, Journal.memory(), names);
+        var b = group.createClient(1, Journal.memory(), slow, network);
+        var c = group.create(2, Journal.memory(), names);
+        var atA = network.bind("orders", 0, (sender, packet) -> replies.offer(packet.clone()));
+        var atC = network.bind("orders", 2, (sender, packet) -> takeover.offer(packet.clone()));
+        var gauge =
+            shop.observeInbox(
+                Peer.COUNTER,
+                () -> {
+                  copies.incrementAndGet();
+                  return b.inbox();
+                })) {
+      // A and C choose Steve. B stops to apply the first decision from A.
+      var promise = c.receive(0, to(2, a.prepare()));
+      a.receive(2, to(0, promise));
+
+      var vote = c.receive(0, to(2, a.submit("Steve")));
+      var decision = to(1, a.receive(2, to(0, vote)));
+
+      try {
+        network.send("orders", 0, 1, decision);
+        assertEquals("Steve", applying.get(5, TimeUnit.SECONDS));
+
+        // One offer misses the queue. C can still ask for a promise.
+        for (int i = 0; i < 513; ++i) {
+          network.send("orders", 0, 1, decision);
+        }
+
+        network.send("orders", 2, 1, to(1, c.prepare()));
+        assertEquals(1, b.inbox().slots().refused());
+
+        ShopReader.check(telemetry.getMetrics(), "/backlog.txt");
+        assertEquals(1, copies.get());
+      } finally {
+        resume.complete(true);
+      }
+
+      var heard = replies.take();
+      c.receive(1, takeover.take());
+      assertEquals(Phase.LEADER, c.status().phase());
+
+      for (int i = 0; i < 512; ++i) {
+        assertArrayEquals(heard, replies.take());
+      }
+
+      assertEquals(1, sales.get());
+      ShopReader.check(telemetry.getMetrics(), "/drained.txt");
+      assertEquals(2, copies.get());
+    }
+
+    assertTrue(telemetry.getMetrics().isEmpty());
   }
 
   @Test
