@@ -43,6 +43,7 @@ endif()
 if(QUORUMKIT_BUILD_BRAFT_COMPAT)
   set(QUORUMKIT_BUILD_SIMULATION_TESTS ${BUILD_TESTING})
   add_subdirectory(compat/braft)
+  add_subdirectory(api/cpp/src/raft/peer)
 endif()
 
 if(QUORUMKIT_INSTALL)

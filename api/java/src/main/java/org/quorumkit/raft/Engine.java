@@ -177,7 +177,7 @@ final class Engine<S, C, R> {
   /// Post even an immediate reply to the owner. Calling back here would start a new driver event in
   /// the middle of publishing the current batch.
   private void send(long id, String peer, byte[] request) {
-    var cancel = loop.schedule(loop.now() + 300, () -> complete(id, new byte[0]));
+    var cancel = loop.schedule(loop.now() + 300, () -> complete(peer, id, new byte[0]));
 
     try {
       config
@@ -188,20 +188,21 @@ final class Engine<S, C, R> {
             if (!closing.get()) {
               loop.post(() -> {
                 cancel.run();
-                complete(id, failure == null && bytes != null ? bytes : new byte[0]);
+                complete(peer, id, failure == null && bytes != null ? bytes : new byte[0]);
               });
             }
           });
     } catch (RuntimeException unavailable) {
       cancel.run();
-      loop.post(() -> complete(id, new byte[0]));
+      loop.post(() -> complete(peer, id, new byte[0]));
     }
   }
 
-  // The bridge consumes each id once. A reply racing a timeout is harmless.
-  private void complete(long id, byte[] bytes) {
+  // The peer comes from the transport call that owns this future. The
+  // driver consumes each id once. A reply racing a timeout is harmless.
+  private void complete(String peer, long id, byte[] bytes) {
     if (!closing.get()) {
-      event(Op.COMPLETE, new Request().number(id).payload(bytes));
+      event(Op.COMPLETE, new Request().text(peer).number(id).payload(bytes));
     }
   }
 

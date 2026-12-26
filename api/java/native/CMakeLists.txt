@@ -28,17 +28,13 @@ target_link_libraries(quorumkit_java_fast PRIVATE QuorumKit::FastPaxos quorumkit
 add_library(quorumkit_java_ring OBJECT paxos/ring/bridge.cpp)
 target_link_libraries(quorumkit_java_ring PRIVATE QuorumKit::RingPaxos quorumkit_record_io)
 
-add_library(quorumkit_java_raft OBJECT raft/bridge.cpp raft/packets.cpp raft/store.cpp)
-target_link_libraries(quorumkit_java_raft PRIVATE
-  QuorumKit::Raft quorumkit_volatile_storage quorumkit_record_io
-  quorumkit_braft_packets quorumkit_braft_storage
-)
+add_library(quorumkit_java_raft OBJECT raft/bridge.cpp)
+target_link_libraries(quorumkit_java_raft PRIVATE quorumkit_raft_host)
 
 # CMake includes only the objects of direct object library dependencies.
 add_library(quorumkit_java SHARED ffi/handle.cpp)
 target_link_libraries(quorumkit_java PRIVATE
   quorumkit_java_abd quorumkit_java_paxos quorumkit_java_fast quorumkit_java_ring quorumkit_java_raft
-  quorumkit_braft_packets quorumkit_braft_storage
 )
 
 if(TARGET QuorumKit::BPCon)

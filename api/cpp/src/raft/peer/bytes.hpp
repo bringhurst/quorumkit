@@ -6,11 +6,11 @@
 #include "quorumkit/raft/driver.hpp"
 #include "record_io.hpp"
 
-namespace quorumkit::raft::java {
+namespace quorumkit::raft::peer {
 
 using bytes::InvalidPacket;
 
-// The Java bridge and Raft agree on this order for voter lists and log positions.
+// The store and packet reader share this order for voter lists and log positions.
 struct Writer : bytes::Writer {
   void Peers(std::span<const std::string> peers) {
     Count(peers.size());
@@ -54,4 +54,4 @@ struct Reader : bytes::Reader {
   SnapshotMetadata Snapshot() { return {Position(), {Peers(), Peers()}}; }
 };
 
-}  // namespace quorumkit::raft::java
+}  // namespace quorumkit::raft::peer

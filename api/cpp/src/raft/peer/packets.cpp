@@ -1,15 +1,15 @@
 #include "dispatch.hpp"
 #include "transport.hpp"
 
-namespace quorumkit::raft::java {
+namespace quorumkit::raft::peer {
 namespace {
 
 namespace wire = braft::detail;
 
-// Java sends the whole image in one call. The driver still decides whether
+// Send the whole image in one call. The driver decides whether
 // to accept the image and when to publish, compact and load it.
 protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
-                                   Writer& applied) {
+                                   std::vector<Update>& updates) {
   if (input.Bytes() != route.group || input.Bytes() != route.from || input.Bytes() != route.to) {
     throw InvalidPacket();
   }
@@ -17,7 +17,7 @@ protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::R
   const auto term = input.Number();
   const auto image = input.data;
   const auto metadata = input.Snapshot();
-  const auto state = input.Bytes();
+  auto state = input.Bytes();
   input.End();
 
   SnapshotAdmission admission;
@@ -26,15 +26,16 @@ protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::R
     return *done;
   }
 
-  StagedInstall stage{.verify = [](const auto&) { return std::error_code{}; },
-                      .actions = {.publish = [&] { return store.Publish(image); },
-                                  .load =
-                                      [&] {
-                                        applied.Byte(2);
-                                        applied.Position(metadata.position);
-                                        applied.Bytes(state);
-                                        return std::error_code{};
-                                      }}};
+  // Leave room for the application event before publishing the image.
+  updates.reserve(updates.size() + 1);
+  StagedInstall stage{
+      .verify = [](const auto&) { return std::error_code{}; },
+      .actions = {.publish = [&] { return store.Publish(image); },
+                  .load =
+                      [&] {
+                        updates.push_back({Update::Kind::kSnapshot, metadata.position, std::move(state)});
+                        return std::error_code{};
+                      }}};
 
   protocol::SnapshotResponse result;
   CheckDriver(driver.CompleteSnapshotInstall(now, std::get<uint64_t>(admission), &stage, result));
@@ -67,7 +68,7 @@ std::string Encode(const OutboundRequest& request, const Store& store) {
 }
 
 std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
-                    Writer& applied, bool snapshots) {
+                    std::vector<Update>& updates, bool snapshots) {
   const auto method = static_cast<braft::RpcMethod>(input.Byte());
   braft::RpcPacket reply;
 
@@ -76,7 +77,7 @@ std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Re
       throw InvalidPacket();
     }
 
-    CheckDriver(wire::EncodeSnapshotReply(Install(driver, now, route, input, store, applied), reply));
+    CheckDriver(wire::EncodeSnapshotReply(Install(driver, now, route, input, store, updates), reply));
   } else {
     const braft::RpcPacket request{input.Bytes(), std::string(input.data)};
     CheckDriver(wire::ReceivePacket(driver, now, method, request, reply, {}, route.from));
@@ -94,4 +95,4 @@ Reply DecodeReply(RequestKind kind, Reader input) {
   return result;
 }
 
-}  // namespace quorumkit::raft::java
+}  // namespace quorumkit::raft::peer
