@@ -9,9 +9,9 @@ Ada buys a new name for the Moon. She wants the old one on her receipt.
 You read *Moon*. Bo buys *Shirley*. You sell Ada *Steve*. What should
 her receipt say?
 
-<span id="open-for-business" />
+<span id="getting-started" />
 
-## Getting started
+## Getting started {#open-for-business}
 
 Use JDK 25, [Elan](https://github.com/leanprover/elan), CMake 3.24 or
 newer, Ninja, C and C++20 compilers, `protoc` and the protobuf development
