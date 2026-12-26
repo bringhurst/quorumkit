@@ -9,8 +9,9 @@ A asks B to save a sale. The message says it came from A. How does B
 know who sent it?
 
 Run the shop in [C](../api/c.md#three-voters-in-separate-processes),
-[C++](../tutorials/first-replica.md#three-voters-in-separate-processes)
-or [Java](../java/first-order.md#three-voters-in-separate-processes).
+[C++](../tutorials/first-replica.md#three-voters-in-separate-processes),
+[Java](../java/first-order.md#three-voters-in-separate-processes)
+or [Python](./python.md#three-voters-in-separate-processes).
 Each voter runs in its own process on one machine. Each owns a log, a
 clock and a copy of the sign. They all go down if the machine loses power.
 

@@ -58,7 +58,7 @@ what each leader could have learned from earlier terms.
 | How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
 | How far should a restarted voter replay? | [Read through a receipt in Rust](./rust.md) |
 | Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
-| Can I run three voters in one process? | [Count sales in Python](./python.md) or [rename the Moon in Java](../java/lost-leader.md) |
+| Can I run three voters in one process? | [Count sales in Python](./python-replay.md) or [rename the Moon in Java](../java/lost-leader.md) |
 | How do three processes talk? | [Follow a request between voters](./processes.md) |
 | How do I reopen a store? | [Recover a Java snapshot and log](../java/restart.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |

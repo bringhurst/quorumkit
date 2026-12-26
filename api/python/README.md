@@ -1,6 +1,6 @@
 # QuorumKit for Python
 
-Simulate Raft and ABD with a virtual clock and in-memory disks. Run an
-ABD register with your own storage and transport.
+Host a Raft voter or an ABD register with your own transport.
+Simulate both protocols with a virtual clock and in-memory disks.
 
-[Get started with Python: crash a Raft leader between sales](https://quorumkit.org/docs/raft/python)
+[Get started with Python: run one voter and then three](https://quorumkit.org/docs/raft/python)

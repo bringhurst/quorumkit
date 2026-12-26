@@ -8,7 +8,7 @@ example, build instructions and expected output.
 | [C](c/) | [Apply a rename](https://quorumkit.org/docs/api/c) |
 | [C++](cpp/) | [Elect a leader](https://quorumkit.org/docs/tutorials/first-replica) |
 | [Java](java/) | [Return the previous value](https://quorumkit.org/docs/java/first-order) |
-| [Python](python/) | [Crash a leader between sales](https://quorumkit.org/docs/raft/python) |
+| [Python](python/) | [Update three signs](https://quorumkit.org/docs/raft/python) |
 | [Rust](rust/) | [Replay through a receipt](https://quorumkit.org/docs/raft/rust) |
 
 [Pass an ABD register between all five languages](https://quorumkit.org/docs/abd#can-rust-reopen-a-sign-last-used-by-c)

@@ -1,53 +1,24 @@
 ---
 sidebar_label: Python
-description: Take two orders in a Python Raft simulation. Crash the leader between sales and check the till after replay.
+description: Run one Raft voter in a Python simulation and three voters in separate Python processes.
 ---
 
-# Python: Did the new cashier count Ada's $3?
+import RaftSdk from '@site/src/components/RaftSdk.mdx'
 
-Ada pays $3 to name the Moon *Steve*. The cashier prints her receipt
-and loses power. Bo walks up to the next cashier with $2. When we plug
-the first till back in, will it show $2, $3 or $5?
+# Python: Who changed the Moon's name?
 
-Give three Raft voters the same rule for a sale. `sell` returns the new
-balance for the till and a separate result for the customer.
+Ada pays to rename the Moon *Steve*. She wants the old name on her
+receipt. Everyone walking past the shop wants to see the new name.
+Which one should the cashier keep?
 
-```python
-"""Ada pays $3. Will the next leader remember the sale?"""
+## Getting started {#run-the-shop}
 
-from quorumkit import raft
+<RaftSdk />
 
-
-def sell(total: int, price: int) -> raft.Transition[int, str]:
-    return raft.Transition(state=total + price, result=f"Paid ${price}")
-
-
-with raft.Simulation(initial=0, commands=raft.INT64, apply=sell) as shop:
-    leader = shop.wait_for_leader()
-    ada = leader.submit(3)
-    print(ada.result)
-    print("Total:", leader.read_with_quorum())
-
-    stopped = leader.crash()
-    replacement = shop.wait_for_leader()
-    print("After the election:", replacement.read_with_quorum())
-
-    bo = replacement.submit(2)
-    cashier = stopped.restart()
-    print("After replay:", cashier.read_at_least(bo.position))
-```
-
-## Run the shop
-
-Use Python 3.11 or later, `venv`, pip and the [native build tools](../how-to/build-and-test.md).
-Build the native SDK and the Python package from the same checkout.
-From the repository root on Linux or macOS:
+Use Python 3.11 or newer with `venv` and pip. Install the Python package
+from the same checkout. Keep this shell open at the repository root:
 
 ```sh
-cmake -S . -B build -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build --parallel 4
-cmake --install build --prefix "$PWD/build/sdk"
-
 python3 -m venv build/shop
 build/shop/bin/python -m pip install ./api/python
 
@@ -56,72 +27,142 @@ if [[ $(uname) == Darwin ]]; then
 else
   export QUORUMKIT_NATIVE="$PWD/build/sdk/lib/libquorumkit_native.so"
 fi
+```
 
-build/shop/bin/python api/python/examples/till.py
+Set `QUORUMKIT_NATIVE` to the absolute path of the trusted library
+before importing `raft` or `abd`. Keep the SDK libraries together.
+
+## One voter on one machine
+
+[one.py][one] gives one voter a log in memory and a virtual clock.
+`rename` returns both names. Which one will `submit` return?
+
+```python
+"""What was the Moon called before Steve?"""
+
+from quorumkit import raft
+
+
+def rename(old: str, new: str) -> raft.Transition[str, str]:
+    return raft.Transition(state=new, result=old)
+
+
+with raft.Simulation(
+    voters=1, initial="Moon", commands=raft.UTF8, apply=rename
+) as shop:
+    leader = shop.wait_for_leader()
+    print("Before:", leader.submit("Steve").result)
+    print("After:", leader.read_with_quorum())
+```
+
+```sh
+build/shop/bin/python api/python/examples/one.py
 ```
 
 ```text
-Paid $3
-Total: 3
-After the election: 3
-After replay: 5
+Before: Moon
+After: Steve
 ```
 
-Edit [till.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/till.py)
-and repeat the last command. To run your own file, give its path to
-`build/shop/bin/python`. Set `QUORUMKIT_NATIVE` to the absolute path of
-the trusted library before importing `raft` or `abd`. Keep the Lean
-runtime and both simulation libraries beside it.
+One vote wins the election here. The leader commits and applies Ada's
+order before returning a receipt. The old name goes on the receipt.
+The new name stays in the shop. Try a second sale before the read.
+What will the second receipt say?
 
-## Follow Ada's receipt
+## Three voters in separate processes
 
-The shop opens with three voters and a separate zero in each till.
-`wait_for_leader()` runs the election. Give the winner Ada's $3 with
-`submit(3)`. Raft orders the sale and each voter that applies it runs
-`sell`. The leader puts the new total in its till and returns the result
-on `ada`. That's where we get `Paid $3`.
+Now give each cashier a sign, a disk and a copy of [peer.py][peer].
+The leader proposes one change. How will the other two find out?
 
-The shop uses signed 64-bit prices. Use `raft.UTF8` for names, `raft.BYTES`
-for raw bytes or a `raft.Codec` with your own `encode` and `decode` functions.
-Each encoded command can take up to 65,536 bytes.
+```python
+"""Can all three cashiers see Steve?"""
 
-Print the receipt in the caller. A voter can run `sell` again during
-recovery. Imagine putting the printer inside `sell`. How many receipts
-would Ada get?
+import sys
+from dataclasses import dataclass
 
-## Pull the plug
+from shop_pipes import Pipes
 
-`crash()` saves a handle to the stopped cashier. Ask the shop for a new
-leader and call `read_with_quorum()` on it. It checks with a fresh
-majority. [Why does it know about Ada's sale?](./index.md)
+from quorumkit import raft
 
-Now take Bo's $2. His receipt has a `position` in the same log. Give
-that position to the restarted voter. `read_at_least()` waits for it to
-apply both sales. The voter can answer without a new quorum check. A
-later sale can appear in the total too. Try reading through
-`ada.position` just after the last print. You'll still get `5`.
 
-## What if the receipt takes too long?
+@dataclass
+class Sign:
+    name: str = "Moon"
 
-The simulation has one virtual clock. Every call that waits accepts
-`timeout_ms` from 1 to 60,000. The default is 10,000. The same seed
-and calls repeat the schedule. Try `leader.submit(3, timeout_ms=1)`
-with the default seed of 42. Catch `raft.OutcomeUnknownError` and ask
-for a quorum read. The order took effect after the deadline.
+    def rename(self, order: raft.Entry) -> None:
+        self.name = order.data.decode()
 
-| What happened? | What can I do? |
-| --- | --- |
-| `TimeoutError` on a wait or read | Allow more virtual time. Check how many voters are running. |
-| `raft.NotLeaderError` | The voter refused the call. Ask `shop.wait_for_leader()` again. |
-| `raft.OutcomeUnknownError` | The leader took the order. Check the customer's order number before charging again. |
-| `raft.ApplicationError` | The simulation stopped. Check the original exception in `__cause__` and replay the same calls. |
 
-A total alone can't identify Ada's order. See how the [shop remembers a request number](../java/retry.md).
-For a sale where the customer gets the old name, try [Bo's first rename](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/moon.py).
+local, directory = sys.argv[1:]
+sign = Sign()
 
-The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/simulation/schedule.cpp)
-runs the Raft drivers and their [Lean rules](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica/Campaign.lean).
-Python runs the application on the thread that opened the shop. Closing
-the shop discards its network and in-memory disks. For a live replica,
-start with [the C++ driver](../reference/library.md). To read and write
-one value, [restart an ABD writer in Python](../abd/python.md).
+with raft.Peer(
+    "moon", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
+) as peer:
+    pipes = Pipes(peer)
+    proposed = False
+
+    while sign.name == "Moon":
+        status = peer.status
+        if status.leader_ready and not proposed:
+            peer.propose(status.term, b"Steve")
+            proposed = True
+
+        pipes.step()
+
+    pipes.report(local, sign.name)
+```
+
+Run the example from the checkout. [shop_pipes.py][pipes] sits beside
+`peer.py`. The [launcher](./processes.md) starts three processes on one
+machine. It passes each process a name and a private directory.
+A power failure stops all three.
+
+```sh
+build/shop/bin/python api/python/examples/cluster.py \
+  build/shop/bin/python api/python/examples/peer.py
+```
+
+```text
+a: Steve
+b: Steve
+c: Steve
+```
+
+`pipes.step()` waits for a message or a Raft timer. The leader needs
+a second voter to commit the change. Each `Peer` calls `sign.rename`
+when it learns the order committed. `pipes.report` keeps serving the
+other voters until the launcher has all three names. The launcher
+stops the processes and removes the temporary logs.
+
+## Host a voter
+
+`propose` returns a log position. To issue a receipt, match its term,
+index and command bytes in `apply`. A proposal can still commit after
+you lose contact with the leader. Give each sale an [order number](../java/retry.md)
+before retrying it.
+
+Keep the [peer][driver] on one thread. Call `tick` by `status.deadline_ms`.
+Send each request from `take_requests()` over an authenticated channel.
+Pass the sender from that channel to `receive` or `complete`. Use an
+empty reply on timeout. [Follow one packet](./processes.md#follow-one-packet)
+to see why B checks the sender.
+
+Pass `bootstrap` once for a new voter. To recover, start from the initial
+state and open the same directory without `bootstrap`. If you save
+snapshots, pass `restore` to load the state through the saved position.
+Replay can run `apply` again. Keep printing and other I/O outside it.
+A failed callback stops the voter. Fix the cause before reopening.
+
+<span id="follow-adas-receipt" />
+<span id="pull-the-plug" />
+<span id="what-if-the-receipt-takes-too-long" />
+
+What if the cashier loses power between sales? [Crash the leader and
+replay the till](./python-replay.md) or [give Ada one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
+For a single value, [restart an ABD writer](../abd/python.md).
+
+[one]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/one.py
+[peer]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/peer.py
+[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/shop_pipes.py
+[driver]: https://github.com/bringhurst/quorumkit/blob/master/api/python/src/quorumkit/_live.py
