@@ -16,8 +16,9 @@ and GitHub links into this checkout. Link to the Lean file that explains
 the rule. A file that only imports its replacement fails the check.
 
 Give each language one starting page in [Language APIs](docs/api/index.md).
-Show a complete program, how to run it and the answer to expect. Link to
-that page from the language README. Keep the build steps here on the site.
+Start with setup, one local Raft example and a second example with a
+process per voter. Show how to run each program and what to expect.
+Link from the language README. Keep build steps here on the site.
 
 Choose one home for the rest of the lesson:
 
@@ -61,10 +62,10 @@ These scripts check the examples against the packaged wheel and crate.
 ### Run the Java guide
 
 With the [Java build tools](docs/java/first-order.md#open-for-business)
-installed, run `cd ../api/java && ./gradlew build && ./test-guide.sh` from
-`website/`. The script runs each page's `java` block against the standalone
-jar and compares stdout with the `text` block. Add a `check` line to the
-script for each new program.
+and Python 3.11 or newer, run `cd ../api/java && ./gradlew build && ./test-guide.sh`
+from `website/`. The script pairs `java` and `text` blocks in page order.
+Add a check for each new program. `check_processes` runs the second program
+on the Java page in three JVMs and checks all three local reads.
 
 ## Add a page
 

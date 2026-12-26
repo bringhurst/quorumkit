@@ -4,15 +4,15 @@
 set -euo pipefail
 
 #######################################
-# Extract fenced code blocks from a lesson in page order.
+# Extract one program or its output from a lesson.
 # Arguments:
-#   Fence language and Markdown file.
+#   Fence language, Markdown file and optional example number.
 # Outputs:
-#   Writes the contents of matching blocks to stdout.
+#   Writes the contents of the matching block to stdout.
 #######################################
 block() {
-  awk -v lang="$1" '
-    $0 == "```" lang { copying = 1; next }
+  awk -v lang="$1" -v example="${3:-1}" '
+    $0 == "```" lang { copying = (++seen == example); next }
     $0 == "```" { copying = 0 }
     copying { print }
   ' "$2"
@@ -46,6 +46,25 @@ check() {
 
   java --enable-native-access=ALL-UNNAMED "-Djava.library.path=${LIBRARY}" \
     -cp "${classpath}" "${source}" "$@" > "${WORK_DIR}/actual"
+  diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
+}
+
+#######################################
+# Run one JVM per voter and check all three local reads.
+# Globals:
+#   WORK_DIR, JAR, LIBRARY
+#######################################
+check_processes() {
+  local page=../../website/docs/java/first-order.md
+  local source="${WORK_DIR}/MoonPeer.java"
+
+  block java "${page}" 2 > "${source}"
+  block text "${page}" 2 > "${WORK_DIR}/expected"
+  [[ -s "${WORK_DIR}/expected" ]]
+
+  python3 ../python/examples/cluster.py java --enable-native-access=ALL-UNNAMED \
+    "-Djava.library.path=${LIBRARY}" -cp "${JAR}:build/classes/java/test" \
+    "${source}" > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
 
@@ -111,6 +130,7 @@ main() {
   trap 'rm -rf "${WORK_DIR}"' EXIT
 
   check first-order Moon
+  check_processes
   check lost-leader Crash
   check two-tills Tills
   check sign Sign
