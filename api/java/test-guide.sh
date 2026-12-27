@@ -34,7 +34,7 @@ check() {
   local source="${WORK_DIR}/$2.java"
   local classpath="${JAR}"
   case "$1" in
-    retry|checkpoint|cashiers|checkout|placement|fleet|learner) classpath+=':build/classes/java/test' ;;
+    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move) classpath+=':build/classes/java/test' ;;
     verify|notebook) classpath+=':build/classes/java/test:build/resources/test' ;;
   esac
   shift 2
@@ -157,6 +157,7 @@ main() {
   check placement Drain
   check fleet Survey
   check learner Learner "${WORK_DIR}"
+  check move Move
   check cover Cover
   check printer Printer
 }

@@ -18,6 +18,7 @@ const raft = section('Raft', [
     'java/placement',
     'java/fleet',
     'java/learner',
+    'java/move',
     'raft/python-replay',
     'raft/rust-replay',
   ]),

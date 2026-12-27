@@ -88,6 +88,7 @@ printer to a new worker](../java/printer.md).
 | Which voters could move off one host? | [Plan a drain across three groups](../java/placement.md) |
 | Which groups can still confirm their voters? | [Ask the leaders in Java](../java/fleet.md) |
 | Can a learner restart during a move? | [Open D's disk before and after promotion](../java/learner.md) |
+| When can the leader leave? | [Move a voter and check both receipts](../java/move.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |
 
 For a second opinion on the election, compare [Raft, Viewstamped
