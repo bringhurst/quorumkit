@@ -167,6 +167,15 @@ if(TARGET QuorumKit::Transport)
   set_tests_properties(installed_transport PROPERTIES TIMEOUT 40)
   list(APPEND installed_tests installed_transport)
 
+  if(TARGET QuorumKit::RaftPeer)
+    add_executable(installed_transport_raft ../cpp/raft/link.cpp)
+    target_link_libraries(installed_transport_raft PRIVATE QuorumKit::RaftPeer QuorumKit::Transport Threads::Threads)
+    add_test(NAME installed_transport_raft COMMAND "${Python3_EXECUTABLE}" -I -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/../interop/transport.py" "$<TARGET_FILE:installed_transport_raft>" --hosts)
+    set_tests_properties(installed_transport_raft PROPERTIES TIMEOUT 20)
+    list(APPEND installed_tests installed_transport_raft)
+  endif()
+
   if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME installed_transport_abi COMMAND "${CMAKE_COMMAND}"
       "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/transport-abi.txt"
@@ -185,6 +194,9 @@ if(TARGET QuorumKit::RaftPeer)
   add_executable(installed_raft_peer ../c/raft/peer.c)
   target_compile_features(installed_raft_peer PRIVATE c_std_11)
   target_link_libraries(installed_raft_peer PRIVATE QuorumKit::RaftPeer Threads::Threads)
+  if(TARGET QuorumKit::Transport)
+    target_compile_definitions(installed_raft_peer PRIVATE TEST_RAFT_TLS)
+  endif()
   add_test(NAME installed_raft_peer COMMAND installed_raft_peer)
 
   add_executable(installed_raft_peer_cpp ../cpp/raft/peer.cpp)

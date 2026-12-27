@@ -51,6 +51,9 @@ static void* OtherThread(void* peer) {
   View view;
   assert(quorumkit_raft_peer_inspect(peer, &view) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_tick(peer, 5000) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_connect(peer, "missing", 1000) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_wait(peer, 5000, 0) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_step(peer, 5000) == QUORUMKIT_RAFT_PEER_INVALID);
   return NULL;
 }
 
@@ -64,6 +67,15 @@ static void One(void) {
   assert(!a && access("one", F_OK) != 0);
 
   assert(quorumkit_raft_peer_create("moon", "a", "one", voters, 1, 10, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_connect(a, NULL, 1000) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_connect(a, "missing", 0) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_connect(a, "missing", 60001) == QUORUMKIT_RAFT_PEER_INVALID);
+#ifdef TEST_RAFT_TLS
+  assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_CONFIG);
+#else
+  assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_UNAVAILABLE);
+#endif
+
   Peer* other = NULL;
   assert(quorumkit_raft_peer_reopen("moon", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(!other);
@@ -105,6 +117,7 @@ static void One(void) {
 
   assert(quorumkit_raft_peer_reopen("moon", "a", "one", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   Effect loaded = Take(a, QUORUMKIT_RAFT_RESTORE);
+  assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
   assert(loaded.position.index == 2 && loaded.bytes.size == sizeof(sale));
   assert(memcmp(loaded.bytes.data, sale, sizeof(sale)) == 0);

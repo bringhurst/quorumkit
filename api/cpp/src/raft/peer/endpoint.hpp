@@ -30,6 +30,7 @@ class Endpoint final {
   Endpoint(const Endpoint&) = delete;
   Endpoint& operator=(const Endpoint&) = delete;
 
+  const ReplicaConfig& config() const { return config_; }
   Driver& driver() { return *driver_; }
   void Restart(TimeMs now);
   std::error_code SaveSnapshot(TimeMs now, std::string_view data);

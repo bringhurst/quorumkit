@@ -21,6 +21,13 @@ target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
 target_compile_features(quorumkit_raft_peer INTERFACE cxx_std_20)
 target_include_directories(quorumkit_raft_peer INTERFACE "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/api/cpp/include>")
 target_link_libraries(quorumkit_raft_peer PRIVATE quorumkit_raft_host PUBLIC QuorumKit::RaftC)
+
+if(TARGET QuorumKit::Transport)
+  target_sources(quorumkit_raft_peer PRIVATE link.cpp)
+  target_compile_definitions(quorumkit_raft_peer PRIVATE QUORUMKIT_RAFT_TLS=1)
+  target_link_libraries(quorumkit_raft_peer PRIVATE QuorumKit::Transport)
+endif()
+
 quorumkit_exports(quorumkit_raft_peer "${PROJECT_SOURCE_DIR}/api/c/raft-peer-abi.txt")
 add_library(QuorumKit::RaftPeer ALIAS quorumkit_raft_peer)
 
@@ -47,6 +54,18 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_compile_features(raft_peer_c PRIVATE c_std_11)
   target_compile_options(raft_peer_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_peer_c PRIVATE QuorumKit::RaftPeer Threads::Threads)
+
+  if(TARGET QuorumKit::Transport)
+    target_compile_definitions(raft_peer_c PRIVATE TEST_RAFT_TLS)
+
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    add_executable(raft_tls "${PROJECT_SOURCE_DIR}/tests/cpp/raft/link.cpp")
+    target_compile_options(raft_tls PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_link_libraries(raft_tls PRIVATE QuorumKit::RaftPeer QuorumKit::Transport Threads::Threads)
+    add_test(NAME raft_tls COMMAND "${Python3_EXECUTABLE}" -I -Werror
+      "${PROJECT_SOURCE_DIR}/tests/interop/transport.py" "$<TARGET_FILE:raft_tls>" --hosts)
+    set_tests_properties(raft_tls PROPERTIES TIMEOUT 20)
+  endif()
 
   add_executable(raft_peer_cpp "${PROJECT_SOURCE_DIR}/tests/cpp/raft/peer.cpp")
   target_compile_options(raft_peer_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)

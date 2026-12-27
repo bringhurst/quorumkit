@@ -21,9 +21,9 @@ namespace quorumkit::raft {
 // learned are committed. Then return the reply. See Raft §§5.3 and 7.
 //
 // Keep a Peer on its opening thread. Scope exit releases its directory.
-// The host owns the clock, authenticated transport and application state.
-// Take requests after opening and after each event. Tick by the next
-// deadline even on a quiet link.
+// Call Connect once and Step in a loop to run over TLS. For a custom
+// transport, take requests after opening and after each event. Tick by
+// the next deadline even on a quiet link.
 class Peer final {
  public:
   // Start with a fresh application on every open. Recovery can repeat
@@ -99,6 +99,45 @@ class Peer final {
     }
 
     return {view.term, view.committed, view.applied, view.deadline_ms, view.leader_ready};
+  }
+
+  // Open the TLS listener before the first event. The roster and key
+  // belong in a separate directory. Each call has its own timeout.
+  void Connect(const std::filesystem::path& directory, std::chrono::milliseconds timeout) {
+    const auto path = directory.string();
+    if (path.empty() || path.find('\0') != std::string::npos || timeout.count() < 1 || timeout.count() > 60000) {
+      throw std::invalid_argument("Provide a TLS directory and a timeout of 1 to 60000 ms");
+    }
+
+    const auto result = quorumkit_raft_peer_connect(Handle(), path.c_str(), timeout.count());
+    switch (result) {
+      case QUORUMKIT_RAFT_PEER_UNAVAILABLE:
+        throw std::runtime_error("Build the SDK with QUORUMKIT_BUILD_TRANSPORT=ON");
+      case QUORUMKIT_RAFT_PEER_CONFIG:
+        throw std::runtime_error("Check the TLS roster, keys and provider");
+      case QUORUMKIT_RAFT_PEER_LISTEN:
+        throw std::runtime_error("Cannot bind the local Raft address");
+      case QUORUMKIT_RAFT_PEER_INVALID:
+        throw std::logic_error("Connect once before the first Raft event");
+      default:
+        Finish(result);
+    }
+  }
+
+  // Run one packet or timer on the steady clock. Pass zero to poll.
+  void Step(std::chrono::milliseconds wait = std::chrono::milliseconds(UINT32_MAX)) {
+    if (wait.count() < 0 || wait.count() > UINT32_MAX) {
+      throw std::invalid_argument("Raft wait must fit in 32 bits of milliseconds");
+    }
+
+    auto* peer = Handle();
+    const auto result = quorumkit_raft_peer_wait(peer, Now(), wait.count());
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      Finish(result);
+      return;
+    }
+
+    Finish(quorumkit_raft_peer_step(peer, Now()));
   }
 
   void Tick(uint64_t now_ms = Now()) { Finish(quorumkit_raft_peer_tick(Handle(), now_ms)); }
