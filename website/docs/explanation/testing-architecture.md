@@ -1,5 +1,5 @@
 ---
-sidebar_label: Test a crash
+sidebar_label: Crash tests and simulation
 ---
 
 # Pull the plug twice

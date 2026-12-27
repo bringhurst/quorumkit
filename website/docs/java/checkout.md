@@ -1,5 +1,5 @@
 ---
-sidebar_label: Bring the sign to checkout
+sidebar_label: 'Java: ABD and a log at checkout'
 ---
 
 # Which name goes on Ada's receipt?

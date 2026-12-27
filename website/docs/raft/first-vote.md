@@ -1,5 +1,6 @@
 ---
 slug: /explanation/first-vote
+sidebar_label: 'Lean: Cast a vote'
 ---
 
 # Your first five minutes in Lean

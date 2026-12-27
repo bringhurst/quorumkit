@@ -1,5 +1,5 @@
 ---
-sidebar_label: Replay a sale in Rust
+sidebar_label: 'Rust: Replay a sale'
 description: Take an order in Rust, crash the leader and use a receipt to wait for replay in a Raft simulation.
 ---
 

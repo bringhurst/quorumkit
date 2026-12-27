@@ -94,8 +94,8 @@ many slots. Each slot needs its own votes. What should the printer do
 if the answer for slot 2 arrives first?
 
 - [C and C++: Lose a reply](./shop.md), then [cut the power](./power.md).
-- [Java: Open two cashiers](../java/cashiers.md), [check the balance](../java/balance.md)
-  and [save the till](../java/checkpoint.md).
+- [Java: Open two cashiers](../java/cashiers.md), [check the balance](../java/balance.md),
+  [retry a sale](../java/retry.md) and [save the till](../java/checkpoint.md).
 
 ## Change one rule
 
@@ -103,8 +103,11 @@ if the answer for slot 2 arrives first?
   <span id="can-two-different-columns-choose-different-names" />[Let two columns vote](./grid.md#can-two-different-columns-choose-different-names),
   <span id="what-if-e-has-already-erased-the-vote" />[erase a vote](./grid.md#what-if-e-has-already-erased-the-vote)
   or <span id="can-we-check-the-masks-another-way" />[check the voting sets in C](./grid.md#can-we-check-the-masks-another-way).
-- [Fast Paxos](./fast.md) lets two customers propose at once.
+  [Lose a column in Java](../java/grid.md).
+- [Fast Paxos](./fast.md) lets customers propose directly to voters.
+  [Race two proposals in Java](../java/fast.md).
 - [Ring Paxos](./ring.md) sends the name from voter to voter.
+  [Follow the ring in Java](../java/ring.md).
 
 ## Follow the proof
 

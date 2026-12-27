@@ -1,5 +1,5 @@
 ---
-sidebar_label: Try the sale on both logs
+sidebar_label: 'Java: Lose a receipt'
 description: Lose Ada's receipt on Raft and Multi-Paxos and see how each new leader recovers her order.
 ---
 

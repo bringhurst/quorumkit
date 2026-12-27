@@ -1,5 +1,5 @@
 ---
-sidebar_label: 'Proofs: Order the calls'
+sidebar_label: 'Proofs: Linearizability'
 ---
 
 # Put the day back in order

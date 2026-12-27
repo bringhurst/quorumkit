@@ -21,6 +21,24 @@ for (const [folder, tree] of [['../docs/', docsSidebar], ['../../compat/braft/do
   })
 }
 
+test('protocol guides open on an overview and keep recipes with their subject', () => {
+  const paths = routes(fileURLToPath(new URL('../docs/', import.meta.url)))
+  const guides = docsSidebar.find(item => item.link?.id === 'guides')
+
+  for (const guide of guides.items) assert.equal(guide.link?.type, 'doc', guide.label)
+
+  function lessons(path) {
+    const guide = guides.items.find(item => paths.get(item.link.id) === path)
+    assert.ok(guide, path)
+
+    return pages(guide)
+  }
+
+  assert.ok(lessons('/raft').includes('recipes/fenced-work'))
+  assert.ok(lessons('/paxos').includes('java/retry'))
+  assert.ok(lessons('/applications').includes('java/checkout'))
+})
+
 test('each lesson highlights its own section, including old URLs', () => {
   const paths = routes(fileURLToPath(new URL('../docs/', import.meta.url)))
   const links = config.themeConfig.navbar.items.filter(item => item.to)

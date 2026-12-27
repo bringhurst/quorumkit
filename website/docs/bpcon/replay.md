@@ -1,5 +1,5 @@
 ---
-sidebar_label: Sell the Moon twice
+sidebar_label: Replay a lost promise
 description: Find two conflicting BPCon receipts with a small search. Replay the failure with signed votes and an old disk.
 ---
 

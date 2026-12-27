@@ -1,6 +1,6 @@
 ---
 slug: /explanation/raft-proof-guide
-sidebar_label: Start with a bet
+sidebar_label: Proofs
 ---
 
 # Bet me I can't break Raft

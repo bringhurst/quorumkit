@@ -1,5 +1,5 @@
 ---
-sidebar_label: 'Java: Race two names'
+sidebar_label: 'Java: Race two fast proposals'
 ---
 
 # Did Ada win before the lights went out?

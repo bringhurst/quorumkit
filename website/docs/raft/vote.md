@@ -1,5 +1,5 @@
 ---
-sidebar_label: Recover a vote in C
+sidebar_label: 'C: Recover a vote'
 description: Run the Raft voting rule in C. Restart a voter with its saved term and vote, then ask it to vote again.
 ---
 
