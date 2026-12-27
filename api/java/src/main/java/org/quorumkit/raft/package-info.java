@@ -11,6 +11,7 @@
 ///
 /// [Replica] and [Leadership] share the same [Operations]. A replica checks its term on each call.
 /// A leadership handle stays in the term that issued it. Use [Status] to inspect local progress.
+/// Try a proposed voter list with [Voters] to see which outages would leave a quorum.
 ///
 /// ## Which read do I need?
 ///

@@ -23,6 +23,11 @@ import org.jspecify.annotations.NullMarked;
 public final class NativeHandle implements AutoCloseable {
   private static final SymbolLookup SYMBOLS = load();
   private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle RAFT_CAN_LOSE =
+      bind(
+          "raft_can_lose",
+          FunctionDescriptor.of(
+              JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
   private static final MethodHandle ABD_CREATE = bind("abd_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle PAXOS_CREATE =
       bind("paxos_create", FunctionDescriptor.of(ADDRESS));
@@ -63,6 +68,36 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// Try a proposed Raft configuration in one call. The caller owns all three arrays.
+  ///
+  /// @param voters new or stable voter list
+  /// @param oldVoters old list during a change, empty for a stable group
+  /// @param available peers that can vote
+  /// @param losses additional peers to take offline
+  /// @return whether every such outage leaves a quorum
+  public static boolean raftCanLose(long[] voters, long[] oldVoters, long[] available, int losses) {
+    try (var arena = Arena.ofConfined()) {
+      var current = arena.allocateFrom(JAVA_LONG, voters);
+      var previous = arena.allocateFrom(JAVA_LONG, oldVoters);
+      var up = arena.allocateFrom(JAVA_LONG, available);
+
+      try {
+        return (int)
+                RAFT_CAN_LOSE.invokeExact(
+                    current,
+                    voters.length,
+                    previous,
+                    oldVoters.length,
+                    up,
+                    available.length,
+                    losses)
+            != 0;
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+    }
   }
 
   /// {@return an unopened handle for the ABD bridge}

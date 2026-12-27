@@ -392,6 +392,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   native read. Keep the saved view with `addVoterIfCurrent` and
   `removeVoterIfCurrent`. Run `raft.MembershipTest` to put the final list
   on disk while the reader still needs both sides of the joint entry.
+  `raft.Voters` numbers the peers on both lists together. Pass those
+  numbers to `quorumkit_raft_can_lose` in one call. Run `VotersTest`
+  with two different names that share the same Java hash code.
   `raft.SimulatedNetwork` runs several groups on one `Timeline`. Route
   each packet by group and peer at delivery. Keep delays separate from
   election seeds. Run `SimulatedNetworkTest` to cut the return path in

@@ -25,10 +25,12 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
+import org.quorumkit.raft.Voters;
 import org.quorumkit.shop.Placement.Host;
 import org.quorumkit.shop.Placement.Report;
 import org.quorumkit.shop.RaftFleet;
@@ -74,6 +76,18 @@ void main() throws InterruptedException {
 
     var ordersAtLunch = plan.forGroup("orders").membership().orElseThrow();
     IO.println("Voters at lunch: " + ordersAtLunch.voters());
+
+    // Suppose D catches up as voter 4. C is still offline.
+    var four = List.of("1", "2", "3", "4");
+    var finalList = List.of("1", "2", "4");
+    var up = Set.of("1", "2", "4");
+    var adding = Voters.joint(ordersAtLunch.voters(), four);
+    var removing = Voters.joint(four, finalList);
+
+    IO.println("Can we lose one more voter?");
+    IO.println("Adding D: " + adding.canLose(up, 1));
+    IO.println("Removing C: " + removing.canLose(up, 1));
+    IO.println("Afterwards: " + Voters.stable(finalList).canLose(up, 1));
     IO.println("Sold: " + orders.awaitLeader().submit("Steve"));
 
     var e = new Report("e", "c", Duration.ZERO, Duration.ZERO);
@@ -88,6 +102,10 @@ inventory: wait, no spare in a third zone
 orders: add d in east, then remove c
 receipts: wait, no quorum-confirmed membership
 Voters at lunch: [1, 2, 3]
+Can we lose one more voter?
+Adding D: false
+Removing C: false
+Afterwards: true
 Sold: Steve
 orders: wait, check the probe reports
 ```
@@ -104,6 +122,20 @@ Only `r` can answer for the printers. Its local list gives the operator
 no authority to change the group. Try adding `receipts.restart("p")`
 before `inspect`. Now two printers can vote. Which group gets the last
 spare on D?
+
+## What if B loses power too?
+
+Give [Voters][voters] the peer IDs for `orders`. D runs voter `3` in
+`inventory`. In `orders` that ID belongs to C. Try `4` for D.
+
+Both joint changes include the four-voter list. It needs three votes.
+With C down, losing B would leave only A and D. The final list needs
+two votes. If the shop needs to survive one more failure throughout
+the move, wait for C. Try adding `"3"` to `up` to check that prediction.
+
+`canLose` calls the [same Lean rule](../raft/changing-voters.md#can-we-afford-another-failure)
+as C and C++. It checks the numbers without asking for votes. D still
+needs its own disk and time to catch up.
 
 ## What can we use again?
 
@@ -123,3 +155,4 @@ The survey starts no learners and changes no voters. A and B can still
 sell Steve.
 
 [fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/RaftFleet.java
+[voters]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/raft/Voters.java

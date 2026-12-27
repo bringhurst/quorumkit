@@ -3,6 +3,7 @@
 
 #include "endpoint.hpp"
 #include "handle.hpp"
+#include "quorumkit/raft.h"
 
 namespace quorumkit::raft::java {
 namespace {
@@ -243,6 +244,17 @@ class Bridge final : public quorumkit::java::Handle {
 using quorumkit::raft::java::Bridge;
 
 extern "C" {
+
+// A planning call owns no driver. Java numbers both lists and the available
+// peers together and passes each array with its length.
+[[gnu::visibility("default")]] int32_t qk_java_raft_can_lose(const uint64_t* voters, int32_t count,
+                                                             const uint64_t* old_voters, int32_t old_count,
+                                                             const uint64_t* available, int32_t up,
+                                                             int32_t losses) noexcept {
+  const quorumkit_raft_configuration configuration{voters, static_cast<size_t>(count), old_voters,
+                                                   static_cast<size_t>(old_count)};
+  return quorumkit_raft_can_lose(configuration, available, up, losses);
+}
 
 [[gnu::visibility("default")]] quorumkit::java::Handle* qk_java_create() noexcept {
   try {
