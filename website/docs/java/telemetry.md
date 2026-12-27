@@ -62,7 +62,8 @@ in [CheckoutDelayTest][delay].
 Give [ShopTelemetry][shop] your `OpenTelemetry` instance. Register each
 peer under a stable alias, such as `ShopTelemetry.Peer.COUNTER` or
 `ShopTelemetry.Peer.PRINTER`. Two groups can both call their voter `a`.
-Each chart needs its own alias.
+Each chart needs its own alias. [Follow both voters][groups] through
+an election, a restart and a second election.
 
 - **Raft:** Pass `replica::status` to `shop.observe` after the alias.
   One call per collection gives the term, leader flag, apply lag and
@@ -103,5 +104,6 @@ Which count tells you that the chart missed a save?
 [thirteen]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#did-ada-pay-twice
 [slow]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#where-did-adas-second-go
 [election]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#plot-one-line-per-peer
+[groups]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#which-voter-won-its-second-election
 [queues]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#can-c-get-a-promise
 [stall]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#did-b-write-the-vote-twice

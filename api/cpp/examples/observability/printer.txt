@@ -1,0 +1,4 @@
+ExampleApplication.QuorumKit.RaftApplyLag {entry} Peer=printer 0
+ExampleApplication.QuorumKit.RaftIsLeader 1 Peer=printer 1
+ExampleApplication.QuorumKit.RaftSnapshotIndex {index} Peer=printer 0
+ExampleApplication.QuorumKit.RaftTerm {term} Peer=printer 1

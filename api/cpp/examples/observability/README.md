@@ -224,7 +224,7 @@ one after a restart. [C++](observe_replica.cpp) takes a copy after the
 election. [Java](../../../java/examples/org/quorumkit/shop/ShopTelemetry.java)
 reads the latest copy the replica published. Use one reporter per shop.
 It has room for two aliases, `counter` and `printer`. Each gauge has
-at most two series. The C++ example only opens the counter.
+at most two series.
 
 | Gauge under `ExampleApplication.QuorumKit` | Unit | Label | Reading |
 | --- | --- | --- | --- |
@@ -243,6 +243,27 @@ A Paxos checkpoint can lag thousands of slots behind a fully applied
 log. Subtracting the cut from the delivered slot tells you nothing about
 apply lag. Leave that gauge out. Keep a failure detector's suspicion
 out of the vote count too.
+
+## Which voter won its second election?
+
+The orders group and the gifts group both call their single voter `a`.
+If we put `Peer=a` on both readings, the chart can mix one voter's
+term with the other voter's role. Give the orders voter `counter` and
+the gifts voter `printer`. Keep each alias through a restart.
+
+Run `ctest --test-dir build/observability -V -R '^observe_groups$'`.
+Follow `RaftTerm` and `RaftIsLeader` through three collections:
+
+1. [Both charts open](groups.txt). The counter leads in term 1.
+   The printer is still a follower in term 0.
+2. Close the counter's gauges. [Only the printer](printer.txt) shows
+   up. It wins its election in term 1.
+3. Reopen the counter from its disk. [It wins in term 2](reopened.txt).
+   The printer still leads in term 1.
+
+[The Java test](../../../java/src/test/java/org/quorumkit/shop/ShopTelemetryTest.java)
+checks the same rows. Close both charts. The next collection has no
+readings. The shop still owns the meter.
 
 ## How much did the chart cost Ada?
 

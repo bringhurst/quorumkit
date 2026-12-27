@@ -120,6 +120,30 @@ class ShopTelemetryTest {
   }
 
   @Test
+  void twoGroupsCanBothCallTheirVoterA() throws IOException {
+    try (var orders = Simulation.group("orders").voters("a").open(ORDERS);
+        var gifts = Simulation.group("gifts").voters("a").open(ORDERS);
+        var printer = shop.observe(Peer.PRINTER, gifts.peer("a")::status)) {
+      var first = orders.awaitLeader();
+      try (var counter = shop.observe(Peer.COUNTER, first::status)) {
+        ShopReader.check(telemetry.getMetrics(), "/groups.txt");
+      }
+
+      orders.crash(first);
+      gifts.awaitLeader();
+      ShopReader.check(telemetry.getMetrics(), "/printer.txt");
+
+      var back = orders.restart("a");
+      try (var counter = shop.observe(Peer.COUNTER, back::status)) {
+        orders.awaitLeader();
+        ShopReader.check(telemetry.getMetrics(), "/reopened.txt");
+      }
+    }
+
+    assertTrue(telemetry.getMetrics().isEmpty());
+  }
+
+  @Test
   void subtractBeforeFittingTheAnswerOnTheChart() throws IOException {
     // The log ends at 2^64 - 1. The owner has applied through 2^64 - 4.
     var status =

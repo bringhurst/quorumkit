@@ -30,6 +30,7 @@
 namespace {
 
 namespace otel = opentelemetry;
+namespace raft = quorumkit::raft;
 using quorumkit::raft::Role;
 using namespace std::chrono_literals;
 
@@ -49,7 +50,7 @@ int64_t GaugeValue(uint64_t value) {
   return static_cast<int64_t>(std::min(value, max));
 }
 
-Sample Capture(const quorumkit::raft::ReplicaView& view) {
+Sample Capture(const raft::ReplicaView& view) {
   return {.role = view.role,
           .is_leader = view.role == Role::kLeader,
           .term = GaugeValue(view.term),
@@ -72,13 +73,17 @@ const char* RoleName(Role role) {
   std::terminate();
 }
 
+enum class Peer { kCounter, kPrinter };
+
+template <Peer peer>
 void ObserveValue(otel::metrics::ObserverResult result, void* state) {
   using Observer = otel::nostd::shared_ptr<otel::metrics::ObserverResultT<int64_t>>;
+  constexpr auto alias = peer == Peer::kCounter ? "counter" : "printer";
 
-  // The chart follows the counter through elections and restarts.
-  otel::nostd::get<Observer>(result)->Observe(*static_cast<const int64_t*>(state), {{"Peer", "counter"}});
+  otel::nostd::get<Observer>(result)->Observe(*static_cast<const int64_t*>(state), {{"Peer", alias}});
 }
 
+template <Peer peer>
 auto Observe(otel::metrics::Meter& meter, Sample& sample) {
   const std::string prefix = "ExampleApplication.QuorumKit.";
   auto term = meter.CreateInt64ObservableGauge(prefix + "RaftTerm", "", "{term}");
@@ -87,10 +92,10 @@ auto Observe(otel::metrics::Meter& meter, Sample& sample) {
   auto snapshot = meter.CreateInt64ObservableGauge(prefix + "RaftSnapshotIndex", "", "{index}");
   auto leader = meter.CreateInt64ObservableGauge(prefix + "RaftIsLeader", "", "1");
 
-  term->AddCallback(ObserveValue, &sample.term);
-  lag->AddCallback(ObserveValue, &sample.apply_lag);
-  snapshot->AddCallback(ObserveValue, &sample.snapshot_index);
-  leader->AddCallback(ObserveValue, &sample.is_leader);
+  term->AddCallback(ObserveValue<peer>, &sample.term);
+  lag->AddCallback(ObserveValue<peer>, &sample.apply_lag);
+  snapshot->AddCallback(ObserveValue<peer>, &sample.snapshot_index);
+  leader->AddCallback(ObserveValue<peer>, &sample.is_leader);
 
   return std::array{term, lag, snapshot, leader};
 }
@@ -98,7 +103,7 @@ auto Observe(otel::metrics::Meter& meter, Sample& sample) {
 // Both log positions exceed the largest signed gauge. Subtract first
 // and the three entries still waiting to apply show up on both charts.
 void CheckHighIndexes(const char* prediction) {
-  quorumkit::raft::ReplicaView view{};
+  raft::ReplicaView view{};
   view.role = Role::kLeader;
   view.term = UINT64_MAX;
   view.committed = UINT64_MAX;
@@ -109,8 +114,8 @@ void CheckHighIndexes(const char* prediction) {
   auto reader = std::make_shared<shop::Reader>();
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
-  auto meter = provider.GetMeter("quorumkit");
-  const auto gauges = Observe(*meter, sample);
+  auto meter = provider.GetMeter("org.quorumkit.shop");
+  const auto gauges = Observe<Peer::kCounter>(*meter, sample);
   reader->Check(prediction);
 }
 
@@ -131,16 +136,17 @@ void Check(std::error_code ec) {
   }
 }
 
-std::array<Sample, 2> RunReplica() {
-  quorumkit::raft::test::Disk disk;
+std::array<Sample, 2> RunReplica(const std::string& group, raft::test::Disk& disk) {
+  // This memory disk starts with no configuration entry. The host keeps
+  // the original voter list and gives it to the driver on every open.
   std::error_code ec;
-  auto driver = quorumkit::raft::Driver::Open(
-      {.group_id = "demo", .local_peer = "a", .initial_voters = {.peers = {"a"}, .old_peers = {}}}, {},
-      std::make_unique<quorumkit::raft::test::MemoryStorage>(disk), {}, 0,
-      [](uint64_t, quorumkit::raft::LogEntry) { return std::error_code{}; }, ec);
+  auto driver = raft::Driver::Open(
+      {.group_id = group, .local_peer = "a", .initial_voters = {.peers = {"a"}, .old_peers = {}}}, {},
+      std::make_unique<raft::test::MemoryStorage>(disk), {}, 0,
+      [](uint64_t, raft::LogEntry) { return std::error_code{}; }, ec);
   Check(ec);
 
-  quorumkit::raft::ReplicaView view;
+  raft::ReplicaView view;
   Check(driver->GetView(view));
   const auto follower = Capture(view);
 
@@ -151,6 +157,36 @@ std::array<Sample, 2> RunReplica() {
   }
 
   return {follower, Capture(view)};
+}
+
+// Each group calls its only voter "a". Close the first chart during
+// the restart. The second chart should still follow its own election.
+void CheckGroups(Sample first, std::array<Sample, 2> gifts, Sample back, const char* both, const char* alone,
+                 const char* reopened) {
+  auto reader = std::make_shared<shop::Reader>();
+  shop::sdk::MeterProvider provider;
+  provider.AddMetricReader(reader);
+  auto meter = provider.GetMeter("org.quorumkit.shop");
+
+  {
+    auto latest = gifts.front();
+    const auto printer = Observe<Peer::kPrinter>(*meter, latest);
+
+    {
+      const auto counter = Observe<Peer::kCounter>(*meter, first);
+      reader->Check(both);
+    }
+
+    latest = gifts.back();
+    reader->Check(alone);
+
+    const auto counter = Observe<Peer::kCounter>(*meter, back);
+    reader->Check(reopened);
+  }
+
+  if (!reader->CollectRows().empty()) {
+    throw std::runtime_error("Raft gauge still on the chart after close");
+  }
 }
 
 bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::ostream& spans) {
@@ -168,14 +204,14 @@ bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::o
 
   otel::sdk::trace::TracerProvider traces(std::make_unique<otel::sdk::trace::SimpleSpanProcessor>(
       otel::exporter::trace::OStreamSpanExporterFactory::Create(spans)));
-  const auto meter = meters.GetMeter("quorumkit");
+  const auto meter = meters.GetMeter("org.quorumkit.shop");
   const auto tracer = traces.GetTracer("quorumkit");
   const auto logger = spdlog::stderr_logger_mt("quorumkit");
 
-  const auto gauges = Observe(*meter, latest);
+  const auto gauges = Observe<Peer::kCounter>(*meter, latest);
   const auto errors =
       meter->CreateInt64ObservableGauge("ExampleApplication.QuorumKit.RaftPeersWithErrors", "", "{peer}");
-  errors->AddCallback(ObserveValue, &latest.peers_with_errors);
+  errors->AddCallback(ObserveValue<Peer::kCounter>, &latest.peers_with_errors);
 
   for (const auto& sample : samples) {
     ReportRole(sample, *tracer, *logger);
@@ -216,7 +252,18 @@ int main(int argc, char** argv) {
 
     // Hand copies of the view to the telemetry worker. The replica never
     // calls the logger, metrics SDK, or trace exporter.
-    const auto samples = RunReplica();
+    raft::test::Disk orders;
+    const auto samples = RunReplica("orders", orders);
+
+    if (argc == 4) {
+      raft::test::Disk gifts;
+      const auto other = RunReplica("gifts", gifts);
+      const auto back = RunReplica("orders", orders);
+
+      std::async(std::launch::async, CheckGroups, samples.back(), other, back.back(), argv[1], argv[2], argv[3]).get();
+      return 0;
+    }
+
     return std::async(std::launch::async, Export, samples).get() ? 0 : 1;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
