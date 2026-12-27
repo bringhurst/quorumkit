@@ -181,7 +181,10 @@ void SlotOrder(const auto& voter) {
   auto reply = EncodeMessage(voter, {Kind::kPromise, 7, 0, {}, votes.accepted}, format);
   SwapHoles(reply, 0);
   assert(DecodeMessage(a, voter.peer, reply, format).value().votes.size() == 2);
-  assert(Reference::Promise(a, voter.peer, reply).value().disk.accepted.size() == 2);
+
+  const auto packet = Reference::Inspect(a, voter.peer, a.peer, reply);
+  assert(packet.kind == BallotPacket::Kind::kPromise);
+  assert(packet.report.disk.accepted.size() == 2);
 }
 
 void Rotation() {

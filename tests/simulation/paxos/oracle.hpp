@@ -29,28 +29,72 @@ class Oracle {
     return {options.group, slot, ballot};
   }
 
-  void Received(const auto& options, Peer from, std::string_view bytes) {
-    const auto reply = Reference::Promise(options, from, bytes);
-    if (!reply) {
-      return;
+  // What can the sender prove before the network gets the packet?
+  // Follow Step.promise, Step.issue and Step.accept in History/Steps.lean.
+  // A decision also needs the replies in History/Accepted.lean.
+  void Sent(const auto& sender, const Packet& packet) const {
+    using Kind = BallotPacket::Kind;
+    const auto from = sender.peer;
+    const auto message = Reference::Inspect(sender, from, packet.to, packet.bytes);
+    const Key key{message.slot, message.ballot};
+
+    switch (message.kind) {
+      case Kind::kPrepare:
+        Check(promises_.contains({message.ballot, from}), "Prepare before the owner's promise");
+        break;
+      case Kind::kPromise:
+      case Kind::kVotePage:
+        CheckReport(from, message.report);
+        break;
+      case Kind::kAccept:
+        Check(proposals_.contains(key) && proposals_.at(key) == message.value, "Accept without the owner's vote");
+        break;
+      case Kind::kAccepted:
+        CheckVote(from, key);
+        break;
+      case Kind::kDecision:
+        Check(proposals_.contains(key) && proposals_.at(key) == message.value, "Decision changed the proposal");
+        Check(heard_.contains(key) && Accepted(sender, heard_.at(key)), "Decision before enough replies");
+        break;
+      case Kind::kPreempted:
+        Check(disks_.at(from).promised == message.ballot, "Refusal named the wrong promise");
+        break;
+      case Kind::kReceived:
+      case Kind::kFetchVotes:
+      case Kind::kCheckpoint:
+        break;
+    }
+  }
+
+  // Count a remote reply only on delivery. It may have crossed a
+  // restart or a higher vote. Look it up in the history of saves.
+  std::optional<Reply> Received(const auto& options, Peer from, std::string_view bytes) {
+    using Kind = BallotPacket::Kind;
+    auto message = Reference::Inspect(options, from, options.peer, bytes);
+    if (message.kind == Kind::kAccepted) {
+      const Key key{message.slot, message.ballot};
+      CheckVote(from, key);
+      heard_[key].insert(from);
     }
 
-    const auto ballot = reply->disk.promised;
-    const auto saved = promises_.find({ballot, from});
-    Check(saved != promises_.end(), "Promise without a save");
-    Check(saved->second.copy == reply->disk.copy, "Promise names the wrong checkpoint");
-    const Slot next = CheckPage(*reply, saved->second.votes);
+    if (message.kind != Kind::kPromise && message.kind != Kind::kVotePage) {
+      return std::nullopt;
+    }
 
-    auto& quorum = reports_[ballot];
-    if (reply->after == 0) {
+    auto& reply = message.report;
+    const Slot next = CheckReport(from, reply);
+    auto& quorum = reports_[message.ballot];
+    if (reply.after == 0) {
       if (!Prepared(options, quorum)) {
-        auto report = saved->second;
+        auto report = promises_.at({message.ballot, from});
         report.missing = next;
         quorum.emplace(from, std::move(report));
       }
-    } else if (quorum.contains(from) && quorum.at(from).missing == reply->after) {
+    } else if (quorum.contains(from) && quorum.at(from).missing == reply.after) {
       quorum.at(from).missing = next;
     }
+
+    return std::move(message.report);
   }
 
   void Saved(const auto& options, const paxos::Journal::Contents& image) {
@@ -82,6 +126,9 @@ class Oracle {
     // The proposer saves its own promise before sending a prepare.
     // Other peers can accept without first seeing that prepare.
     if (old.promised < next.promised && next.accepted == old.accepted) {
+      const auto owner = (next.promised - 1) % Size(options);
+      Check(owner == options.peer || promises_.contains({next.promised, owner}), "Promise before the owner's save");
+
       const Report report{next.accepted, next.copy};
       promises_.emplace(std::pair{next.promised, options.peer}, report);
       if (Owner(options, next.promised)) {
@@ -102,6 +149,7 @@ class Oracle {
       const auto key = std::pair{slot, vote.ballot};
       if (Owner(options, vote.ballot)) {
         Adoption(options, next.copy.cut, slot, vote);
+        heard_[key].insert(options.peer);
       } else {
         Check(proposals_.contains(key), "Vote before the owner's proposal");
       }
@@ -145,6 +193,12 @@ class Oracle {
   }
 
  private:
+  using Key = std::pair<Slot, Ballot>;
+
+  void CheckVote(Peer from, Key key) const {
+    Check(voters_.contains(key) && voters_.at(key).contains(from), "Reply without a saved vote");
+  }
+
   static bool Owner(const auto& options, Ballot ballot) { return (ballot - 1) % Size(options) == options.peer; }
 
   // ABC have all voted. Is that enough? Visit the names in each column
@@ -180,7 +234,12 @@ class Oracle {
 
   // Check each page against the original disk. A page can arrive twice
   // or after the source has erased every vote in it.
-  static Slot CheckPage(const Reply& reply, const Votes& saved) {
+  Slot CheckReport(Peer from, const Reply& reply) const {
+    const auto promise = promises_.find({reply.disk.promised, from});
+    Check(promise != promises_.end(), "Promise without a save");
+    Check(promise->second.copy == reply.disk.copy, "Promise names the wrong checkpoint");
+
+    const auto& saved = promise->second.votes;
     const auto& votes = reply.disk.accepted;
     if (reply.last == 0) {
       Check(saved == votes, "Promise disagrees with its saved votes");
@@ -219,7 +278,6 @@ class Oracle {
     }
   }
 
-  using Key = std::pair<Slot, Ballot>;
   struct Report {
     Votes votes;
     Copy copy;
@@ -233,6 +291,7 @@ class Oracle {
   std::map<Peer, Disk> disks_;
   std::map<Key, Value> proposals_;
   std::map<Key, std::set<Peer>> voters_;
+  std::map<Key, std::set<Peer>> heard_;
   std::map<Slot, Value> decisions_;
   Slot completed_ = 0;
   std::map<Key, Slot> reads_;

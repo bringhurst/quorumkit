@@ -58,6 +58,29 @@ struct Reply {
   Slot last = 0;
 };
 
+// Read the tags independently of the driver's message types. A short
+// acceptance names a ballot and slot. Look up the value on the owner's disk.
+struct BallotPacket {
+  enum class Kind : uint8_t {
+    kPrepare = 0,
+    kPromise = 1,
+    kAccept = 2,
+    kAccepted = 3,
+    kDecision = 4,
+    kPreempted = 5,
+    kVotePage = 6,
+    kFetchVotes = 7,
+    kReceived = 10,
+    kCheckpoint = 11,  // A separate packet format.
+  };
+
+  Kind kind;
+  Ballot ballot;
+  Slot slot = 0;
+  Value value = {};
+  Reply report = {};
+};
+
 inline uint64_t Size(const Options& group) { return group.quorum.size; }
 inline uint64_t Size(const FamilyOptions& group) { return group.size; }
 
@@ -109,53 +132,95 @@ class Reference : private Reader {
     return disk;
   }
 
-  // A promise can be delayed past a restart or a new vote. Its contents
-  // describe the disk at the time of the promise. Save the ballot with it.
   template <class Group>
-  static std::optional<Reply> Promise(const Group& receiver, Peer sender, std::string_view packet) {
-    Reference in(packet);
-    const auto copy_version = std::is_same_v<Group, FamilyOptions> ? "SetPaxosCopy1" : "PaxosCopy1";
-    if (receiver.checkpoint_format && Reference(packet).Bytes() == copy_version) {
-      in.Header("PaxosCopy1", receiver, sender);
-      return std::nullopt;
-    }
-    in.Header(receiver.checkpoint_format ? "Paxos2" : "Paxos1", receiver, sender);
-    const auto kind = in.Integer(1);
-    if (kind != 1 && kind != 6) {
-      return std::nullopt;
+  static BallotPacket Inspect(const Group& group, Peer from, Peer to, std::string_view bytes) {
+    using Kind = BallotPacket::Kind;
+    Check(to < Size(group) && from != to, "Invalid Paxos destination");
+
+    Reference in(bytes);
+    const bool compact = group.checkpoint_format.has_value();
+    const auto version = std::is_same_v<Group, FamilyOptions> ? "SetPaxosCopy1" : "PaxosCopy1";
+    if (compact && Reference(bytes).Bytes() == version) {
+      in.Header("PaxosCopy1", group, from);
+      return {Kind::kCheckpoint, 0};
     }
 
-    const auto ballot = in.Integer(8);
-    Check(ballot > 0 && (ballot - 1) % Size(receiver) == receiver.peer, "Promise sent to the wrong owner");
+    in.Header(compact ? "Paxos2" : "Paxos1", group, from);
+    BallotPacket packet{static_cast<Kind>(in.Integer(1)), in.Integer(8)};
+    Check(packet.ballot != 0, "Missing ballot");
+    const Peer owner = (packet.ballot - 1) % Size(group);
+
+    switch (packet.kind) {
+      case Kind::kPrepare:
+        Check(owner == from, "Prepare from the wrong owner");
+        break;
+      case Kind::kPromise:
+      case Kind::kVotePage:
+        Check(owner == to, "Reply sent to the wrong owner");
+        packet.report = in.Promise(packet.ballot, compact, packet.kind == Kind::kVotePage);
+        break;
+      case Kind::kAccept:
+      case Kind::kDecision:
+        Check(owner == from, "Proposal from the wrong owner");
+        packet.slot = in.SlotNumber(compact);
+        packet.value = in.Entry(packet.ballot);
+        break;
+      case Kind::kAccepted:
+      case Kind::kReceived:
+        Check(owner == to, "Reply sent to the wrong owner");
+        packet.slot = in.SlotNumber(compact);
+        break;
+      case Kind::kPreempted:
+        break;
+      case Kind::kFetchVotes:
+        Check(compact && owner == from, "Invalid request for votes");
+        packet.slot = in.SlotNumber(compact);
+        break;
+      default:
+        throw std::runtime_error("Unexpected Paxos packet");
+    }
+
+    Check(in.Empty(), "Trailing data in Paxos packet");
+    return packet;
+  }
+
+ private:
+  using Reader::Reader;
+
+  Slot SlotNumber(bool compact) {
+    const auto slot = Integer(8);
+    Check(slot > 0 && slot <= (compact ? INT64_MAX : 65536), "Invalid packet slot");
+    return slot;
+  }
+
+  Reply Promise(Ballot ballot, bool compact, bool page) {
     Copy copy;
-    if (receiver.checkpoint_format) {
-      copy.cut = in.Integer(8);
+    if (compact) {
+      copy.cut = Integer(8);
       if (copy.cut != 0) {
-        copy.generation = in.Integer(8);
-        copy.size = in.Integer(4);
-        copy.checksum = in.Integer(8);
+        copy.generation = Integer(8);
+        copy.size = Integer(4);
+        copy.checksum = Integer(8);
         Check(copy.cut <= INT64_MAX && copy.generation != 0 && copy.size <= 8388608 && copy.checksum <= UINT32_MAX,
               "Invalid checkpoint in promise");
       }
     }
 
     Reply reply;
-    if (kind == 6) {
-      reply.after = in.Integer(8);
-      reply.last = in.Integer(8);
-      Check(receiver.checkpoint_format && reply.last > reply.after && reply.last <= INT64_MAX &&
-                reply.last > copy.cut && reply.last - copy.cut <= 65536,
+    if (page) {
+      reply.after = Integer(8);
+      reply.last = Integer(8);
+      Check(compact && reply.last > reply.after && reply.last <= INT64_MAX && reply.last > copy.cut &&
+                reply.last - copy.cut <= 65536,
             "Wrong vote page range");
     }
-    reply.disk = Disk{ballot, in.Log(ballot - 1, copy.cut, Order::kAny), copy};
-    if (receiver.checkpoint_format) {
+
+    reply.disk = Disk{ballot, Log(ballot - 1, copy.cut, Order::kAny), copy};
+    if (compact) {
       Check(reply.disk.accepted.size() <= 256, "Too many votes in a promise page");
     }
     return reply;
   }
-
- private:
-  using Reader::Reader;
 
   void Table(const std::vector<uint64_t>& expected) {
     Check(Integer(4) == expected.size(), "Wrong number of voting sets");

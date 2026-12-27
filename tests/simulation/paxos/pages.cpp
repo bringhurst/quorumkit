@@ -41,14 +41,20 @@ struct Door {
   Step From(Peer sender, const Step& step) { return Receive(sender, To(step, options.peer)); }
 
   Step Receive(Peer sender, std::string_view bytes) {
-    oracle.Received(options, sender, bytes);
-    if (sender == 1) {
-      const auto row = Reference::Promise(options, sender, bytes);
-      if (row && row->last != 0) {
-        pages.insert(row->after);
-      }
+    const auto row = oracle.Received(options, sender, bytes);
+    if (sender == 1 && row && row->last != 0) {
+      pages.insert(row->after);
     }
-    return driver.Receive(sender, bytes);
+
+    return Send(driver.Receive(sender, bytes));
+  }
+
+  Step Send(Step step) const {
+    for (const auto& packet : step.outgoing) {
+      oracle.Sent(options, packet);
+    }
+
+    return step;
   }
 
   void Apply(const Step& step) {
@@ -67,19 +73,19 @@ struct Door {
 void Drawing(const auto& group) {
   Oracle oracle;
   Door a(group, 0, oracle), b(group, 1, oracle), c(group, 2, oracle);
-  const auto prepare = a.driver.Prepare();
+  const auto prepare = a.Send(a.driver.Prepare());
   (void)a.From(1, b.From(0, prepare));
   for (Slot slot = 1; slot <= kAda; ++slot) {
     const std::string name = slot == kAda ? "Ada" : "Steve";
     oracle.Offered(name);
-    const auto order = a.driver.Submit(name);
+    const auto order = a.Send(a.driver.Submit(name));
     const auto decision = a.From(1, b.From(0, order));
     a.Apply(decision);
     b.Apply(b.From(0, decision));
   }
 
   b.driver.SaveCheckpoint({1, "Steve"});
-  const auto takeover = c.driver.Prepare();
+  const auto takeover = c.Send(c.driver.Prepare());
   const auto first = b.From(2, takeover);
   const auto second = c.From(1, first);
   const auto lost = b.From(2, second);
@@ -91,13 +97,13 @@ void Drawing(const auto& group) {
   // No live votes remain on B's disk. A retry must find the frozen row.
   b.driver.SaveCheckpoint({kAda, "Ada"});
   assert(Reference::Recover(b.options, *b.disk.image).accepted.empty());
-  const auto retry = c.driver.Retry();
+  const auto retry = c.Send(c.driver.Retry());
   assert(To(retry, 1) == To(second, 1));
   const auto page = b.From(2, retry);
   assert(To(page, 2) == To(lost, 2));
   const auto third = c.From(1, page);
   assert(c.From(1, lost).outgoing.empty());
-  assert(To(c.driver.Retry(), 1) == To(third, 1));
+  assert(To(c.Send(c.driver.Retry()), 1) == To(third, 1));
 
   // Keep a second observer just before the last page. Show it the same
   // two writes at C. It should accept the checkpoint and reject the vote.
@@ -137,11 +143,12 @@ void Drawing(const auto& group) {
     if (!votes.more) {
       break;
     }
-    votes = c.driver.Retry();
+
+    votes = c.Send(c.driver.Retry());
   }
   assert(c.applied == kAda && oracle.Choice(kAda).command == "Ada");
   oracle.Offered("Bo");
-  const auto sale = c.driver.Submit("Bo");
+  const auto sale = c.Send(c.driver.Submit("Bo"));
   assert(sale.submitted == kAda + 1);
   assert(c.pages == std::set<Slot>({0, 257, 513}));
   const auto cut = c.driver.GetStatus().cut;

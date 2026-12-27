@@ -264,6 +264,7 @@ class Shop {
       }
 
       for (const auto& packet : step.outgoing) {
+        oracle_.Sent(Group(sender), packet);
         if (lose || !doors_[packet.to].driver) {
           continue;
         }
@@ -276,14 +277,21 @@ class Shop {
   void TakeOver() {
     auto& e = doors_[4];
     const auto prepare = e.driver->Prepare();
+    for (const auto& packet : prepare.outgoing) {
+      oracle_.Sent(Group(4), packet);
+    }
+
     promises_.push_back({"moon", "till/1", e.checkpoint, Reference::Recover(Group(4), *e.disk.image)});
 
     for (Peer peer : {1, 2, 3, 0}) {
       auto& voter = doors_[peer];
       const auto reply = voter.driver->Receive(4, To(prepare, peer));
+      assert(reply.outgoing.size() == 1);
+      oracle_.Sent(Group(peer), reply.outgoing.front());
+
       const auto& bytes = To(reply, 4);
-      oracle_.Received(Group(4), peer, bytes);
-      promises_.push_back({"moon", "till/1", voter.checkpoint, Reference::Promise(Group(4), peer, bytes).value().disk});
+      const auto report = oracle_.Received(Group(4), peer, bytes).value();
+      promises_.push_back({"moon", "till/1", voter.checkpoint, report.disk});
 
       auto step = e.driver->Receive(peer, bytes);
       if (promises_.size() == quorum_.prepare_count) {

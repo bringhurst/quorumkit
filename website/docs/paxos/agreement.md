@@ -128,6 +128,18 @@ votes for Steve in ballot 5. A and D have voted. B's answer arrives
 for the right slot in ballot 1, when A proposed Shirley. Counting it
 would give Steve a receipt with only two votes. A waits for C.
 
+What if the disks already hold three votes? Run
+[`SendBeforeSaving`][send-test] in `paxos_oracle`. Use the same four
+voters. Leave D offline. A, B and C have voted for Steve. A hears
+twice from B. The test knows Steve won. A needs C's reply before
+announcing the result.
+
+Now A recovers Steve in ballot 5. C's reply for ballot 1 arrives
+after C has replaced its vote on disk. Only the new reply completes
+ballot 5.
+[Replay the sends](./shop.md#replay-a-failure) to check each packet
+against the evidence available at that point.
+
 The model assumes honest peers, authentic messages, one owner per disk
 and recovery of a complete image. It allows delivery of any earlier
 saved evidence. The C++ tests compare particular runs. The host still
@@ -156,5 +168,6 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [steps]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Steps.lean
 [reachable]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Reachable.lean
 [driver-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/driver_smoke.cpp
+[send-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/oracle_test.cpp
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ballots.cpp
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Paxos.lean
