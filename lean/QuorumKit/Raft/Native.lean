@@ -127,6 +127,12 @@ def appendConfiguration (state : ReplicaState) (committed maxIndex : UInt64) (vo
 def finishConfiguration (state : ReplicaState) (committed : UInt64) : ReplicaState :=
   membershipCommitted state committed.toNat
 
+/-- A final voter list can reach disk before it commits. Until then
+use a log barrier for membership reads. See Ongaro's thesis, §4.3. -/
+@[export quorumkit_lean_configuration_stable]
+def configurationStable (index committed : UInt64) (joint : Bool) : Bool :=
+  !joint && decide (index ≤ committed)
+
 @[export quorumkit_lean_has_leader_quorum]
 def hasContacts (state : ReplicaState) (contacts : Array UInt64) : Bool :=
   hasLeaderQuorum state contacts.toList

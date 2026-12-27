@@ -449,7 +449,7 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return std::make_error_code(std::errc::read_only_file_system);
   }
 
-  if (catching_up_ || (kind == EntryKind::kData && (!voters_.old_peers.empty() || configuration_index_ > committed_))) {
+  if (catching_up_ || (kind == EntryKind::kData && PendingConfiguration())) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 

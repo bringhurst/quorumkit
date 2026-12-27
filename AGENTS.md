@@ -337,6 +337,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   application returns. Move owned packets and tickets to the transport.
   `api/rust/tests/peer.rs` restarts B between the save and the commit.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
+  `ReadDuringPromotion` in `driver_reads_cpp` reads the joint list with
+  the final list already on disk. Follow `BeginMembershipRead` through
+  `driver_reads.cpp` and `Raft/History/Read/MembershipRead.lean`. Keep the
+  applied lists separate from the leader's local catch-up target.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
   ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.
   Keep the election and network seeds separate. Deliver tied packets in

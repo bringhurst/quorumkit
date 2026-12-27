@@ -44,6 +44,7 @@ uint8_t quorumkit_lean_membership_caught_up_through(lean_obj_arg state, uint64_t
 lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t committed, uint64_t max_index,
                                               lean_obj_arg voters);
 lean_obj_res quorumkit_lean_membership_committed(lean_obj_arg state, uint64_t committed);
+uint8_t quorumkit_lean_configuration_stable(uint64_t configuration_index, uint64_t committed, uint8_t joint);
 uint8_t quorumkit_lean_has_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 lean_obj_res quorumkit_lean_check_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 uint64_t quorumkit_lean_leader_commit(lean_obj_arg state, uint64_t committed, lean_obj_arg terms, lean_obj_arg peers,
@@ -315,6 +316,10 @@ bool quorumkit_raft_append_membership(quorumkit_raft_replica* replica, uint64_t 
 quorumkit_raft_status quorumkit_raft_membership_committed(quorumkit_raft_replica* replica, uint64_t committed) {
   replica->state = quorumkit_lean_membership_committed(replica->state, committed);
   return quorumkit_raft_get_status(replica);
+}
+
+bool quorumkit_raft_configuration_stable(uint64_t configuration_index, uint64_t committed, bool joint) {
+  return quorumkit_initialize() && quorumkit_lean_configuration_stable(configuration_index, committed, joint);
 }
 
 bool quorumkit_raft_has_leader_quorum(const quorumkit_raft_replica* replica, const uint64_t* contacts, size_t count,

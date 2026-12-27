@@ -81,6 +81,10 @@ std::error_code Driver::CheckReadBarrier(const ReadBarrier& barrier) const {
 }
 
 std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, ReadQuorum& read) {
+  return BeginRound(now, expected_term, ReadSubject::kApplication, read);
+}
+
+std::error_code Driver::BeginRound(TimeMs now, uint64_t expected_term, ReadSubject subject, ReadQuorum& read) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -90,7 +94,9 @@ std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, Read
     return ec;
   }
 
-  if (replica_->ChangingVoters()) {
+  // An operator can ask which learners are catching up. The current
+  // voters still form the only quorum until the joint entry is written.
+  if (replica_->PendingConfiguration() || (subject == ReadSubject::kApplication && replica_->CatchingUpVoters())) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
@@ -114,6 +120,10 @@ std::error_code Driver::BeginReadQuorum(TimeMs now, uint64_t expected_term, Read
 }
 
 std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
+  return CheckRound(read, ReadSubject::kApplication);
+}
+
+std::error_code Driver::CheckRound(const ReadQuorum& read, ReadSubject subject) const {
   if (read.origin_ != origin_) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
@@ -127,7 +137,8 @@ std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
     return ec;
   }
 
-  if (read.configuration_ != replica_->ConfigurationIndex() || replica_->ChangingVoters()) {
+  if (read.configuration_ != replica_->ConfigurationIndex() || replica_->PendingConfiguration() ||
+      (subject == ReadSubject::kApplication && replica_->CatchingUpVoters())) {
     return std::make_error_code(std::errc::operation_not_permitted);
   }
 
@@ -138,6 +149,33 @@ std::error_code Driver::CheckReadQuorum(const ReadQuorum& read) const {
   }
 
   return {};
+}
+
+std::error_code Driver::BeginMembershipRead(TimeMs now, uint64_t expected_term, MembershipRead& read) {
+  read = {};
+  if (auto ec = StoreReady()) {
+    return ec;
+  }
+
+  // A log barrier uses the quorum for its own entry, including both
+  // majorities in joint consensus (Ongaro's thesis, §4.3 and §6.4).
+  if (replica_->PendingConfiguration()) {
+    return AppendReadBarrier(now, expected_term, read.fence_.emplace<ReadBarrier>());
+  }
+
+  return BeginRound(now, expected_term, ReadSubject::kMembership, std::get<ReadQuorum>(read.fence_));
+}
+
+std::error_code Driver::CheckMembershipRead(const MembershipRead& read, MembershipView& view) const {
+  const auto* round = std::get_if<ReadQuorum>(&read.fence_);
+  const auto ec =
+      round ? CheckRound(*round, ReadSubject::kMembership) : CheckReadBarrier(std::get<ReadBarrier>(read.fence_));
+
+  if (ec) {
+    return ec;
+  }
+
+  return replica_->ReadMembership(applied_, view);
 }
 
 std::error_code Driver::CheckReadLease(TimeMs now, uint64_t expected_term) {
