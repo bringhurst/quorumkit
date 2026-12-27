@@ -13,6 +13,7 @@ Before sending somebody upstairs to restart C, what's the cheapest
 experiment we can try downstairs?
 
 **Ask B to try.** Maybe the broken part is the link between A and C.
+[Run the probe in Lean](../swim/index.md) and drop B's reply.
 
 ## Follow one SWIM probe
 

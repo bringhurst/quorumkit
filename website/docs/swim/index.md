@@ -1,0 +1,79 @@
+---
+slug: /swim
+sidebar_label: SWIM
+description: Run a SWIM probe in Lean. Lose a ping, ask a helper to try the printer and see what happens when the observer wakes up late.
+---
+
+# SWIM
+
+SWIM checks on peers and spreads news about them through gossip.
+Use it to investigate a silent peer in a large group. If A gets no
+reply from C, it asks B to try. A counts B's answer only if it matches
+the probe A asked B to help with.
+
+QuorumKit runs [the probe][rules] in Lean. The result tells you what A
+heard. A missed probe gives A no right to remove C from a voting group.
+
+## Can B reach the printer?
+
+C is printing receipts upstairs. A sends C a ping at 0 ms. Drop it.
+A waits 3 ms and asks B for help. Each message takes 1 ms. Can A hear
+back before its 10 ms deadline? Try losing the last message too.
+
+Run [the example][example] from the [checkout root](../how-to/build-and-test.md):
+
+```sh
+lake build QuorumKit.SWIM
+lake env lean --run lean/examples/swim/Probe.lean
+```
+
+```text
+7 ms: A heard from C through B
+10 ms: A missed C after losing B's reply
+90 ms: A ran the timer 80 ms past the deadline
+```
+
+| Time | What happens? |
+| --- | --- |
+| 3 ms | A's direct timer fires. A sends B a request and sets a timer for 10 ms. |
+| 4 ms | B gets the request and pings C. |
+| 5 ms | C replies to B. |
+| 6 ms | B sends C's answer to A. |
+| 7 ms | If that message arrives, A records the answer and cancels the timer. |
+| 10 ms | If A still has no answer, it records a miss. |
+
+The last run pauses A at 1 ms. A wakes up with the first timer
+still in its queue. It records one miss with a deadline of 10 ms and
+an observation time of 90 ms. A sent no requests to helpers. Check A's
+80 ms delay before sending someone upstairs.
+
+## Can yesterday's timer fire today?
+
+1. `Peer.probe` takes the local time, a subject, distinct helpers, a
+   round trip estimate and the period. Allow at least three round trips
+   per period. The host chooses the sample and when to start each period.
+2. `Peer.receive` takes a message and its authenticated sender. C can
+   answer directly during either phase. At the deadline the reply is
+   too late, even if the host processes it first.
+3. Pass the whole timer from `step.next.timer` to `Peer.timeout`. When A
+   asks for help, the phase changes. A second copy of the direct timer
+   can no longer fire. A new probe gets a new sequence number. A restart
+   needs a fresh boot number from the host.
+
+[The proof][history] starts with an idle observer. `Run.old_timer` and
+`Run.old_reply` cover any later sequence of calls, including two probes
+that start in the same clock tick. `answered` checks the sender, route
+and time window. `missed` checks the deadline. [Try the tests][tests]
+with two helpers and an unrelated ping during A's probe.
+
+The rules follow [SWIM §3.1, Figure 1][paper]. They assume honest peers
+and a monotone clock at each observer. Clocks can differ. To finish a
+silent probe, the host must eventually run each timer. The example
+measures time to a local result. [Suspicion, gossip and refutation](../protocols/membership.md#follow-one-swim-probe)
+have their own delays.
+
+[example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Probe.lean
+[rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Probe.lean
+[history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History.lean
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/SWIM.lean
+[paper]: https://www.cs.cornell.edu/projects/Quicksilver/public_pdfs/SWIM.pdf

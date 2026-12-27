@@ -84,6 +84,8 @@ const bpcon = section('BPCon', [
   section('Proofs', ['protocols/pcon', 'protocols/bpcon']),
 ], 'bpcon/index')
 
+const swim = section('SWIM', [], 'swim/index')
+
 const together = section('Combining protocols', [
   'java/two-tills',
   'java/lost-receipt',
@@ -101,7 +103,7 @@ module.exports = {
       'raft/python',
       'raft/rust',
     ], 'api/index'),
-    section('Protocol guides', [raft, paxos, abd, zab, bpcon, together], 'guides'),
+    section('Protocol guides', [raft, paxos, abd, zab, bpcon, swim, together], 'guides'),
     section('Build and test', [
       'explanation/testing-architecture',
       'benchmarks',

@@ -130,6 +130,11 @@ proof connects its rules to the caller's contract.
   `BPCon/History/Consensus.lean`. Each proof checks its own evidence.
   `HistoryTests.Consensus` rejects a second announcement, two winners
   and a name nobody proposed.
+- `lean/QuorumKit/SWIM/Probe.lean` asks a neighbor to try a silent
+  printer. [Run the probe](website/docs/swim/index.md) with the last
+  reply missing. `SWIM/History.lean` checks which timer and sender can
+  finish the probe. `HistoryTests.SWIM` repeats a probe in the same
+  clock tick. Keep the detector independent of the voting protocols.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.
