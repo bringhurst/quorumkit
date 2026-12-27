@@ -130,6 +130,19 @@ struct Drawing {
     assert(!c.GetCheckpoint() && c.Retry().outgoing.empty() && third.image == promised);
   }
 
+  // C's row has cut zero. By the time B answers, C has already
+  // saved the receipt that B offers to send.
+  void CatchUpDuringPrepare() {
+    b.SaveCheckpoint({1, kReceipt});
+    const auto reply = b.Receive(2, To(c.Prepare(), 1));
+
+    assert(c.Receive(0, To(sold, 2)).ready.at(0).slot == 1);
+    c.SaveCheckpoint({1, kReceipt});
+
+    assert(c.Receive(1, To(reply, 2)).outgoing.empty());
+    assert(c.Submit("Bo").submitted == 2);
+  }
+
   void CatchUpDuringCopy() {
     const auto next = Choose(a.Submit("Bo"));
     b.SaveCheckpoint({1, kReceipt});
@@ -146,14 +159,62 @@ struct Drawing {
   }
 };
 
+// C needs both replies. B sends the first one with a cut at two.
+// A replies last. Does C want A's copy or B's?
+void FetchGreatest(bool tied) {
+  const quorumkit_paxos_configuration quorum{3, 3, 2};
+  Notebook first, second, third;
+  auto a = Driver::Create({"moon", 0, quorum, "till/1"}, first);
+  auto b = Driver::Create({"moon", 1, quorum, "till/1"}, second);
+  auto c = Driver::Create({"moon", 2, quorum, "till/1"}, third);
+
+  const auto prepare = a.Prepare();
+  (void)a.Receive(1, To(b.Receive(0, To(prepare, 1)), 0));
+  (void)a.Receive(2, To(c.Receive(0, To(prepare, 2)), 0));
+
+  for (const auto* name : {"Ada", "Bo"}) {
+    const auto order = a.Submit(name);
+    const auto result = a.Receive(1, To(b.Receive(0, To(order, 1)), 0));
+    assert(b.Receive(0, To(result, 1)).ready.at(0).command == name);
+  }
+
+  const Checkpoint both{2, "Ada and Bo"};
+  a.SaveCheckpoint(tied ? both : Checkpoint{1, "Ada"});
+  b.SaveCheckpoint(both);
+
+  const auto ask = [&] {
+    const auto next = c.Prepare();
+    assert(c.Receive(1, To(b.Receive(2, To(next, 1)), 2)).outgoing.empty());
+    return c.Receive(0, To(a.Receive(2, To(next, 0)), 2));
+  };
+
+  const auto fetch = ask();
+  assert(fetch.outgoing.size() == 1);
+  const Peer source = tied ? 0 : 1;
+  const auto page = (tied ? a : b).Receive(2, To(fetch, source));
+  const auto done = c.Receive(source, To(page, 2));
+  assert(done.restored.value().cut == 2 && done.restored->state == both.state);
+  assert(done.ready.empty() && done.outgoing.empty());
+
+  // C now has the whole till. The next prepare needs no download.
+  assert(ask().outgoing.empty());
+  assert(c.Submit("Charlie").submitted == 3);
+}
+
 }  // namespace
 }  // namespace quorumkit::paxos::test
 
 int main() {
   using quorumkit::paxos::test::Drawing;
+  using quorumkit::paxos::test::FetchGreatest;
+
+  FetchGreatest(false);
+  FetchGreatest(true);
+
   Drawing().Closed();
   Drawing().PinnedSuffix();
   Drawing().OtherSource();
   Drawing().Preempted();
+  Drawing().CatchUpDuringPrepare();
   Drawing().CatchUpDuringCopy();
 }

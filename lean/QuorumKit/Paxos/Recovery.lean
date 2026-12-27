@@ -25,11 +25,14 @@ variable {α σ : Type}
 def Compact.offer (disk : Compact α σ) (peer : Peer) (b : Ballot) : Offer α :=
   ⟨peer, b, disk.checkpoint.cut, disk.suffix⟩
 
+/-- A full log has cut zero. The host can send just the cuts to Lean. -/
+def greatestCut (cuts : List Slot) : Slot :=
+  cuts.max?.getD 0
+
 namespace Offer
 
-def greatest : List (Offer α) → Slot
-  | [] => 0
-  | row :: rows => max row.cut (greatest rows)
+def greatest (rows : List (Offer α)) : Slot :=
+  greatestCut (rows.map Offer.cut)
 
 def project (rows : List (Offer α)) (s : Slot) : List (Promise α) :=
   rows.map fun row => ⟨row.peer, row.ballot, row.suffix.accepted s⟩

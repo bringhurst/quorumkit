@@ -55,6 +55,12 @@ private def check (group : Configuration) : Bool :=
 
 example : groups.all check = true := by decide
 
+-- B replies first with both orders. A's copy has just Ada. Give A
+-- both orders too. Which peer should C ask in each case?
+example : Native.checkpointSource 0 #[1, 2, 0] = 1 := by decide
+example : Native.checkpointSource 0 #[2, 2, 0] = 0 := by decide
+example : Native.checkpointSource 2 #[1, 2, 0] = 3 := by decide
+
 -- A later local checkpoint can close more slots than any promise did.
 private def ahead := leader.install ⟨3, ["Ada", "Steve"]⟩
 private def group := Configuration.majority peers

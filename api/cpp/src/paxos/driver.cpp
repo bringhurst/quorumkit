@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -85,7 +86,15 @@ class Driver::State {
 
     Step step;
     Broadcast(step, {Kind::kPrepare, next});
-    Collect(step, options_.peer, {Kind::kPromise, next, 0, {}, disk_.accepted});
+
+    // Record our cut at the promise too. A later save can move the
+    // local cut ahead of this row while we wait for other voters.
+    std::optional<CopyId> copy;
+    if (checkpoint_.Cut() != 0) {
+      copy = Pinned(options_.peer, next, log_.Sequence(), checkpoint_).Id();
+    }
+
+    Collect(step, options_.peer, {Kind::kPromise, next, 0, {}, disk_.accepted, copy});
     return step;
   }
 
@@ -386,23 +395,36 @@ class Driver::State {
       return;
     }
 
-    // Compact.select requires a local checkpoint through every
-    // reported cut before the first new vote.
-    std::optional<CopyId> greatest;
+    // A full log has no checkpoints or vote pages.
+    if (Format().empty()) {
+      Lead(step);
+      return;
+    }
+
+    // Send the cuts in peer order. Lean returns a row index in this
+    // frozen table. Peers outside the quorum have no row here.
+    std::vector<Slot> cuts;
+    cuts.reserve(promises_.size());
     for (const auto& [sender, row] : promises_) {
       if (row.More()) {
         return;
       }
-      if (row.copy && (!greatest || row.copy->cut > greatest->cut)) {
-        greatest = row.copy;
-      }
+      cuts.push_back(row.copy ? row.copy->cut : 0);
     }
-    if (greatest && greatest->cut > checkpoint_.Cut()) {
-      download_.emplace(*greatest);
-      RequestPage(step);
+
+    uint64_t source;
+    if (!quorumkit_paxos_checkpoint_source(checkpoint_.Cut(), cuts.data(), cuts.size(), &source)) {
+      throw std::logic_error("Invalid Paxos checkpoint offers");
+    }
+
+    if (source == cuts.size()) {
+      Lead(step);
       return;
     }
-    Lead(step);
+
+    const auto& row = std::next(promises_.begin(), source)->second;
+    download_.emplace(row.copy.value());
+    RequestPage(step);
   }
 
   // A learner needs decisions. Sending the local votes here could
