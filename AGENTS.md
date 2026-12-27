@@ -23,6 +23,16 @@ Reject unknown formats. Never reset an existing voter after a failed
 reopen. Preserve stock braft interoperability. Keep Apache ZooKeeper
 checks local to Zab. Work on etcd needs a separate decision.
 
+## Lean proofs
+
+Prove every step. Never use `sorry`, `admit`, `sorryAx` or any other
+proof placeholder anywhere in this repository, even temporarily. This
+includes tests, examples and Lean snippets in the docs.
+
+Never hide a gap behind a macro, a new axiom or a disabled warning.
+The [axiom audit](tests/lean/axiom_audit.lean) allows only `propext`,
+`Classical.choice` and `Quot.sound`.
+
 ## Where a change belongs
 
 Start at [api/](api/README.md) for a caller in each language. Put examples
@@ -588,8 +598,7 @@ obvious steps to the code.
 
 State the fault model, voter assumptions and clock assumptions. Keep safety
 and progress claims separate. Use the [proof guide](website/docs/raft/raft-proof-guide.md)
-to find related results. Prove every step. The audit allows only `propext`,
-`Classical.choice` and `Quot.sound`.
+to find related results.
 
 Continue the Moon shop story in the guides. Ask the reader what happens
 when a message arrives late or the power fails. Run the example and check
