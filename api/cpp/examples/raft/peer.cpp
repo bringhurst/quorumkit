@@ -1,43 +1,38 @@
-#include <memory>
-#include <vector>
+#include "quorumkit/raft/peer.hpp"
 
-#include "pipes.h"
+#include <exception>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <utility>
 
-int main(int argc, char** argv) {
+#include "pipes.hpp"
+
+namespace raft = quorumkit::raft;
+
+int main(int argc, char** argv) try {
   if (argc != 3) {
     return 1;
   }
 
-  const char* voters[] = {"a", "b", "c"};
-  quorumkit_raft_peer* raw;
-  if (quorumkit_raft_peer_create("moon", argv[1], argv[2], voters, 3, shop_now(), &raw) != QUORUMKIT_RAFT_PEER_OK) {
-    return 1;
-  }
+  std::string sign = "Moon";
+  auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
+  auto peer = raft::Peer::Create({"moon", argv[1], argv[2], apply}, {"a", "b", "c"});
 
-  const auto close = &quorumkit_raft_peer_close;
-  std::unique_ptr<quorumkit_raft_peer, decltype(close)> peer(raw, close);
-  shop_pipes pipes{};
-  std::vector<uint8_t> sign;
-
-  for (;;) {
-    const auto event = shop_wait(&pipes, peer.get());
-
-    if (event.kind == SHOP_LEADER) {
-      const uint8_t name[] = "Steve";
-      const quorumkit_raft_bytes order{name, sizeof(name) - 1};
-      quorumkit_raft_log_position position;
-
-      if (quorumkit_raft_peer_submit(peer.get(), shop_now(), event.term, order, &position) != QUORUMKIT_RAFT_PEER_OK) {
-        return 1;
-      }
-    } else if (event.kind == SHOP_APPLY) {
-      sign.assign(event.command.data, event.command.data + event.command.size);
-
-      if (!shop_report(argv[1], {sign.data(), sign.size()})) {
-        return 1;
-      }
-    } else {
-      return event.kind == SHOP_STOP ? 0 : 1;
+  shop::Pipes pipes;
+  std::optional<raft::LogPosition> proposal;
+  while (sign == "Moon") {
+    const auto status = peer.GetStatus();
+    if (status.leader_ready && !proposal) {
+      proposal = peer.Propose(status.term, "Steve");
     }
+
+    pipes.Step(peer);
   }
+
+  pipes.Report(peer, argv[1], sign);
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }

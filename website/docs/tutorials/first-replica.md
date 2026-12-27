@@ -95,54 +95,49 @@ status 1 and prints nothing.
 ## Three voters in separate processes
 
 Give B and C their own copies of [peer.cpp][peer]. Each copy opens a
-[Raft peer][handle] with the same C++ driver and a log on disk. A
-`unique_ptr` closes it on every return path. [The pipe helper][pipes]
-drives the clock and delivers requests and replies. Which process
-will submit Ada's order?
+[Raft peer][handle] with the same C++ driver and a log on disk.
+`Peer::Create` gives the caller a voter that closes when it goes out of
+scope. [The pipe helper][pipes] runs timers and delivers packets.
+Which process will submit Ada's order?
 
 ```cpp
-#include <memory>
-#include <vector>
+#include "quorumkit/raft/peer.hpp"
 
-#include "pipes.h"
+#include <exception>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <utility>
 
-int main(int argc, char** argv) {
+#include "pipes.hpp"
+
+namespace raft = quorumkit::raft;
+
+int main(int argc, char** argv) try {
   if (argc != 3) {
     return 1;
   }
 
-  const char* voters[] = {"a", "b", "c"};
-  quorumkit_raft_peer* raw;
-  if (quorumkit_raft_peer_create("moon", argv[1], argv[2], voters, 3, shop_now(), &raw) != QUORUMKIT_RAFT_PEER_OK) {
-    return 1;
-  }
+  std::string sign = "Moon";
+  auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
+  auto peer = raft::Peer::Create({"moon", argv[1], argv[2], apply}, {"a", "b", "c"});
 
-  const auto close = &quorumkit_raft_peer_close;
-  std::unique_ptr<quorumkit_raft_peer, decltype(close)> peer(raw, close);
-  shop_pipes pipes{};
-  std::vector<uint8_t> sign;
-
-  for (;;) {
-    const auto event = shop_wait(&pipes, peer.get());
-
-    if (event.kind == SHOP_LEADER) {
-      const uint8_t name[] = "Steve";
-      const quorumkit_raft_bytes order{name, sizeof(name) - 1};
-      quorumkit_raft_log_position position;
-
-      if (quorumkit_raft_peer_submit(peer.get(), shop_now(), event.term, order, &position) != QUORUMKIT_RAFT_PEER_OK) {
-        return 1;
-      }
-    } else if (event.kind == SHOP_APPLY) {
-      sign.assign(event.command.data, event.command.data + event.command.size);
-
-      if (!shop_report(argv[1], {sign.data(), sign.size()})) {
-        return 1;
-      }
-    } else {
-      return event.kind == SHOP_STOP ? 0 : 1;
+  shop::Pipes pipes;
+  std::optional<raft::LogPosition> proposal;
+  while (sign == "Moon") {
+    const auto status = peer.GetStatus();
+    if (status.leader_ready && !proposal) {
+      proposal = peer.Propose(status.term, "Steve");
     }
+
+    pipes.Step(peer);
   }
+
+  pipes.Report(peer, argv[1], sign);
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
 ```
 
@@ -160,11 +155,11 @@ b: Steve
 c: Steve
 ```
 
-Any voter can win the election. The ready leader gets `SHOP_LEADER`
-and proposes Steve. Two voters can commit the order. Each process
-copies the command into `sign` on `SHOP_APPLY`, before the next call
-to `shop_wait` can reuse the bytes. The launcher collects all three
-names, stops the voters and removes the temporary logs.
+Any voter can win the election. The ready leader proposes Steve.
+Two voters can commit the order. Each voter calls `apply` when it learns
+the commit. The callback owns the order and moves the name to the sign.
+The launcher collects all three names, stops the voters and removes the
+temporary logs.
 
 ## Use the driver in your own program
 
@@ -178,10 +173,21 @@ target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 The first example borrows an [in-memory disk][disk] from the tests. Its log
 lasts until the program exits. Give a live voter its own [durable store](../reference/storage.md).
 Keep the driver on one thread and pass it a monotonic clock in milliseconds.
-Link `QuorumKit::RaftPeer` for the second example. Create each voter
-once. Use `quorumkit_raft_peer_reopen` to recover it after a restart.
 
-In a larger group, `Submit` gives you a position. Wait for the matching
+Link `QuorumKit::RaftPeer` for the second example. Create each voter
+once. After a restart, start with a fresh sign and call
+`raft::Peer::Reopen({"moon", local, directory, apply})`. Raft reads the
+voters from disk. If you use `Snapshot`, add a `restore` callback after
+`apply` on every open. A failed callback stops the peer and passes the
+exception back to you. Check the failure before reopening the directory.
+
+Take outgoing calls with `TakeRequests()` after opening and after each
+event. Each request owns its bytes. Keep its ticket until `Complete()`
+gets a reply or a timeout. Pass the sender from the authenticated link
+to `Receive()` and `Complete()`. A reply leaves `Receive()` after the
+application catches up. Call `Tick()` by `GetStatus().deadline_ms`.
+
+`Propose` gives you a position. Wait for the matching term, index and
 order in `apply` before handing out a receipt. A voter can replay that
 order after a restart. Keep the printer outside the callback. Follow
 [one request around the event loop](../reference/library.md) to see how
@@ -189,8 +195,8 @@ B's vote reaches A.
 
 [examples]: https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/raft
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/peer.cpp
-[handle]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h
-[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/pipes.c
+[handle]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp
+[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/pipes.hpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/driver.hpp
 [moon]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/moon.cpp
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/tests/support/memory_storage.hpp

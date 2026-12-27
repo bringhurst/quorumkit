@@ -1,0 +1,212 @@
+#include "quorumkit/raft/peer.hpp"
+
+#include <unistd.h>
+
+#include <cassert>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "quorumkit/raft/driver.hpp"
+
+// A saves a sale. What if B loses power before learning the commit?
+// Let A ask again after B restarts. See Raft, sections 5.3 and 7.
+namespace {
+
+using quorumkit::raft::AppliedData;
+using quorumkit::raft::Peer;
+
+static_assert(!std::is_copy_constructible_v<Peer>);
+static_assert(!std::is_move_constructible_v<Peer>);
+static_assert(!std::is_copy_assignable_v<Peer>);
+static_assert(!std::is_move_assignable_v<Peer>);
+static_assert(!std::is_default_constructible_v<Peer::Ticket>);
+
+const std::string kSale("A\0\xff", 3);
+
+template <class Error, class Call>
+void Refuses(Call call) {
+  try {
+    call();
+    assert(false);
+  } catch (const Error&) {
+  }
+}
+
+void One(const std::filesystem::path& path) {
+  std::string sign;
+  auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
+  Peer::Options options{"moon", "a", path, update, update};
+
+  Refuses<std::invalid_argument>([&] { Peer::Create(options, {}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create(options, {"a", "a"}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create(options, {"a", kSale}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create({"moon", "a", path, {}}, {"a"}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create({kSale, "a", path, update}, {"a"}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create({"moon", "a", path.string() + kSale, update}, {"a"}); });
+  assert(!std::filesystem::exists(path));
+
+  {
+    auto a = Peer::Create(options, {"a"}, 10);
+    Refuses<std::runtime_error>([&] { Peer::Reopen(options); });
+    Refuses<std::invalid_argument>([&] { a.Tick(9); });
+    Refuses<Peer::NotLeader>([&] { (void)a.Propose(0, kSale, 10); });
+
+    const auto now = a.GetStatus().deadline_ms;
+    std::thread other([&] {
+      Refuses<std::logic_error>([&] { a.Tick(now); });
+      Refuses<std::logic_error>([&] { (void)a.TakeRequests(); });
+      Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
+    });
+    other.join();
+
+    a.Tick(now);
+    const auto status = a.GetStatus();
+    assert(status.leader_ready && status.committed == 1 && status.applied == 1);
+    Refuses<Peer::NotLeader>([&] { (void)a.Propose(status.term - 1, kSale, now); });
+
+    assert(a.Propose(status.term, {}, now).index == 2 && sign.empty());
+    const auto order = a.Propose(status.term, kSale, now);
+    assert(order.index == 3 && order.term == status.term && sign == kSale);
+    assert(a.TakeRequests().empty());
+    a.Snapshot(sign, now);
+  }
+
+  sign.clear();
+  Refuses<std::runtime_error>([&] { Peer::Create(options, {"a"}); });
+  Refuses<std::runtime_error>([&] { Peer::Reopen({"other", "a", path, update, update}); });
+  Refuses<std::runtime_error>([&] { Peer::Reopen({"moon", "a", path, update}); });
+
+  struct BrokenImage {};
+  Refuses<BrokenImage>([&] { Peer::Reopen({"moon", "a", path, update, [](AppliedData) { throw BrokenImage{}; }}); });
+  assert(sign.empty());
+
+  auto recovered = Peer::Reopen(options);
+  assert(recovered.GetStatus().applied == 3 && sign == kSale);
+}
+
+Peer::Request ToB(Peer& a, uint64_t now) {
+  auto calls = a.TakeRequests();
+  assert(calls.size() == 2 && calls[0].destination == "b" && calls[1].destination == "c");
+  assert(calls[0].ticket.Number() != calls[1].ticket.Number());
+  assert(a.TakeRequests().empty());
+
+  a.Complete(calls[1].ticket, "c", {}, now);
+  return std::move(calls[0]);
+}
+
+void Three(const std::filesystem::path& path) {
+  auto ignore = [](AppliedData) {};
+  Peer::Options leader{"moon", "a", path / "a", ignore};
+  Peer::Options follower{"moon", "b", path / "b", ignore};
+  const std::vector<std::string> voters{"a", "b", "c"};
+
+  auto old = [&] {
+    auto a = Peer::Create(leader, voters, 0);
+    const auto now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    return ToB(a, now);
+  }();
+
+  auto a = Peer::Reopen(leader, 0);
+  const auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+
+  {
+    auto b = Peer::Create(follower, voters, 0);
+    const auto late = b.Receive("a", old.data, now);
+    Refuses<std::invalid_argument>([&] { a.Complete(old.ticket, "b", late, now); });
+
+    auto exchange = [&] {
+      auto call = ToB(a, now);
+      if (a.GetStatus().term == 0) {
+        assert(call.ticket.Number() == old.ticket.Number());
+      }
+
+      Refuses<std::invalid_argument>([&] { (void)b.Receive("c", call.data, now); });
+      Refuses<std::invalid_argument>([&] { (void)b.Receive(std::string("a\0x", 3), call.data, now); });
+
+      auto reply = b.Receive("a", call.data, now);
+      b.Tick(now);
+      Refuses<std::invalid_argument>([&] { a.Complete(call.ticket, "c", reply, now); });
+      a.Complete(call.ticket, "b", reply, now);
+      a.Complete(call.ticket, "b", reply, now);
+    };
+
+    exchange();  // Pre-vote.
+    exchange();  // Vote.
+    exchange();  // Opening entry.
+    const auto order = a.Propose(a.GetStatus().term, kSale, now);
+    exchange();
+    assert(a.GetStatus().applied == order.index && b.GetStatus().applied < order.index);
+  }
+
+  const auto next = a.GetStatus().deadline_ms;
+  a.Tick(next);
+  auto commit = ToB(a, next);
+  struct BrokenSign {};
+  follower.apply = [&](AppliedData entry) {
+    assert(entry.data == kSale && entry.position.index == a.GetStatus().applied);
+    throw BrokenSign{};
+  };
+
+  auto b = Peer::Reopen(follower, now);
+  Refuses<BrokenSign>([&] { (void)b.Receive("a", commit.data, next); });
+  Refuses<Peer::Stopped>([&] { (void)b.TakeRequests(); });
+  Refuses<Peer::Stopped>([&] { b.Tick(next); });
+
+  std::string sign;
+  follower.apply = [&](AppliedData entry) { sign = std::move(entry.data); };
+  auto recovered = Peer::Reopen(follower, now);
+  auto answer = recovered.Receive("a", commit.data, next);
+  assert(sign == kSale && !answer.empty());
+}
+
+void FailedSave(const std::filesystem::path& path) {
+  auto update = [](AppliedData) {};
+  auto a = Peer::Create({"moon", "a", path, update, update}, {"a"}, 0);
+  const auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  assert(a.Propose(a.GetStatus().term, kSale, now).index == 2);
+
+  assert(std::filesystem::create_directory(path / "quorumkit" / "image"));
+  Refuses<Peer::Stopped>([&] { a.Snapshot(kSale, now); });
+  Refuses<Peer::Stopped>([&] { (void)a.GetStatus(); });
+  Refuses<Peer::Stopped>([&] { (void)a.TakeRequests(); });
+}
+
+void Reentry(const std::filesystem::path& path) {
+  std::function<void()> nested;
+  auto a = Peer::Create({"moon", "a", path, [&](AppliedData) { nested(); }}, {"a"}, 0);
+  const auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+
+  nested = [&] {
+    Refuses<std::logic_error>([&] { (void)a.TakeRequests(); });
+    Refuses<std::logic_error>([&] { a.Tick(now); });
+    Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
+  };
+  assert(a.Propose(a.GetStatus().term, kSale, now).index == 2);
+  Refuses<std::logic_error>([&] { a.Snapshot(kSale, now); });
+  assert(a.GetStatus().applied == 2);
+}
+
+}  // namespace
+
+int main() {
+  char directory[] = "/tmp/qk-cpp-peer.XXXXXX";
+  assert(mkdtemp(directory));
+  const std::filesystem::path root(directory);
+
+  One(root / "one");
+  Three(root / "three");
+  FailedSave(root / "fault");
+  Reentry(root / "reentry");
+  std::filesystem::remove_all(root);
+}

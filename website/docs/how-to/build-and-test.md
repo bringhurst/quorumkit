@@ -51,10 +51,12 @@ Try [the same sale in Python](../raft/python-replay.md) with an installed wheel.
 [Link a Rust application](../raft/rust.md) to the SDK and
 [replay both sales](../raft/rust-replay.md).
 
-To host a voter in C, install `protoc` and the protobuf development
+To host a voter in C or C++, install `protoc` and the protobuf development
 library. Configure with `-DQUORUMKIT_BUILD_BRAFT_COMPAT=ON` and install
-the SDK again. Link `QuorumKit::RaftPeer` and include
-[`<quorumkit/raft/peer.h>`](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h).
+the SDK again. Link `QuorumKit::RaftPeer`. Include
+[`<quorumkit/raft/peer.hpp>`](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp)
+in C++ or [`<quorumkit/raft/peer.h>`](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h)
+in C.
 Follow [A's request to B](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/peer.c)
 in `Three`. Each voter owns a directory. The host drives the clock,
 authenticates senders and applies each command before sending replies.

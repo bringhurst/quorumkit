@@ -27,6 +27,20 @@ typedef struct {
 
 uint64_t shop_now(void);
 
+// Both event loops use the launcher's frame format. Read the payload
+// after a request or reply. A timer and a stop carry no bytes.
+typedef enum { SHOP_REQUEST, SHOP_REPLY, SHOP_TIMER, SHOP_END, SHOP_ERROR } shop_input;
+
+typedef struct {
+  char sender[2];
+  uint64_t call;
+  size_t size;
+} shop_frame;
+
+shop_input shop_poll(uint64_t wait_ms, shop_frame* frame);
+bool shop_read(void* buffer, size_t size);
+bool shop_send(char kind, char peer, uint64_t call, quorumkit_raft_bytes data);
+
 // Wait for the first chance to submit an order, a committed command or
 // shutdown. Apply a command before the next call. Its bytes last until then.
 shop_event shop_wait(shop_pipes* pipes, quorumkit_raft_peer* peer);
