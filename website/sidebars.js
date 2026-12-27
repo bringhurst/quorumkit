@@ -77,6 +77,8 @@ const abd = section('ABD', [
   'abd/history',
 ], 'abd/index')
 
+const zab = section('Zab', [], 'zab/index')
+
 const bpcon = section('BPCon', [
   section('Examples', ['bpcon/receipt', 'java/verify', 'java/notebook', 'bpcon/replay']),
   section('Proofs', ['protocols/pcon', 'protocols/bpcon']),
@@ -99,7 +101,7 @@ module.exports = {
       'raft/python',
       'raft/rust',
     ], 'api/index'),
-    section('Protocol guides', [raft, paxos, abd, bpcon, together], 'guides'),
+    section('Protocol guides', [raft, paxos, abd, zab, bpcon, together], 'guides'),
     section('Build and test', [
       'explanation/testing-architecture',
       'benchmarks',

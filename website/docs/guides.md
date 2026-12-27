@@ -15,6 +15,8 @@ failures you expect.
   to take over or finish a write.
 - **[ABD](./abd/index.md)** lets readers and writers share one value.
   Use it when each write replaces the whole value.
+- **[Zab](./zab/index.md)** delivers a primary's changes in order.
+  Run the broadcast phase of one epoch in Lean.
 - **[BPCon](./bpcon/index.md)** gives the caller a signed receipt for
   one decision. With four voters, one can lie. The native examples need
   the [OpenSSL build](./how-to/build-and-test.md#check-a-signed-decision).

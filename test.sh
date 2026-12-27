@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 lake build QuorumKit QuorumKit.ABD.History QuorumKit.Paxos.History \
   QuorumKit.Paxos.History.Fast.Native QuorumKit.Paxos.History.Fast.Reachable \
   QuorumKit.Paxos.History.Ring QuorumKit.BPCon.History.Save \
-  QuorumKit.Raft.History QuorumKit.Foundation.Overlap
+  QuorumKit.Raft.History QuorumKit.Zab.History QuorumKit.Foundation.Overlap
 
 # leanchecker visits every built module under this prefix.
 lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit
@@ -23,6 +23,7 @@ lake env lean -DwarningAsError=true --run lean/examples/bpcon/Witness.lean
 lake env lean -DwarningAsError=true lean/examples/paxos/Drawing.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Grid.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Fast.lean
+lake env lean -DwarningAsError=true --run lean/examples/zab/Printer.lean
 lake env lean -DwarningAsError=true lean/examples/recipes/Revision.lean
 
 readonly OUT=.lake/build/smoke-cmake

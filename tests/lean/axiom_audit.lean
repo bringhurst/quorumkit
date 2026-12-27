@@ -9,6 +9,7 @@ import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
+import QuorumKit.Zab.History
 
 /-!
 # What did we check?
@@ -36,10 +37,10 @@ private def allowedImport (source target : Name) : Bool :=
   else if specification source then specification target
   else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
-  else if source == `QuorumKit && Name.isPrefixOf `QuorumKit.BPCon target then false
+  else if source == `QuorumKit && [`QuorumKit.BPCon, `QuorumKit.Zab].any (·.isPrefixOf target) then false
   else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
       Name.isPrefixOf `QuorumKit.BPCon.Native target then true
-  else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft].any fun protocol =>
+  else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft, `QuorumKit.Zab].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -58,6 +59,14 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Raft.Configuration `QuorumKit.Specification.ReplicatedLog
 #guard allowedImport `QuorumKit.Raft.History.Commit.CommitAgreement `QuorumKit.Specification.ReplicatedLog
 #guard allowedImport `QuorumKit.Paxos.History.Log `QuorumKit.Specification.ReplicatedLog
+
+-- The printer and the Raft log share a contract. Zab runs in Lean only.
+#guard !allowedImport `QuorumKit `QuorumKit.Zab
+#guard !allowedImport `QuorumKit.Zab.Broadcast `QuorumKit.Raft.Configuration
+#guard !allowedImport `QuorumKit.Raft.History `QuorumKit.Zab.Broadcast
+#guard !allowedImport `QuorumKit.Zab.Broadcast `QuorumKit.Specification.ReplicatedLog
+#guard !allowedImport `QuorumKit.Zab.Broadcast `QuorumKit.Zab.History
+#guard allowedImport `QuorumKit.Zab.History `QuorumKit.Specification.ReplicatedLog
 
 -- Each protocol can use the same math. Its rules and proofs stay local.
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon.History.PCon

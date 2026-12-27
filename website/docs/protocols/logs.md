@@ -85,6 +85,9 @@ delivered the earlier primaries' updates that will be delivered anywhere.
 The [Zab paper, §III][zab] calls this **primary integrity**. Otherwise
 every printer could agree on precisely the same wrong page.
 
+[Run the printer in Lean](../zab/index.md). Give B both changes,
+then hand it the second commit first. What can it print?
+
 The [ZooKeeper service][zk] adds a client contract on top. It orders a
 client's requests and provides linearizable writes. An ordinary local
 read can be stale. When comparing systems, ask about the read path as

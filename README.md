@@ -48,6 +48,7 @@ the example again](lean/examples/bpcon/Witness.lean).
 | [Classic, Multi and Flexible Paxos][paxos] | Decide a slot or run a log with different voting sets | Peers can crash | Fixed-group log with checkpoints, fresh reads and a Java client |
 | [Fast Paxos][fast] | Let customers propose directly | Voters can crash and votes can split | One-slot experiment with classic recovery |
 | [Ring Paxos][ring] | Pass a vote along a route | A relay or voter can crash | One-slot unicast experiment |
+| [Zab][zab] | Deliver page edits in order | Voters can stop | Lean model of broadcast in one synchronized epoch |
 | [BPCon][bpcon] | Check a winner when voters can lie | Up to `f` faulty voters among `3f + 1` | One-slot experiment with voters and an offline verifier |
 
 ## How the pieces fit
@@ -132,3 +133,4 @@ cd api/java
 [receipt]: https://quorumkit.org/docs/bpcon/receipt#check-a-receipt-offline
 [ring]: https://quorumkit.org/docs/paxos/ring
 [rust]: https://quorumkit.org/docs/raft/rust
+[zab]: https://quorumkit.org/docs/zab

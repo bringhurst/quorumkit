@@ -20,8 +20,8 @@ application APIs, packages and build requirements.
 QuorumKit is unreleased. Keep one current API and format for each job.
 Change callers, fixtures and guides together. Remove obsolete paths.
 Reject unknown formats. Never reset an existing voter after a failed
-reopen. Preserve stock braft interoperability. ZooKeeper and etcd need
-separate decisions if we take them on.
+reopen. Preserve stock braft interoperability. Keep Apache ZooKeeper
+checks local to Zab. Work on etcd needs a separate decision.
 
 ## Where a change belongs
 
@@ -120,6 +120,11 @@ proof connects its rules to the caller's contract.
   `BPCon/History/Consensus.lean`. Each proof checks its own evidence.
   `HistoryTests.Consensus` rejects a second announcement, two winners
   and a name nobody proposed.
+- `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
+  epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
+  through `deliver`. Count the primary's ACK after its own save.
+  `Zab/History.lean` checks the disks behind a COMMIT. `HistoryTests.Zab`
+  uses B and C with A's disk empty. Keep Zab out of the native archive.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
   contract and `ABD/History/Read.lean` for the quorum witness. Pass each

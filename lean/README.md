@@ -36,7 +36,8 @@ steps out of the contract.
 
 [Raft](QuorumKit/Raft/History/Commit/CommitAgreement.lean) follows a
 committed prefix across terms. [Paxos](QuorumKit/Paxos/History/Log.lean)
-checks each slot in a consecutive run of decisions. Both prove
+checks each slot in a consecutive run of decisions. [Zab](QuorumKit/Zab/History.lean)
+follows deliveries in one synchronized epoch. All three prove
 `PrefixAgreement`. A reader still needs a separate argument for freshness.
 
 `Foundation` and `Specification` stand on their own. Executable rules
