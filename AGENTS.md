@@ -388,7 +388,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   For a live voter, follow `raft.Peer` in `_live.py` through
   `quorumkit_raft_peer_next`. Copy each request before the next event.
   Call the application before releasing a reply. Use `tests/test_peer.py`
-  to deliver B's old answer after A reopens.
+  to deliver B's old answer after A reopens. Run `test_grow_to_four_and_shrink_to_one`
+  to see why two votes cannot remove D from a group of four.
 - `api/python/examples/voters.py` gives the C, C++, Java, Python and
   Rust voters temporary keys and separate logs. Keep the launcher out
   of the packet path. After printing the local sign, keep serving until

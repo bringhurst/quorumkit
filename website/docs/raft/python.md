@@ -135,6 +135,29 @@ when it learns the order committed. `step(50)` lets the voter check for
 shutdown every 50 ms. The launcher removes the run file when it has all
 three names. Leaving the `with` block closes the listener and log.
 
+## Add a fourth voter
+
+How many replies does the leader need for the next sale? With three
+voters, the leader needs one other vote. With four, it needs two.
+
+[Enroll D](./processes.md#give-b-a-vote) before opening the listeners.
+Use `join_as_learner=True` for D's first `Peer`. Give D its own log,
+connect it and keep calling `step`.
+
+1. On the leader, start `read = peer.read_membership(peer.status.term)`.
+   Call `view = peer.check_membership(read)` after each step. Wait for
+   a view and check `view.stable` and `view.voters` before approval.
+2. Start `change = peer.add_voter("d", view)`. Keep stepping until
+   `peer.check_change(change)` returns a `VoterReceipt`. Save its
+   `group` and `position`. The index names the final voter entry.
+3. To remove D, get a new view and pass it to `peer.remove_voter("d", view)`.
+   Keep D running until you have the removal receipt.
+
+A new read replaces the old ticket. You can keep the view across reads.
+After `StaleMembershipError`, check the plan against a fresh view. After
+`OutcomeUnknownError` or a timeout, the change can still commit. Ask the
+current leader who votes before taking another step in the plan.
+
 ## Host a voter
 
 `propose` returns a log position. To issue a receipt, match its term,

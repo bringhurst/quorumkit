@@ -23,6 +23,18 @@ class NotLeaderError(RuntimeError):
     """This voter refused the call. Ask the shop for its current leader."""
 
 
+class BusyError(RuntimeError):
+    """Earlier entries or a voter change still need to finish."""
+
+
+class StaleMembershipError(RuntimeError):
+    """Read membership on the current leader and check the approval again."""
+
+
+class OutcomeUnknownError(RuntimeError):
+    """The leader took the request. It may still commit. Check before retrying."""
+
+
 class ApplicationError(RuntimeError):
     """An application callback failed. The local driver has stopped."""
 
@@ -33,6 +45,52 @@ class LogPosition:
 
     term: int
     index: int
+
+
+@dataclass(frozen=True, slots=True)
+class MembershipRead:
+    """Pass this to check_membership on the peer that started the read."""
+
+    _instance: int
+    _number: int
+
+
+@dataclass(frozen=True, slots=True)
+class Membership:
+    """Applied voter lists and the leader's current target, if any.
+
+    The configuration index names the last applied voter entry or the
+    snapshot base. A joint configuration needs a majority of each list.
+    """
+
+    group: str
+    term: int
+    applied: int
+    configuration_index: int
+    voters: tuple[str, ...]
+    old_voters: tuple[str, ...]
+    target: tuple[str, ...] | None
+
+    @property
+    def stable(self) -> bool:
+        """One applied voter list with no change in progress at the read."""
+        return not self.old_voters and self.target is None
+
+
+@dataclass(frozen=True, slots=True)
+class VoterChange:
+    """One admitted attempt. Stopping the wait leaves Raft running."""
+
+    _instance: int
+    _number: int
+
+
+@dataclass(frozen=True, slots=True)
+class VoterReceipt:
+    """The final voter entry applied by the leader."""
+
+    group: str
+    position: LogPosition
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,9 +139,10 @@ def _now() -> int:
 class Peer(Session):
     """Drive one durable voter in a with block on one thread.
 
-    Pass bootstrap only for a new directory. Omit it to recover. Start
-    the application from its initial state before opening. Apply entries
-    in order and restore snapshots through their last included position.
+    Pass bootstrap for a new voter or join_as_learner=True for a new
+    learner. Omit both to recover the directory. Start the application
+    from its initial state before opening. Apply entries in order and
+    restore snapshots through their last included position.
     Replay can call both functions. Keep external effects out of them.
 
     Call connect once and step in a loop to use TLS. For a custom
@@ -101,6 +160,7 @@ class Peer(Session):
         apply: Callable[[Entry], None],
         restore: Callable[[Entry], None] | None = None,
         bootstrap: Sequence[str] | None = None,
+        join_as_learner: bool = False,
         clock_ms: Callable[[], int] = _now,
     ) -> None:
         lib = native.library()
@@ -112,6 +172,12 @@ class Peer(Session):
         if not self._directory or b"\0" in self._directory:
             raise ValueError("Invalid voter directory")
 
+        if type(join_as_learner) is not bool:
+            raise TypeError("Pass True or False for join_as_learner")
+        if join_as_learner and bootstrap is not None:
+            raise ValueError("A learner starts without a voter list")
+
+        self._learner = join_as_learner
         self._voters = None
         if bootstrap is not None:
             if isinstance(bootstrap, str) or not 1 <= len(bootstrap) <= 512:
@@ -128,7 +194,11 @@ class Peer(Session):
         with self._opening():
             args = (self._group, self._local, self._directory)
             now = uint64(self._clock())
-            if self._voters is None:
+            if self._learner:
+                status = self._lib.quorumkit_raft_peer_join_as_learner(
+                    *args, now, self._handle
+                )
+            elif self._voters is None:
                 status = self._lib.quorumkit_raft_peer_reopen(
                     *args, now, self._handle
                 )
@@ -187,8 +257,14 @@ class Peer(Session):
         now = uint64(self._clock())
         try:
             result = call(self._handle, now, *args)
-            if result not in (native.OK, native.INVALID, native.NOT_LEADER):
-                raise RuntimeError("Raft stopped. An order may have committed")
+            if result not in (
+                native.OK,
+                native.INVALID,
+                native.NOT_LEADER,
+                native.BUSY,
+                native.STALE,
+            ):
+                raise RuntimeError("Raft stopped. A request may have committed")
 
             self._drain()
         except BaseException:
@@ -200,6 +276,10 @@ class Peer(Session):
             raise ValueError("Invalid Raft event, route or time")
         if result == native.NOT_LEADER:
             raise NotLeaderError("Wait for a ready leader")
+        if result == native.BUSY:
+            raise BusyError("Finish earlier Raft work first")
+        if result == native.STALE:
+            raise StaleMembershipError("Read membership again")
 
     @property
     def status(self) -> Status:
@@ -272,6 +352,119 @@ class Peer(Session):
                 position,
             )
             return LogPosition(position.term, position.index)
+
+    def read_membership(self, term: int) -> MembershipRead:
+        """Ask a quorum who can vote. This replaces the previous read."""
+        with self._call():
+            read = native.Ticket()
+            self._event(
+                self._lib.quorumkit_raft_peer_read_membership,
+                uint64(term),
+                read,
+            )
+            return MembershipRead(read.instance, read.number)
+
+    def _ready(self, result: int) -> bool:
+        if result == native.OK:
+            return True
+        if result == native.PENDING:
+            return False
+        if result == native.INVALID:
+            raise ValueError("Use the ticket on the peer that issued it")
+        if result == native.STALE:
+            raise StaleMembershipError("Read membership again")
+        if result == native.UNKNOWN:
+            raise OutcomeUnknownError("The voter change may have committed")
+
+        self._stop()
+        raise RuntimeError("Raft stopped while checking membership")
+
+    def check_membership(self, read: MembershipRead) -> Membership | None:
+        """Keep driving the peer on None. Rechecking returns the same view."""
+        with self._call():
+            if not isinstance(read, MembershipRead):
+                raise TypeError("Pass the result of read_membership")
+
+            ticket = native.Ticket(uint64(read._instance), uint64(read._number))
+            view = native.Membership()
+            result = self._lib.quorumkit_raft_peer_check_membership(
+                self._handle, ticket, view
+            )
+            if not self._ready(result):
+                return None
+
+            return Membership(
+                view.group.decode(),
+                view.term,
+                view.applied,
+                view.configuration_index,
+                view.voters.copy(),
+                view.old_voters.copy(),
+                view.target.copy() or None,
+            )
+
+    def add_voter(self, learner: str, expected: Membership) -> VoterChange:
+        """Catch up the learner and add it through joint consensus (Raft §6)."""
+        return self._change(
+            self._lib.quorumkit_raft_peer_add_voter, learner, expected
+        )
+
+    def remove_voter(self, voter: str, expected: Membership) -> VoterChange:
+        """Keep the voter running until check_change returns a receipt."""
+        return self._change(
+            self._lib.quorumkit_raft_peer_remove_voter, voter, expected
+        )
+
+    def _change(
+        self, edit: Callable[..., int], peer: str, expected: Membership
+    ) -> VoterChange:
+        with self._call():
+            if type(expected) is not Membership:
+                raise TypeError("Pass the approved membership")
+            if not expected.stable:
+                raise StaleMembershipError("Get a stable voter list first")
+
+            voters = expected.voters
+            if type(voters) is not tuple or not 1 <= len(voters) <= 512:
+                raise ValueError("Expected a tuple of 1 to 512 voters")
+
+            names = (ctypes.c_char_p * len(voters))(*map(_name, voters))
+            guard = native.Membership(
+                _name(expected.group),
+                uint64(expected.term),
+                uint64(expected.applied),
+                uint64(expected.configuration_index),
+                native.Names(names, len(names)),
+            )
+            change = native.Ticket()
+            self._event(edit, guard, _name(peer), change)
+            return VoterChange(change.instance, change.number)
+
+    def check_change(self, change: VoterChange) -> VoterReceipt | None:
+        """Save the receipt before starting another change.
+
+        Keep driving the peer on None. After a timeout or OutcomeUnknownError,
+        read membership on the current leader before acting.
+        """
+        with self._call():
+            if not isinstance(change, VoterChange):
+                raise TypeError("Pass the result of add_voter or remove_voter")
+
+            ticket = native.Ticket(
+                uint64(change._instance), uint64(change._number)
+            )
+            receipt = native.Receipt()
+            result = self._lib.quorumkit_raft_peer_check_change(
+                self._handle, ticket, receipt
+            )
+            if not self._ready(result):
+                return None
+
+            position = receipt.position
+            return VoterReceipt(
+                receipt.group.decode(),
+                LogPosition(position.term, position.index),
+            )
 
     def take_requests(self) -> list[Request]:
         """Take all outgoing calls. Each request owns its packet bytes."""

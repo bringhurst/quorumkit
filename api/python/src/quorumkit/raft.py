@@ -19,12 +19,19 @@ from quorumkit import _raft
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._live import (
     ApplicationError,
+    BusyError,
     Entry,
     LogPosition,
+    Membership,
+    MembershipRead,
     NotLeaderError,
+    OutcomeUnknownError,
     Peer,
     Request,
+    StaleMembershipError,
     Status,
+    VoterChange,
+    VoterReceipt,
 )
 from quorumkit._native import uint64
 from quorumkit._simulation import SimulationSession
@@ -35,11 +42,14 @@ __all__ = [
     "INT64",
     "UTF8",
     "ApplicationError",
+    "BusyError",
     "Codec",
     "CrashedVoter",
     "Entry",
     "Leader",
     "LogPosition",
+    "Membership",
+    "MembershipRead",
     "NotLeaderError",
     "OutcomeUnknownError",
     "Peer",
@@ -47,18 +57,17 @@ __all__ = [
     "Receipt",
     "Request",
     "Simulation",
+    "StaleMembershipError",
     "Status",
     "Transition",
     "Voter",
+    "VoterChange",
+    "VoterReceipt",
 ]
 
 S = TypeVar("S")
 C = TypeVar("C")
 R = TypeVar("R")
-
-
-class OutcomeUnknownError(RuntimeError):
-    """The leader took the order. It may still commit. Check before retrying."""
 
 
 @dataclass(frozen=True, slots=True)
