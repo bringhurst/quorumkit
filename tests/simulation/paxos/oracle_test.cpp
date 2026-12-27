@@ -133,7 +133,7 @@ void CountTheWrongPeers() {
     if (peer == 3) {
       partial = oracle;
       partial.Received(a, peer, To(reply, 0));
-      Reject("Wrong voting set", [&] { Reference::Promise(changed, peer, To(reply, 0)); });
+      Reject("Wrong voting set", [&] { oracle.Received(changed, peer, To(reply, 0)); });
     }
   }
 
@@ -141,20 +141,139 @@ void CountTheWrongPeers() {
   Reject("Proposal before a prepare quorum", [&] { partial.Saved(a, *disk.image); });
   oracle.Saved(a, *disk.image);
 
+  // A sees votes from B and C. No column has voted yet. Let D save
+  // its vote and hide the reply from the observer until A announces Ada.
   for (Peer peer : {1, 2, 3}) {
     auto group = a;
     group.peer = peer;
     auto& book = books[peer];
     auto voter = Driver::Reopen(group, book);
-    (void)voter.Receive(0, To(order, peer));
+    const auto vote = voter.Receive(0, To(order, peer));
     oracle.Saved(group, *book.image);
-    if (peer == 2) {
+    oracle.Sent(group, vote.outgoing.at(0));
+
+    const auto& bytes = To(vote, 0);
+    const auto step = leader.Receive(peer, bytes);
+    if (peer == 3) {
+      assert(oracle.Choice(1).command == "Ada");
+      Reject("Decision before enough replies", [&] { oracle.Sent(a, step.outgoing.at(0)); });
+      oracle.Received(a, peer, bytes);
+      oracle.Sent(a, step.outgoing.at(0));
+      oracle.Delivered("g", step.ready.at(0), 0);
+    } else {
+      assert(step.outgoing.empty() && step.ready.empty());
+      oracle.Received(a, peer, bytes);
       Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", {1, "Ada"}, 0); });
     }
   }
+}
 
-  // A and D saved the order. Drop every acknowledgment.
-  assert(oracle.Choice(1).command == "Ada");
+// The network may drop every packet. Check each one as it leaves the
+// driver. Hide one save or delivery from the observer, then restore it.
+void SendBeforeSaving() {
+  const Options a{"moon", 0, {4, 2, 3}};
+  const Options b{"moon", 1, a.quorum};
+  const Options c{"moon", 2, a.quorum};
+  Notebook first, second, third;
+  auto leader = Driver::Create(a, first);
+  auto left = Driver::Create(b, second);
+  auto right = Driver::Create(c, third);
+
+  Oracle oracle;
+  oracle.Saved(a, *first.image);
+  oracle.Saved(b, *second.image);
+  oracle.Saved(c, *third.image);
+
+  auto missing = oracle;
+  const auto prepare = leader.Prepare();
+  const Packet request{1, To(prepare, 1)};
+  Reject("Prepare before the owner's promise", [&] { oracle.Sent(a, request); });
+  oracle.Saved(a, *first.image);
+  oracle.Sent(a, request);
+  Reject("Invalid Paxos destination", [&] { oracle.Sent(a, {4, request.bytes}); });
+  Reject("Trailing data in Paxos packet", [&] { oracle.Sent(a, {1, request.bytes + 'x'}); });
+
+  const auto promise = left.Receive(0, request.bytes);
+  const auto& reply = promise.outgoing.at(0);
+  Reject("Promise before the owner's save", [&] { missing.Saved(b, *second.image); });
+  Reject("Promise without a save", [&] { oracle.Sent(b, reply); });
+  oracle.Saved(b, *second.image);
+  oracle.Sent(b, reply);
+  Reject("Reply sent to the wrong owner", [&] { oracle.Sent(b, {2, reply.bytes}); });
+
+  // Sending a promise gives A no evidence until the reply arrives.
+  assert(leader.Receive(1, reply.bytes).outgoing.empty());
+  oracle.Offered("Steve");
+  const auto sale = leader.Submit("Steve");
+  const Packet accept{1, To(sale, 1)};
+  auto lost = oracle;
+  Reject("Proposal before a prepare quorum", [&] { lost.Saved(a, *first.image); });
+  oracle.Received(a, 1, reply.bytes);
+  Reject("Accept without the owner's vote", [&] { oracle.Sent(a, accept); });
+  oracle.Saved(a, *first.image);
+  oracle.Sent(a, accept);
+
+  auto wrong = accept;
+  wrong.bytes.back() = 'a';
+  Reject("Accept without the owner's vote", [&] { oracle.Sent(a, wrong); });
+
+  const auto vote = left.Receive(0, accept.bytes);
+  const auto& answer = vote.outgoing.at(0);
+  Reject("Reply without a saved vote", [&] { oracle.Sent(b, answer); });
+  oracle.Saved(b, *second.image);
+  oracle.Sent(b, answer);
+
+  oracle.Sent(a, {2, To(sale, 2)});
+  const auto other = right.Receive(0, To(sale, 2));
+  oracle.Saved(c, *third.image);
+  oracle.Sent(c, other.outgoing.at(0));
+  assert(oracle.Choice(1).command == "Steve");
+
+  // A, B and C have voted. A has heard twice from B. Only C's answer
+  // can complete this quorum. Give the checker that answer last.
+  for (int copy = 0; copy < 2; ++copy) {
+    oracle.Received(a, 1, answer.bytes);
+    assert(leader.Receive(1, answer.bytes).outgoing.empty());
+  }
+
+  const auto result = leader.Receive(2, To(other, 0));
+  const Packet decision{1, To(result, 1)};
+  Reject("Decision before enough replies", [&] { oracle.Sent(a, decision); });
+  oracle.Received(a, 2, To(other, 0));
+  oracle.Sent(a, decision);
+  oracle.Delivered("moon", result.ready.at(0), 0);
+
+  wrong = decision;
+  wrong.bytes.back() = 'a';
+  Reject("Decision changed the proposal", [&] { oracle.Sent(a, wrong); });
+
+  // The same order wins again in ballot five. Deliver C's old answer
+  // after C has replaced its vote. Only the new answer counts here.
+  const auto next = leader.Prepare();
+  oracle.Saved(a, *first.image);
+  const auto report = left.Receive(0, To(next, 1));
+  oracle.Saved(b, *second.image);
+  oracle.Sent(b, report.outgoing.at(0));
+  oracle.Received(a, 1, To(report, 0));
+
+  const auto recovered = leader.Receive(1, To(report, 0));
+  oracle.Saved(a, *first.image);
+  const auto fresh = left.Receive(0, To(recovered, 1));
+  oracle.Saved(b, *second.image);
+  oracle.Received(a, 1, To(fresh, 0));
+  assert(leader.Receive(1, To(fresh, 0)).outgoing.empty());
+
+  const auto last = right.Receive(0, To(recovered, 2));
+  oracle.Saved(c, *third.image);
+  oracle.Received(a, 2, To(other, 0));
+  assert(leader.Receive(2, To(other, 0)).outgoing.empty());
+
+  const auto repeated = leader.Receive(2, To(last, 0));
+  const auto& announcement = repeated.outgoing.at(0);
+  Reject("Decision before enough replies", [&] { oracle.Sent(a, announcement); });
+  oracle.Received(a, 2, To(last, 0));
+  oracle.Sent(a, announcement);
+  assert(repeated.ready.empty());
 }
 
 void ReadTickets() {
@@ -283,6 +402,7 @@ void ForgetAChoice() {
 int main() {
   quorumkit::paxos::test::GoldenImage();
   quorumkit::paxos::test::CountTheWrongPeers();
+  quorumkit::paxos::test::SendBeforeSaving();
   quorumkit::paxos::test::ReadTickets();
   quorumkit::paxos::test::ForgetAChoice();
   quorumkit::paxos::test::CloseWithoutAChoice();

@@ -550,8 +550,11 @@ Run commands from the repository root unless a command changes directory.
   with empty disks and checks every packet, disk image and event. Use only
   synthetic orders. The file includes all the bytes. Follow the five
   count policies and the grid in `tests/simulation/paxos/simulation.cpp`.
-  `reference.hpp` reads both headers. `oracle.hpp` checks the voters
-  against each set independently of the driver's quorum rules.
+  `reference.hpp` reads both headers. `Oracle::Sent` checks each ballot
+  packet against the saves before the network can drop it. Count remote
+  replies in `Oracle::Received`. Keep the voters on disk separate from
+  the voters the owner has heard from. Try `SendBeforeSaving` in
+  `paxos_oracle` with two copies of B's reply.
 - Run `paxos_fast` to race two names against a three-voter prepare.
   The model tries every pair of missing votes and checks both decisions
   against the saves. Two weaker rules must each yield a double sale.

@@ -168,6 +168,8 @@ class Simulation {
     const auto at = now_ + workload_.Delay();
     Log(now_, " send ", sequence_, ' ', from, " -> ", packet.to, " at ", at);
     journal_.Expect("packet " + Hex(packet.bytes));
+
+    oracle_.Sent(peers_[from].options, packet);
     queue_.emplace(std::pair{at, sequence_++}, Envelope{from, packet});
   }
 

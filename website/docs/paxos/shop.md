@@ -281,12 +281,26 @@ counts, from a single peer to five promises and one vote. Find
 for `cut after write`. The next event restarts a peer with a promise
 it may never have sent.
 
-The [test's vote history][oracle] counts the disks that saved each vote.
-A [second reader][reference] decodes the disk and the votes in each
-promise. It checks that a promise describes the disk at the time the
-peer made it. After a takeover, which order must the new owner propose
-in slot 1? Check the highest vote among the first distinct promises.
-Keep the old votes in the test even after the disks change.
+Find `send 5` in the three-peer run. A sends `order1` to C. Look
+for `drop 5`. Who checks the contents of a packet that never arrives?
+
+The [simulator] records the bytes, then calls [`Oracle::Sent`][oracle]
+before it puts the packet on the network. A [second reader][reference]
+decodes the packet and the journal without using the driver's codecs.
+Follow the checks alongside [the proof](./agreement.md#what-did-we-prove):
+
+| Packet | What the test looks for | Lean rule |
+| --- | --- | --- |
+| Prepare | The owner saved a promise for this ballot. | `Step.promise` |
+| Promise | The votes match the disk when the voter promised. | `State.Genuine` |
+| Accept | The owner saved this ballot, slot and value. | `Step.issue` |
+| Accepted | The sender saved a vote at this ballot and slot. | `Step.accept` |
+| Decision | The value matches the proposal. The owner's vote and the replies that arrived cover an accept quorum. | `Delivery.hear_mask` |
+
+Only delivery puts a remote reply in the owner's table. A second
+copy adds no voter. After a takeover, which order must the new owner
+propose in slot 1? Check the highest vote among the first distinct
+promises. Keep the old votes in the test even after the disks change.
 
 On the grid, try three promises from ABD. Who's missing? C could
 complete ABC. The checker waits until it sees an entire row. Now
