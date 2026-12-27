@@ -104,11 +104,12 @@ Adding D takes the first two rows through joint consensus. Removing C
 takes the last two. Check both rows at each change. If the shop needs
 to survive one more failure throughout the move, wait for C to come back.
 
-Try `ConfigurationView::CanLose` in [the C++ example][example] or
-`quorumkit_raft_can_lose` in [C][c-check]. Pass the peers you expect
-to be available and the number of further failures to try. Zero asks
-whether the peers on hand could form a quorum now. Neither call sends
-a packet or grants permission to change the voters.
+Try `ConfigurationView::CanLose` in [C++][example],
+`quorumkit_raft_can_lose` in [C][c-check] or `Voters.joint` and
+`canLose` in [Java](../java/fleet.md#what-if-b-loses-power-too).
+Pass the peers you expect to be available and the number of further
+failures to try. Zero asks whether the peers on hand could form a
+quorum now. The check sends no packets and grants no votes.
 
 [`native_can_lose`][margin] proves that the check passes exactly when
 the lists are valid and every outage up to that size leaves a quorum.
