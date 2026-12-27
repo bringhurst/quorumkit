@@ -1,0 +1,89 @@
+---
+slug: /zab
+sidebar_label: Zab
+description: Follow two page edits through Zab's broadcast phase in Lean. Check which voters saved each edit and what a printer can deliver.
+---
+
+# Zab
+
+Zab is the atomic broadcast protocol behind Apache ZooKeeper. A primary
+orders changes and sends them to the replicas. Use it when one change
+depends on an earlier one. A replica must deliver the earlier change
+first, even if it already has both on disk.
+
+QuorumKit runs the broadcast phase in Lean. Start with three voters
+that have synchronized their logs and delivered the same history. A is
+the primary for epoch 7. C goes offline.
+
+## Can B print Steve yet?
+
+A asks the printers to insert page 7, then put *Steve* on it. A can send
+both edits before it hears back from B. Each edit has a transaction ID
+called a `zxid`. The first number names the epoch. The second counts up
+from one within that epoch.
+
+| `zxid` | Edit | Who saved it? |
+| --- | --- | --- |
+| `(7, 1)` | Insert page 7 | A and B |
+| `(7, 2)` | Print Steve | A and B |
+
+A gets both replies for the page. For the name, A gets two copies of
+B's reply. Can A commit the name? Now give A its own reply and send
+B the second commit first. What comes out of the printer?
+
+Run [the example][printer] from the [checkout root](../how-to/build-and-test.md):
+
+```sh
+lake build QuorumKit.Zab
+lake env lean --run lean/examples/zab/Printer.lean
+```
+
+```text
+Commit with B twice: false
+Committed: 2
+Print the name first: false
+Insert page 7
+Print Steve
+```
+
+## Follow one edit
+
+1. `Leader.propose` assigns the next `zxid`. A sends the proposal to
+   each voter, including itself.
+2. `Follower.accept` checks the primary, epoch and next counter.
+   The host saves the new log before sending the acknowledgment (ACK).
+3. `Leader.commit` checks the next outstanding `zxid`. A counts each
+   voter once. Two matching voters make a majority. A can now send a
+   COMMIT with just the `zxid`.
+4. `Follower.deliver` looks up the next edit on disk. The COMMIT must
+   name that edit. The example tries the name early, delivers the page
+   and then tries the name again.
+
+The [rules][rules] follow [Zab §IV, phase 3][paper]. The model uses
+positive signed 64-bit IDs and consecutive counters. It stops before
+counter `0xffffffff`, where [ZooKeeper starts a new election][leader].
+
+## What does Lean check?
+
+[The history proof][history] lets messages arrive late, twice or out of
+order. `Run.durable` finds a majority of disks with the entire committed
+prefix. `Run.local_order` follows the values each printer received from
+`deliver`. They form a prefix of the committed edits. `Run.prefix_agreement`
+then gives the same [log contract][contract] used by Raft and Paxos.
+
+These results cover one epoch with a fixed voter list. Peers follow the
+rules and can stop. The host identifies each sender and makes each save
+durable. Safety needs no clock. To keep printing, the primary needs a
+majority to save and reply, and the printer needs each proposal and
+commit in order.
+
+[Choosing and synchronizing a new primary](../protocols/logs.md#the-printer)
+needs another argument. Restarts, client reads and connections to a
+ZooKeeper server are outside this example.
+
+[printer]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/zab/Printer.lean
+[rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Broadcast.lean
+[history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/History.lean
+[contract]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
+[paper]: https://www.cs.cornell.edu/courses/cs6452/2012sp/papers/zab-ieee.pdf
+[leader]: https://github.com/apache/zookeeper/blob/release-3.10.0/zookeeper-server/src/main/java/org/apache/zookeeper/server/quorum/Leader.java
