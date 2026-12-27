@@ -843,7 +843,12 @@ void CatchUpFromSnapshot(SnapshotCatchUp scenario) {
   options.snapshot_interval_s = 0;
   options.snapshot_throttle = &send_policy;
   options.election_timeout_ms = kElectionMs;
-  options.catchup_timeout_ms = 6000;
+
+  // Allow one wait for the throttled download and one for the test
+  // to stop the sender during restore. ExpireCatchupForOfflinePeer
+  // checks what happens when the learner runs out of time.
+  options.catchup_timeout_ms = std::chrono::milliseconds(2 * kWait).count();
+
   assert(leader.init(options) == 0);
 #if defined(QUORUMKIT_BRAFT_SNAPSHOT_META_TABLE) && defined(QUORUMKIT_BRAFT_FILE_READER)
   send_adaptor = nullptr;
