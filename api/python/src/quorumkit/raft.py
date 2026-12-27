@@ -4,7 +4,7 @@ Open a Simulation, wait_for_leader(), then submit the sale. The next
 leader's read_with_quorum() includes Ada's $3. Restart the first cashier
 and ask it to read_at_least() the position on her receipt.
 
-Use Peer for a live voter with a directory and a host transport.
+Use Peer for a live voter with a directory and TLS or a custom transport.
 See Ongaro's thesis, sections 3.6 and 6.4.
 """
 

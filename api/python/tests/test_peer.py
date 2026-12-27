@@ -102,6 +102,33 @@ class PeerTest(unittest.TestCase):
             self.assertRaises(OverflowError, a.tick)
             self.assertEqual(a.status.applied, 1)
 
+    def test_connect_before_the_first_event(self):
+        with self.peer(bootstrap=["a"]) as a:
+            self.assertRaises(ValueError, a.step, 0)
+            for wait in (-1, 1 << 32):
+                self.assertRaises(OverflowError, a.step, wait)
+            self.assertRaises(TypeError, a.step, False)
+
+            for timeout in (0, 60001, 1 << 32):
+                self.assertRaises(
+                    ValueError, a.connect, self.root, timeout_ms=timeout
+                )
+            for directory in ("", "a\0b"):
+                self.assertRaises(
+                    ValueError, a.connect, directory, timeout_ms=500
+                )
+
+            tls = path.with_name(f"libquorumkit_transport.{SUFFIX}").is_file()
+            with self.assertRaises(OSError if tls else ImportError):
+                a.connect(self.root / "missing", timeout_ms=500)
+
+            self.advance(a)
+            with self.assertRaisesRegex(RuntimeError, "before the first"):
+                a.connect(self.root, timeout_ms=500)
+            self.assertTrue(a.status.leader_ready)
+
+        self.assertRaises(RuntimeError, a.step)
+
     def test_stop_on_failed_application(self):
         def failed(entry):
             self.assertRaises(RuntimeError, a.close)

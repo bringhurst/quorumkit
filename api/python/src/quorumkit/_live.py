@@ -1,8 +1,8 @@
 """When can B change the sign? Apply each committed entry before replying.
 
-One Peer runs the native Raft driver on the host's thread. The host owns
-its clock, authenticated transport and application state. See Raft §5.3
-and §7 for log replication and snapshots.
+One Peer runs the native Raft driver on the host's thread. Connect it to
+TLS or use your own authenticated transport. See Raft §5.3 and §7 for log
+replication and snapshots.
 """
 
 from __future__ import annotations
@@ -86,9 +86,10 @@ class Peer(Session):
     in order and restore snapshots through their last included position.
     Replay can call both functions. Keep external effects out of them.
 
-    Take requests after opening and after every call. Complete each one
-    with a reply or a timeout. Tick by status.deadline_ms on the same
-    monotonic clock. The default clock uses time.monotonic_ns().
+    Call connect once and step in a loop to use TLS. For a custom
+    transport, take requests after opening and after every call. Complete
+    each one with a reply or a timeout. Tick by status.deadline_ms on
+    the same monotonic clock. The default clock uses time.monotonic_ns().
     """
 
     def __init__(
@@ -215,6 +216,45 @@ class Peer(Session):
                 view.deadline_ms,
                 view.leader_ready,
             )
+
+    def connect(
+        self, directory: str | os.PathLike[str], *, timeout_ms: int
+    ) -> None:
+        """Open the TLS listener before the first event.
+
+        Keep the roster and key separate from the log. Allow 1 to 60000
+        milliseconds per exchange. Leaving the with block closes the listener.
+        """
+        with self._call():
+            path = os.fsencode(directory)
+            if not path or b"\0" in path:
+                raise ValueError("Invalid TLS directory")
+            if not 1 <= uint64(timeout_ms) <= 60000:
+                raise ValueError("Allow 1 to 60000 ms per exchange")
+
+            result = self._lib.quorumkit_raft_peer_connect(
+                self._handle, path, timeout_ms
+            )
+            if result == native.UNAVAILABLE:
+                raise ImportError("Build with QUORUMKIT_BUILD_TRANSPORT=ON")
+            if result == native.CONFIG:
+                raise OSError("Check the TLS roster, keys and provider")
+            if result == native.LISTEN:
+                raise OSError("Cannot bind the local Raft address")
+            if result == native.INVALID:
+                raise RuntimeError("Connect once before the first Raft event")
+            if result != native.OK:
+                self._stop()
+                raise RuntimeError("Raft stopped while opening the listener")
+
+    def step(self, wait_ms: int = 0xFFFFFFFF) -> None:
+        """Wait for a packet or timer and apply any updates. Zero polls."""
+        with self._call():
+            if uint64(wait_ms) > 0xFFFFFFFF:
+                raise OverflowError("Raft wait exceeds 32 bits of milliseconds")
+
+            self._event(self._lib.quorumkit_raft_peer_wait, wait_ms)
+            self._event(self._lib.quorumkit_raft_peer_step)
 
     def tick(self) -> None:
         """Run any timers due on the host clock."""
