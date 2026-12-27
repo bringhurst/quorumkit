@@ -24,6 +24,108 @@ class MembershipTest {
       Simulation.group("orders").voters("a", "b", "c").seed(42);
 
   @Test
+  void aReceiptNamesTheFinalEntryEvenAfterAnotherChange() throws InterruptedException {
+    try (var group = PLAN.open(SUMS);
+        var other = Simulation.group("returns").voters("a").open(SUMS)) {
+      var leader = group.awaitLeader().requireLeadership();
+      var original = leader.readMembership(WAIT);
+      leader.submit(7L);
+      var d = group.startLearner("d");
+
+      var added = leader.addVoterIfCurrent("d", original, WAIT);
+      assertEquals("orders", added.group());
+      assertEquals(leader.term(), added.term());
+      assertEquals(4, added.index());
+      assertEquals(7L, d.readAtLeast(added, WAIT));
+      assertThrows(IllegalArgumentException.class, () -> other.peer("a").readAtLeast(added, WAIT));
+
+      var four = leader.readMembership(WAIT);
+      assertEquals(added.index(), four.configurationIndex());
+      var removed = leader.removeVoterIfCurrent("d", four, WAIT);
+      assertEquals(6, removed.index());
+      assertEquals(leader.term(), removed.term());
+      assertEquals(7L, group.peer("a").readAtLeast(removed, WAIT));
+
+      var again = leader.addVoter("d", WAIT);
+      var latest = leader.readMembership(WAIT);
+      assertEquals(four.voters(), latest.voters());
+      assertEquals(8, again.index());
+      assertEquals(again.index(), latest.configurationIndex());
+      assertEquals(4, added.index());
+
+      var last = leader.removeVoter("d", WAIT);
+      assertEquals(10, last.index());
+      assertEquals(last.index(), leader.readMembership(WAIT).configurationIndex());
+    }
+  }
+
+  @Test
+  void aLeaderCanIssueItsOwnRemovalReceipt() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var first = group.awaitLeader();
+      var leader = first.requireLeadership();
+      var removed = leader.removeVoter(first.localPeer(), WAIT);
+
+      assertEquals(Status.Role.FOLLOWER, first.status().role());
+      assertEquals(leader.term(), removed.term());
+      assertEquals(3, removed.index());
+      assertEquals(removed.index(), first.status().appliedIndex());
+
+      var next = group.awaitLeader().requireLeadership().readMembership(WAIT);
+      assertTrue(next.term() > removed.term());
+      assertFalse(next.voters().contains(first.localPeer()));
+      assertEquals(removed.index(), next.configurationIndex());
+    }
+  }
+
+  @Test
+  void loseLeadershipDuringCatchUp() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var first = group.awaitLeader();
+      var leader = first.requireLeadership();
+      var original = leader.readMembership(WAIT);
+
+      group.isolate(first.localPeer());
+      assertThrows(
+          OutcomeUnknownException.class, () -> leader.addVoterIfCurrent("d", original, WAIT));
+      assertFalse(first.status().leaderReady());
+      assertFalse(first.status().changingVoters());
+
+      var next = group.awaitLeader().requireLeadership();
+      var current = next.readMembership(WAIT);
+      assertTrue(current.term() > original.term());
+      assertEquals(original.voters(), current.voters());
+      assertThrows(RejectedException.class, () -> next.addVoterIfCurrent("d", original, WAIT));
+
+      group.startLearner("d");
+      var added = next.addVoterIfCurrent("d", current, WAIT);
+      assertEquals(next.term(), added.term());
+      assertEquals(added.index(), next.readMembership(WAIT).configurationIndex());
+    }
+  }
+
+  @Test
+  void stopWaitingWhenCatchUpExpires() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var leader = group.awaitLeader().requireLeadership();
+      var original = leader.readMembership(WAIT);
+      long start = group.nowMillis();
+
+      // D never starts. The driver cancels catch-up after ten seconds.
+      assertThrows(
+          OutcomeUnknownException.class,
+          () -> leader.addVoterIfCurrent("d", original, Duration.ofSeconds(30)));
+      assertTrue(group.nowMillis() - start >= 10_000);
+      assertTrue(group.nowMillis() - start < 11_000);
+      assertEquals(original, leader.readMembership(WAIT));
+
+      group.startLearner("d");
+      var accepted = leader.addVoterIfCurrent("d", original, WAIT);
+      assertEquals(3, accepted.index());
+    }
+  }
+
+  @Test
   void sameTermAndSameVotersAfterTwoChanges() throws InterruptedException {
     try (var group = PLAN.open(SUMS)) {
       var replica = group.awaitLeader();
@@ -192,8 +294,14 @@ class MembershipTest {
       assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", before, WAIT));
 
       group.startLearner("d");
-      leader.addVoterIfCurrent("d", after, WAIT);
+      var receipt = leader.addVoterIfCurrent("d", after, WAIT);
       assertEquals(4, leader.readMembership(WAIT).configurationIndex());
+
+      leader.submit(1L);
+      replica.saveSnapshot();
+      assertEquals(5, leader.readMembership(WAIT).configurationIndex());
+      assertEquals(4, receipt.index());
+      assertEquals(3L, replica.readAtLeast(receipt, WAIT));
     }
   }
 

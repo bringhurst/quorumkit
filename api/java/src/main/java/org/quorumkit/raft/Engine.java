@@ -40,6 +40,7 @@ final class Engine<S, C, R> {
   private Transport.Registration registration = () -> {};
   private Runnable cancelTick = () -> {};
   private volatile View<S> view;
+  private long voterChange;
 
   /// Replay the store before binding the network route. A simulation can pass the same native
   /// handle across a restart because it owns the disk outside the lifetime of this engine.
@@ -152,6 +153,13 @@ final class Engine<S, C, R> {
       applied.clear();
       var response = driver.call(loop.now(), op, request);
       accept(response);
+
+      // One event can cancel catch-up and admit a second request for the same learner.
+      // Mark the new attempt before the first caller checks the result.
+      if (op == Op.VOTERS && response.code == 0) {
+        voterChange++;
+      }
+
       waiting.removeIf(Pending::check);
       return response;
     } catch (Throwable failure) {
@@ -444,9 +452,10 @@ final class Engine<S, C, R> {
         Optional.empty());
   }
 
-  void change(long term, Optional<Membership> expected, String peer, boolean add, Duration timeout)
+  CommitPosition change(
+      long term, Optional<Membership> expected, String peer, boolean add, Duration timeout)
       throws InterruptedException {
-    ask(
+    return ask(
         timeout,
         pending -> {
           checkTerm(term);
@@ -480,20 +489,31 @@ final class Engine<S, C, R> {
           pending.admitted = change.code == 0;
           requireSuccess(change);
 
-          return () -> {
-            var status = status();
-            if (!status.changingVoters()
-                && status.appliedIndex() >= status.configurationIndex()
-                && status.oldVoters().isEmpty()
-                && status.voters().size() == target.size()
-                && status.voters().containsAll(target)) {
-              return Optional.of(true);
-            }
-
-            checkTerm(term);
-            return Optional.empty();
-          };
+          long attempt = voterChange;
+          return () -> changed(term, attempt, target);
         });
+  }
+
+  // The joint entry already names the target. Wait for the final entry to apply in the same
+  // term. Removing this leader can make it step down as it commits that entry.
+  private Optional<CommitPosition> changed(long term, long attempt, List<String> target) {
+    var status = status();
+    if (attempt != voterChange || status.term() != term) {
+      throw new IllegalStateException("Another term or voter change started");
+    }
+
+    if (status.changingVoters()
+        || !status.oldVoters().isEmpty()
+        || status.appliedIndex() < status.configurationIndex()) {
+      checkTerm(term);
+      return Optional.empty();
+    }
+
+    if (status.voters().size() != target.size() || !status.voters().containsAll(target)) {
+      throw new IllegalStateException("The voter change stopped before the target applied");
+    }
+
+    return Optional.of(new CommitPosition(config.group, term, status.configurationIndex()));
   }
 
   void transfer(long term, String peer, Duration timeout) throws InterruptedException {
