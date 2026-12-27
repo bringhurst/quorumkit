@@ -178,10 +178,7 @@ public final class RaftFleet {
     for (int i = 0; i < local.size(); i++) {
       var route = local.get(i);
       var group = route.enrolled();
-      long now = millis.getAsLong();
-      long share = (end - now) / (local.size() - i);
-
-      var view = read(route, now + share);
+      var view = read(route, share(end, local.size() - i));
       view.ifPresent(answer -> views.put(group.name(), answer));
 
       var confirmed = view.flatMap(answer -> confirm(group, answer));
@@ -222,6 +219,12 @@ public final class RaftFleet {
     }
 
     return Math.addExact(millis.getAsLong(), timeout.toMillis());
+  }
+
+  // Keep the original deadline even if a host callback runs past it.
+  long share(long end, int waiting) {
+    long now = millis.getAsLong();
+    return now >= end ? end : now + (end - now) / waiting;
   }
 
   Duration remaining(long end) throws InterruptedException {

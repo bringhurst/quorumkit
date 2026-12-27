@@ -132,7 +132,7 @@ move returns the saved report. Check the current leader and the
 
 Use one operator and one reservation book for the window. The report
 and book live in memory. A process crash needs operator review. Leave
-C's files alone. Check its other groups before powering it off.
+C's files alone. [Check all three groups](./window.md) before powering it off.
 
 The host owns the clock and the routes. Give every group a unique
 name. On a live host, use a monotonic clock and keep the approved

@@ -34,7 +34,7 @@ check() {
   local source="${WORK_DIR}/$2.java"
   local classpath="${JAR}"
   case "$1" in
-    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move) classpath+=':build/classes/java/test' ;;
+    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move|window) classpath+=':build/classes/java/test' ;;
     verify|notebook) classpath+=':build/classes/java/test:build/resources/test' ;;
   esac
   shift 2
@@ -107,6 +107,42 @@ EOF
 }
 
 #######################################
+# Only the order book can take a name. Inventory takes a count.
+# Globals:
+#   WORK_DIR, JAR
+# Returns:
+#   Fails if the compiler accepts a name in inventory or refuses it in orders.
+#######################################
+check_group_type() {
+  local source="${WORK_DIR}/Sale.java"
+  local diagnostic="${WORK_DIR}/group-diagnostic"
+  local group
+
+  for group in orders inventory; do
+    cat > "${source}" <<EOF
+import org.quorumkit.raft.Replica;
+
+class Sale {
+  void sell(Replica<String, String, String> orders, Replica<Long, Long, Long> inventory)
+      throws InterruptedException {
+    ${group}.submit("Steve");
+  }
+}
+EOF
+
+    if [[ "${group}" == orders ]]; then
+      javac -proc:none -cp "${JAR}" "${source}"
+    elif javac -proc:none -XDrawDiagnostics -Xdiags:compact -cp "${JAR}" "${source}" \
+        2> "${diagnostic}"; then
+      echo 'The compiler accepted Steve as an inventory count' >&2
+      return 1
+    else
+      grep -Fq 'compiler.misc.inconvertible.types: java.lang.String, java.lang.Long' "${diagnostic}"
+    fi
+  done
+}
+
+#######################################
 # Give the lessons a fresh directory so the restart example owns its disk.
 # Globals:
 #   Sets WORK_DIR for the lessons and the exit trap, JAR and LIBRARY for Java.
@@ -158,6 +194,8 @@ main() {
   check fleet Survey
   check learner Learner "${WORK_DIR}"
   check move Move
+  check window Window
+  check_group_type
   check cover Cover
   check printer Printer
 }
