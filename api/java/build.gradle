@@ -21,6 +21,9 @@ java {
 // Compile the shop's till and instrumentation with their tests. Keep both out of the library.
 sourceSets.test.java.srcDir('examples')
 
+// Keep the Apache server classes off the client and test classpaths.
+sourceSets.create('zookeeper')
+
 // Compare both shop readers against one prediction. Use the C tests' Moon roster and votes.
 processTestResources {
     from('../cpp/examples/observability') {
@@ -35,6 +38,7 @@ processTestResources {
 
 dependencies {
     implementation libs.jackson
+    zookeeperImplementation libs.zookeeper
 
     testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
@@ -43,6 +47,16 @@ dependencies {
     testImplementation platform(libs.opentelemetry.bom)
     testImplementation libs.opentelemetry.api
     testImplementation libs.opentelemetry.sdk.testing
+}
+
+tasks.register('zookeeperInterop', Exec) {
+    group = 'verification'
+    description = 'Exchange Zab packets with Apache ZooKeeper.'
+    dependsOn zookeeperClasses
+
+    workingDir '../..'
+    commandLine './tests/interop/zab/test.sh'
+    doFirst { args sourceSets.zookeeper.runtimeClasspath.asPath }
 }
 
 tasks.withType(Test).configureEach {

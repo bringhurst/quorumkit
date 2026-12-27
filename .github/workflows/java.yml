@@ -39,6 +39,9 @@ jobs:
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
         run: ./gradlew build -Pbpcon=true -Ptransport=true
+      - name: Exchange Zab packets with Apache ZooKeeper
+        working-directory: api/java
+        run: ./gradlew zookeeperInterop
       - name: Run the Java guide after moving the SDK
         working-directory: api/java
         run: |

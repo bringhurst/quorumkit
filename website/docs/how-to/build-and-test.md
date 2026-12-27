@@ -164,6 +164,9 @@ format Java sources, Javadoc examples and guide programs. Import each
 class or static member by name. Keep dependency versions in the
 [catalog](https://github.com/bringhurst/quorumkit/blob/master/api/java/gradle/libs.versions.toml).
 
+In `api/java`, run `./gradlew zookeeperInterop` to [exchange Zab packets](../zab/index.md#try-the-apache-packets)
+with Apache ZooKeeper's Java classes. This check needs Elan and JDK 25.
+
 ## Run with sanitizers
 
 Each CMake build directory has its own Lean artifacts. That lets you keep

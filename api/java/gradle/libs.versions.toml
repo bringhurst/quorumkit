@@ -3,6 +3,7 @@ java = "25"
 jackson = "3.3.1"
 junit = "6.1.3"
 openTelemetry = "1.69.1"
+zookeeper = "3.10.0"
 
 checker = "4.5.0"
 errorProne = "2.54.0"
@@ -31,6 +32,8 @@ checker-processor = { module = "org.checkerframework:checker", version.ref = "ch
 checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checker" }
 errorProne = { module = "com.google.errorprone:error_prone_core", version.ref = "errorProne" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+
+zookeeper = { module = "org.apache.zookeeper:zookeeper", version.ref = "zookeeper" }
 
 [plugins]
 errorProne = { id = "net.ltgt.errorprone", version.ref = "errorPronePlugin" }

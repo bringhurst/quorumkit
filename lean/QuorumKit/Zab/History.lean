@@ -1,4 +1,5 @@
 import QuorumKit.Zab
+import QuorumKit.Zab.History.Packet
 import QuorumKit.Specification.ReplicatedLog
 
 /-!
