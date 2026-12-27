@@ -7,7 +7,7 @@
 
 #include "../../instance.hpp"
 #include "../peer_ids.hpp"
-#include "endpoint.hpp"
+#include "link.hpp"
 
 // A has just learned that B saved the sale. What can leave A now?
 // Collect the driver's updates and calls after each event. The host applies
@@ -48,7 +48,9 @@ struct quorumkit_raft_peer {
   raft::ReplicaView view;
   uint64_t now;
   uint64_t deadline;
+  bool started = false;
   bool stopped = false;
+  std::unique_ptr<raft::peer::Link> link;
   std::string reply;
   std::vector<Update> updates;
   std::vector<raft::peer::Call> calls;
@@ -68,7 +70,7 @@ struct quorumkit_raft_peer {
     updates = endpoint.TakeUpdates();
     calls = endpoint.TakeRequests();
     cursor = 0;
-    pending = !updates.empty() || !calls.empty();
+    pending = !updates.empty() || !calls.empty() || (link && link->HasReply());
   }
 };
 
@@ -80,6 +82,14 @@ Result Check(const quorumkit_raft_peer* peer) {
   }
 
   return peer->stopped ? QUORUMKIT_RAFT_PEER_STOPPED : QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result Ready(const quorumkit_raft_peer* peer) {
+  if (auto result = Check(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+
+  return peer->pending ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
 }
 
 Result Open(const char* group, const char* local, const char* directory, const char* const* voters, size_t count,
@@ -128,17 +138,15 @@ std::error_code Invoke(Event& event) {
 // any effects. Stop on an allocation failure at any point in the event.
 template <typename Event>
 Result Run(quorumkit_raft_peer* peer, uint64_t now, Event event) {
-  if (auto result = Check(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
     return result;
-  }
-  if (peer->pending) {
-    return QUORUMKIT_RAFT_PEER_NEEDS_DRAIN;
   }
   if (now < peer->now) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
 
   try {
+    peer->started = true;
     peer->now = now;
     const auto error = Invoke(event);
     peer->Collect();
@@ -194,6 +202,18 @@ Result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect
     return QUORUMKIT_RAFT_PEER_OK;
   }
 
+  if (peer->link && peer->pending) {
+    // Asking for the next effect acknowledges the last apply. Only now
+    // can the reply and the next batch of requests leave this voter.
+    try {
+      peer->link->Flush(peer->calls);
+      peer->calls.clear();
+    } catch (...) {
+      peer->stopped = true;
+      return QUORUMKIT_RAFT_PEER_STOPPED;
+    }
+  }
+
   if (peer->cursor < peer->updates.size() + peer->calls.size()) {
     const auto& call = peer->calls[peer->cursor - peer->updates.size()];
     ++peer->cursor;
@@ -209,11 +229,8 @@ Result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_pee
   if (!out) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
-  if (auto result = Check(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
     return result;
-  }
-  if (peer->pending) {
-    return QUORUMKIT_RAFT_PEER_NEEDS_DRAIN;
   }
 
   const auto& view = peer->view;
@@ -246,6 +263,61 @@ Result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now, uint6
   return result;
 }
 
+Result quorumkit_raft_peer_connect(quorumkit_raft_peer* peer, const char* directory, uint32_t timeout_ms) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!directory || !*directory || !timeout_ms || timeout_ms > 60000 || peer->started || peer->link) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+#ifdef QUORUMKIT_RAFT_TLS
+  try {
+    return raft::peer::Connect(peer->endpoint.config(), directory, timeout_ms, peer->link);
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+#else
+  return QUORUMKIT_RAFT_PEER_UNAVAILABLE;
+#endif
+}
+
+Result quorumkit_raft_peer_wait(quorumkit_raft_peer* peer, uint64_t now, uint32_t wait_ms) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!peer->link || now < peer->now) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  try {
+    peer->now = now;
+    const auto left = peer->deadline > now ? peer->deadline - now : 0;
+    peer->link->Wait(std::min<uint64_t>(left, wait_ms));
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
+Result quorumkit_raft_peer_step(quorumkit_raft_peer* peer, uint64_t now) {
+  return Run(peer, now, [&] {
+    if (!peer->link) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    // A busy socket must not starve heartbeats. Leave any packet in the
+    // link for the next step when a timer falls due during the wait.
+    if (now >= peer->deadline) {
+      return peer->endpoint.driver().Tick(now);
+    }
+
+    return peer->link->Step(peer->endpoint, now);
+  });
+}
+
 Result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now, const char* sender,
                                    quorumkit_raft_bytes request, quorumkit_raft_bytes* reply) {
   if (!reply || !Name(sender) || !Valid(request, kPacket)) {
@@ -253,6 +325,10 @@ Result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now, cons
   }
 
   auto result = Run(peer, now, [&] {
+    if (peer->link) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
     peer->reply = peer->endpoint.Receive(now, sender, Borrow(request));
     return std::error_code{};
   });
@@ -270,7 +346,7 @@ Result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now, con
   }
 
   return Run(peer, now, [&] {
-    if (ticket.instance != peer->instance || !ticket.number) {
+    if (peer->link || ticket.instance != peer->instance || !ticket.number) {
       return std::make_error_code(std::errc::invalid_argument);
     }
 

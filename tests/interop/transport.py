@@ -87,7 +87,7 @@ def exchange(port: int, group: str, peer: str, request: bytes) -> bytes:
     return result.stdout
 
 
-def check(program: str) -> None:
+def check(program: str, hosts: bool) -> None:
     enroll("a")
     enroll("b")
     enroll("c")
@@ -102,6 +102,10 @@ def check(program: str) -> None:
         Path(peer, "peers").write_text(roster)
         for cert in ("a.pem", "b.pem", "c.pem", "old.pem"):
             Path(peer, cert).write_bytes(Path(cert).read_bytes())
+
+    if hosts:
+        subprocess.run([program], check=True, timeout=15)
+        return
 
     Path("c/peers").write_text(
         f"127.0.0.1 {left} a.pem New York\n127.0.0.1 {right} c.pem London\n"
@@ -153,4 +157,4 @@ def check(program: str) -> None:
 if __name__ == "__main__":
     binary = str(Path(sys.argv[1]).resolve())
     with TemporaryDirectory() as directory, chdir(directory):
-        check(binary)
+        check(binary, sys.argv[2:] == ["--hosts"])

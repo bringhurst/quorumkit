@@ -53,7 +53,7 @@ jobs:
       - name: Check the installed transport against OpenSSL
         run: |
           cmake -S tests/install -B consumer -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sdk" -DTEST_BPCON=ON
-          cmake --build consumer --target installed_transport
+          cmake --build consumer --target installed_transport installed_transport_raft
           ctest --test-dir consumer --output-on-failure --no-tests=error -R '^installed_transport'
       - name: Run the Python and Rust voter groups against the same SDK
         run: |

@@ -1,0 +1,185 @@
+#include <cassert>
+#include <chrono>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+
+#include "quorumkit/raft/peer.hpp"
+#include "quorumkit/transport.h"
+
+// Can the leader commit with one missing route? Run A from C++ and B
+// through the C interface. Give both voters the same two routes. Leave C
+// in the voter list. See Raft, sections 5.2, 5.3 and 7.
+namespace {
+
+using namespace std::chrono_literals;
+using quorumkit::raft::AppliedData;
+using quorumkit::raft::Peer;
+
+const char kGroup[] = "night shift";
+const char kA[] = "New York";
+const char kB[] = "London";
+const char* const kVoters[] = {kA, kB, "no route"};
+const std::string kOrder("a\0\xff", 3);
+
+template <class Error, class Call>
+void Refuses(Call call) {
+  try {
+    call();
+    assert(false);
+  } catch (const Error&) {
+  }
+}
+
+void Sale() {
+  AppliedData sale{};
+  auto apply = [&](AppliedData order) { sale = std::move(order); };
+  auto a = Peer::Create({kGroup, kA, "left", apply}, {std::begin(kVoters), std::end(kVoters)}, 0);
+  Refuses<std::invalid_argument>([&] { a.Step(0ms); });
+  Refuses<std::invalid_argument>([&] { a.Connect("a", 0ms); });
+  Refuses<std::invalid_argument>([&] { a.Connect("a", 60001ms); });
+  Refuses<std::invalid_argument>([&] { a.Connect(kOrder, 1s); });
+  Refuses<std::runtime_error>([&] { a.Connect("b", 1s); });
+
+  a.Connect("a", 1s);
+  Refuses<std::logic_error>([&] { a.Connect("a", 1s); });
+  Refuses<std::invalid_argument>([&] { a.Step(-1ms); });
+  Refuses<std::invalid_argument>([&] { a.Step(std::chrono::milliseconds(1ULL << 32)); });
+  std::thread other([&] { Refuses<std::logic_error>([&] { a.Step(0ms); }); });
+  other.join();
+
+  quorumkit_raft_peer* b;
+  assert(quorumkit_raft_peer_create(kGroup, kB, "right", kVoters, 3, 10, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_wait(b, 10, 0) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_connect(b, "a", 1000) == QUORUMKIT_RAFT_PEER_CONFIG);
+  assert(quorumkit_raft_peer_connect(b, "b", 1000) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_wait(b, 9, 0) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_step(b, 9) == QUORUMKIT_RAFT_PEER_INVALID);
+
+  // The first step reaches A's election deadline. B's clock stays put.
+  a.Step();
+  assert(a.TakeRequests().empty());
+  quorumkit_raft_effect update{};
+  auto step = [&] {
+    a.Step(1ms);
+    assert(a.TakeRequests().empty());
+    assert(quorumkit_raft_peer_wait(b, 10, 1) == QUORUMKIT_RAFT_PEER_OK);
+    assert(quorumkit_raft_peer_step(b, 10) == QUORUMKIT_RAFT_PEER_OK);
+    return quorumkit_raft_peer_next(b, &update);
+  };
+
+  while (!a.GetStatus().leader_ready) {
+    assert(step() == QUORUMKIT_RAFT_PEER_EMPTY);
+  }
+
+  const auto position = a.Propose(a.GetStatus().term, kOrder);
+  auto result = step();
+  while (result == QUORUMKIT_RAFT_PEER_EMPTY) {
+    result = step();
+  }
+  assert(result == QUORUMKIT_RAFT_PEER_OK);
+
+  assert(sale.data == kOrder && sale.position.term == position.term && sale.position.index == position.index);
+  assert(update.kind == QUORUMKIT_RAFT_APPLY);
+  assert(update.position.term == position.term && update.position.index == position.index);
+  assert(std::string_view(reinterpret_cast<const char*>(update.bytes.data), update.bytes.size) == kOrder);
+  assert(quorumkit_raft_peer_wait(b, 10, 0) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(quorumkit_raft_peer_step(b, 10) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(quorumkit_raft_peer_next(b, &update) == QUORUMKIT_RAFT_PEER_EMPTY);
+  assert(quorumkit_raft_peer_next(b, &update) == QUORUMKIT_RAFT_PEER_EMPTY);
+
+  assert(quorumkit_raft_peer_snapshot(b, 10, update.bytes) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_peer_close(b);
+
+  AppliedData copy{};
+  auto update_copy = [&](AppliedData entry) { copy = std::move(entry); };
+  auto recovered = Peer::Reopen({kGroup, kB, "right", update_copy, update_copy});
+  assert(copy.data == kOrder && copy.position.index == position.index);
+  recovered.Connect("b", 1s);
+
+  const auto next = a.Propose(a.GetStatus().term, {});
+  while (recovered.GetStatus().applied < next.index) {
+    a.Step(1ms);
+    recovered.Step(1ms);
+  }
+
+  assert(sale.data.empty() && sale.position.index == next.index);
+  assert(copy.data.empty() && copy.position.index == next.index);
+}
+
+// Give A its own transport so we can see exactly which replies leave B.
+void FailedApply() {
+  struct Failed {};
+  auto a = Peer::Create({kGroup, kA, "caller", [](AppliedData) {}}, {kA, kB}, 0);
+  auto b = Peer::Create({kGroup, kB, "server", [](AppliedData) { throw Failed{}; }}, {kA, kB});
+  b.Connect("b", 1s);
+
+  quorumkit_transport* raw;
+  assert(quorumkit_transport_open(kGroup, kA, "a", 1000, &raw) == QUORUMKIT_TRANSPORT_OK);
+  std::unique_ptr<quorumkit_transport, decltype(&quorumkit_transport_close)> network(raw, quorumkit_transport_close);
+  auto duplicate = Peer::Create({kGroup, kA, "duplicate", [](AppliedData) {}}, {kA, kB});
+  Refuses<std::runtime_error>([&] { duplicate.Connect("a", 1s); });
+
+  auto call = [&](const std::string& packet) {
+    uint64_t number;
+    const auto* data = reinterpret_cast<const uint8_t*>(packet.data());
+    assert(quorumkit_transport_send(raw, kB, data, packet.size(), &number) == QUORUMKIT_TRANSPORT_OK);
+    return number;
+  };
+
+  auto answer = [&](uint64_t number) {
+    quorumkit_transport_event event;
+    auto result = quorumkit_transport_next(raw, 1, &event);
+    while (result == QUORUMKIT_TRANSPORT_IDLE) {
+      b.Step(1ms);
+      result = quorumkit_transport_next(raw, 1, &event);
+    }
+
+    assert(result == QUORUMKIT_TRANSPORT_OK);
+    assert(event.number == number && event.peer == std::string_view(kB));
+    return event;
+  };
+
+  assert(answer(call("bad packet")).kind == QUORUMKIT_TRANSPORT_LOST);
+  auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  Refuses<std::logic_error>([&] { a.Connect("a", 1s); });
+
+  auto exchange = [&] {
+    auto requests = a.TakeRequests();
+    assert(requests.size() == 1);
+    const auto& request = requests.front();
+    Refuses<std::invalid_argument>([&] { (void)b.Receive(kA, request.data); });
+    Refuses<std::invalid_argument>([&] { b.Complete(request.ticket, kA, {}); });
+
+    const auto reply = answer(call(request.data));
+    assert(reply.kind == QUORUMKIT_TRANSPORT_REPLY);
+    a.Complete(request.ticket, kB, {reinterpret_cast<const char*>(reply.data), reply.size}, now);
+  };
+
+  exchange();  // Pre-vote.
+  exchange();  // Vote.
+  exchange();  // Opening entry.
+  const auto order = a.Propose(a.GetStatus().term, kOrder, now);
+  exchange();
+  assert(a.GetStatus().applied == order.index && b.GetStatus().applied < order.index);
+
+  now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  Refuses<Failed>(exchange);
+  Refuses<Peer::Stopped>([&] { b.Step(0ms); });
+
+  quorumkit_transport_event lost;
+  assert(quorumkit_transport_next(raw, 2000, &lost) == QUORUMKIT_TRANSPORT_OK);
+  assert(lost.kind == QUORUMKIT_TRANSPORT_LOST);
+}
+
+}  // namespace
+
+int main() {
+  Sale();
+  FailedApply();
+}

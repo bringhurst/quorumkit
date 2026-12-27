@@ -19,6 +19,9 @@ typedef enum {
   QUORUMKIT_RAFT_PEER_NOT_LEADER,   // The peer refused this proposal.
   QUORUMKIT_RAFT_PEER_NEEDS_DRAIN,  // Finish the previous event first.
   QUORUMKIT_RAFT_PEER_STOPPED,      // Close the peer. A sale may have committed.
+  QUORUMKIT_RAFT_PEER_UNAVAILABLE,  // This SDK was built without the TLS transport.
+  QUORUMKIT_RAFT_PEER_CONFIG,       // Check the roster, keys and TLS provider.
+  QUORUMKIT_RAFT_PEER_LISTEN,       // Cannot bind the local address.
 } quorumkit_raft_peer_result;
 
 typedef struct {
@@ -82,6 +85,21 @@ quorumkit_raft_peer_result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, u
 quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
                                                       quorumkit_raft_bytes command, quorumkit_raft_log_position* out);
 
+// To use the SDK transport, connect after draining the open and before
+// the first driver event. The peer owns the listener until close. Use a
+// separate directory for the TLS roster and keys. Allow 1 to 60000 ms
+// per exchange. See quorumkit/transport.h for the directory layout.
+quorumkit_raft_peer_result quorumkit_raft_peer_connect(quorumkit_raft_peer* peer, const char* directory,
+                                                       uint32_t timeout_ms);
+
+// Wait for a packet or the next timer for at most wait_ms. Zero polls.
+// Sample the monotonic clock again for step. Then call next through EMPTY.
+// Connected voters handle SEND and replies after the last application
+// update. Close on a failed apply to withhold the reply.
+quorumkit_raft_peer_result quorumkit_raft_peer_wait(quorumkit_raft_peer* peer, uint64_t now_ms, uint32_t wait_ms);
+quorumkit_raft_peer_result quorumkit_raft_peer_step(quorumkit_raft_peer* peer, uint64_t now_ms);
+
+// For a host transport, leave the voter disconnected and handle SEND.
 // Authenticate each sender against the roster before delivery. Take its
 // name from the connection. Borrow packets up to 68 MiB for this call.
 // Complete each SEND once with the destination's reply or zero bytes on

@@ -370,6 +370,11 @@ and the protocols and proofs in `lean/QuorumKit/`.
   voter on its opening thread. `Drain` applies entries before `Receive`
   returns a reply. Run `raft_peer_cpp` to break B's sign during apply,
   reopen its directory and try the same heartbeat again.
+  With `QUORUMKIT_BUILD_TRANSPORT=ON`, `peer/link.cpp` pairs each
+  TLS call with a Raft ticket. Wait for a packet, sample the clock
+  again and run one step. Send the reply only when the host asks
+  for the effect after the last update. Check `raft_tls` with C down
+  and B restarting from a snapshot.
 - `api/python/examples/till.py` takes two sales through that crash. Keep
   `api/python/src/quorumkit/raft.py` focused on the caller. Each voter
   runs the same rule on its own state after the native call. Stop the group
