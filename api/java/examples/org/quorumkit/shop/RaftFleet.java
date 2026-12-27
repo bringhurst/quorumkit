@@ -79,6 +79,16 @@ public final class RaftFleet {
       hosts = List.copyOf(hosts);
       reports = List.copyOf(reports);
       steps = List.copyOf(steps);
+
+      if (steps.stream().map(step -> step.advice().group().name()).distinct().count()
+          != steps.size()) {
+        throw new IllegalArgumentException("Choose one step per group");
+      }
+    }
+
+    /// Approve just this move. The operator chooses a fresh peer ID on the proposed host.
+    public Approval approve(String group, String learner, int losses) {
+      return new Approval(this, forGroup(group), learner, losses);
     }
 
     public List<String> explain() {
@@ -155,12 +165,11 @@ public final class RaftFleet {
   /// Divide the remaining time among the groups still waiting. A quick answer leaves more time for
   /// the next group. A missing leader leaves that group's move on hold.
   public Survey inspect(String host, Duration timeout) throws InterruptedException {
-    if (hosts.stream().noneMatch(machine -> machine.name().equals(host))
-        || timeout.toMillis() < 1) {
-      throw new IllegalArgumentException("Choose a known host and at least one millisecond");
+    if (hosts.stream().noneMatch(machine -> machine.name().equals(host))) {
+      throw new IllegalArgumentException("Choose a known host");
     }
 
-    long end = Math.addExact(millis.getAsLong(), timeout.toMillis());
+    long end = deadline(timeout);
     var local =
         routes.stream().filter(route -> route.enrolled().voters().containsKey(host)).toList();
     var groups = new ArrayList<Group>();
@@ -182,7 +191,18 @@ public final class RaftFleet {
     return new Survey(host, hosts, groups, views);
   }
 
-  private Optional<Membership> read(Route route, long end) throws InterruptedException {
+  List<Host> hosts() {
+    return hosts;
+  }
+
+  Optional<Route> route(Group group) {
+    return routes.stream()
+        .filter(route -> route.enrolled().name().equals(group.name()))
+        .filter(route -> route.enrolled().voters().equals(group.voters()))
+        .findFirst();
+  }
+
+  Optional<Membership> read(Route route, long end) throws InterruptedException {
     try {
       var replica = route.leader().find(remaining(end));
       if (!route.enrolled().name().equals(replica.group())) {
@@ -196,7 +216,15 @@ public final class RaftFleet {
     }
   }
 
-  private Duration remaining(long end) throws InterruptedException {
+  long deadline(Duration timeout) {
+    if (timeout.toMillis() < 1) {
+      throw new IllegalArgumentException("Allow at least one millisecond");
+    }
+
+    return Math.addExact(millis.getAsLong(), timeout.toMillis());
+  }
+
+  Duration remaining(long end) throws InterruptedException {
     if (Thread.currentThread().isInterrupted()) {
       throw new InterruptedException("Stopped checking the voter lists");
     }
@@ -209,7 +237,7 @@ public final class RaftFleet {
     return Duration.ofMillis(left);
   }
 
-  private static Optional<Version> confirm(Group group, Membership view) {
+  static Optional<Version> confirm(Group group, Membership view) {
     if (!view.stable()
         || !group.name().equals(view.group())
         || !Set.copyOf(group.voters().values()).equals(Set.copyOf(view.voters()))) {
