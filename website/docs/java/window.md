@@ -13,14 +13,16 @@ Which disks will she use?
 Run the three groups in one JVM on a shared virtual clock. Save
 `Window.java` in `api/java/` and follow the [Java setup](./first-order.md#open-for-business).
 The shop builds [FleetRun][run] with the other examples in the test classes.
+Give Ada a fresh directory for her copy of the plan.
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Window.java
+  -cp build/libs/quorumkit-all.jar:build/classes/java/test Window.java "$(mktemp -d)"
 ```
 
 ```java
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,7 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
+import org.quorumkit.shop.ApprovedPlan;
 import org.quorumkit.shop.FleetRun;
 import org.quorumkit.shop.Placement.Host;
 import org.quorumkit.shop.RaftFleet;
@@ -37,7 +40,7 @@ import org.quorumkit.shop.SpareSlots;
 import org.quorumkit.shop.SpareSlots.Conditions;
 import org.quorumkit.shop.SpareSlots.Spare;
 
-void main() throws InterruptedException {
+void main(String[] args) throws Exception {
   var network = new SimulatedNetwork();
   var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
   var total = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
@@ -78,7 +81,12 @@ void main() throws InterruptedException {
             plan.approve("inventory", "4", 1),
             plan.approve("orders", "4", 1),
             plan.approve("receipts", "s", 1));
-    var run = new FleetRun(slots, plan, approved);
+
+    var file = Path.of(args[0], "sunday");
+    var key = ApprovedPlan.save(file, 7, plan, approved);
+
+    var saved = ApprovedPlan.open(file, key);
+    var run = new FleetRun(slots, saved.plan(), saved.approvals());
     var ready = new Conditions(Set.of("a", "b", "c", "d", "e", "f"), List.of());
 
     orders.awaitLeader().submit("Steve");
@@ -108,7 +116,9 @@ void main() throws InterruptedException {
 
     stock.healNetwork();
     var view = stock.awaitLeader().requireLeadership().readMembership(wait);
-    IO.println("Inventory voters: " + view.voters());
+    var before = saved.plan().forGroup("inventory").membership().orElseThrow();
+    IO.println("Inventory at approval: " + before.voters());
+    IO.println("Inventory now: " + view.voters());
   }
 }
 ```
@@ -122,7 +132,8 @@ orders: DONE at CHECK_THREE
 receipts: DONE at CHECK_THREE
 Last sale on D: Steve
 Print count on D: 1
-Inventory voters: [1, 2, 3]
+Inventory at approval: [1, 2, 3]
+Inventory now: [1, 2, 3]
 ```
 
 ## Why is F still empty?
@@ -162,4 +173,30 @@ The host owns every replica. Use a monotonic clock on a live host.
 Charge disk setup and probes to the time left. A slow callback can
 use up the next group's time.
 
+## What did Ada approve?
+
+Ada keeps a separate maintenance ticket. It names the plan `sunday`,
+its generation `7` and the SHA3-512 digest of [the file][saved]. Give
+new work a fresh generation. Record the whole key on the ticket before
+starting the first move. This program keeps the key in a local variable.
+
+The file holds the inventory, probe reports, original voter lists,
+planned moves and reasons to wait. For each approval, it records the learner,
+failure margin and both voter lists Ada expects to see during the move.
+The key, group and stage name one operation. Try changing the generation in the
+key before `open`. Which groups start a learner?
+
+Use a trusted directory on a filesystem that can sync files and
+folders. The shop writes a new file and syncs its directory before
+returning the key. Check the ticket if the file is missing, damaged
+or already in use. The digest helps spot a file mix-up. The operator
+controls who can approve work.
+
+Reopening the plan tells us what Ada wanted. To learn what committed,
+ask each leader for a fresh [membership read](./membership.md). A
+fourth voter could belong to another move. Check the receipts and
+[D's disk](./learner.md) before taking action. Never rerun the plan
+just because the operator's machine restarted.
+
 [run]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/FleetRun.java
+[saved]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ApprovedPlan.java

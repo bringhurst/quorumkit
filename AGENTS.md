@@ -448,6 +448,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   both changes with another operator and lose each reply in turn.
   `FleetRun.java` splits the time left among the approved groups. Run
   `FleetRunTest` to stall inventory and check the other two receipts.
+  `ApprovedPlan.java` saves the plan and the operator's choices. Keep
+  its key on a separate ticket. Run `ApprovedPlanTest` to swap two
+  files with the same plan name and generation.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.

@@ -194,7 +194,7 @@ main() {
   check fleet Survey
   check learner Learner "${WORK_DIR}"
   check move Move
-  check window Window
+  check window Window "${WORK_DIR}"
   check_group_type
   check cover Cover
   check printer Printer
