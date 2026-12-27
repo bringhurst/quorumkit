@@ -89,7 +89,7 @@ D can take C's place in the east. The planner tries groups in name
 order and picks the first eligible host by name. It counts each free
 slot once per plan. A second plan starts from the same inventory.
 
-For each group, get a [membership read](./membership.md) from its leader.
+[Ask the leaders](./fleet.md) for a [membership read](./membership.md) in each group.
 If `stable()` is true, match the voter IDs against your inventory and
 save the term and configuration index in `Version`. Leave it empty for
 a local view or a change in flight. Keep the original membership with
