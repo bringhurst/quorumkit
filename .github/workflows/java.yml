@@ -61,6 +61,8 @@ jobs:
           test -f "$RUNNER_TEMP/sdk/lib/libquorumkit_transport.so"
           ./api/python/test.sh "$RUNNER_TEMP/sdk/lib"
           ./api/rust/test.sh "$RUNNER_TEMP/sdk/lib"
+      - name: Run each mix of three languages in one Raft group
+        run: ./tests/interop/raft/test.sh "$RUNNER_TEMP/sdk" consumer
       - name: Pass two ABD disks between all five languages
         run: ./tests/interop/abd/test.sh "$RUNNER_TEMP/sdk"
       - name: Save test and analysis reports

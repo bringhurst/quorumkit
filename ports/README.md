@@ -69,8 +69,9 @@ or use the [braft packet driver](../compat/braft/docs/index.md), replace
 ```
 
 For a live voter, include `quorumkit/raft/peer.h` and link the shared
-library. Give each voter its own directory. The [three-process example](../website/docs/api/c.md#three-voters-in-separate-processes)
-uses a private pipe for each voter.
+library. Give each voter its own directory and connect your transport.
+For the [three-process example](../website/docs/api/c.md#three-voters-in-separate-processes),
+build the SDK from source with braft and TLS enabled.
 
 ```cmake
 find_package(QuorumKit CONFIG REQUIRED)

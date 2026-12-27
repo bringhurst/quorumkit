@@ -65,15 +65,22 @@ repository root, run `./api/python/test.sh build/sdk/lib` and
 `./api/rust/test.sh build/sdk/lib` with the SDK from either guide.
 Both scripts use `tests/install/guide.sh` to match each program to its
 source and expected output. They run the examples from the packaged
-wheel and crate. Use the same SDK for all four three-process runs.
+wheel and crate.
 
 ### Run the Java guide
 
 With the [Java build tools](docs/java/first-order.md#open-for-business)
-and Python 3.11 or newer, run `cd ../api/java && ./gradlew build && ./test-guide.sh`
+and the [TLS tools](docs/java/first-order.md#three-voters-in-separate-processes),
+run `cd ../api/java && ./gradlew build -Ptransport=true && ./test-guide.sh`
 from `website/`. The script pairs `java` and `text` blocks in page order.
-Add a check for each new program. `check_processes` runs the second program
-on the Java page in three JVMs and checks all three local reads.
+Add a check for each new program. With TLS enabled, `check_processes` runs
+the second program in three JVMs and checks all three local reads.
+
+To mix the five languages, [move the Java SDK](docs/how-to/package.md#will-the-java-bridge-find-the-driver)
+with TLS enabled. Build `peer_c` and `peer_cpp` from `tests/install`
+against that SDK. From the repository root, run
+`./tests/interop/raft/test.sh "$sdk" "$consumer"` with the SDK directory
+and the consumer build directory. Each group uses three languages.
 
 ## Add a page
 

@@ -86,6 +86,11 @@ mv "$shop/stage" "$shop/sdk"
 ./test-guide.sh "$shop/sdk"
 ```
 
+For a [group of JVMs](../java/first-order.md#three-voters-in-separate-processes),
+add `-Ptransport=true` to `./gradlew build` above. That puts
+`libquorumkit_transport` in the SDK and runs the three-voter example
+in `test-guide.sh`.
+
 The guide runs the sales, restarts and reads with the moved libraries.
 Pack the whole SDK for a host with the same platform and dependencies.
 To try [Moon.java](../java/first-order.md) with this copy, run:

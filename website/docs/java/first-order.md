@@ -82,27 +82,26 @@ Run it again. Each run starts with a fresh log in memory.
 ## Three voters in separate processes
 
 Can all three cashiers see Steve after a single sale? Start one JVM for
-each of `a`, `b` and `c`. Give each the same voter list and a directory
-of its own. Save this as `MoonPeer.java`.
+each of `a`, `b` and `c`. Each voter gets a log directory, a TLS
+directory and the same voter list. Save this as `MoonPeer.java`.
 
 ```java
-import java.io.FileDescriptor;
-import java.io.FileOutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.shop.PipeTransport;
+import org.quorumkit.raft.Transport;
 
 void main(String[] args) throws Exception {
   var names = StateMachine.returningNewState("Moon", Codec.utf8(), (oldName, newName) -> newName);
-  var group = Raft.group("moon").localPeer(args[0]).directory(Path.of(args[1]));
+  var tls = Transport.tls(Path.of(args[2]), Duration.ofMillis(500));
+  var group = Raft.group("moon").localPeer(args[0]).directory(Path.of(args[1])).transport(tls);
+  var running = Path.of(args[3]);
   var wait = Duration.ofSeconds(10);
 
-  try (var out = new FileOutputStream(FileDescriptor.out);
-      var pipes = new PipeTransport(args[0], System.in, out);
-      var replica = group.transport(pipes).bootstrap("a", "b", "c").open(names)) {
+  try (var replica = group.bootstrap("a", "b", "c").open(names)) {
     replica.awaitAppliedAfter(0, wait);
 
     if (replica.status().leaderReady()) {
@@ -115,21 +114,21 @@ void main(String[] args) throws Exception {
       index = replica.status().appliedIndex();
     }
 
-    pipes.report(replica.readLocal());
+    IO.println(replica.readLocal());
+    while (Files.exists(running)) {
+      Thread.sleep(Duration.ofMillis(50));
+    }
   }
 }
 ```
 
-Run this from `api/java/` with Python 3.11 or newer. Gradle built the
-shop's [pipe transport][pipes] in `build/classes/java/test`. The
-[launcher](../raft/processes.md) passes the voter name and directory as
-`args[0]` and `args[1]`. It connects the JVMs with private pipes on this
-machine and removes the directories on exit.
+Install Boost 1.83 or newer, OpenSSL 3.5 or newer with its command line
+tools and Python 3.11 or newer. Run this from `api/java/`:
 
 ```sh
-python3 ../python/examples/cluster.py java --enable-native-access=ALL-UNNAMED \
-  -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test MoonPeer.java
+./gradlew build -Ptransport=true
+python3 ../python/examples/voters.py java --enable-native-access=ALL-UNNAMED \
+  -Djava.library.path=build/native -cp build/libs/quorumkit-all.jar MoonPeer.java
 ```
 
 ```text
@@ -138,11 +137,21 @@ b: Steve
 c: Steve
 ```
 
+The [launcher](../raft/processes.md) passes the voter name, log directory,
+TLS directory and run file in that order. It creates temporary keys for
+this run. The JVMs talk directly to one another over TLS. They share
+one machine and lose power together.
+
 The first wait gives the group time to elect a leader and apply its
 opening entry. The leader submits *Steve*. Two voters can commit the
 sale. The third may hear about it on the next heartbeat. Each cashier
-checks its own sign with `readLocal()`. The launcher waits for all
-three reports, prints them in voter order and stops the group.
+checks its own sign with `readLocal()`. The replica keeps serving while
+the main thread waits. After all three reports, the launcher removes
+the run file. Each replica closes its listener on the way out.
+
+For separate hosts, [enroll each voter](../how-to/build-and-test.md#connect-two-peers-over-tls)
+under its Raft name. Keep its private key on that host. A listener
+failure can leave a new log on disk. Check the cause and reopen the log.
 
 ## How many times do we print the receipt?
 
@@ -169,4 +178,3 @@ under `org.quorumkit.internal`. Keep the native access flag and point
 - [Time an order](./telemetry.md) and count the packets it took.
 
 [machine]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/machine/StateMachine.java
-[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/PipeTransport.java
