@@ -1,4 +1,5 @@
 import QuorumKit.Paxos.History.Ballot
+import QuorumKit.Paxos.History.Mask
 import QuorumKit.Paxos.History.Prepare
 import QuorumKit.Paxos.Native.Fast
 
@@ -68,6 +69,19 @@ theorem prepared {α : Type} {size prepares classic fast round : UInt64} {rows :
   change prepares.toNat ≤ (Native.group size prepares classic).count (rows.map Promise.peer)
   rw [count_rows counts distinct members, List.length_map, enough.mp full]
   exact Nat.le_refl _
+
+/-- In a split round the host builds one mask per command. Once it
+has matched the votes, the learner needs just the mask and round. -/
+theorem learned_mask {α : Type} [DecidableEq α] {size prepares classic fast : UInt64}
+    {proposal : Vote α} {answers : List (Peer × Vote α)} (small : size.toNat ≤ 64)
+    (members : supporters proposal answers ⊆ (Native.Fast.rules size prepares classic fast).classic.peers) :
+    let q := Native.Fast.rules size prepares classic fast
+    Native.Fast.learned q proposal.ballot (replyMask (supporters proposal answers)) =
+      q.learned proposal answers := by
+  have matching (peers : List Peer) (v : Vote Unit) : supporters v (peers.map (·, v)) = peers := by
+    simp [supporters, List.filterMap_map, Function.comp_def]
+
+  simp only [Native.Fast.learned, Quorums.learned, matching, count_mask (roster_fits small) members]
 
 /-- Model the C caller's lookup. The row number indexes the array in
 arrival order. It need not be the peer's number. -/

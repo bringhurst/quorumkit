@@ -112,6 +112,13 @@ counting one row per sender gives the same quorum as looking up
 each member in the table. The host has to assemble complete replies
 from distinct voters for the same ballot.
 
+Now count the votes in one slot. C sets bit 2 for its own vote. B
+answers twice. Both replies set bit 1. The mask is `4 + 2 = 6`.
+[`learned_mask`][mask] shows that checking those bits gives the same
+answer as looking for each voter in the replies. Run
+`lake build HistoryTests.Takeover` to see why the cashier still has
+to wait for slot one before printing slot two.
+
 The model assumes honest peers, authentic messages, one owner per disk
 and recovery of a complete image. It allows delivery of any earlier
 saved evidence. The C++ tests compare particular runs. The host still
@@ -132,6 +139,7 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [numbering]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Ballot.lean
 [owner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ballot.lean
 [prepare-table]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Prepare.lean
+[mask]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Mask.lean
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Acceptor.lean
 [selection]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Selection.lean
 [agreement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Agreement.lean

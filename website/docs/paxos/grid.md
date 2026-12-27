@@ -67,6 +67,12 @@ Then E takes over at ballot 5. E draws Bo. Ask DEF for promises and
 look at the vote E reports to itself. E has to propose Ada. Now CF
 can choose Ada without either of the first two votes on its disks.
 
+What if F sends the same promise twice? E has bits 4 and 5. It still
+needs bit 3 for D. [`family_prepared_mask`][masks] checks the bits
+against the names on the promises. `family_learned_mask` does the
+same for votes. B and E set bits 1 and 4, giving `2 + 16 = 18`.
+That completes a column.
+
 [Follow the saves][family-proof] into `Family.Run.protects`. Every
 accept comes from an owner who saved the proposal. Each prepare
 reports real disk images. E's promise links the second proposal to the
@@ -129,6 +135,7 @@ for each slot. `select_family_command` in [the lookup proof][family-lookup]
 checks that copying from that peer gives the proposed command. Destroy
 the handle on the same thread when the group closes.
 
+[masks]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Mask.lean
 [family-recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/FamilyRecovery.lean
 [grid-c]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/grid.c
 [families-c]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h
