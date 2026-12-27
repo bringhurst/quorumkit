@@ -22,6 +22,10 @@ typedef enum {
   QUORUMKIT_RAFT_PEER_UNAVAILABLE,  // This SDK was built without the TLS transport.
   QUORUMKIT_RAFT_PEER_CONFIG,       // Check the roster, keys and TLS provider.
   QUORUMKIT_RAFT_PEER_LISTEN,       // Cannot bind the local address.
+  QUORUMKIT_RAFT_PEER_BUSY,         // Finish earlier work before trying again.
+  QUORUMKIT_RAFT_PEER_STALE,        // Read the membership again.
+  QUORUMKIT_RAFT_PEER_PENDING,      // Keep driving the voter and check again.
+  QUORUMKIT_RAFT_PEER_UNKNOWN,      // An admitted change may have committed.
 } quorumkit_raft_peer_result;
 
 typedef struct {
@@ -58,6 +62,39 @@ typedef struct {
   bool leader_ready;
 } quorumkit_raft_peer_view;
 
+typedef struct {
+  const char* const* names;
+  size_t count;
+} quorumkit_raft_peer_names;
+
+// The applied lists can still require two majorities when the leader
+// already has the final list on disk. The target names its current goal,
+// including any learners waiting to catch up (Raft, section 6).
+typedef struct {
+  const char* group;
+  uint64_t term;
+  uint64_t applied;
+  uint64_t configuration_index;  // Last applied voter entry or snapshot base.
+  quorumkit_raft_peer_names voters;
+  quorumkit_raft_peer_names old_voters;
+  quorumkit_raft_peer_names target;
+} quorumkit_raft_membership;
+
+typedef struct {
+  uint64_t instance;
+  uint64_t number;
+} quorumkit_raft_membership_read;
+
+typedef struct {
+  uint64_t instance;
+  uint64_t number;
+} quorumkit_raft_voter_change;
+
+typedef struct {
+  const char* group;
+  quorumkit_raft_log_position position;
+} quorumkit_raft_voter_receipt;
+
 // Open one voter on the calling thread. Use and close it on that thread.
 // Use a private directory per voter. Create once with 1 to 512 distinct
 // voters including local. Reopen reads the saved identity and voters.
@@ -66,6 +103,13 @@ typedef struct {
 quorumkit_raft_peer_result quorumkit_raft_peer_create(const char* group, const char* local, const char* directory,
                                                       const char* const* voters, size_t count, uint64_t now_ms,
                                                       quorumkit_raft_peer** out);
+
+// Start a new learner with no votes. Give it its own store and route.
+// Reopen the same directory after a restart, including during catch-up.
+quorumkit_raft_peer_result quorumkit_raft_peer_join_as_learner(const char* group, const char* local,
+                                                               const char* directory, uint64_t now_ms,
+                                                               quorumkit_raft_peer** out);
+
 quorumkit_raft_peer_result quorumkit_raft_peer_reopen(const char* group, const char* local, const char* directory,
                                                       uint64_t now_ms, quorumkit_raft_peer** out);
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer);
@@ -84,6 +128,34 @@ quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer
 quorumkit_raft_peer_result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, uint64_t now_ms);
 quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
                                                       quorumkit_raft_bytes command, quorumkit_raft_log_position* out);
+
+// Ask the leader for a fresh view. Drain the event and drive the peer
+// while check_membership returns PENDING. Checking again returns the
+// same answer. Each new read replaces the previous read. Copy names
+// and arrays before the next read or close.
+quorumkit_raft_peer_result quorumkit_raft_peer_read_membership(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                               uint64_t term, quorumkit_raft_membership_read* read);
+quorumkit_raft_peer_result quorumkit_raft_peer_check_membership(quorumkit_raft_peer* peer,
+                                                                quorumkit_raft_membership_read read,
+                                                                quorumkit_raft_membership* out);
+
+// Start one change from a stable view. Let the new learner catch up.
+// Both calls check the approved group, term, configuration index and voters
+// when reserving the change. Drain the event even on refusal.
+quorumkit_raft_peer_result quorumkit_raft_peer_add_voter(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                         const quorumkit_raft_membership* expected, const char* learner,
+                                                         quorumkit_raft_voter_change* change);
+quorumkit_raft_peer_result quorumkit_raft_peer_remove_voter(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                            const quorumkit_raft_membership* expected,
+                                                            const char* voter, quorumkit_raft_voter_change* change);
+
+// Keep driving the peer while PENDING. OK names the final applied entry.
+// Copy the group before close. The next admitted change replaces this
+// receipt. On UNKNOWN or a caller timeout, read membership on the current
+// leader before taking further action. Stopping the wait leaves Raft running.
+quorumkit_raft_peer_result quorumkit_raft_peer_check_change(quorumkit_raft_peer* peer,
+                                                            quorumkit_raft_voter_change change,
+                                                            quorumkit_raft_voter_receipt* out);
 
 // To use the SDK transport, connect after draining the open and before
 // the first driver event. The peer owns the listener until close. Use a
