@@ -1,16 +1,18 @@
 ---
-sidebar_label: Hilbert-Paxos
+sidebar_label: 'Hilbert-Paxos: A thought experiment'
 description: Try a Hilbert curve on a spiking neural network. When can a Multi-Paxos leader propose an empty tick?
 ---
 
-# Can we put spikes in Hilbert order?
+# Hilbert-Paxos
+
+Hilbert-Paxos is a thought experiment. Give [Multi-Paxos](../paxos.md#who-goes-first)
+one slot per tick of a spiking neural network. Can a Hilbert curve keep
+similar inputs close together in storage?
+
+## Can we put spikes in Hilbert order?
 
 A spike arrives for tick 45. The inbox for tick 44 is empty. All three
 replicas would happily vote to record silence at 44. Should we let them?
-
-Call this thought experiment **Hilbert-Paxos**. Give [Multi-Paxos](../paxos.md#who-goes-first)
-one slot per tick of a spiking neural network. Where can we use a
-Hilbert curve to keep nearby inputs together?
 
 ## Give each axon an axis
 

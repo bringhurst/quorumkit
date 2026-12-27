@@ -1,13 +1,29 @@
 ---
 slug: /paxos
 sidebar_label: Paxos
-description: Run a drawing in Lean, lose the winning receipt and trace the vote that saves the sale.
+description: Use Paxos to choose one value or Multi-Paxos to order a log of commands. See how a new proposer recovers a decision.
 ---
 
-# Who won the drawing?
+# Paxos
+
+Paxos lets a group of voters choose one value. Use it to settle a
+question once, such as who gets the last telescope. Multi-Paxos uses
+one decision per slot to build a log of orders.
+
+Each attempt has a number, called a *ballot*. In Classic Paxos, a
+proposer asks a majority of voters about past votes. If they report
+any, it copies the value from the vote with the highest ballot number.
+A majority of votes for the same proposal settles the question. Voters
+save their promises and votes on disk so the decision survives a restart.
+
+## Who won the drawing?
 
 The Moon shop has one telescope left. Ada and Bo each want it. Five
 cashiers, A through E, agree to hold a drawing. Each keeps a notebook.
+
+Try [Flexible Paxos](./grid.md) for this drawing. The cashier running
+it needs four promises to start a ballot. Two votes settle the result.
+Each cashier can count their own notebook.
 
 A draws Ada. A and B both write down her name. Then the power goes out
 at A, taking the only copy of the receipt with it. C wants to run the
@@ -15,9 +31,8 @@ drawing again. This time Bo's name comes out of the hat.
 
 Can C give Bo the telescope?
 
-Let's try a rule. The cashier running a drawing must ask four cashiers
-what they remember. Two votes settle the drawing. Everyone can count
-their own notebook.
+The number of replies a step needs is its *quorum size*. Can you find
+four cashiers who have no record of Ada's win?
 
 ## Try it in Lean
 
@@ -44,8 +59,8 @@ and miss both votes. The [quorum check][quorum] rejects that rule.
 
 ## Which notebook do we trust?
 
-Give each attempt a number, called a *ballot*. A cashier can use a
-ballot for one name in the drawing. Nobody else may use that number.
+A cashier can use a ballot for one name in the drawing. Nobody else
+may use that number.
 
 1. **Prepare.** Ask for a promise to refuse smaller ballots. Each
    [acceptor] saves its promise before replying. The reply includes its

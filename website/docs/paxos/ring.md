@@ -1,9 +1,17 @@
 ---
-sidebar_label: 'Ring Paxos: Unicast'
+sidebar_label: Ring Paxos
 description: Follow three voters and two relays through a save, a crash and a late decision in Lean, C and C++.
 ---
 
-# Who told C about Steve?
+# Ring Paxos
+
+Ring Paxos spreads the work of sending proposals across the group.
+Use it when sending a copy to every voter would overload the leader's
+network link. In QuorumKit's unicast example, voters pass one proposal
+along a path. Each saves its vote before forwarding. The last voter
+announces the decision.
+
+## Who told C about Steve?
 
 Five cashiers run the Moon drawing. A, B and C vote in order. A votes
 for *Steve* and sends the name to B. B saves it and loses power. A can

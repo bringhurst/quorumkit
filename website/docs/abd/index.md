@@ -1,10 +1,21 @@
 ---
 sidebar_label: ABD
 slug: /abd
-description: Run a read that writes back and check why the next reader cannot see an older name.
+description: Use ABD to read and replace one value across replicas. See how a read can finish an interrupted write.
 ---
 
-# Why does Bo have to write anything?
+# ABD
+
+ABD makes several copies of a value behave like one shared variable,
+called an *atomic register*. Use it for a value that each write
+replaces in full, such as a service address or the name on a sign.
+
+A writer sends out a new version. A reader asks a majority of replicas
+for their copies and writes back the newest version it finds. Both
+operations wait for a majority to confirm that version or a newer one.
+That keeps later reads from going backwards.
+
+## Why does Bo have to write anything?
 
 Bo wants to know the name on a sign. The cashier hands him a paintbrush.
 
@@ -36,11 +47,11 @@ The [example][example] runs two versions of the morning. Both start
 with Bo seeing *Steve*. The middle answer comes from letting Bo leave
 right away. The last comes from handing Bo that paintbrush.
 
-In [ABD][abd], named after Attiya, Bar-Noy and Dolev, one writer gives
-each new name a higher number. The reader asks a majority, picks the
-pair with the highest number and sends it back out. We call this second
-trip **write-back**. Wait for a majority to confirm they have that
-number or higher. Now Bo can leave.
+In the [original algorithm][abd] by Attiya, Bar-Noy and Dolev, one
+writer gives each new name a higher number. Bo sees version 1 at A
+and version 0 at B. On his second trip, the **write-back**, he sends
+`1, Steve` to all three doors. A and B confirm version 1. Now Bo can
+leave.
 
 B has Steve. C can still have Moon. Every pair of doors includes at
 least one of A and B. Follow the [server rule][server] if Ada has

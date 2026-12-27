@@ -1,9 +1,16 @@
 ---
-sidebar_label: 'Fast Paxos: Two missing votes'
+sidebar_label: Fast Paxos
 description: Ask whether D and E could have settled a Fast Paxos drawing before the new cashier took over.
 ---
 
-# What did D and E hear first?
+# Fast Paxos
+
+Fast Paxos lets clients send proposals straight to voters. Skipping
+the trip through a coordinator saves time when clients rarely compete
+for the same decision. If votes split, a coordinator can start a new
+round to find out which proposals could have won.
+
+## What did D and E hear first?
 
 Ada wants to name the Moon *Steve*. Bo wants *Shirley*. This time
 the cashier opens a fast round. Each customer sends a name straight
