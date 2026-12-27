@@ -28,5 +28,5 @@ drive an ABD register. C, C++ and Java also cover Paxos and BPCon.
 [Pass the same register
 between all five languages](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
 
-Ready to connect the pieces? [Build a checkout](../applications.md)
+Ready to connect the pieces? [Build a checkout](../recipes/combining-protocols.md)
 or [test a crash](../explanation/testing-architecture.md).

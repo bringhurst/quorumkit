@@ -1,5 +1,5 @@
 ---
-sidebar_label: Hand over the printer
+sidebar_label: 'Java: Fenced locks'
 ---
 
 # Ada's laptop wakes up

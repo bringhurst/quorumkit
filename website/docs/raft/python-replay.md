@@ -1,5 +1,5 @@
 ---
-sidebar_label: Crash the leader in Python
+sidebar_label: 'Python: Crash the leader'
 description: Take two orders in a Python Raft simulation. Crash the leader between sales and check the till after replay.
 ---
 

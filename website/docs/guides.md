@@ -5,34 +5,34 @@ description: Choose a QuorumKit implementation by the result you need and the fa
 
 # Protocol guides
 
-Ada buys the last telescope. The cashier loses power. What should the
-next cashier be able to tell Bo?
+Choose a protocol by what the replicas need to agree on and which
+failures you expect.
 
-- **[Raft](./raft/index.md).** Which orders went through? Replicate an
-  ordered log. A majority elects the next leader. Start here for a
-  service that needs to [change its voters](./raft/changing-voters.md).
-- **[Paxos](./paxos/index.md).** Who won the telescope? Decide one
-  slot or use a log of slots. Choose which voters must answer to
-  [take over or finish a sale](./paxos/grid.md). The group stays fixed.
-- **[ABD](./abd/index.md).** Which name is on the sign now? Read or
-  replace one value. Two writers can both succeed. Use a log if the
-  sale depends on how many telescopes are left.
-- **[BPCon](./bpcon/index.md).** Can Bo check the winner himself?
-  Collect a signed receipt for one drawing. With four voters, one can
-  lie. The native examples need the [OpenSSL build](./how-to/build-and-test.md#check-a-signed-decision).
+- **[Raft](./raft/index.md)** orders commands in a replicated log.
+  Use it for a service that needs to [change its voters](./raft/changing-voters.md).
+- **[Paxos](./paxos/index.md)** chooses one value or a sequence of values.
+  In a fixed group, you can [choose which voters must answer](./paxos/grid.md)
+  to take over or finish a write.
+- **[ABD](./abd/index.md)** lets readers and writers share one value.
+  Use it when each write replaces the whole value.
+- **[BPCon](./bpcon/index.md)** gives the caller a signed receipt for
+  one decision. With four voters, one can lie. The native examples need
+  the [OpenSSL build](./how-to/build-and-test.md#check-a-signed-decision).
 
 ## What can I run?
 
 The Raft, Paxos and ABD examples allow crashes. They rely on honest
 peers, authenticated messages and the latest saved state after a restart.
-Each guide starts with one decision. Follow **Examples** for the host
-code or **Proofs** for what Lean checks. Check the assumptions before
-using a result from one guide in another.
+[Choose a language](./api/index.md) for setup. In each protocol guide,
+look under **Examples** for programs and **Proofs** for what Lean checks.
 
 [Fast Paxos](./paxos/fast.md) lets customers propose directly.
 [Ring Paxos](./paxos/ring.md) passes the proposal along a path. Both
 implementations run one drawing. The [comparison guide](./protocols/index.md)
 also covers designs you can study in the papers.
 
-Already know what you want to run? [Choose a language](./api/index.md).
-To use the same shop on two logs, [open two tills](./java/two-tills.md).
+## Combining protocols
+
+[Run one state machine on Raft and Paxos](./java/two-tills.md). Then
+[add an ABD register at checkout](./recipes/combining-protocols.md).
+If the name on the sign changes during a sale, what goes on the receipt?

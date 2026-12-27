@@ -15,16 +15,15 @@ next cashier still find the sale?
 
 ## Run an example
 
-[Choose a language](./api/index.md) for the code, setup commands and
-expected output. Then [crash the leader](./java/lost-leader.md) and
-ask a second cashier what the Moon is called.
+Start with the [language APIs](./api/index.md). Run one Raft voter,
+then three voters in separate processes. [Crash the leader](./java/lost-leader.md)
+and ask a second cashier what the Moon is called.
 
 ## Where do you want to start?
 
 - **[Protocol guides](./guides.md).** Choose Raft, Paxos, ABD or BPCon.
   Follow a decision from a running example to the proof in Lean.
-- **[Applications](./applications.md).** Retry an order, hand over a
-  printer or find out why a receipt took a second to arrive.
+  [Combine protocols](./recipes/combining-protocols.md) at checkout.
 - **[Build and test](./how-to/build-and-test.md).** Build the SDK,
   interrupt a disk write, check the benchmarks and test a release.
 - **[Compare protocols](./protocols/index.md).** Read the papers by

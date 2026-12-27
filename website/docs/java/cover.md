@@ -1,5 +1,5 @@
 ---
-sidebar_label: Check two paths together
+sidebar_label: 'Java: Watches and versions'
 ---
 
 # We've had two Steves

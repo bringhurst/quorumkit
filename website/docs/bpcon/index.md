@@ -1,10 +1,21 @@
 ---
 slug: /bpcon
 sidebar_label: BPCon
-description: Run a BPCon drawing in Lean. Lose the receipt and find out why the shop needs the voter who never voted.
+description: Use BPCon to choose one value when some voters may lie. Check the signed votes on a receipt.
 ---
 
-# Why ask C? C never voted.
+# BPCon
+
+BPCon is a form of Paxos that tolerates Byzantine faults. A faulty
+voter can lie, sign conflicting messages or stay silent. Use BPCon
+when you need one decision that a customer can check offline from
+signed votes.
+
+Take four voters and allow one to lie. In each ballot, an honest voter
+needs matching approvals from three voters before it can vote for a
+value. Three matching votes from distinct voters make a receipt.
+
+## Why ask C? C never voted.
 
 Ada wants to call the Moon *Steve*. Bo wants *Shirley*. The shop holds
 one drawing. A, B and D vote for Steve. B takes the only copy of the
@@ -18,9 +29,8 @@ The next cashier opens the three notebooks left on the counter.
 | C | Steve | Nobody |
 | D | Shirley | Steve |
 
-One of the four voters can lie. The cashier wants to run the drawing
-again. Which names can go back in the hat? Cover C's approval with
-your thumb. Does your answer change?
+The cashier wants to run the drawing again. Which names can go back
+in the hat? Cover C's approval with your thumb. Does your answer change?
 
 ## Try it in Lean
 
@@ -80,12 +90,11 @@ first one back tomorrow?
 
 ## Follow the receipt
 
-This is **BPCon**, the Byzantine Paxos protocol in Lamport's
-[*Byzantizing Paxos by Refinement*][paper], §§4–6. A faulty voter can
-sign two stories, pass on old messages or say nothing. Fix the voters
-and their keys before the drawing. With `3f + 1` voters, at most `f`
-can be faulty throughout. Count `2f + 1` distinct voters for a receipt.
-The approval check above needs `f + 1` witnesses.
+For the general rule, see Lamport's [*Byzantizing Paxos by Refinement*][paper],
+§§4–6. Fix the voters and their keys before the drawing. With `3f + 1`
+voters, at most `f` can be faulty throughout. Count `2f + 1` distinct
+voters for a receipt. The approval check during recovery needs `f + 1`
+witnesses.
 
 | Question | Try this |
 | --- | --- |

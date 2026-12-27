@@ -1,5 +1,5 @@
 ---
-sidebar_label: Time an order
+sidebar_label: 'Java: OpenTelemetry metrics'
 description: Measure a Java checkout with OpenTelemetry. Count calls, retries and saves, then find out where the deadline went.
 ---
 

@@ -1,13 +1,14 @@
 ---
 slug: /explanation/reading-list
-sidebar_label: Papers worth arguing with
+sidebar_label: Raft variants
 ---
 
-# Change one rule
+# Raft variants
 
-By now you've probably spotted a rule you'd love to get rid of. Why
-wait for two majorities to change a voter? Why pay a round trip to read
-a value sitting right here in memory?
+[Raft](./index.md) uses a leader to put commands in order. These papers
+ask how to cut the cost of elections, replication and reads. Why wait
+for two majorities to change a voter? Why pay a round trip to read a
+value sitting right here in memory?
 
 Print Figure 2 of the [Raft paper][raft]. Cross out an expensive rule.
 As you read, look for the new promise each design has to make to get
@@ -54,9 +55,9 @@ that trip to linearizability in Coq. Watch where membership and compaction
 enter the picture. For a comparison of reconfiguration schemes using
 histories of elections and commits, try [Adore][adore].
 
-Finally, change the rules of our bet. Let a replica lie. A signature
-on a lie still verifies. QuorumKit assumes crash faults, so we'd need
-another defense. [ENGRAFT][engraft] explores one using trusted execution.
+Finally, let a replica lie. A signature on a lie still verifies.
+QuorumKit's Raft assumes crash faults. [ENGRAFT][engraft] explores
+how trusted execution can help with a dishonest replica.
 
 These are alternative designs and proofs. For what runs here, see the
 [QuorumKit proof map](./raft-proof-guide.md).

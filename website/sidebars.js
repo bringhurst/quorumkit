@@ -8,35 +8,42 @@ function section(label, items, id) {
 
 const raft = section('Raft', [
   section('Examples', [
-    'raft/vote',
     'raft/processes',
-    'raft/python-replay',
-    'raft/rust-replay',
+    'raft/first-vote',
+    'raft/vote',
     'java/lost-leader',
     'java/restart',
+    'raft/python-replay',
+    'raft/rust-replay',
   ]),
-  section('Driver', [
+  section('Driver reference', [
+    'raft/architecture-overview',
     'reference/library',
     'reference/storage',
     'reference/replication',
     'reference/reads',
     'reference/transitions',
   ]),
-  section('Elections and replication', [
-    'raft/architecture-overview',
-    'raft/first-vote',
+  section('Coordination', [
+    'recipes/versioned-value',
+    'java/cover',
+    'recipes/fenced-work',
+    'java/printer',
+  ]),
+  section('Proofs', [
     'raft/elections',
     'raft/log-matching',
     'raft/commit',
-  ]),
-  section('Recovery and membership', [
+
     'raft/crash-cuts',
     'raft/snapshots',
     'raft/changing-voters',
     'raft/voter-recovery',
-  ]),
-  section('Reads and receipts', ['raft/client-history', 'raft/fresh-reads', 'raft/leases']),
-  section('Proofs', ['raft/raft-proof-guide', 'raft/reading-list']),
+
+    'raft/client-history',
+    'raft/fresh-reads',
+    'raft/leases',
+  ], 'raft/raft-proof-guide'),
 ], 'raft/index')
 
 const paxos = section('Paxos', [
@@ -44,11 +51,15 @@ const paxos = section('Paxos', [
     'paxos/shop',
     'java/cashiers',
     'java/balance',
+    'java/retry',
     'java/checkpoint',
+    'java/grid',
+    'java/fast',
+    'java/ring',
   ]),
-  section('Variants', ['paxos/grid', 'java/grid', 'paxos/fast', 'java/fast', 'paxos/ring', 'java/ring']),
-  section('Proofs', ['paxos/agreement', 'paxos/log', 'paxos/checkpoint']),
+  section('Variants', ['paxos/grid', 'paxos/fast', 'paxos/ring']),
   'paxos/power',
+  section('Proofs', ['paxos/agreement', 'paxos/log', 'paxos/checkpoint']),
 ], 'paxos/index')
 
 const abd = section('ABD', [
@@ -57,10 +68,16 @@ const abd = section('ABD', [
 ], 'abd/index')
 
 const bpcon = section('BPCon', [
-  section('Examples', ['bpcon/receipt', 'java/verify', 'java/notebook']),
+  section('Examples', ['bpcon/receipt', 'java/verify', 'java/notebook', 'bpcon/replay']),
   section('Proofs', ['protocols/pcon', 'protocols/bpcon']),
-  'bpcon/replay',
 ], 'bpcon/index')
+
+const together = section('Combining protocols', [
+  'java/two-tills',
+  'java/lost-receipt',
+  'java/checkout',
+  'java/telemetry',
+], 'recipes/combining-protocols')
 
 module.exports = {
   docsSidebar: [
@@ -72,13 +89,7 @@ module.exports = {
       'raft/python',
       'raft/rust',
     ], 'api/index'),
-    section('Protocol guides', [raft, paxos, abd, bpcon], 'guides'),
-    section('Applications', [
-      section('Orders and receipts', ['java/two-tills', 'java/lost-receipt', 'recipes/versioned-value', 'java/retry']),
-      section('Coordination', ['java/cover', 'recipes/fenced-work', 'java/printer']),
-      'java/checkout',
-      'java/telemetry',
-    ], 'applications'),
+    section('Protocol guides', [raft, paxos, abd, bpcon, together], 'guides'),
     section('Build and test', [
       'explanation/testing-architecture',
       'benchmarks',
@@ -87,6 +98,7 @@ module.exports = {
     section('Compare protocols', [
       'protocols/quorums',
       'protocols/logs',
+      'raft/reading-list',
       'protocols/paxos',
       'protocols/paxos/hilbert-paxos',
       'protocols/faults',

@@ -1,10 +1,22 @@
 ---
 slug: /raft
 sidebar_label: Raft
-description: Follow a sale through a Raft election, a disk write and the proof that the next leader remembers it.
+description: Use Raft to order commands across replicas. See how a new leader recovers a committed sale.
 ---
 
-# How does Raft remember Steve?
+# Raft
+
+Raft replicates a log of commands across servers. Use it when every
+server must apply updates in the same order. An inventory service,
+for example, needs to know who bought the last item.
+
+In a fixed group, a majority of voters elects a leader. The leader
+appends each command to its log and sends it to the other voters.
+Once a majority has saved an entry from the leader's term, the leader
+can commit the log through that entry. Every later leader must have
+those entries.
+
+## How does Raft remember Steve?
 
 A and B have saved Ada's order to name the Moon Steve. A commits the
 order, sends Ada a receipt and loses power. C still calls it the Moon.
@@ -46,6 +58,16 @@ ends with a promise about [committed lists][agreement]. Line up any two
 such lists. Wherever both have an entry, the entries agree, right down
 to the command. [Raft's proof][commit] connects those two facts using
 what each leader could have learned from earlier terms.
+
+## Coordination
+
+Use a Raft log to decide who owns a shared resource. Start with a
+[versioned value](../recipes/versioned-value.md). In Java, [check two
+versions together](../java/cover.md) before approving a print job.
+
+What if a worker loses contact and keeps sending jobs? [Give the printer
+a way to refuse old work](../recipes/fenced-work.md), then [hand the
+printer to a new worker](../java/printer.md).
 
 ## Find the code
 

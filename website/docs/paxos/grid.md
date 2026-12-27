@@ -1,12 +1,20 @@
 ---
-sidebar_label: 'Flexible Paxos: Voting sets'
+sidebar_label: Flexible Paxos
 ---
 
-# What if A and D share a power cord?
+# Flexible Paxos
+
+Flexible Paxos lets you choose different quorums for preparing a
+ballot and accepting a value. Every prepare quorum must share a voter
+with every accept quorum. Use this to make routine writes cheaper or
+to plan which outages the group can survive.
+
+## What if A and D share a power cord?
 
 The [drawing](./index.md) now has six cashiers. Put A, B and C
-upstairs. Put D, E and F downstairs. Ask either floor for promises. Let two cashiers in the same
-column choose a name. That's three possible pairs: AD, BE and CF.
+upstairs. Put D, E and F downstairs. Ask either floor for promises.
+Let two cashiers in the same column choose a name. That's three
+possible pairs: AD, BE and CF.
 
 ```text
 A  B  C
@@ -88,7 +96,6 @@ The proof assumes each checkpoint came from applying a consecutive
 chosen prefix. `Printed.same_cut` shows why two cashiers get the same
 till at the same cut. This needs the same initial state and a
 deterministic application rule at both tills.
-
 
 ## Can we check the masks another way?
 

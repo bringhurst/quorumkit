@@ -23,12 +23,14 @@ Use [RaftSdk.mdx](src/components/RaftSdk.mdx) for the shared native setup.
 
 Choose one home for the rest of the lesson:
 
-- [Protocol guides](docs/guides.md) cover implementations. Start each
-  protocol with one decision. Put language walkthroughs under Examples
-  and the argument behind the decision under Proofs. Give longer topics
-  their own pages. Link back to the language page for setup.
-- [Applications](docs/applications.md) cover work the caller owns, such
-  as retries, receipts, coordination and measuring a sale.
+- [Protocol guides](docs/guides.md) cover implementations. Open each
+  protocol and variant with its name, what it does and when to use it.
+  Explain the key rule in a few sentences. Then try one decision in the
+  shop. Put language walkthroughs under Examples and the argument behind
+  the decision under Proofs. Link back to the language page for setup.
+- Keep a recipe with the protocol it uses. For example, put fencing under
+  Raft and the Paxos retry under Paxos. Use [Combining protocols](docs/recipes/combining-protocols.md)
+  for examples that use more than one protocol.
 - [Build and test](docs/how-to/build-and-test.md) covers the toolchain,
   failure tests, benchmarks and packaging.
 - [Compare protocols](docs/protocols/index.md) covers the papers. Link
@@ -75,8 +77,8 @@ on the Java page in three JVMs and checks all three local reads.
 ## Add a page
 
 What question would you type into a search box to find this page?
-Start with the reader in that predicament. Give them a chance to guess
-what happens before you explain the rule.
+Use it to open the first example. Give readers a chance to guess what
+happens before you walk them through the answer.
 
 Then read two paragraphs at a time. Suppose the first one ends with B
 sending a vote. Why does the next one talk about disk sync? Pull the

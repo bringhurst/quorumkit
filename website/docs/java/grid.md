@@ -1,5 +1,5 @@
 ---
-sidebar_label: 'Java: Lose a column'
+sidebar_label: 'Java: Flexible quorums'
 description: Try the same outage before and after a ballot opens in a six-cashier Paxos shop.
 ---
 

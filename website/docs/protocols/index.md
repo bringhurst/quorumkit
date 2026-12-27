@@ -80,9 +80,10 @@ A and B can still learn.
 | [A SWIM probe](./membership.md) | A way to reach C, perhaps through B. | A can suspect C. A and B may disagree about it. |
 | [A tour of Safra's ring](./termination.md#put-the-drawing-in-the-mail) | Evidence about every worker and the mail between them. | The tour stalls. Skipping C could hide a print job. |
 
-Start with [five computers and a drawing](./quorums.md). If you already
-know Paxos, jump to [the variants](./paxos.md). Try to find two papers
-that put computers in a ring for completely different reasons.
+Start with [five computers and a drawing](./quorums.md). To see how
+one rule changes a protocol, try the [Raft variants](../raft/reading-list.md)
+or [the Paxos family](./paxos.md). Can you find two papers that put
+computers in a ring for completely different reasons?
 
 For a longer comparison, van Renesse, Schiper and Schneider's
 [*Vive la différence!*](https://arxiv.org/abs/1309.5671) follows Paxos,

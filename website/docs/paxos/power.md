@@ -1,5 +1,5 @@
 ---
-sidebar_label: Power cuts
+sidebar_label: Storage and recovery
 description: Try every power cut while a voter saves Ada's receipt and Steve's next order arrives.
 ---
 

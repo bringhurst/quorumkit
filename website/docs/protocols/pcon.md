@@ -2,7 +2,14 @@
 sidebar_label: PCon permissions
 ---
 
-# Can the cashier clear both names?
+# PCon
+
+PCon is a step in the proof of [BPCon](../bpcon/index.md). It separates
+permission to propose a value from the instruction to vote for it.
+Use this model to study how a proposer can give several clients
+permission and still issue just one instruction per ballot.
+
+## Can the cashier clear both names?
 
 Ada asks for *Steve*. Bo asks for *Shirley*. A and B open their
 notebooks. Both pages are blank. Both customers hear the cashier say
@@ -13,11 +20,10 @@ under another name? Could it still do so if some old packets arrive?
 A and B both promised to sit out the earlier ballots. In a shop with
 three voters, that leaves C alone. Either name is safe.
 
-This is PCon, the intermediate protocol in [Lamport's *Byzantizing
-Paxos by Refinement*][paper], §4, with the June 2012 correction.
-The [Lean model][steps] gives every participant the rules below.
-Everyone follows them. We'll need a separate argument for a cashier
-who can [tell two stories](./faults.md).
+The [Lean model][steps] follows §4 of Lamport's [*Byzantizing Paxos
+by Refinement*][paper] with the June 2012 correction. Everyone follows
+the rules below. We'll need a separate argument for a cashier who can
+[tell two stories](./faults.md).
 
 ## Which message spends the ballot?
 

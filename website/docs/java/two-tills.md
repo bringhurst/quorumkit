@@ -1,5 +1,5 @@
 ---
-sidebar_label: Share one rule between two tills
+sidebar_label: 'Java: One rule on two logs'
 description: Run one Java state machine on two independent logs and compare the receipts.
 ---
 

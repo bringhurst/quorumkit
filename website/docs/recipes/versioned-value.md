@@ -1,5 +1,5 @@
 ---
-sidebar_label: Retry a write
+sidebar_label: Retry a versioned write
 ---
 
 # Did I just rename the Moon twice?

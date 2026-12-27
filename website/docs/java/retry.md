@@ -1,5 +1,5 @@
 ---
-sidebar_label: Find Ada's receipt
+sidebar_label: 'Java: Retry a sale'
 ---
 
 # Can we charge Ada twice?
