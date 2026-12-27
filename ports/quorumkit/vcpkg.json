@@ -1,7 +1,6 @@
 {
   "name": "quorumkit",
-  "version-date": "2026-12-26",
-  "port-version": 1,
+  "version-date": "2026-12-27",
   "description": "ABD, Paxos and Raft with Lean rules, a C ABI and C++20 drivers",
   "homepage": "https://quorumkit.org",
   "license": "Apache-2.0",
@@ -18,7 +17,7 @@
   ],
   "features": {
     "braft": {
-      "description": "Build the braft codecs, storage, and packet driver",
+      "description": "Build the braft codecs, storage, packet driver and live Raft voter",
       "dependencies": [
         "protobuf"
       ]

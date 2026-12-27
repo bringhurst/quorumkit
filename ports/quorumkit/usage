@@ -20,7 +20,11 @@ QuorumKit::RingPaxosC and QuorumKit::RaftC.
 QuorumKit::RaftCore wraps individual Raft transitions in C++.
 Deploy the Lean shared library next to the QuorumKit shared library.
 
-With the braft feature:
+With the braft feature, run a live voter with QuorumKit::RaftPeer.
+Include quorumkit/raft/peer.h and ship the voter shared library.
+Give each voter its own directory.
+
+For the braft packet driver:
 
     find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
     target_link_libraries(main PRIVATE QuorumKit::Braft)
