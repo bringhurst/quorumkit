@@ -110,6 +110,54 @@ void Sale() {
   assert(copy.data.empty() && copy.position.index == next.index);
 }
 
+// Both listeners know B's key from the start. Only a voter entry can
+// give B a vote. A needs B for the next order and for the joint removal.
+void Resize() {
+  AppliedData sale{}, copy{};
+  auto a = Peer::Create({kGroup, kA, "first", [&](AppliedData entry) { sale = std::move(entry); }}, {kA}, 0);
+  a.Connect("a", 1s);
+  a.Step();
+  const auto term = a.GetStatus().term;
+  const auto start = a.CheckMembership(a.ReadMembership(term)).value();
+
+  {
+    auto b = Peer::JoinAsLearner({kGroup, kB, "second", [&](AppliedData entry) { copy = std::move(entry); }});
+    b.Connect("b", 1s);
+    auto step = [&] {
+      a.Step(1ms);
+      b.Step(1ms);
+    };
+
+    const auto add = a.AddVoter(kB, start);
+    while (!a.CheckChange(add)) {
+      step();
+    }
+
+    const auto order = a.Propose(term, kOrder);
+    assert(sale.data.empty());
+    while (copy.data.empty()) {
+      step();
+    }
+    assert(copy.data == kOrder && sale.data == kOrder && copy.position.index == order.index);
+
+    const auto read = a.ReadMembership(term);
+    while (!a.CheckMembership(read)) {
+      step();
+    }
+    const auto pair = a.CheckMembership(read).value();
+    assert(pair.configuration_index == a.CheckChange(add)->position.index && pair.voters.peers.size() == 2);
+
+    const auto remove = a.RemoveVoter(kB, pair);
+    assert(!a.CheckChange(remove));
+    while (!a.CheckChange(remove)) {
+      step();
+    }
+  }
+
+  const auto alone = a.Propose(term, "Shirley");
+  assert(sale.data == "Shirley" && sale.position.index == alone.index);
+}
+
 // Give A its own transport so we can see exactly which replies leave B.
 void FailedApply() {
   struct Failed {};
@@ -181,5 +229,6 @@ void FailedApply() {
 
 int main() {
   Sale();
+  Resize();
   FailedApply();
 }

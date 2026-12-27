@@ -73,6 +73,43 @@ route or dropped connection ends that call. Raft can try again. Keep
 stepping while other voters catch up. Run the [two-voter test][tls] to
 see B restart after A commits a sale with C offline.
 
+## Give B a vote
+
+Start with A as the only voter. Enroll A and B in both TLS directories
+before opening the listeners. Each listener reads its roster at open.
+Start B with `Peer::JoinAsLearner` in C++ or
+`quorumkit_raft_peer_join_as_learner` in C. Give B its own directory
+and the same application as A. Reopen that directory after a restart.
+
+On A, use the term from `GetStatus()` once `leader_ready` is true:
+
+1. Start `ReadMembership(term)`. Call `CheckMembership(read)` after
+   each step until it returns the [applied voters](../reference/reads.md#who-can-vote-now).
+   Save that view with the approval. A new read replaces the old read.
+2. Call `AddVoter("b", approved)`. A checks the group, term, configuration
+   index and voters in the same event that reserves the change. B catches
+   up before A writes the [joint list](./changing-voters.md).
+3. Keep stepping both voters. `CheckChange(change)` returns a receipt
+   once A applies the final list. Save its group, term and index before
+   starting another change. A now needs B to commit a sale.
+4. Get a fresh approval and call `RemoveVoter("b", approved)`. Keep B
+   running until A returns the receipt. The joint entry needs both votes.
+   Now A can commit the next sale on its own.
+
+In C use `quorumkit_raft_peer_read_membership`, `check_membership`,
+`add_voter`, `remove_voter` and `check_change` with the same prefix.
+Drain each event. Copy the view's names and arrays before starting
+another read. `PENDING` means the owner needs to keep driving Raft.
+
+`Busy` means earlier work has to finish. `StaleMembership` calls for a
+new read and approval. A timeout leaves the change running. After a
+timeout, a lost receipt or `OutcomeUnknown`, check the current leader's
+membership before deciding what to do. A later leader can finish a joint
+change. A learner can also time out before the joint entry reaches disk.
+
+Follow the [two listeners][tls] through `Resize` or run the same change
+with [Java's replica threads](../java/membership.md).
+
 ## Why keep the leader running?
 
 A can commit with B's reply. B still needs to learn that the entry

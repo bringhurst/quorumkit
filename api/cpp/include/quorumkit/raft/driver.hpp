@@ -171,20 +171,6 @@ class ReadQuorum {
   std::shared_ptr<const detail::RequestOrigin> origin_;
 };
 
-// The voter lists cover the applied prefix. The configuration index is
-// the last configuration entry in that prefix or the snapshot base.
-struct MembershipView {
-  std::string group;
-  uint64_t term = 0;
-  uint64_t applied = 0;
-  uint64_t configuration_index = 0;
-  VoterConfiguration voters;
-
-  // The leader's current goal during catch-up or a configuration change.
-  // A new leader can abandon a learner that was still catching up.
-  std::optional<std::vector<std::string>> target;
-};
-
 class MembershipRead {
  private:
   friend class Driver;

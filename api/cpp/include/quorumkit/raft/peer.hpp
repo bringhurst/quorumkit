@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -63,6 +64,40 @@ class Peer final {
     Ticket ticket;
   };
 
+  class MembershipRead {
+   private:
+    friend class Peer;
+    explicit MembershipRead(quorumkit_raft_membership_read read) : read_(read) {}
+    quorumkit_raft_membership_read read_;
+  };
+
+  class VoterChange {
+   private:
+    friend class Peer;
+    explicit VoterChange(quorumkit_raft_voter_change change) : change_(change) {}
+    quorumkit_raft_voter_change change_;
+  };
+
+  struct VoterReceipt {
+    std::string group;
+    LogPosition position;
+  };
+
+  class Busy final : public std::runtime_error {
+   public:
+    Busy() : std::runtime_error("Finish the earlier Raft entries or voter change first") {}
+  };
+
+  class StaleMembership final : public std::runtime_error {
+   public:
+    StaleMembership() : std::runtime_error("Read the Raft membership again") {}
+  };
+
+  class OutcomeUnknown final : public std::runtime_error {
+   public:
+    OutcomeUnknown() : std::runtime_error("The voter change may have committed") {}
+  };
+
   class NotLeader final : public std::runtime_error {
    public:
     NotLeader() : std::runtime_error("Wait for a ready Raft leader") {}
@@ -81,12 +116,19 @@ class Peer final {
 
   // Bootstrap once with 1 to 512 distinct voters including local.
   static Peer Create(Options options, const std::vector<std::string>& voters, uint64_t now_ms = Now()) {
-    return Peer(std::move(options), &voters, now_ms);
+    return Peer(std::move(options), Start::kBootstrap, voters, now_ms);
+  }
+
+  // Give the learner its own directory. Start serving before promotion.
+  static Peer JoinAsLearner(Options options, uint64_t now_ms = Now()) {
+    return Peer(std::move(options), Start::kLearner, {}, now_ms);
   }
 
   // Check the saved identity and recover the voters, snapshot and log.
   // Leave the directory for inspection if recovery fails.
-  static Peer Reopen(Options options, uint64_t now_ms = Now()) { return Peer(std::move(options), nullptr, now_ms); }
+  static Peer Reopen(Options options, uint64_t now_ms = Now()) {
+    return Peer(std::move(options), Start::kReopen, {}, now_ms);
+  }
 
   Peer(const Peer&) = delete;
   Peer& operator=(const Peer&) = delete;
@@ -151,6 +193,61 @@ class Peer final {
     return {position.term, position.index};
   }
 
+  // Ask a quorum who can vote. A new read replaces the previous read.
+  [[nodiscard]] MembershipRead ReadMembership(uint64_t term, uint64_t now_ms = Now()) {
+    quorumkit_raft_membership_read read;
+    Finish(quorumkit_raft_peer_read_membership(Handle(), now_ms, term, &read));
+    return MembershipRead(read);
+  }
+
+  // Keep driving the peer until this returns the applied lists. Save the
+  // view with the approval. The leader checks it again at admission.
+  [[nodiscard]] std::optional<MembershipView> CheckMembership(MembershipRead read) {
+    quorumkit_raft_membership view;
+    const auto result = quorumkit_raft_peer_check_membership(Handle(), read.read_, &view);
+    if (result == QUORUMKIT_RAFT_PEER_PENDING) {
+      return std::nullopt;
+    }
+
+    Finish(result);
+    MembershipView answer{.group = view.group,
+                          .term = view.term,
+                          .applied = view.applied,
+                          .configuration_index = view.configuration_index,
+                          .voters = {Copy(view.voters), Copy(view.old_voters)},
+                          .target = std::nullopt};
+    if (view.target.count) {
+      answer.target = Copy(view.target);
+    }
+
+    return answer;
+  }
+
+  // Catch up the learner first. Both edits go through joint consensus
+  // (Raft §6). CheckChange reports the final entry once it applies.
+  [[nodiscard]] VoterChange AddVoter(const std::string& learner, const MembershipView& expected,
+                                     uint64_t now_ms = Now()) {
+    return Change(quorumkit_raft_peer_add_voter, learner, expected, now_ms);
+  }
+
+  [[nodiscard]] VoterChange RemoveVoter(const std::string& voter, const MembershipView& expected,
+                                        uint64_t now_ms = Now()) {
+    return Change(quorumkit_raft_peer_remove_voter, voter, expected, now_ms);
+  }
+
+  // Save the receipt before starting another change. On OutcomeUnknown
+  // or a timeout, read membership on the current leader before continuing.
+  [[nodiscard]] std::optional<VoterReceipt> CheckChange(VoterChange change) {
+    quorumkit_raft_voter_receipt receipt;
+    const auto result = quorumkit_raft_peer_check_change(Handle(), change.change_, &receipt);
+    if (result == QUORUMKIT_RAFT_PEER_PENDING) {
+      return std::nullopt;
+    }
+
+    Finish(result);
+    return VoterReceipt{receipt.group, {receipt.position.term, receipt.position.index}};
+  }
+
   // Requests and replies own their bytes. The transport can queue them.
   [[nodiscard]] std::vector<Request> TakeRequests() {
     Handle();
@@ -185,7 +282,9 @@ class Peer final {
  private:
   using Owner = std::unique_ptr<quorumkit_raft_peer, decltype(&quorumkit_raft_peer_close)>;
 
-  Peer(Options options, const std::vector<std::string>* voters, uint64_t now_ms)
+  enum class Start { kBootstrap, kLearner, kReopen };
+
+  Peer(Options options, Start start, const std::vector<std::string>& voters, uint64_t now_ms)
       : apply_(std::move(options.apply)), restore_(std::move(options.restore)) {
     const auto path = options.directory.string();
     if (!apply_ || path.empty() || path.find('\0') != std::string::npos) {
@@ -197,17 +296,11 @@ class Peer final {
 
     quorumkit_raft_peer* raw = nullptr;
     quorumkit_raft_peer_result result;
-    if (voters) {
-      if (voters->empty() || voters->size() > 512) {
-        throw std::invalid_argument("Choose 1 to 512 Raft voters");
-      }
-
-      std::vector<const char*> names;
-      for (const auto& voter : *voters) {
-        names.push_back(Name(voter));
-      }
-
+    if (start == Start::kBootstrap) {
+      const auto names = Names(voters);
       result = quorumkit_raft_peer_create(group, local, path.c_str(), names.data(), names.size(), now_ms, &raw);
+    } else if (start == Start::kLearner) {
+      result = quorumkit_raft_peer_join_as_learner(group, local, path.c_str(), now_ms, &raw);
     } else {
       result = quorumkit_raft_peer_reopen(group, local, path.c_str(), now_ms, &raw);
     }
@@ -229,6 +322,46 @@ class Peer final {
     }
 
     return name.c_str();
+  }
+
+  static std::vector<const char*> Names(const std::vector<std::string>& voters) {
+    if (voters.size() > 512) {
+      throw std::invalid_argument("Choose up to 512 Raft voters");
+    }
+
+    std::vector<const char*> names;
+    for (const auto& voter : voters) {
+      names.push_back(Name(voter));
+    }
+    return names;
+  }
+
+  static std::vector<std::string> Copy(quorumkit_raft_peer_names names) {
+    std::vector<std::string> voters;
+    for (size_t i = 0; i < names.count; ++i) {
+      voters.emplace_back(names.names[i]);
+    }
+    return voters;
+  }
+
+  template <typename Edit>
+  VoterChange Change(Edit edit, const std::string& name, const MembershipView& expected, uint64_t now_ms) {
+    auto* peer = Handle();
+    if (expected.target || !expected.voters.old_peers.empty()) {
+      throw StaleMembership();
+    }
+
+    const auto voters = Names(expected.voters.peers);
+    const quorumkit_raft_membership guard{Name(expected.group),
+                                          expected.term,
+                                          expected.applied,
+                                          expected.configuration_index,
+                                          {voters.data(), voters.size()},
+                                          {},
+                                          {}};
+    quorumkit_raft_voter_change change;
+    Finish(edit(peer, now_ms, &guard, Name(name), &change));
+    return VoterChange(change);
   }
 
   static quorumkit_raft_bytes Borrow(std::string_view bytes) {
@@ -264,8 +397,17 @@ class Peer final {
     if (result == QUORUMKIT_RAFT_PEER_NOT_LEADER) {
       throw NotLeader();
     }
+    if (result == QUORUMKIT_RAFT_PEER_BUSY) {
+      throw Busy();
+    }
+    if (result == QUORUMKIT_RAFT_PEER_STALE) {
+      throw StaleMembership();
+    }
+    if (result == QUORUMKIT_RAFT_PEER_UNKNOWN) {
+      throw OutcomeUnknown();
+    }
     if (result != QUORUMKIT_RAFT_PEER_OK) {
-      throw std::invalid_argument("Invalid Raft event, route, ticket or time");
+      throw std::invalid_argument("Invalid Raft event, voter, route, ticket or time");
     }
   }
 
