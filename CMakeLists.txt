@@ -3,6 +3,7 @@ project(QuorumKit LANGUAGES C CXX)
 
 option(QUORUMKIT_BUILD_BENCHMARKS "Build the native benchmarks with Google Benchmark" OFF)
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft compatibility code" OFF)
+option(QUORUMKIT_BUILD_TRANSPORT "Build the mutual TLS packet transport" OFF)
 option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
 option(QUORUMKIT_BUILD_BRAFT_CPP_SHIM "Build the braft C++ shim" OFF)
@@ -31,6 +32,10 @@ endif()
 
 add_subdirectory(api/c)
 add_subdirectory(api/cpp)
+
+if(QUORUMKIT_BUILD_TRANSPORT)
+  add_subdirectory(api/cpp/src/transport)
+endif()
 
 if(QUORUMKIT_BUILD_BENCHMARKS OR (BUILD_TESTING AND QUORUMKIT_BUILD_BRAFT_COMPAT))
   add_subdirectory(tests/support)

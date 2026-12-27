@@ -490,6 +490,13 @@ against the roster and require post-quantum protection through the trust
 chain. Prefer hybrid authentication. Preserve stock braft packets and disk
 formats. Protect the connection outside the adapter.
 
+`QuorumKit::Transport` lives in `api/cpp/src/transport/`. Enable it with
+`-DQUORUMKIT_BUILD_TRANSPORT=ON`. Pin one self-signed ML-DSA-65 certificate
+per route. Verify both names, group and call on the stream. Run
+`transport_c` to try a late reply, a stalled peer and a canceled call.
+`tests/interop/transport.py` checks the wire bytes with an OpenSSL client.
+Check `installed_transport_abi` after moving the SDK.
+
 Ada checks her receipt offline. BPCon requires **both** Ed25519 and
 [ML-DSA-65][signatures]. Bind both keys to one voter and
 check both signatures on the same versioned statement, including the

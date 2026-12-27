@@ -24,7 +24,7 @@ jobs:
       - name: Install the packet and storage build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libprotobuf-dev libssl-dev protobuf-compiler python3-venv
+          sudo apt-get install -y ninja-build libboost-dev libprotobuf-dev libssl-dev openssl protobuf-compiler python3-venv
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -34,7 +34,7 @@ jobs:
         working-directory: api/java
         run: |
           # Match Apple Clang's default. Each target that needs C++20 must ask for it.
-          cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14
+          cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14 -DQUORUMKIT_BUILD_TRANSPORT=ON
           ./gradlew buildNative
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
@@ -50,6 +50,11 @@ jobs:
           mv "$stage" "$sdk"
 
           ./test-guide.sh "$sdk"
+      - name: Check the installed transport against OpenSSL
+        run: |
+          cmake -S tests/install -B consumer -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sdk" -DTEST_BPCON=ON
+          cmake --build consumer --target installed_transport
+          ctest --test-dir consumer --output-on-failure --no-tests=error -R '^installed_transport'
       - name: Run the Python and Rust voter groups against the same SDK
         run: |
           test -f "$RUNNER_TEMP/sdk/lib/libquorumkit_raft_peer.so"
