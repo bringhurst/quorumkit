@@ -23,11 +23,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
-        with:
-          auto-config: false
-          use-mathlib-cache: false
-          use-github-cache: false
+      - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
           sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3-venv
@@ -67,11 +63,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
-        with:
-          auto-config: false
-          use-mathlib-cache: false
-          use-github-cache: false
+      - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
           sudo apt-get install -y clang libprotobuf-dev libssl-dev protobuf-compiler
@@ -85,11 +77,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
-        with:
-          auto-config: false
-          use-mathlib-cache: false
-          use-github-cache: false
+      - run: .github/install-lean.sh
       - name: Identify the Lean build
         id: lean-build
         run: |
