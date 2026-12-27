@@ -80,7 +80,9 @@ To mix the five languages, [move the Java SDK](docs/how-to/package.md#will-the-j
 with TLS enabled. Build `peer_c` and `peer_cpp` from `tests/install`
 against that SDK. From the repository root, run
 `./tests/interop/raft/test.sh "$sdk" "$consumer"` with the SDK directory
-and the consumer build directory. Each group uses three languages.
+and the consumer build directory. The script runs all ten groups of
+three languages. Then each language leads a group from one voter to
+five and back to one. Keep the Java test classes from the Gradle build.
 
 ## Add a page
 

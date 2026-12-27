@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.24)
+project(RaftResize LANGUAGES C CXX)
+find_package(QuorumKit CONFIG REQUIRED NO_DEFAULT_PATH)
+
+add_executable(resize_c resize.c)
+target_compile_features(resize_c PRIVATE c_std_11)
+add_executable(resize_cpp resize.cpp)
+
+foreach(program IN ITEMS resize_c resize_cpp)
+  target_compile_options(${program} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(${program} PRIVATE QuorumKit::RaftPeer)
+endforeach()
