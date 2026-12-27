@@ -446,6 +446,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `VoterMove.java` checks the four voters against the receipt for adding
   D. Take a fresh reading after a handoff. Run `VoterMoveTest` to race
   both changes with another operator and lose each reply in turn.
+  `FleetRun.java` splits the time left among the approved groups. Run
+  `FleetRunTest` to stall inventory and check the other two receipts.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.

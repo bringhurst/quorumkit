@@ -101,7 +101,11 @@ public final class VoterMove {
       return report.get();
     }
 
-    long deadline = fleet.deadline(timeout);
+    return applyUntil(start, snapshot, fleet.deadline(timeout));
+  }
+
+  Report applyUntil(StartLearner start, Supplier<Conditions> snapshot, long deadline)
+      throws InterruptedException {
     if (started.getAndSet(true)) {
       return report.orElseThrow(() -> new IllegalStateException("Move already running"));
     }
