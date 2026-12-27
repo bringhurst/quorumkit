@@ -1,5 +1,5 @@
 import QuorumKit.Paxos.History.Checkpoint
-import QuorumKit.Paxos.Recovery
+import QuorumKit.Paxos.Native
 
 /-!
 # Where did A's vote go?
@@ -25,26 +25,47 @@ variable {rows : Replies α} {copies : Peer → Checkpoint σ} {s : Slot}
 
 theorem includes {row : Offer α} {table : List (Offer α)} (member : row ∈ table) :
     row.cut ≤ Offer.greatest table := by
-  induction table with
-  | nil => contradiction
-  | cons head tail ih =>
-    rcases List.mem_cons.mp member with rfl | later
-    · exact Nat.le_max_left ..
-    · exact Nat.le_trans (ih later) (Nat.le_max_right ..)
+  exact List.le_max?_getD_of_mem (List.mem_map_of_mem member)
 
 /-- A missing source can stall the transfer. Every positive maximum
 names at least one source in the frozen table. -/
 theorem source {table : List (Offer α)} (needed : 0 < Offer.greatest table) :
     ∃ row ∈ table, row.cut = Offer.greatest table := by
-  induction table with
-  | nil => simp [Offer.greatest] at needed
-  | cons head tail ih =>
-    simp only [Offer.greatest] at needed ⊢
-    rcases Nat.le_total (Offer.greatest tail) head.cut with first | later
-    · exact ⟨head, List.mem_cons_self, (Nat.max_eq_left first).symm⟩
-    · rw [Nat.max_eq_right later] at needed ⊢
-      obtain ⟨row, sent, highest⟩ := ih needed
-      exact ⟨row, List.mem_cons_of_mem _ sent, highest⟩
+  apply (List.mem_map (f := Offer.cut)).mp
+  unfold Offer.greatest greatestCut at needed ⊢
+  cases found : (table.map Offer.cut).max? with
+  | none => simp [found] at needed
+  | some _ => exact List.max?_mem found
+
+/-- The host sends the cuts in table order. If the local till is behind,
+the returned index names the first copy that closes every reported slot.
+This works for both count quorums and named voting sets. -/
+theorem checkpoint_source (table : List (Offer α)) (here : UInt64) (cuts : Array UInt64)
+    (same : cuts.toList.map UInt64.toNat = table.map Offer.cut) (small : cuts.size ≤ 64)
+    (localCut : here.toNat < 2^63) (remote : Offer.greatest table < 2^63) :
+    let i := (Native.checkpointSource here cuts).toNat
+    if Offer.greatest table ≤ here.toNat then i = table.length
+    else ∃ h : i < table.length, table[i].cut = Offer.greatest table ∧
+      ∀ j (earlier : j < i), (table[j]'(Nat.lt_trans earlier h)).cut ≠ Offer.greatest table := by
+  have count : cuts.size = table.length := by
+    simpa using congrArg List.length same
+
+  have fits : cuts.size < UInt64.size := Nat.lt_of_le_of_lt small (by decide)
+  have greatest : greatestCut (table.map Offer.cut) = Offer.greatest table := rfl
+  simp only [Native.checkpointSource, same, greatest, Nat.not_le_of_lt localCut,
+    Nat.not_le_of_lt remote, or_self, ↓reduceIte]
+  split
+  · rw [UInt64.toNat_ofNat_of_lt' fits, count]
+  · rename_i missing
+    have positive := Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_not_ge missing)
+    obtain ⟨row, member, best⟩ := source positive (table := table)
+    have present : Offer.greatest table ∈ table.map Offer.cut := List.mem_map.mpr ⟨row, member, best⟩
+
+    have found := List.idxOf_lt_length_of_mem present
+    simp only [List.idxOf, List.findIdx_map, List.length_map] at found ⊢
+    rw [count] at fits
+    simp only [Nat.toUInt64, UInt64.toNat_ofNat_of_lt' (Nat.lt_trans found fits)]
+    exact ⟨found, by simpa [Function.comp_def] using (List.findIdx_eq found).mp rfl⟩
 
 theorem project (above : Offer.greatest (offers rows copies b) < s) :
     Offer.project (offers rows copies b) s = State.project rows b s := by

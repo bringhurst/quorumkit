@@ -160,6 +160,41 @@ static void all_quorums(void) {
   }
 }
 
+// C takes over with cuts from A and B. Check every order, including
+// ties. A local checkpoint through the highest cut needs no download.
+static void checkpoints(void) {
+  uint64_t cuts[64] = {0};
+  uint64_t source = 0;
+  for (uint64_t a = 0; a <= 4; ++a) {
+    cuts[0] = a;
+    for (uint64_t b = 0; b <= 4; ++b) {
+      cuts[1] = b;
+      for (uint64_t here = 0; here <= 4; ++here) {
+        assert(quorumkit_paxos_checkpoint_source(here, cuts, 3, &source));
+        if (here >= a && here >= b) {
+          assert(source == 3);
+        } else {
+          assert(source == (a >= b ? 0 : 1));
+        }
+      }
+    }
+  }
+
+  cuts[63] = INT64_MAX;
+  assert(quorumkit_paxos_checkpoint_source(INT64_MAX - 1, cuts, 64, &source) && source == 63);
+  assert(quorumkit_paxos_checkpoint_source(INT64_MAX, cuts, 64, &source) && source == 64);
+
+  assert(!quorumkit_paxos_checkpoint_source(UINT64_MAX, cuts, 64, &source));
+  assert(!quorumkit_paxos_checkpoint_source(0, cuts, 0, &source));
+  assert(!quorumkit_paxos_checkpoint_source(0, cuts, 65, &source));
+  assert(!quorumkit_paxos_checkpoint_source(0, NULL, 64, &source));
+  assert(!quorumkit_paxos_checkpoint_source(0, cuts, 64, NULL));
+
+  cuts[4] = UINT64_C(1) << 63;
+  assert(!quorumkit_paxos_checkpoint_source(0, cuts, 64, &source));
+  assert(source == 64);
+}
+
 // B votes in slot 9 and loses its reply. Only a matching retry at
 // the current promise can reuse that save. A checkpoint closes slot 9.
 static void retry(void) {
@@ -212,6 +247,7 @@ static void publish(void) {
 
 int main(void) {
   ballots();
+  checkpoints();
   publish();
   takeover();
   retry();

@@ -11,6 +11,7 @@ uint64_t quorumkit_lean_paxos_next_ballot(uint64_t size, uint64_t peer, uint64_t
 uint64_t quorumkit_lean_paxos_ballot_owner(uint64_t size, uint64_t ballot);
 uint8_t quorumkit_lean_paxos_prepare(uint64_t promised, uint64_t ballot);
 uint8_t quorumkit_lean_paxos_prepare_full(uint64_t size, uint64_t prepares, uint64_t accepts, uint64_t rows);
+uint64_t quorumkit_lean_paxos_checkpoint_source(uint64_t here, lean_obj_arg cuts);
 uint8_t quorumkit_lean_paxos_check_vote(uint64_t cut, uint64_t slot, uint64_t promised, uint64_t previous,
                                         uint64_t ballot, uint8_t same_entry);
 lean_obj_res quorumkit_lean_paxos_promise(uint64_t peer, uint64_t ballot, uint64_t previous);
@@ -85,6 +86,23 @@ static bool choose(uint64_t size, uint64_t selected, uint64_t* source) {
   return true;
 }
 
+static lean_obj_res words(const uint64_t* values, size_t count) {
+  lean_object* array = lean_alloc_array(count, count);
+  for (size_t i = 0; i < count; ++i) {
+    lean_array_set_core(array, i, lean_box_uint64(values[i]));
+  }
+  return array;
+}
+
+bool quorumkit_paxos_checkpoint_source(uint64_t here, const uint64_t* cuts, size_t count, uint64_t* source) {
+  if (!cuts || !source || count == 0 || count > 64 || !quorumkit_initialize()) {
+    return false;
+  }
+
+  const uint64_t selected = quorumkit_lean_paxos_checkpoint_source(here, words(cuts, count));
+  return choose(count, selected, source);
+}
+
 bool quorumkit_paxos_select(quorumkit_paxos_configuration group, uint64_t ballot,
                             const quorumkit_paxos_promise* replies, size_t count, uint64_t* source) {
   if (!quorumkit_paxos_valid(group) || !source) {
@@ -118,14 +136,6 @@ struct quorumkit_paxos_families {
   lean_object* policy;
 };
 
-static lean_obj_res masks(const uint64_t* values, size_t count) {
-  lean_object* array = lean_alloc_array(count, count);
-  for (size_t i = 0; i < count; ++i) {
-    lean_array_set_core(array, i, lean_box_uint64(values[i]));
-  }
-  return array;
-}
-
 quorumkit_paxos_families* quorumkit_paxos_families_create(uint64_t size, const uint64_t* prepares, size_t prepare_count,
                                                           const uint64_t* accepts, size_t accept_count) {
   if (size == 0 || size > 64 || !prepares || !accepts || prepare_count > 64 || accept_count > 64 ||
@@ -134,7 +144,7 @@ quorumkit_paxos_families* quorumkit_paxos_families_create(uint64_t size, const u
   }
 
   lean_object* checked =
-      quorumkit_lean_paxos_families(size, masks(prepares, prepare_count), masks(accepts, accept_count));
+      quorumkit_lean_paxos_families(size, words(prepares, prepare_count), words(accepts, accept_count));
   if (lean_is_scalar(checked)) {
     return NULL;  // none
   }

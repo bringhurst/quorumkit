@@ -175,8 +175,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `History/Read.lean` uses that owner's empty slot to prove freshness.
   `Checkpoint.lean` closes a prefix. `History/Checkpoint.lean` compares
   the remaining votes with a full disk and replays the orders between cuts.
-  `Recovery.lean` waits for the greatest reported cut. Follow the common
-  voter into `History/Recovery.lean` before changing the prepare rule.
+  `Recovery.lean` waits for the greatest reported cut. Pass the cuts
+  in peer order to `Native.checkpointSource`. `offers.checkpoint_source`
+  in `History/Recovery.lean` checks the row index. Run `paxos_compact`
+  to see C catch up while it waits for B's promise.
   `History/Compaction.lean` records each cut at send time. Check every
   event against the full notebook in `History/Refinement.lean`.
   `Journal.lean` replays promises, votes and checkpoints in save order.

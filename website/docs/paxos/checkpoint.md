@@ -66,6 +66,26 @@ arrives a moment later. E needs a reachable source for the greatest
 cut it still lacks. If a source goes away, try another copy or start a
 higher ballot. Leave new orders waiting until recovery succeeds.
 
+## Which copy should C fetch?
+
+A and B choose Ada in slot 1 and Bo in slot 2. C takes over with all
+three promises. B answers first. Its checkpoint covers both sales.
+A answers last. Its checkpoint covers Ada. Which peer does C ask?
+
+Run `paxos_compact` and follow [FetchGreatest][compact-test]. C lists
+the cuts in peer order: `[1, 2, 0]`. [Lean][native] picks row 1, so C
+asks B for the till. Give A both receipts too. The cuts are now
+`[2, 2, 0]`. C asks A. Either copy works by `same_cut`.
+
+The [proof][recovery-proof] of `offers.checkpoint_source` shows why
+C can use the first row with the greatest cut. The result is a row
+index. In a quorum of B and C, row 0 belongs to B.
+
+Try `CatchUpDuringPrepare` in the same test. This time C saves Ada's
+receipt while it waits for B's promise. C now has every receipt B
+offers. `quorumkit_paxos_checkpoint_source` returns the row count.
+C can skip the download.
+
 ## What if every voter erases the vote?
 
 Run `lake build HistoryTests.Compaction`. In [this drawing][erased],
@@ -98,6 +118,8 @@ the resulting deliveries.
 [recovery]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Recovery.lean
 [recovery-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Recovery.lean
 [recovery-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Recovery.lean
+[compact-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/compact.cpp
+[native]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Native.lean
 [erased]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Compaction.lean
 [compact-events]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Compaction.lean
 [refinement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Refinement.lean

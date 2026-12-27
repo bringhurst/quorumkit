@@ -25,6 +25,17 @@ selecting a value. -/
 def prepareFull (size prepares accepts rows : UInt64) : Bool :=
   valid size prepares accepts && rows == prepares
 
+/-- Pick the first row that offers the greatest cut. Return the row
+count when the local checkpoint already covers every offer. -/
+@[export quorumkit_lean_paxos_checkpoint_source]
+def checkpointSource (here : UInt64) (cuts : Array UInt64) : UInt64 :=
+  let slots := cuts.toList.map UInt64.toNat
+  let through := greatestCut slots
+
+  if here.toNat ≥ 2^63 ∨ through ≥ 2^63 then UInt64.ofNat (UInt64.size - 1)
+  else if through ≤ here.toNat then cuts.size.toUInt64
+  else (slots.idxOf through).toUInt64
+
 @[export quorumkit_lean_paxos_next_ballot]
 def nextBallot (size peer floor : UInt64) : Ballot :=
   Ballot.next size.toNat peer.toNat floor

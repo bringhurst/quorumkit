@@ -33,6 +33,7 @@ Follow one disk through `Recorded.report`, then follow a vote through
 `Tagged.read_after` places every earlier receipt before a fresh read marker.
 `Published.resume` replays the chosen suffix between two checkpoints.
 `offers.intersect` locates a vote or the checkpoint covering its slot.
+`offers.checkpoint_source` checks which copy the host asks for.
 `Compaction.Run.refines` constructs a full history for a compact run.
 `Compaction.Run.replay` recovers the same disk from each peer's journal.
 `Family.Mirrors` checks compact saves against a full log with named voting sets.

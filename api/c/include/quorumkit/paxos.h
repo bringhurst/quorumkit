@@ -80,6 +80,13 @@ typedef struct {
 // before calling quorumkit_paxos_select for any slot.
 bool quorumkit_paxos_prepare_full(quorumkit_paxos_configuration group, uint64_t rows);
 
+// After every promise in the prepare quorum is complete, pass its cut
+// in table order. Use 1 to 64 rows and cuts from zero through INT64_MAX.
+// Set here to the local cut. On success, *source is the first row index
+// with the greatest cut, or count if here already covers it. Install the
+// copy before proposing above the cut. Failure leaves *source alone.
+bool quorumkit_paxos_checkpoint_source(uint64_t here, const uint64_t* cuts, size_t count, uint64_t* source);
+
 // Pass one authenticated promise per peer for this ballot and slot.
 // Use accepted_ballot zero for no vote. Every vote must predate the
 // promise. A duplicate peer invalidates the whole table.
