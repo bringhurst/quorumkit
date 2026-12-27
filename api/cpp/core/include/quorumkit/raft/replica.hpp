@@ -55,6 +55,19 @@ struct AppendRequest {
 struct ConfigurationView {
   std::span<const uint64_t> voters;
   std::span<const uint64_t> old_voters{};
+
+  // Check a proposed voter list without opening a replica. Pass zero
+  // losses to ask whether the listed peers alone could form a quorum.
+  [[nodiscard]] bool CanLose(std::span<const uint64_t> available, uint64_t losses) const {
+    return quorumkit_raft_can_lose(ToC(), available.data(), available.size(), losses);
+  }
+
+ private:
+  friend class Replica;
+
+  [[nodiscard]] quorumkit_raft_configuration ToC() const {
+    return {voters.data(), voters.size(), old_voters.data(), old_voters.size()};
+  }
 };
 
 class Replica final {
@@ -72,7 +85,7 @@ class Replica final {
 
   [[nodiscard]] std::optional<Status> BeginPreCampaign(ConfigurationView configuration, uint64_t self,
                                                        uint64_t max_term, uint64_t round) {
-    if (!quorumkit_raft_begin_pre_campaign(replica_.get(), ToC(configuration), self, max_term, round)) {
+    if (!quorumkit_raft_begin_pre_campaign(replica_.get(), configuration.ToC(), self, max_term, round)) {
       return std::nullopt;
     }
 
@@ -86,7 +99,7 @@ class Replica final {
   // The host syncs the term and self vote before sending requests or serving
   // a proposal as the leader.
   [[nodiscard]] std::optional<Status> BeginCampaign(ConfigurationView configuration, uint64_t self, uint64_t max_term) {
-    if (!quorumkit_raft_begin_campaign(replica_.get(), ToC(configuration), self, max_term)) {
+    if (!quorumkit_raft_begin_campaign(replica_.get(), configuration.ToC(), self, max_term)) {
       return std::nullopt;
     }
 
@@ -238,11 +251,6 @@ class Replica final {
             .role = status.role,
             .pre_vote_term = status.pre_vote_term,
             .pre_vote_round = status.pre_vote_round};
-  }
-
-  static quorumkit_raft_configuration ToC(ConfigurationView configuration) {
-    return {configuration.voters.data(), configuration.voters.size(), configuration.old_voters.data(),
-            configuration.old_voters.size()};
   }
 
   std::unique_ptr<quorumkit_raft_replica, decltype(&quorumkit_raft_replica_destroy)> replica_;

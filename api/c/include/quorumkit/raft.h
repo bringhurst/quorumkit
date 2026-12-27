@@ -191,6 +191,14 @@ quorumkit_raft_status quorumkit_raft_membership_committed(quorumkit_raft_replica
 // This checks the log only. False also covers runtime setup failure.
 bool quorumkit_raft_configuration_stable(uint64_t configuration_index, uint64_t committed, bool joint);
 
+// Could the available peers still form a quorum if up to `losses` of
+// them failed? Check both sides of a joint configuration. Each voter list
+// needs distinct IDs. Ignore repeated IDs and outsiders in available.
+// This planning check borrows the arrays for the call and contacts no
+// replica. False includes invalid input and runtime setup failure.
+bool quorumkit_raft_can_lose(quorumkit_raft_configuration configuration, const uint64_t* available, size_t count,
+                             uint64_t losses);
+
 // Query the active leader's quorum without changing the replica. The result
 // is false outside the leader role. Pass the local peer if it counts as a
 // contact. Returns false on invalid arguments and leaves the result unchanged.

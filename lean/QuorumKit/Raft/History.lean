@@ -23,6 +23,7 @@ import QuorumKit.Raft.History.Membership.MembershipCommit
 import QuorumKit.Raft.History.Membership.MembershipOverlap
 import QuorumKit.Raft.History.Membership.MembershipStorage
 import QuorumKit.Raft.History.Membership.MembershipWrite
+import QuorumKit.Raft.History.Membership.QuorumMargin
 import QuorumKit.Raft.History.Persistence.AppendStorage
 import QuorumKit.Raft.History.Persistence.VoteStorage
 import QuorumKit.Raft.History.Read.ChangingObservations

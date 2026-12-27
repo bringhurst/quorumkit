@@ -345,6 +345,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   group, term, configuration index and voters to `ChangeVoters`. Run
   `checkChange` and reserve the change in one event. Follow the index
   through a snapshot in `Raft/History/Membership/Admission.lean`.
+  `ConfigurationView::CanLose` checks a proposed list against possible
+  outages. Keep it separate from actual votes. Follow `native_can_lose`
+  in `Raft/History/Membership/QuorumMargin.lean`. Run `vote_c` to try
+  every outage on four peers and `election_cpp` to replace C with D.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
   ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.
   Keep the election and network seeds separate. Deliver tied packets in

@@ -28,6 +28,12 @@ private def configurationOf (voters oldVoters : Array UInt64) : Configuration :=
   -- The C caller uses an empty second array for a stable configuration.
   if oldVoters.isEmpty then .stable voters.toList else .joint oldVoters.toList voters.toList
 
+/-- Check a proposed list with the same voter rules as an election. -/
+@[export quorumkit_lean_can_lose]
+def canLose (voters oldVoters available : Array UInt64) (losses : UInt64) : Bool :=
+  let configuration := configurationOf voters oldVoters
+  validConfiguration configuration && Raft.canLose configuration available.toList.contains losses.toNat
+
 @[export quorumkit_lean_begin_campaign]
 def begin (state : ReplicaState) (self maxTerm : UInt64) (voters oldVoters : Array UInt64) : ReplicaState × Bool :=
   match beginCampaign state (configurationOf voters oldVoters) self maxTerm with

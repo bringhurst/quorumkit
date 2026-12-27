@@ -115,7 +115,8 @@ Leave C running. These are suggestions. A real move needs approval,
 space for a new learner and a [membership change](../raft/changing-voters.md)
 for each step. In `orders`, D must catch up before it can vote.
 The four-voter group needs three votes. If C goes offline, A, B and D
-must all cooperate. Check both majorities during each joint change.
+must all cooperate. [Check both majorities](../raft/changing-voters.md#can-we-afford-another-failure)
+during each joint change.
 Wait for the final voter list and check C's other jobs before touching
 the power cable.
 

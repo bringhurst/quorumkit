@@ -47,6 +47,7 @@ lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t commi
                                               lean_obj_arg voters);
 lean_obj_res quorumkit_lean_membership_committed(lean_obj_arg state, uint64_t committed);
 uint8_t quorumkit_lean_configuration_stable(uint64_t configuration_index, uint64_t committed, uint8_t joint);
+uint8_t quorumkit_lean_can_lose(lean_obj_arg voters, lean_obj_arg old_voters, lean_obj_arg available, uint64_t losses);
 uint8_t quorumkit_lean_has_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 lean_obj_res quorumkit_lean_check_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 uint64_t quorumkit_lean_leader_commit(lean_obj_arg state, uint64_t committed, lean_obj_arg terms, lean_obj_arg peers,
@@ -334,6 +335,19 @@ quorumkit_raft_status quorumkit_raft_membership_committed(quorumkit_raft_replica
 
 bool quorumkit_raft_configuration_stable(uint64_t configuration_index, uint64_t committed, bool joint) {
   return quorumkit_initialize() && quorumkit_lean_configuration_stable(configuration_index, committed, joint);
+}
+
+bool quorumkit_raft_can_lose(quorumkit_raft_configuration configuration, const uint64_t* available, size_t count,
+                             uint64_t losses) {
+  if (!valid_array(configuration.voters, configuration.count) ||
+      !valid_array(configuration.old_voters, configuration.old_count) || !valid_array(available, count) ||
+      !quorumkit_initialize()) {
+    return false;
+  }
+
+  return quorumkit_lean_can_lose(make_array(configuration.voters, configuration.count),
+                                 make_array(configuration.old_voters, configuration.old_count),
+                                 make_array(available, count), losses);
 }
 
 bool quorumkit_raft_has_leader_quorum(const quorumkit_raft_replica* replica, const uint64_t* contacts, size_t count,

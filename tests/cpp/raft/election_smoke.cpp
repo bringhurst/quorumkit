@@ -3,7 +3,26 @@
 
 #include "quorumkit/raft/replica.hpp"
 
+// C is down. To replace C with D we need A, B and D together during
+// the four-voter stage. Losing B leaves a majority on the final list.
+static void ReplaceC() {
+  using quorumkit::raft::ConfigurationView;
+
+  constexpr std::array<uint64_t, 3> abc{1, 2, 3};
+  constexpr std::array<uint64_t, 4> abcd{1, 2, 3, 4};
+  constexpr std::array<uint64_t, 3> abd{1, 2, 4};
+  const ConfigurationView adding{.voters = abcd, .old_voters = abc};
+  const ConfigurationView removing{.voters = abd, .old_voters = abcd};
+
+  assert(adding.CanLose(abd, 0) && removing.CanLose(abd, 0));
+  assert(!adding.CanLose(abd, 1) && !removing.CanLose(abd, 1));
+  assert(ConfigurationView{.voters = abd}.CanLose(abd, 1));
+  assert(adding.CanLose(abcd, 1) && removing.CanLose(abcd, 1));
+}
+
 int main() {
+  ReplaceC();
+
   auto replica =
       quorumkit::raft::Replica::Create({.term = 4, .voted_for = 8, .has_vote = true}, {.term = 3, .index = 6});
   assert(replica && replica->GetStatus().role == QUORUMKIT_RAFT_FOLLOWER);
