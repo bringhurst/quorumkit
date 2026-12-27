@@ -388,6 +388,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   native read. Keep the saved view with `addVoterIfCurrent` and
   `removeVoterIfCurrent`. Run `raft.MembershipTest` to put the final list
   on disk while the reader still needs both sides of the joint entry.
+  `raft.SimulatedNetwork` runs several groups on one `Timeline`. Route
+  each packet by group and peer at delivery. Keep delays separate from
+  election seeds. Run `SimulatedNetworkTest` to cut the return path in
+  one group and restart a peer with a packet still on the wire.
   `paxos.PaxosGroup` opens the same log with `Paxos` counts or `VotingSets`.
   Check `paxos.Header` against `api/cpp/src/paxos/group.cpp` and the native
   bridge. `VotingSetsTest` lets a column finish a sale and stalls a takeover.

@@ -153,6 +153,7 @@ main() {
   check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"
   check membership Voters
+  check groups Groups
   check placement Drain
   check cover Cover
   check printer Printer

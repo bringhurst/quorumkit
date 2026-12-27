@@ -106,5 +106,8 @@ Try `cluster.isolate(originalLeader.localPeer())` in place of
 Now the old leader is alive the whole time. What does
 `originalLeader.readLocal()` say just before you heal the network?
 
+What if the same machine runs a voter in three groups? [Cut the power
+once](./groups.md) and run all three elections on one clock.
+
 Our simulated disks remember completed writes until the group closes.
 Let's [put one on a real disk](./restart.md).

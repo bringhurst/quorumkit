@@ -84,6 +84,7 @@ printer to a new worker](../java/printer.md).
 | How do three processes talk? | [Follow a request between voters](./processes.md) |
 | How do I reopen a store? | [Recover a Java snapshot and log](../java/restart.md) |
 | Can two operators change the same list? | [Race two approvals in Java](../java/membership.md) |
+| What if one computer runs three voters? | [Cut power to a shared host](../java/groups.md) |
 | Which voters could move off one host? | [Plan a drain across three groups](../java/placement.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |
 
