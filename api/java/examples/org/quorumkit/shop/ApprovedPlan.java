@@ -36,6 +36,10 @@ public final class ApprovedPlan {
     this.approvals = List.copyOf(approvals);
   }
 
+  Key key() {
+    return key;
+  }
+
   public Plan plan() {
     return plan;
   }
@@ -94,8 +98,12 @@ public final class ApprovedPlan {
   }
 
   private static String digest(byte[] bytes) throws IOException {
+    return HexFormat.of().formatHex(checksum(bytes));
+  }
+
+  static byte[] checksum(byte[] bytes) throws IOException {
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA3-512").digest(bytes));
+      return MessageDigest.getInstance("SHA3-512").digest(bytes);
     } catch (NoSuchAlgorithmException missing) {
       throw new IOException(missing);
     }

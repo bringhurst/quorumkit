@@ -34,6 +34,13 @@ public final class VoterMove {
     Replica<?, ?, ?> start(Held slot, Duration left) throws IOException, InterruptedException;
   }
 
+  @FunctionalInterface
+  interface Progress {
+    Progress IN_MEMORY = (group, stage, receipt) -> {};
+
+    void enter(String group, Stage stage, Optional<CommitPosition> receipt) throws IOException;
+  }
+
   public enum Stage {
     RESERVE,
     START,
@@ -101,22 +108,30 @@ public final class VoterMove {
       return report.get();
     }
 
-    return applyUntil(start, snapshot, fleet.deadline(timeout));
+    return applyUntil(start, snapshot, fleet.deadline(timeout), Progress.IN_MEMORY);
   }
 
-  Report applyUntil(StartLearner start, Supplier<Conditions> snapshot, long deadline)
+  Report applyUntil(
+      StartLearner start, Supplier<Conditions> snapshot, long deadline, Progress progress)
       throws InterruptedException {
     if (started.getAndSet(true)) {
       return report.orElseThrow(() -> new IllegalStateException("Move already running"));
     }
 
-    return new Attempt(deadline, snapshot).run(start);
+    return new Attempt(deadline, snapshot, progress).run(start);
+  }
+
+  private enum Handoff {
+    NOT_STARTED,
+    WAITING,
+    CONFIRMED
   }
 
   // Only the caller that claimed the move writes these lists. Publish a copy when it stops.
   private final class Attempt {
     private final long end;
     private final Supplier<Conditions> snapshot;
+    private final Progress progress;
     private final List<Stage> completed = new ArrayList<>();
     private final List<Membership> views = new ArrayList<>();
     private final List<Conditions> conditions = new ArrayList<>();
@@ -124,10 +139,12 @@ public final class VoterMove {
     private Optional<CommitPosition> added = Optional.empty();
     private Optional<CommitPosition> removed = Optional.empty();
     private Stage stage = Stage.RESERVE;
+    private Handoff handoff = Handoff.NOT_STARTED;
 
-    Attempt(long end, Supplier<Conditions> snapshot) {
+    Attempt(long end, Supplier<Conditions> snapshot, Progress progress) {
       this.end = end;
       this.snapshot = snapshot;
+      this.progress = progress;
     }
 
     Report run(StartLearner start) throws InterruptedException {
@@ -147,7 +164,16 @@ public final class VoterMove {
                 : stopped(Outcome.INTERRUPTED);
         finish(outcome, "operator interrupted");
         throw interrupted;
-      } catch (IOException | CompletionException | IllegalStateException failure) {
+      } catch (IOException failure) {
+        if (Thread.currentThread().isInterrupted()) {
+          finish(Outcome.INTERRUPTED, failure.toString());
+          var interrupted = new InterruptedException("Interrupted during disk I/O");
+          interrupted.initCause(failure);
+          throw interrupted;
+        }
+
+        return finish(Outcome.FAILED, failure.toString());
+      } catch (CompletionException | IllegalStateException failure) {
         return finish(stopped(Outcome.FAILED), failure.toString());
       } catch (RuntimeException failure) {
         finish(stopped(Outcome.FAILED), failure.toString());
@@ -157,7 +183,7 @@ public final class VoterMove {
 
     // D can win the election with A and B even if C stops before it sees D as leader.
     private Outcome stopped(Outcome reason) {
-      return stage == Stage.TRANSFER ? Outcome.UNKNOWN : reason;
+      return handoff == Handoff.WAITING ? Outcome.UNKNOWN : reason;
     }
 
     private Report provision(StartLearner start) throws InterruptedException, IOException {
@@ -183,7 +209,7 @@ public final class VoterMove {
       return promote(learner);
     }
 
-    private Report promote(Replica<?, ?, ?> learner) throws InterruptedException {
+    private Report promote(Replica<?, ?, ?> learner) throws InterruptedException, IOException {
       advance(Stage.ADD);
       var route = fleet.route(approval.move().group()).orElseThrow();
       var peer = route.leader().find(left());
@@ -218,15 +244,17 @@ public final class VoterMove {
 
     private Report handOff(
         Leadership<?, ?, ?> leader, Replica<?, ?, ?> learner, CommitPosition receipt)
-        throws InterruptedException {
+        throws InterruptedException, IOException {
+      advance(Stage.TRANSFER);
       var blocked = check();
       if (blocked.isPresent()) {
         return finish(Outcome.BLOCKED, blocked.get().reason());
       }
 
       var time = left();
-      advance(Stage.TRANSFER);
+      handoff = Handoff.WAITING;
       leader.transferTo(approval.learner(), time);
+      handoff = Handoff.CONFIRMED;
 
       advance(Stage.RECHECK_FOUR);
       var next = learner.awaitLeadership(left());
@@ -238,7 +266,8 @@ public final class VoterMove {
       return remove(next, current);
     }
 
-    private Report remove(Leadership<?, ?, ?> leader, Membership four) throws InterruptedException {
+    private Report remove(Leadership<?, ?, ?> leader, Membership four)
+        throws InterruptedException, IOException {
       advance(Stage.REMOVE);
       var blocked = check();
       if (blocked.isPresent()) {
@@ -258,9 +287,18 @@ public final class VoterMove {
       return finish(Outcome.DONE, "confirmed the final voters");
     }
 
-    private void advance(Stage next) {
+    // Save a receipt before the next call can fail. Charge the write to this move's deadline.
+    private void advance(Stage next) throws IOException {
       completed.add(stage);
+      var receipt =
+          switch (stage) {
+            case ADD -> added;
+            case REMOVE -> removed;
+            default -> Optional.<CommitPosition>empty();
+          };
+
       stage = next;
+      progress.enter(approval.group(), next, receipt);
     }
 
     private Duration left() throws InterruptedException {
