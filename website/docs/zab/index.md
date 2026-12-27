@@ -81,6 +81,30 @@ COMMIT have a null data buffer. A proposal needs at least the 32 bytes of
 `TxnHeader`. The whole data buffer can hold up to 1,048,575 bytes.
 The host checks the transaction contents and identifies the sender.
 
+## Try the Apache packets
+
+With Elan and JDK 25 on your path, run this from the checkout root:
+
+```sh
+cd api/java
+./gradlew zookeeperInterop
+```
+
+[The Java fixture][apache] uses Apache ZooKeeper 3.10.0 to make two
+`setData` proposals for `/page/7`. The first clears the page. The second
+writes `Steve`, a zero byte and `月`. A third packet names the second
+edit on the outside and the first on the inside. [The Lean voter test][exchange]
+rejects that packet, simulates saves at B and C and delivers both edits.
+
+Jute reads the Lean proposals, ACKs and commits. The test compares every
+byte in both directions and checks what B printed. It also compares
+`Leader.commit` with ZooKeeper's `QuorumMaj` for every set of replies
+in groups of one to five voters. Each run adds a possible reply from a
+nonmember and sends every reply twice.
+
+CI runs the exchange through files. It starts no server and opens no
+quorum connection. The Apache classes belong to the test alone.
+
 ## What does Lean check?
 
 [The history proof][history] lets messages arrive late, twice or out of
@@ -103,6 +127,8 @@ ZooKeeper server are outside this example.
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Broadcast.lean
 [history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/History.lean
 [packet]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Packet.lean
+[apache]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/zookeeper/java/org/quorumkit/zab/Exchange.java
+[exchange]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/zab/Exchange.lean
 [packet-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/History/Packet.lean
 [contract]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
 [paper]: https://www.cs.cornell.edu/courses/cs6452/2012sp/papers/zab-ieee.pdf

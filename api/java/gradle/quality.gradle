@@ -18,9 +18,12 @@ dependencies {
     compileOnly libs.checker.qual
     testCompileOnly libs.jspecify
     testCompileOnly libs.checker.qual
+    zookeeperCompileOnly libs.jspecify
+    zookeeperCompileOnly libs.checker.qual
 
     annotationProcessor libs.checker.processor
     testAnnotationProcessor libs.checker.processor
+    zookeeperAnnotationProcessor libs.checker.processor
 }
 
 // New Error Prone checks start at ERROR on both production and test sources.

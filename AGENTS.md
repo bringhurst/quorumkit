@@ -128,6 +128,9 @@ proof connects its rules to the caller's contract.
   `Zab/Packet.lean` reads one binary Jute record. Check both copies of
   the transaction ID before handing a proposal to the voter. Follow
   `proposal_id` in `Zab/History/Packet.lean` and `HistoryTests.ZabPackets`.
+  Run `cd api/java && ./gradlew zookeeperInterop` to compare Jute packets
+  and votes with Apache ZooKeeper. Keep the server classes in the
+  `zookeeper` source set. `tests/interop/zab/` passes records through files.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
   contract and `ABD/History/Read.lean` for the quorum witness. Pass each
