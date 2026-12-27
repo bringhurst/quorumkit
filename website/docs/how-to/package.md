@@ -58,6 +58,15 @@ Look at the `QuorumKit_DIR` line. If it points anywhere outside
 `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and include brpc and protobuf
 prefixes in `CMAKE_PREFIX_PATH`.
 
+With braft and [TLS](./build-and-test.md#connect-two-peers-over-tls) enabled,
+`installed_peer_c` and `installed_peer_cpp` each start three processes.
+To run the same example with a wheel and a crate, use the moved libraries:
+
+```sh
+./api/python/test.sh "$package/relocated/lib"
+./api/rust/test.sh "$package/relocated/lib"
+```
+
 ## Will the Java bridge find the driver?
 
 The [Java build](../java/first-order.md#open-for-business) puts

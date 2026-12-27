@@ -2,8 +2,7 @@
 
 import sys
 from dataclasses import dataclass
-
-from shop_pipes import Pipes
+from pathlib import Path
 
 from quorumkit import raft
 
@@ -16,21 +15,23 @@ class Sign:
         self.name = order.data.decode()
 
 
-local, directory = sys.argv[1:]
+local, directory, keys, running = sys.argv[1:]
 sign = Sign()
 
 with raft.Peer(
     "moon", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
 ) as peer:
-    pipes = Pipes(peer)
-    proposed = False
+    peer.connect(keys, timeout_ms=500)
 
+    proposed = False
     while sign.name == "Moon":
         status = peer.status
         if status.leader_ready and not proposed:
             peer.propose(status.term, b"Steve")
             proposed = True
 
-        pipes.step()
+        peer.step()
 
-    pipes.report(local, sign.name)
+    print(sign.name, flush=True)
+    while Path(running).exists():
+        peer.step(50)

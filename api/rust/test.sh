@@ -25,8 +25,8 @@ trap 'rm -rf "${work}"' EXIT
 export CARGO_TARGET_DIR="${work}/target"
 
 ../../tests/install/guide.sh rust "${work}"
-if [[ -n "${features}" ]]; then
-  cp ../python/examples/cluster.py "${work}"
+if [[ -n "${features}" && -f "${library}/libquorumkit_transport.${suffix}" ]]; then
+  cp ../python/examples/voters.py "${work}"
 fi
 
 cargo fmt --check
@@ -50,10 +50,13 @@ for program in one till doors; do
 done
 
 if [[ -n "${features}" ]]; then
-  cp -R ../quorumkit-*/examples/{peer.rs,shop_pipes} src/bin/
+  cp ../quorumkit-*/examples/peer.rs src/bin/
   cargo build --offline --quiet --bin peer --features quorumkit/raft-peer
-  python3 -I -Werror ../cluster.py ../target/debug/peer | tee actual.txt
-  diff -u ../peer.text actual.txt
+
+  if [[ -f ../voters.py ]]; then
+    python3 -I -Werror ../voters.py ../target/debug/peer | tee actual.txt
+    diff -u ../peer.text actual.txt
+  fi
 fi
 
 reopened=$(cargo run --offline --quiet --bin reopen)

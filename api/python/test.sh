@@ -30,9 +30,9 @@ for program in one till doors; do
   diff -u "${program}.text" actual.txt
 done
 
-if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" ]]; then
-  # The voter imports shop_pipes.py from this temporary directory.
-  "${python}" -I -Werror cluster.py "${python}" -E -s -Werror peer.py | tee actual.txt
+if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" &&
+      -f "${library}/libquorumkit_transport.${suffix}" ]]; then
+  "${python}" -I -Werror voters.py "${python}" -I -Werror peer.py | tee actual.txt
   diff -u peer.text actual.txt
 fi
 

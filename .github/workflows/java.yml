@@ -50,14 +50,15 @@ jobs:
           mv "$stage" "$sdk"
 
           ./test-guide.sh "$sdk"
-      - name: Check the installed transport against OpenSSL
+      - name: Check OpenSSL and run C and C++ voter groups
         run: |
           cmake -S tests/install -B consumer -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sdk" -DTEST_BPCON=ON
-          cmake --build consumer --target installed_transport installed_transport_raft
-          ctest --test-dir consumer --output-on-failure --no-tests=error -R '^installed_transport'
+          cmake --build consumer --target installed_transport installed_transport_raft peer_c peer_cpp
+          ctest --test-dir consumer --output-on-failure --no-tests=error -R '^installed_(transport|peer_)'
       - name: Run the Python and Rust voter groups against the same SDK
         run: |
           test -f "$RUNNER_TEMP/sdk/lib/libquorumkit_raft_peer.so"
+          test -f "$RUNNER_TEMP/sdk/lib/libquorumkit_transport.so"
           ./api/python/test.sh "$RUNNER_TEMP/sdk/lib"
           ./api/rust/test.sh "$RUNNER_TEMP/sdk/lib"
       - name: Pass two ABD disks between all five languages

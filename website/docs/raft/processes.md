@@ -1,6 +1,6 @@
 ---
 sidebar_label: Run three processes
-description: Follow a Raft request from one process to another through the local example launcher.
+description: Follow a Raft request from A to B over TLS. See who can send it and when B can reply.
 ---
 
 # Who told B to save Steve?
@@ -18,27 +18,23 @@ clock and a copy of the sign. They all go down if the machine loses power.
 
 ## Follow one packet
 
-The [launcher][launcher] creates a fresh directory and two private pipes
-for each voter. It starts the same command three times, adding `a`, `b`
-or `c` and the path to that voter's directory. The pipes carry binary
-messages on standard input and output. Send diagnostics to standard error.
+For C, C++, Python and Rust, the [launcher][launcher] makes a key and a
+certificate for each voter. It gives each process four arguments: a name
+(`a`, `b` or `c`), a log directory, a TLS directory and a run file.
+The voters talk directly over loopback. The Java example uses [private
+pipes](../java/first-order.md#three-voters-in-separate-processes).
 
-1. A writes a request to B on A's output pipe. The request names its
-   destination and carries a call number and the Raft packet.
-2. The launcher knows A by the pipe it read. It replaces the destination
-   with A's name and forwards the request to B's input pipe.
-3. B checks A's name against the sender inside the packet. The driver
-   checks the group, destination, term and log. B saves the entry before
-   answering.
-4. The reply takes the same path back. A matches B and the call number.
-   A late answer to a finished call has no effect.
+1. A opens a connection to B's address. Each checks the other's certificate
+   against its roster. Both check the [TLS group][policy] before sending data.
+2. A sends a request. The transport checks the group, sender and destination.
+   B takes A's name from the connection and checks it against the Raft packet.
+3. B checks the term and log. It saves the entry and applies any commands
+   it knows have committed. A failed application stops B before it can reply.
+4. The reply travels back on the same connection. A checks the group, both
+   names and the call number. A late answer to a finished call has no effect.
 
-This example trusts the launcher and the three local processes. It opens
-no ports. Keep the pipes private. For separate machines, use a transport
-that authenticates each peer against the roster. Require TLS 1.3 with
-`X25519MLKEM768` or `SecP384r1MLKEM1024` and check the negotiated group
-before sending data. Follow the [transport requirements][policy] on
-every connection.
+The launcher can read all the temporary keys. Use these keys only for this
+run. On separate hosts, generate each key on its own host.
 
 ## Connect a voter over TLS
 
@@ -52,6 +48,11 @@ In C++, call `peer.Connect(keys, std::chrono::milliseconds(500))` after
 one exchange or the next timer. Pass a shorter wait to check for other
 work. A step can apply several commands. Throw from `apply` or `restore`
 to stop the voter and drop the reply. Scope exit closes the listener.
+
+In Python, use `peer.connect(keys, timeout_ms=500)` and `peer.step()`
+inside the `with` block. In Rust, call `peer.connect(keys, timeout)?` and
+`peer.step(wait)?` with `Duration` values. The timeout covers an exchange.
+The wait sets how long the owner can spend waiting for work.
 
 In C, drain recovery through `QUORUMKIT_RAFT_PEER_EMPTY` and call
 `quorumkit_raft_peer_connect` before the first event. On each turn:
@@ -72,14 +73,15 @@ see B restart after A commits a sale with C offline.
 
 A can commit with B's reply. B still needs to learn that the entry
 committed. C may need both the entry and the commit. Keep serving
-messages after reporting the local name. The launcher stops all three
-voters once it has a report from each. It prints the names in voter order.
+messages after reporting the local name. When the launcher has all three
+names, it removes the run file. The voters close their listeners and exit.
+The launcher checks each exit status and prints the names in voter order.
 
 A failed process or a 30-second timeout ends the run. The launcher
 removes the temporary logs. For a repeatable power cut and restart,
 [lose the leader on a virtual clock](../java/lost-leader.md). To keep
 a directory between runs, [reopen a voter](../java/restart.md).
 
-[launcher]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/cluster.py
+[launcher]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/voters.py
 [tls]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/link.cpp
 [policy]: https://github.com/bringhurst/quorumkit/blob/master/AGENTS.md#require-hybrid-post-quantum-cryptography
