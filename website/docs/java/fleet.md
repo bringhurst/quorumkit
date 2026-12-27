@@ -190,6 +190,7 @@ on the second call. The first reservation still holds.
 This book lives in memory. Keep it open for the whole example. A
 reservation starts no learner and changes no votes. The leader must
 check the original list again when it [starts the change](./membership.md).
+Now [give D its disk](./learner.md) and restart it twice.
 
 [approval]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Approval.java
 [fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/RaftFleet.java

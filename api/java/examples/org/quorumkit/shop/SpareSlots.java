@@ -34,8 +34,29 @@ public final class SpareSlots {
 
   /// The read records what the leader saw when we set the disk aside. Keep using the original
   /// approval when asking Raft to admit the change.
-  public record Held(Approval approval, Membership observed, Conditions conditions)
-      implements Result {}
+  public static final class Held implements Result {
+    private final Approval approval;
+    private final Membership observed;
+    private final Conditions conditions;
+
+    private Held(Approval approval, Membership observed, Conditions conditions) {
+      this.approval = approval;
+      this.observed = observed;
+      this.conditions = conditions;
+    }
+
+    public Approval approval() {
+      return approval;
+    }
+
+    public Membership observed() {
+      return observed;
+    }
+
+    public Conditions conditions() {
+      return conditions;
+    }
+  }
 
   public record Blocked(String reason) implements Result {}
 
