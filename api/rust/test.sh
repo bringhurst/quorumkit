@@ -7,47 +7,54 @@ cd "$(dirname "$0")"
 
 export LIBRARY_PATH="${library}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 if [[ $(uname) == Darwin ]]; then
-  test -f "${library}/libquorumkit_native.dylib"
+  suffix=dylib
   export DYLD_LIBRARY_PATH="${library}${DYLD_LIBRARY_PATH:+:${DYLD_LIBRARY_PATH}}"
 else
-  test -f "${library}/libquorumkit_native.so"
+  suffix=so
   export LD_LIBRARY_PATH="${library}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+fi
+
+test -f "${library}/libquorumkit_native.${suffix}"
+features=''
+if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" ]]; then
+  features=raft-peer
 fi
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 export CARGO_TARGET_DIR="${work}/target"
 
-# Run the programs readers copy from the guides.
-for pair in raft:till abd:doors; do
-  guide="../../website/docs/${pair%:*}/rust.md"
-  program="${pair#*:}"
-
-  awk '/^```rust$/{show=1; next} /^```$/{show=0} show' "${guide}" | cmp - "examples/${program}.rs"
-  awk '/^```text$/{show=1; next} /^```$/{show=0} show' "${guide}" > "${work}/${program}.txt"
-done
+../../tests/install/guide.sh rust "${work}"
+if [[ -n "${features}" ]]; then
+  cp ../python/examples/cluster.py "${work}"
+fi
 
 cargo fmt --check
-cargo clippy --offline --locked --all-targets -- -D warnings
-RUSTDOCFLAGS='-D warnings' cargo doc --offline --locked --no-deps
-cargo test --offline --locked
-cargo package --offline --locked
+cargo clippy --offline --locked --all-targets --features "${features}" -- -D warnings
+RUSTDOCFLAGS='-D warnings' cargo doc --offline --locked --no-deps --features "${features}"
+cargo test --offline --locked --features "${features}"
+cargo package --offline --locked --features "${features}"
 
 # Unpack the archive so the example cannot find a missing file in the checkout.
 cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
 cargo new --offline --vcs none --bin shop
-cp quorumkit-*/examples/till.rs shop/src/main.rs
 mkdir shop/src/bin
-cp quorumkit-*/examples/{sign,doors,reopen}.rs shop/src/bin/
+cp quorumkit-*/examples/{one,till,sign,doors,reopen}.rs shop/src/bin/
 
 cd shop
 cargo add --offline --path ../quorumkit-*/
-cargo run --offline --quiet --bin shop | tee actual.txt
-diff -u ../till.txt actual.txt
+for program in one till doors; do
+  cargo run --offline --quiet --bin "${program}" | tee actual.txt
+  diff -u "../${program}.text" actual.txt
+done
 
-cargo run --offline --quiet --bin doors | tee actual.txt
-diff -u ../doors.txt actual.txt
+if [[ -n "${features}" ]]; then
+  cp -R ../quorumkit-*/examples/{peer.rs,shop_pipes} src/bin/
+  cargo build --offline --quiet --bin peer --features quorumkit/raft-peer
+  python3 -I -Werror ../cluster.py ../target/debug/peer | tee actual.txt
+  diff -u ../peer.text actual.txt
+fi
 
 reopened=$(cargo run --offline --quiet --bin reopen)
 printf '%s\n' "${reopened}"

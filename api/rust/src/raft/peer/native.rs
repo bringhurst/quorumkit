@@ -1,0 +1,291 @@
+//! Which bytes can leave a voter? Borrow each application entry from the
+//! open handle and copy each packet before the next event. See
+//! `quorumkit/raft/peer.h` for the layout and ownership of each field.
+
+use super::{Entry, LogPosition, PeerError, Request, Ticket};
+use crate::bytes::Bytes;
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::path::Path;
+use std::ptr::{self, NonNull};
+
+const EMPTY: c_int = 1;
+
+fn check(status: c_int) -> Result<(), PeerError> {
+    match status {
+        0 => Ok(()),
+        2 => Err(PeerError::Invalid),
+        3 => Err(PeerError::NotLeader),
+        _ => Err(PeerError::Stopped),
+    }
+}
+
+fn name(value: &str) -> Result<CString, PeerError> {
+    if !(1..=256).contains(&value.len()) {
+        return Err(PeerError::Invalid);
+    }
+
+    CString::new(value).map_err(|_| PeerError::Invalid)
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub(super) struct View {
+    pub term: u64,
+    pub committed: u64,
+    pub applied: u64,
+    pub deadline_ms: u64,
+    pub leader_ready: bool,
+}
+
+#[repr(C)]
+struct Output {
+    kind: c_int,
+    bytes: Bytes,
+    position: LogPosition,
+    destination: *const c_char,
+    ticket: Ticket,
+}
+
+pub(super) enum Effect<'a> {
+    Apply(Entry<'a>),
+    Restore(Entry<'a>),
+    Send(Request),
+}
+
+// NonNull keeps the owner on the opening thread. Only Drop closes it.
+pub(super) struct Handle(NonNull<c_void>);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: A successful open gave us sole ownership of the voter.
+        unsafe { quorumkit_raft_peer_close(self.0.as_ptr()) }
+    }
+}
+
+impl Handle {
+    pub fn open(
+        group: &str,
+        local: &str,
+        directory: &Path,
+        bootstrap: Option<&[&str]>,
+    ) -> Result<Self, PeerError> {
+        let group = name(group)?;
+        let local = name(local)?;
+        let path = CString::new(directory.as_os_str().as_encoded_bytes())
+            .map_err(|_| PeerError::Invalid)?;
+        let mut handle = ptr::null_mut();
+
+        let status = if let Some(voters) = bootstrap {
+            if !(1..=512).contains(&voters.len()) {
+                return Err(PeerError::Invalid);
+            }
+
+            let names = voters
+                .iter()
+                .map(|s| name(s))
+                .collect::<Result<Vec<_>, _>>()?;
+            let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+
+            // SAFETY: All names, the path and the pointer array live through
+            // create. The local output receives one handle on success.
+            unsafe {
+                quorumkit_raft_peer_create(
+                    group.as_ptr(),
+                    local.as_ptr(),
+                    path.as_ptr(),
+                    pointers.as_ptr(),
+                    pointers.len(),
+                    0,
+                    &mut handle,
+                )
+            }
+        } else {
+            // SAFETY: Each C string lives through reopen. The output is local.
+            unsafe {
+                quorumkit_raft_peer_reopen(
+                    group.as_ptr(),
+                    local.as_ptr(),
+                    path.as_ptr(),
+                    0,
+                    &mut handle,
+                )
+            }
+        };
+
+        match check(status) {
+            Ok(()) => Ok(Self(NonNull::new(handle).ok_or(PeerError::Open)?)),
+            Err(PeerError::Invalid) => Err(PeerError::Invalid),
+            Err(_) => Err(PeerError::Open),
+        }
+    }
+
+    pub fn inspect(&self) -> Result<View, PeerError> {
+        let mut view = View::default();
+
+        // SAFETY: The voter is open. The output is a local C view.
+        check(unsafe { quorumkit_raft_peer_inspect(self.0.as_ptr(), &mut view) })?;
+        Ok(view)
+    }
+
+    pub fn next(&mut self) -> Result<Option<Effect<'_>>, PeerError> {
+        let mut output = std::mem::MaybeUninit::uninit();
+
+        // SAFETY: The handle is exclusive and the output fits one effect.
+        let status = unsafe { quorumkit_raft_peer_next(self.0.as_ptr(), output.as_mut_ptr()) };
+        if status == EMPTY {
+            return Ok(None);
+        }
+        check(status)?;
+
+        // SAFETY: A successful call initialized every field.
+        let output = unsafe { output.assume_init() };
+
+        // SAFETY: This handle owns the output bytes. No event or close
+        // can run during the borrow of self.
+        let data = unsafe { output.bytes.view(&self.0) };
+        let entry = Entry {
+            position: output.position,
+            data,
+        };
+
+        match output.kind {
+            0 => Ok(Some(Effect::Apply(entry))),
+            1 => Ok(Some(Effect::Restore(entry))),
+            2 => {
+                // SAFETY: SEND names its destination with a C string that
+                // stays live through this copy, just like the packet.
+                let destination = unsafe { CStr::from_ptr(output.destination) }
+                    .to_str()
+                    .map_err(|_| PeerError::Stopped)?
+                    .to_owned();
+
+                Ok(Some(Effect::Send(Request {
+                    destination,
+                    data: data.to_vec(),
+                    ticket: output.ticket,
+                })))
+            }
+            _ => Err(PeerError::Stopped),
+        }
+    }
+
+    pub fn tick(&mut self, now: u64) -> Result<(), PeerError> {
+        // SAFETY: The voter is open and exclusively borrowed.
+        check(unsafe { quorumkit_raft_peer_tick(self.0.as_ptr(), now) })
+    }
+
+    pub fn propose(
+        &mut self,
+        now: u64,
+        term: u64,
+        command: &[u8],
+    ) -> Result<LogPosition, PeerError> {
+        let mut position = LogPosition { term: 0, index: 0 };
+
+        // SAFETY: The voter, command and output live through submit. The
+        // driver copies the command and writes the position on success.
+        check(unsafe {
+            quorumkit_raft_peer_submit(
+                self.0.as_ptr(),
+                now,
+                term,
+                Bytes::borrow(command),
+                &mut position,
+            )
+        })?;
+        Ok(position)
+    }
+
+    pub fn snapshot(&mut self, now: u64, state: &[u8]) -> Result<(), PeerError> {
+        // SAFETY: The exclusive voter borrows the state only for this call.
+        check(unsafe { quorumkit_raft_peer_snapshot(self.0.as_ptr(), now, Bytes::borrow(state)) })
+    }
+
+    pub fn receive(&mut self, now: u64, sender: &str, packet: &[u8]) -> Result<Vec<u8>, PeerError> {
+        let sender = name(sender)?;
+        let mut reply = Bytes::borrow(&[]);
+
+        // SAFETY: The sender and packet live through the call. The exclusive
+        // voter writes one reply view on success.
+        check(unsafe {
+            quorumkit_raft_peer_receive(
+                self.0.as_ptr(),
+                now,
+                sender.as_ptr(),
+                Bytes::borrow(packet),
+                &mut reply,
+            )
+        })?;
+
+        // SAFETY: This handle owns the reply until the next event or close.
+        Ok(unsafe { reply.view(&self.0) }.to_vec())
+    }
+
+    pub fn complete(
+        &mut self,
+        now: u64,
+        sender: &str,
+        ticket: Ticket,
+        reply: &[u8],
+    ) -> Result<(), PeerError> {
+        let sender = name(sender)?;
+
+        // SAFETY: The sender and reply stay live for this call. The voter
+        // checks the ticket, passed by value, against its pending calls.
+        check(unsafe {
+            quorumkit_raft_peer_complete(
+                self.0.as_ptr(),
+                now,
+                sender.as_ptr(),
+                ticket,
+                Bytes::borrow(reply),
+            )
+        })
+    }
+}
+
+#[link(name = "quorumkit_raft_peer")]
+unsafe extern "C" {
+    fn quorumkit_raft_peer_create(
+        group: *const c_char,
+        local: *const c_char,
+        directory: *const c_char,
+        voters: *const *const c_char,
+        count: usize,
+        now: u64,
+        out: *mut *mut c_void,
+    ) -> c_int;
+    fn quorumkit_raft_peer_reopen(
+        group: *const c_char,
+        local: *const c_char,
+        directory: *const c_char,
+        now: u64,
+        out: *mut *mut c_void,
+    ) -> c_int;
+    fn quorumkit_raft_peer_close(handle: *mut c_void);
+    fn quorumkit_raft_peer_inspect(handle: *mut c_void, view: *mut View) -> c_int;
+    fn quorumkit_raft_peer_next(handle: *mut c_void, out: *mut Output) -> c_int;
+    fn quorumkit_raft_peer_tick(handle: *mut c_void, now: u64) -> c_int;
+    fn quorumkit_raft_peer_submit(
+        handle: *mut c_void,
+        now: u64,
+        term: u64,
+        command: Bytes,
+        out: *mut LogPosition,
+    ) -> c_int;
+    fn quorumkit_raft_peer_snapshot(handle: *mut c_void, now: u64, state: Bytes) -> c_int;
+    fn quorumkit_raft_peer_receive(
+        handle: *mut c_void,
+        now: u64,
+        sender: *const c_char,
+        packet: Bytes,
+        reply: *mut Bytes,
+    ) -> c_int;
+    fn quorumkit_raft_peer_complete(
+        handle: *mut c_void,
+        now: u64,
+        sender: *const c_char,
+        ticket: Ticket,
+        reply: Bytes,
+    ) -> c_int;
+}

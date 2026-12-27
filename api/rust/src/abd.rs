@@ -9,14 +9,14 @@ mod peer;
 mod register;
 mod simulation;
 
+use crate::bytes::Bytes;
 pub use register::{
     Completion, Image, MemoryStore, Options, Packet, Phase, Register, RegisterError, Status, Step,
     Store,
 };
 pub use simulation::{Read, Simulation, Write};
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::fmt;
-use std::ptr::NonNull;
 
 /// A fixed set of servers numbered from zero.
 #[repr(C)]
@@ -282,40 +282,13 @@ impl Group {
     }
 }
 
-// A C input borrows one slice for one call. An output belongs to the
-// handle until the next event. See quorumkit/abd/register.h.
-#[repr(C)]
-struct Bytes {
-    data: *const u8,
-    size: usize,
-}
-
 impl Bytes {
-    fn borrow(data: &[u8]) -> Self {
-        Self {
-            data: data.as_ptr(),
-            size: data.len(),
-        }
-    }
-
     fn value(data: &[u8]) -> Result<Self, Error> {
         if data.len() > 65_536 {
             return Err(Error::ValueTooLarge);
         }
 
         Ok(Self::borrow(data))
-    }
-
-    // Pass the handle that returned these bytes. Keep it idle until
-    // the borrow ends. A zero-length value can have a null pointer.
-    unsafe fn view(self, _owner: &NonNull<c_void>) -> &[u8] {
-        if self.size == 0 {
-            return &[];
-        }
-
-        // SAFETY: The caller holds the handle that owns these contiguous
-        // initialized bytes. The C API caps every record below 132 KiB.
-        unsafe { std::slice::from_raw_parts(self.data, self.size) }
     }
 }
 

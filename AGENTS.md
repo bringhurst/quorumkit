@@ -319,6 +319,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   simulator through each command slice. A panic during application
   must drop the handle. Check the next read in `api/rust/tests/raft.rs`
   and the installed crate with `api/rust/test.sh`.
+  For a live voter, enable `raft-peer` and follow `Peer::run` in
+  `api/rust/src/raft/peer.rs`. Keep each entry borrowed until the
+  application returns. Move owned packets and tickets to the transport.
+  `api/rust/tests/peer.rs` restarts B between the save and the commit.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
   ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.

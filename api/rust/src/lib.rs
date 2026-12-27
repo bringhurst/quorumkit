@@ -3,6 +3,7 @@
 //! Link the native SDK from the same checkout.
 
 pub mod abd;
+mod bytes;
 pub mod raft;
 
 use std::time::Duration;
