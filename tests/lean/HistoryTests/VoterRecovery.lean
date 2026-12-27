@@ -13,6 +13,12 @@ example : MembershipLog.appliedVoters initialMembership changeLog 0 3 = ⟨2, .j
 example : MembershipLog.appliedVoters initialMembership changeLog 3 3 = ⟨3, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl
 example : MembershipLog.appliedVoters initialMembership changeLog 3 4 = ⟨4, .stable [2, 3, 4]⟩ := rfl
 
+/-- C is down. The first joint change adds D. The second removes C.
+Only the final list can afford to lose B as well. -/
+example : Native.canLose #[1, 2, 3, 4] #[1, 2, 3] #[1, 2, 4] 0 = true := by decide
+example : Native.canLose #[1, 2, 4] #[1, 2, 3, 4] #[1, 2, 4] 1 = false := by decide
+example : Native.canLose #[1, 2, 4] #[] #[1, 2, 4] 1 = true := by decide
+
 /-- A uses the voters from its election. A snapshot moves their index
 from zero to five. A delayed approval from before the snapshot fails. -/
 private def electedAtFive : ReplicaState :=

@@ -88,6 +88,34 @@ at the joint write.
 [Run the race][race] with a single voter and a learner, then try
 [adding a fourth voter](../reference/replication.md#add-a-voter).
 
+## Can we afford another failure?
+
+C is down. We'd like to [move its vote to D](../java/placement.md).
+A and B have enough votes to commit a sale. What happens if B loses
+power just as D catches up?
+
+| Voters | Votes needed | Available with C down | Can we lose B too? |
+| --- | --- | --- | --- |
+| A B C | 2 | A B | No |
+| A B C D | 3 | A B D | No |
+| A B D | 2 | A B D | Yes |
+
+Adding D takes the first two rows through joint consensus. Removing C
+takes the last two. Check both rows at each change. If the shop needs
+to survive one more failure throughout the move, wait for C to come back.
+
+Try `ConfigurationView::CanLose` in [the C++ example][example] or
+`quorumkit_raft_can_lose` in [C][c-check]. Pass the peers you expect
+to be available and the number of further failures to try. Zero asks
+whether the peers on hand could form a quorum now. Neither call sends
+a packet or grants permission to change the voters.
+
+[`native_can_lose`][margin] proves that the check passes exactly when
+the lists are valid and every outage up to that size leaves a quorum.
+Each failed peer costs at most one vote per list. To see the worst
+case for a list, take its first few available voters offline. The
+survivors still need to communicate and cast their votes.
+
 ## Read it in Lean
 
 Import `QuorumKit.Raft.History.Membership.ChangingVoters`. The namespace
@@ -114,6 +142,9 @@ the power fails as we write the joint entry, [which list will we find
 beside it](./voter-recovery.md)?
 
 [admission]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/Admission.lean
+[margin]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/QuorumMargin.lean
+[example]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/election_smoke.cpp
+[c-check]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/vote_smoke.c
 [race]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_guard_smoke.cpp
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Membership.lean
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Ballots.lean

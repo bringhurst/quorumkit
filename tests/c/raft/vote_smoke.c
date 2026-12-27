@@ -16,6 +16,83 @@ static void check_configuration(void) {
   assert(quorumkit_raft_configuration_stable(UINT64_MAX, UINT64_MAX, false));
 }
 
+// Try every outage among four peers, including the peer numbered zero.
+static size_t peers(unsigned mask, uint64_t* ids) {
+  size_t count = 0;
+  for (unsigned i = 0; i < 4; ++i) {
+    if (mask & (1u << i)) {
+      ids[count++] = i;
+    }
+  }
+
+  return count;
+}
+
+static bool majority(unsigned voters, unsigned available) {
+  uint64_t ids[4];
+  size_t yes = peers(voters & available, ids);
+  size_t no = peers(voters & ~available, ids);
+  return yes > no;
+}
+
+// Remove each set of up to `losses` peers and check who can still vote.
+static bool survives(unsigned voters, unsigned old, unsigned available, size_t losses) {
+  for (unsigned down = 0; down < 16; ++down) {
+    uint64_t ids[4];
+    if (peers(down, ids) > losses) {
+      continue;
+    }
+
+    unsigned left = available & ~down;
+    if (!majority(voters, left) || (old && !majority(old, left))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+static void check_margin(void) {
+  uint64_t voters[4], old[4], available[4];
+  quorumkit_raft_configuration group = {.voters = voters, .old_voters = old};
+  for (unsigned current = 1; current < 16; ++current) {
+    group.count = peers(current, voters);
+    for (unsigned prior = 0; prior < 16; ++prior) {
+      group.old_count = peers(prior, old);
+      for (unsigned up = 0; up < 16; ++up) {
+        size_t count = peers(up, available);
+        for (size_t losses = 0; losses <= 4; ++losses) {
+          assert(quorumkit_raft_can_lose(group, available, count, losses) == survives(current, prior, up, losses));
+        }
+      }
+    }
+  }
+
+  const uint64_t all[] = {UINT64_MAX, 0, 7};
+  const uint64_t repeated[] = {UINT64_MAX, UINT64_MAX, 8};
+  group = (quorumkit_raft_configuration){.voters = all, .count = 3};
+  assert(quorumkit_raft_can_lose(group, all, 3, 1));
+  assert(!quorumkit_raft_can_lose(group, all, 3, UINT64_MAX));
+  assert(!quorumkit_raft_can_lose(group, repeated, 3, 0));
+  assert(!quorumkit_raft_can_lose(group, NULL, 0, 0));
+  assert(!quorumkit_raft_can_lose(group, NULL, 3, 0));
+  assert(!quorumkit_raft_can_lose(group, all, SIZE_MAX, 0));
+
+  group.old_voters = repeated;
+  group.old_count = 3;
+  assert(!quorumkit_raft_can_lose(group, all, 3, 0));
+  group.old_count = SIZE_MAX;
+  assert(!quorumkit_raft_can_lose(group, all, 3, 0));
+
+  group.old_count = 0;
+  group.voters = repeated;
+  assert(!quorumkit_raft_can_lose(group, all, 3, 0));
+  group.count = SIZE_MAX;
+  assert(!quorumkit_raft_can_lose(group, all, 3, 0));
+  group.count = 0;
+  assert(!quorumkit_raft_can_lose(group, all, 3, 0));
+}
+
 // A and B elected A using the voters in a snapshot at 4. A learns
 // that its first entry committed. Try plans from before and after it.
 static void check_change(void) {
@@ -78,6 +155,7 @@ static void check_change(void) {
 }
 
 int main(void) {
+  check_margin();
   check_configuration();
   check_change();
   assert(quorumkit_initialize());

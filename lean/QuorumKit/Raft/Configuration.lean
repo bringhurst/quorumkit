@@ -26,6 +26,16 @@ def hasQuorum (configuration : Configuration) (votes : UInt64 → Bool) : Bool :
   | .stable voters => Foundation.hasMajority voters votes
   | .joint oldVoters newVoters => Foundation.hasMajority oldVoters votes && Foundation.hasMajority newVoters votes
 
+/-- Could we still form a quorum if we lost up to `losses` more peers?
+Try adding D to A, B and C with C offline. The new list needs all three survivors.
+Use distinct IDs on each voter list. This check never records a vote. -/
+def canLose (configuration : Configuration) (available : UInt64 → Bool) (losses : Nat) : Bool :=
+  let enough := fun (voters : List UInt64) => decide (voters.length < 2 * (voters.countP available - losses))
+
+  match configuration with
+  | .stable voters => enough voters
+  | .joint oldVoters newVoters => enough oldVoters && enough newVoters
+
 /-- Additional votes preserve a quorum, including both sides of a joint one. -/
 theorem hasQuorum_mono (configuration : Configuration) (first second : UInt64 → Bool)
     (extend : ∀ voter, first voter = true → second voter = true)

@@ -33,6 +33,7 @@ the log traffic that follows it.
 | How far can I commit? | `AppendLocal` grows the leader log. `LeaderCommit` counts durable matches. |
 | Have I heard from enough voters? | `HasLeaderQuorum` checks contacts without changing state. Include yourself if you count. |
 | Who votes next? | `AppendMembership`, `MembershipCommitted` enter and finish a joint change. |
+| Could a proposed group lose B? | [Try another failure](../raft/changing-voters.md#can-we-afford-another-failure) with `ConfigurationView::CanLose`. No replica needed. |
 | Can I keep the tail? | `InstallSnapshot` checks the cut and decides whether the suffix survives. |
 
 Once you own the writes, you also own the rule that kept B from voting
