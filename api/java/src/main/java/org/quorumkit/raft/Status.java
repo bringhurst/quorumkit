@@ -6,7 +6,8 @@ import org.jspecify.annotations.NullMarked;
 
 /// A local observation for diagnostics. A leader first commits a no-op in its own term. Once it
 /// applies that entry, [#leaderReady()] becomes true. Use [Replica#requireLeadership()] to tie a
-/// request to that term.
+/// request to that term. The voter lists here can include entries still waiting for commit. Read
+/// the applied lists with [Leadership#readMembership].
 ///
 /// @param role local role in the current term
 /// @param term latest term known to this peer
@@ -15,7 +16,7 @@ import org.jspecify.annotations.NullMarked;
 /// @param commitIndex highest log index known to have committed
 /// @param appliedIndex highest log index applied locally
 /// @param snapshotIndex last log index covered by the local snapshot
-/// @param configurationIndex log index of the latest voter configuration
+/// @param configurationIndex index of the latest voter entry on disk or a snapshot covering it
 /// @param leaderReady whether this leader has applied its opening entry
 /// @param changingVoters whether a membership change is underway
 /// @param transferring whether this leader is handing leadership to another voter

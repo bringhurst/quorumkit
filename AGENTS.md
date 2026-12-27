@@ -384,6 +384,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   Keep user codecs on the caller's side of `abd.Client`. Test cancellation
   both in the queue and during the first disk write.
   `org.quorumkit.raft` and `org.quorumkit.paxos` run the rule on their own logs.
+  `raft.Leadership.readMembership` returns the applied voters from the
+  native read. Keep the saved view with `addVoterIfCurrent` and
+  `removeVoterIfCurrent`. Run `raft.MembershipTest` to put the final list
+  on disk while the reader still needs both sides of the joint entry.
   `paxos.PaxosGroup` opens the same log with `Paxos` counts or `VotingSets`.
   Check `paxos.Header` against `api/cpp/src/paxos/group.cpp` and the native
   bridge. `VotingSetsTest` lets a column finish a sale and stalls a takeover.

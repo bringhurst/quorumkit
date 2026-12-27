@@ -91,10 +91,13 @@ Already running A with a transport? Start B on an empty store with
 `peerConfigB.joinAsLearner().open(moonNames)`. Once B can receive packets,
 call `leadership.addVoter("b", membershipTimeout)` on A. Repeat for C.
 [LiveGroupTest](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/raft/LiveGroupTest.java)
-runs this sequence in one JVM. A leadership handle lasts one term. If
-the call times out, check the [voter list](../raft/changing-voters.md)
-before trying again. Closing B releases its directory. Removing its vote
-takes a separate `leadership.removeVoter("b", membershipTimeout)`.
+runs this sequence in one JVM. A leadership handle lasts one term.
+Closing B releases its directory. Removing its vote takes a separate
+`leadership.removeVoter("b", membershipTimeout)`.
+
+A change can finish after a timeout. Ask the current leader for
+`readMembership(membershipTimeout)` and check the applied list before
+taking the next step. [Try two changes in one term](./membership.md).
 
 While we were out to lunch, the art department finished the almanac.
 They have a question about [the name on the cover](./cover.md).

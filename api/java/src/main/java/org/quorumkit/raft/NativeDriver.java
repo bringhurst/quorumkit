@@ -28,7 +28,8 @@ final class NativeDriver implements AutoCloseable {
     SNAPSHOT(8),
     VOTERS(9),
     TRANSFER(10),
-    RESTART(11);
+    RESTART(11),
+    READ_MEMBERSHIP(12);
 
     final int code;
 
@@ -101,6 +102,18 @@ final class NativeDriver implements AutoCloseable {
       reply = events.bytes();
       status = events.status();
       deadline = events.number();
+    }
+
+    Membership membership() {
+      var input = new Cursor(ByteBuffer.wrap(reply));
+      return new Membership(
+          input.text(),
+          input.number(),
+          input.number(),
+          input.number(),
+          input.peers(),
+          input.peers(),
+          Optional.of(input.peers()).filter(peers -> !peers.isEmpty()));
     }
   }
 

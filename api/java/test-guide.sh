@@ -152,6 +152,7 @@ main() {
   check checkout CounterSale
   check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"
+  check membership Voters
   check placement Drain
   check cover Cover
   check printer Printer

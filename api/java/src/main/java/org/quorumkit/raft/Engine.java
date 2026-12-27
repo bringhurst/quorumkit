@@ -382,11 +382,20 @@ final class Engine<S, C, R> {
   }
 
   S read(long term, Duration timeout) throws InterruptedException {
+    return quorumRead(term, timeout, Op.READ, ignored -> local());
+  }
+
+  Membership readMembership(long term, Duration timeout) throws InterruptedException {
+    return quorumRead(term, timeout, Op.READ_MEMBERSHIP, Response::membership);
+  }
+
+  private <T> T quorumRead(long term, Duration timeout, Op op, Function<Response, T> finish)
+      throws InterruptedException {
     return ask(
         timeout,
         pending -> {
           checkTerm(term);
-          var response = event(Op.READ, new Request().number(term));
+          var response = event(op, new Request().number(term));
           requireSuccess(response);
 
           var token = new Request().number(response.id);
@@ -399,7 +408,7 @@ final class Engine<S, C, R> {
 
             pending.cancel = () -> {};
             requireSuccess(check);
-            return Optional.of(local());
+            return Optional.of(finish.apply(check));
           };
         });
   }
@@ -417,14 +426,37 @@ final class Engine<S, C, R> {
         });
   }
 
-  void change(long term, String peer, boolean add, Duration timeout) throws InterruptedException {
+  // An immediate edit takes its guard from this owner event. Only a read can give the caller
+  // a quorum-confirmed list to save for later.
+  private Membership localGuard() {
+    var current = status();
+    if (current.changingVoters()) {
+      throw new RejectedException("A voter change is already in progress");
+    }
+
+    return new Membership(
+        config.group,
+        current.term(),
+        current.appliedIndex(),
+        current.configurationIndex(),
+        current.voters(),
+        current.oldVoters(),
+        Optional.empty());
+  }
+
+  void change(long term, Optional<Membership> expected, String peer, boolean add, Duration timeout)
+      throws InterruptedException {
     ask(
         timeout,
         pending -> {
           checkTerm(term);
-          var current = status();
-          var voters = new ArrayList<>(current.voters());
-          if (voters.contains(peer) == add || current.changingVoters()) {
+          var guard = expected.orElseGet(this::localGuard);
+          if (!guard.stable()) {
+            throw new RejectedException("The approval needs a stable voter list");
+          }
+
+          var voters = new ArrayList<>(guard.voters());
+          if (voters.contains(peer) == add) {
             throw new RejectedException("Check the current voter list");
           }
 
@@ -437,10 +469,10 @@ final class Engine<S, C, R> {
           var target = Raft.voters(voters.toArray(String[]::new));
           var request =
               new Request()
-                  .text(config.group)
-                  .number(term)
-                  .number(current.configurationIndex())
-                  .peers(current.voters())
+                  .text(guard.group())
+                  .number(guard.term())
+                  .number(guard.configurationIndex())
+                  .peers(guard.voters())
                   .peers(target);
 
           pending.admit(loop.now());

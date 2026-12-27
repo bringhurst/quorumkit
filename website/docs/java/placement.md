@@ -89,11 +89,12 @@ D can take C's place in the east. The planner tries groups in name
 order and picks the first eligible host by name. It counts each free
 slot once per plan. A second plan starts from the same inventory.
 
-`Version` stands for a quorum read of a stable voter list in this
-example. Leave it empty for a local view or a change in flight. Each
-proposed move carries the original group, term, configuration index
-and voter IDs. Recheck all four when admitting a change. Another
-operator could have changed the group and changed it back.
+For each group, get a [membership read](./membership.md) from its leader.
+If `stable()` is true, match the voter IDs against your inventory and
+save the term and configuration index in `Version`. Leave it empty for
+a local view or a change in flight. Keep the original membership with
+the move for `addVoterIfCurrent`. Another operator could have changed
+the group and changed it back.
 
 ## What if A loses contact with C?
 
