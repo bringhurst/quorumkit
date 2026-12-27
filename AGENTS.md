@@ -404,6 +404,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `api/java/examples/org/quorumkit/shop/Checkout.java` borrows a sign, a book
   and a printer. Pass one deadline through all three. Keep protocol imports
   in `Cashiers.java` and check both providers in `CheckoutTest`.
+- `Placement.java` in the same shop plans a drain or repair from saved
+  host and group records. Keep probe reports out of Raft. Run `PlacementTest`
+  to see who gets the last spare and which groups have to wait.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
