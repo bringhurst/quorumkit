@@ -13,6 +13,18 @@ example : MembershipLog.appliedVoters initialMembership changeLog 0 3 = ⟨2, .j
 example : MembershipLog.appliedVoters initialMembership changeLog 3 3 = ⟨3, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl
 example : MembershipLog.appliedVoters initialMembership changeLog 3 4 = ⟨4, .stable [2, 3, 4]⟩ := rfl
 
+/-- A uses the voters from its election. A snapshot moves their index
+from zero to five. A delayed approval from before the snapshot fails. -/
+private def electedAtFive : ReplicaState :=
+  { hard := ⟨8, some 1, 8, 5⟩, role := .leader (.stable [1, 2, 3]) ⟨1, 8, [1, 2]⟩ rfl }
+
+example : Native.checkChange electedAtFive 5 5 false 8 0 #[1, 2, 3] = 0 := by decide
+example : Native.checkChange electedAtFive 5 5 true 8 5 #[1, 2, 3] = 1 := by decide
+example : Native.checkChange electedAtFive 5 5 false 8 5 #[3, 2, 1] = 2 := by decide
+
+/-- Losing contact with B and C cancels leadership without moving the term. -/
+example : Native.checkChange (checkLeaderQuorum electedAtFive [1]) 5 5 false 8 5 #[1, 2, 3] = 0 := by decide
+
 /-- A crash before the final record reaches disk reopens with both voter
 lists, even if the leader had already sent the final configuration. -/
 example : MembershipLog.recover initialMembership (changeLog.take 3) = ⟨2, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl

@@ -422,8 +422,9 @@ final class Engine<S, C, R> {
         timeout,
         pending -> {
           checkTerm(term);
-          var voters = new ArrayList<>(status().voters());
-          if (voters.contains(peer) == add || status().changingVoters()) {
+          var current = status();
+          var voters = new ArrayList<>(current.voters());
+          if (voters.contains(peer) == add || current.changingVoters()) {
             throw new RejectedException("Check the current voter list");
           }
 
@@ -434,8 +435,16 @@ final class Engine<S, C, R> {
           }
 
           var target = Raft.voters(voters.toArray(String[]::new));
+          var request =
+              new Request()
+                  .text(config.group)
+                  .number(term)
+                  .number(current.configurationIndex())
+                  .peers(current.voters())
+                  .peers(target);
+
           pending.admit(loop.now());
-          var change = event(Op.VOTERS, new Request().number(term).peers(target));
+          var change = event(Op.VOTERS, request);
           pending.admitted = change.code == 0;
           requireSuccess(change);
 

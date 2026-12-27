@@ -104,7 +104,8 @@ std::error_code FollowerReceiver::ChangeVoters(std::vector<std::string> peers) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
-  return state_->ChangeVoters(std::move(peers), append_limits_.max_bytes, append_limits_.max_voters);
+  return state_->ChangeVoters(state_->LocalChangeGuard(), /*transferring=*/false, std::move(peers),
+                              append_limits_.max_bytes, append_limits_.max_voters);
 }
 
 std::error_code FollowerReceiver::CancelVoterCatchup() { return state_->CancelVoterCatchup(); }

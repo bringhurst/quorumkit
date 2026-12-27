@@ -60,11 +60,28 @@ C already had a vote while it caught up. What if we want a fourth
 machine, D, to earn one? D starts as a **learner**. It receives entries
 while A, B, and C still make the decisions.
 
-Wait for outstanding entries to commit or `ChangeVoters` returns
-`operation_in_progress`. Once the learners catch up, the leader writes
-the [joint and final entries](../raft/changing-voters.md) in turn.
-If D is taking too long, `CancelVoterCatchup` works only **before** the
-joint write. Here's how the driver decides whether to wait for D:
+[Read the applied voters](./reads.md#who-can-vote-now). Save the
+`MembershipView` with the proposed list. For this change, `expected`
+names A, B and C, with no old list and no `target`. Once the operator
+approves the move, call `ChangeVoters(now, expected, {"a", "b", "c", "d"})`
+on the driver thread.
+
+The driver checks the group, term, configuration index and voter IDs
+as it reserves the change. Voter order doesn't matter. If a snapshot
+moves the index, read again and get a new approval.
+
+| Result | What to do |
+| --- | --- |
+| `operation_not_permitted` | Find the leader and start over. Check for a [stale approval](../raft/changing-voters.md#can-bo-still-add-d). |
+| `operation_in_progress` | Wait for outstanding entries, a transfer or a voter change to finish. Read again. |
+| `invalid_argument` | Fix an empty target list, a duplicate or a bad voter ID. |
+| Success | Drive replication. If the lists already match, the driver skips the change. |
+
+The leader keeps D's place through catch-up. Cancellation, timeout or
+loss of leadership ends that reservation. Once D catches up, the leader
+writes the [joint and final entries](../raft/changing-voters.md) in turn.
+`CancelVoterCatchup` works only **before** the joint write. Here's how
+the driver decides whether to wait for D:
 
 - `voter_catchup_margin` is how many entries a confirmed learner may trail.
   Zero requires the tip. It must always match through the snapshot base.
@@ -74,7 +91,9 @@ joint write. Here's how the driver decides whether to wait for D:
 
 Keep ticking once D catches up. The first tick after the joint write
 opens a new election window for quorum contact. Commit still needs both
-majorities. To check progress, [read the applied voter lists](./reads.md#who-can-vote-now).
+majorities. Confirm completion with a new membership read. Look for
+one applied list with A, B, C and D and no `target`. If the caller lost
+the reply, do this before asking for another change.
 
 ## Change leaders
 

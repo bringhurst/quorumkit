@@ -47,6 +47,9 @@ void Cluster::Run() {
   unavailable.push_back(peers_[3]);
   Check(nodes_[*first].driver->ChangeVoters(now_, epoch.status.hard_state.term, unavailable), "start catch-up");
   Check(View(*first).changing_voters, "catch-up did not start");
+  Check(nodes_[*first].driver->ChangeVoters(now_, epoch.status.hard_state.term, initial) ==
+            std::errc::operation_in_progress,
+        "expected a busy leader during learner catch-up");
   Send(*first);
   Until([&] { return !View(*first).changing_voters; });
   const auto expired = View(*first);
@@ -220,6 +223,9 @@ void Cluster::RunCompetingVoterChanges() {
   Check(joint.configuration_index == abandoned_index && joint.committed == before.committed &&
             joint.voters.peers == abandoned && joint.voters.old_peers == initial,
         "the isolated leader did not write an uncommitted joint entry");
+  Check(nodes_[original].driver->ChangeVoters(now_, before.status.hard_state.term, initial) ==
+            std::errc::operation_in_progress,
+        "expected a busy leader after the joint write");
   Stop(original);
 
   const auto successor = WaitForWriter();

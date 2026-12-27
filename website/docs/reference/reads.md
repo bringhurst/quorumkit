@@ -96,7 +96,10 @@ configuration index 2 and both voter lists. A snapshot at 3 moves the
 configuration index to 3. It still names the same voters. The leader
 also reports its local `target` of A, B. Catch-up can be canceled and a
 new leader can drop that target. Wait for one applied list with no
-target before [planning another move](../java/placement.md).
+target before [planning another move](../java/placement.md). Save
+that view and pass it to [ChangeVoters](./replication.md#add-a-voter)
+when the operator approves the plan. Keep the original view with that
+approval even if another read shows the same voters.
 
 [See how Lean finds the voters at the read point](../raft/fresh-reads.md#which-list-did-a-read).
 

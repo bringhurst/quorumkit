@@ -341,6 +341,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the final list already on disk. Follow `BeginMembershipRead` through
   `driver_reads.cpp` and `Raft/History/Read/MembershipRead.lean`. Keep the
   applied lists separate from the leader's local catch-up target.
+  `driver_guard_cpp` races two approvals in the same term. Pass the saved
+  group, term, configuration index and voters to `ChangeVoters`. Run
+  `checkChange` and reserve the change in one event. Follow the index
+  through a snapshot in `Raft/History/Membership/Admission.lean`.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
   ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.
   Keep the election and network seeds separate. Deliver tied packets in

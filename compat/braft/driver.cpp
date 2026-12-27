@@ -359,7 +359,9 @@ std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::ve
     return Invalid();
   }
 
-  return driver_->ChangeVoters(now, expected_term, std::move(peers));
+  auto expected = DriverAccess::LocalChangeGuard(*driver_);
+  expected.term = expected_term;
+  return driver_->ChangeVoters(now, expected, std::move(peers));
 }
 
 std::error_code Driver::CancelVoterCatchup(TimeMs now, uint64_t expected_term) {

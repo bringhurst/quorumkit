@@ -346,7 +346,7 @@ void ReadOnlyFollowers() {
     ack(83, sent, false);
   }
 
-  assert(!driver->ChangeVoters(84, 1, {"a", "b", "c", "d"}));
+  assert(!driver->ChangeVoters(84, InitialVoters({"a", "b", "c"}), {"a", "b", "c", "d"}));
   assert(!driver->GetView(view) && view.replication.size() == 3);
   assert(view.replication.back().peer == "d" && view.voters.peers.size() == 3);
   assert(!driver->CancelVoterCatchup(85, 1));
@@ -546,7 +546,7 @@ void BatchDataToTarget() {
     assert(!driver->Submit(41, 1, payload, position));
   }
 
-  assert(!driver->ChangeVoters(42, 1, {"a", "b"}));
+  assert(!driver->ChangeVoters(42, InitialVoters({"a"}), {"a", "b"}));
   const auto reply = [&](TimeMs now, bool matched, std::vector<std::string> expected) {
     const auto sent = driver->TakeRequests();
     assert(sent.size() == 1 && sent.front().token.kind == RequestKind::kAppend);

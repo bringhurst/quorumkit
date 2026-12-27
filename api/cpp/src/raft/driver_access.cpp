@@ -1,6 +1,6 @@
 #include "driver_access.hpp"
 
-#include "quorumkit/raft/replica.hpp"
+#include "replica_state.hpp"
 
 namespace quorumkit::raft::detail {
 
@@ -9,6 +9,8 @@ namespace quorumkit::raft::detail {
 // can discard a late reply before it spends time decoding the packet.
 
 std::error_code DriverAccess::GetStatus(const Driver& driver, Status& status) { return driver.GetStatus(status); }
+
+MembershipView DriverAccess::LocalChangeGuard(const Driver& driver) { return driver.replica_->LocalChangeGuard(); }
 
 bool DriverAccess::ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now) {
   Status status;

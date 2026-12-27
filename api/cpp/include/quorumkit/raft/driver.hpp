@@ -317,7 +317,14 @@ class Driver final {
   // The driver samples membership at its apply cursor during this check.
   [[nodiscard]] std::error_code CheckMembershipRead(const MembershipRead& read, MembershipView& view) const;
 
-  [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
+  // Pass a stable view from CheckMembershipRead. The driver checks the
+  // group, term, configuration index and voters as it reserves the change.
+  // A busy leader returns operation_in_progress. A stale approval on an
+  // idle leader returns operation_not_permitted. Read the applied list
+  // again to confirm completion.
+  [[nodiscard]] std::error_code ChangeVoters(TimeMs now, const MembershipView& expected,
+                                             std::vector<std::string> peers);
+
   // Cancel only before a joint configuration is written.
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
   // Transfer to another voter is unsupported with voter holdoff enabled.

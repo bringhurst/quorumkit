@@ -134,14 +134,14 @@ void CatchupUsesElectionTimeout() {
     assert(disk.log.size() == 1);
   };
 
-  assert(!driver->ChangeVoters(41, 1, {"a", "b"}));
+  assert(!driver->ChangeVoters(41, InitialVoters({"a"}), {"a", "b"}));
   assert(!driver->SetElectionTiming(42, 60, 0, 10));
   assert(!driver->Tick(80));
   expect_catchup(true);
   assert(!driver->Tick(81));
   expect_catchup(false);
 
-  assert(!driver->ChangeVoters(82, 1, {"a", "b"}));
+  assert(!driver->ChangeVoters(82, InitialVoters({"a"}), {"a", "b"}));
   assert(!driver->Tick(141));
   expect_catchup(true);
   assert(!driver->Tick(142));
@@ -167,7 +167,7 @@ void EndCatchupOnStepdown(bool by_vote) {
   complete(RequestKind::kPreVote, protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}});
   complete(RequestKind::kVote, protocol::VoteResponse{.term = 1, .granted = true, .previous_term = {}});
   complete(RequestKind::kAppend, protocol::AppendResponse{.term = 1, .success = true, .last_index = 1});
-  assert(!driver->ChangeVoters(41, 1, {"a", "b", "c"}));
+  assert(!driver->ChangeVoters(41, InitialVoters(), {"a", "b", "c"}));
 
   ReplicaView view;
   assert(!driver->GetView(view) && view.leader_ready && view.changing_voters);
@@ -205,7 +205,7 @@ void RenewCatchupWhileLearnersRespond(bool all_respond) {
       Config({"a"}), options, std::make_unique<MemoryStorage>(disk), {}, 0,
       [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
   assert(driver && !ec && !driver->Tick(40));
-  assert(!driver->ChangeVoters(41, 1, {"a", "b", "c"}));
+  assert(!driver->ChangeVoters(41, InitialVoters({"a"}), {"a", "b", "c"}));
 
   auto requests = driver->TakeRequests();
   assert(requests.size() == 2);
@@ -250,7 +250,7 @@ void WaitForLearnerMatch(uint32_t margin) {
   LogPosition position;
   assert(!driver->Submit(41, 1, "first", position));
   assert(!driver->Submit(42, 1, "second", position) && position.index == 3);
-  assert(!driver->ChangeVoters(43, 1, {"a", "b"}));
+  assert(!driver->ChangeVoters(43, InitialVoters({"a"}), {"a", "b"}));
 
   const auto complete = [&](TimeMs now, uint64_t last, bool success) {
     const auto requests = driver->TakeRequests();
@@ -490,9 +490,10 @@ void CheckVoterChangeBudget() {
       [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
   assert(driver && !ec && !driver->Tick(40));
 
+  const auto initial = InitialVoters({"a"});
   ReplicaView view;
-  assert(driver->ChangeVoters(41, 1, {"a", "bcd"}) == std::errc::message_size);
-  assert(driver->ChangeVoters(41, 1, {"a", "b", "c"}) == std::errc::message_size);
+  assert(driver->ChangeVoters(41, initial, {"a", "bcd"}) == std::errc::message_size);
+  assert(driver->ChangeVoters(41, initial, {"a", "b", "c"}) == std::errc::message_size);
   assert(!driver->GetView(view) && view.leader_ready && !view.changing_voters);
   assert(view.configuration_index == 0 && view.replication.empty());
   assert(disk.log.size() == 1 && driver->TakeRequests().empty());
@@ -501,12 +502,12 @@ void CheckVoterChangeBudget() {
   assert(!driver->Submit(42, 1, "yes", position) && position.index == 2);
 
   disk.reject_final_configuration = true;
-  assert(driver->ChangeVoters(43, 1, {"a", "b"}) == std::errc::invalid_argument);
+  assert(driver->ChangeVoters(43, initial, {"a", "b"}) == std::errc::invalid_argument);
   assert(!driver->GetView(view) && !view.changing_voters && view.replication.empty());
   assert(disk.log.size() == 2 && driver->TakeRequests().empty());
   disk.reject_final_configuration = false;
 
-  assert(!driver->ChangeVoters(44, 1, {"a", "b"}));
+  assert(!driver->ChangeVoters(44, initial, {"a", "b"}));
   const auto reply = [&](TimeMs now, bool success, uint64_t last) {
     const auto requests = driver->TakeRequests();
     assert(requests.size() == 1 && requests.front().token.peer == "b");

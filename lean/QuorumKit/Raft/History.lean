@@ -16,6 +16,7 @@ import QuorumKit.Raft.History.Election.ElectionSafety
 import QuorumKit.Raft.History.Election.ReplicaBallot
 import QuorumKit.Raft.History.Election.VoteFlights
 import QuorumKit.Raft.History.Log.LogMatching
+import QuorumKit.Raft.History.Membership.Admission
 import QuorumKit.Raft.History.Membership.ChangingVoters
 import QuorumKit.Raft.History.Membership.MembershipCampaign
 import QuorumKit.Raft.History.Membership.MembershipCommit

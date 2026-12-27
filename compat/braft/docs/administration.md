@@ -29,6 +29,10 @@ can report success:
 | `transfer_leader` (`kTransferLeader`) | Named leader started the transfer. |
 | `add_peer`, `remove_peer`, `change_peers` (`kAddPeer`, `kRemovePeer`, `kChangePeers`) | Named leader applied the final configuration. Reply includes old and new lists. |
 
+Stock braft requests edit the current list. The adapter takes that list
+on the driver thread and checks it in the same event. To act on an
+approval from earlier in the day, use the [native driver's saved view](/docs/reference/replication#add-a-voter).
+
 Why does adding B take so much longer than asking it to lead?
 `LiveReplica::ChangeVoters()` queues the work. `Driver::ChangeVoters()`
 can start once pending entries commit. B catches up, then the leader

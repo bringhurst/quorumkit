@@ -119,6 +119,13 @@ class Replica final {
     return FromC(next);
   }
 
+  [[nodiscard]] quorumkit_raft_change_result CheckChange(uint64_t committed, uint64_t index, bool busy,
+                                                         uint64_t expected_term, uint64_t expected_index,
+                                                         std::span<const uint64_t> expected_voters) const {
+    return quorumkit_raft_check_change(replica_.get(), committed, index, busy,
+                                       {expected_term, expected_index, expected_voters.data(), expected_voters.size()});
+  }
+
   [[nodiscard]] bool MembershipCaughtUp(std::span<const uint64_t> voters, std::span<const Match> matches) const {
     return quorumkit_raft_membership_caught_up(replica_.get(), voters.data(), voters.size(), matches.data(),
                                                matches.size());

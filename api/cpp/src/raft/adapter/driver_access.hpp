@@ -8,6 +8,7 @@ namespace quorumkit::raft::detail {
 // Packet adapters check the request ticket before decoding a reply.
 struct DriverAccess {
   static std::error_code GetStatus(const Driver& driver, Status& status);
+  static MembershipView LocalChangeGuard(const Driver& driver);
   static bool ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now);
   static void Drop(Driver& driver, const RequestToken& token);
 };

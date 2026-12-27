@@ -39,6 +39,8 @@ lean_obj_res quorumkit_lean_install_snapshot(lean_obj_arg state, uint64_t commit
 lean_obj_res quorumkit_lean_snapshot_state(lean_obj_arg result);
 uint8_t quorumkit_lean_snapshot_edit(lean_obj_arg result);
 lean_obj_res quorumkit_lean_append_local(lean_obj_arg state, uint64_t max_index);
+uint8_t quorumkit_lean_check_change(lean_obj_arg state, uint64_t committed, uint64_t index, uint8_t busy,
+                                    uint64_t expected_term, uint64_t expected_index, lean_obj_arg expected_voters);
 uint8_t quorumkit_lean_membership_caught_up_through(lean_obj_arg state, uint64_t barrier, lean_obj_arg voters,
                                                     lean_obj_arg peers, lean_obj_arg indexes);
 lean_obj_res quorumkit_lean_append_membership(lean_obj_arg state, uint64_t committed, uint64_t max_index,
@@ -274,6 +276,18 @@ static void pack_matches(const quorumkit_raft_match* matches, size_t count, lean
     lean_array_set_core(*peers, i, lean_box_uint64(matches[i].peer));
     lean_array_set_core(*indexes, i, lean_box_uint64(matches[i].index));
   }
+}
+
+quorumkit_raft_change_result quorumkit_raft_check_change(const quorumkit_raft_replica* replica, uint64_t committed,
+                                                         uint64_t configuration_index, bool busy,
+                                                         quorumkit_raft_change_guard expected) {
+  if (replica == NULL || !valid_array(expected.voters, expected.count)) {
+    return QUORUMKIT_RAFT_CHANGE_REJECTED;
+  }
+
+  return (quorumkit_raft_change_result)quorumkit_lean_check_change(
+      copy_ref(replica->state), committed, configuration_index, busy, expected.term, expected.configuration_index,
+      make_array(expected.voters, expected.count));
 }
 
 bool quorumkit_raft_membership_caught_up(const quorumkit_raft_replica* replica, const uint64_t* voters,

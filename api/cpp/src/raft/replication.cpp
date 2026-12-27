@@ -241,19 +241,58 @@ bool ReplicaState::AppendLimits::TakePayload(LogEntryView entry) {
   return true;
 }
 
-std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes,
+// Stock braft edits the current voters. Ask for a stable list at the
+// latest index on disk. Lean returns busy if a change is underway.
+MembershipView ReplicaState::LocalChangeGuard() const {
+  MembershipView expected;
+  expected.group = options_.group_id;
+  expected.term = durable_.term;
+  expected.configuration_index = configuration_index_;
+  expected.voters.peers = voters_.peers;
+  return expected;
+}
+
+std::error_code ReplicaState::CheckChange(const MembershipView& expected, bool transferring) const {
+  if (expected.group != options_.group_id || expected.target || !expected.voters.old_peers.empty()) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  // Use the same peer numbers as the election and each later joint entry.
+  // A stale plan must never add names to the driver's table.
+  std::vector<uint64_t> voters;
+  voters.reserve(expected.voters.peers.size());
+  for (const auto& peer : expected.voters.peers) {
+    const auto it = std::ranges::find(peer_ids_, peer);
+    if (it == peer_ids_.end()) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+
+    voters.push_back(it - peer_ids_.begin());
+  }
+
+  const auto result = replica_.CheckChange(committed_, configuration_index_, transferring || CatchingUpVoters(),
+                                           expected.term, expected.configuration_index, voters);
+  if (result == QUORUMKIT_RAFT_CHANGE_BUSY) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  if (result != QUORUMKIT_RAFT_CHANGE_READY) {
+    return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  return {};
+}
+
+std::error_code ReplicaState::ChangeVoters(const MembershipView& expected, bool transferring,
+                                           std::vector<std::string> peers, std::size_t max_bytes,
                                            std::size_t max_voters) {
   Status leader;
   if (auto ec = GetStatus(leader)) {
     return ec;
   }
 
-  if (leader.role != QUORUMKIT_RAFT_LEADER) {
-    return NotLeader();
-  }
-
-  if (catching_up_ || !voters_.old_peers.empty() || committed_ != leader.last_log.index) {
-    return std::make_error_code(std::errc::operation_in_progress);
+  if (auto ec = CheckChange(expected, transferring)) {
+    return ec;
   }
 
   if (peers.empty() || !ValidPeers(peers)) {
@@ -287,6 +326,8 @@ std::error_code ReplicaState::ChangeVoters(std::vector<std::string> peers, std::
     return ec;
   }
 
+  // The owner runs the check and reservation in one event. StopReplication
+  // drops this target on stepdown. A joint entry takes over once written.
   AddReplicationPeers(peers, leader.last_log.index + 1);
   catching_up_ = std::move(peers);
   return AdvanceCommit(leader);
