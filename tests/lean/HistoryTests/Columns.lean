@@ -1,5 +1,5 @@
+import QuorumKit.Paxos.History.Accepted
 import QuorumKit.Paxos.History.FamilyRecovery
-import QuorumKit.Paxos.History.Mask
 
 /-!
 # Who carries Ada from BE to CF?
@@ -87,21 +87,20 @@ example : grid.covers grid.prepares [5, 5, 4] = false := by
 -- E has overwritten its old vote. Both receipts still have witnesses.
 example : ada.value = recovered.value := by
   have earlier : Chosen grid cf 1 ada := by
-    let answers : List (Peer × Vote String) := [(1, ada), (4, ada)]
-    have same := History.family_learned_mask (proposal := ada) (answers := answers)
-      policy (by decide) (by decide)
+    have mask : History.replyMask [1, 4] = 18 := by decide
+    refine takeover.chosen_mask (voters := [1, 4]) policy List.mem_cons_self (by decide) ?_ ?_
+    · intro p member
+      simp at member
+      rcases member with rfl | rfl <;> exact ⟨"Ada", by decide⟩
+    · rw [mask]
+      decide
 
-    have mask : History.replyMask (supporters ada answers) = 18 := by decide
-    rw [mask] at same
-    refine learned_chosen (replies := answers) ?_ (same.symm.trans (by decide))
-    intro r member
-    simp [answers] at member
-    rcases member with rfl | rfl <;> decide
   have later : Chosen grid cf 1 recovered := by
     refine learned_chosen (replies := [(2, recovered), (5, recovered)]) ?_ (by decide)
     intro r member
     simp at member
     rcases member with rfl | rfl <;> decide
+
   exact takeover.agreement earlier later
 
 -- This time E saves the till before promising ballot five. What can

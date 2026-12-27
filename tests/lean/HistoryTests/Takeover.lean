@@ -107,16 +107,14 @@ example : replyMask [0, 63, 63] = 0x8000000000000001 := by decide
 
 -- C counts its own vote and two replies from B. The mask stays at six.
 private theorem heard : Delivery group done [(2, recovered)] [] := by
-  let answers : List (Peer × Vote Command) := [(1, recovered), (1, recovered), (2, recovered)]
-  have same := learned_mask (size := 3) (prepares := 2) (accepts := 2)
-    (proposal := recovered) (answers := answers) (by decide) (by decide) (by decide)
-
-  have mask : replyMask (supporters recovered answers) = 6 := by decide
-  rw [mask] at same
-  refine .hear .empty answers ?_ (same.symm.trans (by decide))
-  intro r member
-  simp [answers] at member
-  rcases member with rfl | rfl <;> decide
+  have mask : replyMask [1, 1, 2] = 6 := by decide
+  refine Delivery.hear_mask (size := 3) (prepares := 2) (accepts := 2) (voters := [1, 1, 2])
+    .empty complete (by decide) List.mem_cons_self (by decide) ?_ ?_
+  · intro p member
+    simp at member
+    rcases member with rfl | rfl <;> exact ⟨some "", by decide⟩
+  · rw [mask]
+    decide
 
 -- Hearing slot two leaves the printer at the start of the log.
 example : ¬ ∃ v, (1, v) ∈ [(2, recovered)] := by simp

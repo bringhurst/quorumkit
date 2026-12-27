@@ -78,10 +78,7 @@ theorem learned_mask {α : Type} [DecidableEq α] {size prepares classic fast : 
     let q := Native.Fast.rules size prepares classic fast
     Native.Fast.learned q proposal.ballot (replyMask (supporters proposal answers)) =
       q.learned proposal answers := by
-  have matching (peers : List Peer) (v : Vote Unit) : supporters v (peers.map (·, v)) = peers := by
-    simp [supporters, List.filterMap_map, Function.comp_def]
-
-  simp only [Native.Fast.learned, Quorums.learned, matching, count_mask (roster_fits small) members]
+  simp only [Native.Fast.learned, Quorums.learned, supporters_same, count_mask (roster_fits small) members]
 
 /-- Model the C caller's lookup. The row number indexes the array in
 arrival order. It need not be the peer's number. -/

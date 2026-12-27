@@ -71,6 +71,10 @@ theorem count_mask {c : Configuration} (fits : ∀ p ∈ c.peers, p.toNat < 64)
 
 variable {α : Type} [DecidableEq α] {proposal : Vote α} {answers : List (Peer × Vote α)}
 
+/-- The learner can put the matching proposal back on every reply. -/
+theorem supporters_same (v : Vote α) (peers : List Peer) : supporters v (peers.map (·, v)) = peers := by
+  simp [supporters, List.filterMap_map, Function.comp_def]
+
 /-- In direct Paxos the host matches replies to a live proposal in
 one slot. A reply at that ballot and slot names the owner's command. -/
 theorem learned_mask {size prepares accepts : UInt64} (small : size.toNat ≤ 64)

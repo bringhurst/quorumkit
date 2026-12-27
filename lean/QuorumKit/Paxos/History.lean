@@ -7,6 +7,7 @@ import QuorumKit.Paxos.History.Log
 import QuorumKit.Paxos.History.Mask
 import QuorumKit.Paxos.History.Native
 import QuorumKit.Paxos.History.Delivery
+import QuorumKit.Paxos.History.Accepted
 import QuorumKit.Paxos.History.Consensus
 import QuorumKit.Paxos.History.Prepare
 import QuorumKit.Paxos.History.Checkpoint
@@ -26,6 +27,7 @@ Follow one disk through `Recorded.report`, then follow a vote through
 `next_ballot` checks that a fresh ballot belongs to the caller.
 `freeze_prepare` counts the distinct voters in the table the host closes.
 `learned_mask` and `family_learned_mask` check the host's vote count.
+`Delivery.hear_mask` and `Family.Run.chosen_mask` recover the command from the owner's vote.
 `Reached.execution` builds the agreement premises from disk events.
 `Delivery.prefix_agreement` checks the order a learner can show to its customers.
 `Tagged.read_after` places every earlier receipt before a fresh read marker.

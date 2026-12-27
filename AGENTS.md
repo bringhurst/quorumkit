@@ -152,6 +152,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the names on the replies. Check membership before shifting. Count
   each sender once per proposal. Try two replies from the same voter
   in `HistoryTests.Takeover` and `HistoryTests.Columns`.
+  `History/Accepted.lean` traces each reply to the owner's vote at
+  the same ballot and slot. Run `LateAcceptance` in `paxos_cpp` to
+  deliver B's reply for Shirley while A counts votes for Steve.
   `Families.lean` names minimal prepare and accept sets with bit masks.
   `Families.intersect` finds a common voter. `History/Families.lean`
   traces a follower's vote to the owner's prepare. Both quorum rules

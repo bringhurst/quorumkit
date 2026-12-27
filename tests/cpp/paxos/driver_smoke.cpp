@@ -194,6 +194,44 @@ void LatePromise() {
   assert(recovered.ready.size() == 1 && recovered.ready[0].command == "Steve");
 }
 
+// Two promises open a ballot. Three matching votes choose the order.
+// What if B's answer to the first ballot arrives during the fifth?
+void LateAcceptance() {
+  Notebook first, second, third, fourth;
+  const Options owner{"moon", 0, {4, 2, 3}};
+  auto b = Driver::Create({"moon", 1, owner.quorum}, second);
+  auto c = Driver::Create({"moon", 2, owner.quorum}, third);
+  auto d = Driver::Create({"moon", 3, owner.quorum}, fourth);
+
+  Step late;
+  {
+    auto a = Driver::Create(owner, first);
+    const auto promise = b.Receive(0, To(a.Prepare(), 1));
+    assert(a.Receive(1, To(promise, 0)).outgoing.empty());
+    late = b.Receive(0, To(a.Submit("Shirley"), 1));
+  }
+
+  // C and D have never heard of Shirley. C votes for Steve at ballot 3.
+  const auto promise = d.Receive(2, To(c.Prepare(), 3));
+  assert(c.Receive(3, To(promise, 2)).outgoing.empty());
+  assert(c.Submit("Steve").submitted == 1);
+
+  auto a = Driver::Reopen(owner, first);
+  const auto report = c.Receive(0, To(a.Prepare(), 2));
+  const auto takeover = a.Receive(2, To(report, 0));
+  assert(a.GetStatus().ballot == 5);
+
+  // Only A and D have voted in ballot 5. B's answer names slot 1 too.
+  const auto fresh = d.Receive(0, To(takeover, 3));
+  assert(a.Receive(3, To(fresh, 0)).ready.empty());
+  assert(a.Receive(3, To(fresh, 0)).ready.empty());
+  assert(a.Receive(1, To(late, 0)).ready.empty());
+
+  const auto last = c.Receive(0, To(takeover, 2));
+  const auto sale = a.Receive(2, To(last, 0));
+  assert(sale.ready.size() == 1 && sale.ready[0].command == "Steve");
+}
+
 void FlexibleQuorums() {
   Notebook first, second, third, fourth;
   const quorumkit_paxos_configuration quorum{5, 4, 2};
@@ -290,6 +328,7 @@ int main() {
   RestartBehindAHole(false);
   RestartBehindAHole(true);
   LatePromise();
+  LateAcceptance();
   FlexibleQuorums();
   FailedWrite(false);
   FailedWrite(true);
