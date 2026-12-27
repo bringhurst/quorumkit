@@ -1,0 +1,142 @@
+---
+sidebar_label: 'Java: Restart a learner'
+description: Give a Raft learner its own disk, restart it, then follow an order through a snapshot and a voter change.
+---
+
+# Which disk belongs to D?
+
+Ada wants to move the order book off C. She [reserves a disk](./fleet.md)
+on D and starts peer `4`. D restarts before it gets a vote. After
+promotion it restarts again. What should we tell Raft each time?
+
+Run four live replicas in one JVM. Each has its own log and thread.
+They share a power supply. The [launcher][routes] gives each replica a
+private link and takes the sender's name from that link. No packets
+leave the JVM.
+
+Follow the [Java setup](./first-order.md#open-for-business). Save this
+as `Learner.java` in `api/java/` and run it with a fresh directory.
+
+```sh
+./gradlew build
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar:build/classes/java/test Learner.java "$(mktemp -d)"
+```
+
+```java
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.raft.Raft;
+import org.quorumkit.shop.LearnerDisk;
+import org.quorumkit.shop.LocalRoutes;
+import org.quorumkit.shop.Placement.Host;
+import org.quorumkit.shop.RaftFleet;
+import org.quorumkit.shop.RaftFleet.Route;
+import org.quorumkit.shop.SpareSlots;
+import org.quorumkit.shop.SpareSlots.Conditions;
+import org.quorumkit.shop.SpareSlots.Held;
+import org.quorumkit.shop.SpareSlots.Spare;
+
+void main(String[] args) throws Exception {
+  var home = Path.of(args[0]);
+  var bus = new LocalRoutes();
+  var orders = Raft.group("orders");
+  var names =
+      StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name)
+          .snapshotsWith(Codec.utf8());
+  var wait = Duration.ofSeconds(8);
+
+  var first = orders.localPeer("1").directory(home.resolve("a")).transport(bus.link("orders", "1"));
+  var second =
+      orders.localPeer("2").directory(home.resolve("b")).transport(bus.link("orders", "2"));
+  var third = orders.localPeer("3").directory(home.resolve("c")).transport(bus.link("orders", "3"));
+
+  try (var a = first.bootstrap("1").open(names);
+      var b = second.joinAsLearner().open(names);
+      var c = third.joinAsLearner().open(names)) {
+    var leader = a.awaitLeadership(wait);
+    leader.addVoter("2", wait);
+    leader.addVoter("3", wait);
+
+    leader.submit("Steve");
+    a.saveSnapshot();
+    var sale = leader.submitWithPosition("Shirley");
+
+    var hosts =
+        List.of(
+            new Host("a", "west", 0),
+            new Host("b", "north", 0),
+            new Host("c", "east", 0),
+            new Host("d", "east", 1));
+    var route = new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), time -> a);
+    var fleet = new RaftFleet(hosts, List.of(route), () -> System.nanoTime() / 1_000_000);
+
+    var spare = new Spare("orders", "d", "4");
+    var slots = new SpareSlots(fleet, List.of(spare));
+    var move = fleet.inspect("c", wait).drain("sunday").approve("orders", "4", 1);
+    var ready = new Conditions(Set.of("a", "b", "c", "d"), List.of());
+
+    if (!(slots.reserve(move, () -> ready, wait) instanceof Held held)) {
+      IO.println("Wait for the spare");
+      return;
+    }
+
+    var disk = new LearnerDisk<>(spare, home.resolve("d"), bus.link("orders", "4"), names);
+    try (var d = disk.create(held)) {
+      IO.println("D's voters at startup: " + d.status().voters());
+    }
+
+    try (var d = disk.reopen(move)) {
+      leader.addVoterIfCurrent(move.learner(), move.original(), wait);
+      IO.println("Voters after promotion: " + leader.readMembership(wait).voters());
+      IO.println("D caught up: " + d.readAtLeast(sale.position(), wait));
+    }
+
+    try (var d = disk.reopen(move)) {
+      var next = leader.submitWithPosition("Ada");
+      IO.println("D after restart: " + d.readAtLeast(next.position(), wait));
+    }
+  }
+}
+```
+
+```text
+D's voters at startup: []
+Voters after promotion: [1, 2, 3, 4]
+D caught up: Shirley
+D after restart: Ada
+```
+
+## When can D vote?
+
+Only `create` calls `joinAsLearner()`. It makes a new directory, saves
+[the assignment][disk] in `owner` and starts peer `4` with an empty voter
+list. Both restarts call `open` on the same store. Raft recovers the
+voters from disk.
+
+A checks Ada's [original approval](./membership.md) when it starts the
+change. It sends D the snapshot with Steve and the later order for
+Shirley. Once D catches up, Raft can write the [joint and final lists](../raft/changing-voters.md).
+D counts on the new side of the joint change. C still has its vote.
+Removing C takes another approval and another change.
+
+## What if the shop loses the disk?
+
+Give the host a trusted parent directory on a local filesystem that can
+sync files and directories. Keep the approval with the operator. The
+label names the plan, group, hosts, peer IDs, term, configuration index
+and failure policy. It cannot recover the log or tell you whether the
+promotion committed.
+
+Try `disk.create(held)` in place of the first `disk.reopen(move)`.
+The directory already exists. Stop on a missing or damaged store, an
+unfinished first start or a different owner. Keep the files for
+inspection. Never create an empty replacement for the same peer.
+
+[disk]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/LearnerDisk.java
+[routes]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/LocalRoutes.java

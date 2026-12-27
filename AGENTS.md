@@ -436,6 +436,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `Approval.java` names one move and checks both joint changes with
   `raft.Voters`. `SpareSlots.java` reserves one slot for that move.
   Run `SpareSlotsTest` with two plans that want D's last disk.
+  `LearnerDisk.java` records the move before starting D. Check the label
+  on restart and reopen the same store. `LocalRoutes.java` gives each
+  replica a private link in one JVM. Run `LearnerDiskTest` to restart D
+  before and after promotion and try a disk from another group.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
