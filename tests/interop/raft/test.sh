@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the five Raft guides in mixed groups against a moved SDK.
+# Run the five Raft guides and change live voter lists against a moved SDK.
 set -euo pipefail
 
 sdk=$(cd "${1:?Pass the installed Java SDK directory}" && pwd -P)
@@ -8,7 +8,14 @@ cd "$(dirname "$0")/../../.."
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
-# Compile the guide against the standalone JAR.
+cmake -S tests/interop/raft -B "${work}/native" -DQuorumKit_DIR="${sdk}/lib/cmake/QuorumKit"
+cmake --build "${work}/native" --parallel 2
+
+# Run the voter changes and the guide against the standalone JAR.
+class=org/quorumkit/raft/Resize.class
+mkdir -p "${work}/$(dirname "${class}")"
+cp "api/java/build/classes/java/test/${class}" "${work}/${class}"
+
 awk '/^```java$/ { print_code = (++example == 2); next }
      /^```$/ { print_code = 0 }
      print_code' website/docs/java/first-order.md > "${work}/MoonPeer.java"
@@ -18,7 +25,7 @@ python3 -m venv "${work}/env"
 python="${work}/env/bin/python"
 "${python}" -I -m pip wheel --no-deps --wheel-dir "${work}" api/python
 "${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
-cp api/python/examples/{peer,voters}.py tests/interop/raft/mixed.py "${work}"
+cp api/python/examples/{peer,voters}.py tests/interop/raft/{grow,mixed,records,resize}.py "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 if [[ $(uname) == Darwin ]]; then
@@ -32,9 +39,16 @@ fi
 # Build the voter outside the checkout from the packaged crate.
 export CARGO_TARGET_DIR="${work}/target"
 cargo package --offline --locked --manifest-path api/rust/Cargo.toml --features raft-peer
+cargo new --offline --vcs none --bin "${work}/resize"
+cp tests/interop/raft/resize.rs "${work}/resize/src/main.rs"
+
 cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
 cargo build --offline --locked --manifest-path quorumkit-*/Cargo.toml \
   --example peer --features raft-peer
 
+cargo add --offline --manifest-path resize/Cargo.toml --path quorumkit-*/ --features raft-peer
+cargo build --offline --manifest-path resize/Cargo.toml
+
 "${python}" -Es -Werror mixed.py "${sdk}" "${consumer}"
+"${python}" -Es -Werror grow.py "${sdk}"

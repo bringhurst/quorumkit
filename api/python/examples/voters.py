@@ -9,17 +9,18 @@ import asyncio
 import socket
 import subprocess
 import sys
-from contextlib import ExitStack, suppress
+from collections.abc import AsyncIterator
+from contextlib import ExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 PEERS = ("a", "b", "c")
 
 
-def enroll(root: Path) -> None:
+def enroll(root: Path, peers: tuple[str, ...] = PEERS) -> None:
     """Give each peer its own key and a copy of every certificate."""
     certificates = {}
-    for peer in PEERS:
+    for peer in peers:
         keys = root / peer
         keys.mkdir(mode=0o700)
         result = subprocess.run(
@@ -51,13 +52,13 @@ def enroll(root: Path) -> None:
 
     with ExitStack() as stack:
         routes = []
-        for peer in PEERS:
+        for peer in peers:
             listener = stack.enter_context(socket.socket())
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
             routes.append(f"127.0.0.1 {port} {peer}.pem {peer}\n")
 
-        for peer in PEERS:
+        for peer in peers:
             keys = root / peer
             (keys / "peers").write_text("".join(routes), encoding="ascii")
             for name, cert in certificates.items():
@@ -73,14 +74,18 @@ async def report(peer: str, voter: asyncio.subprocess.Process) -> str:
     return line[:-1].decode()
 
 
-async def run(programs: dict[str, list[str]], root: Path) -> dict[str, str]:
+@asynccontextmanager
+async def launch(
+    programs: dict[str, list[str]], root: Path
+) -> AsyncIterator[dict[str, asyncio.subprocess.Process]]:
+    """Keep the voters running until the caller has checked their reports."""
     running = root / "running"
     running.touch()
     voters: dict[str, asyncio.subprocess.Process] = {}
     try:
-        for peer in PEERS:
+        for peer, command in programs.items():
             voters[peer] = await asyncio.create_subprocess_exec(
-                *programs[peer],
+                *command,
                 peer,
                 root / f"log-{peer}",
                 root / peer,
@@ -90,19 +95,13 @@ async def run(programs: dict[str, list[str]], root: Path) -> dict[str, str]:
                 limit=1024,
             )
 
-        async with asyncio.TaskGroup() as group:
-            names = {
-                peer: group.create_task(report(peer, voter))
-                for peer, voter in voters.items()
-            }
+        yield voters
 
         running.unlink()
         for peer, voter in voters.items():
             assert voter.stdout is not None
             if await voter.stdout.read(1) or await voter.wait() != 0:
                 raise RuntimeError(f"Voter {peer} failed")
-
-        return {peer: name.result() for peer, name in names.items()}
     finally:
         for voter in voters.values():
             if voter.returncode is None:
@@ -115,6 +114,23 @@ async def run(programs: dict[str, list[str]], root: Path) -> dict[str, str]:
             while await voter.stdout.read(65536):
                 pass
             await voter.wait()
+
+
+async def reports(
+    voters: dict[str, asyncio.subprocess.Process],
+) -> dict[str, str]:
+    async with asyncio.TaskGroup() as group:
+        names = {
+            peer: group.create_task(report(peer, voter))
+            for peer, voter in voters.items()
+        }
+
+    return {peer: name.result() for peer, name in names.items()}
+
+
+async def run(programs: dict[str, list[str]], root: Path) -> dict[str, str]:
+    async with launch(programs, root) as voters:
+        return await reports(voters)
 
 
 async def main() -> None:

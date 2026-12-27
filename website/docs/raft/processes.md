@@ -112,6 +112,19 @@ in [Python](./python.md#add-a-fourth-voter) or [Rust](./rust.md#give-b-a-vote).
 In Java, use `Raft.joinAsLearner()` for B and [read the voters](../java/membership.md)
 through `Leadership`. The replica threads drive Raft during the wait.
 
+## Which entry removed B?
+
+In the [five-process test][grow], A sells *Steve* alone. It adds B, C,
+D and E one at a time. Each learner copies the first sale. A needs three
+votes for *Shirley*. Wait for all five cashiers to see both sales.
+
+A now removes E, D, C and B in that order. Removing B still needs both
+A and B for the joint entry at index 18. A can commit the final entry
+at 19 on its own. Check that the receipt names 19. Stop all five cashiers
+and reopen A's log in a different language. Can A take another order?
+The [log check][records] looks for both voter lists on disk, the new
+leader's opening entry at 20 and Ada's order at 21.
+
 ## Why keep the leader running?
 
 A can commit with B's reply. B still needs to learn that the entry
@@ -126,5 +139,7 @@ removes the temporary logs. For a repeatable power cut and restart,
 a directory between runs, [reopen a voter](../java/restart.md).
 
 [launcher]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/voters.py
+[grow]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/grow.py
+[records]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/records.py
 [tls]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/link.cpp
 [policy]: https://github.com/bringhurst/quorumkit/blob/master/AGENTS.md#require-hybrid-post-quantum-cryptography

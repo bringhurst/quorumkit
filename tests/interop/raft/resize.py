@@ -1,0 +1,82 @@
+"""Can A keep selling after the other four voters go home?"""
+
+import sys
+from pathlib import Path
+
+from quorumkit import raft
+
+
+def membership(peer: raft.Peer, term: int) -> raft.Membership:
+    read = peer.read_membership(term)
+    while (view := peer.check_membership(read)) is None:
+        peer.step()
+
+    assert view.stable
+    print(
+        view.group,
+        view.term,
+        view.configuration_index,
+        view.applied,
+        "".join(view.voters),
+        flush=True,
+    )
+    return view
+
+
+def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
+    edit = peer.add_voter if add else peer.remove_voter
+    for name in names:
+        approved = membership(peer, term)
+        ticket = edit(name, approved)
+        while (receipt := peer.check_change(ticket)) is None:
+            peer.step()
+
+        position = receipt.position
+        print(receipt.group, position.term, position.index, flush=True)
+
+
+def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
+    sales: list[raft.Entry] = []
+    leader = local == "a"
+    reopen = phase == "reopen"
+
+    with raft.Peer(
+        "moon",
+        local,
+        log,
+        apply=sales.append,
+        bootstrap=[local] if leader and not reopen else None,
+        join_as_learner=not leader,
+    ) as peer:
+        peer.connect(keys, timeout_ms=500)
+        if leader:
+            while not peer.status.leader_ready:
+                peer.step()
+
+            term = peer.status.term
+            if reopen:
+                membership(peer, term)
+                peer.propose(term, b"Ada")
+            else:
+                peer.propose(term, b"Steve")
+                change(peer, term, "bcde", add=True)
+                peer.propose(term, b"Shirley")
+
+        while len(sales) < (3 if reopen else 2):
+            peer.step()
+
+        print("".join(sale.data.decode() for sale in sales), flush=True)
+        if reopen:
+            return
+
+        # Keep serving until every voter has applied Shirley.
+        while Path(phase if leader else running).exists():
+            peer.step(50)
+
+        if leader:
+            change(peer, term, "edcb", add=False)
+            membership(peer, term)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

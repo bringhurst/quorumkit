@@ -1,0 +1,90 @@
+"""Did the five callers save both voter lists at every change?
+
+Build the expected braft records from the test script alone. The first
+sale precedes all promotions. Every learner must copy it to see the next.
+"""
+
+import struct
+from pathlib import Path
+
+
+def sized(data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + data
+
+
+def crc32c(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
+
+    return crc ^ 0xFFFFFFFF
+
+
+def record(term: int, kind: int, data: bytes) -> bytes:
+    header = struct.pack(">QBBHII", term, kind, 1, 0, len(data), crc32c(data))
+    return header + struct.pack(">I", crc32c(header)) + data
+
+
+def configuration(term: int, new: str, old: str = "") -> bytes:
+    # ConfigurationMeta fields 1 and 2. Each peer has a one-byte name.
+    current = b"".join(b"\x0a\x01" + name.encode() for name in new)
+    previous = b"".join(b"\x12\x01" + name.encode() for name in old)
+    return record(term, 3, current + previous)
+
+
+def history(term: int) -> list[bytes]:
+    entries = [record(term, 1, b""), record(term, 2, b"Steve")]
+    voters = "a"
+    for peer in "bcde":
+        entries.append(configuration(term, voters + peer, voters))
+        voters += peer
+        entries.append(configuration(term, voters))
+
+    entries.append(record(term, 2, b"Shirley"))
+    while len(voters) > 1:
+        entries.append(configuration(term, voters[:-1], voters))
+        voters = voters[:-1]
+        entries.append(configuration(term, voters))
+
+    return entries
+
+
+def check_store(root: Path, local: str, entries: list[bytes]) -> int:
+    store = root / f"log-{local}" / "quorumkit"
+    initial = (
+        struct.pack(">I", 1) + sized(b"a") if local == "a" else struct.pack(">I", 0)
+    )
+    identity = sized(sized(b"moon") + sized(local.encode()) + initial)
+    assert (store / "identity.v1").read_bytes() == identity, local
+
+    # A retiring voter can miss the last entries. It reported Shirley at
+    # index 11. Its disk must contain a complete prefix through that sale.
+    segment = store / "log" / "log_inprogress_00000000000000000001"
+    disk = segment.read_bytes()
+    offset = 0
+    for index, entry in enumerate(entries, start=1):
+        if local != "a" and index > 11 and offset == len(disk):
+            return index - 1
+
+        assert disk.startswith(entry, offset), (local, index, offset)
+        offset += len(entry)
+
+    assert offset == len(disk), (local, offset, len(disk))
+    return len(entries)
+
+
+def check_removals(saved: dict[str, int]) -> None:
+    # During removal the joint entry needs both majorities. The final
+    # entry needs a majority of the new voters alone (Raft §6).
+    before = "abcde"
+    for index in (12, 14, 16, 18):
+        after = before[:-1]
+        for voters in (before, after):
+            copies = sum(saved[peer] >= index for peer in voters)
+            assert copies > len(voters) // 2, (index, voters, saved)
+
+        copies = sum(saved[peer] >= index + 1 for peer in after)
+        assert copies > len(after) // 2, (index + 1, after, saved)
+        before = after
