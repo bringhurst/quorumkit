@@ -16,6 +16,7 @@ const raft = section('Raft', [
     'java/membership',
     'java/groups',
     'java/placement',
+    'java/fleet',
     'raft/python-replay',
     'raft/rust-replay',
   ]),

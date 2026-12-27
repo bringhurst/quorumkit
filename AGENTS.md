@@ -423,6 +423,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `Placement.java` in the same shop plans a drain or repair from saved
   host and group records. Keep probe reports out of Raft. Run `PlacementTest`
   to see who gets the last spare and which groups have to wait.
+  `RaftFleet.java` asks each leader for the applied voters. Share one
+  deadline across discovery and reads. Keep the original answer with
+  each move. Run `RaftFleetTest` with a stalled group and a late probe.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
