@@ -366,6 +366,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the braft build. Keep the call ticket on the sender. Use `raft_peer_c`
   to try a stale ticket after reopen and fail a snapshot publication.
   Check the installed ABI against `api/c/raft-peer-abi.txt`.
+  C++ callers use `raft::Peer` in `<quorumkit/raft/peer.hpp>`. Keep the
+  voter on its opening thread. `Drain` applies entries before `Receive`
+  returns a reply. Run `raft_peer_cpp` to break B's sign during apply,
+  reopen its directory and try the same heartbeat again.
 - `api/python/examples/till.py` takes two sales through that crash. Keep
   `api/python/src/quorumkit/raft.py` focused on the caller. Each voter
   runs the same rule on its own state after the native call. Stop the group

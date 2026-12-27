@@ -141,7 +141,8 @@ if(QUORUMKIT_INSTALL)
   install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos
                   quorumkit_fast_paxos quorumkit_ring_paxos
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-  install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" PATTERN "bpcon" EXCLUDE)
+  install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+          PATTERN "bpcon" EXCLUDE PATTERN "raft/peer.hpp" EXCLUDE)
 
   if(TARGET quorumkit_bpcon)
     install(TARGETS quorumkit_bpcon EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")

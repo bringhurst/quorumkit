@@ -23,7 +23,7 @@ uint64_t shop_now(void) {
   return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static bool Send(char kind, char peer, uint64_t call, quorumkit_raft_bytes data) {
+bool shop_send(char kind, char peer, uint64_t call, quorumkit_raft_bytes data) {
   if (data.size > kLimit) {
     return false;
   }
@@ -40,11 +40,12 @@ static bool Send(char kind, char peer, uint64_t call, quorumkit_raft_bytes data)
          (!data.size || fwrite(data.data, 1, data.size, stdout) == data.size) && fflush(stdout) == 0;
 }
 
-bool shop_report(const char* local, quorumkit_raft_bytes name) { return Send('D', local[0], 0, name); }
+bool shop_report(const char* local, quorumkit_raft_bytes name) { return shop_send('D', local[0], 0, name); }
 
 // Read exactly one frame. Reading ahead into a stdio buffer could leave
 // poll waiting on an empty pipe with another request already in memory.
-static bool Read(uint8_t* data, size_t size) {
+bool shop_read(void* buffer, size_t size) {
+  uint8_t* data = buffer;
   while (size) {
     const ssize_t count = read(STDIN_FILENO, data, size);
     if (count <= 0) {
@@ -67,58 +68,53 @@ static uint64_t Number(const uint8_t* data, size_t size) {
   return value;
 }
 
-typedef enum { kContinue, kStop, kError } Input;
-
-static Input Receive(shop_pipes* pipes, quorumkit_raft_peer* peer) {
-  uint8_t header[kHeader];
-  if (!Read(header, sizeof(header))) {
-    return kError;
+shop_input shop_poll(uint64_t wait_ms, shop_frame* frame) {
+  struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
+  const int ready = wait_ms ? poll(&input, 1, wait_ms > INT_MAX ? INT_MAX : (int)wait_ms) : 0;
+  if (ready == 0) {
+    return SHOP_TIMER;
   }
 
-  const char sender[] = {(char)header[1], 0};
+  uint8_t header[kHeader];
+  if (ready < 0 || !shop_read(header, sizeof(header))) {
+    return SHOP_ERROR;
+  }
+
+  const char sender = (char)header[1];
   const uint64_t call = Number(header + 2, 8);
   const size_t size = Number(header + 10, 4);
-  if (header[0] == 'S' && sender[0] == '-' && !call && !size) {
-    return kStop;
+  if (header[0] == 'S' && sender == '-' && !call && !size) {
+    return SHOP_END;
   }
 
-  if (size > kLimit || sender[0] < 'a' || sender[0] > 'c' || !call) {
-    return kError;
+  if (size > kLimit || sender < 'a' || sender > 'c' || !call || (header[0] != 'Q' && header[0] != 'R')) {
+    return SHOP_ERROR;
   }
 
-  uint8_t* data = malloc(size ? size : 1);
-  if (!data || !Read(data, size)) {
+  *frame = (shop_frame){{sender, 0}, call, size};
+  return header[0] == 'Q' ? SHOP_REQUEST : SHOP_REPLY;
+}
+
+static bool Receive(shop_pipes* pipes, quorumkit_raft_peer* peer, shop_input kind, shop_frame frame) {
+  uint8_t* data = malloc(frame.size ? frame.size : 1);
+  if (!data || !shop_read(data, frame.size)) {
     free(data);
-    return kError;
+    return false;
   }
 
-  const quorumkit_raft_bytes packet = {data, size};
-  quorumkit_raft_peer_result result = QUORUMKIT_RAFT_PEER_INVALID;
-  if (header[0] == 'Q') {
-    pipes->sender = sender[0];
-    pipes->call = call;
-    result = quorumkit_raft_peer_receive(peer, shop_now(), sender, packet, &pipes->reply);
-  } else if (header[0] == 'R') {
-    const quorumkit_raft_ticket ticket = {pipes->instance, call};
-    result = quorumkit_raft_peer_complete(peer, shop_now(), sender, ticket, packet);
+  const quorumkit_raft_bytes packet = {data, frame.size};
+  quorumkit_raft_peer_result result;
+  if (kind == SHOP_REQUEST) {
+    pipes->sender = frame.sender[0];
+    pipes->call = frame.call;
+    result = quorumkit_raft_peer_receive(peer, shop_now(), frame.sender, packet, &pipes->reply);
+  } else {
+    const quorumkit_raft_ticket ticket = {pipes->instance, frame.call};
+    result = quorumkit_raft_peer_complete(peer, shop_now(), frame.sender, ticket, packet);
   }
 
   free(data);
-  return result == QUORUMKIT_RAFT_PEER_OK ? kContinue : kError;
-}
-
-static Input Wait(shop_pipes* pipes, quorumkit_raft_peer* peer, uint64_t deadline) {
-  const uint64_t now = shop_now();
-  if (now < deadline) {
-    struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
-    const uint64_t wait = deadline - now;
-    const int ready = poll(&input, 1, wait > INT_MAX ? INT_MAX : (int)wait);
-    if (ready != 0) {
-      return ready > 0 ? Receive(pipes, peer) : kError;
-    }
-  }
-
-  return quorumkit_raft_peer_tick(peer, shop_now()) == QUORUMKIT_RAFT_PEER_OK ? kContinue : kError;
+  return result == QUORUMKIT_RAFT_PEER_OK;
 }
 
 shop_event shop_wait(shop_pipes* pipes, quorumkit_raft_peer* peer) {
@@ -133,7 +129,8 @@ shop_event shop_wait(shop_pipes* pipes, quorumkit_raft_peer* peer) {
         return (shop_event){.kind = SHOP_APPLY, .command = effect.bytes};
       }
 
-      if (effect.kind != QUORUMKIT_RAFT_SEND || !Send('Q', effect.destination[0], effect.ticket.number, effect.bytes)) {
+      if (effect.kind != QUORUMKIT_RAFT_SEND ||
+          !shop_send('Q', effect.destination[0], effect.ticket.number, effect.bytes)) {
         return failed;
       }
 
@@ -145,7 +142,7 @@ shop_event shop_wait(shop_pipes* pipes, quorumkit_raft_peer* peer) {
     }
 
     if (pipes->call) {
-      if (!Send('R', pipes->sender, pipes->call, pipes->reply)) {
+      if (!shop_send('R', pipes->sender, pipes->call, pipes->reply)) {
         return failed;
       }
 
@@ -162,13 +159,19 @@ shop_event shop_wait(shop_pipes* pipes, quorumkit_raft_peer* peer) {
       return (shop_event){.kind = SHOP_LEADER, .term = view.term};
     }
 
-    switch (Wait(pipes, peer, view.deadline_ms)) {
-      case kError:
+    shop_frame frame;
+    const uint64_t now = shop_now();
+    const shop_input kind = shop_poll(view.deadline_ms > now ? view.deadline_ms - now : 0, &frame);
+    if (kind == SHOP_END) {
+      return (shop_event){.kind = SHOP_STOP};
+    }
+
+    if (kind == SHOP_TIMER) {
+      if (quorumkit_raft_peer_tick(peer, shop_now()) != QUORUMKIT_RAFT_PEER_OK) {
         return failed;
-      case kStop:
-        return (shop_event){.kind = SHOP_STOP};
-      case kContinue:
-        break;
+      }
+    } else if (kind == SHOP_ERROR || !Receive(pipes, peer, kind, frame)) {
+      return failed;
     }
   }
 }
