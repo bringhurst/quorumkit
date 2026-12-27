@@ -1,6 +1,6 @@
 ---
 sidebar_label: 'Java: Ask the leaders'
-description: Ask three Raft groups which voters they have applied. Plan a host repair with the answers and replay a late probe.
+description: Ask three Raft groups which voters they have applied. Plan a repair, replay a late probe and reserve a spare disk.
 ---
 
 # Which groups can still confirm their voters?
@@ -35,6 +35,11 @@ import org.quorumkit.shop.Placement.Host;
 import org.quorumkit.shop.Placement.Report;
 import org.quorumkit.shop.RaftFleet;
 import org.quorumkit.shop.RaftFleet.Route;
+import org.quorumkit.shop.SpareSlots;
+import org.quorumkit.shop.SpareSlots.Blocked;
+import org.quorumkit.shop.SpareSlots.Conditions;
+import org.quorumkit.shop.SpareSlots.Held;
+import org.quorumkit.shop.SpareSlots.Spare;
 
 void main() throws InterruptedException {
   var hosts =
@@ -66,7 +71,9 @@ void main() throws InterruptedException {
             new Route("inventory", Map.of("b", "1", "c", "2", "d", "3"), stock::awaitLeader),
             new Route("receipts", Map.of("a", "p", "c", "q", "e", "r"), receipts::awaitLeader));
     var fleet = new RaftFleet(hosts, routes, network::nowMillis);
-    var survey = fleet.inspect("c", Duration.ofSeconds(6));
+    var slots = new SpareSlots(fleet, List.of(new Spare("orders", "d", "4")));
+    var wait = Duration.ofSeconds(6);
+    var survey = fleet.inspect("c", wait);
 
     var minute = Duration.ofMinutes(1);
     var a = new Report("a", "c", Duration.ZERO, minute);
@@ -74,12 +81,13 @@ void main() throws InterruptedException {
     var plan = survey.repair("lunch", List.of(a, b));
     plan.explain().forEach(IO::println);
 
-    var ordersAtLunch = plan.forGroup("orders").membership().orElseThrow();
+    var repair = plan.approve("orders", "4", 1);
+    var ordersAtLunch = repair.original();
     IO.println("Voters at lunch: " + ordersAtLunch.voters());
 
     // Suppose D catches up as voter 4. C is still offline.
-    var four = List.of("1", "2", "3", "4");
-    var finalList = List.of("1", "2", "4");
+    var four = repair.during();
+    var finalList = repair.after();
     var up = Set.of("1", "2", "4");
     var adding = Voters.joint(ordersAtLunch.voters(), four);
     var removing = Voters.joint(four, finalList);
@@ -88,11 +96,27 @@ void main() throws InterruptedException {
     IO.println("Adding D: " + adding.canLose(up, 1));
     IO.println("Removing C: " + removing.canLose(up, 1));
     IO.println("Afterwards: " + Voters.stable(finalList).canLose(up, 1));
-    IO.println("Sold: " + orders.awaitLeader().submit("Steve"));
+
+    var outage = new Conditions(Set.of("a", "b", "d"), List.of(a, b));
+    if (slots.reserve(repair, () -> outage, wait) instanceof Blocked blocked) {
+      IO.println("Wait: " + blocked.reason());
+    }
+
+    var sale = orders.awaitLeader().submitWithPosition("Steve");
+    IO.println("Sold: " + sale.result());
 
     var e = new Report("e", "c", Duration.ZERO, Duration.ZERO);
     var replay = survey.repair("heard-c", List.of(a, b, e));
     IO.println(replay.forGroup("orders").advice().explain());
+
+    var back = orders.restart("3");
+    IO.println("C caught up: " + back.readAtLeast(sale.position(), wait));
+    var sunday = fleet.inspect("c", wait).drain("sunday");
+    var drain = sunday.approve("orders", "4", 1);
+    var ready = new Conditions(Set.of("a", "b", "c", "d"), List.of());
+    if (slots.reserve(drain, () -> ready, wait) instanceof Held held) {
+      IO.println("Disk on D reserved for " + held.approval().group());
+    }
   }
 }
 ```
@@ -106,8 +130,11 @@ Can we lose one more voter?
 Adding D: false
 Removing C: false
 Afterwards: true
+Wait: not enough votes during the move
 Sold: Steve
 orders: wait, check the probe reports
+C caught up: Steve
+Disk on D reserved for orders
 ```
 
 ## How much time did the printers get?
@@ -145,14 +172,26 @@ voters, the operator gets a reason to wait. The survey keeps each
 [applied list](./membership.md) it could read.
 
 `repair` checks saved reports against that survey. E's reply stops the
-repair. To plan maintenance on a healthy C, try `survey.drain("sunday")`.
-Both calls work from the same readings without sending a packet.
+repair. Both plans use the same readings without sending a packet.
 
-Keep the plan ID, reports and original membership with any move you
-approve. Check the hosts and the latest reports again before acting.
-The leader checks the saved list when it [starts the change](./membership.md).
-The survey starts no learners and changes no voters. A and B can still
-sell Steve.
+## Who gets the disk on D?
 
+The operator gives the shop one [reservation book][slots] for the
+maintenance window. `Spare("orders", "d", "4")` lets that group use
+peer `4` on D. `approve` picks one move and asks to survive one extra
+failure. `reserve` asks the leader again, checks the latest observations
+and tries both joint changes. Pass host names in `Conditions`. The
+[approval][approval] looks up each host's voter ID in `orders`.
+
+At lunch the shop has to wait. On Sunday C is back. Try reserving the
+Sunday move twice. Both calls get the same slot. Change the plan ID
+on the second call. The first reservation still holds.
+
+This book lives in memory. Keep it open for the whole example. A
+reservation starts no learner and changes no votes. The leader must
+check the original list again when it [starts the change](./membership.md).
+
+[approval]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Approval.java
 [fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/RaftFleet.java
+[slots]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/SpareSlots.java
 [voters]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/raft/Voters.java

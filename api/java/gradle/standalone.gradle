@@ -21,7 +21,7 @@ def shadedTest = tasks.register('shadedTest', Test) {
     include '**/raft/MembershipTest.class', '**/raft/LiveGroupTest.class', '**/raft/VotersTest.class'
     include '**/raft/SimulatedNetworkTest.class', '**/raft/SimulationTest.class'
     include '**/shop/ShopTelemetryTest.class', '**/shop/HostMetricsTest.class'
-    include '**/shop/PlacementTest.class', '**/shop/RaftFleetTest.class'
+    include '**/shop/PlacementTest.class', '**/shop/RaftFleetTest.class', '**/shop/SpareSlotsTest.class'
 
     doFirst {
         def classes = zipTree(shadowJar.archiveFile).matching {

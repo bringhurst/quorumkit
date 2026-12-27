@@ -433,6 +433,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `RaftFleet.java` asks each leader for the applied voters. Share one
   deadline across discovery and reads. Keep the original answer with
   each move. Run `RaftFleetTest` with a stalled group and a late probe.
+  `Approval.java` names one move and checks both joint changes with
+  `raft.Voters`. `SpareSlots.java` reserves one slot for that move.
+  Run `SpareSlotsTest` with two plans that want D's last disk.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
