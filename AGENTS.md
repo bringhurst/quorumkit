@@ -104,8 +104,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   and both signatures in Java. `bpcon.VoterTest` checks the Go receipt
   and restarts at each save and signing call. `bpcon.FileIdentity` checks
   both keys, locks a private directory and marks the first save. Check a
-  missing image and a missing mark in `FileIdentityTest`. With OpenSSL
-  3.5 or later, run
+  missing image and a missing mark in `FileIdentityTest`.
+  `bpcon.ExchangeTest` hands D's disk to C++ between approval and vote.
+  Check the lock from both processes. Reopen D in Java and use its vote
+  in the next ballot. With OpenSSL 3.5 or later, run
   `cd api/java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
 - `lean/QuorumKit/Specification/` states properties of observations. A
   specification can use the foundations and must stand on its own.

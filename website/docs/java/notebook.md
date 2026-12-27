@@ -146,4 +146,24 @@ writers apart. It has no way to tell which copy is newest. [Try the old
 disk](../bpcon/replay.md#what-would-the-signatures-tell-ada). Leave D offline
 if you lose the directory or have any doubt about the latest image.
 
+## Can C++ take D's next shift?
+
+Run `./gradlew test -Pbpcon=true --tests org.quorumkit.bpcon.ExchangeTest`
+from `api/java/`. [Java][exchange] closes D after approving Shirley.
+[A C++ process][cpp] takes the same lock and reopens D. Try opening
+D in Java now. The lock keeps Java out until C++ finishes the vote.
+
+D checks the three approvals from Java. Drop the final zero byte from
+`Steve\0` and the signatures fail. Give D all six bytes. D saves its
+vote and signs it. Java combines that vote with A's and B's and checks
+Ada's receipt.
+
+Leave C offline. In ballot 259, Java reopens D and collects reports
+from A, B and D. All three voted for Steve. A and B remember approving
+Steve in ballot 258. That gives D [the two witnesses](../protocols/bpcon.md#drop-the-last-votes)
+it needs to approve Steve now. D's notebook has two names in the
+approval column.
+
 [identity]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/bpcon/FileIdentity.java
+[exchange]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/bpcon/ExchangeTest.java
+[cpp]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/cpp/bpcon/exchange.cpp
