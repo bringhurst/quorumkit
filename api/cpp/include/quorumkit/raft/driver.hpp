@@ -171,6 +171,27 @@ class ReadQuorum {
   std::shared_ptr<const detail::RequestOrigin> origin_;
 };
 
+// The voter lists cover the applied prefix. The configuration index is
+// the last configuration entry in that prefix or the snapshot base.
+struct MembershipView {
+  std::string group;
+  uint64_t term = 0;
+  uint64_t applied = 0;
+  uint64_t configuration_index = 0;
+  VoterConfiguration voters;
+
+  // The leader's current goal during catch-up or a configuration change.
+  // A new leader can abandon a learner that was still catching up.
+  std::optional<std::vector<std::string>> target;
+};
+
+class MembershipRead {
+ private:
+  friend class Driver;
+
+  std::variant<ReadQuorum, ReadBarrier> fence_;
+};
+
 // Move this job to a storage worker or run it inline. It owns the request
 // bytes and keeps the store open. It carries no Lean state or driver callback.
 class AppendWrite {
@@ -289,6 +310,13 @@ class Driver final {
   // On success, read application state before processing another event.
   [[nodiscard]] std::error_code CheckReadLease(TimeMs now, uint64_t expected_term);
 
+  // Start a fresh quorum round. A joint or uncommitted configuration
+  // needs a log barrier. Keep the token with this request and driver.
+  [[nodiscard]] std::error_code BeginMembershipRead(TimeMs now, uint64_t expected_term, MembershipRead& read);
+  // Wait on resource_unavailable_try_again. Only success sets view.
+  // The driver samples membership at its apply cursor during this check.
+  [[nodiscard]] std::error_code CheckMembershipRead(const MembershipRead& read, MembershipView& view) const;
+
   [[nodiscard]] std::error_code ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers);
   // Cancel only before a joint configuration is written.
   [[nodiscard]] std::error_code CancelVoterCatchup(TimeMs now, uint64_t expected_term);
@@ -308,6 +336,10 @@ class Driver final {
   friend struct detail::DriverAccess;
 
   struct PendingAppend;
+  enum class ReadSubject { kApplication, kMembership };
+
+  [[nodiscard]] std::error_code BeginRound(TimeMs now, uint64_t term, ReadSubject subject, ReadQuorum& read);
+  [[nodiscard]] std::error_code CheckRound(const ReadQuorum& read, ReadSubject subject) const;
 
   struct Transfer {
     std::string peer;

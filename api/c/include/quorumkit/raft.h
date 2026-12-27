@@ -164,6 +164,11 @@ bool quorumkit_raft_append_membership(quorumkit_raft_replica* replica, uint64_t 
 // once the final configuration entry commits.
 quorumkit_raft_status quorumkit_raft_membership_committed(quorumkit_raft_replica* replica, uint64_t committed);
 
+// A single voter list is stable once its entry commits. Pass the snapshot
+// index if it covers the last change. Set joint when both lists apply.
+// This checks the log only. False also covers runtime setup failure.
+bool quorumkit_raft_configuration_stable(uint64_t configuration_index, uint64_t committed, bool joint);
+
 // Query the active leader's quorum without changing the replica. The result
 // is false outside the leader role. Pass the local peer if it counts as a
 // contact. Returns false on invalid arguments and leaves the result unchanged.

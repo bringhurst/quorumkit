@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "peer_ids.hpp"
+#include "quorumkit/raft.h"
 
 namespace quorumkit::raft::detail {
 namespace {
@@ -549,9 +550,38 @@ std::error_code ReplicaState::ReadCommitted(uint64_t index, LogEntry& entry) con
 
 const VoterConfiguration& ReplicaState::LatestVoters() const { return voters_; }
 
-bool ReplicaState::ChangingVoters() const {
-  return CatchingUpVoters() || !voters_.old_peers.empty() || configuration_index_ > committed_;
+std::error_code ReplicaState::ReadMembership(uint64_t applied, MembershipView& view) const {
+  MembershipView result;
+  result.group = options_.group_id;
+  result.term = durable_.term;
+  result.applied = applied;
+
+  // The leader can write the final list as soon as it commits the joint
+  // entry. Look behind that write for the voters the host has applied.
+  if (configuration_index_ > applied) {
+    if (auto ec = ReadVotersThrough(applied, result.voters, result.configuration_index)) {
+      return ec;
+    }
+  } else {
+    result.voters = voters_;
+    result.configuration_index = configuration_index_;
+  }
+
+  if (catching_up_) {
+    result.target = catching_up_;
+  } else if (PendingConfiguration()) {
+    result.target = voters_.peers;
+  }
+
+  view = std::move(result);
+  return {};
 }
+
+bool ReplicaState::PendingConfiguration() const {
+  return !quorumkit_raft_configuration_stable(configuration_index_, committed_, !voters_.old_peers.empty());
+}
+
+bool ReplicaState::ChangingVoters() const { return CatchingUpVoters() || PendingConfiguration(); }
 
 bool ReplicaState::CatchingUpVoters() const { return catching_up_.has_value(); }
 

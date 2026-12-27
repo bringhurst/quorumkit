@@ -61,6 +61,45 @@ batch. Set a client deadline and check after each event. On
 `resource_unavailable_try_again`, wait for another event. Stop on term
 change, leadership loss, or failure. Start fresh on retry or reopen.
 
+## Who can vote now?
+
+A runs the Moon shop alone. B joins as a learner. Can the operator
+count B's vote yet? Follow [the driver's test][promotion] through four
+log entries:
+
+| Index | On A's disk | What happened? |
+| --- | --- | --- |
+| 1 | Opening no-op | A voted alone. |
+| 2 | Joint list | A voted for the old list. A and B voted for the new one. |
+| 3 | Read barrier | Both majorities agreed. |
+| 4 | Final list | A is waiting for B's reply. |
+
+`GetView` shows the last list on disk at 4. To ask which list the shop
+has applied, start a `MembershipRead` on the driver thread. Call
+`BeginMembershipRead(now, term, read)` once for this request.
+
+- During catch-up the original voters can confirm a fresh round.
+  A learner's reply earns no vote. An ordinary application quorum
+  read still waits for the change to finish.
+- A joint list or a list waiting for commit needs a new no-op.
+  The driver queues it under the current voting rules.
+- With one committed list, a fresh round adds nothing to the log.
+
+After a successful start, call `CheckMembershipRead(read, view)` with
+an output `MembershipView`. On `resource_unavailable_try_again`, drive
+replication and check again before the deadline. A failed check leaves
+`view` alone. If a new configuration breaks the round, start a new read.
+Do the same after a transfer, leadership loss or reopen.
+
+At 3 the result owns the group name, leader term, apply index 3,
+configuration index 2 and both voter lists. A snapshot at 3 moves the
+configuration index to 3. It still names the same voters. The leader
+also reports its local `target` of A, B. Catch-up can be canceled and a
+new leader can drop that target. Wait for one applied list with no
+target before [planning another move](../java/placement.md).
+
+[See how Lean finds the voters at the read point](../raft/fresh-reads.md#which-list-did-a-read).
+
 ## Leader leases
 
 Could A ever use a reply it already has? Suppose the voters promise to
@@ -93,3 +132,5 @@ compacted index gives `result_out_of_range` and an empty range gives
 an empty result. On A it might find Steve. That tells us what was in
 the log at one point. For today's name we still need a read check.
 For the outcome of Ada's order we need [her receipt](../recipes/versioned-value.md).
+
+[promotion]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_reads_smoke.cpp

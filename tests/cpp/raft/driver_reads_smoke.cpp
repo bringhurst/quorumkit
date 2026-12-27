@@ -16,6 +16,15 @@ void RejectReadQuorumFromAnotherDriver() {
   assert(!sender->BeginReadQuorum(40, 1, read));
   assert(!sender->CheckReadQuorum(read));
   assert(other->CheckReadQuorum(read) == std::errc::operation_not_permitted);
+
+  MembershipRead roster;
+  MembershipView view;
+  assert(!sender->BeginMembershipRead(40, 1, roster));
+  assert(!sender->CheckMembershipRead(roster, view));
+  assert(other->CheckMembershipRead(roster, view) == std::errc::operation_not_permitted);
+  assert(view.group == "g" && view.term == 1 && view.applied == 1 && view.configuration_index == 0);
+  assert(view.voters.peers == Config({"a"}).initial_voters.peers && view.voters.old_peers.empty());
+  assert(!view.target && first.log.size() == 1);
 }
 
 void WaitForReadBarrier() {
@@ -119,25 +128,36 @@ void WaitForReadQuorum() {
     assert(!driver->Complete(now, requests.front().token, &reply));
   };
 
+  MembershipRead roster;
+  MembershipView membership;
+  assert(driver->CheckMembershipRead(roster, membership) == std::errc::operation_not_permitted);
+  assert(driver->BeginMembershipRead(40, 2, roster) == std::errc::operation_not_permitted);
+  assert(driver->BeginMembershipRead(40, 1, roster) == std::errc::resource_unavailable_try_again);
+
   ReadQuorum read;
   assert(driver->BeginReadQuorum(40, 1, read) == std::errc::resource_unavailable_try_again);
   ack(40, driver->TakeRequests(), true);
 
   assert(!driver->Tick(50));
   const auto queued = driver->TakeRequests();
+  assert(!driver->BeginMembershipRead(50, 1, roster));
   assert(!driver->BeginReadQuorum(50, 1, read) && driver->TakeRequests().empty());
   ack(51, queued, true);
   assert(driver->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+  assert(driver->CheckMembershipRead(roster, membership) == std::errc::resource_unavailable_try_again);
 
   assert(!driver->Tick(60));
   const auto rejected = driver->TakeRequests();
   ack(61, rejected, false);
   ack(61, rejected, true);
   assert(driver->CheckReadQuorum(read) == std::errc::resource_unavailable_try_again);
+  assert(driver->CheckMembershipRead(roster, membership) == std::errc::resource_unavailable_try_again);
 
   assert(!driver->Tick(70));
   ack(71, driver->TakeRequests(), true);
   assert(!driver->CheckReadQuorum(read) && disk.log.size() == 1);
+  assert(!driver->CheckMembershipRead(roster, membership));
+  assert(!membership.target && membership.voters.peers == Config().initial_voters.peers);
 
   ReadQuorum later;
   assert(!driver->BeginReadQuorum(71, 1, later));
@@ -148,6 +168,7 @@ void WaitForReadQuorum() {
   assert(!driver->ChangeVoters(73, 1, {"a", "b", "c"}));
   assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
   assert(driver->BeginReadQuorum(73, 1, read) == std::errc::operation_in_progress);
+  assert(!driver->BeginMembershipRead(73, 1, roster));
   assert(!driver->CancelVoterCatchup(74, 1));
   const auto canceled = driver->TakeRequests();
   assert(canceled.size() == 2);
@@ -156,6 +177,7 @@ void WaitForReadQuorum() {
   }
 
   assert(!driver->CheckReadQuorum(later));
+  assert(driver->CheckMembershipRead(roster, membership) == std::errc::resource_unavailable_try_again);
 
   assert(!driver->ChangeVoters(75, 1, {"a"}));
   ack(76, driver->TakeRequests(), true);
@@ -168,12 +190,198 @@ void WaitForReadQuorum() {
   ReadQuorum current;
   assert(!driver->BeginReadQuorum(77, 1, current) && driver->TakeRequests().empty());
   assert(!driver->CheckReadQuorum(current));
+  assert(driver->CheckMembershipRead(roster, membership) == std::errc::operation_not_permitted);
+  assert(!driver->BeginMembershipRead(77, 1, roster));
+  assert(!driver->CheckMembershipRead(roster, membership) && !membership.target);
 
   protocol::AppendResponse response;
   const protocol::AppendHeader new_leader{
       .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {1, 3}, .leader_commit = 3};
   assert(!driver->ReceiveAppend(78, new_leader, {}, response) && response.success);
   assert(driver->CheckReadQuorum(current) == std::errc::operation_not_permitted);
+  assert(driver->CheckMembershipRead(roster, membership) == std::errc::operation_not_permitted);
+  assert(driver->BeginMembershipRead(78, 2, roster) == std::errc::operation_not_permitted);
+  assert(membership.term == 1 && membership.configuration_index == 3);
+}
+
+// C replies to a fresh append while D is still catching up. A needs B.
+void ReadWithLearners() {
+  Disk a, b;
+  std::error_code ec;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  auto leader = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(a), {}, 0, apply, ec);
+  auto config = Config();
+  config.local_peer = "b";
+  auto voter = Driver::Open(config, kTiming, std::make_unique<MemoryStorage>(b), {}, 0, apply, ec);
+  assert(leader && voter && !ec);
+  ElectWithFollower(*leader, *voter, 40);
+  ReplicateToFollower(*leader, *voter, 40, 40);
+
+  const std::vector<std::string> target{"a", "b", "c", "d"};
+  assert(!leader->ChangeVoters(41, 1, target));
+  assert(leader->ChangeVoters(41, 1, {"a"}) == std::errc::operation_in_progress);
+  const auto first = leader->TakeRequests();
+  assert(first.size() == 3);
+  for (const auto& sent : first) {
+    assert(!leader->Complete(42, sent.token, nullptr));
+  }
+
+  MembershipRead read;
+  MembershipView view;
+  assert(!leader->BeginMembershipRead(43, 1, read));
+  const auto fresh = leader->TakeRequests();
+  assert(fresh.size() == 3 && fresh[0].token.peer == "b" && fresh[1].token.peer == "c");
+
+  const Reply reply = protocol::AppendResponse{.term = 1, .success = true, .last_index = 1};
+  assert(!leader->Complete(44, fresh[1].token, &reply));
+  assert(leader->CheckMembershipRead(read, view) == std::errc::resource_unavailable_try_again);
+  assert(!leader->Complete(45, fresh[0].token, &reply));
+  assert(!leader->CheckMembershipRead(read, view));
+  assert(view.voters.peers == config.initial_voters.peers && view.target == target);
+
+  assert(!leader->CancelVoterCatchup(46, 1));
+  assert(!leader->Complete(47, fresh[2].token, &reply));
+  assert(view.target == target && a.log.size() == 1);
+  assert(!leader->BeginMembershipRead(48, 1, read));
+  ReplicateToFollower(*leader, *voter, 48, 48);
+  assert(!leader->CheckMembershipRead(read, view));
+  assert(!view.target && view.voters.peers == config.initial_voters.peers);
+}
+
+// B joins A. Read during catch-up, then again after A writes the joint entry.
+// The second answer must show the joint voters even with the final entry on disk.
+void ReadDuringPromotion() {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto target = Config().initial_voters.peers;
+  assert(!driver->ChangeVoters(41, 1, target));
+  ReadQuorum data;
+  assert(driver->BeginReadQuorum(41, 1, data) == std::errc::operation_in_progress);
+
+  MembershipRead catchup;
+  MembershipView view;
+  assert(!driver->BeginMembershipRead(41, 1, catchup));
+  assert(!driver->CheckMembershipRead(catchup, view));
+  assert(view.target == target && view.applied == 1 && view.configuration_index == 0);
+  assert(view.voters.peers == Config({"a"}).initial_voters.peers && view.voters.old_peers.empty());
+  assert(disk.log.size() == 1);
+
+  const auto ack = [&](TimeMs now, uint64_t index) {
+    const auto requests = driver->TakeRequests();
+    assert(requests.size() == 1 && requests.front().token.peer == "b");
+    const auto& packet = std::get<protocol::AppendRequest>(requests.front().request);
+    assert(packet.header.previous.index + packet.entries.size() == index);
+
+    const Reply reply = protocol::AppendResponse{.term = 1, .success = true, .last_index = index};
+    assert(!driver->Complete(now, requests.front().token, &reply));
+  };
+
+  ack(42, 1);
+  assert(disk.log.size() == 2 && !disk.log.back().voters.old_peers.empty());
+  assert(driver->CheckMembershipRead(catchup, view) == std::errc::operation_not_permitted);
+
+  MembershipRead joint;
+  assert(!driver->BeginMembershipRead(43, 1, joint));
+  assert(disk.log.size() == 3 && disk.log.back().kind == EntryKind::kNoOp);
+  assert(driver->CheckMembershipRead(joint, view) == std::errc::resource_unavailable_try_again);
+  assert(view.applied == 1);
+
+  ack(44, 3);
+  assert(disk.log.size() == 4 && disk.log.back().voters.old_peers.empty());
+  ReplicaView local;
+  assert(!driver->GetView(local) && local.configuration_index == 4 && local.voters.old_peers.empty());
+
+  disk.unreadable_kind = 2;
+  assert(driver->CheckMembershipRead(joint, view) == std::errc::illegal_byte_sequence);
+  assert(view.applied == 1 && view.voters.old_peers.empty());
+  disk.unreadable_kind.reset();
+
+  assert(!driver->CheckMembershipRead(joint, view));
+  assert(view.target == target && view.applied == 3 && view.configuration_index == 2);
+  assert(view.voters.peers == target && view.voters.old_peers == Config({"a"}).initial_voters.peers);
+
+  assert(!driver->SaveSnapshot(45, [](const SnapshotMetadata& image) {
+    assert(image.position.index == 3 && !image.voters.old_peers.empty());
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+  assert(disk.first == 4 && disk.log.size() == 1);
+  assert(!driver->CheckMembershipRead(joint, view));
+  assert(view.configuration_index == 3 && view.target == target && !view.voters.old_peers.empty());
+
+  // The final list is still waiting for B. A second read needs its own barrier.
+  MembershipRead final;
+  assert(!driver->BeginMembershipRead(46, 1, final));
+  assert(disk.log.size() == 2 && disk.log.back().kind == EntryKind::kNoOp);
+  assert(driver->CheckMembershipRead(final, view) == std::errc::resource_unavailable_try_again);
+  ack(47, 5);
+  assert(view.target == target && !view.voters.old_peers.empty());
+  assert(!driver->CheckMembershipRead(final, view));
+  assert(view.applied == 5 && view.configuration_index == 4 && !view.target);
+
+  MembershipRead stable;
+  assert(!driver->BeginMembershipRead(55, 1, stable));
+  assert(driver->CheckMembershipRead(stable, view) == std::errc::resource_unavailable_try_again);
+  ack(56, 5);
+  assert(!driver->CheckMembershipRead(stable, view));
+  assert(!view.target && view.voters.old_peers.empty() && view.voters.peers == target);
+  assert(view.applied == 5 && view.configuration_index == 4 && disk.log.size() == 2);
+
+  assert(!driver->TransferLeadership(57, 1, "b"));
+  assert(driver->CheckMembershipRead(stable, view) == std::errc::operation_in_progress);
+  assert(driver->CheckMembershipRead(final, view) == std::errc::operation_in_progress);
+  assert(driver->BeginMembershipRead(58, 1, stable) == std::errc::operation_in_progress);
+
+  protocol::AppendResponse reply;
+  const protocol::AppendHeader next{
+      .route = {.group = "g", .from = "b", .to = "a"}, .term = 2, .previous = {1, 5}, .leader_commit = 5};
+  assert(!driver->ReceiveAppend(59, next, {}, reply) && reply.success);
+  assert(driver->CheckMembershipRead(final, view) == std::errc::operation_not_permitted);
+  assert(view.term == 1 && view.configuration_index == 4);
+}
+
+void ReopenMembership() {
+  Disk disk;
+  std::error_code ec;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  auto driver = Driver::Open(Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0, apply, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  MembershipRead read;
+  MembershipView view;
+  assert(!driver->BeginMembershipRead(40, 1, read));
+  assert(!driver->CheckMembershipRead(read, view));
+  assert(view.configuration_index == 0);
+
+  std::optional<SnapshotMetadata> saved;
+  assert(!driver->SaveSnapshot(41, [&](const SnapshotMetadata& image) {
+    saved = image;
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+  assert(driver->CheckMembershipRead(read, view) == std::errc::operation_not_permitted);
+  assert(!driver->BeginMembershipRead(42, 1, read));
+  assert(!driver->CheckMembershipRead(read, view) && view.configuration_index == 1);
+  driver.reset();
+
+  Startup startup;
+  startup.find_snapshot = [&](std::optional<SnapshotMetadata>& image) {
+    image = saved;
+    return std::error_code{};
+  };
+  startup.load_snapshot = [](const SnapshotMetadata&) { return std::error_code{}; };
+  driver = Driver::Open(Config(), kTiming, std::make_unique<MemoryStorage>(disk), startup, 42, apply, ec);
+  assert(driver && !ec && !driver->Tick(82));
+  assert(driver->CheckMembershipRead(read, view) == std::errc::operation_not_permitted);
+  assert(view.term == 1 && view.applied == 1);
+
+  assert(!driver->BeginMembershipRead(82, 2, read));
+  assert(!driver->CheckMembershipRead(read, view));
+  assert(view.term == 2 && view.applied == 2 && view.configuration_index == 1);
+  assert(view.voters.peers == Config({"a"}).initial_voters.peers && !view.target);
 }
 
 void ReadAppliedData() {
@@ -278,6 +486,9 @@ void ReadWithinLeaderLease() {
 int main() {
   quorumkit::raft::test::WaitForReadBarrier();
   quorumkit::raft::test::WaitForReadQuorum();
+  quorumkit::raft::test::ReadWithLearners();
+  quorumkit::raft::test::ReadDuringPromotion();
+  quorumkit::raft::test::ReopenMembership();
   quorumkit::raft::test::ReadAppliedData();
   quorumkit::raft::test::RejectReadQuorumFromAnotherDriver();
   quorumkit::raft::test::ReadWithinLeaderLease();

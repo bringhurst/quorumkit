@@ -74,7 +74,7 @@ joint write. Here's how the driver decides whether to wait for D:
 
 Keep ticking once D catches up. The first tick after the joint write
 opens a new election window for quorum contact. Commit still needs both
-majorities.
+majorities. To check progress, [read the applied voter lists](./reads.md#who-can-vote-now).
 
 ## Change leaders
 

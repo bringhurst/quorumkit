@@ -7,6 +7,12 @@ private def initialMembership : Membership := ⟨0, .stable [1, 2, 3]⟩
 private def changeLog : List (Option Configuration) :=
   [none, some (.joint [1, 2, 3] [2, 3, 4]), none, some (.stable [2, 3, 4])]
 
+/-- At slot three A can read the joint list. A snapshot there moves its
+index to three. The final list at four still needs to commit. -/
+example : MembershipLog.appliedVoters initialMembership changeLog 0 3 = ⟨2, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl
+example : MembershipLog.appliedVoters initialMembership changeLog 3 3 = ⟨3, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl
+example : MembershipLog.appliedVoters initialMembership changeLog 3 4 = ⟨4, .stable [2, 3, 4]⟩ := rfl
+
 /-- A crash before the final record reaches disk reopens with both voter
 lists, even if the leader had already sent the final configuration. -/
 example : MembershipLog.recover initialMembership (changeLog.take 3) = ⟨2, .joint [1, 2, 3] [2, 3, 4]⟩ := rfl

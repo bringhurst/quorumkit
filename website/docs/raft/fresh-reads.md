@@ -71,6 +71,26 @@ The host still has to [read at that cursor on the same worker](../reference/read
 And we still owe Ada a round trip. Could we ever use #41? Only if we
 had some other way to rule out an election, such as [a promise to wait](./leases.md).
 
+## Which list did A read?
+
+A has applied the joint entry and written the final list. An operator
+[asks who can vote](../reference/reads.md#who-can-vote-now). Start with
+[MembershipRead][membership-read]. How far must A have applied before
+it can answer?
+
+`checked_read_floor` shows that a fresh quorum round covers everything
+committed when the operator asked. `barrier_read_floor` gets the same
+result from a new no-op that A has applied. In either case,
+`read_prefix_after_floor` finds a point during the call when the
+committed log through A's cursor matches the entries A read.
+
+`membership_read` recovers the voters through that cursor. If a snapshot
+covers the last change, the answer uses the snapshot index. The proof
+assumes the host decodes each entry, saves the right voters in the image
+and keeps the cached list in sync with the log. The leader's catch-up
+target can change locally. It carries no quorum guarantee.
+
+[membership-read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/MembershipRead.lean
 [read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadFlightScores.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Read.lean
 [read-contacts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadContacts.lean

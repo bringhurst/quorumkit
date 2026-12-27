@@ -28,6 +28,7 @@ import QuorumKit.Raft.History.Read.ChangingObservations
 import QuorumKit.Raft.History.Read.ChangingReadQuorum
 import QuorumKit.Raft.History.Read.ChangingReads
 import QuorumKit.Raft.History.Read.FreshReadReply
+import QuorumKit.Raft.History.Read.MembershipRead
 import QuorumKit.Raft.History.Read.ObservationOrder
 import QuorumKit.Raft.History.Read.ReadContacts
 import QuorumKit.Raft.History.Read.ReadIndex

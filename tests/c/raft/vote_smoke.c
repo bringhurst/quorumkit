@@ -3,7 +3,21 @@
 
 #include "quorumkit/raft.h"
 
+// A writes the joint list at 2 and the final list at 4. Only the last
+// commit lets a new read use the final list alone.
+static void check_configuration(void) {
+  assert(quorumkit_raft_configuration_stable(0, 1, false));
+  assert(!quorumkit_raft_configuration_stable(2, 1, true));
+  assert(!quorumkit_raft_configuration_stable(2, 3, true));
+  assert(!quorumkit_raft_configuration_stable(4, 3, false));
+  assert(quorumkit_raft_configuration_stable(4, 4, false));
+
+  assert(!quorumkit_raft_configuration_stable(UINT64_MAX, UINT64_MAX - 1, false));
+  assert(quorumkit_raft_configuration_stable(UINT64_MAX, UINT64_MAX, false));
+}
+
 int main(void) {
+  check_configuration();
   assert(quorumkit_initialize());
   assert(quorumkit_initialize());
 

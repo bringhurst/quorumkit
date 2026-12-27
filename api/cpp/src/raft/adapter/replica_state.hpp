@@ -62,6 +62,8 @@ class ReplicaState final {
   [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
   [[nodiscard]] std::error_code ReadCommitted(uint64_t index, LogEntry& entry) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
+  [[nodiscard]] std::error_code ReadMembership(uint64_t applied, MembershipView& view) const;
+  [[nodiscard]] bool PendingConfiguration() const;
   [[nodiscard]] bool ChangingVoters() const;
   [[nodiscard]] bool CatchingUpVoters() const;
   [[nodiscard]] std::vector<std::string_view> LaggingLearners(uint64_t tip) const;

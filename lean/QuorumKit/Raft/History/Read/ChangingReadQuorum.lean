@@ -80,6 +80,55 @@ structure ReadView (rules : Rules) (run : Run) (peer : Peer) (view : ReadQuorum.
   stable : view.changingVoters = false → view.configuration ≤ (run.cluster.nodes peer).committed
   applied : view.applied ≤ (run.cluster.nodes peer).committed
 
+/-- A fresh round covers every commit at invocation. The reader can
+use that floor for an order or for the voter list. A learner still
+catching up has no vote in this round. -/
+theorem checked_read_floor {rules : Rules} {invoked arrived : Run} {sample : AppliedRun}
+    (atInvocation : Reached rules invoked)
+    (request : Continues rules invoked arrived) (confirm : Continues rules arrived sample.run)
+    (leader : Peer) {start current : ReadQuorum.View} (startView : ReadView rules arrived leader start)
+    (sampleView : ReadView rules sample.run leader current) (applied : current.applied = sample.applied leader)
+    {expectedTerm : UInt64} {barrier counter : Nat} {fence : ReadQuorum.Fence}
+    (barrierEntry : 0 < barrier → ∃ entry, (arrived.cluster.nodes leader).entries[barrier - 1]? = some entry ∧
+      entry.term = start.term)
+    (began : ReadQuorum.begin start expectedTerm barrier (arrived.cluster.nodes leader).committed counter = some fence)
+    {streams : Peer → AppendFlights} {sent : Peer → Nat → Append → Prop}
+    (checked : ReadQuorum.checkFor (rules.membership (sample.run.cluster.nodes leader)).configuration
+      leader current fence streams = true)
+    (contacts : ∀ peer, (streams peer).ContactsAfter fence.sentThrough (sent peer)
+      (fun _ packet => FreshAppendTrace rules arrived sample.run leader peer fence.term packet)) :
+    0 < sample.applied leader ∧ (committedEntries invoked.cluster.commits).length ≤ sample.applied leader := by
+  unfold ReadQuorum.begin at began
+  split at began
+  next eligible =>
+    obtain rfl := Option.some.inj began
+    obtain ⟨_, sameTerm, sameIndex, stillLeader, _, _, floor⟩ := ReadQuorum.checkFor_identity checked
+    obtain ⟨campaign, active, electedHere⟩ := startView.leading eligible.1
+    obtain ⟨_, currentCampaign, _⟩ := sampleView.leading stillLeader
+
+    have atArrival := request.reached atInvocation
+    have term := (atArrival.ballots_at_term leader campaign active).trans startView.term.symm
+    change current.configuration = start.configuration at sameIndex
+    have membership := confirm.read_voters_unchanged leader currentCampaign
+      (startView.term.symm.trans (sameTerm.symm.trans sampleView.term))
+      startView.index (sameIndex ▸ sampleView.index) startView.tip (startView.stable eligible.2.2.2.1)
+
+    obtain ⟨entry, stored, barrierTerm⟩ := barrierEntry eligible.2.2.2.2.1
+    have inside := Nat.le_trans eligible.2.2.2.2.2 startView.applied
+    obtain ⟨record, logged, commitTerm⟩ := atArrival.barrier_commit_term leader (by omega) stored (barrierTerm.trans startView.term)
+    have ready : ∃ record ∈ arrived.cluster.commits, record.term = campaign.term :=
+      ⟨record, logged, commitTerm.trans (barrierTerm.trans term.symm)⟩
+
+    have quorum := (Bool.and_eq_true_iff.mp checked).2
+    rw [← membership] at quorum
+    have covers := committedEntries_le (atArrival.fresh_read_floor leader active electedHere ready streams
+      (term.symm ▸ contacts) quorum)
+    have floorReached : (arrived.cluster.nodes leader).committed ≤ sample.applied leader := applied ▸ floor
+    have positive := Nat.lt_of_lt_of_le eligible.2.2.2.2.1 (Nat.le_trans inside floorReached)
+    exact ⟨positive, Nat.le_trans (request.committed_entries_grow atInvocation).length_le
+      (Nat.le_trans covers floorReached)⟩
+  next => simp at began
+
 /-- Put a successful local check into the client history. The host
 pairs replies to sends and samples the application at this cursor. -/
 theorem checked_local_read {rules : Rules} {invoked arrived : Run} {sample : AppliedRun}
@@ -103,33 +152,10 @@ theorem checked_local_read {rules : Rules} {invoked arrived : Run} {sample : App
     let index := sample.applied leader
     let value := ((sample.run.cluster.nodes leader).entries.take index).foldl (rules.applyClient machine) machine.initial
     ReadInHistory rules machine last ⟨id, index, value⟩ := by
-  dsimp only
-  unfold ReadQuorum.begin at began
-  split at began
-  next eligible =>
-    obtain rfl := Option.some.inj began
-    obtain ⟨_, sameTerm, sameIndex, stillLeader, _, _, floor⟩ := ReadQuorum.checkFor_identity checked
-    obtain ⟨campaign, active, electedHere⟩ := startView.leading eligible.1
-    obtain ⟨_, currentCampaign, _⟩ := sampleView.leading stillLeader
-    have atArrival := request.reached atInvocation
-    have term := (atArrival.ballots_at_term leader campaign active).trans startView.term.symm
-    change current.configuration = start.configuration at sameIndex
-    have membership := confirm.read_voters_unchanged leader currentCampaign
-      (startView.term.symm.trans (sameTerm.symm.trans sampleView.term))
-      startView.index (sameIndex ▸ sampleView.index) startView.tip (startView.stable eligible.2.2.2.1)
-    obtain ⟨entry, stored, barrierTerm⟩ := barrierEntry eligible.2.2.2.2.1
-    have inside := Nat.le_trans eligible.2.2.2.2.2 startView.applied
-    obtain ⟨record, logged, commitTerm⟩ := atArrival.barrier_commit_term leader (by omega) stored (barrierTerm.trans startView.term)
-    have ready : ∃ record ∈ arrived.cluster.commits, record.term = campaign.term :=
-      ⟨record, logged, commitTerm.trans (barrierTerm.trans term.symm)⟩
-    have quorum := (Bool.and_eq_true_iff.mp checked).2
-    rw [← membership] at quorum
-    obtain ⟨point, interval, value⟩ := atSample.fresh_read_point atInvocation request confirm .here leader active
-      electedHere ready streams (term.symm ▸ contacts) quorum leader (applied ▸ floor) (applied ▸ sampleView.applied)
-      machine.initial (rules.applyClient machine)
-    have floorReached : (arrived.cluster.nodes leader).committed ≤ sample.applied leader := applied ▸ floor
-    have positive := Nat.lt_of_lt_of_le eligible.2.2.2.2.1 (Nat.le_trans inside floorReached)
-    exact ⟨invoked, point, sample.run, atInvocation, request.trans confirm, interval, afterReply, positive, value⟩
-  next => simp at began
+  obtain ⟨positive, covers⟩ := checked_read_floor atInvocation request confirm leader startView sampleView applied
+    barrierEntry began checked contacts
+
+  exact ReadInHistory.of_applied atInvocation atSample (request.trans confirm) afterReply leader rfl positive covers
+    (applied ▸ sampleView.applied) rfl
 
 end QuorumKit.Raft.History.Changing
