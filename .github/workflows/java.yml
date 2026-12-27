@@ -34,11 +34,11 @@ jobs:
         working-directory: api/java
         run: |
           # Match Apple Clang's default. Each target that needs C++20 must ask for it.
-          cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14 -DQUORUMKIT_BUILD_TRANSPORT=ON
+          cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14
           ./gradlew buildNative
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
-        run: ./gradlew build -Pbpcon=true
+        run: ./gradlew build -Pbpcon=true -Ptransport=true
       - name: Run the Java guide after moving the SDK
         working-directory: api/java
         run: |
