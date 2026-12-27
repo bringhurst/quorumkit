@@ -461,6 +461,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `MoveReview.java` compares the journal with a fresh membership read.
   Run `MoveReviewTest` to lose the leader during each joint change.
   Leave the change to Raft. Never repeat a call on a missing receipt.
+  Run `FleetRestartTest` to stop the controller between two groups
+  and on both sides of each write during the order book repair.
+  Check all three histories after the printer gets its quorum back.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
