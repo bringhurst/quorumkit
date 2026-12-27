@@ -451,6 +451,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `ApprovedPlan.java` saves the plan and the operator's choices. Keep
   its key on a separate ticket. Run `ApprovedPlanTest` to swap two
   files with the same plan name and generation.
+  `MoveJournal.java` syncs the next stage and the last voter receipt
+  before another call. Run `MoveJournalTest` to cut every record and
+  lose the reply to a promotion. Keep D running after a lost reply.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.

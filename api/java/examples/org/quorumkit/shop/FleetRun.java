@@ -62,14 +62,20 @@ public final class FleetRun {
   private final SpareSlots slots;
   private final Plan plan;
   private final Map<String, Approval> selected;
+  private final VoterMove.Progress progress;
   private final AtomicBoolean started = new AtomicBoolean();
   private volatile Optional<Report> saved = Optional.empty();
 
   /// Approve any subset. Two plans with the same name can carry different observations.
   public FleetRun(SpareSlots slots, Plan plan, List<Approval> approvals) {
+    this(slots, plan, approvals, VoterMove.Progress.IN_MEMORY);
+  }
+
+  FleetRun(SpareSlots slots, Plan plan, List<Approval> approvals, VoterMove.Progress progress) {
     this.slots = slots;
     this.plan = plan;
     selected = plan.selected(approvals);
+    this.progress = progress;
   }
 
   /// Read the report once the run stops, including after an interruption.
@@ -103,7 +109,7 @@ public final class FleetRun {
         long until = fleet.share(end, selected.size() - attempts.size());
         var move = new VoterMove(slots, approval);
         attempts.put(name, move);
-        move.applyUntil(start, snapshot, until);
+        move.applyUntil(start, snapshot, until, progress);
       }
     } finally {
       var rows = plan.steps().stream().map(step -> result(step, attempts)).toList();

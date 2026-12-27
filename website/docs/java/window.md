@@ -13,7 +13,7 @@ Which disks will she use?
 Run the three groups in one JVM on a shared virtual clock. Save
 `Window.java` in `api/java/` and follow the [Java setup](./first-order.md#open-for-business).
 The shop builds [FleetRun][run] with the other examples in the test classes.
-Give Ada a fresh directory for her copy of the plan.
+Give Ada a fresh directory for the plan and [move journals][journal].
 
 ```sh
 ./gradlew build
@@ -32,7 +32,7 @@ import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
 import org.quorumkit.shop.ApprovedPlan;
-import org.quorumkit.shop.FleetRun;
+import org.quorumkit.shop.MoveJournal;
 import org.quorumkit.shop.Placement.Host;
 import org.quorumkit.shop.RaftFleet;
 import org.quorumkit.shop.RaftFleet.Route;
@@ -86,7 +86,8 @@ void main(String[] args) throws Exception {
     var key = ApprovedPlan.save(file, 7, plan, approved);
 
     var saved = ApprovedPlan.open(file, key);
-    var run = new FleetRun(slots, saved.plan(), saved.approvals());
+    var work = Path.of(args[0], "work");
+    var run = MoveJournal.start(work, saved, slots);
     var ready = new Conditions(Set.of("a", "b", "c", "d", "e", "f"), List.of());
 
     orders.awaitLeader().submit("Steve");
@@ -119,6 +120,12 @@ void main(String[] args) throws Exception {
     var before = saved.plan().forGroup("inventory").membership().orElseThrow();
     IO.println("Inventory at approval: " + before.voters());
     IO.println("Inventory now: " + view.voters());
+
+    var ticket = ApprovedPlan.open(file, key);
+    var history = MoveJournal.read(work, ticket, "orders");
+    IO.println("Order book removal at " + history.removed().orElseThrow().index());
+    IO.println(
+        "Inventory stopped at " + MoveJournal.read(work, ticket, "inventory").last().stage());
   }
 }
 ```
@@ -134,6 +141,8 @@ Last sale on D: Steve
 Print count on D: 1
 Inventory at approval: [1, 2, 3]
 Inventory now: [1, 2, 3]
+Order book removal at 7
+Inventory stopped at RESERVE
 ```
 
 ## Why is F still empty?
@@ -198,5 +207,24 @@ fourth voter could belong to another move. Check the receipts and
 [D's disk](./learner.md) before taking action. Never rerun the plan
 just because the operator's machine restarted.
 
+## Did Ada get the receipt?
+
+Look in `work`. Each approved group gets one file, numbered from zero
+in plan order. `MoveJournal.start` creates the directory once. A second
+start at the same path fails. Use one trusted path per ticket. Keep it
+on storage that preserves completed writes. Restoring an old copy can
+hide later calls.
+
+Every file starts at `RESERVE`. The shop syncs each new stage before
+making its call. A successful voter change puts its term and index in
+the next record. Here Ada got the removal receipt for `orders` at entry
+7. A fresh read can tell her who votes today.
+
+Suppose the last stage is `ADD`. Ada could have lost power just before
+calling the leader or just after D got a vote. Leave D running. Read
+the membership and check the disk assignment. A missing record gives
+no permission to repeat a call. Leave damaged files for review.
+
 [run]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/FleetRun.java
+[journal]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/MoveJournal.java
 [saved]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ApprovedPlan.java
