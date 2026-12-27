@@ -57,7 +57,7 @@ pub struct Status {
     pub committed: u64,
     /// Last index the local application has reached.
     pub applied: u64,
-    /// Call [`Peer::tick`] by this time. Check again after each event.
+    /// A custom transport must call [`Peer::tick`] by this time.
     pub deadline: Instant,
     /// This leader can take proposals in this term.
     pub leader_ready: bool,
@@ -97,6 +97,12 @@ pub enum PeerError {
     Invalid,
     /// Opening the store failed. Inspect the directory before retrying.
     Open,
+    /// The SDK was built without TLS support.
+    TransportUnavailable,
+    /// Check the TLS roster, keys and provider.
+    Configuration,
+    /// The voter could not bind its local address.
+    Listen,
     /// This voter refused the proposal. Find the current leader.
     NotLeader,
     /// The application failed. Check the original error before recovery.
@@ -110,6 +116,9 @@ impl fmt::Display for PeerError {
         match self {
             Self::Invalid => f.write_str("invalid Raft argument, route or time"),
             Self::Open => f.write_str("cannot open the Raft voter directory"),
+            Self::TransportUnavailable => f.write_str("build with QUORUMKIT_BUILD_TRANSPORT=ON"),
+            Self::Configuration => f.write_str("check the TLS roster, keys and provider"),
+            Self::Listen => f.write_str("cannot bind the local Raft address"),
             Self::NotLeader => f.write_str("wait for a ready leader"),
             Self::Application(error) => write!(f, "Raft application: {error}"),
             Self::Stopped => f.write_str("Raft stopped. An order may have committed"),
@@ -127,9 +136,9 @@ impl std::error::Error for PeerError {
 }
 
 /// A durable Raft voter on its opening thread. Drop it to release the
-/// directory. Use a monotonic clock and an authenticated transport.
-/// Take requests after opening and after each event. Tick by the next
-/// deadline even when no messages arrive.
+/// directory and listener. Call [`Peer::connect`] once and [`Peer::step`]
+/// in a loop to use TLS. For a custom transport, take requests after
+/// opening and after each event. Tick by the next deadline.
 ///
 /// ```compile_fail
 /// use quorumkit::raft::{Peer, StateMachine};
@@ -248,6 +257,37 @@ impl<M: StateMachine> Peer<M> {
             deadline,
             leader_ready: view.leader_ready,
         })
+    }
+
+    /// Open the TLS listener before the first event. Keep the roster and key
+    /// separate from the log. Allow 1 to 60000 milliseconds per exchange.
+    pub fn connect(
+        &mut self,
+        directory: impl AsRef<Path>,
+        timeout: Duration,
+    ) -> Result<(), PeerError> {
+        if !(Duration::from_millis(1)..=Duration::from_secs(60)).contains(&timeout) {
+            return Err(PeerError::Invalid);
+        }
+
+        let ms = u32::try_from(timeout.as_millis()).map_err(|_| PeerError::Invalid)?;
+
+        let handle = self.handle.as_mut().ok_or(PeerError::Stopped)?;
+        let result = handle.connect(directory.as_ref(), ms);
+        if matches!(result, Err(PeerError::Stopped)) {
+            self.handle = None;
+        }
+
+        result
+    }
+
+    /// Wait for one packet or timer and apply any updates. Pass
+    /// [`Duration::ZERO`] to poll. The wait fits in a `u32` in milliseconds.
+    pub fn step(&mut self, wait: Duration) -> Result<(), PeerError> {
+        let wait = u32::try_from(wait.as_millis()).map_err(|_| PeerError::Invalid)?;
+        self.run(Instant::now(), |handle, ms| handle.wait(ms, wait))?;
+
+        self.run(Instant::now(), Handle::step)
     }
 
     /// Run due timers.

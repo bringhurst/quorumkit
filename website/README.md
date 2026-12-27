@@ -58,13 +58,14 @@ This combines the artifact with the published history. Restore
 
 The [installed SDK tests](docs/how-to/package.md) build the C and C++
 examples. They compare the code and output with the guides. An SDK built
-with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` adds both three-process runs to
-these tests. Use Python 3.11 or newer for the launcher. From the
+with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` and `QUORUMKIT_BUILD_TRANSPORT=ON`
+adds both three-process runs. The launcher uses Python 3.11 or newer
+and the `openssl` command from OpenSSL 3.5 or newer. From the
 repository root, run `./api/python/test.sh build/sdk/lib` and
 `./api/rust/test.sh build/sdk/lib` with the SDK from either guide.
 Both scripts use `tests/install/guide.sh` to match each program to its
 source and expected output. They run the examples from the packaged
-wheel and crate. Use the braft SDK to include the three-process runs.
+wheel and crate. Use the same SDK for all four three-process runs.
 
 ### Run the Java guide
 

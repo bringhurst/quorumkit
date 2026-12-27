@@ -69,20 +69,18 @@ leader to apply the change. The return value of `mem::replace` goes into
 Give each cashier a sign and a private log. Just one cashier takes Ada's
 order. When can the others put *Steve* on their signs?
 
-[peer.rs][peer] runs once per cashier. The [pipe helper][pipes] waits
-for a message or a Raft timer. The thread that owns the voter handles
+[peer.rs][peer] runs once per cashier. `step` waits for a message or a
+Raft timer. The thread that owns the voter handles
 both. `apply` borrows a command for one call and copies the name onto
 this cashier's sign.
 
 ```rust
 //! Can all three cashiers see Steve?
 
-mod shop_pipes;
-
 use quorumkit::raft::{Entry, Peer, StateMachine};
-use shop_pipes::Pipes;
 use std::error::Error;
-use std::time::Instant;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use std::{env, io};
 
 struct Sign {
@@ -100,15 +98,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let local = args.next().ok_or("missing voter name")?;
     let directory = args.next().ok_or("missing directory")?;
+    let keys = args.next().ok_or("missing TLS directory")?;
+    let running = PathBuf::from(args.next().ok_or("missing run file")?);
 
     let voters = ["a", "b", "c"];
     let sign = Sign {
         name: String::from("Moon"),
     };
     let mut peer = Peer::create("moon", &local, directory, &voters, sign, Instant::now())?;
-    let mut pipes = Pipes::new(&local)?;
-    let mut proposed = false;
+    peer.connect(keys, Duration::from_millis(500))?;
 
+    let mut proposed = false;
     while peer.state()?.name == "Moon" {
         let status = peer.status()?;
         if status.leader_ready && !proposed {
@@ -116,23 +116,27 @@ fn main() -> Result<(), Box<dyn Error>> {
             proposed = true;
         }
 
-        pipes.step(&mut peer)?;
+        peer.step(Duration::from_secs(1))?;
     }
 
-    let name = peer.state()?.name.clone();
-    pipes.report(&mut peer, &name)
+    println!("{}", peer.state()?.name);
+    while running.try_exists()? {
+        peer.step(Duration::from_millis(50))?;
+    }
+
+    Ok(())
 }
 ```
 
 Enable the crate's `raft-peer` feature. Run the [launcher](./processes.md)
 with the program you just built. It gives each process a voter name,
-a directory and private pipes. A power cut on this machine stops all
-three voters.
+a log directory, a TLS directory and a run file. A power cut on this
+machine stops all three voters.
 
 ```sh
 cargo build --manifest-path api/rust/Cargo.toml --target-dir build/rust \
   --features raft-peer --example peer
-python3 api/python/examples/cluster.py build/rust/debug/examples/peer
+python3 api/python/examples/voters.py build/rust/debug/examples/peer
 ```
 
 ```text
@@ -143,8 +147,8 @@ c: Steve
 
 The leader can commit once a second voter saves the order and replies.
 Each cashier changes the sign when its own voter learns of the commit.
-`report` keeps serving messages until all three have answered. The
-launcher stops them and removes the temporary directories.
+The launcher removes the run file when all three cashiers have printed
+the name. Dropping `peer` closes the listener and log.
 
 ## Start your own application
 
@@ -163,7 +167,12 @@ with fresh application state. If you save snapshots, implement `snapshot`
 and `restore` on every voter. Replay can run `apply` again. Keep printing
 and other I/O outside it.
 
-Call `tick` by the deadline in `status`. Send each request from
+For TLS, [enroll each voter](./processes.md#connect-a-voter-over-tls)
+and call `connect` before the first event. `step` checks Raft's next
+deadline before it waits. Use `Duration::ZERO` to poll.
+
+For a custom transport, skip `connect` and `step`. Call `tick` by
+the deadline in `status`. Send each request from
 `take_requests` over an authenticated channel. Keep its ticket until
 `complete`. Pass the sender from the channel to `receive` and `complete`.
 On timeout, complete the call with its destination and an empty slice.
@@ -183,5 +192,4 @@ For a single value, [restart an ABD writer](../abd/rust.md).
 
 [one]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/one.rs
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/peer.rs
-[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/shop_pipes/mod.rs
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/raft/peer.rs

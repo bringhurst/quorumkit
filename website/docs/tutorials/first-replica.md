@@ -97,24 +97,25 @@ status 1 and prints nothing.
 Give B and C their own copies of [peer.cpp][peer]. Each copy opens a
 [Raft peer][handle] with the same C++ driver and a log on disk.
 `Peer::Create` gives the caller a voter that closes when it goes out of
-scope. [The pipe helper][pipes] runs timers and delivers packets.
-Which process will submit Ada's order?
+scope. `Connect` opens its TLS listener. `Step` waits for a message or
+a timer and applies any new orders. Which process will submit Ada's order?
 
 ```cpp
 #include "quorumkit/raft/peer.hpp"
 
+#include <chrono>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
 #include <utility>
 
-#include "pipes.hpp"
-
 namespace raft = quorumkit::raft;
+using namespace std::chrono_literals;
 
 int main(int argc, char** argv) try {
-  if (argc != 3) {
+  if (argc != 5) {
     return 1;
   }
 
@@ -122,7 +123,8 @@ int main(int argc, char** argv) try {
   auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
   auto peer = raft::Peer::Create({"moon", argv[1], argv[2], apply}, {"a", "b", "c"});
 
-  shop::Pipes pipes;
+  peer.Connect(argv[3], 500ms);
+
   std::optional<raft::LogPosition> proposal;
   while (sign == "Moon") {
     const auto status = peer.GetStatus();
@@ -130,10 +132,14 @@ int main(int argc, char** argv) try {
       proposal = peer.Propose(status.term, "Steve");
     }
 
-    pipes.Step(peer);
+    peer.Step();
   }
 
-  pipes.Report(peer, argv[1], sign);
+  std::cout << sign << std::endl;
+  while (std::filesystem::exists(argv[4])) {
+    peer.Step(50ms);
+  }
+
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';
@@ -142,11 +148,11 @@ int main(int argc, char** argv) try {
 ```
 
 The [launcher](../raft/processes.md) starts `peer_cpp` three times on
-one machine. It gives each process a name (`argv[1]`), a private
-directory (`argv[2]`) and a pair of pipes. A power failure stops all three.
+one machine. The four arguments are the voter name, log directory,
+TLS directory and run file. A power failure stops all three.
 
 ```sh
-python3 api/python/examples/cluster.py ./build/moon/peer_cpp
+python3 api/python/examples/voters.py ./build/moon/peer_cpp
 ```
 
 ```text
@@ -158,8 +164,8 @@ c: Steve
 Any voter can win the election. The ready leader proposes Steve.
 Two voters can commit the order. Each voter calls `apply` when it learns
 the commit. The callback owns the order and moves the name to the sign.
-The launcher collects all three names, stops the voters and removes the
-temporary logs.
+The launcher removes the run file when it has all three names. The
+50 ms wait lets each voter check for shutdown as it serves the others.
 
 ## Use the driver in your own program
 
@@ -181,8 +187,12 @@ voters from disk. If you use `Snapshot`, add a `restore` callback after
 `apply` on every open. A failed callback stops the peer and passes the
 exception back to you. Check the failure before reopening the directory.
 
-Take outgoing calls with `TakeRequests()` after opening and after each
-event. Each request owns its bytes. Keep its ticket until `Complete()`
+For TLS, [enroll each voter](../raft/processes.md#connect-a-voter-over-tls)
+and call `Connect` before the first event. Give each exchange enough time
+for a handshake, the disk write and a reply.
+
+For a custom transport, skip `Connect` and `Step`. Call `TakeRequests()`
+after opening and after each event. Each request owns its bytes. Keep its ticket until `Complete()`
 gets a reply or a timeout. Pass the sender from the authenticated link
 to `Receive()` and `Complete()`. A reply leaves `Receive()` after the
 application catches up. Call `Tick()` by `GetStatus().deadline_ms`.
@@ -196,7 +206,6 @@ B's vote reaches A.
 [examples]: https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/raft
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/peer.cpp
 [handle]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp
-[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/pipes.hpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/driver.hpp
 [moon]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/moon.cpp
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/tests/support/memory_storage.hpp

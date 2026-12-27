@@ -79,8 +79,7 @@ The leader proposes one change. How will the other two find out?
 
 import sys
 from dataclasses import dataclass
-
-from shop_pipes import Pipes
+from pathlib import Path
 
 from quorumkit import raft
 
@@ -93,34 +92,35 @@ class Sign:
         self.name = order.data.decode()
 
 
-local, directory = sys.argv[1:]
+local, directory, keys, running = sys.argv[1:]
 sign = Sign()
 
 with raft.Peer(
     "moon", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
 ) as peer:
-    pipes = Pipes(peer)
-    proposed = False
+    peer.connect(keys, timeout_ms=500)
 
+    proposed = False
     while sign.name == "Moon":
         status = peer.status
         if status.leader_ready and not proposed:
             peer.propose(status.term, b"Steve")
             proposed = True
 
-        pipes.step()
+        peer.step()
 
-    pipes.report(local, sign.name)
+    print(sign.name, flush=True)
+    while Path(running).exists():
+        peer.step(50)
 ```
 
-Run the example from the checkout. [shop_pipes.py][pipes] sits beside
-`peer.py`. The [launcher](./processes.md) starts three processes on one
-machine. It passes each process a name and a private directory.
+The [launcher](./processes.md) starts three processes on one machine.
+It gives each voter a name, log directory, TLS directory and run file.
 A power failure stops all three.
 
 ```sh
-build/shop/bin/python api/python/examples/cluster.py \
-  build/shop/bin/python api/python/examples/peer.py
+build/shop/bin/python api/python/examples/voters.py \
+  build/shop/bin/python -I api/python/examples/peer.py
 ```
 
 ```text
@@ -129,11 +129,11 @@ b: Steve
 c: Steve
 ```
 
-`pipes.step()` waits for a message or a Raft timer. The leader needs
+`peer.step()` waits for a message or a Raft timer. The leader needs
 a second voter to commit the change. Each `Peer` calls `sign.rename`
-when it learns the order committed. `pipes.report` keeps serving the
-other voters until the launcher has all three names. The launcher
-stops the processes and removes the temporary logs.
+when it learns the order committed. `step(50)` lets the voter check for
+shutdown every 50 ms. The launcher removes the run file when it has all
+three names. Leaving the `with` block closes the listener and log.
 
 ## Host a voter
 
@@ -142,7 +142,11 @@ index and command bytes in `apply`. A proposal can still commit after
 you lose contact with the leader. Give each sale an [order number](../java/retry.md)
 before retrying it.
 
-Keep the [peer][driver] on one thread. Call `tick` by `status.deadline_ms`.
+Keep the [peer][driver] on one thread. [Enroll the voter](./processes.md#connect-a-voter-over-tls)
+and call `connect` before the first event. Give each exchange enough time
+for a handshake, a disk write and a reply.
+
+For a custom transport, skip `connect` and `step`. Call `tick` by `status.deadline_ms`.
 Send each request from `take_requests()` over an authenticated channel.
 Pass the sender from that channel to `receive` or `complete`. Use an
 empty reply on timeout. [Follow one packet](./processes.md#follow-one-packet)
@@ -164,5 +168,4 @@ For a single value, [restart an ABD writer](../abd/python.md).
 
 [one]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/one.py
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/peer.py
-[pipes]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/shop_pipes.py
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/python/src/quorumkit/_live.py

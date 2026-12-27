@@ -110,6 +110,43 @@ fn reject_invalid_arguments_before_creating_the_directory() -> Result<(), PeerEr
 }
 
 #[test]
+fn connect_before_the_first_event() -> Result<(), PeerError> {
+    let shop = Shop::new();
+    let mut a = shop.create("a", &["a"], Instant::now())?;
+    assert!(matches!(a.step(Duration::ZERO), Err(PeerError::Invalid)));
+    assert!(matches!(a.step(Duration::MAX), Err(PeerError::Invalid)));
+
+    for timeout in [
+        Duration::ZERO,
+        Duration::from_nanos(1),
+        Duration::from_secs(61),
+    ] {
+        assert!(matches!(
+            a.connect(&shop.0, timeout),
+            Err(PeerError::Invalid)
+        ));
+    }
+
+    let timeout = Duration::from_millis(500);
+    assert!(matches!(
+        a.connect("a\0b", timeout),
+        Err(PeerError::Invalid)
+    ));
+    assert!(matches!(
+        a.connect(shop.0.join("missing"), timeout),
+        Err(PeerError::Configuration | PeerError::TransportUnavailable)
+    ));
+
+    a.tick(a.status()?.deadline)?;
+    assert!(matches!(
+        a.connect(&shop.0, timeout),
+        Err(PeerError::Invalid)
+    ));
+    assert!(a.status()?.leader_ready);
+    Ok(())
+}
+
+#[test]
 fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
     let shop = Shop::new();
     let start = Instant::now();

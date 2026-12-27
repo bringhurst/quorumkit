@@ -56,8 +56,10 @@ library. Configure with `-DQUORUMKIT_BUILD_BRAFT_COMPAT=ON` and install
 the SDK again. Link `QuorumKit::RaftPeer`. Include
 [`<quorumkit/raft/peer.hpp>`](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp)
 in C++ or [`<quorumkit/raft/peer.h>`](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h)
-in C.
-Follow [A's request to B](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/peer.c)
+in C. For the [three-process examples](../raft/processes.md), also set
+`-DQUORUMKIT_BUILD_TRANSPORT=ON` and install the TLS tools below.
+
+Using your own transport? Follow [A's request to B](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/peer.c)
 in `Three`. Each voter owns a directory. The host drives the clock,
 authenticates senders and applies each command before sending replies.
 Keep each call ticket until its reply or timeout. Reopening A gives it

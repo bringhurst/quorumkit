@@ -13,6 +13,9 @@ OK = 0
 EMPTY = 1
 INVALID = 2
 NOT_LEADER = 3
+UNAVAILABLE = 6
+CONFIG = 7
+LISTEN = 8
 
 APPLY = 0
 RESTORE = 1
@@ -85,6 +88,9 @@ def library() -> ctypes.CDLL:
     # All other calls return a status with the default C int width.
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
+    lib.quorumkit_raft_peer_connect.argtypes = [_handle, _name, ctypes.c_uint32]
+    lib.quorumkit_raft_peer_wait.argtypes = [_handle, _word, ctypes.c_uint32]
+    lib.quorumkit_raft_peer_step.argtypes = [_handle, _word]
     lib.quorumkit_raft_peer_tick.argtypes = [_handle, _word]
     lib.quorumkit_raft_peer_submit.argtypes = [
         _handle,

@@ -15,8 +15,15 @@ fn check(status: c_int) -> Result<(), PeerError> {
         0 => Ok(()),
         2 => Err(PeerError::Invalid),
         3 => Err(PeerError::NotLeader),
+        6 => Err(PeerError::TransportUnavailable),
+        7 => Err(PeerError::Configuration),
+        8 => Err(PeerError::Listen),
         _ => Err(PeerError::Stopped),
     }
+}
+
+fn path(directory: &Path) -> Result<CString, PeerError> {
+    CString::new(directory.as_os_str().as_encoded_bytes()).map_err(|_| PeerError::Invalid)
 }
 
 fn name(value: &str) -> Result<CString, PeerError> {
@@ -71,8 +78,7 @@ impl Handle {
     ) -> Result<Self, PeerError> {
         let group = name(group)?;
         let local = name(local)?;
-        let path = CString::new(directory.as_os_str().as_encoded_bytes())
-            .map_err(|_| PeerError::Invalid)?;
+        let path = path(directory)?;
         let mut handle = ptr::null_mut();
 
         let status = if let Some(voters) = bootstrap {
@@ -167,6 +173,23 @@ impl Handle {
             }
             _ => Err(PeerError::Stopped),
         }
+    }
+
+    pub fn connect(&mut self, directory: &Path, timeout: u32) -> Result<(), PeerError> {
+        let path = path(directory)?;
+
+        // SAFETY: The exclusive voter borrows the path only for this call.
+        check(unsafe { quorumkit_raft_peer_connect(self.0.as_ptr(), path.as_ptr(), timeout) })
+    }
+
+    pub fn wait(&mut self, now: u64, wait: u32) -> Result<(), PeerError> {
+        // SAFETY: The owner keeps the voter open throughout the wait.
+        check(unsafe { quorumkit_raft_peer_wait(self.0.as_ptr(), now, wait) })
+    }
+
+    pub fn step(&mut self, now: u64) -> Result<(), PeerError> {
+        // SAFETY: The voter owns the packet until this step consumes it.
+        check(unsafe { quorumkit_raft_peer_step(self.0.as_ptr(), now) })
     }
 
     pub fn tick(&mut self, now: u64) -> Result<(), PeerError> {
@@ -265,6 +288,13 @@ unsafe extern "C" {
     fn quorumkit_raft_peer_close(handle: *mut c_void);
     fn quorumkit_raft_peer_inspect(handle: *mut c_void, view: *mut View) -> c_int;
     fn quorumkit_raft_peer_next(handle: *mut c_void, out: *mut Output) -> c_int;
+    fn quorumkit_raft_peer_connect(
+        handle: *mut c_void,
+        directory: *const c_char,
+        timeout: u32,
+    ) -> c_int;
+    fn quorumkit_raft_peer_wait(handle: *mut c_void, now: u64, wait: u32) -> c_int;
+    fn quorumkit_raft_peer_step(handle: *mut c_void, now: u64) -> c_int;
     fn quorumkit_raft_peer_tick(handle: *mut c_void, now: u64) -> c_int;
     fn quorumkit_raft_peer_submit(
         handle: *mut c_void,

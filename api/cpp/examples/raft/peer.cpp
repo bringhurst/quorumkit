@@ -1,17 +1,18 @@
 #include "quorumkit/raft/peer.hpp"
 
+#include <chrono>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
 #include <utility>
 
-#include "pipes.hpp"
-
 namespace raft = quorumkit::raft;
+using namespace std::chrono_literals;
 
 int main(int argc, char** argv) try {
-  if (argc != 3) {
+  if (argc != 5) {
     return 1;
   }
 
@@ -19,7 +20,8 @@ int main(int argc, char** argv) try {
   auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
   auto peer = raft::Peer::Create({"moon", argv[1], argv[2], apply}, {"a", "b", "c"});
 
-  shop::Pipes pipes;
+  peer.Connect(argv[3], 500ms);
+
   std::optional<raft::LogPosition> proposal;
   while (sign == "Moon") {
     const auto status = peer.GetStatus();
@@ -27,10 +29,14 @@ int main(int argc, char** argv) try {
       proposal = peer.Propose(status.term, "Steve");
     }
 
-    pipes.Step(peer);
+    peer.Step();
   }
 
-  pipes.Report(peer, argv[1], sign);
+  std::cout << sign << std::endl;
+  while (std::filesystem::exists(argv[4])) {
+    peer.Step(50ms);
+  }
+
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';

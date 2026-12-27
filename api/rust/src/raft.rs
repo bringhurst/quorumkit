@@ -4,7 +4,7 @@
 //! the next leader for a quorum read. The $3 should still be in the till.
 //! See Ongaro's thesis, sections 3.6 and 6.4.
 //!
-//! Enable `raft-peer` to run a durable `Peer` with your own transport.
+//! Enable `raft-peer` to run a durable `Peer` with TLS or a custom transport.
 //! Build the matching SDK with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON`.
 //!
 //! ```

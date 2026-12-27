@@ -1,50 +1,98 @@
+#include "quorumkit/raft/peer.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
-#include "pipes.h"
+static uint64_t Now(void) {
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+    perror("clock_gettime");
+    exit(EXIT_FAILURE);
+  }
 
-static int Run(quorumkit_raft_peer* peer, const char* local) {
-  shop_pipes pipes = {0};
-  uint8_t sign[32] = "Moon";
+  return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
 
-  for (;;) {
-    const shop_event event = shop_wait(&pipes, peer);
+// When can B answer A? Apply every command before asking for the next
+// effect. Reaching EMPTY lets the driver send the reply.
+static bool Drain(quorumkit_raft_peer* peer, char sign[32]) {
+  quorumkit_raft_effect effect;
+  quorumkit_raft_peer_result result;
+  while ((result = quorumkit_raft_peer_next(peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
+    if (effect.kind != QUORUMKIT_RAFT_APPLY || !effect.bytes.size || effect.bytes.size >= 32) {
+      return false;
+    }
 
-    if (event.kind == SHOP_LEADER) {
+    memcpy(sign, effect.bytes.data, effect.bytes.size);
+    sign[effect.bytes.size] = '\0';
+  }
+
+  return result == QUORUMKIT_RAFT_PEER_EMPTY;
+}
+
+static bool Step(quorumkit_raft_peer* peer, char sign[32]) {
+  return quorumkit_raft_peer_wait(peer, Now(), 50) == QUORUMKIT_RAFT_PEER_OK &&
+         quorumkit_raft_peer_step(peer, Now()) == QUORUMKIT_RAFT_PEER_OK && Drain(peer, sign);
+}
+
+static int Run(quorumkit_raft_peer* peer, const char* keys, const char* running) {
+  char sign[32] = "Moon";
+  if (!Drain(peer, sign) || quorumkit_raft_peer_connect(peer, keys, 500) != QUORUMKIT_RAFT_PEER_OK) {
+    return 1;
+  }
+
+  quorumkit_raft_log_position proposal = {0};
+  while (strcmp(sign, "Moon") == 0) {
+    quorumkit_raft_peer_view status;
+    if (quorumkit_raft_peer_inspect(peer, &status) != QUORUMKIT_RAFT_PEER_OK) {
+      return 1;
+    }
+
+    if (status.leader_ready && !proposal.index) {
       const uint8_t name[] = "Steve";
       const quorumkit_raft_bytes order = {name, sizeof(name) - 1};
-      quorumkit_raft_log_position position;
+      const quorumkit_raft_peer_result result = quorumkit_raft_peer_submit(peer, Now(), status.term, order, &proposal);
 
-      if (quorumkit_raft_peer_submit(peer, shop_now(), event.term, order, &position) != QUORUMKIT_RAFT_PEER_OK) {
+      if (!Drain(peer, sign) || result != QUORUMKIT_RAFT_PEER_OK) {
         return 1;
       }
-    } else if (event.kind == SHOP_APPLY) {
-      if (event.command.size > sizeof(sign)) {
-        return 1;
-      }
+    }
 
-      memcpy(sign, event.command.data, event.command.size);
-
-      if (!shop_report(local, (quorumkit_raft_bytes){sign, event.command.size})) {
-        return 1;
-      }
-    } else {
-      return event.kind == SHOP_STOP ? 0 : 1;
+    if (!Step(peer, sign)) {
+      return 1;
     }
   }
+
+  if (puts(sign) == EOF || fflush(stdout) == EOF) {
+    return 1;
+  }
+
+  while (access(running, F_OK) == 0) {
+    if (!Step(peer, sign)) {
+      return 1;
+    }
+  }
+
+  return 0;
 }
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
+  if (argc != 5) {
     return 1;
   }
 
   const char* voters[] = {"a", "b", "c"};
   quorumkit_raft_peer* peer;
-  if (quorumkit_raft_peer_create("moon", argv[1], argv[2], voters, 3, shop_now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
+  if (quorumkit_raft_peer_create("moon", argv[1], argv[2], voters, 3, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
     return 1;
   }
 
-  int result = Run(peer, argv[1]);
+  int result = Run(peer, argv[3], argv[4]);
   quorumkit_raft_peer_close(peer);
   return result;
 }
