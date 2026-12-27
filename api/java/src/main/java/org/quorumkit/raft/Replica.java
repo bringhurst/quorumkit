@@ -57,9 +57,9 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
 
   /// Wait for local application through the receipt, including recovery from a snapshot.
   ///
-  /// @param position receipt from this group, typically from [#submitWithPosition(Object)]
+  /// @param position receipt from a command or voter change in this group
   /// @param timeout time to wait for the local applied index to catch up
-  /// @return local state including the write and possibly later commands
+  /// @return local state through that entry and possibly later commands
   /// @throws IllegalArgumentException if the receipt names another group
   /// @throws RequestTimeoutException if the peer falls short of the index at the deadline
   /// @throws InterruptedException if interrupted while waiting for the peer

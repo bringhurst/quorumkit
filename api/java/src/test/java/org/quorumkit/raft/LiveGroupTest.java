@@ -59,8 +59,12 @@ class LiveGroupTest {
       assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("c", initial, WAIT));
 
       var pair = leader.readMembership(WAIT);
-      leader.addVoterIfCurrent("c", pair, WAIT);
-      assertEquals(List.of("a", "b", "c"), leader.readMembership(WAIT).voters());
+      var added = leader.addVoterIfCurrent("c", pair, WAIT);
+      assertEquals(0L, c.readAtLeast(added, WAIT));
+
+      var three = leader.readMembership(WAIT);
+      assertEquals(List.of("a", "b", "c"), three.voters());
+      assertEquals(added.index(), three.configurationIndex());
 
       var packet = network.first.join();
       assertThrows(

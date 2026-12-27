@@ -16,7 +16,8 @@ public final class CommitPosition {
     this.index = index;
   }
 
-  String group() {
+  /// {@return the group whose log contains this entry}
+  public String group() {
     return group;
   }
 

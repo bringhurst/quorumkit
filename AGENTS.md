@@ -392,6 +392,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   native read. Keep the saved view with `addVoterIfCurrent` and
   `removeVoterIfCurrent`. Run `raft.MembershipTest` to put the final list
   on disk while the reader still needs both sides of the joint entry.
+  Issue a voter change receipt for the final applied entry of that call.
+  Run `raft.VoterRaceTest` to expire one attempt and admit another for
+  the same learner in one driver event.
   `raft.Voters` numbers the peers on both lists together. Pass those
   numbers to `quorumkit_raft_can_lose` in one call. Run `VotersTest`
   with two different names that share the same Java hash code.
