@@ -30,10 +30,12 @@ private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
 
-  if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
+  -- Keep the math and the caller's contract independent. A history proof
+  -- can use both to show how the protocol meets that contract.
+  if foundation source then foundation target
+  else if specification source then specification target
+  else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
-  else if foundation source then foundation target
-  else if specification source then foundation target || specification target
   else if source == `QuorumKit && Name.isPrefixOf `QuorumKit.BPCon target then false
   else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
       Name.isPrefixOf `QuorumKit.BPCon.Native target then true
@@ -46,6 +48,16 @@ private def allowedImport (source target : Name) : Bool :=
     else if history source then localRule target || foundation target || specification target
     else localRule source && (foundation target ||
       (localRule target && !history target && !native.isPrefixOf target))
+
+-- Does a reader need to know how many votes A got to compare two logs?
+#guard !allowedImport `QuorumKit.Specification.ReplicatedLog `QuorumKit.Foundation.Majority
+#guard !allowedImport `QuorumKit.Foundation.Majority `QuorumKit.Specification.ReplicatedLog
+#guard !allowedImport `QuorumKit.Foundation.Majority `QuorumKit.Raft.Configuration
+#guard !allowedImport `QuorumKit.Specification.ReplicatedLog `QuorumKit.Raft.Configuration
+#guard allowedImport `QuorumKit.Raft.Configuration `QuorumKit.Foundation.Majority
+#guard !allowedImport `QuorumKit.Raft.Configuration `QuorumKit.Specification.ReplicatedLog
+#guard allowedImport `QuorumKit.Raft.History.Commit.CommitAgreement `QuorumKit.Specification.ReplicatedLog
+#guard allowedImport `QuorumKit.Paxos.History.Log `QuorumKit.Specification.ReplicatedLog
 
 -- Each protocol can use the same math. Its rules and proofs stay local.
 #guard !allowedImport `QuorumKit `QuorumKit.BPCon.History.PCon

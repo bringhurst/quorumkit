@@ -29,8 +29,12 @@ Start at [api/](api/README.md) for a caller in each language. Put examples
 under the language that runs them. Keep the Lean programs in `lean/examples/`
 and the protocols and proofs in `lean/QuorumKit/`.
 
-- `lean/QuorumKit/Foundation/` holds mathematics such as majority intersection.
-  Keep the participant type general. Check voter IDs and duplicates in Raft.
+Read the [Lean module guide](lean/README.md) before adding an import.
+Keep `Foundation` and `Specification` independent. A protocol's history
+proof connects its rules to the caller's contract.
+
+- `lean/QuorumKit/Foundation/` holds shared operations on data and proofs
+  about them. Count list positions here. Check voter IDs and duplicates in Raft.
 - `Foundation/Overlap.lean` counts the honest witnesses on two receipts.
   `tests/simulation/byzantine/` models a signer who can lie. Keep its
   evidence and recovery rules separate from the crash protocols.
@@ -109,8 +113,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   Check the lock from both processes. Reopen D in Java and use its vote
   in the next ballot. With OpenSSL 3.5 or later, run
   `cd api/java && ./gradlew build -Pbpcon=true && ./test-guide.sh`.
-- `lean/QuorumKit/Specification/` states properties of observations. A
-  specification can use the foundations and must stand on its own.
+- `lean/QuorumKit/Specification/` states what callers can observe.
+  Describe the answers using just the calls, proposals or delivered lists.
   `Specification/Consensus.lean` asks what two learners can announce
   for one drawing. Compare `Paxos/History/Consensus.lean` with
   `BPCon/History/Consensus.lean`. Each proof checks its own evidence.

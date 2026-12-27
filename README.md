@@ -66,7 +66,7 @@ Java clients and simulations
 ```
 
 The [language APIs](api/) share a native library that runs the compiled
-Lean rules. A host provides storage, transport and timers.
+[Lean rules](lean/README.md). A host provides storage, transport and timers.
 Simulations use in-memory disks and a virtual clock so you can
 [cut power between a disk write and a reply][crash].
 
