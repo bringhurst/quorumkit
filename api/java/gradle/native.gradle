@@ -18,22 +18,29 @@ def buildNative = tasks.register('buildNative', Exec) {
     commandLine 'cmake', '--build', nativeDir, '--parallel', '4', '--target', 'quorumkit_java'
 }
 
-def register = new File(nativeDir, 'abd_exchange')
-def paxos = new File(nativeDir, 'paxos_exchange')
+def exchanges = ['quorumkit.exchange': 'abd_exchange', 'quorumkit.paxos.exchange': 'paxos_exchange']
+if (bpcon) {
+    exchanges['quorumkit.bpcon.exchange'] = 'bpcon_exchange'
+}
+
 def buildExchange = tasks.register('buildExchange', Exec) {
     group = 'verification'
-    description = 'Build C++ peers for the register and Paxos disk exchanges.'
+    description = 'Build C++ peers for the disk exchanges.'
     dependsOn buildNative
 
-    commandLine 'cmake', '--build', nativeDir, '--target', 'abd_exchange', 'paxos_exchange'
+    commandLine 'cmake', '--build', nativeDir, '--target'
+    args exchanges.values()
 }
 
 tasks.withType(Test).configureEach {
     dependsOn buildExchange
-    inputs.files register, paxos
     systemProperty 'quorumkit.bpcon', bpcon
-    systemProperty 'quorumkit.exchange', register.absolutePath
-    systemProperty 'quorumkit.paxos.exchange', paxos.absolutePath
+    exchanges.each { property, target ->
+        def program = new File(nativeDir, target)
+        inputs.file program
+        systemProperty property, program.absolutePath
+    }
+
     inputs.files(fileTree(nativeDir) { include '**/*.dylib', '**/*.so*' })
 
     jvmArgs '--enable-native-access=ALL-UNNAMED', "-Djava.library.path=$nativeDir"
