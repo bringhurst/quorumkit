@@ -142,6 +142,28 @@ bool quorumkit_raft_install_snapshot(quorumkit_raft_replica* replica, uint64_t c
 bool quorumkit_raft_append_local(quorumkit_raft_replica* replica, uint64_t max_index,
                                  quorumkit_raft_log_position* position);
 
+// The stable list the operator read before planning a change.
+typedef struct {
+  uint64_t term;
+  uint64_t configuration_index;
+  const uint64_t* voters;
+  size_t count;
+} quorumkit_raft_change_guard;
+
+typedef enum {
+  QUORUMKIT_RAFT_CHANGE_REJECTED = 0,
+  QUORUMKIT_RAFT_CHANGE_BUSY = 1,
+  QUORUMKIT_RAFT_CHANGE_READY = 2,
+} quorumkit_raft_change_result;
+
+// Check the group name first. Pass the latest configuration index on
+// disk, including a snapshot that covers the last change. Set busy during
+// catch-up or transfer. On READY reserve the change on this thread before
+// another event. Drop the reservation on stepdown. This call is read-only.
+quorumkit_raft_change_result quorumkit_raft_check_change(const quorumkit_raft_replica* replica, uint64_t committed,
+                                                         uint64_t configuration_index, bool busy,
+                                                         quorumkit_raft_change_guard expected);
+
 // Check proposed voters against the leader's log. Pass confirmed durable
 // matches only. A new voter with no match is still catching up.
 bool quorumkit_raft_membership_caught_up(const quorumkit_raft_replica* replica, const uint64_t* voters,

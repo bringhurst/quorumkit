@@ -165,7 +165,7 @@ void WaitForReadQuorum() {
   ack(72, driver->TakeRequests(), true);
   assert(!driver->CheckReadQuorum(later));
 
-  assert(!driver->ChangeVoters(73, 1, {"a", "b", "c"}));
+  assert(!driver->ChangeVoters(73, membership, {"a", "b", "c"}));
   assert(driver->CheckReadQuorum(later) == std::errc::operation_not_permitted);
   assert(driver->BeginReadQuorum(73, 1, read) == std::errc::operation_in_progress);
   assert(!driver->BeginMembershipRead(73, 1, roster));
@@ -179,7 +179,7 @@ void WaitForReadQuorum() {
   assert(!driver->CheckReadQuorum(later));
   assert(driver->CheckMembershipRead(roster, membership) == std::errc::resource_unavailable_try_again);
 
-  assert(!driver->ChangeVoters(75, 1, {"a"}));
+  assert(!driver->ChangeVoters(75, membership, {"a"}));
   ack(76, driver->TakeRequests(), true);
   ReplicaView view;
   assert(!driver->GetView(view));
@@ -218,8 +218,8 @@ void ReadWithLearners() {
   ReplicateToFollower(*leader, *voter, 40, 40);
 
   const std::vector<std::string> target{"a", "b", "c", "d"};
-  assert(!leader->ChangeVoters(41, 1, target));
-  assert(leader->ChangeVoters(41, 1, {"a"}) == std::errc::operation_in_progress);
+  assert(!leader->ChangeVoters(41, InitialVoters(), target));
+  assert(leader->ChangeVoters(41, InitialVoters(), {"a"}) == std::errc::operation_in_progress);
   const auto first = leader->TakeRequests();
   assert(first.size() == 3);
   for (const auto& sent : first) {
@@ -259,7 +259,7 @@ void ReadDuringPromotion() {
   assert(driver && !ec && !driver->Tick(40));
 
   const auto target = Config().initial_voters.peers;
-  assert(!driver->ChangeVoters(41, 1, target));
+  assert(!driver->ChangeVoters(41, InitialVoters({"a"}), target));
   ReadQuorum data;
   assert(driver->BeginReadQuorum(41, 1, data) == std::errc::operation_in_progress);
 
@@ -332,6 +332,7 @@ void ReadDuringPromotion() {
   assert(view.applied == 5 && view.configuration_index == 4 && disk.log.size() == 2);
 
   assert(!driver->TransferLeadership(57, 1, "b"));
+  assert(driver->ChangeVoters(57, view, {"a"}) == std::errc::operation_in_progress);
   assert(driver->CheckMembershipRead(stable, view) == std::errc::operation_in_progress);
   assert(driver->CheckMembershipRead(final, view) == std::errc::operation_in_progress);
   assert(driver->BeginMembershipRead(58, 1, stable) == std::errc::operation_in_progress);
@@ -363,6 +364,7 @@ void ReopenMembership() {
     return SnapshotPublication{.error = {}, .published = true};
   }));
   assert(driver->CheckMembershipRead(read, view) == std::errc::operation_not_permitted);
+  assert(driver->ChangeVoters(42, view, {"a", "b"}) == std::errc::operation_not_permitted);
   assert(!driver->BeginMembershipRead(42, 1, read));
   assert(!driver->CheckMembershipRead(read, view) && view.configuration_index == 1);
   driver.reset();
@@ -377,6 +379,7 @@ void ReopenMembership() {
   assert(driver && !ec && !driver->Tick(82));
   assert(driver->CheckMembershipRead(read, view) == std::errc::operation_not_permitted);
   assert(view.term == 1 && view.applied == 1);
+  assert(driver->ChangeVoters(82, view, {"a", "b"}) == std::errc::operation_not_permitted);
 
   assert(!driver->BeginMembershipRead(82, 2, read));
   assert(!driver->CheckMembershipRead(read, view));
@@ -472,7 +475,7 @@ void ReadWithinLeaderLease() {
   protocol::VoteResponse vote;
   const protocol::VoteRequest newer{.route = {.group = "g", .from = "a", .to = "b"}, .term = 2, .last_log = position};
   assert(!follower->ReceiveVote(93, newer, false, vote) && !vote.granted && vote.rejected_by_lease == true);
-  assert(!leader->ChangeVoters(94, 1, {"a", "b", "c"}));
+  assert(!leader->ChangeVoters(94, InitialVoters(), {"a", "b", "c"}));
   assert(leader->CheckReadLease(94, 1) == std::errc::operation_in_progress);
   assert(!leader->CancelVoterCatchup(95, 1));
   assert(!leader->CheckReadLease(99, 1));

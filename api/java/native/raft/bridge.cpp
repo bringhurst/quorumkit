@@ -139,8 +139,15 @@ class Bridge final : public quorumkit::java::Handle {
       case Op::Snapshot:
         return endpoint_->SaveSnapshot(now, input.data);
       case Op::Voters: {
-        const auto term = input.Number();
-        return driver.ChangeVoters(now, term, input.Peers());
+        MembershipView expected;
+        expected.group = input.Bytes();
+        expected.term = input.Number();
+        expected.configuration_index = input.Number();
+        expected.voters.peers = input.Peers();
+        auto target = input.Peers();
+        input.End();
+
+        return driver.ChangeVoters(now, expected, std::move(target));
       }
       case Op::Transfer: {
         const auto term = input.Number();

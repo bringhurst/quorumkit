@@ -218,7 +218,12 @@ void CheckQuorumAfterSlowSnapshot(TimeMs poll_delay, bool learner_replies) {
       config, timing, std::make_unique<MemoryStorage>(disk), startup, 0,
       [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
   assert(driver && !ec && !driver->Tick(40));
-  assert(!driver->ChangeVoters(40, 3, {"a", "b"}));
+
+  MembershipRead read;
+  MembershipView voters;
+  assert(!driver->BeginMembershipRead(40, 3, read));
+  assert(!driver->CheckMembershipRead(read, voters) && voters.configuration_index == 4);
+  assert(!driver->ChangeVoters(40, voters, {"a", "b"}));
 
   const auto take = [&](RequestKind kind) {
     const auto requests = driver->TakeRequests();

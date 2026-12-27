@@ -16,18 +16,15 @@ void Driver::ResetVoterCatchup() {
   catchup_deadline_ = detail::After(now_, timeout);
 }
 
-std::error_code Driver::ChangeVoters(TimeMs now, uint64_t expected_term, std::vector<std::string> peers) {
+std::error_code Driver::ChangeVoters(TimeMs now, const MembershipView& expected, std::vector<std::string> peers) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
   }
 
-  if (auto ec = CheckLeader(expected_term, before)) {
-    return ec;
-  }
-
-  if (auto ec = EndEvent(before, replica_->ChangeVoters(std::move(peers), options_.max_bytes_per_append,
-                                                        options_.max_voters_per_append))) {
+  const auto change = replica_->ChangeVoters(expected, transfer_.has_value(), std::move(peers),
+                                             options_.max_bytes_per_append, options_.max_voters_per_append);
+  if (auto ec = EndEvent(before, change)) {
     return ec;
   }
 

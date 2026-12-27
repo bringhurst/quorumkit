@@ -109,6 +109,15 @@ def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState Ã
   | none => (state, false)
   | some next => (next, true)
 
+/-- Match `quorumkit_raft_change_result` in the C header. -/
+@[export quorumkit_lean_check_change]
+def checkChange (state : ReplicaState) (committed index : UInt64) (busy : Bool)
+    (expectedTerm expectedIndex : UInt64) (expectedVoters : Array UInt64) : UInt8 :=
+  match Raft.checkChange state committed index busy expectedTerm expectedIndex expectedVoters.toList with
+  | .rejected => 0
+  | .busy => 1
+  | .ready => 2
+
 @[export quorumkit_lean_membership_caught_up_through]
 def membershipReady (state : ReplicaState) (barrier : UInt64) (voters peers indexes : Array UInt64) : Bool :=
   -- Each peer and its durable match occupy the same slot in the two arrays.

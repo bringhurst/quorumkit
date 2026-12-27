@@ -15,6 +15,14 @@ inline ReplicaConfig Config(std::vector<std::string> peers = {"a", "b"}) {
   return {.group_id = "g", .local_peer = "a", .initial_voters = {.peers = std::move(peers), .old_peers = {}}};
 }
 
+inline MembershipView InitialVoters(std::vector<std::string> peers = {"a", "b"}) {
+  MembershipView view;
+  view.group = "g";
+  view.term = 1;
+  view.voters.peers = std::move(peers);
+  return view;
+}
+
 inline void ElectWithFollower(Driver& leader, Driver& follower, TimeMs now) {
   assert(!leader.Tick(now));
 

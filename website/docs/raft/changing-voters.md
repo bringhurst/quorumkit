@@ -62,6 +62,32 @@ the writes on that voter until the grant. The candidate's log comparison
 forces the missing prefix into the winner's starting log. So much for
 our counterexample.
 
+## Can Bo still add D?
+
+Bo [reads the voters](../reference/reads.md#who-can-vote-now) and
+gets approval to add D. While he's away, Ada adds X and takes it out
+again. A leads the whole time.
+
+| What Bo sees | Term | Configuration index | Voters |
+| --- | --- | --- | --- |
+| Before lunch | 7 | 19 | A B C |
+| After lunch | 7 | 23 | A B C |
+
+Each trip through the joint list took two entries. Bo's approval was
+for 19. The leader refuses it at 23. Even a snapshot that covers the
+four entries leaves the index too high for Bo's request.
+
+Follow `unchanged_since_read` in [Admission.lean][admission]. In one
+leader's log, any later voter entry has an index past the prefix Bo
+read. The owner checks the group and passes Lean the index from disk.
+`change_ready` checks the term, index and voter list. The owner reserves
+the change in that same event. `change_reserved` rules out a second
+change during catch-up. `change_joint` shows how the log takes over
+at the joint write.
+
+[Run the race][race] with a single voter and a learner, then try
+[adding a fourth voter](../reference/replication.md#add-a-voter).
+
 ## Read it in Lean
 
 Import `QuorumKit.Raft.History.Membership.ChangingVoters`. The namespace
@@ -87,6 +113,8 @@ We know how to [recover the voters from an image](./snapshots.md). If
 the power fails as we write the joint entry, [which list will we find
 beside it](./voter-recovery.md)?
 
+[admission]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/Admission.lean
+[race]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_guard_smoke.cpp
 [membership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Membership.lean
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Ballots.lean
 [changing-voters]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/ChangingVoters/Model.lean

@@ -46,7 +46,9 @@ class ReplicaState final {
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] std::error_code BeginPreCampaign(Status& status);
   [[nodiscard]] std::error_code AppendLocal(EntryKind kind, std::string_view payload, LogPosition& position);
-  [[nodiscard]] std::error_code ChangeVoters(std::vector<std::string> peers, std::size_t max_bytes,
+  [[nodiscard]] MembershipView LocalChangeGuard() const;
+  [[nodiscard]] std::error_code ChangeVoters(const MembershipView& expected, bool transferring,
+                                             std::vector<std::string> peers, std::size_t max_bytes,
                                              std::size_t max_voters);
   [[nodiscard]] std::error_code CancelVoterCatchup();
   [[nodiscard]] uint64_t ConfigurationIndex() const;
@@ -195,6 +197,7 @@ class ReplicaState final {
   void StopReplication();
   void AddReplicationPeers(std::span<const std::string> peers, uint64_t next);
   void PruneReplicationPeers();
+  [[nodiscard]] std::error_code CheckChange(const MembershipView& expected, bool transferring) const;
   [[nodiscard]] uint64_t LearnerBarrier(uint64_t tip) const;
   [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);

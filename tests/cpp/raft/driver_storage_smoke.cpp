@@ -294,7 +294,7 @@ void RecoverAfterMembershipWriteFailure(bool final_entry, bool record_survives) 
   };
   auto driver = open(0);
   assert(driver && !ec && !driver->Tick(40));
-  assert(!driver->ChangeVoters(41, 1, {"b"}));
+  assert(!driver->ChangeVoters(41, InitialVoters({"a"}), {"b"}));
   const auto reply = [&](TimeMs now, bool success, uint64_t last) {
     const auto requests = driver->TakeRequests();
     assert(requests.size() == 1 && requests.front().token.peer == "b");

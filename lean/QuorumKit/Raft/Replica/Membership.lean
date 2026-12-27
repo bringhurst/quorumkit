@@ -22,6 +22,33 @@ def activeMembership (state : ReplicaState) : Option Membership :=
   | .leader configuration .. => some (state.leaderMembership.getD { index := 0, configuration })
   | _ => none
 
+inductive ChangeAdmission where
+  | rejected
+  | busy
+  | ready
+  deriving DecidableEq
+
+/-- Ada adds B and removes it again in the same term. Bo's old voter
+list matches, so check the index too. The host checks the group name
+and passes the index from its log or snapshot. That index can move
+past `current.index` when a snapshot covers the last change.
+
+The owner holds `busy` throughout catch-up and leadership transfer.
+After the joint write the log itself rules out a second change. -/
+def checkChange (state : ReplicaState) (committed index : UInt64) (busy : Bool)
+    (expectedTerm expectedIndex : UInt64) (expectedVoters : List UInt64) : ChangeAdmission :=
+  if state.hard.term ≠ expectedTerm then .rejected
+  else match activeMembership state with
+    | none => .rejected
+    | some current =>
+      if busy || committed != state.hard.lastLogIndex then .busy
+      else match current.configuration with
+        | .joint .. => .busy
+        | .stable voters =>
+          if current.index ≤ index.toNat ∧ index ≤ committed ∧ index = expectedIndex ∧
+              voters.Perm expectedVoters then .ready
+          else .rejected
+
 /-- Only a stable leader can start a change. Each added voter must have a
 confirmed match at or beyond the chosen position in the leader's log.
 See Ongaro's thesis, §4.2.1. -/
