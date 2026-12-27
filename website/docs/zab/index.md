@@ -63,6 +63,24 @@ The [rules][rules] follow [Zab §IV, phase 3][paper]. The model uses
 positive signed 64-bit IDs and consecutive counters. It stops before
 counter `0xffffffff`, where [ZooKeeper starts a new election][leader].
 
+## Which edit did B acknowledge?
+
+A ZooKeeper proposal carries the `zxid` twice. The packet names the
+edit. The transaction inside has its own `TxnHeader`. ZooKeeper's
+follower reads the ID in that header. What happens if the packet says
+258 and the header says 259?
+
+[The Lean decoder][packet] rejects the proposal. `proposal_id` in the
+[packet proof][packet-proof] shows that both IDs agree on every proposal
+it accepts. `round_trip` covers the packet type, ID and transaction bytes.
+`complete_packet` checks that encoding the result gives the original bytes.
+
+Give the decoder one complete binary Jute `QuorumPacket` at a time.
+It accepts PROPOSAL, ACK and COMMIT with a null `authinfo` list. ACK and
+COMMIT have a null data buffer. A proposal needs at least the 32 bytes of
+`TxnHeader`. The whole data buffer can hold up to 1,048,575 bytes.
+The host checks the transaction contents and identifies the sender.
+
 ## What does Lean check?
 
 [The history proof][history] lets messages arrive late, twice or out of
@@ -84,6 +102,8 @@ ZooKeeper server are outside this example.
 [printer]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/zab/Printer.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Broadcast.lean
 [history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/History.lean
+[packet]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Packet.lean
+[packet-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/History/Packet.lean
 [contract]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
 [paper]: https://www.cs.cornell.edu/courses/cs6452/2012sp/papers/zab-ieee.pdf
 [leader]: https://github.com/apache/zookeeper/blob/release-3.10.0/zookeeper-server/src/main/java/org/apache/zookeeper/server/quorum/Leader.java

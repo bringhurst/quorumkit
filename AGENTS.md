@@ -125,6 +125,9 @@ proof connects its rules to the caller's contract.
   through `deliver`. Count the primary's ACK after its own save.
   `Zab/History.lean` checks the disks behind a COMMIT. `HistoryTests.Zab`
   uses B and C with A's disk empty. Keep Zab out of the native archive.
+  `Zab/Packet.lean` reads one binary Jute record. Check both copies of
+  the transaction ID before handing a proposal to the voter. Follow
+  `proposal_id` in `Zab/History/Packet.lean` and `HistoryTests.ZabPackets`.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
   contract and `ABD/History/Read.lean` for the quorum witness. Pass each
