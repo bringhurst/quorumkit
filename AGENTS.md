@@ -454,6 +454,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `MoveJournal.java` syncs the next stage and the last voter receipt
   before another call. Run `MoveJournalTest` to cut every record and
   lose the reply to a promotion. Keep D running after a lost reply.
+  `MoveReview.java` compares the journal with a fresh membership read.
+  Run `MoveReviewTest` to lose the leader during each joint change.
+  Leave the change to Raft. Never repeat a call on a missing receipt.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.

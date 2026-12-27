@@ -225,6 +225,9 @@ calling the leader or just after D got a vote. Leave D running. Read
 the membership and check the disk assignment. A missing record gives
 no permission to repeat a call. Leave damaged files for review.
 
+Now [cut power to C after adding D](./review.md). What can the new
+leader tell Ada about the last receipt?
+
 [run]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/FleetRun.java
 [journal]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/MoveJournal.java
 [saved]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ApprovedPlan.java
