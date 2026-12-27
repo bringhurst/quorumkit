@@ -1,4 +1,5 @@
 #include <map>
+#include <variant>
 
 #include "endpoint.hpp"
 #include "handle.hpp"
@@ -25,7 +26,8 @@ enum class Op : int {
   Snapshot,
   Voters,
   Transfer,
-  Restart
+  Restart,
+  ReadMembership
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -36,6 +38,7 @@ class Bridge final : public quorumkit::java::Handle {
   }
 
  private:
+  using Read = std::variant<ReadQuorum, MembershipRead>;
   Writer output;
 
   void Run(Op op, TimeMs now, Reader input) {
@@ -102,9 +105,14 @@ class Bridge final : public quorumkit::java::Handle {
         index = position.index;
         return error;
       }
-      case Op::Read: {
-        ReadQuorum read;
-        auto error = driver.BeginReadQuorum(now, input.Number(), read);
+      case Op::Read:
+      case Op::ReadMembership: {
+        const auto term = input.Number();
+        input.End();
+
+        Read read;
+        auto error = op == Op::Read ? driver.BeginReadQuorum(now, term, std::get<ReadQuorum>(read))
+                                    : driver.BeginMembershipRead(now, term, read.emplace<MembershipRead>());
         if (!error) {
           index = ++sequence_;
           reads_.emplace(index, std::move(read));
@@ -117,7 +125,7 @@ class Bridge final : public quorumkit::java::Handle {
         const auto id = input.Number();
         std::error_code error;
         if (op == Op::CheckRead) {
-          error = driver.CheckReadQuorum(reads_.at(id));
+          error = CheckRead(reads_.at(id), reply);
         }
 
         if (error != std::errc::resource_unavailable_try_again) {
@@ -158,6 +166,36 @@ class Bridge final : public quorumkit::java::Handle {
     }
   }
 
+  // The status below can already show a newer list on disk. Return the
+  // voters at the apply cursor that passed the read check.
+  std::error_code CheckRead(const Read& read, std::string& reply) const {
+    auto& driver = endpoint_->driver();
+    if (auto* data = std::get_if<ReadQuorum>(&read)) {
+      return driver.CheckReadQuorum(*data);
+    }
+
+    MembershipView view;
+    if (auto ec = driver.CheckMembershipRead(std::get<MembershipRead>(read), view)) {
+      return ec;
+    }
+
+    Writer result;
+    result.Bytes(view.group);
+    result.Long(view.term);
+    result.Long(view.applied);
+    result.Long(view.configuration_index);
+    result.Peers(view.voters.peers);
+    result.Peers(view.voters.old_peers);
+    if (view.target) {
+      result.Peers(*view.target);
+    } else {
+      result.Count(0);
+    }
+
+    reply = std::move(result.data);
+    return {};
+  }
+
   void Open(TimeMs now, Reader input) {
     ReplicaConfig config;
     config.group_id = input.Bytes();
@@ -196,7 +234,7 @@ class Bridge final : public quorumkit::java::Handle {
 
   std::unique_ptr<peer::Endpoint> endpoint_;
   uint64_t sequence_ = 0;
-  std::map<uint64_t, ReadQuorum> reads_;
+  std::map<uint64_t, Read> reads_;
 };
 
 }  // namespace

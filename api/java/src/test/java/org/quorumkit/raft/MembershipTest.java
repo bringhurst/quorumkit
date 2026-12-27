@@ -1,0 +1,263 @@
+package org.quorumkit.raft;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.quorumkit.raft.ReplicaTest.SUMS;
+import static org.quorumkit.raft.ReplicaTest.WAIT;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/// Ada and Bo both read the voters before lunch. Can Bo use his approval after Ada changes the
+/// group and changes it back in the same term?
+@NullMarked
+@Timeout(20)
+class MembershipTest {
+  private static final Simulation.Plan PLAN =
+      Simulation.group("orders").voters("a", "b", "c").seed(42);
+
+  @Test
+  void sameTermAndSameVotersAfterTwoChanges() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var replica = group.awaitLeader();
+      var leader = replica.requireLeadership();
+      var ada = leader.readMembership(WAIT);
+      var bo = leader.readMembership(WAIT);
+      assertTrue(ada.stable());
+      assertEquals("orders", bo.group());
+      assertEquals(ada, bo);
+      assertEquals(1, bo.appliedIndex());
+      assertEquals(0, bo.configurationIndex());
+      assertEquals(1, replica.status().lastIndex());
+
+      group.startLearner("d");
+      leader.addVoterIfCurrent("d", ada, WAIT);
+      var four = leader.readMembership(WAIT);
+      assertEquals(List.of("a", "b", "c", "d"), four.voters());
+      assertEquals(3, four.configurationIndex());
+      assertThrows(RejectedException.class, () -> leader.removeVoterIfCurrent("a", bo, WAIT));
+
+      leader.removeVoter("d", WAIT);
+      var back = leader.readMembership(WAIT);
+      assertEquals(bo.term(), back.term());
+      assertEquals(bo.voters(), back.voters());
+      assertEquals(5, back.configurationIndex());
+      assertEquals(0, bo.configurationIndex());
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", bo, WAIT));
+      assertEquals(back, leader.readMembership(WAIT));
+
+      leader.addVoterIfCurrent("d", back, WAIT);
+      leader.removeVoterIfCurrent("d", leader.readMembership(WAIT), WAIT);
+      assertEquals(9, leader.readMembership(WAIT).configurationIndex());
+    }
+  }
+
+  @Test
+  void theOtherGroupHasTheSameVotersAndTerm() throws InterruptedException {
+    try (var group = PLAN.open(SUMS);
+        var other = Simulation.group("inventory").voters("a", "b", "c").seed(42).open(SUMS)) {
+      var leader = group.awaitLeader().requireLeadership();
+      var orders = leader.readMembership(WAIT);
+      var inventory = other.awaitLeader().requireLeadership().readMembership(WAIT);
+      assertEquals(orders.voters(), inventory.voters());
+      assertEquals(orders.term(), inventory.term());
+      assertEquals(orders.configurationIndex(), inventory.configurationIndex());
+
+      group.startLearner("d");
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", inventory, WAIT));
+      assertEquals(orders, leader.readMembership(WAIT));
+    }
+  }
+
+  @Test
+  void aTimeoutCanLeaveALearnerCatchingUp() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var leader = group.awaitLeader().requireLeadership();
+      var three = leader.readMembership(WAIT);
+      group.startLearner("d");
+      group.isolate("d");
+      assertThrows(
+          OutcomeUnknownException.class,
+          () -> leader.addVoterIfCurrent("d", three, Duration.ofMillis(5)));
+
+      var pending = leader.readMembership(WAIT);
+      assertFalse(pending.stable());
+      assertEquals(three.voters(), pending.voters());
+      assertTrue(pending.oldVoters().isEmpty());
+      assertEquals(List.of("a", "b", "c", "d"), pending.target().orElseThrow());
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("e", three, WAIT));
+      assertThrows(RejectedException.class, () -> leader.addVoter("e", WAIT));
+      assertThrows(RejectedException.class, () -> leader.readWithQuorum(WAIT));
+
+      group.healNetwork();
+      group.advanceTime(Duration.ofSeconds(2));
+      var result = leader.readMembership(WAIT);
+      assertTrue(result.stable());
+      assertEquals(pending.target().orElseThrow(), result.voters());
+      assertEquals(three.voters(), pending.voters());
+      assertEquals(3, result.configurationIndex());
+    }
+  }
+
+  @Test
+  void readTheAppliedJointListWithTheFinalListAlreadyOnDisk() throws InterruptedException {
+    try (var group = Simulation.group("moon").voters("a").seed(42).open(SUMS)) {
+      var replica = group.awaitLeader();
+      var leader = replica.requireLeadership();
+      group.startLearner("b");
+
+      // At 62 ms B has caught up. A will send the joint entry at the next heartbeat.
+      assertThrows(
+          OutcomeUnknownException.class, () -> leader.addVoter("b", Duration.ofMillis(75)));
+      assertEquals(2, replica.status().configurationIndex());
+      assertEquals(1, replica.status().appliedIndex());
+
+      var joint = leader.readMembership(WAIT);
+      assertEquals(3, joint.appliedIndex());
+      assertEquals(2, joint.configurationIndex());
+      assertEquals(List.of("a"), joint.oldVoters());
+      assertEquals(List.of("a", "b"), joint.voters());
+      assertEquals(joint.voters(), joint.target().orElseThrow());
+      assertFalse(joint.stable());
+      assertTrue(replica.status().oldVoters().isEmpty());
+      assertEquals(4, replica.status().configurationIndex());
+
+      var stable = leader.readMembership(WAIT);
+      assertTrue(stable.stable());
+      assertEquals(5, stable.appliedIndex());
+      assertEquals(4, stable.configurationIndex());
+      assertEquals(joint.voters(), stable.voters());
+      assertThrows(RejectedException.class, () -> leader.removeVoterIfCurrent("b", joint, WAIT));
+    }
+  }
+
+  @Test
+  void aPendingTargetCannotBecomeAnApprovalAfterCatchUpExpires() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var leader = group.awaitLeader().requireLeadership();
+      var before = leader.readMembership(WAIT);
+      assertThrows(OutcomeUnknownException.class, () -> leader.addVoter("d", Duration.ofMillis(5)));
+      var pending = leader.readMembership(WAIT);
+      assertTrue(pending.target().isPresent());
+
+      // The caller waited 5 ms. The driver gives D ten seconds to catch up.
+      group.advanceTime(Duration.ofSeconds(10));
+      assertEquals(before, leader.readMembership(WAIT));
+
+      group.startLearner("d");
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", pending, WAIT));
+      assertEquals(before, leader.readMembership(WAIT));
+    }
+  }
+
+  @Test
+  void anIsolatedLeaderCannotConfirmItsList() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var first = group.awaitLeader();
+      var old = first.requireLeadership();
+      var approved = old.readMembership(WAIT);
+      group.isolate(first.localPeer());
+      assertThrows(RequestTimeoutException.class, () -> old.readMembership(Duration.ofMillis(15)));
+
+      var next = group.awaitLeader().requireLeadership();
+      var current = next.readMembership(WAIT);
+      assertTrue(current.term() > approved.term());
+      assertEquals(approved.voters(), current.voters());
+      assertThrows(RejectedException.class, () -> next.addVoterIfCurrent("d", approved, WAIT));
+      group.healNetwork();
+      group.advanceTime(Duration.ofSeconds(1));
+      assertThrows(NotLeaderException.class, () -> old.readMembership(WAIT));
+      assertThrows(NotLeaderException.class, () -> old.addVoterIfCurrent("d", current, WAIT));
+    }
+  }
+
+  @Test
+  void aSnapshotMovesTheIndex() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var replica = group.awaitLeader();
+      var leader = replica.requireLeadership();
+      var before = leader.readMembership(WAIT);
+      leader.submit(2L);
+      replica.saveSnapshot();
+      var after = leader.readMembership(WAIT);
+      assertEquals(2, after.configurationIndex());
+      assertEquals(before.voters(), after.voters());
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", before, WAIT));
+
+      group.startLearner("d");
+      leader.addVoterIfCurrent("d", after, WAIT);
+      assertEquals(4, leader.readMembership(WAIT).configurationIndex());
+    }
+  }
+
+  @Test
+  void checkTheSavedVoterIdsEvenWhenTermAndIndexMatch() throws InterruptedException {
+    try (var group = PLAN.open(SUMS)) {
+      var leader = group.awaitLeader().requireLeadership();
+      var view = leader.readMembership(WAIT);
+      var wrong =
+          new Membership(
+              "orders", view.term(), 1, 0, List.of("a", "c"), List.of(), Optional.empty());
+      var reversed =
+          new Membership(
+              "orders", view.term(), 1, 0, view.voters().reversed(), List.of(), Optional.empty());
+
+      group.startLearner("d");
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", wrong, WAIT));
+      assertEquals(view, leader.readMembership(WAIT));
+
+      leader.submit(2L);
+      leader.addVoterIfCurrent("d", reversed, WAIT);
+      var result = leader.readMembership(WAIT);
+      assertEquals(List.of("c", "b", "a", "d"), result.voters());
+      assertEquals(4, result.configurationIndex());
+    }
+  }
+
+  @Test
+  void rejectDamagedObservations() {
+    var voters = List.of("a");
+    var repeated = List.of("a", "a");
+    var none = Optional.<List<String>>empty();
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Membership("moon", 0, 1, 0, voters, List.of(), none));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Membership("moon", 1, 3, 4, voters, List.of(), none));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Membership("moon", 1, 3, 2, List.of(), voters, none));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Membership("moon", 1, 3, 2, voters, repeated, none));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Membership("moon", 1, 3, 2, voters, List.of(), Optional.of(repeated)));
+  }
+
+  @Test
+  void keepBothListsAndTheTarget() {
+    var old = new ArrayList<>(List.of("a"));
+    var next = new ArrayList<>(List.of("a", "b"));
+    var joint = new Membership("moon", 1, 3, 2, next, old, Optional.of(next));
+    old.clear();
+    next.clear();
+
+    assertFalse(joint.stable());
+    assertEquals(List.of("a"), joint.oldVoters());
+    assertEquals(List.of("a", "b"), joint.voters());
+    assertEquals(joint.voters(), joint.target().orElseThrow());
+    assertThrows(UnsupportedOperationException.class, () -> joint.voters().clear());
+    assertThrows(UnsupportedOperationException.class, () -> joint.oldVoters().clear());
+    assertThrows(UnsupportedOperationException.class, () -> joint.target().orElseThrow().clear());
+  }
+}

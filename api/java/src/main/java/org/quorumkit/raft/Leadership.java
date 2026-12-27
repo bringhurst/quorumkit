@@ -1,6 +1,7 @@
 package org.quorumkit.raft;
 
 import java.time.Duration;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
 /// Keep related work in one term. If this replica loses leadership and wins a later election, the
@@ -14,8 +15,9 @@ import org.jspecify.annotations.NullMarked;
 /// leadership.removeVoter("b", Duration.ofSeconds(30));
 /// ```
 ///
-/// Each change takes effect separately. Check membership after [OutcomeUnknownException] or
-/// [InterruptedWriteException]. The change can finish after the caller stops waiting.
+/// Each change takes effect separately. Check [#readMembership] on the current leader after
+/// [OutcomeUnknownException] or [InterruptedWriteException]. A change can finish after the caller
+/// stops waiting.
 ///
 /// @param <S> state visible to readers
 /// @param <C> command written to the log
@@ -39,6 +41,25 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
     return term;
   }
 
+  /// Confirm leadership with a quorum and read the applied voters. A joint change or a list still
+  /// waiting for commit needs a new log entry. The leader reports any local target separately.
+  ///
+  /// ```
+  /// var approved = leadership.readMembership(timeout);
+  ///
+  /// // Later, use the same view to promote a running learner.
+  /// leadership.addVoterIfCurrent("d", approved, timeout);
+  /// ```
+  ///
+  /// @param timeout total time for the quorum check and local application
+  /// @return the applied membership and the leader's local target at the read
+  /// @throws RejectedException if the term or voting rules change during the round
+  /// @throws RequestTimeoutException if the read misses the deadline
+  /// @throws InterruptedException if interrupted while waiting for a fresh view
+  public Membership readMembership(Duration timeout) throws InterruptedException {
+    return engine.readMembership(term, timeout);
+  }
+
   /// Catch up a learner and wait for its final voter list to apply.
   ///
   /// @param learnerId ID of the running learner to catch up and promote
@@ -47,12 +68,29 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
   ///   handle has lost leadership
   /// @throws IllegalArgumentException if the proposed voter list is invalid
   /// @throws RequestTimeoutException if the deadline passes before the change starts
-  /// @throws OutcomeUnknownException if the change may still finish. Check [Replica#status()]
-  ///   before trying again.
+  /// @throws OutcomeUnknownException if the change may still finish. Check [#readMembership].
   /// @throws InterruptedException if interrupted while waiting. A change in progress can still
   ///   commit.
   public void addVoter(String learnerId, Duration timeout) throws InterruptedException {
-    engine.change(term, learnerId, /* add= */ true, timeout);
+    engine.change(term, Optional.empty(), learnerId, /* add= */ true, timeout);
+  }
+
+  /// Promote a learner if the group still matches the approved view. Wait for the final list to
+  /// apply. A snapshot can move the configuration index and invalidate the approval.
+  ///
+  /// @param learnerId ID of the running learner
+  /// @param expected stable membership from [#readMembership]
+  /// @param timeout total time for catch-up and both configuration entries
+  /// @throws RejectedException if the view is stale, the peer already votes or the leader refuses
+  ///   the change
+  /// @throws IllegalArgumentException if the proposed voter list is invalid
+  /// @throws RequestTimeoutException if the deadline passes before admission
+  /// @throws OutcomeUnknownException if the change may still finish. Check [#readMembership].
+  /// @throws InterruptedException on interruption, including [InterruptedWriteException] after
+  ///   admission
+  public void addVoterIfCurrent(String learnerId, Membership expected, Duration timeout)
+      throws InterruptedException {
+    engine.change(term, Optional.of(expected), learnerId, /* add= */ true, timeout);
   }
 
   /// Remove a voter and wait for the final configuration.
@@ -63,12 +101,28 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
   ///   progress or this handle has lost leadership
   /// @throws IllegalArgumentException if the proposed voter list is invalid
   /// @throws RequestTimeoutException if the deadline passes before the change starts
-  /// @throws OutcomeUnknownException if the change may still finish. Check [Replica#status()]
-  ///   before trying again.
+  /// @throws OutcomeUnknownException if the change may still finish. Check [#readMembership].
   /// @throws InterruptedException if interrupted while waiting. A change in progress can still
   ///   commit.
   public void removeVoter(String voterId, Duration timeout) throws InterruptedException {
-    engine.change(term, voterId, /* add= */ false, timeout);
+    engine.change(term, Optional.empty(), voterId, /* add= */ false, timeout);
+  }
+
+  /// Remove a voter if the group still matches the approved view. Wait for the final list to apply.
+  ///
+  /// @param voterId ID of the voter to remove
+  /// @param expected stable membership from [#readMembership]
+  /// @param timeout total time for both configuration entries
+  /// @throws RejectedException if the view is stale, the voter is missing or the leader refuses the
+  ///   change
+  /// @throws IllegalArgumentException if the proposed voter list is invalid
+  /// @throws RequestTimeoutException if the deadline passes before admission
+  /// @throws OutcomeUnknownException if the change may still finish. Check [#readMembership].
+  /// @throws InterruptedException on interruption, including [InterruptedWriteException] after
+  ///   admission
+  public void removeVoterIfCurrent(String voterId, Membership expected, Duration timeout)
+      throws InterruptedException {
+    engine.change(term, Optional.of(expected), voterId, /* add= */ false, timeout);
   }
 
   /// Wait until this peer observes the target leading a later term.

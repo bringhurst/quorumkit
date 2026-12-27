@@ -15,6 +15,7 @@
 /// ## Which read do I need?
 ///
 /// - [Operations#readWithQuorum()] confirms leadership with a quorum for a linearizable read.
+/// - [Leadership#readMembership] confirms the applied voters. Save the view with a planned change.
 /// - [Replica#readLocal()] returns the last state this peer published. It can be stale.
 /// - [Replica#readAtLeast] waits for the [CommitPosition] in an [Applied] receipt. The state can
 ///   include later orders too.

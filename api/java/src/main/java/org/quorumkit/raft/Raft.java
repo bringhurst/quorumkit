@@ -255,12 +255,16 @@ public final class Raft {
 
   static List<String> voters(String[] peers) {
     var list = List.of(peers);
+    checkVoters(list);
+    return list;
+  }
+
+  static void checkVoters(List<String> list) {
     if (list.isEmpty() || list.size() > 512 || Set.copyOf(list).size() != list.size()) {
       throw new IllegalArgumentException("Choose 1 to 512 distinct voters");
     }
 
     list.forEach(Raft::id);
-    return list;
   }
 
   static long millis(Duration timeout) {

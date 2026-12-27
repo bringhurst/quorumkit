@@ -2,16 +2,19 @@ package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.quorumkit.raft.ReplicaTest.SUMS;
 import static org.quorumkit.raft.ReplicaTest.WAIT;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -51,8 +54,13 @@ class LiveGroupTest {
         var b = local.localPeer("b").directory(data.resolve("b")).joinAsLearner().open(SUMS);
         var c = local.localPeer("c").directory(data.resolve("c")).joinAsLearner().open(SUMS)) {
       var leader = a.awaitLeadership(WAIT);
+      var initial = leader.readMembership(WAIT);
       leader.addVoter("b", WAIT);
-      leader.addVoter("c", WAIT);
+      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("c", initial, WAIT));
+
+      var pair = leader.readMembership(WAIT);
+      leader.addVoterIfCurrent("c", pair, WAIT);
+      assertEquals(List.of("a", "b", "c"), leader.readMembership(WAIT).voters());
 
       var packet = network.first.join();
       assertThrows(
@@ -69,5 +77,31 @@ class LiveGroupTest {
     }
 
     assertTrue(network.routes.isEmpty());
+  }
+
+  @Test
+  void interruptPromotionWhenTheFirstProbeLeaves(@TempDir Path data) throws Exception {
+    var network = new Network();
+    var local = Raft.group("sums").transport(network).localPeer("a").directory(data);
+    try (var a = local.bootstrap("a").open(SUMS);
+        var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var leader = a.awaitLeadership(WAIT);
+      var approved = leader.readMembership(WAIT);
+
+      var change =
+          callers.submit(() -> {
+            var caller = Thread.currentThread();
+            var interrupted = network.first.thenRun(caller::interrupt);
+
+            assertThrowsExactly(
+                InterruptedWriteException.class,
+                () -> leader.addVoterIfCurrent("b", approved, WAIT));
+            interrupted.join();
+            return caller.isInterrupted();
+          });
+
+      assertTrue(change.get());
+      assertEquals(List.of("a"), leader.readMembership(WAIT).voters());
+    }
   }
 }
