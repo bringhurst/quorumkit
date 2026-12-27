@@ -95,6 +95,18 @@ public final class RaftFleet {
       return steps.stream().map(step -> step.advice().explain()).toList();
     }
 
+    // A plan name alone cannot distinguish the observations behind two approvals.
+    Map<String, Approval> selected(List<Approval> approvals) {
+      var selected = new HashMap<String, Approval>();
+      for (var approval : approvals) {
+        if (!equals(approval.plan()) || selected.put(approval.group(), approval) != null) {
+          throw new IllegalArgumentException("Choose each group once from this plan");
+        }
+      }
+
+      return Map.copyOf(selected);
+    }
+
     public Step forGroup(String group) {
       return steps.stream()
           .filter(step -> step.advice().group().name().equals(group))

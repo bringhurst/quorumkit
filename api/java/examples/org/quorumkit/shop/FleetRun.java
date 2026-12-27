@@ -61,7 +61,7 @@ public final class FleetRun {
 
   private final SpareSlots slots;
   private final Plan plan;
-  private final Map<String, Approval> selected = new HashMap<>();
+  private final Map<String, Approval> selected;
   private final AtomicBoolean started = new AtomicBoolean();
   private volatile Optional<Report> saved = Optional.empty();
 
@@ -69,12 +69,7 @@ public final class FleetRun {
   public FleetRun(SpareSlots slots, Plan plan, List<Approval> approvals) {
     this.slots = slots;
     this.plan = plan;
-
-    for (var approval : approvals) {
-      if (!plan.equals(approval.plan()) || selected.put(approval.group(), approval) != null) {
-        throw new IllegalArgumentException("Choose each group once from this plan");
-      }
-    }
+    selected = plan.selected(approvals);
   }
 
   /// Read the report once the run stops, including after an interruption.
