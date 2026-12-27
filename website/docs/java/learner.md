@@ -123,7 +123,7 @@ A checks Ada's [original approval](./membership.md) when it starts the
 change. It sends D the snapshot with Steve and the later order for
 Shirley. Once D catches up, Raft can write the [joint and final lists](../raft/changing-voters.md).
 D counts on the new side of the joint change. C still has its vote.
-Removing C takes another approval and another change.
+[Removing C](./move.md) takes a fresh read and another change.
 
 ## What if the shop loses the disk?
 

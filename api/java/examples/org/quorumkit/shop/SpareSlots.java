@@ -4,7 +4,9 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.raft.Membership;
@@ -38,6 +40,7 @@ public final class SpareSlots {
     private final Approval approval;
     private final Membership observed;
     private final Conditions conditions;
+    private boolean started;
 
     private Held(Approval approval, Membership observed, Conditions conditions) {
       this.approval = approval;
@@ -55,6 +58,16 @@ public final class SpareSlots {
 
     public Conditions conditions() {
       return conditions;
+    }
+
+    // A second operator can get the same reservation. Only one can start the move.
+    synchronized boolean begin() {
+      if (started) {
+        return false;
+      }
+
+      started = true;
+      return true;
     }
   }
 
@@ -75,7 +88,16 @@ public final class SpareSlots {
   /// attempt. A successful retry returns the first reservation, including its readings.
   public Result reserve(Approval approval, Supplier<Conditions> snapshot, Duration timeout)
       throws InterruptedException {
-    long end = fleet.deadline(timeout);
+    return reserveUntil(approval, snapshot, ignored -> {}, fleet.deadline(timeout));
+  }
+
+  RaftFleet fleet() {
+    return fleet;
+  }
+
+  Result reserveUntil(
+      Approval approval, Supplier<Conditions> snapshot, Consumer<Membership> observe, long end)
+      throws InterruptedException {
     var move = approval.move();
     var route = fleet.route(move.group());
     var spare = new Spare(approval.group(), move.add().name(), approval.learner());
@@ -90,6 +112,7 @@ public final class SpareSlots {
     }
 
     var view = answer.get();
+    observe.accept(view);
     if (!RaftFleet.confirm(move.group(), view).equals(move.group().confirmed())) {
       return new Blocked("membership changed");
     }
@@ -99,18 +122,27 @@ public final class SpareSlots {
       var current = snapshot.get();
       fleet.remaining(end);
 
-      if (!eligible(approval, current)) {
-        return new Blocked("check the placement and probe reports");
-      }
-
-      if (!approval.canProceed(current.available())) {
-        return new Blocked("not enough votes during the move");
+      var blocked = check(approval, current);
+      if (blocked.isPresent()) {
+        return blocked.get();
       }
 
       return hold(new Held(approval, view, current), end);
     } catch (RequestTimeoutException timeoutFailure) {
       return new Blocked("reservation timed out");
     }
+  }
+
+  Optional<Blocked> check(Approval approval, Conditions current) {
+    if (!eligible(approval, current)) {
+      return Optional.of(new Blocked("check the placement and probe reports"));
+    }
+
+    if (!approval.canProceed(current.available())) {
+      return Optional.of(new Blocked("not enough votes during the move"));
+    }
+
+    return Optional.empty();
   }
 
   // Replay all the planned groups in order so the first group still gets first pick of a spare.

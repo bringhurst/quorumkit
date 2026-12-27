@@ -443,6 +443,9 @@ and the protocols and proofs in `lean/QuorumKit/`.
   on restart and reopen the same store. `LocalRoutes.java` gives each
   replica a private link in one JVM. Run `LearnerDiskTest` to restart D
   before and after promotion and try a disk from another group.
+  `VoterMove.java` checks the four voters against the receipt for adding
+  D. Take a fresh reading after a handoff. Run `VoterMoveTest` to race
+  both changes with another operator and lose each reply in turn.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
