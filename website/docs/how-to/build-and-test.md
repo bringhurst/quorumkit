@@ -71,6 +71,71 @@ To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.
 The rest of this page is for the day you're changing the library itself.
 
+## Connect two peers over TLS
+
+Who answered Ada's request? A route ties a name to a public certificate.
+The transport checks the certificate on each connection and matches the
+reply to the group, both names and the call number. The driver checks
+what the reply means.
+
+Install the Boost headers (1.83 or newer) and OpenSSL 3.5 or newer with
+ML-DSA-65 and both [hybrid groups][policy]. Use a patched release.
+The tests need the `openssl` command and Python 3.11 or newer.
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_TRANSPORT=ON
+cmake --build build --target transport_c
+ctest --test-dir build -R '^transport_c$' --output-on-failure
+```
+
+Build and install the SDK as above. Link `QuorumKit::Transport` and include
+[`<quorumkit/transport.h>`][transport]. The library uses TLS 1.3 and checks
+for `X25519MLKEM768` or `SecP384r1MLKEM1024` before exchanging packets.
+Each new connection runs a full handshake. The transport disables early
+data and resumption.
+
+Give each peer a private directory owned by its service account. Give
+each group a unique name and each peer a separate listening address.
+For a local test, put these two lines in `peers` in both directories:
+
+```text
+127.0.0.1 7401 a.pem New York
+127.0.0.1 7402 b.pem London
+```
+
+Use a numeric IP address, a port, a certificate filename and the name
+of the peer. End every line with a newline. On each host, generate a
+fresh key and self-signed certificate. Here's the command for London:
+
+```sh
+umask 077
+openssl req -new -x509 -newkey ML-DSA-65 -noenc -days 1 -subj /CN=London \
+  -addext basicConstraints=CA:FALSE -keyout identity.key -out b.pem
+```
+
+Use `a.pem` and `/CN=NewYork` on the other host. Keep `identity.key` on
+its host. Install both public certificates on each host through a trusted
+channel. The roster names the key holder. Keep the clocks in sync for
+certificate checks. Plan renewal before expiry. Stop and reopen the
+transport with the new roster and keys to drop old connections.
+
+Follow [`RoundTrip`][round] through a pair of simultaneous calls. Keep
+one thread driving `quorumkit_transport_next` for each open handle.
+The transport copies outgoing packets. Copy an incoming packet before
+the next wait if another thread will use it. Match each send to one
+reply or failure. A timeout or cancellation leaves the remote outcome
+unknown. Let the protocol decide whether to try again.
+
+The roster holds up to 512 peers. A packet can carry 68 MiB. Incoming
+and outgoing calls have separate limits of 1,024 connections, eight
+per peer and 128 MiB of packet buffers. Leave room for TLS, sockets
+and the current event. A full queue can refuse a send or drop a connection.
+Run `Congestion` in the same test to see the ninth call refused.
+
+[policy]: https://github.com/bringhurst/quorumkit/blob/master/AGENTS.md#require-hybrid-post-quantum-cryptography
+[transport]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/transport.h
+[round]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/transport.c
+
 ## Check a Java change
 
 With the [Java build tools](../java/first-order.md#open-for-business), run

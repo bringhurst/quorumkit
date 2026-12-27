@@ -156,6 +156,24 @@ foreach(name driver driver_guard driver_reads driver_replication driver_snapshot
   list(APPEND installed_tests installed_${name})
 endforeach()
 
+if(TARGET QuorumKit::Transport)
+  find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+  find_package(Threads REQUIRED)
+  add_executable(installed_transport ../c/transport.c)
+  target_compile_features(installed_transport PRIVATE c_std_11)
+  target_link_libraries(installed_transport PRIVATE QuorumKit::Transport Threads::Threads)
+  add_test(NAME installed_transport COMMAND "${Python3_EXECUTABLE}" -I -Werror
+    "${CMAKE_CURRENT_SOURCE_DIR}/../interop/transport.py" "$<TARGET_FILE:installed_transport>")
+  set_tests_properties(installed_transport PROPERTIES TIMEOUT 40)
+  list(APPEND installed_tests installed_transport)
+
+  if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME installed_transport_abi COMMAND "${CMAKE_COMMAND}"
+      "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/transport-abi.txt"
+      "-DLIBRARY=$<TARGET_FILE:QuorumKit::Transport>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
+  endif()
+endif()
+
 if(TARGET QuorumKit::RaftPeer)
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
   set(cluster "${CMAKE_CURRENT_SOURCE_DIR}/../../api/python/examples/cluster.py")
