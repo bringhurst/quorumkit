@@ -485,6 +485,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
+  Run `shop.HintTest` to put a till and a sign on the same links.
+  `ScriptedProbes` runs on the test clock in `raft.Timeline`. A bad
+  report can delay a packet by five milliseconds. Check both trips
+  of the read and the votes behind each sale.
 
 ## Require hybrid post-quantum cryptography
 
