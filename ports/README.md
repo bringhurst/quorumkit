@@ -60,17 +60,26 @@ with `QuorumKit::AbdSimulation`. Ship each simulator's shared library
 with the client that uses it.
 
 See [the target list](quorumkit/usage) for Fast and Ring Paxos and the
-individual Raft transitions. For the [braft packet driver](../compat/braft/docs/index.md),
-replace `"quorumkit"` in the dependency list with:
+individual Raft transitions. To run a [live Raft voter](../api/c/include/quorumkit/raft/peer.h)
+or use the [braft packet driver](../compat/braft/docs/index.md), replace
+`"quorumkit"` in the dependency list with:
 
 ```json
 { "name": "quorumkit", "features": ["braft"] }
 ```
 
-If the voter keeps its term and vote in a shared LevelDB database,
-choose `merged-meta` instead. That pulls in the packet driver too.
-Both options bring in protobuf, and both expose the same adapter target
-to your application:
+For a live voter, include `quorumkit/raft/peer.h` and link the shared
+library. Give each voter its own directory. The [three-process example](../website/docs/api/c.md#three-voters-in-separate-processes)
+uses a private pipe for each voter.
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED)
+target_link_libraries(my_replica PRIVATE QuorumKit::RaftPeer)
+```
+
+For the braft adapter, choose `merged-meta` if several groups share
+term and vote records in LevelDB. This also enables `braft`. Both
+features bring in protobuf and expose the same adapter target:
 
 ```cmake
 find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)

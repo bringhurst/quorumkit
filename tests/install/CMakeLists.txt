@@ -179,6 +179,10 @@ endif()
 
 if(TEST_BRAFT OR TEST_BRAFT_RPC)
   find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
+  if(NOT TARGET QuorumKit::RaftPeer)
+    message(FATAL_ERROR "The braft SDK must include QuorumKit::RaftPeer")
+  endif()
+
   add_executable(installed_braft ../../compat/braft/tests/driver_simulation.cpp)
   target_link_libraries(installed_braft PRIVATE QuorumKit::Braft)
   add_test(NAME installed_braft COMMAND installed_braft 21)
