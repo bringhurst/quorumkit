@@ -5,8 +5,8 @@ description: Plan a Raft voter move across three groups. Replay a lost probe and
 
 # Can we unplug C?
 
-C hosts three Raft voters. The shop wants to replace its power supply.
-D has room for one more disk. Which voter could go there?
+C hosts [three Raft voters](./groups.md). The shop wants to replace
+its power supply. D has room for one more disk. Which voter could go there?
 
 | Group | Hosts | What the operator knows |
 | --- | --- | --- |

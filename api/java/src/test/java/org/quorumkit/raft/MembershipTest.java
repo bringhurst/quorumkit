@@ -113,7 +113,7 @@ class MembershipTest {
       var leader = replica.requireLeadership();
       group.startLearner("b");
 
-      // At 62 ms B has caught up. A will send the joint entry at the next heartbeat.
+      // B catches up before the deadline. A will send the joint entry at the next heartbeat.
       assertThrows(
           OutcomeUnknownException.class, () -> leader.addVoter("b", Duration.ofMillis(75)));
       assertEquals(2, replica.status().configurationIndex());

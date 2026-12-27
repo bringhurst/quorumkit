@@ -1,17 +1,11 @@
 package org.quorumkit.raft;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.StateMachine;
 
@@ -48,19 +42,21 @@ import org.quorumkit.machine.StateMachine;
 public final class Simulation<S, C, R> implements AutoCloseable {
   private final String group;
   private final StateMachine<S, C, R> machine;
-  private final Timeline clock = new Timeline();
+  private final SimulatedNetwork network;
+  private final Timeline clock;
+  private final SimulatedNetwork.Channel channel;
   private final Map<String, Replica<S, C, R>> running = new TreeMap<>();
   private final Map<String, NativeDriver> stores = new TreeMap<>();
-  private final SplittableRandom random;
-  private final List<String> trace = new ArrayList<>();
-  private final Network network = new Network();
+  private final SplittableRandom elections;
   private boolean closed;
 
-  private Simulation(String group, long seed, StateMachine<S, C, R> machine) {
-    this.group = group;
+  private Simulation(SimulatedNetwork network, Plan plan, StateMachine<S, C, R> machine) {
+    this.network = network;
     this.machine = machine;
-    random = new SplittableRandom(seed);
-    trace.add("seed " + seed);
+    group = plan.group;
+    clock = network.clock;
+    channel = network.join(group, plan.seed);
+    elections = new SplittableRandom(plan.seed);
   }
 
   /// Choose the group name, initial voters and replay seed.
@@ -94,7 +90,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
       return new Plan(group, Raft.voters(initialVoters), seed);
     }
 
-    /// Choose the random sequence for election timers and packet delays.
+    /// Seed separate random sequences for election timers and packet delays.
     ///
     /// @param replaySeed seed to record along with the workload and driver version
     /// @return a plan with the same voters and the chosen random sequence
@@ -111,11 +107,26 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     /// @return a cluster owned by the calling platform thread. Close it after the run.
     /// @throws IllegalStateException if the plan has no voters or the caller is a virtual thread
     public <S, C, R> Simulation<S, C, R> open(StateMachine<S, C, R> stateMachine) {
+      return openOn(new SimulatedNetwork(), stateMachine);
+    }
+
+    /// Start a group alongside other groups. Waiting on any group advances the whole network.
+    ///
+    /// @param <S> state visible to readers
+    /// @param <C> command written to the log
+    /// @param <R> result of applying one command
+    /// @param network shared clock and packet routes
+    /// @param stateMachine application shared by the peers in this group
+    /// @return a group with fresh disks. Close it when finished.
+    /// @throws IllegalArgumentException if this group is already open on the network
+    /// @throws IllegalStateException if the plan has no voters or the caller is on the wrong thread
+    public <S, C, R> Simulation<S, C, R> openOn(
+        SimulatedNetwork network, StateMachine<S, C, R> stateMachine) {
       if (voters.isEmpty()) {
         throw new IllegalStateException("Choose the initial voters");
       }
 
-      var simulation = new Simulation<>(group, seed, stateMachine);
+      var simulation = new Simulation<>(network, this, stateMachine);
       try {
         for (var peer : voters) {
           simulation.start(peer, voters);
@@ -130,19 +141,20 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   }
 
   private Replica<S, C, R> start(String peer, List<String> voters) {
+    clock.checkBlocking();
     if (closed || running.containsKey(peer)) {
       throw new IllegalStateException("Cannot start " + peer);
     }
 
-    var local = Raft.group(group).localPeer(peer).transport(network);
+    var local = Raft.group(group).localPeer(peer).transport(channel);
     var config =
         voters.isEmpty() ? local.joinAsLearner() : local.bootstrap(voters.toArray(String[]::new));
     var replica =
         Engine.open(
-            config, machine, clock, random.nextLong(), Optional.ofNullable(stores.get(peer)));
+            config, machine, clock, elections.nextLong(), Optional.ofNullable(stores.get(peer)));
     stores.put(peer, replica.engine.driver);
     running.put(peer, replica);
-    record("open " + peer);
+    channel.record("open " + peer);
     return replica;
   }
 
@@ -187,17 +199,18 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @return a ready leader that the simulation can still reach
   /// @throws RequestTimeoutException if no such leader appears by the deadline
   public Replica<S, C, R> awaitLeader(Duration timeout) {
+    checkOpen();
     long deadline = Math.addExact(clock.now(), Raft.millis(timeout));
     clock.runUntil(deadline, () -> leader().isPresent());
 
     var result = leader().orElseThrow(RequestTimeoutException::new);
-    record("leader " + result.localPeer() + " term " + result.status().term());
+    channel.record("leader " + result.localPeer() + " term " + result.status().term());
     return result;
   }
 
   private Optional<Replica<S, C, R>> leader() {
     return running.values().stream()
-        .filter(peer -> !network.isolated.contains(peer.localPeer()))
+        .filter(peer -> !channel.isolated(peer.localPeer()))
         .filter(peer -> peer.status().leaderReady() && !peer.status().transferring())
         .findFirst();
   }
@@ -213,7 +226,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     }
 
     replica.close();
-    record("crash " + replica.localPeer());
+    channel.record("crash " + replica.localPeer());
   }
 
   /// Reopen a crashed peer on its original disk.
@@ -235,14 +248,25 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @param peerId running peer to disconnect in both directions
   /// @throws IllegalArgumentException if the peer is absent or has crashed
   public void isolate(String peerId) {
-    network.isolated.add(peer(peerId).localPeer());
-    record("isolate " + peerId);
+    checkOpen();
+    channel.isolate(peer(peerId).localPeer());
   }
 
-  /// Reconnect all isolated peers. Crashed peers still need [#restart].
+  /// Drop requests and replies going from one peer to another in this group. Leave the reverse
+  /// direction alone. The cut lasts through restarts until [#healNetwork()].
+  ///
+  /// @param from sending peer
+  /// @param to receiving peer
+  /// @throws IllegalArgumentException if either peer is absent or has crashed
+  public void cut(String from, String to) {
+    checkOpen();
+    channel.cut(peer(from).localPeer(), peer(to).localPeer());
+  }
+
+  /// Restore all links in this group. Crashed peers still need [#restart].
   public void healNetwork() {
-    network.isolated.clear();
-    record("heal");
+    checkOpen();
+    channel.heal();
   }
 
   /// Process every event through the target time, including new deliveries scheduled along the way.
@@ -250,10 +274,11 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @param elapsed amount to add to the clock, in whole milliseconds
   /// @throws IllegalArgumentException if the duration is shorter than a millisecond
   public void advanceTime(Duration elapsed) {
-    clock.runUntil(Math.addExact(clock.now(), Raft.millis(elapsed)), () -> false);
+    checkOpen();
+    network.advanceTime(elapsed);
   }
 
-  /// {@return virtual milliseconds since the start of the run}
+  /// {@return virtual milliseconds since the start of the network}
   public long nowMillis() {
     return clock.now();
   }
@@ -263,11 +288,14 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// @return a copy of the trace in event order. Keep the workload too so you can repeat the client
   ///   calls.
   public List<String> trace() {
-    return List.copyOf(trace);
+    return channel.trace();
   }
 
-  private void record(String event) {
-    trace.add(clock.now() + " " + event);
+  private void checkOpen() {
+    clock.checkBlocking();
+    if (closed) {
+      throw new IllegalStateException("Simulation closed");
+    }
   }
 
   /// Stop all peers and discard the simulated disks.
@@ -283,61 +311,6 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     running.clear();
     stores.values().forEach(NativeDriver::close);
     stores.clear();
-    clock.shutdown();
-  }
-
-  private final class Network implements Transport {
-    private final Map<String, Receiver> routes = new HashMap<>();
-    private final Set<String> isolated = new HashSet<>();
-
-    @Override
-    public Registration bind(String group, String peer, Receiver receiver) {
-      routes.put(peer, receiver);
-      return () -> routes.remove(peer, receiver);
-    }
-
-    private void deliver(String from, String to, Runnable delivery) {
-      if (isolated.contains(from) || isolated.contains(to)) {
-        record("drop " + from + " " + to);
-        return;
-      }
-
-      clock.schedule(
-          clock.now() + random.nextInt(1, 15),
-          () -> {
-            if (!isolated.contains(from) && !isolated.contains(to)) {
-              record("deliver " + from + " " + to);
-              delivery.run();
-            }
-          });
-    }
-
-    @Override
-    public CompletionStage<byte[]> send(String group, String from, String to, byte[] request) {
-      var reply = new CompletableFuture<byte[]>();
-      deliver(
-          from,
-          to,
-          () -> {
-            var receiver = routes.get(to);
-            if (receiver != null) {
-              receiver
-                  .receive(from, request)
-                  .whenComplete((value, failure) ->
-                      deliver(
-                          to,
-                          from,
-                          () -> {
-                            if (failure == null) {
-                              reply.complete(value);
-                            } else {
-                              reply.completeExceptionally(failure);
-                            }
-                          }));
-            }
-          });
-
-      return reply;
-    }
+    channel.leave();
   }
 }

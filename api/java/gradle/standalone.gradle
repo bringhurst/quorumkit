@@ -19,6 +19,7 @@ def shadedTest = tasks.register('shadedTest', Test) {
     include '**/bpcon/*Test.class', '**/paxos/fast/*Test.class', '**/paxos/ring/*Test.class'
     include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class', '**/shop/Checkout*Test.class'
     include '**/raft/MembershipTest.class', '**/raft/LiveGroupTest.class'
+    include '**/raft/SimulatedNetworkTest.class', '**/raft/SimulationTest.class'
     include '**/shop/ShopTelemetryTest.class', '**/shop/HostMetricsTest.class', '**/shop/PlacementTest.class'
 
     doFirst {
