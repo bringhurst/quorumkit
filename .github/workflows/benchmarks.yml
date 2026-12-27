@@ -20,11 +20,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
-        with:
-          auto-config: false
-          use-mathlib-cache: false
-          use-github-cache: false
+      - run: .github/install-lean.sh
       - name: Build native benchmarks
         run: |
           sudo apt-get update
