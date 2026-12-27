@@ -2,6 +2,8 @@
 //! open handle and copy each packet before the next event. See
 //! `quorumkit/raft/peer.h` for the layout and ownership of each field.
 
+mod membership;
+
 use super::{Entry, LogPosition, PeerError, Request, Ticket};
 use crate::bytes::Bytes;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -18,6 +20,9 @@ fn check(status: c_int) -> Result<(), PeerError> {
         6 => Err(PeerError::TransportUnavailable),
         7 => Err(PeerError::Configuration),
         8 => Err(PeerError::Listen),
+        9 => Err(PeerError::Busy),
+        10 => Err(PeerError::StaleMembership),
+        12 => Err(PeerError::OutcomeUnknown),
         _ => Err(PeerError::Stopped),
     }
 }
@@ -32,6 +37,14 @@ fn name(value: &str) -> Result<CString, PeerError> {
     }
 
     CString::new(value).map_err(|_| PeerError::Invalid)
+}
+
+fn voter_names(voters: &[impl AsRef<str>]) -> Result<Vec<CString>, PeerError> {
+    if !(1..=512).contains(&voters.len()) {
+        return Err(PeerError::Invalid);
+    }
+
+    voters.iter().map(|s| name(s.as_ref())).collect()
 }
 
 #[repr(C)]
@@ -59,6 +72,17 @@ pub(super) enum Effect<'a> {
     Send(Request),
 }
 
+pub(super) enum Start<'a> {
+    Bootstrap(&'a [&'a str]),
+    Learner,
+    Reopen,
+}
+
+pub(super) enum Edit {
+    Add,
+    Remove,
+}
+
 // NonNull keeps the owner on the opening thread. Only Drop closes it.
 pub(super) struct Handle(NonNull<c_void>);
 
@@ -74,40 +98,44 @@ impl Handle {
         group: &str,
         local: &str,
         directory: &Path,
-        bootstrap: Option<&[&str]>,
+        start: Start<'_>,
     ) -> Result<Self, PeerError> {
         let group = name(group)?;
         let local = name(local)?;
         let path = path(directory)?;
         let mut handle = ptr::null_mut();
 
-        let status = if let Some(voters) = bootstrap {
-            if !(1..=512).contains(&voters.len()) {
-                return Err(PeerError::Invalid);
+        let status = match start {
+            Start::Bootstrap(voters) => {
+                let names = voter_names(voters)?;
+                let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+
+                // SAFETY: All names, the path and the pointer array live through
+                // create. The local output receives one handle on success.
+                unsafe {
+                    quorumkit_raft_peer_create(
+                        group.as_ptr(),
+                        local.as_ptr(),
+                        path.as_ptr(),
+                        pointers.as_ptr(),
+                        pointers.len(),
+                        0,
+                        &mut handle,
+                    )
+                }
             }
-
-            let names = voters
-                .iter()
-                .map(|s| name(s))
-                .collect::<Result<Vec<_>, _>>()?;
-            let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
-
-            // SAFETY: All names, the path and the pointer array live through
-            // create. The local output receives one handle on success.
-            unsafe {
-                quorumkit_raft_peer_create(
+            // SAFETY: Each C string lives through the call. The output is local.
+            Start::Learner => unsafe {
+                quorumkit_raft_peer_join_as_learner(
                     group.as_ptr(),
                     local.as_ptr(),
                     path.as_ptr(),
-                    pointers.as_ptr(),
-                    pointers.len(),
                     0,
                     &mut handle,
                 )
-            }
-        } else {
-            // SAFETY: Each C string lives through reopen. The output is local.
-            unsafe {
+            },
+            // SAFETY: Reopen borrows the same three strings and local output.
+            Start::Reopen => unsafe {
                 quorumkit_raft_peer_reopen(
                     group.as_ptr(),
                     local.as_ptr(),
@@ -115,7 +143,7 @@ impl Handle {
                     0,
                     &mut handle,
                 )
-            }
+            },
         };
 
         match check(status) {
@@ -275,6 +303,13 @@ unsafe extern "C" {
         directory: *const c_char,
         voters: *const *const c_char,
         count: usize,
+        now: u64,
+        out: *mut *mut c_void,
+    ) -> c_int;
+    fn quorumkit_raft_peer_join_as_learner(
+        group: *const c_char,
+        local: *const c_char,
+        directory: *const c_char,
         now: u64,
         out: *mut *mut c_void,
     ) -> c_int;

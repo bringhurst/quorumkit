@@ -27,7 +27,10 @@ mod peer;
 use crate::{Codec, milliseconds};
 use native::Group;
 #[cfg(feature = "raft-peer")]
-pub use peer::{Entry, LogPosition, Peer, PeerError, Request, StateMachine, Status, Ticket};
+pub use peer::{
+    Entry, LogPosition, Membership, MembershipRead, Peer, PeerError, Request, StateMachine, Status,
+    Ticket, VoterChange, VoterReceipt,
+};
 use std::fmt;
 use std::time::Duration;
 

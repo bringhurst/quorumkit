@@ -336,6 +336,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `api/rust/src/raft/peer.rs`. Keep each entry borrowed until the
   application returns. Move owned packets and tickets to the transport.
   `api/rust/tests/peer.rs` restarts B between the save and the commit.
+  `peer/native/membership.rs` copies the applied voter lists. Check
+  the promotion receipt after a snapshot moves the configuration index.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   `ReadDuringPromotion` in `driver_reads_cpp` reads the joint list with
   the final list already on disk. Follow `BeginMembershipRead` through

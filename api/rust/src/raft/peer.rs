@@ -4,7 +4,7 @@
 
 mod native;
 
-use native::{Effect, Handle};
+use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fmt, io};
@@ -90,6 +90,57 @@ pub struct Request {
     pub ticket: Ticket,
 }
 
+/// One quorum read on the peer that issued it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C)]
+pub struct MembershipRead {
+    instance: u64,
+    number: u64,
+}
+
+/// The applied voter lists and the leader's current target (Raft §6).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Membership {
+    /// Group that answered the read.
+    pub group: String,
+    /// Term of the leader that answered.
+    pub term: u64,
+    /// Last entry the application has reached.
+    pub applied: u64,
+    /// Index of the last applied voter entry or the snapshot base.
+    pub configuration_index: u64,
+    /// Voters in the new or stable list.
+    pub voters: Vec<String>,
+    /// A joint configuration also needs a majority of these voters.
+    pub old_voters: Vec<String>,
+    /// The leader's goal during catch-up or a change.
+    pub target: Option<Vec<String>>,
+}
+
+impl Membership {
+    /// Did the read find one applied list and no change in progress?
+    pub fn is_stable(&self) -> bool {
+        self.old_voters.is_empty() && self.target.is_none()
+    }
+}
+
+/// One admitted change. Stopping the wait leaves Raft running.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C)]
+pub struct VoterChange {
+    instance: u64,
+    number: u64,
+}
+
+/// The final voter entry applied by the leader.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VoterReceipt {
+    /// Group that changed its voters.
+    pub group: String,
+    /// Term and index of the final entry.
+    pub position: LogPosition,
+}
+
 /// Why did a live voter call fail?
 #[derive(Debug)]
 pub enum PeerError {
@@ -105,6 +156,12 @@ pub enum PeerError {
     Listen,
     /// This voter refused the proposal. Find the current leader.
     NotLeader,
+    /// Earlier entries or a voter change still need to finish.
+    Busy,
+    /// Get a fresh membership read and check the approval again.
+    StaleMembership,
+    /// An admitted change may have committed. Ask the current leader who votes.
+    OutcomeUnknown,
     /// The application failed. Check the original error before recovery.
     Application(io::Error),
     /// The voter stopped. A proposal may have committed.
@@ -120,6 +177,9 @@ impl fmt::Display for PeerError {
             Self::Configuration => f.write_str("check the TLS roster, keys and provider"),
             Self::Listen => f.write_str("cannot bind the local Raft address"),
             Self::NotLeader => f.write_str("wait for a ready leader"),
+            Self::Busy => f.write_str("finish earlier Raft work first"),
+            Self::StaleMembership => f.write_str("read membership again"),
+            Self::OutcomeUnknown => f.write_str("the voter change may have committed"),
             Self::Application(error) => write!(f, "Raft application: {error}"),
             Self::Stopped => f.write_str("Raft stopped. An order may have committed"),
         }
@@ -164,7 +224,20 @@ impl<M: StateMachine> Peer<M> {
         state: M,
         now: Instant,
     ) -> Result<Self, PeerError> {
-        let handle = Handle::open(group, local, directory.as_ref(), Some(voters))?;
+        let handle = Handle::open(group, local, directory.as_ref(), Start::Bootstrap(voters))?;
+        Self::start(handle, state, now)
+    }
+
+    /// Open a new learner without a vote. Start serving before promotion.
+    /// Use [`Self::reopen`] after a restart, including during catch-up.
+    pub fn join_as_learner(
+        group: &str,
+        local: &str,
+        directory: impl AsRef<Path>,
+        state: M,
+        now: Instant,
+    ) -> Result<Self, PeerError> {
+        let handle = Handle::open(group, local, directory.as_ref(), Start::Learner)?;
         Self::start(handle, state, now)
     }
 
@@ -178,7 +251,7 @@ impl<M: StateMachine> Peer<M> {
         state: M,
         now: Instant,
     ) -> Result<Self, PeerError> {
-        let handle = Handle::open(group, local, directory.as_ref(), None)?;
+        let handle = Handle::open(group, local, directory.as_ref(), Start::Reopen)?;
         Self::start(handle, state, now)
     }
 
@@ -272,8 +345,16 @@ impl<M: StateMachine> Peer<M> {
 
         let ms = u32::try_from(timeout.as_millis()).map_err(|_| PeerError::Invalid)?;
 
+        self.with_handle(|handle| handle.connect(directory.as_ref(), ms))
+    }
+
+    // These calls cannot queue application updates or outgoing packets.
+    fn with_handle<T>(
+        &mut self,
+        call: impl FnOnce(&mut Handle) -> Result<T, PeerError>,
+    ) -> Result<T, PeerError> {
         let handle = self.handle.as_mut().ok_or(PeerError::Stopped)?;
-        let result = handle.connect(directory.as_ref(), ms);
+        let result = call(handle);
         if matches!(result, Err(PeerError::Stopped)) {
             self.handle = None;
         }
@@ -304,6 +385,55 @@ impl<M: StateMachine> Peer<M> {
         command: &[u8],
     ) -> Result<LogPosition, PeerError> {
         self.run(now, |handle, ms| handle.propose(ms, term, command))
+    }
+
+    /// Ask a quorum who can vote. This replaces the previous read.
+    pub fn read_membership(
+        &mut self,
+        now: Instant,
+        term: u64,
+    ) -> Result<MembershipRead, PeerError> {
+        self.run(now, |handle, ms| handle.read_membership(ms, term))
+    }
+
+    /// Keep driving the peer on `None`. Rechecking returns the same view.
+    pub fn check_membership(
+        &mut self,
+        read: MembershipRead,
+    ) -> Result<Option<Membership>, PeerError> {
+        self.with_handle(|handle| handle.check_membership(read))
+    }
+
+    /// Catch up the learner and add it through joint consensus (Raft §6).
+    /// The leader checks the approval when it reserves the change.
+    pub fn add_voter(
+        &mut self,
+        now: Instant,
+        learner: &str,
+        expected: &Membership,
+    ) -> Result<VoterChange, PeerError> {
+        self.run(now, |handle, ms| {
+            handle.change(ms, Edit::Add, learner, expected)
+        })
+    }
+
+    /// Keep the voter running until [`Self::check_change`] returns a receipt.
+    pub fn remove_voter(
+        &mut self,
+        now: Instant,
+        voter: &str,
+        expected: &Membership,
+    ) -> Result<VoterChange, PeerError> {
+        self.run(now, |handle, ms| {
+            handle.change(ms, Edit::Remove, voter, expected)
+        })
+    }
+
+    /// Keep driving the peer on `None`. Save the receipt before the next edit.
+    /// After a timeout or [`PeerError::OutcomeUnknown`], read membership on
+    /// the current leader before deciding what to do.
+    pub fn check_change(&mut self, change: VoterChange) -> Result<Option<VoterReceipt>, PeerError> {
+        self.with_handle(|handle| handle.check_change(change))
     }
 
     /// Take all requests ready for the host transport.

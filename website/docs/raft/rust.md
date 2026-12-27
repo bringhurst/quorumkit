@@ -150,6 +150,28 @@ Each cashier changes the sign when its own voter learns of the commit.
 The launcher removes the run file when all three cashiers have printed
 the name. Dropping `peer` closes the listener and log.
 
+## Give B a vote
+
+Start with A as the sole voter. [Enroll both peers](./processes.md#give-b-a-vote)
+before opening the TLS listeners. Use `Peer::join_as_learner` on B's
+first start. Call `connect` and keep stepping B as it catches up.
+
+1. On A, start `let read = peer.read_membership(Instant::now(), term)?`
+   with the ready leader's term. Call `peer.check_membership(read)?`
+   after each step. On `Some(view)`, check `view.is_stable()` and
+   `view.voters`. The view owns its names. Keep it with the approval.
+2. Start `let change = peer.add_voter(Instant::now(), "b", &view)?`.
+   Keep stepping until `peer.check_change(change)?` gives you
+   `Some(receipt)`. Save `receipt.group` and `receipt.position`.
+   Both A and B now have to save the next sale.
+3. To go back to one voter, get a new view. Call
+   `peer.remove_voter(Instant::now(), "b", &view)?` and wait for
+   its receipt before stopping B.
+
+`PeerError::StaleMembership` calls for a fresh read and approval.
+After `PeerError::OutcomeUnknown` or a timeout, the change can still
+commit. Check membership on the current leader before continuing.
+
 ## Start your own application
 
 Try the first example in a separate crate:

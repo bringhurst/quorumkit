@@ -107,8 +107,10 @@ timeout, a lost receipt or `OutcomeUnknown`, check the current leader's
 membership before deciding what to do. A later leader can finish a joint
 change. A learner can also time out before the joint entry reaches disk.
 
-Follow the [two listeners][tls] through `Resize` or run the same change
-with [Java's replica threads](../java/membership.md).
+Follow the [two listeners][tls] through `Resize`. Try the same steps
+in [Python](./python.md#add-a-fourth-voter) or [Rust](./rust.md#give-b-a-vote).
+In Java, use `Raft.joinAsLearner()` for B and [read the voters](../java/membership.md)
+through `Leadership`. The replica threads drive Raft during the wait.
 
 ## Why keep the leader running?
 
