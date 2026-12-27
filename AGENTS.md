@@ -366,6 +366,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
   the braft build. Keep the call ticket on the sender. Use `raft_peer_c`
   to try a stale ticket after reopen and fail a snapshot publication.
   Check the installed ABI against `api/c/raft-peer-abi.txt`.
+  `peer/membership.cpp` tracks one read and one change per open voter.
+  Check the final entry after each event. A snapshot can move its index
+  before the caller asks for the receipt. Run `Resize` in `raft_peer_c`
+  to start a second attempt as the first learner times out.
   C++ callers use `raft::Peer` in `<quorumkit/raft/peer.hpp>`. Keep the
   voter on its opening thread. `Drain` applies entries before `Receive`
   returns a reply. Run `raft_peer_cpp` to break B's sign during apply,

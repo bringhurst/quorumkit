@@ -168,6 +168,141 @@ void Three(const std::filesystem::path& path) {
   assert(sign == kSale && !answer.empty());
 }
 
+// A and B run on the same test clock. Deliver one exchange at a time
+// so we can ask who votes between the two entries in Raft §6.
+void Exchange(Peer& a, Peer& b, uint64_t now) {
+  const auto calls = a.TakeRequests();
+  assert(calls.size() == 1 && calls.front().destination == "b");
+
+  const auto& call = calls.front();
+  a.Complete(call.ticket, "b", b.Receive("a", call.data, now), now);
+}
+
+void Resize(const std::filesystem::path& path) {
+  const std::vector<std::string> one{"a"}, pair{"a", "b"};
+  auto ignore = [](AppliedData) {};
+  auto a = Peer::Create({"moon", "a", path / "a", ignore, ignore}, one, 0);
+  auto b = Peer::JoinAsLearner({"moon", "b", path / "b", ignore}, 0);
+  auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  const auto term = a.GetStatus().term;
+
+  const auto first = a.ReadMembership(term, now);
+  Refuses<std::invalid_argument>([&] { (void)b.CheckMembership(first); });
+  const auto start = a.CheckMembership(first).value();
+  assert(start.group == "moon" && start.term == term && start.voters.peers == one);
+  Refuses<std::invalid_argument>([&] { (void)a.AddVoter(kSale, start, now); });
+  Refuses<std::invalid_argument>([&] { (void)a.RemoveVoter("a", start, now); });
+
+  const auto add = a.AddVoter("b", start, now);
+  Refuses<Peer::Busy>([&] { (void)a.AddVoter("c", start, now); });
+  const auto catchup = a.CheckMembership(a.ReadMembership(term, now)).value();
+  assert(catchup.voters.peers == one && catchup.target == pair);
+  Refuses<Peer::StaleMembership>([&] { (void)a.CheckMembership(first); });
+  Refuses<Peer::StaleMembership>([&] { (void)a.AddVoter("c", catchup, now); });
+  Exchange(a, b, now);
+
+  now += 100;
+  a.Tick(now);
+  Exchange(a, b, now);
+  assert(!a.CheckChange(add));
+
+  // A has written the joint entry. A quorum read appends a barrier.
+  const auto read = a.ReadMembership(term, now);
+  assert(!a.CheckMembership(read));
+  Exchange(a, b, now);
+  const auto joint = a.CheckMembership(read).value();
+  assert(joint.configuration_index == 2 && joint.applied == 3);
+  assert(joint.voters.peers == pair && joint.voters.old_peers == one && joint.target == pair);
+  assert(!a.CheckChange(add));
+  Refuses<Peer::StaleMembership>([&] { (void)a.RemoveVoter("b", joint, now); });
+
+  const auto finish = a.ReadMembership(term, now);
+  Exchange(a, b, now);
+  auto current = a.CheckMembership(finish).value();
+  assert(current.configuration_index == 4 && current.applied == 5);
+  assert(current.voters.peers == pair && current.voters.old_peers.empty() && !current.target);
+  assert(start.voters.peers == one && !start.target);
+
+  // A snapshot moves the guard. The receipt still names the final entry.
+  a.Snapshot({}, now);
+  const auto receipt = a.CheckChange(add).value();
+  assert(receipt.group == "moon" && receipt.position.term == term && receipt.position.index == 4);
+  Refuses<Peer::StaleMembership>([&] { (void)a.RemoveVoter("b", current, now); });
+  const auto after = a.ReadMembership(term, now);
+  Exchange(a, b, now);
+  current = a.CheckMembership(after).value();
+  assert(current.configuration_index == 5);
+
+  const auto remove = a.RemoveVoter("b", current, now);
+  assert(!a.CheckChange(remove));
+  Exchange(a, b, now);
+  assert(a.CheckChange(remove)->position.index == 7);
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckChange(add); });
+  Refuses<Peer::StaleMembership>([&] { (void)a.AddVoter("b", start, now); });
+  assert(a.TakeRequests().empty());
+  assert(a.Propose(term, kSale, now).index == 8 && a.GetStatus().applied == 8);
+}
+
+// Restart B with a fresh application after it installs A's snapshot.
+// Try removing A with and without B's last reply.
+void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
+  auto ignore = [](AppliedData) {};
+  std::string sign;
+  auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
+  Peer::Options learner{"moon", "b", path / "b", update, update};
+  auto a = Peer::Create({"moon", "a", path / "a", ignore, ignore}, {"a"}, 0);
+  auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  const auto term = a.GetStatus().term;
+  assert(a.Propose(term, kSale, now).index == 2);
+  a.Snapshot(kSale, now);
+
+  const auto start = a.CheckMembership(a.ReadMembership(term, now)).value();
+  auto add = a.AddVoter("b", start, now);
+  {
+    auto b = Peer::JoinAsLearner(learner, now);
+    Exchange(a, b, now);
+    now += 100;
+    a.Tick(now);
+    Exchange(a, b, now);
+    assert(sign == kSale && !a.CheckChange(add));
+  }
+
+  sign.clear();
+  auto b = Peer::Reopen(learner, now);
+  assert(sign == kSale);
+  for (int i = 0; i < 2; ++i) {
+    now += 100;
+    a.Tick(now);
+    Exchange(a, b, now);
+  }
+  assert(a.CheckChange(add)->position.index == 4);
+
+  auto read = a.ReadMembership(term, now);
+  Exchange(a, b, now);
+  const auto pair = a.CheckMembership(read).value();
+  const auto remove = a.RemoveVoter("a", pair, now);
+  Exchange(a, b, now);
+  assert(!a.CheckChange(remove));
+
+  read = a.ReadMembership(term, now);
+  assert(!a.CheckMembership(read));
+  if (lose_reply) {
+    a.Tick(now + 100);
+    a.Tick(now + 2000);
+    Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckChange(remove); });
+  } else {
+    Exchange(a, b, now);
+    const auto removed = a.CheckChange(remove).value();
+    assert(removed.position.index == 6 && removed.position.term == term);
+  }
+
+  assert(!a.GetStatus().leader_ready);
+  Refuses<Peer::StaleMembership>([&] { (void)a.CheckMembership(read); });
+  Refuses<Peer::NotLeader>([&] { (void)a.RemoveVoter("a", pair, now + 2000); });
+}
+
 void FailedSave(const std::filesystem::path& path) {
   auto update = [](AppliedData) {};
   auto a = Peer::Create({"moon", "a", path, update, update}, {"a"}, 0);
@@ -191,6 +326,7 @@ void Reentry(const std::filesystem::path& path) {
     Refuses<std::logic_error>([&] { (void)a.TakeRequests(); });
     Refuses<std::logic_error>([&] { a.Tick(now); });
     Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
+    Refuses<std::logic_error>([&] { (void)a.ReadMembership(1, now); });
   };
   assert(a.Propose(a.GetStatus().term, kSale, now).index == 2);
   Refuses<std::logic_error>([&] { a.Snapshot(kSale, now); });
@@ -206,6 +342,9 @@ int main() {
 
   One(root / "one");
   Three(root / "three");
+  Resize(root / "resize");
+  RemoveLeader(root / "remove", false);
+  RemoveLeader(root / "lost", true);
   FailedSave(root / "fault");
   Reentry(root / "reentry");
   std::filesystem::remove_all(root);

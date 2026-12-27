@@ -15,7 +15,7 @@ set_target_properties(quorumkit_raft_host quorumkit_braft_packets quorumkit_braf
   PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include("${PROJECT_SOURCE_DIR}/cmake/Exports.cmake")
-add_library(quorumkit_raft_peer SHARED peer.cpp)
+add_library(quorumkit_raft_peer SHARED membership.cpp peer.cpp)
 set_target_properties(quorumkit_raft_peer PROPERTIES EXPORT_NAME RaftPeer)
 target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
 target_compile_features(quorumkit_raft_peer INTERFACE cxx_std_20)

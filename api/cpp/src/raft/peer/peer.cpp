@@ -1,19 +1,20 @@
 #include "quorumkit/raft/peer.h"
 
 #include <algorithm>
-#include <cstring>
 #include <thread>
 #include <utility>
 
 #include "../../instance.hpp"
-#include "../peer_ids.hpp"
 #include "link.hpp"
+#include "membership.hpp"
 
 // A has just learned that B saved the sale. What can leave A now?
 // Collect the driver's updates and calls after each event. The host applies
 // the updates first, outside the native stack. See Raft, sections 5.3 and 7.
 namespace raft = quorumkit::raft;
+using raft::peer::Edit;
 using raft::peer::Endpoint;
+using raft::peer::Name;
 using raft::peer::Update;
 using Result = quorumkit_raft_peer_result;
 
@@ -22,8 +23,6 @@ namespace {
 constexpr size_t kCommand = 64 * 1024 * 1024;
 // Leave room for the route, both voter lists and the entry headers.
 constexpr size_t kPacket = kCommand + 4 * 1024 * 1024;
-
-bool Name(const char* name) { return name && name[0] && strnlen(name, 257) <= 256; }
 
 bool Valid(quorumkit_raft_bytes bytes, size_t limit) { return bytes.size <= limit && (bytes.size == 0 || bytes.data); }
 
@@ -45,6 +44,7 @@ struct quorumkit_raft_peer {
   const std::thread::id owner = std::this_thread::get_id();
   const uint64_t instance = quorumkit::NewInstance();
   Endpoint endpoint;
+  raft::peer::Membership membership;
   raft::ReplicaView view;
   uint64_t now;
   uint64_t deadline;
@@ -65,6 +65,7 @@ struct quorumkit_raft_peer {
   void Collect() {
     auto& driver = endpoint.driver();
     raft::peer::CheckDriver(driver.GetView(view));
+    membership.Observe(view);
     deadline = driver.NextDeadline().value();
 
     updates = endpoint.TakeUpdates();
@@ -92,30 +93,24 @@ Result Ready(const quorumkit_raft_peer* peer) {
   return peer->pending ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
 }
 
-Result Open(const char* group, const char* local, const char* directory, const char* const* voters, size_t count,
+enum class Start { kBootstrap, kLearner, kReopen };
+
+Result Open(const char* group, const char* local, const char* directory, Start start, quorumkit_raft_peer_names voters,
             uint64_t now, quorumkit_raft_peer** out) {
-  if (!out || !Name(group) || !Name(local) || !directory || !*directory || count > 512) {
+  if (!out || !Name(group) || !Name(local) || !directory || !*directory) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
 
   try {
     raft::ReplicaConfig config{group, local, {}};
-    if (voters) {
+    if (start == Start::kBootstrap) {
       auto& peers = config.initial_voters.peers;
-      for (size_t i = 0; i < count; ++i) {
-        if (!Name(voters[i])) {
-          return QUORUMKIT_RAFT_PEER_INVALID;
-        }
-
-        peers.emplace_back(voters[i]);
-      }
-
-      if (!raft::detail::ValidPeers(peers) || std::ranges::find(peers, local) == peers.end()) {
+      if (!raft::peer::CopyVoters(voters, peers) || std::ranges::find(peers, local) == peers.end()) {
         return QUORUMKIT_RAFT_PEER_INVALID;
       }
     }
 
-    *out = new quorumkit_raft_peer(std::move(config), directory, voters != nullptr, now);
+    *out = new quorumkit_raft_peer(std::move(config), directory, start != Start::kReopen, now);
     return QUORUMKIT_RAFT_PEER_OK;
   } catch (...) {
     return QUORUMKIT_RAFT_PEER_STOPPED;
@@ -157,6 +152,9 @@ Result Run(quorumkit_raft_peer* peer, uint64_t now, Event event) {
     if (error == std::errc::operation_not_permitted) {
       return QUORUMKIT_RAFT_PEER_NOT_LEADER;
     }
+    if (error == std::errc::operation_in_progress) {
+      return QUORUMKIT_RAFT_PEER_BUSY;
+    }
     if (error == std::errc::invalid_argument || error == std::errc::message_size || error == std::errc::bad_message ||
         error == std::errc::operation_not_supported) {
       return QUORUMKIT_RAFT_PEER_INVALID;
@@ -169,20 +167,43 @@ Result Run(quorumkit_raft_peer* peer, uint64_t now, Event event) {
   return QUORUMKIT_RAFT_PEER_STOPPED;
 }
 
+Result Change(quorumkit_raft_peer* peer, uint64_t now, const quorumkit_raft_membership* expected, Edit edit,
+              const char* name, quorumkit_raft_voter_change* out) {
+  if (!expected || !Name(name) || !out) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  const auto result = Run(peer, now, [&] {
+    if (!peer->view.leader_ready) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+
+    return peer->membership.Change(peer->endpoint.driver(), now, *expected, edit, name);
+  });
+
+  if (result == QUORUMKIT_RAFT_PEER_OK) {
+    *out = {peer->instance, peer->membership.change_number()};
+  } else if (result == QUORUMKIT_RAFT_PEER_NOT_LEADER && peer->view.leader_ready) {
+    return QUORUMKIT_RAFT_PEER_STALE;
+  }
+  return result;
+}
+
 }  // namespace
 
 Result quorumkit_raft_peer_create(const char* group, const char* local, const char* directory,
                                   const char* const* voters, size_t count, uint64_t now, quorumkit_raft_peer** out) {
-  if (!voters || !count) {
-    return QUORUMKIT_RAFT_PEER_INVALID;
-  }
+  return Open(group, local, directory, Start::kBootstrap, {voters, count}, now, out);
+}
 
-  return Open(group, local, directory, voters, count, now, out);
+Result quorumkit_raft_peer_join_as_learner(const char* group, const char* local, const char* directory, uint64_t now,
+                                           quorumkit_raft_peer** out) {
+  return Open(group, local, directory, Start::kLearner, {}, now, out);
 }
 
 Result quorumkit_raft_peer_reopen(const char* group, const char* local, const char* directory, uint64_t now,
                                   quorumkit_raft_peer** out) {
-  return Open(group, local, directory, nullptr, 0, now, out);
+  return Open(group, local, directory, Start::kReopen, {}, now, out);
 }
 
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer) { delete peer; }
@@ -261,6 +282,66 @@ Result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now, uint6
     *out = {position.term, position.index};
   }
   return result;
+}
+
+Result quorumkit_raft_peer_read_membership(quorumkit_raft_peer* peer, uint64_t now, uint64_t term,
+                                           quorumkit_raft_membership_read* out) {
+  if (!out) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  const auto result = Run(peer, now, [&] {
+    if (!peer->view.leader_ready) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+
+    return peer->membership.Read(peer->endpoint.driver(), now, term);
+  });
+
+  if (result == QUORUMKIT_RAFT_PEER_OK) {
+    *out = {peer->instance, peer->membership.read_number()};
+  }
+  return result;
+}
+
+Result quorumkit_raft_peer_check_membership(quorumkit_raft_peer* peer, quorumkit_raft_membership_read read,
+                                            quorumkit_raft_membership* out) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!out || read.instance != peer->instance) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  try {
+    return peer->membership.CheckRead(peer->endpoint.driver(), read.number, *out);
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
+Result quorumkit_raft_peer_add_voter(quorumkit_raft_peer* peer, uint64_t now, const quorumkit_raft_membership* expected,
+                                     const char* learner, quorumkit_raft_voter_change* out) {
+  return Change(peer, now, expected, Edit::kAdd, learner, out);
+}
+
+Result quorumkit_raft_peer_remove_voter(quorumkit_raft_peer* peer, uint64_t now,
+                                        const quorumkit_raft_membership* expected, const char* voter,
+                                        quorumkit_raft_voter_change* out) {
+  return Change(peer, now, expected, Edit::kRemove, voter, out);
+}
+
+Result quorumkit_raft_peer_check_change(quorumkit_raft_peer* peer, quorumkit_raft_voter_change change,
+                                        quorumkit_raft_voter_receipt* out) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!out || change.instance != peer->instance) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  return peer->membership.CheckChange(change.number, peer->endpoint.config().group_id, *out);
 }
 
 Result quorumkit_raft_peer_connect(quorumkit_raft_peer* peer, const char* directory, uint32_t timeout_ms) {
