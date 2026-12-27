@@ -62,6 +62,12 @@ public final class MoveJournal {
   /// Use one new directory per ticket under a trusted parent. Leave any failed installation for
   /// inspection. A single operator owns the directory until the run stops.
   public static FleetRun start(Path home, ApprovedPlan saved, SpareSlots slots) throws IOException {
+    return new FleetRun(slots, saved.plan(), saved.approvals(), create(home, saved));
+  }
+
+  // Install every journal before starting the first group. A simulation can stop the controller
+  // on either side of a write and leave all the replicas running.
+  static VoterMove.Progress create(Path home, ApprovedPlan saved) throws IOException {
     Files.createDirectory(home);
     var journals = new HashMap<String, MoveJournal>();
     for (int row = 0; row < saved.approvals().size(); row++) {
@@ -74,12 +80,8 @@ public final class MoveJournal {
     sync(home);
     sync(home.resolve(".."));
 
-    return new FleetRun(
-        slots,
-        saved.plan(),
-        saved.approvals(),
-        (group, stage, receipt) ->
-            Optional.ofNullable(journals.get(group)).orElseThrow().enter(stage, receipt));
+    return (group, stage, receipt) ->
+        Optional.ofNullable(journals.get(group)).orElseThrow().enter(stage, receipt);
   }
 
   private static void sync(Path directory) throws IOException {
