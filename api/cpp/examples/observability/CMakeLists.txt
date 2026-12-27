@@ -33,6 +33,8 @@ include(CTest)
 if(BUILD_TESTING)
   add_test(NAME observe_replica COMMAND observe_replica)
   add_test(NAME observe_indexes COMMAND observe_replica "${CMAKE_CURRENT_SOURCE_DIR}/raft.txt")
+  add_test(NAME observe_groups COMMAND observe_replica "${CMAKE_CURRENT_SOURCE_DIR}/groups.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/printer.txt" "${CMAKE_CURRENT_SOURCE_DIR}/reopened.txt")
   add_test(NAME observe_checkout COMMAND observe_checkout "${CMAKE_CURRENT_SOURCE_DIR}/calls.txt")
   add_test(NAME observe_io COMMAND observe_io "${CMAKE_CURRENT_SOURCE_DIR}/io.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/stalled.txt")
