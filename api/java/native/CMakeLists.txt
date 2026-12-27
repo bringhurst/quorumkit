@@ -33,6 +33,7 @@ target_link_libraries(quorumkit_java_raft PRIVATE quorumkit_raft_host)
 
 # CMake includes only the objects of direct object library dependencies.
 add_library(quorumkit_java SHARED ffi/handle.cpp)
+target_compile_features(quorumkit_java PRIVATE cxx_std_20)
 target_link_libraries(quorumkit_java PRIVATE
   quorumkit_java_abd quorumkit_java_paxos quorumkit_java_fast quorumkit_java_ring quorumkit_java_raft
 )
