@@ -23,6 +23,7 @@ const raft = section('Raft', [
       'java/learner',
       'java/move',
       'java/window',
+      'java/review',
     ]),
   ]),
   section('Driver reference', [
