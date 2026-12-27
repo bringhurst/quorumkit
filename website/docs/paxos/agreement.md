@@ -112,6 +112,22 @@ counting one row per sender gives the same quorum as looking up
 each member in the table. The host has to assemble complete replies
 from distinct voters for the same ballot.
 
+Now count the votes in one slot. C sets bit 2 for its own vote. B
+answers twice. Both replies set bit 1. The mask is `4 + 2 = 6`.
+[`learned_mask`][mask] shows that checking those bits gives the same
+answer as looking for each voter in the replies.
+
+How does C know which order B saved? B's reply names the ballot and
+slot. C looks up its own vote there. Both votes trace back to that
+one proposal. [`Delivery.hear_mask`][accepted] follows the replies
+from the saves to the learner's inbox. Run `lake build HistoryTests.Takeover`
+to see why C still needs slot one before printing slot two.
+
+Try [the driver's `LateAcceptance` test][driver-tests]. A needs three
+votes for Steve in ballot 5. A and D have voted. B's answer arrives
+for the right slot in ballot 1, when A proposed Shirley. Counting it
+would give Steve a receipt with only two votes. A waits for C.
+
 The model assumes honest peers, authentic messages, one owner per disk
 and recovery of a complete image. It allows delivery of any earlier
 saved evidence. The C++ tests compare particular runs. The host still
@@ -132,6 +148,8 @@ For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 [numbering]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/Ballot.lean
 [owner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Ballot.lean
 [prepare-table]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Prepare.lean
+[mask]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Mask.lean
+[accepted]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Accepted.lean
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Acceptor.lean
 [selection]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Selection.lean
 [agreement]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Agreement.lean

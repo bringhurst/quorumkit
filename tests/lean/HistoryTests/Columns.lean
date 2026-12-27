@@ -1,3 +1,4 @@
+import QuorumKit.Paxos.History.Accepted
 import QuorumKit.Paxos.History.FamilyRecovery
 
 /-!
@@ -13,6 +14,7 @@ namespace HistoryTests.Columns
 open QuorumKit.Paxos QuorumKit.Paxos.History.Family
 
 private def grid : Families := ⟨6, [7, 56], [9, 18, 36]⟩
+private def policy : Families.Checked := ⟨grid, by decide⟩
 private def owner (b : Ballot) : Peer := (b - 1) % 6
 private abbrev Shop := Disks String
 private def start : Shop := fun _ => {}
@@ -77,18 +79,28 @@ private theorem takeover : Run grid owner cf := by
     .vote issued 5 1 recovered _ (by decide) (.inl List.mem_cons_self) rfl
   exact .vote right 2 1 recovered _ (by decide) (.inl List.mem_cons_self) rfl
 
+-- E can hear from F twice. It still needs D for the lower floor.
+example : grid.covers grid.prepares [5, 5, 4] = false := by
+  have same := History.family_prepared_mask (voters := [5, 5, 4]) policy (by decide)
+  exact same.symm.trans rfl
+
 -- E has overwritten its old vote. Both receipts still have witnesses.
 example : ada.value = recovered.value := by
   have earlier : Chosen grid cf 1 ada := by
-    refine learned_chosen (replies := [(1, ada), (4, ada)]) ?_ (by decide)
-    intro r member
-    simp at member
-    rcases member with rfl | rfl <;> decide
+    have mask : History.replyMask [1, 4] = 18 := by decide
+    refine takeover.chosen_mask (voters := [1, 4]) policy List.mem_cons_self (by decide) ?_ ?_
+    · intro p member
+      simp at member
+      rcases member with rfl | rfl <;> exact ⟨"Ada", by decide⟩
+    · rw [mask]
+      decide
+
   have later : Chosen grid cf 1 recovered := by
     refine learned_chosen (replies := [(2, recovered), (5, recovered)]) ?_ (by decide)
     intro r member
     simp at member
     rcases member with rfl | rfl <;> decide
+
   exact takeover.agreement earlier later
 
 -- This time E saves the till before promising ballot five. What can

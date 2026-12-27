@@ -98,11 +98,23 @@ example (s : Slot) : Promise.validBatch group.peers 3 (State.project table 3 s) 
 -- A delayed accept for Shirley now meets B's higher promise.
 example : (done.logs 1).disk.accept 1 lost = none := by rfl
 
+-- A reply from the old ballot cannot turn two copies of B into a quorum.
+example : Native.chosen 3 2 2 (replyMask (supporters recovered
+    [(0, order), (1, recovered), (1, recovered)])) = false := by decide
+
+-- The first and last voters use different bits in the largest group.
+example : replyMask [0, 63, 63] = 0x8000000000000001 := by decide
+
+-- C counts its own vote and two replies from B. The mask stays at six.
 private theorem heard : Delivery group done [(2, recovered)] [] := by
-  refine .hear .empty [(1, recovered), (2, recovered)] ?_ rfl
-  intro r member
-  simp at member
-  rcases member with rfl | rfl <;> decide
+  have mask : replyMask [1, 1, 2] = 6 := by decide
+  refine Delivery.hear_mask (size := 3) (prepares := 2) (accepts := 2) (voters := [1, 1, 2])
+    .empty complete (by decide) List.mem_cons_self (by decide) ?_ ?_
+  · intro p member
+    simp at member
+    rcases member with rfl | rfl <;> exact ⟨some "", by decide⟩
+  · rw [mask]
+    decide
 
 -- Hearing slot two leaves the printer at the start of the log.
 example : ¬ ∃ v, (1, v) ∈ [(2, recovered)] := by simp

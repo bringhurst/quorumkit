@@ -122,10 +122,17 @@ private theorem second : Run rules customer done := by
 
 -- A and C have replaced their votes. The history still has both choices.
 private theorem earlier : second.drawing.Chosen steve := by
-  refine ⟨[0, 2, 3, 4], by decide, ?_⟩
-  intro p present
-  simp at present
-  rcases present with rfl | rfl | rfl | rfl <;> decide
+  let answers : List (Peer × Vote String) :=
+    [(0, steve), (1, shirley), (2, steve), (3, steve), (4, steve)]
+  have same := History.Fast.learned_mask (size := 5) (prepares := 3) (classic := 3) (fast := 4)
+    (proposal := steve) (answers := answers) (by decide) (by decide)
+
+  have mask : replyMask (supporters steve answers) = 29 := by decide
+  rw [mask] at same
+  refine second.drawing.learned_chosen (votes := answers) ?_ (same.symm.trans (by decide))
+  intro r present
+  simp [answers] at present
+  rcases present with rfl | rfl | rfl | rfl | rfl <;> decide
 
 private theorem later : second.drawing.Chosen recovered := by
   refine ⟨[0, 1, 2], by decide, ?_⟩

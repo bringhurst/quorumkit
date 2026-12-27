@@ -120,20 +120,25 @@ namespace Run
 variable (run : Run group owner logs)
 include run
 
+theorem recorded (peer : Peer) : Recorded (logs peer) := run.sound.recorded peer
+
+theorem vote_issued {peer : Peer} (vote : (s, p) ∈ (logs peer).votes) : Issued owner logs s p :=
+  (run.sound.source peer s p vote).1
+
 theorem chosen_issued (chosen : Chosen group logs s p) : Issued owner logs s p := by
   obtain ⟨peers, enough, saved⟩ := chosen
   obtain ⟨peer, present⟩ := Families.voter run.sound.valid enough
-  exact (run.sound.source peer s p (saved peer present)).1
+  exact run.vote_issued (saved peer present)
 
 theorem protects (chosen : Chosen group logs s p) : Protected logs (Issued owner logs) s p where
-  recorded := run.sound.recorded
-  source := fun peer v saved => (run.sound.source peer s v saved).1
+  recorded := run.recorded
+  source := fun _ _ saved => run.vote_issued saved
   unique := by
     intro q issued same
     have first := run.chosen_issued chosen
     unfold Issued at first issued
     rw [same] at first
-    exact congrArg Vote.value ((run.sound.recorded _).one_vote first issued same)
+    exact congrArg Vote.value ((run.recorded _).one_vote first issued same)
   overlap := by
     intro q issued _
     obtain ⟨peers, enough, voters⟩ := chosen

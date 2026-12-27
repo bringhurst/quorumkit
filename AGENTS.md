@@ -148,6 +148,13 @@ and the protocols and proofs in `lean/QuorumKit/`.
   its last voter. Wait for all pages before selecting any command.
   Follow `freeze_prepare` in `History/Prepare.lean` into `Step.freeze`.
   `History.Fast.prepared` checks the same count for both kinds of round.
+  `History/Mask.lean` checks the bits in the host's reply mask against
+  the names on the replies. Check membership before shifting. Count
+  each sender once per proposal. Try two replies from the same voter
+  in `HistoryTests.Takeover` and `HistoryTests.Columns`.
+  `History/Accepted.lean` traces each reply to the owner's vote at
+  the same ballot and slot. Run `LateAcceptance` in `paxos_cpp` to
+  deliver B's reply for Shirley while A counts votes for Steve.
   `Families.lean` names minimal prepare and accept sets with bit masks.
   `Families.intersect` finds a common voter. `History/Families.lean`
   traces a follower's vote to the owner's prepare. Both quorum rules
@@ -194,6 +201,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `HistoryTests.Fast` tries every choice of counts on five peers.
   `api/c/src/paxos/fast.c` passes the whole command to `Paxos/Native/Fast.lean`.
   `History.Fast.invite_command` checks the row returned to the host.
+  `History.Fast.learned_mask` counts only replies for the same round
+  and command. Check Steve's four votes in `HistoryTests.FastDrawing`.
   `fast_paxos_c` tries every way of hiding two of five voters.
   `api/cpp/src/paxos/fast/drawing.cpp` freezes one invitation. Follow a
   customer from `Propose` to `Cast`, `Report` and `Hear`. A restart

@@ -256,6 +256,12 @@ can hold 0 to 1,024 bytes, including zero bytes inside a name.
    command. Repeated replies set the same bit. Never add a vote for
    Shirley to Steve's mask.
 
+In the first round, ACDE set bits 0, 2, 3 and 4 for Steve. That gives
+`1 + 4 + 8 + 16 = 29`. B sets bit 1 for Shirley. [`Fast.learned_mask`][lookup]
+shows that checking Steve's mask gives the same answer as counting
+his votes in the full reports. [Try the split][replay] with
+`lake build HistoryTests.FastDrawing`.
+
 ## Cut power at the last voter in C++
 
 Link `QuorumKit::FastPaxos` and include
