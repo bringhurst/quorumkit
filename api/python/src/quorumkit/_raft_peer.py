@@ -16,6 +16,10 @@ NOT_LEADER = 3
 UNAVAILABLE = 6
 CONFIG = 7
 LISTEN = 8
+BUSY = 9
+STALE = 10
+PENDING = 11
+UNKNOWN = 12
 
 APPLY = 0
 RESTORE = 1
@@ -35,6 +39,29 @@ class Ticket(ctypes.Structure):
 
 class Position(ctypes.Structure):
     _fields_ = [("term", _word), ("index", _word)]
+
+
+class Names(ctypes.Structure):
+    _fields_ = [("names", ctypes.POINTER(_name)), ("count", ctypes.c_size_t)]
+
+    def copy(self) -> tuple[str, ...]:
+        return tuple(self.names[i].decode() for i in range(self.count))
+
+
+class Membership(ctypes.Structure):
+    _fields_ = [
+        ("group", _name),
+        ("term", _word),
+        ("applied", _word),
+        ("configuration_index", _word),
+        ("voters", Names),
+        ("old_voters", Names),
+        ("target", Names),
+    ]
+
+
+class Receipt(ctypes.Structure):
+    _fields_ = [("group", _name), ("position", Position)]
 
 
 class Effect(ctypes.Structure):
@@ -75,6 +102,7 @@ def library() -> ctypes.CDLL:
         _word,
         ctypes.POINTER(_handle),
     ]
+
     lib.quorumkit_raft_peer_reopen.argtypes = [
         _name,
         _name,
@@ -82,6 +110,10 @@ def library() -> ctypes.CDLL:
         _word,
         ctypes.POINTER(_handle),
     ]
+    lib.quorumkit_raft_peer_join_as_learner.argtypes = (
+        lib.quorumkit_raft_peer_reopen.argtypes
+    )
+
     lib.quorumkit_raft_peer_close.argtypes = [_handle]
     lib.quorumkit_raft_peer_close.restype = None
 
@@ -99,6 +131,38 @@ def library() -> ctypes.CDLL:
         Bytes,
         ctypes.POINTER(Position),
     ]
+
+    # Reads and changes have distinct Python types. Both native tickets
+    # carry the instance and attempt number by value.
+    lib.quorumkit_raft_peer_read_membership.argtypes = [
+        _handle,
+        _word,
+        _word,
+        ctypes.POINTER(Ticket),
+    ]
+    lib.quorumkit_raft_peer_check_membership.argtypes = [
+        _handle,
+        Ticket,
+        ctypes.POINTER(Membership),
+    ]
+
+    lib.quorumkit_raft_peer_add_voter.argtypes = [
+        _handle,
+        _word,
+        ctypes.POINTER(Membership),
+        _name,
+        ctypes.POINTER(Ticket),
+    ]
+    lib.quorumkit_raft_peer_remove_voter.argtypes = (
+        lib.quorumkit_raft_peer_add_voter.argtypes
+    )
+
+    lib.quorumkit_raft_peer_check_change.argtypes = [
+        _handle,
+        Ticket,
+        ctypes.POINTER(Receipt),
+    ]
+
     lib.quorumkit_raft_peer_receive.argtypes = [
         _handle,
         _word,

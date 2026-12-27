@@ -23,8 +23,10 @@ The examples run on Linux and macOS.
 ## What can I build next?
 
 [Choose a protocol](../guides.md) for the guarantee your shop needs.
-All five languages can host a Raft voter, run a Raft simulation and
-drive an ABD register. C, C++ and Java also cover Paxos and BPCon.
+All five languages can host a Raft voter, [add and remove live voters](../raft/processes.md#give-b-a-vote),
+run a Raft simulation and drive an ABD register. Raft derives each
+majority from its voter list. ABD, Paxos and BPCon use fixed groups.
+C, C++ and Java also cover Paxos and BPCon.
 [Pass the same register
 between all five languages](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
 

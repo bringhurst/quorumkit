@@ -22,7 +22,7 @@ class PeerTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.now = 10
-        self.orders = {"a": [], "b": []}
+        self.orders = {peer: [] for peer in "abcd"}
 
     def peer(self, local="a", bootstrap=None, **options):
         return raft.Peer(
@@ -133,6 +133,7 @@ class PeerTest(unittest.TestCase):
         def failed(entry):
             self.assertRaises(RuntimeError, a.close)
             self.assertRaises(RuntimeError, a.tick)
+            self.assertRaises(RuntimeError, a.read_membership, 1)
             raise ValueError("bad price")
 
         with self.peer(bootstrap=["a"], apply=failed) as a:
@@ -171,6 +172,191 @@ class PeerTest(unittest.TestCase):
 
             self.assertRaises(RuntimeError, a.snapshot, b"Steve")
             self.assertRaises(RuntimeError, a.tick)
+
+    def deliver(self, a, followers):
+        for call in a.take_requests():
+            peer = followers.get(call.destination)
+            reply = b"" if peer is None else peer.receive("a", call.data)
+            a.complete(call, call.destination, reply)
+
+        self.now += 100
+        a.tick()
+
+    def finish(self, a, followers, check, ticket):
+        for _ in range(20):
+            result = check(ticket)
+            if result is not None:
+                return result
+            self.deliver(a, followers)
+
+        self.fail(f"No answer for {ticket}")
+
+    def test_grow_to_four_and_shrink_to_one(self):
+        with (
+            self.peer(bootstrap=["a"]) as a,
+            self.peer("b", join_as_learner=True) as b,
+            self.peer("c", join_as_learner=True) as c,
+            self.peer("d", join_as_learner=True) as d,
+        ):
+            followers = {"b": b, "c": c, "d": d}
+            self.advance(a)
+            term = a.status.term
+
+            def read():
+                return self.finish(
+                    a, followers, a.check_membership, a.read_membership(term)
+                )
+
+            first = current = read()
+            self.assertEqual(
+                first, raft.Membership("moon", term, 1, 0, ("a",), (), None)
+            )
+            for name in "bcd":
+                add = a.add_voter(name, current)
+                receipt = self.finish(a, followers, a.check_change, add)
+                before, current = current, read()
+                self.assertEqual(current.voters, (*before.voters, name))
+                self.assertTrue(current.stable)
+                self.assertEqual(current.old_voters, ())
+                self.assertIsNone(current.target)
+                self.assertEqual(receipt.group, "moon")
+                self.assertEqual(
+                    receipt.position, raft.LogPosition(term, before.applied + 2)
+                )
+                self.assertEqual(
+                    current.configuration_index, receipt.position.index
+                )
+
+            # Shrinking to three still needs a majority of four
+            # for the joint entry (Raft §6).
+            remove = a.remove_voter("d", current)
+            for _ in range(4):
+                self.deliver(a, {"b": b})
+                self.assertIsNone(a.check_change(remove))
+                self.assertEqual(a.status.applied, current.applied)
+
+            del followers["d"]
+            receipt = self.finish(a, followers, a.check_change, remove)
+            self.assertEqual(receipt.position.index, current.applied + 2)
+            current = read()
+            self.assertEqual(current.voters, ("a", "b", "c"))
+
+            # A and B can now commit a sale without C or D.
+            sale = a.propose(term, b"Steve")
+            for _ in range(4):
+                self.deliver(a, {"b": b})
+            self.assertEqual(self.orders["a"], [raft.Entry(sale, b"Steve")])
+            self.assertEqual(self.orders["c"], [])
+
+            for name in "cb":
+                change = a.remove_voter(name, current)
+                receipt = self.finish(a, followers, a.check_change, change)
+                current = read()
+                self.assertNotIn(name, current.voters)
+                self.assertEqual(
+                    receipt.position.index, current.configuration_index
+                )
+
+            self.assertEqual(first.voters, current.voters)
+            self.assertRaises(
+                raft.StaleMembershipError, a.add_voter, "b", first
+            )
+            last = a.propose(term, b"Shirley")
+            self.assertEqual(self.orders["a"][-1].position, last)
+
+        self.orders["a"].clear()
+        with self.peer() as reopened:
+            self.advance(reopened)
+            self.assertTrue(reopened.status.leader_ready)
+            self.assertEqual(
+                [order.data for order in self.orders["a"]],
+                [b"Steve", b"Shirley"],
+            )
+            self.assertRaises(ValueError, reopened.check_change, change)
+
+    def test_stale_approval_and_canceled_attempt(self):
+        self.assertRaises(
+            ValueError, self.peer, "b", ["b"], join_as_learner=True
+        )
+        self.assertRaises(TypeError, self.peer, "b", join_as_learner=1)
+        with self.peer("b", join_as_learner=True) as b:
+            self.advance(b)
+            self.assertFalse(b.status.leader_ready)
+            self.assertRaises(
+                raft.NotLeaderError, b.read_membership, b.status.term
+            )
+
+        with self.peer(bootstrap=["a"]) as a, self.peer("b") as b:
+            self.advance(a)
+            term = a.status.term
+            read = a.read_membership(term)
+            start = a.check_membership(read)
+            self.assertRaises(ValueError, b.check_membership, read)
+            self.assertRaises(TypeError, a.add_voter, "b", read)
+            self.assertRaises(ValueError, a.remove_voter, "a", start)
+            self.assertRaises(ValueError, a.add_voter, "bad\0name", start)
+            self.assertRaises(ValueError, a.add_voter, "a", start)
+
+            for voters in ((), ("a", "a"), ("a",) * 513, ("a\0b",)):
+                bad = dataclasses.replace(start, voters=voters)
+                self.assertRaises(ValueError, a.add_voter, "b", bad)
+
+            bad = dataclasses.replace(start, term=1 << 64)
+            self.assertRaises(OverflowError, a.add_voter, "b", bad)
+
+            for wrong in (
+                dataclasses.replace(start, group="other"),
+                dataclasses.replace(start, term=term + 1),
+                dataclasses.replace(start, voters=("x",)),
+                dataclasses.replace(start, configuration_index=1),
+            ):
+                self.assertRaises(
+                    raft.StaleMembershipError, a.add_voter, "b", wrong
+                )
+            self.assertEqual(a.take_requests(), [])
+
+            first = a.add_voter("b", start)
+            self.assertIsNone(a.check_change(first))
+            self.assertRaises(TypeError, a.check_change, read)
+            self.assertRaises(TypeError, a.check_membership, first)
+            self.assertRaises(ValueError, b.check_change, first)
+            self.assertRaises(raft.BusyError, a.add_voter, "c", start)
+            self.assertEqual(a.check_membership(read), start)
+
+            catchup = a.check_membership(a.read_membership(term))
+            self.assertFalse(catchup.stable)
+            self.assertEqual(catchup.target, ("a", "b"))
+            self.assertRaises(
+                raft.StaleMembershipError, a.check_membership, read
+            )
+            self.assertRaises(
+                raft.StaleMembershipError, a.add_voter, "c", catchup
+            )
+
+            self.now += 10000
+            second = a.add_voter("b", start)
+            self.assertRaises(raft.OutcomeUnknownError, a.check_change, first)
+            receipt = self.finish(a, {"b": b}, a.check_change, second)
+            self.assertEqual(receipt.position, raft.LogPosition(term, 3))
+            self.assertRaises(raft.OutcomeUnknownError, a.check_change, first)
+
+            read = a.read_membership(term)
+            self.assertIsNone(a.check_membership(read))
+            pair = self.finish(a, {"b": b}, a.check_membership, read)
+            removal = a.remove_voter("a", pair)
+            pending = a.read_membership(term)
+            self.assertIsNone(a.check_membership(pending))
+
+            self.now += 100
+            a.tick()
+            self.now += 2000
+            a.tick()
+            self.assertFalse(a.status.leader_ready)
+            self.assertRaises(
+                raft.StaleMembershipError, a.check_membership, pending
+            )
+            self.assertRaises(raft.OutcomeUnknownError, a.check_change, removal)
+            self.assertRaises(raft.NotLeaderError, a.remove_voter, "a", pair)
 
     def to_b(self, a):
         b, c = a.take_requests()

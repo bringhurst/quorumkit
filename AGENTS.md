@@ -336,6 +336,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `api/rust/src/raft/peer.rs`. Keep each entry borrowed until the
   application returns. Move owned packets and tickets to the transport.
   `api/rust/tests/peer.rs` restarts B between the save and the commit.
+  `peer/native/membership.rs` copies the applied voter lists. Check
+  the promotion receipt after a snapshot moves the configuration index.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   `ReadDuringPromotion` in `driver_reads_cpp` reads the joint list with
   the final list already on disk. Follow `BeginMembershipRead` through
@@ -388,7 +390,8 @@ and the protocols and proofs in `lean/QuorumKit/`.
   For a live voter, follow `raft.Peer` in `_live.py` through
   `quorumkit_raft_peer_next`. Copy each request before the next event.
   Call the application before releasing a reply. Use `tests/test_peer.py`
-  to deliver B's old answer after A reopens.
+  to deliver B's old answer after A reopens. Run `test_grow_to_four_and_shrink_to_one`
+  to see why two votes cannot remove D from a group of four.
 - `api/python/examples/voters.py` gives the C, C++, Java, Python and
   Rust voters temporary keys and separate logs. Keep the launcher out
   of the packet path. After printing the local sign, keep serving until

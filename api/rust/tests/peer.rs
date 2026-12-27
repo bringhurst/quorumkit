@@ -253,6 +253,196 @@ fn an_error_or_panic_closes_only_the_failed_voter() -> Result<(), PeerError> {
     Ok(())
 }
 
+fn round(a: &mut Peer<Sign>, b: &mut Peer<Sign>, now: Instant) -> Result<(), PeerError> {
+    let calls = a.take_requests()?;
+    assert_eq!(calls.len(), 1);
+    let call = &calls[0];
+    assert_eq!(call.destination, "b");
+
+    let reply = b.receive(now, "a", &call.data)?;
+    a.complete(now, "b", call.ticket, &reply)
+}
+
+#[test]
+fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
+    let shop = Shop::new();
+    let mut now = Instant::now();
+    let mut a = shop.create("a", &["a"], now)?;
+    let mut b = Peer::join_as_learner("moon", "b", shop.0.join("b"), Sign::default(), now)?;
+
+    now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+
+    let read = a.read_membership(now, term)?;
+    assert!(matches!(b.check_membership(read), Err(PeerError::Invalid)));
+    let first = a.check_membership(read)?.unwrap();
+    assert_eq!(first.voters, ["a"]);
+    assert_eq!((first.applied, first.configuration_index), (1, 0));
+
+    assert!(matches!(
+        a.remove_voter(now, "a", &first),
+        Err(PeerError::Invalid)
+    ));
+    assert!(matches!(
+        a.add_voter(now, "b\0c", &first),
+        Err(PeerError::Invalid)
+    ));
+
+    let mut wrong = first.clone();
+    wrong.group = "other".into();
+    assert!(matches!(
+        a.add_voter(now, "b", &wrong),
+        Err(PeerError::StaleMembership)
+    ));
+
+    let add = a.add_voter(now, "b", &first)?;
+    assert!(matches!(
+        a.add_voter(now, "c", &first),
+        Err(PeerError::Busy)
+    ));
+    assert!(matches!(b.check_change(add), Err(PeerError::Invalid)));
+    assert_eq!(a.check_membership(read)?.as_ref(), Some(&first));
+
+    let catchup = a.read_membership(now, term)?;
+    assert!(matches!(
+        a.check_membership(read),
+        Err(PeerError::StaleMembership)
+    ));
+
+    let waiting = a.check_membership(catchup)?.unwrap();
+    assert!(!waiting.is_stable());
+    assert_eq!(waiting.voters, ["a"]);
+    assert_eq!(waiting.target.unwrap(), ["a", "b"]);
+    round(&mut a, &mut b, now)?;
+
+    now += Duration::from_millis(100);
+    a.tick(now)?;
+    round(&mut a, &mut b, now)?;
+
+    let read = a.read_membership(now, term)?;
+    assert_eq!(a.check_membership(read)?, None);
+    round(&mut a, &mut b, now)?;
+
+    let joint = a.check_membership(read)?.unwrap();
+    assert!(!joint.is_stable());
+    assert_eq!(joint.voters, ["a", "b"]);
+    assert_eq!(joint.old_voters, ["a"]);
+    assert_eq!(joint.target.as_ref(), Some(&joint.voters));
+    assert_eq!(a.check_change(add)?, None);
+    assert!(matches!(
+        a.remove_voter(now, "b", &joint),
+        Err(PeerError::StaleMembership)
+    ));
+
+    let read = a.read_membership(now, term)?;
+    round(&mut a, &mut b, now)?;
+    let pair = a.check_membership(read)?.unwrap();
+    assert!(pair.is_stable());
+    assert_eq!(pair.voters, joint.voters);
+    assert_eq!(pair.configuration_index, 4);
+    assert_eq!(pair.applied, 5);
+
+    a.snapshot(now)?;
+    let added = a.check_change(add)?.unwrap();
+    assert_eq!(added.group, "moon");
+    assert_eq!(added.position, LogPosition { term, index: 4 });
+    assert!(matches!(
+        a.remove_voter(now, "b", &pair),
+        Err(PeerError::StaleMembership)
+    ));
+
+    let read = a.read_membership(now, term)?;
+    round(&mut a, &mut b, now)?;
+    let mut current = a.check_membership(read)?.unwrap();
+    current.voters.reverse();
+
+    let remove = a.remove_voter(now, "b", &current)?;
+    assert_eq!(a.check_change(remove)?, None);
+    round(&mut a, &mut b, now)?;
+    let removed = a.check_change(remove)?.unwrap();
+    assert_eq!(removed.position, LogPosition { term, index: 7 });
+    assert!(matches!(
+        a.add_voter(now, "b", &first),
+        Err(PeerError::StaleMembership)
+    ));
+
+    let sale = a.propose(now, term, b"Steve")?;
+    assert_eq!(a.state()?.sales, [sale]);
+    drop(a);
+    drop(b);
+
+    let mut a = shop.reopen("a", now)?;
+    assert!(matches!(a.check_change(remove), Err(PeerError::Invalid)));
+    assert!(matches!(a.check_membership(read), Err(PeerError::Invalid)));
+    a.tick(a.status()?.deadline)?;
+    assert!(a.status()?.leader_ready);
+    assert_eq!(a.state()?.sales, [sale]);
+    assert_eq!(first.voters, ["a"]);
+    Ok(())
+}
+
+#[test]
+fn only_the_second_attempt_can_get_a_receipt() -> Result<(), PeerError> {
+    let shop = Shop::new();
+    let mut now = Instant::now();
+    let mut a = shop.create("a", &["a"], now)?;
+    let b = Peer::join_as_learner("moon", "b", shop.0.join("b"), Sign::default(), now)?;
+    drop(b);
+    let mut b = shop.reopen("b", now)?;
+
+    now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+
+    let read = a.read_membership(now, term)?;
+    let start = a.check_membership(read)?.unwrap();
+    let first = a.add_voter(now, "b", &start)?;
+    let lost = a.take_requests()?.pop().unwrap();
+
+    now += Duration::from_secs(10);
+    let second = a.add_voter(now, "b", &start)?;
+    assert!(matches!(
+        a.check_change(first),
+        Err(PeerError::OutcomeUnknown)
+    ));
+    round(&mut a, &mut b, now)?;
+    a.complete(now, "b", lost.ticket, &[])?;
+
+    for _ in 0..3 {
+        assert_eq!(a.check_change(second)?, None);
+        now += Duration::from_millis(100);
+        a.tick(now)?;
+        round(&mut a, &mut b, now)?;
+    }
+
+    assert!(matches!(
+        a.check_change(first),
+        Err(PeerError::OutcomeUnknown)
+    ));
+    assert_eq!(a.check_change(second)?.unwrap().position.index, 3);
+
+    let read = a.read_membership(now, term)?;
+    round(&mut a, &mut b, now)?;
+    let pair = a.check_membership(read)?.unwrap();
+    let remove = a.remove_voter(now, "a", &pair)?;
+    let pending = a.read_membership(now, term)?;
+    assert_eq!(a.check_membership(pending)?, None);
+
+    a.tick(now + Duration::from_millis(100))?;
+    a.tick(now + Duration::from_secs(3))?;
+    assert!(!a.status()?.leader_ready);
+    assert!(matches!(
+        a.check_membership(pending),
+        Err(PeerError::StaleMembership)
+    ));
+    assert!(matches!(
+        a.check_change(remove),
+        Err(PeerError::OutcomeUnknown)
+    ));
+    Ok(())
+}
+
 fn to_b(a: &mut Peer<Sign>, now: Instant) -> Result<Request, PeerError> {
     let mut calls = a.take_requests()?.into_iter();
     let b = calls.next().unwrap();
