@@ -91,7 +91,12 @@ class VoterTest(unittest.TestCase):
         self.assertEqual(result.stdout, "a: Steve\nb: Steve\nc: Steve\n")
 
     def test_stop_siblings_on_failure(self):
-        for failure in ("sys.exit(1)", "print('x' * 500000)"):
+        for failure in (
+            "sys.exit(1)",
+            "print('partial', end='')",
+            r"sys.stdout.buffer.write(b'\xff\n')",
+            "print('x' * 500000)",
+        ):
             with self.subTest(failure=failure):
                 result = self.launch(
                     "-c",
@@ -100,6 +105,20 @@ class VoterTest(unittest.TestCase):
                     + failure,
                 )
                 self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("ResourceWarning", result.stderr)
+
+    def test_wait_for_clean_exit_after_the_reports(self):
+        for failure in ("sys.exit(1)", "print('twice')"):
+            with self.subTest(failure=failure):
+                result = self.launch(
+                    "-c",
+                    "import sys\n"
+                    "print('Steve', flush=True)\n"
+                    "if sys.argv[1] == 'c': " + failure,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Voter c failed", result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertNotIn("ResourceWarning", result.stderr)
 

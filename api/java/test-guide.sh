@@ -62,9 +62,9 @@ check_processes() {
   block text "${page}" 2 > "${WORK_DIR}/expected"
   [[ -s "${WORK_DIR}/expected" ]]
 
-  python3 ../python/examples/cluster.py java --enable-native-access=ALL-UNNAMED \
-    "-Djava.library.path=${LIBRARY}" -cp "${JAR}:build/classes/java/test" \
-    "${source}" > "${WORK_DIR}/actual"
+  echo 'Running three JVMs over TLS'
+  python3 -I -Werror ../python/examples/voters.py java --enable-native-access=ALL-UNNAMED \
+    "-Djava.library.path=${LIBRARY}" -cp "${JAR}" "${source}" > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
 
@@ -166,7 +166,10 @@ main() {
   trap 'rm -rf "${WORK_DIR}"' EXIT
 
   check first-order Moon
-  check_processes
+  if grep -qx 'QUORUMKIT_BUILD_TRANSPORT:BOOL=ON' build/native/CMakeCache.txt; then
+    check_processes
+  fi
+
   check lost-leader Crash
   check two-tills Tills
   check sign Sign

@@ -134,6 +134,21 @@ per peer and 128 MiB of packet buffers. Leave room for TLS, sockets
 and the current event. A full queue can refuse a send or drop a connection.
 Run `Congestion` in the same test to see the ninth call refused.
 
+In `api/java/`, run `./gradlew build -Ptransport=true` and `./test-guide.sh`
+to start [three Java voters](../java/first-order.md#three-voters-in-separate-processes).
+Use `org.quorumkit.raft.Transport.tls(keys, timeout)` for Raft. For an ABD
+or Paxos client, use `org.quorumkit.transport.Transport.tls(keys, timeout)`
+and name the peers `0`, `1` and so on in the roster. Give each group its
+own name and each local route its own listening address. The client closes
+its route when it stops. Bind again to load new keys.
+
+For your own request and reply protocol, [bind a TLS endpoint][java-tls].
+Return a stage from the receiver and complete it when the reply is ready.
+The Java queues allow up to 1,024 calls and 128 MiB each for outgoing
+packets, requests in the receiver and replies going to callers. Finish
+receiver stages even if the caller has gone away. A late reply expires.
+
+[java-tls]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/transport/Tls.java
 [policy]: https://github.com/bringhurst/quorumkit/blob/master/AGENTS.md#require-hybrid-post-quantum-cryptography
 [transport]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/transport.h
 [round]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/transport.c

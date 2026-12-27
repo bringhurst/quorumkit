@@ -18,11 +18,10 @@ clock and a copy of the sign. They all go down if the machine loses power.
 
 ## Follow one packet
 
-For C, C++, Python and Rust, the [launcher][launcher] makes a key and a
-certificate for each voter. It gives each process four arguments: a name
-(`a`, `b` or `c`), a log directory, a TLS directory and a run file.
-The voters talk directly over loopback. The Java example uses [private
-pipes](../java/first-order.md#three-voters-in-separate-processes).
+The [launcher][launcher] makes a key and a certificate for each voter.
+It gives each process four arguments: a name (`a`, `b` or `c`), a log
+directory, a TLS directory and a run file. The voters talk directly
+over loopback. You can run a different language at each address.
 
 1. A opens a connection to B's address. Each checks the other's certificate
    against its roster. Both check the [TLS group][policy] before sending data.
@@ -48,6 +47,11 @@ In C++, call `peer.Connect(keys, std::chrono::milliseconds(500))` after
 one exchange or the next timer. Pass a shorter wait to check for other
 work. A step can apply several commands. Throw from `apply` or `restore`
 to stop the voter and drop the reply. Scope exit closes the listener.
+
+In Java, build with `./gradlew build -Ptransport=true`. Pass
+`Transport.tls(keys, Duration.ofMillis(500))` to `Raft.transport`.
+The replica runs the driver on its own thread. A second thread owns
+the TLS listener. Closing the replica releases both.
 
 In Python, use `peer.connect(keys, timeout_ms=500)` and `peer.step()`
 inside the `with` block. In Rust, call `peer.connect(keys, timeout)?` and

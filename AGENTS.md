@@ -385,11 +385,13 @@ and the protocols and proofs in `lean/QuorumKit/`.
   `quorumkit_raft_peer_next`. Copy each request before the next event.
   Call the application before releasing a reply. Use `tests/test_peer.py`
   to deliver B's old answer after A reopens.
-- `api/python/examples/voters.py` gives the C, C++, Python and Rust
-  voters temporary keys and separate logs. Keep the launcher out of the
-  packet path. Each voter drives TLS and Raft on its opening thread.
-  After printing the local sign, keep stepping until the run file goes
-  away. Check the guides against a moved SDK with both braft and TLS.
+- `api/python/examples/voters.py` gives the C, C++, Java, Python and
+  Rust voters temporary keys and separate logs. Keep the launcher out
+  of the packet path. After printing the local sign, keep serving until
+  the run file goes away. Check the guides against a moved SDK with
+  both braft and TLS. Pass the installed Java SDK and the `tests/install`
+  build directory to `tests/interop/raft/test.sh` for all ten groups
+  of three languages.
 - `compat/braft/` owns braft formats and peer behavior. `api/java/native/`
   connects the Java FFM client to the driver. Reuse the codecs and stores.
   `api/java/native/ffi/` owns the reply buffer contract. Each protocol decodes
@@ -476,6 +478,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
+  With `-Ptransport=true`, `Tls` opens a listener per registration.
+  `TlsLoop` owns the native handle. Queue sends and replies, wake the
+  owner and detach the handle before close. Run `TlsTest` to restart a
+  caller with two replies in flight. Run `./test-guide.sh` for Raft.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.

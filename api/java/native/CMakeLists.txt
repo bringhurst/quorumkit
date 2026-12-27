@@ -38,6 +38,12 @@ target_link_libraries(quorumkit_java PRIVATE
   quorumkit_java_abd quorumkit_java_paxos quorumkit_java_fast quorumkit_java_ring quorumkit_java_raft
 )
 
+# Load the optional transport by name next to the Java bridge.
+if(TARGET QuorumKit::Transport)
+  set_target_properties(quorumkit_transport PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  add_dependencies(quorumkit_java quorumkit_transport)
+endif()
+
 if(TARGET QuorumKit::BPCon)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
   set(moon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/c/bpcon")

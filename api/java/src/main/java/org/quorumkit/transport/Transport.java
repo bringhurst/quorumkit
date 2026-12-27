@@ -1,5 +1,8 @@
 package org.quorumkit.transport;
 
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.NullMarked;
 
 /// How does a reply get home? Each message carries a group and a destination. The network checks
@@ -11,6 +14,48 @@ import org.jspecify.annotations.NullMarked;
 /// packets to retry.
 @NullMarked
 public interface Transport {
+  /// Connect one numbered peer over mutual TLS. Write each peer number in decimal in the roster,
+  /// starting at `0`. The listener acknowledges queue admission with an empty transport reply.
+  /// Protocol replies travel as separate packets.
+  ///
+  /// @param directory directory with the roster, certificates and local key for [Tls]
+  /// @param timeout time per exchange, in whole milliseconds from 1 to 60000
+  /// @return a transport for one local route at a time
+  /// @throws IllegalArgumentException for an invalid path or timeout
+  static Transport tls(Path directory, Duration timeout) {
+    var link = new Tls(directory, timeout);
+
+    return new Transport() {
+      @Override
+      public Registration bind(String group, int peer, Receiver receiver) {
+        if (peer < 0) {
+          throw new IllegalArgumentException("Negative TLS peer number");
+        }
+
+        return link.bind(
+            group,
+            Integer.toString(peer),
+            (sender, packet) -> {
+              int number = Integer.parseInt(sender);
+              if (number < 0
+                  || !Integer.toString(number).equals(sender)
+                  || !receiver.receive(number, packet)) {
+                return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Packet refused"));
+              }
+              return CompletableFuture.completedFuture(new byte[0]);
+            });
+      }
+
+      @Override
+      public void send(String group, int sender, int destination, byte[] packet) {
+        if (destination >= 0) {
+          link.send(group, Integer.toString(sender), Integer.toString(destination), packet);
+        }
+      }
+    };
+  }
+
   /// Reserve one local route. Reject an existing owner.
   ///
   /// @param group name of the group that owns this route
