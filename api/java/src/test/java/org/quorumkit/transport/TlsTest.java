@@ -17,9 +17,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -30,6 +32,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
+import org.quorumkit.abd.Abd;
+import org.quorumkit.abd.Store;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.paxos.Journal;
+import org.quorumkit.paxos.Paxos;
+import org.quorumkit.raft.CommitPosition;
+import org.quorumkit.raft.Raft;
 
 /// Can an old reply complete the next sale? Leave a request at B, close A and start A again on the
 /// same port. Finish the two requests in reverse order.
@@ -351,6 +361,105 @@ class TlsTest {
       release.complete(new byte[0]);
       done.toCompletableFuture().get();
       failed(IllegalStateException.class, a.send(GROUP, A, B, new byte[0]));
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.transport", matches = "true")
+  void releaseTheStoreAfterAListenerFailure(@TempDir Path home) throws Exception {
+    var keys = enroll(home.resolve("keys"), A, B);
+    var rule = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
+    var a =
+        Raft.group(GROUP)
+            .localPeer(A)
+            .directory(home.resolve("store"))
+            .transport(org.quorumkit.raft.Transport.tls(keys.a(), WAIT));
+    var b =
+        Raft.group(GROUP)
+            .localPeer(B)
+            .directory(home.resolve("learner"))
+            .transport(org.quorumkit.raft.Transport.tls(keys.b(), WAIT));
+
+    try (var busy = new Tls(keys.a(), WAIT).bind(GROUP, A, ECHO)) {
+      var failure = assertThrows(CompletionException.class, () -> a.bootstrap(A).open(rule));
+      assertTrue(failure.toString().contains("bind"));
+    }
+
+    CommitPosition sale;
+    try (var leader = a.open(rule);
+        var learner = b.joinAsLearner().open(rule)) {
+      var term = leader.awaitLeadership(WAIT);
+      term.addVoter(B, WAIT);
+
+      sale = term.submitWithPosition(7L).position();
+      assertEquals(7L, learner.readAtLeast(sale, WAIT));
+    }
+
+    // Both voters must come back to confirm the commit after restart.
+    try (var first = a.open(rule);
+        var second = b.open(rule)) {
+      assertEquals(7L, first.readAtLeast(sale, WAIT));
+      assertEquals(7L, second.readAtLeast(sale, WAIT));
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.transport", matches = "true")
+  void numberedPeersRejectAliasesAndAcknowledgeOnlyQueuedPackets(@TempDir Path home)
+      throws Exception {
+    for (var name : List.of("01", "1")) {
+      var keys = enroll(home.resolve(name), name, "2");
+      var a = new Tls(keys.a(), WAIT);
+      var b = Transport.tls(keys.b(), WAIT);
+      var senders = new ArrayList<Integer>();
+
+      try (var client = a.bind(GROUP, name, ECHO);
+          var server =
+              b.bind(
+                  GROUP,
+                  2,
+                  (sender, packet) -> {
+                    senders.add(sender);
+                    return packet.length > 0;
+                  })) {
+        failed(IOException.class, a.send(GROUP, name, "2", new byte[0]));
+
+        var second = a.send(GROUP, name, "2", new byte[] {1});
+        if (name.equals("1")) {
+          assertArrayEquals(new byte[0], second.toCompletableFuture().get());
+        } else {
+          failed(IOException.class, second);
+        }
+      }
+
+      assertEquals(name.equals("1") ? List.of(1, 1) : List.of(), senders);
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.transport", matches = "true")
+  void closingTheSignLeavesTheOrderBookOpen(@TempDir Path home) throws Exception {
+    var doors = enroll(home.resolve("sign"), "0", "1");
+    var desks = enroll(home.resolve("till"), "0", "1");
+    var sign = Abd.singleWriter("sign", 2, 0);
+    var book = Paxos.majority("book", 2);
+    var rule = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
+    try (var orders = book.createClient(0, Journal.memory(), rule, Transport.tls(desks.a(), WAIT));
+        var other = book.createClient(1, Journal.memory(), rule, Transport.tls(desks.b(), WAIT))) {
+      try (var a =
+              sign.createClient(
+                  0, Store.inMemory(), "Moon", Codec.utf8(), Transport.tls(doors.a(), WAIT));
+          var b =
+              sign.createClient(
+                  1, Store.inMemory(), "Moon", Codec.utf8(), Transport.tls(doors.b(), WAIT));
+          var users = Executors.newVirtualThreadPerTaskExecutor()) {
+        var sale = users.submit(() -> orders.submit(3L));
+        a.write("Steve");
+        assertEquals("Steve", b.read());
+        assertEquals(3L, sale.get());
+      }
+      assertEquals(3L, other.readWithQuorum());
+      assertEquals(5L, other.submit(2L));
     }
   }
 }

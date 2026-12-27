@@ -1,7 +1,10 @@
 package org.quorumkit.raft;
 
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.transport.Tls;
 
 /// Connect replica owners with authenticated request and reply calls. Register each group and peer
 /// once. Deliver the caller's authenticated identity to the receiver. The adapter checks it against
@@ -11,6 +14,30 @@ import org.jspecify.annotations.NullMarked;
 /// to discard. The replica owns its registration and the application owns the transport.
 @NullMarked
 public interface Transport {
+  /// Connect one voter over mutual TLS. [Raft#open] binds the route after recovery. Closing the
+  /// replica releases the listener. Use a separate TLS directory for each voter.
+  ///
+  /// @param directory directory with the roster, certificates and local key for [Tls]
+  /// @param timeout time per exchange, in whole milliseconds from 1 to 60000
+  /// @return a transport for [Raft#transport]
+  /// @throws IllegalArgumentException for an invalid path or timeout
+  static Transport tls(Path directory, Duration timeout) {
+    var link = new Tls(directory, timeout);
+
+    return new Transport() {
+      @Override
+      public Registration bind(String groupId, String localPeerId, Receiver receiver) {
+        return link.bind(groupId, localPeerId, receiver::receive)::close;
+      }
+
+      @Override
+      public CompletionStage<byte[]> send(
+          String groupId, String senderId, String recipientId, byte[] request) {
+        return link.send(groupId, senderId, recipientId, request);
+      }
+    };
+  }
+
   /// Register the receiver for one local route until the registration closes.
   ///
   /// @param groupId group that owns the route

@@ -476,6 +476,10 @@ and the protocols and proofs in `lean/QuorumKit/`.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.
   Each protocol owns its wire format, admission checks and retry timer.
+  With `-Ptransport=true`, `Tls` opens a listener per registration.
+  `TlsLoop` owns the native handle. Queue sends and replies, wake the
+  owner and detach the handle before close. Run `TlsTest` to restart a
+  caller with two replies in flight. Run `./test-guide.sh` for Raft.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
