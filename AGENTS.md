@@ -140,6 +140,9 @@ proof connects its rules to the caller's contract.
   one decision slot and a slot per group. Test [placement](website/docs/storage/stores.md)
   against every legal triple. Keep [reports](website/docs/storage/exchange.md)
   separate from the decision to replace a copy.
+  Check a [slow stream](website/docs/storage/stream.md) through a reconnect.
+  [Race neighboring edits](website/docs/storage/transfer.md) with one
+  restart. Keep the map decision and the application logs separate.
   After `./test.sh`, run `python3 -B -m unittest discover -s tests/simulation/storage`.
 - `lean/QuorumKit/SWIM/Probe.lean` asks a neighbor to try a silent
   printer. [Run the probe](website/docs/swim/index.md) with the last

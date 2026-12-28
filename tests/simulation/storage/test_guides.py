@@ -30,6 +30,7 @@ class GuideTest(unittest.TestCase):
         for page, example in [
             ("ring.md", "sharding/Orders"),
             ("routes.md", "sharding/Routes"),
+            ("transfer.md", "sharding/Transfer"),
             ("seal.md", "segmented-log/Seal"),
             ("stream.md", "segmented-log/Stream"),
             ("decision.md", "atomic-commit/Decision"),

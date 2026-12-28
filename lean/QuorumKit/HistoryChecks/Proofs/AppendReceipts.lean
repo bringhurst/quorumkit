@@ -45,4 +45,17 @@ theorem conflict_iff {Position Value : Type} [DecidableEq Position] [DecidableEq
   simp [Consistent]
   grind
 
+theorem path_iff (source installed : List (Nat × Nat)) :
+    checkPath (some source) (some installed) = some true ↔ Inherits source installed := by
+  simp [checkPath, Inherits]
+
+theorem position_iff (path : List (Nat × Nat)) (log offset : Nat) :
+    checkPosition path log offset ↔ Reachable path log offset := by
+  simp [checkPosition, List.any_eq_true, Reachable, checkSeal, Sealed]
+  constructor
+  · rintro ⟨_, length, member, rfl, covered⟩
+    exact ⟨length, member, covered⟩
+  · rintro ⟨length, member, covered⟩
+    exact ⟨log, length, member, rfl, covered⟩
+
 end QuorumKit.HistoryChecks.AppendReceipts
