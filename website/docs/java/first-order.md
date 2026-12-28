@@ -174,6 +174,7 @@ under `org.quorumkit.internal`. Keep the native access flag and point
 
 - Run [the same state machine on Paxos](./two-tills.md) or [read and write one value with ABD](./doors.md).
 - [Check a signed BPCon receipt](./verify.md) with the optional OpenSSL build.
+- [Check on a silent printer](./probe.md) with SWIM.
 - [Coordinate workers](./printer.md) with sessions and fencing tokens.
 - [Time an order](./telemetry.md) and count the packets it took.
 

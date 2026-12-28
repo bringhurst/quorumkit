@@ -75,6 +75,7 @@ run `cd ../api/java && ./gradlew build -Ptransport=true && ./test-guide.sh`
 from `website/`. The script pairs `java` and `text` blocks in page order.
 Add a check for each new program. With TLS enabled, `check_processes` runs
 the second program in three JVMs and checks all three local reads.
+Add `-Pswim=true` to the Gradle build to check the [Java probe](docs/java/probe.md).
 
 To mix the five languages, [move the Java SDK](docs/how-to/package.md#will-the-java-bridge-find-the-driver)
 with TLS enabled. Build `peer_c` and `peer_cpp` from `tests/install`

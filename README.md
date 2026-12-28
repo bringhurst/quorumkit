@@ -50,7 +50,7 @@ the example again](lean/examples/bpcon/Witness.lean).
 | [Ring Paxos][ring] | Pass a vote along a route | A relay or voter can crash | One-slot unicast experiment |
 | [Zab][zab] | Deliver page edits in order | Voters can stop | Lean model of broadcast in one synchronized epoch |
 | [BPCon][bpcon] | Check a winner when voters can lie | Up to `f` faulty voters among `3f + 1` | One-slot experiment with voters and an offline verifier |
-| [SWIM][swim] | Ask a neighbor to try the printer | A message can get lost or an observer can pause | [Lean](https://quorumkit.org/docs/swim/detector), [C](https://quorumkit.org/docs/swim/c), [C++](https://quorumkit.org/docs/swim/cpp) |
+| [SWIM][swim] | Ask a neighbor to try the printer | A message can get lost or an observer can pause | [Lean](https://quorumkit.org/docs/swim/detector), [C](https://quorumkit.org/docs/swim/c), [C++](https://quorumkit.org/docs/swim/cpp), [Java](https://quorumkit.org/docs/java/probe) |
 
 ## How the pieces fit
 

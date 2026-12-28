@@ -1,6 +1,7 @@
 def nativeDir = layout.buildDirectory.dir('native').get().asFile
 def bpcon = providers.gradleProperty('bpcon').map { it.toBoolean() }.getOrElse(false)
 def transport = providers.gradleProperty('transport').map { it.toBoolean() }.getOrElse(false)
+def swim = providers.gradleProperty('swim').map { it.toBoolean() }.getOrElse(false)
 
 def configureNative = tasks.register('configureNative', Exec) {
     group = 'build'
@@ -9,7 +10,8 @@ def configureNative = tasks.register('configureNative', Exec) {
     commandLine 'cmake', '-S', 'native', '-B', nativeDir, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_INSTALL_LIBDIR=lib',
         "-DQUORUMKIT_BUILD_BPCON=${bpcon ? 'ON' : 'OFF'}",
-        "-DQUORUMKIT_BUILD_TRANSPORT=${transport ? 'ON' : 'OFF'}"
+        "-DQUORUMKIT_BUILD_TRANSPORT=${transport ? 'ON' : 'OFF'}",
+        "-DQUORUMKIT_BUILD_SWIM=${swim ? 'ON' : 'OFF'}"
 
     // A later default build must not load a library from an earlier TLS build.
     if (!transport) {
@@ -44,6 +46,8 @@ tasks.withType(Test).configureEach {
     dependsOn buildExchange
     systemProperty 'quorumkit.bpcon', bpcon
     systemProperty 'quorumkit.transport', transport
+    systemProperty 'quorumkit.swim', swim
+
     exchanges.each { property, target ->
         def program = new File(nativeDir, target)
         inputs.file program

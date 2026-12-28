@@ -31,6 +31,13 @@ class PackageTest {
   }
 
   @Test
+  void aProbeCanRunWithoutAnyVoters() throws URISyntaxException {
+    String others = "abd|bpcon|coordination|internal|machine|paxos|raft|transport";
+    checkBoundary("swim", others);
+    checkBoundary("(" + others + ")", "swim");
+  }
+
+  @Test
   void onlyTheRingCanUseRingPackets() throws URISyntaxException {
     checkBoundary("paxos(?!\\.ring\\.)", "paxos\\.ring");
   }
