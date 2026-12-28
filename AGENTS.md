@@ -165,6 +165,10 @@ proof connects its rules to the caller's contract.
   [Run the printer probe](website/docs/java/probe.md) with gossip off.
   `swim.DetectorTest` checks the ACK and the alarm. Match `NativeStep`
   to `quorumkit/swim.h` and keep the C views inside the downcall wrapper.
+  [Compare two alarms in Python](website/docs/swim/python.md). Run
+  `api/python/test.sh` with the installed library directory. Pass the
+  whole timer to `swim.Detector.timeout`. `test_swim.py` checks that
+  a late reply can bring a new report during the next probe.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.

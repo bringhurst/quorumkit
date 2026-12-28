@@ -5,16 +5,23 @@ set -euo pipefail
 
 language=${1:?Pass python or rust}
 work=${2:?Pass the test directory}
+lessons=(
+  "raft/${language}:one:1" "raft/${language}:peer:2"
+  "raft/${language}:outages:3" "raft/${language}-replay:till:1"
+  "abd/${language}:doors:1"
+)
+
 case "${language}" in
-  python) extension=py ;;
+  python)
+    extension=py
+    lessons+=("swim/python:printer:1")
+    ;;
   rust) extension=rs ;;
   *) exit 2 ;;
 esac
 
 cd "$(dirname "$0")/../.."
-for lesson in "raft/${language}:one:1" "raft/${language}:peer:2" \
-    "raft/${language}:outages:3" "raft/${language}-replay:till:1" \
-    "abd/${language}:doors:1"; do
+for lesson in "${lessons[@]}"; do
   IFS=: read -r page program number <<< "${lesson}"
   guide="website/docs/${page}.md"
 

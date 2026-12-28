@@ -30,7 +30,7 @@ fi
 ```
 
 Set `QUORUMKIT_NATIVE` to the absolute path of the trusted library
-before importing `raft` or `abd`. Keep the SDK libraries together.
+before importing `raft`, `abd` or `swim`. Keep the SDK libraries together.
 
 ## One voter on one machine
 
@@ -228,6 +228,7 @@ A failed callback stops the voter. Fix the cause before reopening.
 What if the cashier loses power between sales? [Crash the leader and
 replay the till](./python-replay.md) or [give Ada one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
 For a single value, [restart an ABD writer](../abd/python.md).
+To check on a silent printer, [run two SWIM detectors](../swim/python.md).
 
 [margin]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Configuration.lean
 [one]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/one.py

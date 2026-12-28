@@ -30,6 +30,11 @@ for program in one outages till doors; do
   diff -u "${program}.text" actual.txt
 done
 
+if [[ -f "${library}/../include/quorumkit/swim.h" ]]; then
+  "${python}" -I -Werror printer.py | tee actual.txt
+  diff -u printer.text actual.txt
+fi
+
 if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" &&
       -f "${library}/libquorumkit_transport.${suffix}" ]]; then
   "${python}" -I -Werror voters.py "${python}" -I -Werror peer.py | tee actual.txt
