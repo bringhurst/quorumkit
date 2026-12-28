@@ -92,6 +92,7 @@ printer to a new worker](../java/printer.md).
 | Can two groups move while the third has no quorum? | [Drain a host in Java](../java/window.md) |
 | Who votes after a crash during a move? | [Check the journal against a fresh read](../java/review.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |
+| Can etcd recover both name changes? | [Rebuild the log in Lean](../how-to/build-and-test.md#recover-a-stock-etcd-log) |
 
 For a second opinion on the election, compare [Raft, Viewstamped
 Replication and Zab](../protocols/logs.md). Start the clock at the

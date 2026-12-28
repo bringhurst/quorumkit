@@ -169,6 +169,41 @@ with Apache ZooKeeper's Java classes. Run `./gradlew stockZooKeeperInterop`
 to start one voter and [replay its log](../zab/index.md#replay-a-stock-zookeeper-log).
 Both checks need Elan and JDK 25.
 
+## Recover a stock etcd log
+
+What can etcd recover if its database still says Moon? Run the
+[Stock etcd interop workflow][etcd-ci] locally with Elan and Go 1.26 or
+later. Only this check needs the [etcd modules][etcd-modules].
+
+```sh
+./tests/interop/raft/etcd/test.sh
+```
+
+The [test][etcd-test] starts one stock etcd voter and a client on loopback.
+It writes `Moon` to `/moon/name`, stops the server and saves a copy of the
+key-value database. After a restart the client writes two more names.
+The first contains `Steve`, a zero byte and `月`. The second is `Shirley`.
+
+[Lean][etcd-replay] gets the first log and the new entries from etcd's
+write-ahead log. It runs the election and predicts the commit index from
+the one voter's disk. A simulated follower rejects a wrong previous term,
+receives a short batch and gets a second chance at the whole batch. It
+should need just the last entry on the retry.
+
+The test compares the term, vote, commit index and every entry with etcd's
+log. It opens two copies of the old database in turn. With the first log,
+the client still reads `Moon`. With the log rebuilt by Lean, the client
+reads all three versions at their original revisions.
+
+This checks a disk handoff for one voter. The Go test handles etcd's disk
+format. The append requests stay in Lean. Live peer traffic, snapshot
+transfer and mixed quorums are outside this test.
+
+[etcd-ci]: https://github.com/bringhurst/quorumkit/blob/master/.github/workflows/etcd.yml
+[etcd-modules]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/etcd/go.mod
+[etcd-replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/etcd/Replay.lean
+[etcd-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/etcd/stock_test.go
+
 ## Run with sanitizers
 
 Each CMake build directory has its own Lean artifacts. That lets you keep
