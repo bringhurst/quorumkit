@@ -15,11 +15,15 @@ from pathlib import Path
 from reference import Shop
 
 HERE = Path(__file__).resolve().parent
+TRIALS = {
+    "": ("crash", "quiet", "relay", "silent", "well", "cut", "pause"),
+    "pace": ("crash", "well", "cut", "pause"),
+}
 
 
-def schedules() -> list[str]:
+def schedules(policy: str = "") -> list[str]:
     cases = []
-    for name in ("crash", "quiet", "relay", "silent", "well", "cut", "pause"):
+    for name in TRIALS[policy]:
         # Skip C's offset when it has stopped. In the last two crash
         # experiments B and D each have just two candidates.
         sizes = (3, 3, 3, 3)
@@ -30,7 +34,8 @@ def schedules() -> list[str]:
 
         for offsets in product(*map(range, sizes)):
             positions = " ".join(map(str, offsets))
-            cases.append(f"swim2 {name} {positions}")
+            trial = f"{name}+{policy}" if policy else name
+            cases.append(f"swim2 {trial} {positions}")
     return cases
 
 
@@ -38,6 +43,8 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
     misses = []
     suspicions = []
     deaths = []
+    probes = 0
+    nacks = 0
     forwarded = 0
     expired = 0
     changed = 0
@@ -45,6 +52,12 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
 
     for line in lines:
         time, observer, action, *args = line.split()
+
+        if action == "probe":
+            probes += 1
+        if action in ("send", "drop") and args[2] == "nack":
+            nacks += 1
+
         if action == "result":
             if args[-1] == "miss":
                 misses.append(int(time))
@@ -71,6 +84,8 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
             "false deaths": len(deaths),
         }
         if name == "pause":
+            counts["probes"] = probes
+            counts["NACKs sent"] = nacks
             counts["local expirations"] = expired
 
             # A peer that never heard about a refutation can still be
@@ -93,7 +108,7 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
     if suspicions[0] != misses[0] or deaths[0] != misses[0] + 20:
         raise ValueError("Expected a full grace period after the first miss")
 
-    return {
+    counts = {
         "first miss (ms)": misses[0],
         "first to last suspicion (ms)": (
             suspicions[-1] - suspicions[0] if len(suspicions) == 3 else None
@@ -101,6 +116,11 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
         "local expirations": expired,
         "all see C dead (ms)": deaths[-1] if len(deaths) == 3 else None,
     }
+    if name == "crash":
+        counts["probes"] = probes
+        counts["NACKs sent"] = nacks
+
+    return counts
 
 
 def compare(case: str, index: int, expected: str, actual: str) -> None:
@@ -110,14 +130,23 @@ def compare(case: str, index: int, expected: str, actual: str) -> None:
         )
 
 
-def check(cases: list[str], trace: str, saved: str | None) -> str:
+Stats = dict[str, dict[str, Counter[int | None]]]
+PAIRS = {
+    "crash": ("all see C dead (ms)", "extra time until all see C dead (ms)"),
+    "pause": ("false deaths", "change in false deaths"),
+}
+
+
+def check(cases: list[str], trace: str, saved: str | None) -> Stats:
     lines = StringIO(trace)
     replay = StringIO(saved) if saved is not None else None
-    stats: dict[str, dict[str, Counter[int | None]]] = {}
+    stats: Stats = {}
+    baseline: dict[tuple[str, ...], int | None] = {}
 
     for case in cases:
-        _, name, *offsets = case.split()
-        prediction = Shop(name, list(map(int, offsets))).run()
+        _, trial, *offsets = case.split()
+        name, _, policy = trial.partition("+")
+        prediction = Shop(name, list(map(int, offsets)), policy).run()
         events = []
 
         for index, expected in enumerate([case, *prediction]):
@@ -129,17 +158,40 @@ def check(cases: list[str], trace: str, saved: str | None) -> str:
             if index:
                 events.append(actual)
 
-        metrics = stats.setdefault(name, defaultdict(Counter))
-        for key, value in measure(name, events).items():
-            metrics[key][value] += 1
+        counts = measure(name, events)
+        if name in PAIRS:
+            # Pair runs by the fault and all four sample offsets.
+            key = (name, *offsets)
+            metric, change = PAIRS[name]
+            value = counts[metric]
+
+            if not policy:
+                baseline[key] = value
+            else:
+                old = baseline[key]
+                counts[change] = (
+                    value - old
+                    if value is not None and old is not None
+                    else None
+                )
+
+        metrics = stats.setdefault(trial, defaultdict(Counter))
+        for label, value in counts.items():
+            metrics[label][value] += 1
 
     if next(lines, None) is not None or (
         replay is not None and next(replay, None) is not None
     ):
         raise ValueError("Extra events after the last schedule")
+    return stats
 
+
+def summary(stats: Stats, policy: str) -> str:
     result = []
     for name, metrics in stats.items():
+        if name.partition("+")[2] != policy:
+            continue
+
         result.append(name)
         for key, counts in metrics.items():
             values = sorted(n for n in counts if n is not None)
@@ -157,7 +209,7 @@ def main() -> None:
     files.add_argument("--replay", type=Path)
     args = parser.parse_args()
 
-    cases = schedules()
+    cases = [case for policy in TRIALS for case in schedules(policy)]
     saved = None
     if args.replay:
         saved = args.replay.read_bytes().decode("ascii")
@@ -182,12 +234,15 @@ def main() -> None:
     if run.returncode:
         raise SystemExit(run.stdout[-1000:])
 
-    summary = check(cases, run.stdout, saved)
-    print(summary, end="")
+    stats = check(cases, run.stdout, saved)
+    for policy in TRIALS:
+        text = summary(stats, policy)
+        print(text, end="")
 
-    guide = HERE.parents[2] / "website/docs/swim/delays.md"
-    if f"```text\n{summary}```" not in guide.read_text():
-        raise ValueError(f"Update the measurements in {guide}")
+        page = policy or "delays"
+        guide = HERE.parents[2] / f"website/docs/swim/{page}.md"
+        if f"```text\n{text}```" not in guide.read_text():
+            raise ValueError(f"Update the measurements in {guide}")
 
 
 if __name__ == "__main__":

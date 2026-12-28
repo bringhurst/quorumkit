@@ -6,7 +6,9 @@ the direct wait. Pause A and even a delivered reply can arrive too late.
 
 Use an event queue with both timeouts booked at probe start. Keep one
 ordered pair per row and a list of reports each sender has yet to send.
-See SWIM §§3.1 and 4 and the tie rules in the detector guide.
+See SWIM §§3.1 and 4 and the tie rules in the detector guide. For
+Lifeguard §IV-A, book a NACK when the helper gets the request. An ACK
+can cancel that event or reach the observer just after it.
 """
 
 from collections.abc import Callable
@@ -42,8 +44,9 @@ class Probe(NamedTuple):
     observer: int
     sequence: int
     subject: int
-    helper: int
+    helper: int | None
     start: int
+    deadline: int
     version: int
 
     def __str__(self) -> str:
@@ -63,7 +66,13 @@ def packet(
 
 
 class Shop:
-    def __init__(self, name: str, offsets: list[int]) -> None:
+    def __init__(self, name: str, offsets: list[int], policy: str = "") -> None:
+        self.paced = policy == "pace"
+        self.score = [0] * 4
+        self.next_probe = [0] * 4
+        self.waiting: set[Probe] = set()
+        self.reminders: set[Probe] = set()
+
         self.crash = name in ("crash", "quiet", "relay", "silent")
         self.cut = name == "cut"
         self.pause = name == "pause"
@@ -113,6 +122,8 @@ class Shop:
         if node == subject:
             assert report.version == old.version and report.state != ALIVE
             report = Report(node, old.version + 1, ALIVE)
+            if self.paced:
+                self.score[node] = min(self.score[node] + 1, 8)
 
         self.log(node, "refute" if node == subject else "see", report)
         self.rows[node][subject] = report
@@ -138,14 +149,31 @@ class Shop:
             if pending[item] == 3:
                 del pending[item]
 
+        self.route(src, dst, kind, probe, batch)
+
+    def nack(self, probe: Probe) -> None:
+        if probe in self.reminders:
+            assert probe.helper is not None
+            self.reminders.remove(probe)
+            self.route(probe.helper, probe.observer, "nack", probe, [])
+
+    def route(
+        self, src: int, dst: int, kind: str, probe: Probe, batch: list[Report]
+    ) -> None:
         number = self.sent
         self.sent += 1
-        raw = packet(src, dst, kind, probe, batch)
-        if (self.crash and dst == 2) or (self.cut and (src, dst) == (2, 0)):
-            self.log(src, "drop", number, dst, kind, probe, *batch, raw)
+        lost = (self.crash and dst == 2) or (self.cut and (src, dst) == (2, 0))
+        action = "drop" if lost else "send"
+
+        if kind == "nack":
+            self.log(src, action, number, dst, kind, probe)
+        else:
+            raw = packet(src, dst, kind, probe, batch)
+            self.log(src, action, number, dst, kind, probe, *batch, raw)
+
+        if lost:
             return
 
-        self.log(src, "send", number, dst, kind, probe, *batch, raw)
         receive = partial(self.receive, number, dst, src, kind, probe, batch)
         time = self.ready(dst, self.now + 1)
         heappush(self.events, Event(time, (1, number, 0), receive))
@@ -160,6 +188,11 @@ class Shop:
         batch: list[Report],
     ) -> None:
         self.log(dst, "receive", number)
+        if kind == "nack":
+            assert dst == probe.observer and src == probe.helper
+            self.waiting.discard(probe)
+            return
+
         if dst == probe.observer and self.active.get(dst) == probe:
             if kind == "ack" and src == probe.subject:
                 self.finish(probe, "direct")
@@ -174,22 +207,47 @@ class Shop:
             self.send(dst, src, "ack", probe)
         elif kind == "request":
             self.send(dst, probe.subject, "ping", probe)
+            if self.paced:
+                # Round 80% of 3 ms up to 3 ticks. Break ties by arrival.
+                self.reminders.add(probe)
+                time = self.ready(dst, self.now + 3)
+                notice = partial(self.nack, probe)
+                heappush(self.events, Event(time, (0, dst, 6 + number), notice))
+
         elif kind == "ack" and dst != probe.observer:
+            self.reminders.discard(probe)
             self.send(dst, probe.observer, "forwarded", probe)
 
     def probe(self, node: int, sample: list[int]) -> None:
+        if self.now < self.next_probe[node]:
+            return
+
         eligible = [n for n in sample if self.rows[node][n].state != DEAD]
-        subject, helper = eligible[:2]
+        if not eligible:
+            return
+
+        subject = eligible[0]
+        helper = eligible[1] if len(eligible) > 1 else None
         self.sequence[node] += 1
         version = self.rows[node][subject].version
-        p = Probe(node, self.sequence[node], subject, helper, self.now, version)
+
+        scale = 1 + self.score[node]
+        ask = self.now + 3 * scale
+        end = self.now + 10 * scale
+        self.next_probe[node] = end
+
+        p = Probe(
+            node, self.sequence[node], subject, helper, self.now, end, version
+        )
         self.active[node] = p
 
-        self.log(node, "probe", subject, helper)
+        self.log(node, "probe", *eligible[:2])
+        if self.paced:
+            self.log(node, "pace", self.score[node], ask, end)
+
         self.send(node, subject, "ping", p)
 
-        for phase, wait in enumerate((3, 10)):
-            due = self.now + wait
+        for phase, due in enumerate((ask, end)):
             timeout = partial(self.timeout, p, due)
             time = self.ready(node, due)
             heappush(self.events, Event(time, (0, node, phase), timeout))
@@ -199,7 +257,12 @@ class Shop:
             return
 
         self.log(p.observer, "timeout", p.sequence, due)
-        if self.now < p.start + 10:
+        if self.now < p.deadline:
+            if p.helper is None:
+                return
+
+            if self.paced:
+                self.waiting.add(p)
             self.send(p.observer, p.helper, "request", p)
         else:
             self.finish(p, "miss")
@@ -207,13 +270,20 @@ class Shop:
 
     def finish(self, p: Probe, outcome: str) -> None:
         del self.active[p.observer]
+        if self.paced:
+            change = 1 + int(p in self.waiting) if outcome == "miss" else -1
+            self.score[p.observer] = max(
+                0, min(8, self.score[p.observer] + change)
+            )
+            self.waiting.discard(p)
+
         self.log(
             p.observer,
             "result",
             p.sequence,
             p.subject,
             p.start,
-            p.start + 10,
+            p.deadline,
             outcome,
         )
 
@@ -223,5 +293,6 @@ class Shop:
             self.now = event.time
             event.run()
 
-        assert not self.active
+        assert not self.active and not self.waiting and not self.reminders
+        assert self.now <= 120
         return self.trace
