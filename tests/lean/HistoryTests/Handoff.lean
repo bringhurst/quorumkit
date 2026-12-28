@@ -1,4 +1,5 @@
 import HistoryTests.JointCampaign
+import QuorumKit.HistoryChecks.ReplicatedLog
 
 namespace QuorumKit.Raft.History.Changing.Examples
 
@@ -6,6 +7,12 @@ private def interruptedFinalAppend : List Event :=
   firstJoint ++ [.configure 1 102 .finish, .send 1 2 2 1, .failAppend 0 (.suffix 1), .restart 2]
 
 #guard diskLogAt 2 interruptedFinalAppend = some ([⟨1, 100⟩, ⟨1, 101⟩, ⟨1, 102⟩], 1, 3)
+
+-- Compare the committed commands at each observation in this run.
+#guard (play interruptedFinalAppend).any fun run =>
+  let readings := run.cluster.commits.zipIdx.map fun (commit, reader) =>
+    QuorumKit.HistoryChecks.ReplicatedLog.Reading.mk reader (commit.entries.map Entry.command)
+  readings.length ≥ 2 && (QuorumKit.HistoryChecks.ReplicatedLog.check readings).isNone
 
 -- The recovered configuration uses the final voters. The earlier joint
 -- commit covers the log that the writer drained before that change.

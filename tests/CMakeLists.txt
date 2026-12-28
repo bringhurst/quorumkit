@@ -208,10 +208,11 @@ if(TARGET QuorumKit::BPConC)
 endif()
 
 # Only calls and replies reach the register checker. No driver is linked.
+add_executable(abd_candidates simulation/abd/candidates.cpp)
 add_executable(abd_history simulation/abd/history_test.cpp)
 add_executable(abd_explore simulation/abd/explore.cpp)
 target_include_directories(abd_explore PRIVATE simulation/support)
-foreach(test abd_history abd_explore)
+foreach(test abd_candidates abd_history abd_explore)
   target_compile_features(${test} PRIVATE cxx_std_20)
   target_compile_options(${test} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   add_test(NAME ${test} COMMAND ${test})

@@ -1,3 +1,4 @@
+import QuorumKit.HistoryChecks.Consensus
 import QuorumKit.Paxos.History
 
 /-!
@@ -142,6 +143,10 @@ example : order.value = recovered.value := by
   have old := (earlier.sound complete).1 2 order List.mem_cons_self
   have new := (heard.sound complete).1 2 recovered List.mem_cons_self
   exact complete.execution.agreement old new
+
+-- Compare the two learners' answers after recovery.
+#guard (QuorumKit.HistoryChecks.Consensus.check [noop.value, order.value]
+  [⟨1, order.value⟩, ⟨2, recovered.value⟩]).isNone
 
 -- Both learners can announce the slot before either prints the log.
 -- C tried a no-op in slot two. The first cashier proposed the empty string.

@@ -30,6 +30,41 @@ accounts for both Ada and Bo.
    A later write must take a higher one. The order respects real time
    and explains the name on every completed read.
 
+## Can I check my own register?
+
+Start with one recording of the sign. Record its initial value and
+number the events as they happen. Keep a session ID, start position,
+operation and any reply for each call. A missing reply leaves the call
+pending. Start another session if that client resumes. Drop a refusal
+only when you know the call had no effect.
+
+Run the [C++ search](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/candidates.cpp)
+and feed its candidate orders to the [Lean example](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/history_checks/Register.lean):
+
+```sh
+./test.sh
+lake env lean --run lean/examples/history_checks/Register.lean .lake/build/smoke-cmake/register.case
+```
+
+The first line puts Ada at start 1 before Bo at start 2. Bo reads
+Steve at event 3. The order passes. Line two leaves Ada out. Bo now
+has the first step, step 0. His answer fails there. Lines three through
+six stop at event 5 when Charlie reads Moon. Try every place for Ada
+that keeps Bo before Charlie. All four orders fail. Line seven changes
+Charlie's answer to Steve. The order `[1, 2, 4]` passes.
+
+Each `register1` line gives the last event, initial bytes, calls,
+order and expected result. Fields use `|`. Write bytes as decimal
+numbers separated by commas. Use `-` for an empty value. A read ends
+in `pending` or a reply position and bytes. A write gives the bytes
+followed by `pending` or the reply position.
+
+[The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AtomicRegister.lean)
+checks one order for the decoded calls. A failure rules out that order.
+A search that stops early leaves the question open. A gap in collection
+can hide a write. The caller must check collection and decoding before
+drawing a conclusion about the register.
+
 ## What if Bo can write too?
 
 Both writers ask the doors for the largest tag. Both see zero. Ada

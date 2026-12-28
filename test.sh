@@ -9,6 +9,7 @@ lake build QuorumKit QuorumKit.ABD.History QuorumKit.Paxos.History \
   QuorumKit.Paxos.History.Fast.Native QuorumKit.Paxos.History.Fast.Reachable \
   QuorumKit.Paxos.History.Ring QuorumKit.BPCon.History.Save \
   QuorumKit.Raft.History QuorumKit.SWIM.History QuorumKit.Zab.History \
+  QuorumKit.HistoryChecks.Proofs \
   QuorumKit.Foundation.Overlap QuorumKit.Specification.Storage
 
 # leanchecker visits every built module under this prefix.
@@ -41,3 +42,7 @@ cmake -S tests -B "${OUT}" \
   -DQUORUMKIT_BUILD_SWIM="${QUORUMKIT_BUILD_SWIM:-OFF}"
 cmake --build "${OUT}" --parallel
 ctest --test-dir "${OUT}" --output-on-failure
+
+"${OUT}/abd_candidates" > "${OUT}/register.case"
+lake env lean -DwarningAsError=true --run lean/examples/history_checks/Register.lean \
+  "${OUT}/register.case"

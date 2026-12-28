@@ -1,3 +1,4 @@
+import QuorumKit.HistoryChecks.ReplicatedLog
 import QuorumKit.Zab.History
 
 /-!
@@ -70,6 +71,10 @@ private theorem printed : Run done := by
 
 example : QuorumKit.Specification.PrefixAgreement [[], ["Insert"], []] :=
   printed.prefix_agreement [1, 2, 3]
+
+-- Replay each printer's output without the votes or epoch.
+#guard (QuorumKit.HistoryChecks.ReplicatedLog.check
+  ([1, 2, 3].map fun peer => ⟨peer, done.printed peer⟩)).isNone
 
 -- A has no copy. Both witnesses must come from the other two printers.
 example : ∃ voters : Peer → Bool, QuorumKit.Foundation.hasMajority shop.voters voters ∧

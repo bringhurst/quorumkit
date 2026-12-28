@@ -44,6 +44,21 @@ structure WellFormed (calls : List (Call α)) : Prop where
   intervals : ∀ op ∈ calls, ∀ t, op.finish = some t → op.start < t
   serial : ∀ a ∈ calls, ∀ b ∈ calls, a.client = b.client → a.start < b.start → a.Precedes b
 
+/-- A start position identifies one call in the recording. -/
+theorem WellFormed.eq_of_same_start {calls : List (Call α)} (formed : WellFormed calls)
+    {first second : Call α} (firstSeen : first ∈ calls) (secondSeen : second ∈ calls)
+    (same : first.start = second.start) : first = second := by
+  obtain ⟨firstIndex, firstFits, rfl⟩ := List.mem_iff_getElem.mp firstSeen
+  obtain ⟨secondIndex, secondFits, rfl⟩ := List.mem_iff_getElem.mp secondSeen
+
+  have equal : (calls.map Call.start)[firstIndex]'(by simpa) =
+      (calls.map Call.start)[secondIndex]'(by simpa) := by
+    simpa using same
+
+  have := formed.starts.getElem_inj.mp equal
+  subst secondIndex
+  rfl
+
 /-- Read from the last preceding write, or from the initial sign when
 there is no such write. Only writes kept in the account can explain a read. -/
 def ReadsFrom (initial : α) (keep : Call α → Prop) (before : Call α → Call α → Prop)
