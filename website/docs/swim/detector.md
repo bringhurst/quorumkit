@@ -97,6 +97,9 @@ connects the same run to the probe timer and reply checks.
 refutation. The detector gives a local observation. Peers can disagree.
 A report never changes a voting group.
 
+Now [pause A for 35 ms](./delays.md). How many healthy peers will the
+shop mark dead?
+
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Detector.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Detector.lean
 [history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History/Detector.lean
