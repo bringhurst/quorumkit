@@ -106,8 +106,9 @@ In `pause` all links work. Stop A's event loop at 1 ms and wake it at
 change learned from a neighbor. Three desks marking A dead counts as
 three false deaths. Where does the fourth come from?
 
-Find `swim1 pause 2 0 0 0` in `.lake/swim.replay`. The four offsets
-belong to A through D. The trace numbers the desks 0 through 3.
+Find `swim2 pause 2 0 0 0` in `.lake/swim.replay`. The four offsets
+belong to A through D. The trace numbers the desks 0 through 3. Each
+`send` and `drop` line ends with the [packet bytes](./wire.md) in hex.
 
 | Time | What happened |
 | --- | --- |
@@ -143,10 +144,10 @@ can change the voter list.
 
 [The Lean host][shop] runs due timers in desk order, delivers queued
 packets in send order and starts new probes last. It skips probes due
-during a pause. [The Python checker][check] predicts each event with
-its own queue. [The measurement script][measure] compares the two
-traces before counting. Change one ACK in the replay file and run the
-last command again to find the first difference.
+during a pause. [The Python checker][check] predicts each event and
+packet with its own queue and encoder. [The measurement script][measure]
+compares the two traces before counting. Change one ACK in the replay
+file and run the last command again to find the first difference.
 
 [shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/Shop.lean
 [check]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/reference.py

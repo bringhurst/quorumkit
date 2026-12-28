@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from heapq import heappop, heappush
+from struct import pack
 from typing import NamedTuple
 
 NODES = range(4)
@@ -47,6 +48,18 @@ class Probe(NamedTuple):
 
     def __str__(self) -> str:
         return f"{self.observer}:1:{self.sequence}:{self.subject}"
+
+
+def packet(
+    src: int, dst: int, kind: str, p: Probe, reports: list[Report]
+) -> str:
+    tag = ("ping", "request", "ack", "forwarded").index(kind)
+    header = b"SWIM1" + pack(">QBBQ", src, tag, len(reports), dst)
+    probe = pack(">4Q", p.observer, 1, p.sequence, p.subject)
+    news = b"".join(
+        pack(">BQQ", r.state, r.subject, r.version) for r in reports
+    )
+    return (header + probe + news).hex()
 
 
 class Shop:
@@ -127,11 +140,12 @@ class Shop:
 
         number = self.sent
         self.sent += 1
+        raw = packet(src, dst, kind, probe, batch)
         if (self.crash and dst == 2) or (self.cut and (src, dst) == (2, 0)):
-            self.log(src, "drop", number, dst, kind, probe, *batch)
+            self.log(src, "drop", number, dst, kind, probe, *batch, raw)
             return
 
-        self.log(src, "send", number, dst, kind, probe, *batch)
+        self.log(src, "send", number, dst, kind, probe, *batch, raw)
         receive = partial(self.receive, number, dst, src, kind, probe, batch)
         time = self.ready(dst, self.now + 1)
         heappush(self.events, Event(time, (1, number, 0), receive))

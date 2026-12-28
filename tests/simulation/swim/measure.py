@@ -30,7 +30,7 @@ def schedules() -> list[str]:
 
         for offsets in product(*map(range, sizes)):
             positions = " ".join(map(str, offsets))
-            cases.append(f"swim1 {name} {positions}")
+            cases.append(f"swim2 {name} {positions}")
     return cases
 
 
@@ -161,11 +161,11 @@ def main() -> None:
     saved = None
     if args.replay:
         saved = args.replay.read_bytes().decode("ascii")
-        headers = [s for s in saved.splitlines() if s.startswith("swim1 ")]
+        headers = [s for s in saved.splitlines() if s.startswith("swim2 ")]
         if headers != cases:
             # Find the first bad event even if the file ends mid-run.
             check(cases, saved, None)
-            raise ValueError("Expected the full set of swim1 schedules")
+            raise ValueError("Expected the full set of swim2 schedules")
         cases = headers
 
     command = ["lake", "env", "lean", "-DwarningAsError=true", "--run"]
