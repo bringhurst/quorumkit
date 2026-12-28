@@ -37,6 +37,14 @@ target_compile_options(abd_peer PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(abd_peer PRIVATE QuorumKit::AbdC)
 add_test(NAME abd_peer COMMAND abd_peer)
 
+if(TARGET QuorumKit::SwimC)
+  add_executable(swim_c c/swim/detector.c)
+  target_compile_features(swim_c PRIVATE c_std_11)
+  target_compile_options(swim_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(swim_c PRIVATE QuorumKit::SwimC Threads::Threads)
+  add_test(NAME swim_c COMMAND swim_c)
+endif()
+
 if(TARGET QuorumKit::BPConC)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
   add_executable(bpcon_pair c/bpcon/pair.c)
@@ -125,7 +133,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
   add_test(NAME native_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../api/c/abi.txt" "-DLIBRARY=$<TARGET_FILE:quorumkit_native>"
-    "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
+    "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" "-DSWIM=$<TARGET_EXISTS:QuorumKit::SwimC>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_abi.cmake")
 endif()
 
 add_executable(abd_cpp cpp/abd/register_test.cpp)

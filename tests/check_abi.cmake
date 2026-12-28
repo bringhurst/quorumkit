@@ -1,9 +1,13 @@
 file(STRINGS "${ABI}" expected)
-if(BPCON)
-  get_filename_component(directory "${ABI}" DIRECTORY)
-  file(STRINGS "${directory}/bpcon-abi.txt" bpcon_symbols)
-  list(APPEND expected ${bpcon_symbols})
-endif()
+get_filename_component(directory "${ABI}" DIRECTORY)
+
+foreach(option BPCON SWIM)
+  if(${option})
+    string(TOLOWER "${option}" protocol)
+    file(STRINGS "${directory}/${protocol}-abi.txt" symbols)
+    list(APPEND expected ${symbols})
+  endif()
+endforeach()
 
 if(APPLE)
   list(TRANSFORM expected PREPEND "_")

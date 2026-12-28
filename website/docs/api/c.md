@@ -227,6 +227,9 @@ restart. Stop if recovery fails.
 Can B vote twice after a restart? [Run the vote](../raft/vote.md) and
 try giving B the wrong term and vote.
 
+Is the printer down? [Run two SWIM detectors in C](../swim/c.md) and
+check how late the observer ran its timer.
+
 [examples]: https://github.com/bringhurst/quorumkit/tree/master/api/c/examples/raft
 [moon]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/moon.c
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/c/examples/raft/peer.c

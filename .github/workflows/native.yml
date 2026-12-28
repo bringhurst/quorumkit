@@ -14,6 +14,7 @@ permissions:
 
 env:
   QUORUMKIT_BUILD_BPCON: 'ON'
+  QUORUMKIT_BUILD_SWIM: 'ON'
 
 jobs:
   native:
@@ -47,14 +48,14 @@ jobs:
           name: swim-replay
           path: swim.replay
           if-no-files-found: ignore
-      - run: cmake -S . -B build -DBUILD_TESTING=OFF -DQUORUMKIT_BUILD_BPCON=ON
+      - run: cmake -S . -B build -DBUILD_TESTING=OFF -DQUORUMKIT_BUILD_BPCON=ON -DQUORUMKIT_BUILD_SWIM=ON
       - run: cmake --build build --parallel
       - name: Install and link from a new prefix
         run: |
           prefix="$RUNNER_TEMP/quorumkit-installed"
           cmake --install build --prefix "$RUNNER_TEMP/quorumkit-stage"
           mv "$RUNNER_TEMP/quorumkit-stage" "$prefix"
-          cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON
+          cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON -DTEST_SWIM=ON
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
       - name: Run the Raft shop and ABD sign from the packaged Rust crate

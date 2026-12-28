@@ -32,6 +32,13 @@ def Health.rank : Health → Nat
   | .dead => 2
   | .left => 3
 
+def Health.ofRank : Nat → Option Health
+  | 0 => some .alive
+  | 1 => some .suspect
+  | 2 => some .dead
+  | 3 => some .left
+  | _ => none
+
 structure Report where
   subject : Node
   incarnation : Nat

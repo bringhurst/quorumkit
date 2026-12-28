@@ -154,6 +154,10 @@ proof connects its rules to the caller's contract.
   `SWIM/Wire.lean` checks the sender on each hop. Follow `delivery`
   in `SWIM/History/Wire.lean` back to `Detector.step`. Check every send
   against the Python encoder, including packets lost in the simulation.
+  `QUORUMKIT_BUILD_SWIM=ON ./test.sh` links the `SWIMNative` archive.
+  Follow [the printer in C](website/docs/swim/c.md) through `SWIM/Native.lean`.
+  `accepted` in `SWIM/History/Native.lean` checks one step. `swim_c`
+  tries a short ACK and reads the old timers after each refusal.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.
