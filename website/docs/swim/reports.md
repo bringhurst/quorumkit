@@ -1,0 +1,94 @@
+---
+sidebar_label: Suspicion and refutation
+description: Run a SWIM suspicion timer in Lean. Let the printer answer, then lose the answer and see what A reports.
+---
+
+# Can C stop A's timer?
+
+SWIM gives a silent peer time to answer a suspicion. This helps when
+packets get lost or a busy printer falls behind. Only C can raise its
+own *incarnation*, the number that orders reports about C.
+
+## Give C another 20 ms
+
+The [probe](./index.md) ends at 10 ms. A heard nothing from C or B.
+A starts a 20 ms timer and tells C about the miss. What happens to
+that timer if C's answer gets back in 4 ms?
+
+Run [the example][example] from the [checkout root](../how-to/build-and-test.md):
+
+```sh
+lake build QuorumKit.SWIM
+lake env lean --run lean/examples/swim/Reports.lean
+```
+
+```text
+10 ms: A suspects C at incarnation 0
+14 ms: A hears from C at incarnation 1
+30 ms: Without that answer, A marks C dead
+```
+
+The last two lines show two runs from the same miss. In the first,
+C receives the suspicion and calls `Owner.refute`. C announces that
+it's alive at incarnation 1. A gets the news at 14 ms. Try firing the
+old alarm at 30 ms. A ignores it.
+
+In the second run, drop C's answer. A's alarm fires. A marks C dead
+at incarnation 0. The printer can still be running. If the answer
+arrives at 31 ms, A marks C alive at incarnation 1.
+
+## Which report wins?
+
+A keeps [one row][rules] for C. Compare reports about the same node.
+The higher incarnation wins. Break ties in this order, strongest first:
+
+| State | Who can start the report? | How should A's host respond? |
+| --- | --- | --- |
+| `left` | C on an orderly shutdown | Stop probing C and keep the row. |
+| `dead` | An observer whose suspicion expired | Stop probing C and keep the row. |
+| `suspect` | An observer that missed C | Keep probing C. Start a local timer on the first suspicion. |
+| `alive` | C on joining or refuting a report | Make C a probe target. |
+
+A duplicate keeps the original time. B can relay A's suspicion.
+B starts its own timer when it first learns of the suspicion. Each
+observer uses a local monotone clock. The clocks need no common origin.
+
+Remember C's incarnation when starting a probe. Pass it with the
+result to `View.observe`. If A heard about 1 during a probe of 0, a
+miss on that probe tells A nothing about 1. A plain ACK answers one
+probe. Refuting a suspicion takes a new incarnation.
+
+## What if C leaves?
+
+Call `Owner.leave` before an orderly shutdown. C can no longer refute
+reports. Give a returning printer a fresh node ID, even at the same
+address. Do the same after a crash. The host checks discovery records
+and authenticates peers. The rules assume honest senders and relays.
+
+Keep the last row for each departed node. Even a leave that arrives
+before the join creates a row. Delay can be arbitrarily long. To discard
+that row, first make sure the host will reject every future report for
+that ID, including old copies on other nodes. A timeout cannot do that.
+
+## What do the proofs cover?
+
+[The proofs][history] follow a single observer. `merge_order` swaps two
+deliveries and checks the final report. `Seen.stale` follows any later
+sequence of probes, reports and timers. Once A hears 1, no input for 0
+can change the row. [The tests][tests] put two alarms at the same time
+and deliver a leave to a replacement printer.
+
+The example passes the reports by hand. A timer needs the host to run
+it. Peers can disagree about C. A report gives no authority to change
+[who votes](../protocols/membership.md#4-whose-vote-counts).
+
+The suspicion rule comes from [SWIM §4.2][swim]. We follow
+[Lifeguard §III, note 3][lifeguard] in letting C refute both `suspect`
+and `dead`. QuorumKit adds the tie rule for `left`.
+
+[example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Reports.lean
+[rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Reports.lean
+[history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History/Reports.lean
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/SWIMReports.lean
+[swim]: https://www.cs.cornell.edu/projects/Quicksilver/public_pdfs/SWIM.pdf
+[lifeguard]: https://arxiv.org/abs/1707.00788

@@ -25,6 +25,7 @@ lake env lean -DwarningAsError=true lean/examples/paxos/Drawing.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Grid.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Fast.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Probe.lean
+lake env lean -DwarningAsError=true --run lean/examples/swim/Reports.lean
 lake env lean -DwarningAsError=true --run lean/examples/zab/Printer.lean
 lake env lean -DwarningAsError=true lean/examples/recipes/Revision.lean
 

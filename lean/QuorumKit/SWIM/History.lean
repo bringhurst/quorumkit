@@ -1,4 +1,5 @@
 import QuorumKit.SWIM
+import QuorumKit.SWIM.History.Reports
 
 /-!
 # Which timer can report a miss?
