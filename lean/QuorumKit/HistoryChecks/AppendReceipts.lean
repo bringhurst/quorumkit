@@ -1,0 +1,71 @@
+/-!
+# Was the last copy ready when the writer issued the receipt?
+
+Cut the ACK tape at issue. Later saves can make every final list agree.
+Keep a hole in that tape separate from a complete tape with no ACK
+from the last disk. Check the read and the seal independently.
+-/
+
+namespace QuorumKit.HistoryChecks.AppendReceipts
+
+structure Stream where
+  segment : Nat
+  generation : Nat
+  deriving DecidableEq, Repr
+
+structure Ack where
+  stream : Stream
+  copy : Nat
+  length : Nat
+  deriving DecidableEq, Repr
+
+structure Issue where
+  stream : Stream
+  copies : List Nat
+  offset : Nat
+  received : List Ack
+  gap : Bool := false
+  deriving DecidableEq, Repr
+
+inductive Result where
+  | pass | malformed | missing
+  | behind (copy length : Nat)
+  deriving DecidableEq, Repr
+
+/-- Reordered or repeated messages cannot lower the durable count.
+The host records authenticated ACKs received by this writer. -/
+def Issue.durable (issue : Issue) (copy : Nat) : Nat :=
+  issue.received.foldl (fun count reply =>
+    if reply.stream = issue.stream ∧ reply.copy = copy then max count reply.length else count) 0
+
+def Issue.valid (issue : Issue) : Bool := decide (issue.copies ≠ [] ∧ issue.copies.Nodup)
+
+def checkIssue (issue : Issue) : Result :=
+  if !issue.valid then .malformed
+  else if issue.gap then .missing
+  else match issue.copies.find? (fun copy => issue.durable copy ≤ issue.offset) with
+    | some copy => .behind copy (issue.durable copy)
+    | none => .pass
+
+def checkSeal (offset length : Nat) : Bool := decide (offset < length)
+
+/-- A short read leaves the sale unseen. A covering read must match. -/
+def checkRead {Value : Type} [DecidableEq Value] (offset : Nat) (expected : Value)
+    (records : List Value) : Option Bool :=
+  records[offset]?.map (· == expected)
+
+structure Sale (Position Value : Type) where
+  order : Nat
+  position : Position
+  value : Value
+  deriving Repr, DecidableEq
+
+/-- Resolve the original positions through the committed lineage first. -/
+def conflict {Position Value : Type} [DecidableEq Position] [DecidableEq Value]
+    (sales : List (Sale Position Value)) : Option (Sale Position Value × Sale Position Value) :=
+  sales.findSome? fun first => sales.findSome? fun second =>
+    if (first.order = second.order ∨ first.position = second.position) ∧ first ≠ second then
+      some (first, second)
+    else none
+
+end QuorumKit.HistoryChecks.AppendReceipts

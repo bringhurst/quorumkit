@@ -30,6 +30,7 @@ class GuideTest(unittest.TestCase):
         for page, example in [
             ("ring.md", "sharding/Orders"),
             ("routes.md", "sharding/Routes"),
+            ("seal.md", "segmented-log/Seal"),
         ]:
             with self.subTest(page=page):
                 self.check_output(
