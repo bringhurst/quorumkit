@@ -587,6 +587,10 @@ proof connects its rules to the caller's contract.
   gives a suspect route five extra milliseconds per packet. Repeated
   misses share one 100 ms window. Check both trips of the read and
   the votes behind each sale.
+  With `-Pswim=true`, `shop.ProbeNetwork` runs one detector per desk.
+  Keep its packet queue and rate limits separate from the voters.
+  Run `shop.ProbeTest` to fill the queue during a Raft write and
+  compare the printer's receipt and restart time with a quiet run.
 
 ## Require hybrid post-quantum cryptography
 

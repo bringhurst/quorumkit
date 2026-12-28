@@ -12,12 +12,14 @@ import static org.quorumkit.shop.ShopLinks.Desk.E;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -37,6 +39,9 @@ import org.quorumkit.raft.ShopClock;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.shop.ShopLinks.Desk;
 import org.quorumkit.shop.ShopLinks.Feed;
+import org.quorumkit.shop.ShopLinks.Link;
+import org.quorumkit.swim.Report.Health;
+import org.quorumkit.swim.Step.Outcome;
 
 /// A and B can reach each other. Can they sell an order? Can Bo read the sign? Run both drivers on
 /// the same links. The host tries responsive peers first and sends to the rest on a timer.
@@ -270,6 +275,193 @@ final class HintTest {
     assertEquals(1, writes.size());
     assertEquals(List.of(answer), answers);
     tills.forEach(till -> assertEquals(8L, till.readLocal()));
+  }
+
+  // Let each desk check every other desk once. The detector stops sampling after the first
+  // split. The clients keep trying every voter through the repair.
+  private void checkSplit(ProbeNetwork probes, Set<Desk> side) {
+    if (!side.equals(Set.of(A, B))) {
+      return;
+    }
+
+    var cuts = new HashSet<Link>();
+    for (var from : seats) {
+      for (var to : seats) {
+        var link = new Link(from, to);
+        if (ShopLinks.cut(link, side)) {
+          cuts.add(link);
+        }
+      }
+    }
+
+    probes.cut(cuts);
+    for (int offset = 1; offset < seats.size(); offset++) {
+      for (int i = 0; i < seats.size(); i++) {
+        probes.probe(seats.get(i), seats.get((i + offset) % seats.size()));
+      }
+
+      clock.advance(10);
+    }
+
+    clock.advance(50);
+    assertEquals(0, probes.full());
+    assertEquals(0, probes.throttled());
+    assertEquals(seats.size() * (seats.size() - 1), probes.rows().size());
+    probes
+        .rows()
+        .forEach((link, row) ->
+            assertEquals(cuts.contains(link) ? Health.DEAD : Health.ALIVE, row.report().state()));
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
+  void eachPairDeclaresTheOtherDead() throws IOException {
+    try (var probes = new ProbeNetwork(clock, FOUR, links::observe)) {
+      pairs(side -> checkSplit(probes, side));
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
+  void aPreparedPairStillHasTwoVotes() throws IOException {
+    try (var probes = new ProbeNetwork(clock, FIVE, links::observe)) {
+      flexible(side -> checkSplit(probes, side));
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
+  void bothDesksRefuteDuringTheDataOutage() throws IOException {
+    try (var probes = new ProbeNetwork(clock, PAIR, links::observe)) {
+      routes(
+          side -> {
+            boolean lost = !side.isEmpty();
+            probes.cut(lost ? Set.of(new Link(A, C), new Link(C, A)) : Set.of());
+            probes.probe(A, C);
+            probes.probe(C, A);
+            clock.advance(10);
+
+            probes
+                .rows()
+                .values()
+                .forEach(row -> {
+                  assertEquals(lost ? Health.SUSPECT : Health.ALIVE, row.report().state());
+                  assertEquals(lost ? 0 : 1, row.report().incarnation());
+                });
+          },
+          12,
+          2);
+
+      assertEquals(
+          List.of(Outcome.MISSED, Outcome.MISSED, Outcome.DIRECT, Outcome.DIRECT),
+          probes.results().stream().map(result -> result.outcome()).toList());
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
+  void cRefutesWhileTheSaleIsWaiting() throws IOException {
+    open(Paxos.majority("orders", 2), PAIR);
+    var ac = new Link(A, C);
+
+    try (var probes = new ProbeNetwork(clock, PAIR, links::observe)) {
+      // Cut the link with the first ping in flight. Repair it before the next probe.
+      probes.probe(A, C);
+      probes.cut(Set.of(ac));
+      clock.advance(10);
+      assertEquals(Health.SUSPECT, probes.view(ac).report().state());
+
+      orders(0, tills.getFirst().submit(3L));
+      probes.cut(Set.of());
+      probes.probe(A, C);
+      clock.advance(2);
+      assertEquals(Health.ALIVE, probes.view(ac).report().state());
+      assertEquals(1, probes.view(ac).report().incarnation());
+
+      // The new name takes the fast route. The sale keeps its original send time.
+      var change = doors.getFirst().beginWrite("Steve");
+      sign(0, change);
+      clock.advance(2);
+      assertEquals(change.started().orElseThrow(), writes.getFirst().request());
+      clock.advance(2);
+      assertTrue(sales.isEmpty());
+
+      clock.advance(1);
+      assertEquals(List.of(new Step.Applied<>(1, 3L, 3L)), sales);
+      clock.advance(100);
+      assertEquals(1, sales.size());
+      assertEquals(1, writes.size());
+      assertEquals(Health.ALIVE, probes.view(ac).report().state());
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
+  void aWakesWithTwoAlarmsAndALateReply() throws IOException {
+    open(Paxos.majority("orders", 2), PAIR);
+    var ab = new Link(A, B);
+    var ac = new Link(A, C);
+    var ad = new Link(A, D);
+
+    try (var probes = new ProbeNetwork(clock, FOUR, links::observe)) {
+      probes.cut(Set.of(ab, ac));
+      probes.probe(A, B);
+      clock.advance(10);
+      probes.probe(A, C);
+      clock.advance(10);
+
+      // D sends the ACK at 121 ms. A sleeps through both alarms and the whole helper window.
+      probes.probe(A, D, B);
+      clock.advance(1);
+      probes.pause(A, 60);
+      assertThrows(IllegalStateException.class, () -> probes.probe(A, D));
+      clock.advance(59);
+      assertEquals(2, probes.results().size());
+      assertEquals(Health.SUSPECT, probes.view(ac).report().state());
+
+      clock.advance(1);
+      var late = probes.results().getLast();
+      assertEquals(130, late.deadline());
+      assertEquals(181, late.observedAt());
+      assertEquals(Outcome.MISSED, late.outcome());
+      assertEquals(Health.SUSPECT, probes.view(ad).report().state());
+      for (var link : List.of(ab, ac)) {
+        var row = probes.view(link);
+        assertEquals(181, row.observedAt());
+        assertEquals(Health.DEAD, row.report().state());
+      }
+
+      // A's packets to C take six milliseconds. C can answer in one.
+      orders(0, tills.getFirst().submit(3L));
+      var change = doors.getFirst().beginWrite("Steve");
+      sign(0, change);
+      clock.advance(6);
+      assertTrue(sales.isEmpty());
+      assertTrue(writes.isEmpty());
+
+      clock.advance(1);
+      assertEquals(new Step.Applied<>(1, 3L, 3L), sales.getFirst());
+      assertEquals(change.started().orElseThrow(), writes.getFirst().request());
+
+      // A first suspected C at 120 ms. Marking C dead cannot extend the delay past 220 ms.
+      clock.advance(32);
+      orders(0, tills.getFirst().submit(2L));
+      sign(1, doors.getLast().beginRead());
+      clock.advance(2);
+      assertEquals(new Step.Applied<>(2, 2L, 5L), sales.getLast());
+      assertTrue(answers.isEmpty());
+
+      clock.advance(2);
+      assertEquals("Steve", answers.getFirst().value());
+      assertEquals(writes.getFirst().tag(), answers.getFirst().tag());
+
+      clock.advance(100);
+      assertEquals(3, probes.results().size());
+      assertEquals(2, sales.size());
+      assertEquals(1, writes.size());
+      assertEquals(1, answers.size());
+      tills.forEach(till -> assertEquals(5L, till.readLocal()));
+    }
   }
 
   @Test
