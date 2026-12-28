@@ -147,6 +147,9 @@ proof connects its rules to the caller's contract.
   [the detector example](website/docs/swim/detector.md). Open
   `SWIM/History/Detector.lean`. `Session.sample` finds the incarnation
   A saw at probe start. `Session.spread` counts sends to both helpers.
+  [Measure a pause](website/docs/swim/delays.md) with four detectors.
+  Keep `tests/simulation/swim/reference.py` independent of `Shop.lean`.
+  Check each event before counting misses and false alarms.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.

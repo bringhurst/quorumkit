@@ -36,6 +36,17 @@ jobs:
           path: .lake/build/smoke-cmake/**/*.replay
           include-hidden-files: true
           if-no-files-found: ignore
+      - name: Measure SWIM delays and replay the schedules
+        run: |
+          python3 tests/simulation/swim/measure.py --record swim.replay
+          python3 tests/simulation/swim/measure.py --replay swim.replay
+      - name: Save the SWIM trace
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: swim-replay
+          path: swim.replay
+          if-no-files-found: ignore
       - run: cmake -S . -B build -DBUILD_TESTING=OFF -DQUORUMKIT_BUILD_BPCON=ON
       - run: cmake --build build --parallel
       - name: Install and link from a new prefix
