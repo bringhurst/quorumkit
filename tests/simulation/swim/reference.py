@@ -8,13 +8,16 @@ Use an event queue with both timeouts booked at probe start. Keep one
 ordered pair per row and a list of reports each sender has yet to send.
 See SWIM §§3.1 and 4 and the tie rules in the detector guide. For
 Lifeguard §IV-A, book a NACK when the helper gets the request. An ACK
-can cancel that event or reach the observer just after it.
+can cancel that event or reach the observer just after it. For §IV-B,
+keep each desk's first observation time. Compute the logarithmic delay
+from the set of desks that missed the same incarnation.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from heapq import heappop, heappush
+from math import ceil, log
 from struct import pack
 from typing import NamedTuple
 
@@ -65,8 +68,22 @@ def packet(
     return (header + probe + news).hex()
 
 
+@dataclass
+class Suspicion:
+    started: int
+    sends: dict[int, int] = field(default_factory=dict)
+
+    def due(self) -> int:
+        origins = len(self.sends)
+        assert 1 <= origins <= 3
+        return self.started + ceil(40 - 20 * log(origins, 3))
+
+
 class Shop:
     def __init__(self, name: str, offsets: list[int], policy: str = "") -> None:
+        self.confirming = policy == "confirm"
+        self.suspicions: dict[tuple[int, Report], Suspicion] = {}
+
         self.paced = policy == "pace"
         self.score = [0] * 4
         self.next_probe = [0] * 4
@@ -130,35 +147,84 @@ class Shop:
         self.news[node].pop(old, None)
         self.news[node][report] = 0
 
+        self.suspicions.pop((node, old), None)
         if report.state == SUSPECT:
-            due = self.now + 20
-            alarm = partial(self.expire, node, report, due)
-            time = self.ready(node, due)
-            heappush(self.events, Event(time, (0, node, subject + 2), alarm))
+            if self.confirming:
+                self.suspicions[node, report] = Suspicion(self.now)
+            else:
+                self.schedule(node, report, self.now + 20)
+
+    def schedule(self, node: int, report: Report, due: int) -> None:
+        alarm = partial(self.expire, node, report, due)
+        time = self.ready(node, due)
+        heappush(self.events, Event(time, (0, node, report.subject + 2), alarm))
+
+    def confirm(self, node: int, claims: dict[Report, int]) -> None:
+        # Count an origin once. A refutation retires the old set.
+        pending = []
+        for report, source in sorted(claims.items()):
+            current = self.suspicions.get((node, report))
+            if not current or source in current.sends:
+                continue
+
+            current.sends[source] = 0
+            due = current.due()
+            if due <= self.now:
+                self.expire(node, report, due)
+            else:
+                pending.append((report, due))
+
+        for report, due in pending:
+            self.log(node, "watch", report.subject, report.version, due)
+            self.schedule(node, report, due)
 
     def expire(self, node: int, report: Report, due: int) -> None:
         if self.rows[node][report.subject] == report:
+            if self.confirming and self.suspicions[node, report].due() != due:
+                return
+
             self.log(node, "alarm", report.subject, report.version, due)
             self.learn(node, report._replace(state=DEAD))
 
     def send(self, src: int, dst: int, kind: str, probe: Probe) -> None:
-        pending = self.news[src]
-        batch = sorted(pending, key=pending.__getitem__)[: self.room]
-        for item in batch:
-            pending[item] += 1
-            if pending[item] == 3:
-                del pending[item]
+        # Keep exhausted reports in arrival order. A new origin can
+        # give an old subject another turn in the gossip queue.
+        counts = self.news[src].copy()
+        sources = {}
+        for report in counts:
+            if self.confirming and report.state == SUSPECT:
+                sends = self.suspicions[src, report].sends
+                source = min(sends, key=sends.__getitem__)
+                sources[report] = source
+                counts[report] = sends[source]
 
-        self.route(src, dst, kind, probe, batch)
+        pending = [r for r in counts if counts[r] < 3]
+        batch = sorted(pending, key=counts.__getitem__)[: self.room]
+        claims = {}
+        for item in batch:
+            if item in sources:
+                source = sources[item]
+                claims[item] = source
+                self.suspicions[src, item].sends[source] += 1
+            else:
+                self.news[src][item] += 1
+
+        self.route(src, dst, kind, probe, batch, claims)
 
     def nack(self, probe: Probe) -> None:
         if probe in self.reminders:
             assert probe.helper is not None
             self.reminders.remove(probe)
-            self.route(probe.helper, probe.observer, "nack", probe, [])
+            self.route(probe.helper, probe.observer, "nack", probe, [], {})
 
     def route(
-        self, src: int, dst: int, kind: str, probe: Probe, batch: list[Report]
+        self,
+        src: int,
+        dst: int,
+        kind: str,
+        probe: Probe,
+        batch: list[Report],
+        claims: dict[Report, int],
     ) -> None:
         number = self.sent
         self.sent += 1
@@ -169,12 +235,15 @@ class Shop:
             self.log(src, action, number, dst, kind, probe)
         else:
             raw = packet(src, dst, kind, probe, batch)
-            self.log(src, action, number, dst, kind, probe, *batch, raw)
+            tags = [f"from:{source}" for source in claims.values()]
+            self.log(src, action, number, dst, kind, probe, *batch, *tags, raw)
 
         if lost:
             return
 
-        receive = partial(self.receive, number, dst, src, kind, probe, batch)
+        receive = partial(
+            self.receive, number, dst, src, kind, probe, batch, claims
+        )
         time = self.ready(dst, self.now + 1)
         heappush(self.events, Event(time, (1, number, 0), receive))
 
@@ -186,6 +255,7 @@ class Shop:
         kind: str,
         probe: Probe,
         batch: list[Report],
+        claims: dict[Report, int],
     ) -> None:
         self.log(dst, "receive", number)
         if kind == "nack":
@@ -202,6 +272,8 @@ class Shop:
         # The owner answers first. Observers publish changes in row order.
         for report in sorted(batch, key=lambda r: (r.subject != dst, r)):
             self.learn(dst, report)
+
+        self.confirm(dst, claims)
 
         if kind == "ping":
             self.send(dst, src, "ack", probe)
@@ -266,7 +338,10 @@ class Shop:
             self.send(p.observer, p.helper, "request", p)
         else:
             self.finish(p, "miss")
-            self.learn(p.observer, Report(p.subject, p.version, SUSPECT))
+            rumor = Report(p.subject, p.version, SUSPECT)
+            self.learn(p.observer, rumor)
+            if self.confirming:
+                self.confirm(p.observer, {rumor: p.observer})
 
     def finish(self, p: Probe, outcome: str) -> None:
         del self.active[p.observer]
@@ -294,5 +369,6 @@ class Shop:
             event.run()
 
         assert not self.active and not self.waiting and not self.reminders
+        assert not self.suspicions
         assert self.now <= 120
         return self.trace

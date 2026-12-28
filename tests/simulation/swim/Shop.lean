@@ -1,5 +1,6 @@
 import QuorumKit.SWIM
 import QuorumKit.SWIM.Lifeguard.Probe
+import QuorumKit.SWIM.Lifeguard.Suspicion
 
 /-!
 # How fast does the news get upstairs?
@@ -8,9 +9,10 @@ C stops printing. Give A, B and D a different first peer to check.
 Compare the time to the first miss with the time all three hear about C.
 Then pause A in a healthy shop. Expect some bad news about a live peer.
 
-Drive SWIM §3.1 probes and §4 gossip. Try Lifeguard §IV-A on the same
-links and clock. One tick is one virtual millisecond. The host picks
-the sample and breaks ties. `measure.py` checks each event.
+Drive SWIM §3.1 probes and §4 gossip. Try each policy in Lifeguard
+§IV-A and §IV-B separately on the same links and clock. One tick is
+one virtual millisecond. The host picks the sample and breaks ties.
+`measure.py` checks each event.
 -/
 
 open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
@@ -18,10 +20,16 @@ open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
 private def nodes : List Node := [0, 1, 2, 3]
 private def printer : Node := 2
 
+private inductive Policy where
+  | basic
+  | pace
+  | confirm
+  deriving DecidableEq
+
 private structure Schedule where
   name : String
   offsets : List Nat
-  paced : Bool
+  policy : Policy
 
 private def Schedule.relay (s : Schedule) : Bool :=
   s.name == "relay" || s.name == "silent"
@@ -43,7 +51,7 @@ private def Schedule.sample (s : Schedule) (d : Detector) (now : Nat) : List Nod
   ((order.rotateLeft start).filter fun n => (d.target n).isSome).take 2
 
 private inductive Payload where
-  | swim (bytes : ByteArray)
+  | swim (bytes : ByteArray) (claims : List Claim)
   | nack (id : Probe)
 
 private structure Flight where
@@ -56,6 +64,21 @@ private structure Flight where
 private structure Desk where
   detector : Detector
   pace : Pace := {}
+  book : Suspicion := {}
+
+private def Desk.step (desk : Desk) (policy : Policy) (now : Nat) (event : Event)
+    (claims : List Claim) : Option (Pace × Suspicion.Effects) := do
+  let d := desk.detector
+  if policy = .confirm then
+    return (desk.pace, ← desk.book.step d now event claims)
+
+  guard claims.isEmpty
+  let (pace, out) ← if policy = .pace then desk.pace.step d now event
+    else (d.step now event).map (desk.pace, ·)
+
+  return (pace, {
+    book := {}, next := out.next, result := out.result, changed := out.changed
+    send := out.send.map (·, []) })
 
 private structure Shop where
   desks : Array Desk
@@ -101,26 +124,32 @@ private def Shop.send (w : Shop) (s : Schedule) (now node dst : Nat) (payload : 
 
   { w.log now node line with packets, sent := w.sent + 1 }
 
-private def Shop.datagram (w : Shop) (s : Schedule) (now node : Nat) (data : Datagram) :
-    Except String Shop := do
+private def Shop.datagram (w : Shop) (s : Schedule) (now node : Nat) (data : Datagram)
+    (claims : List Claim) : Except String Shop := do
+  if s.policy = .confirm then
+    let some desk := w.desks[node]? | throw "Missing sender"
+    unless Suspicion.valid desk.detector data.reports claims do
+      throw s!"Missing or invalid origin on packet {w.sent}"
+
   let some bytes := Wire.encode node data | throw s!"Cannot encode packet {w.sent}"
   let head := message data.packet.message
-  let line := data.reports.foldl (fun acc r => acc ++ " " ++ report r) head
+  let news := data.reports.foldl (fun acc r => acc ++ " " ++ report r) head
+  let line := claims.foldl (fun acc c => acc ++ s!" from:{c.source}") news
 
-  return w.send s now node data.packet.to (.swim bytes) s!"{line} {hex bytes}"
+  return w.send s now node data.packet.to (.swim bytes claims) s!"{line} {hex bytes}"
 
 private def Shop.step (w : Shop) (s : Schedule) (now node : Nat) (event : Event)
-    (label : String) : Except String Shop := do
-  let some ⟨d, pace⟩ := w.desks[node]? | throw "Missing desk"
-  let step := if s.paced then pace.step d now event else (d.step now event).map (pace, ·)
-  let some (after, out) := step | throw s!"Refused {now} {node} {label}"
+    (label : String) (claims : List Claim := []) : Except String Shop := do
+  let some desk := w.desks[node]? | throw "Missing desk"
+  let some (after, out) := desk.step s.policy now event claims | throw s!"Refused {now} {node} {label}"
 
-  let mut next := { w.log now node label with desks := w.desks.set! node ⟨out.next, after⟩ }
+  let desks := w.desks.set! node ⟨out.next, after, out.book⟩
+  let mut next := { w.log now node label with desks }
 
-  if s.paced then
+  if s.policy = .pace then
     if let .probe .. := event then
       let some a := out.next.peer.pending | throw "Missing attempt"
-      next := next.log now node s!"pace {pace.score.val} {a.askAt} {after.nextProbe}"
+      next := next.log now node s!"pace {desk.pace.score.val} {a.askAt} {after.nextProbe}"
 
   if let some r := out.result then
     let outcome := match r.outcome with
@@ -130,13 +159,20 @@ private def Shop.step (w : Shop) (s : Schedule) (now node : Nat) (event : Event)
     next := next.log r.observedAt node
       s!"result {r.probe.sequence} {r.probe.subject} {r.started} {r.deadline} {outcome}"
 
-  if d.owner != out.next.owner then
+  if desk.detector.owner != out.next.owner then
     next := next.log now node s!"refute {report out.next.owner.report}"
 
   for row in out.changed do
+    if let some a := out.fired.find? (·.subject == row.report.subject) then
+      next := next.log now node s!"alarm {a.subject} {a.incarnation} {a.due}"
     next := next.log row.observedAt row.observer s!"see {report row.report}"
 
-  out.send.foldlM (fun acc data => acc.datagram s now node data) next
+  if s.policy = .confirm then
+    for a in out.next.alarms do
+      if a ∉ desk.detector.alarms then
+        next := next.log now node s!"watch {a.subject} {a.incarnation} {a.due}"
+
+  out.send.foldlM (fun acc (data, origins) => acc.datagram s now node data origins) next
 
 /-- A wakes up with its original timer. Never start a backlog of
 probes for the periods it missed. -/
@@ -151,11 +187,13 @@ private def timers (w : Shop) (s : Schedule) (now : Nat) : Except String Shop :=
       if t.due ≤ now then
         next ← next.step s now node (.timeout t) s!"timeout {t.probe.sequence} {t.due}"
 
-    for a in d.alarms do
+    -- A local miss can shorten an alarm and fire it on this tick.
+    let some current := next.desks[node]? | throw "Missing desk"
+    for a in current.detector.alarms do
       if a.due ≤ now then
         next ← next.step s now node (.expire a) s!"alarm {a.subject} {a.incarnation} {a.due}"
 
-    if s.paced then
+    if s.policy = .pace then
       let some current := next.desks[node]? | throw "Missing helper"
       let (pace, due) := current.pace.tick now
       next := { next with desks := next.desks.set! node { current with pace } }
@@ -173,9 +211,9 @@ private def deliver (w : Shop) (s : Schedule) (now : Nat) : Except String Shop :
     let label := s!"receive {p.number}"
 
     match p.payload with
-    | .swim bytes =>
+    | .swim bytes claims =>
       let some data := Wire.decode p.sender bytes | throw s!"Cannot decode packet {p.number}"
-      next ← next.step s now p.dst (.receive p.sender data) label
+      next ← next.step s now p.dst (.receive p.sender data) label claims
     | .nack id =>
       let some desk := next.desks[p.dst]? | throw "Missing observer"
       let pace := desk.pace.nack desk.detector now p.sender id
@@ -223,9 +261,10 @@ def main : IO Unit := do
     if line.isEmpty then continue
 
     let ["swim2", trial, a, b, c, d] := line.splitOn " " | throw (IO.userError "Expected swim2")
-    let (name, paced) ← match trial.splitOn "+" with
-      | [name] => pure (name, false)
-      | [name, "pace"] => pure (name, true)
+    let (name, policy) ← match trial.splitOn "+" with
+      | [name] => pure (name, Policy.basic)
+      | [name, "pace"] => pure (name, Policy.pace)
+      | [name, "confirm"] => pure (name, Policy.confirm)
       | _ => throw (IO.userError "Unknown policy")
 
     unless ["well", "cut", "pause", "crash", "quiet", "relay", "silent"].contains name do
@@ -234,6 +273,6 @@ def main : IO Unit := do
     let offset := fun value => ["0", "1", "2"].idxOf? value
     let some offsets := [a, b, c, d].mapM offset | throw (IO.userError "Bad offset")
 
-    let trace ← IO.ofExcept (run ⟨name, offsets, paced⟩)
+    let trace ← IO.ofExcept (run ⟨name, offsets, policy⟩)
     IO.println line
     IO.println (String.intercalate "\n" trace.toList)

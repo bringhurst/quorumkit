@@ -30,6 +30,7 @@ lake env lean -DwarningAsError=true --run lean/examples/swim/Gossip.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Detector.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Wire.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Pace.lean
+lake env lean -DwarningAsError=true --run lean/examples/swim/Confirm.lean
 lake env lean -DwarningAsError=true --run lean/examples/zab/Printer.lean
 lake env lean -DwarningAsError=true lean/examples/recipes/Revision.lean
 

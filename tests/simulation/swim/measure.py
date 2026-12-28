@@ -18,14 +18,15 @@ HERE = Path(__file__).resolve().parent
 TRIALS = {
     "": ("crash", "quiet", "relay", "silent", "well", "cut", "pause"),
     "pace": ("crash", "well", "cut", "pause"),
+    "confirm": ("crash", "relay", "well", "cut", "pause"),
 }
 
 
 def schedules(policy: str = "") -> list[str]:
     cases = []
     for name in TRIALS[policy]:
-        # Skip C's offset when it has stopped. In the last two crash
-        # experiments B and D each have just two candidates.
+        # Skip C's offset when it has stopped. In relay and silent
+        # runs B and D each have just two candidates.
         sizes = (3, 3, 3, 3)
         if name in ("crash", "quiet"):
             sizes = (3, 3, 1, 3)
@@ -39,7 +40,9 @@ def schedules(policy: str = "") -> list[str]:
     return cases
 
 
-def measure(name: str, lines: list[str]) -> dict[str, int | None]:
+def measure(
+    name: str, lines: list[str], policy: str = ""
+) -> dict[str, int | None]:
     misses = []
     suspicions = []
     deaths = []
@@ -47,6 +50,7 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
     nacks = 0
     forwarded = 0
     expired = 0
+    copies = 0
     changed = 0
     views: dict[tuple[str, str], str] = {}
 
@@ -55,8 +59,9 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
 
         if action == "probe":
             probes += 1
-        if action in ("send", "drop") and args[2] == "nack":
-            nacks += 1
+        if action in ("send", "drop"):
+            nacks += int(args[2] == "nack")
+            copies += sum(arg.endswith(":suspect") for arg in args)
 
         if action == "result":
             if args[-1] == "miss":
@@ -86,6 +91,7 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
         if name == "pause":
             counts["probes"] = probes
             counts["NACKs sent"] = nacks
+            counts["suspicions sent"] = copies
             counts["local expirations"] = expired
 
             # A peer that never heard about a refutation can still be
@@ -105,8 +111,11 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
     # Only probes of C can fail in the crash runs.
     if not misses or any(j != "2" for _, j in views):
         raise ValueError("Expected a miss and changes about C alone")
-    if suspicions[0] != misses[0] or deaths[0] != misses[0] + 20:
-        raise ValueError("Expected a full grace period after the first miss")
+
+    grace = deaths[0] - misses[0]
+    longest = 40 if policy == "confirm" else 20
+    if suspicions[0] != misses[0] or not 20 <= grace <= longest:
+        raise ValueError("Unexpected wait after the first miss")
 
     counts = {
         "first miss (ms)": misses[0],
@@ -119,6 +128,10 @@ def measure(name: str, lines: list[str]) -> dict[str, int | None]:
     if name == "crash":
         counts["probes"] = probes
         counts["NACKs sent"] = nacks
+
+    if name in ("crash", "relay"):
+        counts["suspicions sent"] = copies
+        counts["first miss to first death (ms)"] = grace
 
     return counts
 
@@ -158,7 +171,7 @@ def check(cases: list[str], trace: str, saved: str | None) -> Stats:
             if index:
                 events.append(actual)
 
-        counts = measure(name, events)
+        counts = measure(name, events, policy)
         if name in PAIRS:
             # Pair runs by the fault and all four sample offsets.
             key = (name, *offsets)

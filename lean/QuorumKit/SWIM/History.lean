@@ -2,6 +2,7 @@ import QuorumKit.SWIM
 import QuorumKit.SWIM.History.Detector
 import QuorumKit.SWIM.History.Gossip
 import QuorumKit.SWIM.History.Lifeguard.Probe
+import QuorumKit.SWIM.History.Lifeguard.Suspicion
 import QuorumKit.SWIM.History.Native
 import QuorumKit.SWIM.History.Reports
 import QuorumKit.SWIM.History.Wire
