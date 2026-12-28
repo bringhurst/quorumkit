@@ -37,6 +37,8 @@ jobs:
           path: .lake/build/smoke-cmake/**/*.replay
           include-hidden-files: true
           if-no-files-found: ignore
+      - name: Check storage histories
+        run: python3 -B -m unittest discover -s tests/simulation/storage
       - name: Measure SWIM delays and replay the schedules
         run: |
           python3 tests/simulation/swim/measure.py --record swim.replay

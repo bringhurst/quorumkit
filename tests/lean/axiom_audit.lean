@@ -9,6 +9,7 @@ import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
+import QuorumKit.Specification.Storage
 import QuorumKit.SWIM.History
 import QuorumKit.Zab.History
 

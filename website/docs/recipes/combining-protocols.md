@@ -18,6 +18,8 @@ on each log and see what the next cashier recovers.
 
 Give each order a number. [Save the receipt with the sale](../java/retry.md)
 so a retry can return Ada's original receipt after Bo pays.
+[Check a receipt after the order book moves](../storage/receipts.md).
+Who can accept the next sale?
 
 ## Checkout
 

@@ -9,7 +9,7 @@ lake build QuorumKit QuorumKit.ABD.History QuorumKit.Paxos.History \
   QuorumKit.Paxos.History.Fast.Native QuorumKit.Paxos.History.Fast.Reachable \
   QuorumKit.Paxos.History.Ring QuorumKit.BPCon.History.Save \
   QuorumKit.Raft.History QuorumKit.SWIM.History QuorumKit.Zab.History \
-  QuorumKit.Foundation.Overlap
+  QuorumKit.Foundation.Overlap QuorumKit.Specification.Storage
 
 # leanchecker visits every built module under this prefix.
 lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit
