@@ -16,6 +16,18 @@ target_include_directories(quorumkit_abd PUBLIC
 target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC)
 add_library(QuorumKit::Abd ALIAS quorumkit_abd)
 
+if(TARGET QuorumKit::SwimC)
+  add_library(quorumkit_swim INTERFACE)
+  set_target_properties(quorumkit_swim PROPERTIES EXPORT_NAME Swim)
+  target_compile_features(quorumkit_swim INTERFACE cxx_std_20)
+  target_include_directories(quorumkit_swim INTERFACE
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+  )
+  target_link_libraries(quorumkit_swim INTERFACE QuorumKit::SwimC)
+  add_library(QuorumKit::Swim ALIAS quorumkit_swim)
+endif()
+
 if(TARGET QuorumKit::BPConC)
   add_library(quorumkit_bpcon STATIC src/bpcon/verifier.cpp src/bpcon/voter.cpp)
   set_target_properties(quorumkit_bpcon PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME BPCon)
@@ -142,7 +154,12 @@ if(QUORUMKIT_INSTALL)
                   quorumkit_fast_paxos quorumkit_ring_paxos
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-          PATTERN "bpcon" EXCLUDE PATTERN "raft/peer.hpp" EXCLUDE)
+          PATTERN "bpcon" EXCLUDE PATTERN "raft/peer.hpp" EXCLUDE PATTERN "swim.hpp" EXCLUDE)
+
+  if(TARGET quorumkit_swim)
+    install(TARGETS quorumkit_swim EXPORT QuorumKitTargets)
+    install(FILES include/quorumkit/swim.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit")
+  endif()
 
   if(TARGET quorumkit_bpcon)
     install(TARGETS quorumkit_bpcon EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")

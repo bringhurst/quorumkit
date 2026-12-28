@@ -251,11 +251,12 @@ voter. For stock braft interoperability, see the [adapter build](/compat/braft/)
 
 ## Try a SWIM probe
 
-Pass `-DQUORUMKIT_BUILD_SWIM=ON` to include [the C detector](../swim/c.md).
-Link `QuorumKit::SwimC`. Check the exports in `api/c/swim-abi.txt`.
+Pass `-DQUORUMKIT_BUILD_SWIM=ON` to include the detector. Link
+`QuorumKit::SwimC` in [C](../swim/c.md) or `QuorumKit::Swim` in
+[C++](../swim/cpp.md). Check the exports in `api/c/swim-abi.txt`.
 Set `QUORUMKIT_BUILD_SWIM=ON` in the environment for `./test.sh` and
 the sanitizer scripts. Pass `-DTEST_SWIM=ON` to the [installed consumer
-build](./package.md) to require the detector and run the printer example.
+build](./package.md) to require the detector and run both printer examples.
 
 ## Check a signed decision
 

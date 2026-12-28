@@ -203,6 +203,9 @@ order after a restart. Keep the printer outside the callback. Follow
 [one request around the event loop](../reference/library.md) to see how
 B's vote reaches A.
 
+Is the printer still answering? [Run a SWIM probe](../swim/cpp.md)
+on your event loop and ask another desk to help.
+
 [examples]: https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/raft
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/peer.cpp
 [handle]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp

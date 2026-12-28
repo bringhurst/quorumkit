@@ -43,6 +43,11 @@ if(TARGET QuorumKit::SwimC)
   target_compile_options(swim_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(swim_c PRIVATE QuorumKit::SwimC Threads::Threads)
   add_test(NAME swim_c COMMAND swim_c)
+
+  add_executable(swim_cpp cpp/swim/detector.cpp)
+  target_compile_options(swim_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(swim_cpp PRIVATE QuorumKit::Swim Threads::Threads)
+  add_test(NAME swim_cpp COMMAND swim_cpp)
 endif()
 
 if(TARGET QuorumKit::BPConC)
