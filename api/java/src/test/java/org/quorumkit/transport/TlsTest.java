@@ -7,15 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -56,59 +53,14 @@ class TlsTest {
   private record Pair(Path a, Path b) {}
 
   private static Pair enroll(Path home, String left, String right) throws Exception {
-    var a = Files.createDirectories(home.resolve("a"));
-    var b = Files.createDirectories(home.resolve("b"));
-    for (var name : List.of("a", "b")) {
-      var keys = home.resolve(name);
-      var identity =
-          new ProcessBuilder(
-                  "openssl",
-                  "req",
-                  "-new",
-                  "-x509",
-                  "-newkey",
-                  "ML-DSA-65",
-                  "-noenc",
-                  "-days",
-                  "1",
-                  "-subj",
-                  "/CN=" + name,
-                  "-addext",
-                  "basicConstraints=CA:FALSE",
-                  "-keyout",
-                  "identity.key",
-                  "-out",
-                  name + ".pem")
-              .directory(keys.toFile())
-              .redirectError(ProcessBuilder.Redirect.INHERIT)
-              .start();
-      try {
-        assertTrue(identity.waitFor(WAIT));
-        assertEquals(0, identity.exitValue());
-      } finally {
-        identity.destroyForcibly();
-      }
+    try (var first = TlsPeer.reserve();
+        var second = TlsPeer.reserve()) {
+      var a = TlsPeer.create(home, "a", left, first.getLocalPort());
+      var b = TlsPeer.create(home, "b", right, second.getLocalPort());
+      TlsPeer.enroll(a, b);
+
+      return new Pair(a.keys(), b.keys());
     }
-
-    Files.copy(a.resolve("a.pem"), b.resolve("a.pem"));
-    Files.copy(b.resolve("b.pem"), a.resolve("b.pem"));
-
-    var ip = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
-    try (var first = new ServerSocket(0, 1, ip);
-        var second = new ServerSocket(0, 1, ip)) {
-      var roster =
-          String.format(
-              Locale.ROOT,
-              "127.0.0.1 %d a.pem %s%n127.0.0.1 %d b.pem %s%n",
-              first.getLocalPort(),
-              left,
-              second.getLocalPort(),
-              right);
-
-      Files.writeString(a.resolve("peers"), roster);
-      Files.writeString(b.resolve("peers"), roster);
-    }
-    return new Pair(a, b);
   }
 
   @Test
