@@ -67,6 +67,13 @@ compare the announcements to correct learners with the proposals. Each
 `check_iff` proves both answers against the corresponding specification.
 Run `lake build HistoryTests.Readers` for examples without a protocol.
 
+[Run one shop](examples/storage/Shop.lean) with the model directory,
+C++ Raft groups or the Java simulator. [Replay its saved observations](examples/history_checks/Shop.lean)
+without a live group. `AppendReceipts` checks issue, seal, read and
+lineage evidence. `Ownership` checks all grants and accepted writes,
+including a move with no orders. Both proof paths use the contracts
+in [Specification](QuorumKit/Specification/).
+
 Checker rules can import `Foundation` and other checker rules. Checker
 proofs can also import `Specification`. Keep the protocol and checker
 paths separate. Import every checker proof in `HistoryChecks.Proofs`.

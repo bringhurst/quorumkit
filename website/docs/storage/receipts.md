@@ -72,3 +72,5 @@ the groups and copies doing the work. Safety needs no deadline or lease.
 
 This example checks an event log. The observer relies on the host to
 report each durable change. It cannot check a disk flush from a reply.
+[Run the shop](shop.md) to see what the operator learns from a second
+recording. [Find the proof](evidence.md) for each claim.

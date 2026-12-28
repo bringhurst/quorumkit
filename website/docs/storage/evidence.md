@@ -1,0 +1,99 @@
+---
+sidebar_label: Evidence by claim
+description: Find the proof, failure and host obligations for each storage rule.
+---
+
+# What does each check establish?
+
+The storage algorithm list is frozen at seven families: ring routing,
+segmented logs, atomic commit, ownership transfer, placement, report
+exchange and flow control. Start with a [receipt](receipts.md) or
+[run all three shops](shop.md). The next work is to connect more host
+events to these contracts.
+
+Read each theorem under its hypotheses. A protocol proof starts with
+legal steps. A checker proof starts with decoded observations. Each
+recording covers just its own inputs. A passing replay cannot prove
+progress or recover a missing event.
+
+## Checks for a caller
+
+| Claim and assumptions | Lean result | Test scope and weaker rule | Native evidence and host work |
+| --- | --- | --- | --- |
+| One initial value, ordered calls and a proposed register order | [input, check_iff, linearizable][register] and [ABD's construction][abd] | [12 C++ fixtures](../abd/history.md). Try all eight orders of the two reads with or without Ada. Dropping her write loses Steve. | C++ emits invocation positions. Lean checks each order. Record all sessions and justify refusals. The search has no general completeness proof. |
+| Committed lists start at the same origin | [difference_iff, check_iff][lists] | [Three readers][readers]. A different value at offset 1 fails. A shorter matching list passes. | Two reads of log 7 on each shop. Restore any compacted prefix. Use a separate barrier for freshness. |
+| Correct learners announce one proposed value | [check_iff][decision] | [One drawing][readers]. Repeat a learner, change the winner or invent a proposal. Replay Paxos and BPCon announcements. | Lean fixtures. The host identifies correct learners and the proposal set for this instance. |
+| Every active disk saved the sale at issue | [issued_receipt][issued] and [issue_iff][receipts] | [Three disks, seven records](seal.md). Move C's last ACK past issue, then mark a gap. | All three shop issues. Record the active generation and authenticated ACKs at the writer. |
+| The original sale survives sealing and retry | [covered_receipt][issued], [seal_iff, read_iff, conflict_iff][receipts] | Cut the seal, change one byte or move order 42 to another offset. Two copies of the reply pass. | Both customer reads and the operator seal. Keep stable order IDs and save the result with the sale. |
+| A handoff preserves the path for each key | [inherit_split, inherit_merge, survives][lineage] and [path_iff, position_iff][receipts] | [Two children and a merge](transfer.md). Concatenating their independent logs changes Bo's path. | All eight affected keys in operations 51 and 52. Verify each link against the committed image. |
+| Every admission has the only live grant | [ownership][routes], [transfer][transfer] and [check_iff][ownership] | [Quiet handoff](routes.md). Open two gates before the next call or move one admission past retirement. | Replay every change in both moves. The host must save each stop and record the moves even during idle periods. |
+
+## Rules for a service
+
+| Claim and assumptions | Lean result | Experiment and failure | Native evidence and host work |
+| --- | --- | --- | --- |
+| A full map gives one owner per key | [split_keys, halves, rejoin][arc] and [unique, covers, outside_split][map] | [256 arcs, 65,536 pairs](ring.md), a two-key ring and seven 64-bit boundaries. Including both ends gives zero to two owners. | The shop splits `[12,4)` at zero. Use the same key function on every host. |
+| A join moves only the keys won by the new rendezvous candidate | [stable][rank] | [80 keys, four groups then five](ring.md). Modulo moves 64 keys, rendezvous moves 20. | Lean experiment. Keep the score and tie rule stable. No universal balance claim. |
+| Old routes grant no authority | [admitted, replay, stopped, absence][routes] | [Term 90 to term 1](routes.md). Omitting the generation accepts a delayed command on the same group. | The shop rejects the old command and batch. Authenticate the sender and preserve boot IDs. |
+| All active copies cover each acknowledged position | [committed_iff][active], [Run.fence, survives][seal] | [Two records and one restart](seal.md). Counting two disks or reporting before fencing loses a sale. | The sealed log reopens on another voter. The host must drain writes and fence before reporting. |
+| A committed seal and successor stay fixed | [unique, opened, contiguous, fresh][directory] | [Three cuts around a flush](seal.md). A local tail can show a pending sale. | The shop recovers length two. Order directory edits through a live group and require intact prefix evidence. |
+| Replacement preserves the seal and the required copies | [after_repair, erase_safe][inventory] | [Returning disk](exchange.md). Targeting a reused address deletes the new copy. | Disk 4 replaces 3. Verify the revision, identity, retirement and remaining copies under the deletion lock. |
+| Each transaction has one outcome and every commit has all prepares | [Step.stable, Safe.contract][two], [replicated, blocks, paxosCommit][commit] | [Two participants and 12 schedules](decision.md). A local timeout fails one of two indistinguishable runs. A missing prepare defeats a commit. | The shop uses two-phase votes in replicated groups. Paxos Commit uses Lean replay. Authenticate each vote and fix the roster. Isolation needs its own contract. |
+| A map change waits for its participants | [reserved, forward_only, verified, published, activated][transfer] | [Neighbor race](transfer.md). Serving on intent opens a second writer. Two disjoint edits finish in either order. | Both map commits use five prepares. Save reservations and operation IDs, then finish forward after freezing. |
+| Selected stores meet policy | [selected_from, different_hosts][selection] | [2,111 inventories, three policies, two rankings](stores.md). Counting disks puts two copies on A. | The shop uses fixed stores. The host must provide current capacity and failure domains. |
+| A move owns its spare and respects both joint majorities | [one_plan, joint, change, recovered, retire][repair] | [Two plans, four membership entries](stores.md). A zone loss defeats the temporary group of four. Voter names alone miss a stale index. | The shop races for D. [Java restart tests][fleet] cover voter changes. Serialize capacity updates and confirm the live configuration. |
+| Delayed reports cannot undo a leave | [merge_self, merge_comm, merge_assoc, leave_wins][exchange] | [Three peers, nine ticks](exchange.md). Sending only unspent rows leaves C behind. | Lean exchange. Persist incarnations and leaves. Fair delivery and a live holder of each winning row allow convergence after changes stop. |
+| Stream credits survive a smaller offer | [Safe.replay, keep_credit, in_order, admitted][stream] | [Two in-flight records](stream.md). Cutting the byte edge strands the second frame. Compare two windows on 24 records. | The shop flushes the repair on D. Authenticate the generation and reopen the same sealed feed. Check source admission at each request. |
+| A reconnect can recover a known order | [original_receipt, prior_receipt, unique_sales][orders] | [One lost reply](stream.md). A stream sequence alone leaves the outcome unknown. | All three shops return `(7,1)` for Bo. Transfer the results and restore them before serving after a crash. |
+
+## How far did the searches get?
+
+Each breadth-first search keeps the first path to a state. Depth is
+the largest such distance. The tests replay every outgoing transition.
+A cutoff leaves a search incomplete. The rows below have no cutoffs.
+The other experiments use the fixed inputs above.
+
+| Initial state and choices | States | Transitions | Depth | Terminals | Cutoffs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Three disks at 41, record 42 in flight][search], one restart and one old ACK | 972 | 3546 | 13 | 3 | 0 |
+| Same, count only A and B | 972 | 3546 | 13 | 3 | 0 |
+| Same, report before fence | 1026 | 3789 | 13 | 3 | 0 |
+| [Reused address][returning], one duplicate delete, restart and exchange | 36 | 84 | 6 | 1 | 0 |
+| [Four rows][race], two competing edits, one restart, late abort and repeated activation | 202 | 485 | 16 | 2 | 0 |
+
+The [short seal failures][cases] give every delivery. An address-only
+delete fails on `delete`. Early activation fails on `split`. Run
+`python3 -B -m unittest discover -s tests/simulation/storage` after
+`./test.sh` to repeat the comparisons. Keep these synthetic inputs and
+records separate from service telemetry.
+
+[register]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AtomicRegister.lean
+[abd]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/History/Linearizability.lean
+[lists]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/ReplicatedLog.lean
+[readers]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Readers.lean
+[decision]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Consensus.lean
+[issued]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Receipts.lean
+[receipts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AppendReceipts.lean
+[lineage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Lineage.lean
+[routes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Routing.lean
+[transfer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Transfer.lean
+[ownership]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Ownership.lean
+[arc]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Arc.lean
+[map]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Map.lean
+[rank]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Selection.lean
+[active]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Active.lean
+[seal]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Seal.lean
+[directory]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Directory.lean
+[inventory]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Inventory.lean
+[two]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/AtomicCommit/History/TwoPhase.lean
+[commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/AtomicCommit/History/Replicated.lean
+[selection]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Selection.lean
+[repair]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Repair.lean
+[fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/FleetRestartTest.java
+[exchange]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History/Exchange.lean
+[stream]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Stream.lean
+[orders]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Orders.lean
+[search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.py
+[returning]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_returning.py
+[race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_transfer.py
+[cases]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/seal.case

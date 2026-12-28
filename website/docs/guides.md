@@ -35,6 +35,12 @@ look under **Examples** for programs and **Proofs** for what Lean checks.
 implementations run one drawing. The [comparison guide](./protocols/index.md)
 also covers designs you can study in the papers.
 
+## Who owns the next append?
+
+[Route an order](./storage/ring.md), [seal the log](./storage/seal.md)
+and [follow the receipt through a split](./storage/shop.md). Replay the
+shop offline and check the [evidence for each claim](./storage/evidence.md).
+
 ## Combining protocols
 
 [Run one state machine on Raft and Paxos](./java/two-tills.md). Then

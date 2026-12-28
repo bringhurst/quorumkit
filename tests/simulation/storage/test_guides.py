@@ -26,6 +26,19 @@ class GuideTest(unittest.TestCase):
             Path(__file__).resolve().parent,
         )
 
+    def test_shop(self):
+        native = ROOT / "tests/simulation/storage/shop/native"
+        self.check_output(
+            "shop.md",
+            [
+                "python3",
+                "-B",
+                "tests/simulation/storage/replay.py",
+                native / "customer.case",
+                native / "operator.case",
+            ],
+        )
+
     def test_lean(self):
         for page, example in [
             ("ring.md", "sharding/Orders"),
