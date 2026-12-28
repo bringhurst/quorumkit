@@ -43,7 +43,8 @@ private def Schedule.sample (s : Schedule) (d : Detector) (now : Nat) : List Nod
 private structure Flight where
   number : Nat
   sender : Node
-  data : Datagram
+  dst : Node
+  bytes : ByteArray
   due : Nat
 
 private structure Shop where
@@ -71,16 +72,21 @@ private def message (m : Message) : String :=
 private def Shop.log (w : Shop) (now node : Nat) (line : String) : Shop :=
   { w with trace := w.trace.push s!"{now} {node} {line}" }
 
-private def Shop.send (w : Shop) (s : Schedule) (now node : Nat) (data : Datagram) : Shop :=
+private def hex (bytes : ByteArray) : String :=
+  bytes.foldl (fun s b => (s.push (b.toNat / 16).digitChar).push (b.toNat % 16).digitChar) ""
+
+private def Shop.send (w : Shop) (s : Schedule) (now node : Nat) (data : Datagram) :
+    Except String Shop := do
+  let some bytes := Wire.encode node data | throw s!"Cannot encode packet {w.sent}"
   let dst := data.packet.to
   let drop := s.stopped dst || (s.name == "cut" && node == printer && dst == 0)
   let action := if drop then "drop" else "send"
   let head := s!"{action} {w.sent} {dst} {message data.packet.message}"
   let line := data.reports.foldl (fun acc r => acc ++ " " ++ report r) head
 
-  let flight := { number := w.sent, sender := node, data, due := now + 1 : Flight }
+  let flight := { number := w.sent, sender := node, dst, bytes, due := now + 1 : Flight }
   let packets := if drop then w.packets else w.packets.push flight
-  { w.log now node line with packets, sent := w.sent + 1 }
+  return { w.log now node s!"{line} {hex bytes}" with packets, sent := w.sent + 1 }
 
 private def Shop.step (w : Shop) (s : Schedule) (now node : Nat) (event : Event)
     (label : String) : Except String Shop := do
@@ -102,7 +108,7 @@ private def Shop.step (w : Shop) (s : Schedule) (now node : Nat) (event : Event)
   for row in out.changed do
     next := next.log row.observedAt row.observer s!"see {report row.report}"
 
-  return out.send.foldl (fun acc data => acc.send s now node data) next
+  out.send.foldlM (fun acc data => acc.send s now node data) next
 
 /-- A wakes up with its original timer. Never start a backlog of
 probes for the periods it missed. -/
@@ -123,11 +129,12 @@ private def timers (w : Shop) (s : Schedule) (now : Nat) : Except String Shop :=
 
 private def deliver (w : Shop) (s : Schedule) (now : Nat) : Except String Shop := do
   -- Keep packets queued during a pause ahead of replies sent this tick.
-  let (ready, waiting) := w.packets.partition fun p => p.due ≤ now && s.awake p.data.packet.to now
+  let (ready, waiting) := w.packets.partition fun p => p.due ≤ now && s.awake p.dst now
   let mut next := { w with packets := waiting }
 
   for p in ready do
-    next ← next.step s now p.data.packet.to (.receive p.sender p.data) s!"receive {p.number}"
+    let some data := Wire.decode p.sender p.bytes | throw s!"Cannot decode packet {p.number}"
+    next ← next.step s now p.dst (.receive p.sender data) s!"receive {p.number}"
   return next
 
 private def probes (w : Shop) (s : Schedule) (now : Nat) : Except String Shop := do
@@ -165,7 +172,7 @@ def main : IO Unit := do
   let input ← (← IO.getStdin).readToEnd
   for line in input.splitOn "\n" do
     if line.isEmpty then continue
-    let ["swim1", name, a, b, c, d] := line.splitOn " " | throw (IO.userError "Expected swim1")
+    let ["swim2", name, a, b, c, d] := line.splitOn " " | throw (IO.userError "Expected swim2")
     unless ["well", "cut", "pause", "crash", "quiet", "relay", "silent"].contains name do
       throw (IO.userError "Unknown schedule")
 

@@ -29,6 +29,9 @@ inductive Message where
   | forwarded (probe : Probe)
   deriving DecidableEq, Repr
 
+def Message.probeId : Message → Probe
+  | .ping id | .request id | .ack id | .forwarded id => id
+
 structure Packet where
   to : Node
   message : Message

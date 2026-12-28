@@ -71,13 +71,10 @@ def target (d : Detector) (node : Node) : Option View := do
 private def known (d : Detector) (node : Node) : Bool :=
   node == d.peer.localId || (d.view node).isSome
 
-private def probeId : Message → Probe
-  | .ping id | .request id | .ack id | .forwarded id => id
-
 /-- Check the envelope and every report together. The probe rules
 check who can answer. Old replies can still bring fresh news. -/
 private def accepts (d : Detector) (sender : Node) (data : Datagram) : Bool :=
-  let id := probeId data.packet.message
+  let id := data.packet.message.probeId
   data.packet.to == d.peer.localId && (d.view sender).isSome &&
     d.known id.observer && d.known id.subject && id.observer != id.subject &&
     data.reports.length ≤ d.settings.room &&

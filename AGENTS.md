@@ -150,6 +150,10 @@ proof connects its rules to the caller's contract.
   [Measure a pause](website/docs/swim/delays.md) with four detectors.
   Keep `tests/simulation/swim/reference.py` independent of `Shop.lean`.
   Check each event before counting misses and false alarms.
+  [Cut an ACK](website/docs/swim/wire.md) inside its last report.
+  `SWIM/Wire.lean` checks the sender on each hop. Follow `delivery`
+  in `SWIM/History/Wire.lean` back to `Detector.step`. Check every send
+  against the Python encoder, including packets lost in the simulation.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.

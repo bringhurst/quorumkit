@@ -28,6 +28,7 @@ lake env lean -DwarningAsError=true --run lean/examples/swim/Probe.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Reports.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Gossip.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Detector.lean
+lake env lean -DwarningAsError=true --run lean/examples/swim/Wire.lean
 lake env lean -DwarningAsError=true --run lean/examples/zab/Printer.lean
 lake env lean -DwarningAsError=true lean/examples/recipes/Revision.lean
 
