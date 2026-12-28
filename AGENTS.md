@@ -141,6 +141,9 @@ proof connects its rules to the caller's contract.
   Run `cd api/java && ./gradlew zookeeperInterop` to compare Jute packets
   and votes with Apache ZooKeeper. Keep the server classes in the
   `zookeeper` source set. `tests/interop/zab/` passes records through files.
+  Run `./gradlew stockZooKeeperInterop` in `api/java` to start one voter.
+  Check each Lean delivery against its disk log and replay the edits in
+  ZooKeeper's `DataTree`.
 - `lean/QuorumKit/ABD/` owns register tags, server updates, query replies
   and write-back. Read `Specification/AtomicRegister.lean` for the caller's
   contract and `ABD/History/Read.lean` for the quorum witness. Pass each

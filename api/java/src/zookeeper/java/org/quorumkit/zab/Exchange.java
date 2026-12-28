@@ -28,8 +28,8 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 final class Exchange {
   private static final int EPOCH = 0x10203040;
-  private static final int ACK = 3;
-  private static final int COMMIT = 4;
+  static final int ACK = 3;
+  static final int COMMIT = 4;
 
   private Exchange() {}
 
@@ -42,20 +42,20 @@ final class Exchange {
     return new Leader.PureRequestProposal(request);
   }
 
-  private static QuorumPacket notice(int type, long zxid) {
+  static QuorumPacket notice(int type, long zxid) {
     var packet = new QuorumPacket();
     packet.setType(type);
     packet.setZxid(zxid);
     return packet;
   }
 
-  private static void write(Path file, QuorumPacket packet) throws IOException {
+  static void write(Path file, QuorumPacket packet) throws IOException {
     try (var out = Files.newOutputStream(file)) {
       BinaryOutputArchive.getArchive(out).writeRecord(packet, "packet");
     }
   }
 
-  private static QuorumPacket read(Path file, QuorumPacket expected) throws IOException {
+  static QuorumPacket read(Path file, QuorumPacket expected) throws IOException {
     try (var in = Files.newInputStream(file)) {
       var packet = new QuorumPacket();
       BinaryInputArchive.getArchive(in).readRecord(packet, "packet");

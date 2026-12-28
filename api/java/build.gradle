@@ -38,7 +38,11 @@ processTestResources {
 
 dependencies {
     implementation libs.jackson
+
     zookeeperImplementation libs.zookeeper
+    zookeeperRuntimeOnly libs.metrics
+    zookeeperRuntimeOnly libs.slf4j.simple
+    zookeeperRuntimeOnly libs.snappy
 
     testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
@@ -56,6 +60,16 @@ tasks.register('zookeeperInterop', Exec) {
 
     workingDir '../..'
     commandLine './tests/interop/zab/test.sh'
+    doFirst { args sourceSets.zookeeper.runtimeClasspath.asPath }
+}
+
+tasks.register('stockZooKeeperInterop', Exec) {
+    group = 'verification'
+    description = 'Replay a stock ZooKeeper log through Lean.'
+    dependsOn zookeeperClasses
+
+    workingDir '../..'
+    commandLine './tests/interop/zab/stock.sh'
     doFirst { args sourceSets.zookeeper.runtimeClasspath.asPath }
 }
 

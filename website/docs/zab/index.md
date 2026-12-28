@@ -102,8 +102,37 @@ byte in both directions and checks what B printed. It also compares
 in groups of one to five voters. Each run adds a possible reply from a
 nonmember and sends every reply twice.
 
-CI runs the exchange through files. It starts no server and opens no
-quorum connection. The Apache classes belong to the test alone.
+The Java client job runs this exchange through files. The Apache
+classes belong to the test alone.
+
+## Replay a stock ZooKeeper log
+
+What goes on disk when you open a session, create `/page` and change
+its name twice? Run the **Stock ZooKeeper interop** job locally:
+
+```sh
+cd api/java
+./gradlew stockZooKeeperInterop
+```
+
+[The test][stock] starts one Apache ZooKeeper voter. A ZooKeeper client
+connects over loopback. It creates `/page` with *Moon*, writes the same
+bytes for Steve as above, then writes *Shirley*. It reads back each
+version. Opening the session also takes a place in the log.
+
+Before the client closes the session, the test copies the four committed
+proposals to files. [Lean][replay] replays the broadcast steps for one
+voter, simulates each save and writes the ACK, COMMIT and delivered
+transaction. Jute reads both replies. The test compares each transaction
+with ZooKeeper's log on disk and applies it to a fresh ZooKeeper data
+tree. Each read must give the same name, version and `zxid`.
+
+```text
+Matched four ZooKeeper transactions and three page versions
+```
+
+Only the Apache client and server talk over the network. Lean reads
+the files after the server stops.
 
 ## What does Lean check?
 
@@ -120,8 +149,8 @@ majority to save and reply, and the printer needs each proposal and
 commit in order.
 
 [Choosing and synchronizing a new primary](../protocols/logs.md#the-printer)
-needs another argument. Restarts, client reads and connections to a
-ZooKeeper server are outside this example.
+needs another argument. The proof covers no restarts, client reads or
+ZooKeeper connections.
 
 [printer]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/zab/Printer.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Broadcast.lean
@@ -129,6 +158,8 @@ ZooKeeper server are outside this example.
 [packet]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Packet.lean
 [apache]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/zookeeper/java/org/quorumkit/zab/Exchange.java
 [exchange]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/zab/Exchange.lean
+[stock]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/zookeeper/java/org/quorumkit/zab/Stock.java
+[replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/zab/Stock.lean
 [packet-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/History/Packet.lean
 [contract]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean
 [paper]: https://www.cs.cornell.edu/courses/cs6452/2012sp/papers/zab-ieee.pdf

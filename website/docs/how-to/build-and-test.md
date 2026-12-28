@@ -165,7 +165,9 @@ class or static member by name. Keep dependency versions in the
 [catalog](https://github.com/bringhurst/quorumkit/blob/master/api/java/gradle/libs.versions.toml).
 
 In `api/java`, run `./gradlew zookeeperInterop` to [exchange Zab packets](../zab/index.md#try-the-apache-packets)
-with Apache ZooKeeper's Java classes. This check needs Elan and JDK 25.
+with Apache ZooKeeper's Java classes. Run `./gradlew stockZooKeeperInterop`
+to start one voter and [replay its log](../zab/index.md#replay-a-stock-zookeeper-log).
+Both checks need Elan and JDK 25.
 
 ## Run with sanitizers
 
