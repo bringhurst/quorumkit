@@ -82,6 +82,7 @@ What if C is still printing at 10 ms? [Send C the suspicion](./reports.md)
 and give it a chance to answer. [Fill C's probe queue](../java/missed-probes.md#fill-the-probe-queue)
 and check when Ada gets her Raft receipt. If A and B both miss C for
 a minute, [which voter can Ada move](../java/power-cut.md)?
+What if [a new printer takes C's address](../java/printer-directory.md)?
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Probe.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Probe.lean

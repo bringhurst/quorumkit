@@ -34,7 +34,7 @@ check() {
   local source="${WORK_DIR}/$2.java"
   local classpath="${JAR}"
   case "$1" in
-    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move|window|review) classpath+=':build/classes/java/test' ;;
+    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move|window|review|printer-directory) classpath+=':build/classes/java/test' ;;
     verify|notebook) classpath+=':build/classes/java/test:build/resources/test' ;;
   esac
   shift 2
@@ -194,6 +194,7 @@ main() {
 
   if grep -qx 'QUORUMKIT_BUILD_SWIM:BOOL=ON' build/native/CMakeCache.txt; then
     check probe Probe
+    check printer-directory Printers
     check_power_cut
   fi
 

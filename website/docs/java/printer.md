@@ -119,3 +119,6 @@ directory for each queue.
 
 This election picks the person who runs the press. The voters can elect
 a new Raft leader halfway through Bo's print run. He keeps his ticket.
+
+What if [two printers list the same address](./printer-directory.md)?
+Drop a ping and see which ticket gets the warning.
