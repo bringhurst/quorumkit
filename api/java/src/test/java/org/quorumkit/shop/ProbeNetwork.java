@@ -31,6 +31,7 @@ final class ProbeNetwork implements AutoCloseable {
 
   private final ShopClock clock;
   private final Consumer<Hint> observe;
+  private final Consumer<Step> record;
   private final Map<Desk, Port> ports = new EnumMap<>(Desk.class);
   private final Map<Long, Desk> routes = new HashMap<>();
   private final Map<Link, Step.View> rows = new HashMap<>();
@@ -42,8 +43,22 @@ final class ProbeNetwork implements AutoCloseable {
   private boolean closed;
 
   ProbeNetwork(ShopClock clock, List<Desk> desks, Consumer<Hint> observe) {
+    this(clock, desks, observe, SETTINGS, step -> {});
+  }
+
+  ProbeNetwork(ShopClock clock, List<Desk> desks, Swim settings, Consumer<Step> record) {
+    this(clock, desks, hint -> {}, settings, record);
+  }
+
+  private ProbeNetwork(
+      ShopClock clock,
+      List<Desk> desks,
+      Consumer<Hint> observe,
+      Swim settings,
+      Consumer<Step> record) {
     this.clock = clock;
     this.observe = observe;
+    this.record = record;
 
     for (var desk : desks) {
       if (routes.put(node(desk), desk) != null) {
@@ -59,7 +74,7 @@ final class ProbeNetwork implements AutoCloseable {
                 .map(other -> new Report(node(other), 0, Health.ALIVE))
                 .toList();
 
-        var port = new Port(desk, others);
+        var port = new Port(desk, others, settings);
         ports.put(desk, port);
         port.take(port.peer.lastStep());
       }
@@ -156,12 +171,12 @@ final class ProbeNetwork implements AutoCloseable {
     long tick;
     int sent;
 
-    Port(Desk desk, List<Report> others) {
+    Port(Desk desk, List<Report> others, Swim settings) {
       this.desk = desk;
 
       // ProbeNetwork closes every port, including the ones opened before a later failure.
       @SuppressWarnings("MustBeClosedChecker")
-      var detector = SETTINGS.open(node(desk), 1, clock.now(), others);
+      var detector = settings.open(node(desk), 1, clock.now(), others);
       peer = detector;
     }
 
@@ -178,6 +193,7 @@ final class ProbeNetwork implements AutoCloseable {
         observe.accept(new Hint(link, view.observedAt(), view.report().state() != Health.ALIVE));
       }
 
+      record.accept(step);
       step.outgoing().forEach(this::send);
       arm(step);
     }
