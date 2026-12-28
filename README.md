@@ -5,8 +5,8 @@ systems. It has two main features you can use independently:
 
 - **Use the algorithms directly.** Call QuorumKit's [APIs](api/) from your
   application. For example, Raft and Paxos help computers agree on the order
-  of updates. Lean, a proof assistant, checks the mathematical proofs that
-  come with the algorithms. These APIs work without Witness.
+  of updates. [Lean](https://lean-lang.org/), a proof assistant, checks
+  the mathematical proofs that come with the algorithms.
 
 - **Check an existing system.** Use [Witness](witness/) to record events
   during a C++ test and find the first step that broke a rule. For example,
