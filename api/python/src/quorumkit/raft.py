@@ -36,6 +36,7 @@ from quorumkit._live import (
 from quorumkit._native import uint64
 from quorumkit._simulation import SimulationSession
 from quorumkit._simulation import timeout as _timeout
+from quorumkit._voters import Voters
 
 __all__ = [
     "BYTES",
@@ -63,6 +64,7 @@ __all__ = [
     "Voter",
     "VoterChange",
     "VoterReceipt",
+    "Voters",
 ]
 
 S = TypeVar("S")

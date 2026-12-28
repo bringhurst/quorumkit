@@ -6,6 +6,7 @@ mod membership;
 
 use super::{Entry, LogPosition, PeerError, Request, Ticket};
 use crate::bytes::Bytes;
+use crate::raft::{NAME_BYTES, VOTER_COUNT};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
 use std::ptr::{self, NonNull};
@@ -32,7 +33,7 @@ fn path(directory: &Path) -> Result<CString, PeerError> {
 }
 
 fn name(value: &str) -> Result<CString, PeerError> {
-    if !(1..=256).contains(&value.len()) {
+    if !NAME_BYTES.contains(&value.len()) {
         return Err(PeerError::Invalid);
     }
 
@@ -40,7 +41,7 @@ fn name(value: &str) -> Result<CString, PeerError> {
 }
 
 fn voter_names(voters: &[impl AsRef<str>]) -> Result<Vec<CString>, PeerError> {
-    if !(1..=512).contains(&voters.len()) {
+    if !VOTER_COUNT.contains(&voters.len()) {
         return Err(PeerError::Invalid);
     }
 

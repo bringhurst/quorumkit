@@ -13,7 +13,8 @@ esac
 
 cd "$(dirname "$0")/../.."
 for lesson in "raft/${language}:one:1" "raft/${language}:peer:2" \
-    "raft/${language}-replay:till:1" "abd/${language}:doors:1"; do
+    "raft/${language}:outages:3" "raft/${language}-replay:till:1" \
+    "abd/${language}:doors:1"; do
   IFS=: read -r page program number <<< "${lesson}"
   guide="website/docs/${page}.md"
 

@@ -158,6 +158,46 @@ After `StaleMembershipError`, check the plan against a fresh view. After
 `OutcomeUnknownError` or a timeout, the change can still commit. Ask the
 current leader who votes before taking another step in the plan.
 
+## Can we lose B too?
+
+C is down. We plan to add D and then remove C. When can B stop for
+maintenance? Try [both joint changes](./changing-voters.md#can-we-afford-another-failure)
+with A, B and D available.
+
+```python
+"""C is down. When can the shop afford to lose one more voter?"""
+
+from quorumkit.raft import Voters
+
+three = ["a", "b", "c"]
+four = [*three, "d"]
+up = ["a", "b", "d"]
+
+adding = Voters(four, old_voters=three)
+removing = Voters(up, old_voters=four)
+
+print("Adding D:", adding.can_lose(up, 1))
+print("Removing C:", removing.can_lose(up, 1))
+print("After removal:", Voters(up).can_lose(up, 1))
+```
+
+```sh
+build/shop/bin/python api/python/examples/outages.py
+```
+
+```text
+Adding D: False
+Removing C: False
+After removal: True
+```
+
+Both changes need three votes on the four-voter list. Wait for the
+removal receipt before stopping B. A and D can then form a majority.
+
+`can_lose` runs the [Lean rule][margin] in the default SDK. Pass zero
+to check the names on hand. Each voter counts once per list. The check
+assumes the survivors can communicate and vote. It contacts no peers.
+
 ## Host a voter
 
 `propose` returns a log position. To issue a receipt, match its term,
@@ -189,6 +229,7 @@ What if the cashier loses power between sales? [Crash the leader and
 replay the till](./python-replay.md) or [give Ada one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
 For a single value, [restart an ABD writer](../abd/python.md).
 
+[margin]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Configuration.lean
 [one]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/one.py
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/peer.py
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/python/src/quorumkit/_live.py
