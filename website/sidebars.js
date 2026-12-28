@@ -100,6 +100,7 @@ const together = section('Combining protocols', [
   'java/two-tills',
   'java/lost-receipt',
   'java/checkout',
+  'java/missed-probes',
   'java/telemetry',
 ], 'recipes/combining-protocols')
 

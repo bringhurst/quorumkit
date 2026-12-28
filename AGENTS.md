@@ -583,9 +583,14 @@ proof connects its rules to the caller's contract.
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
   Run `shop.HintTest` to put a till and a sign on the same links.
-  `ScriptedProbes` runs on the test clock in `raft.Timeline`. A bad
-  report can delay a packet by five milliseconds. Check both trips
-  of the read and the votes behind each sale.
+  `raft.ShopClock` puts test events on the voters' timeline. `ShopLinks`
+  gives a suspect route five extra milliseconds per packet. Repeated
+  misses share one 100 ms window. Check both trips of the read and
+  the votes behind each sale.
+  With `-Pswim=true`, `shop.ProbeNetwork` runs one detector per desk.
+  Keep its packet queue and rate limits separate from the voters.
+  Run `shop.ProbeTest` to fill the queue during a Raft write and
+  compare the printer's receipt and restart time with a quiet run.
 
 ## Require hybrid post-quantum cryptography
 
