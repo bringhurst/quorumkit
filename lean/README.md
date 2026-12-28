@@ -36,6 +36,18 @@ For [storage](QuorumKit/Specification/Storage.lean), follow one order
 through a change of owner. A retry can return the original receipt.
 The position on it names the same sale after the move.
 
+## What does a group own?
+
+[Sharding](QuorumKit/Sharding/Map.lean) assigns ranges to groups. A
+`RangeMap` covers the token space. One group can serve many ranges.
+[Routing](QuorumKit/Sharding/Routing.lean) checks the generation of
+the assignment and the group's term when a request arrives.
+
+[Placement](QuorumKit/Placement/Selection.lean) picks stores on distinct
+hosts. [SegmentedLog](QuorumKit/SegmentedLog/Active.lean) tracks one
+segment and its copies. [AtomicCommit](QuorumKit/AtomicCommit/TwoPhase.lean)
+records the decision of a transaction across groups.
+
 ## Can a recorded order explain a register read?
 
 [The checker](QuorumKit/HistoryChecks/AtomicRegister.lean) takes a starting
