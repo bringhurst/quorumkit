@@ -10,7 +10,8 @@ See SWIM §§3.1 and 4 and the tie rules in the detector guide. For
 Lifeguard §IV-A, book a NACK when the helper gets the request. An ACK
 can cancel that event or reach the observer just after it. For §IV-B,
 keep each desk's first observation time. Compute the logarithmic delay
-from the set of desks that missed the same incarnation.
+from the set of desks that missed the same incarnation. For §IV-C,
+start a ping's report list with any suspicion about its destination.
 """
 
 from collections.abc import Callable
@@ -81,6 +82,7 @@ class Suspicion:
 
 class Shop:
     def __init__(self, name: str, offsets: list[int], policy: str = "") -> None:
+        self.buddy = policy == "buddy"
         self.confirming = policy == "confirm"
         self.suspicions: dict[tuple[int, Report], Suspicion] = {}
 
@@ -92,8 +94,8 @@ class Shop:
 
         self.crash = name in ("crash", "quiet", "relay", "silent")
         self.cut = name == "cut"
-        self.pause = name == "pause"
-        self.room = 0 if name in ("quiet", "silent") else 2
+        self.pause = name in ("pause", "crowded")
+        self.room = {"quiet": 0, "silent": 0, "crowded": 1}.get(name, 2)
 
         self.now = 0
         self.events: list[Event] = []
@@ -199,7 +201,15 @@ class Shop:
                 counts[report] = sends[source]
 
         pending = [r for r in counts if counts[r] < 3]
-        batch = sorted(pending, key=counts.__getitem__)[: self.room]
+        queue = sorted(pending, key=counts.__getitem__)
+        if self.buddy and kind == "ping":
+            target = self.rows[src][dst]
+            if target.state == SUSPECT:
+                if target in queue:
+                    queue.remove(target)
+                queue.insert(0, target)
+
+        batch = queue[: self.room]
         claims = {}
         for item in batch:
             if item in sources:

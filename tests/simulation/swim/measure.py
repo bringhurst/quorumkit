@@ -17,14 +17,30 @@ from reference import Shop
 HERE = Path(__file__).resolve().parent
 TRIALS = {
     "": ("crash", "quiet", "relay", "silent", "well", "cut", "pause"),
-    "pace": ("crash", "well", "cut", "pause"),
-    "confirm": ("crash", "relay", "well", "cut", "pause"),
+    "pace": ("crash+pace", "well+pace", "cut+pace", "pause+pace"),
+    "confirm": (
+        "crash+confirm",
+        "relay+confirm",
+        "well+confirm",
+        "cut+confirm",
+        "pause+confirm",
+    ),
+    "buddy": (
+        "crash+buddy",
+        "well+buddy",
+        "cut+buddy",
+        "pause+buddy",
+        "crowded",
+        "crowded+buddy",
+    ),
 }
 
 
-def schedules(policy: str = "") -> list[str]:
+def schedules(page: str = "") -> list[str]:
     cases = []
-    for name in TRIALS[policy]:
+    for trial in TRIALS[page]:
+        name = trial.partition("+")[0]
+
         # Skip C's offset when it has stopped. In relay and silent
         # runs B and D each have just two candidates.
         sizes = (3, 3, 3, 3)
@@ -35,7 +51,6 @@ def schedules(policy: str = "") -> list[str]:
 
         for offsets in product(*map(range, sizes)):
             positions = " ".join(map(str, offsets))
-            trial = f"{name}+{policy}" if policy else name
             cases.append(f"swim2 {trial} {positions}")
     return cases
 
@@ -52,6 +67,8 @@ def measure(
     expired = 0
     copies = 0
     changed = 0
+    target = None
+    refuted = None
     views: dict[tuple[str, str], str] = {}
 
     for line in lines:
@@ -66,6 +83,11 @@ def measure(
         if action == "result":
             if args[-1] == "miss":
                 misses.append(int(time))
+
+                # On wake A first runs the expired timer for its probe
+                # at time zero. Follow that peer through its refutation.
+                if observer == "0" and args[2] == "0":
+                    target = args[1]
             if args[-1].startswith("via:"):
                 forwarded += 1
 
@@ -76,23 +98,30 @@ def measure(
             subject, _, state = args[0].split(":")
             changed = int(time)
             views[observer, subject] = args[0]
+
+            if action == "refute" and observer == target and refuted is None:
+                refuted = changed
+
             if state == "suspect":
                 suspicions.append(changed)
             if state == "dead":
                 deaths.append(changed)
 
-    if name in ("well", "cut", "pause"):
+    if name in ("well", "cut", "pause", "crowded"):
         counts: dict[str, int | None] = {
             "relayed replies": forwarded,
             "misses": len(misses),
             "false suspicions": len(suspicions),
             "false deaths": len(deaths),
         }
-        if name == "pause":
+        if name in ("pause", "crowded"):
             counts["probes"] = probes
             counts["NACKs sent"] = nacks
             counts["suspicions sent"] = copies
             counts["local expirations"] = expired
+            counts["A's target refutes after wake (ms)"] = (
+                refuted - 36 if refuted is not None else None
+            )
 
             # A peer that never heard about a refutation can still be
             # wrong after every timer has fired. Check all twelve rows.
@@ -144,9 +173,11 @@ def compare(case: str, index: int, expected: str, actual: str) -> None:
 
 
 Stats = dict[str, dict[str, Counter[int | None]]]
+DEATHS = ("false deaths", "change in false deaths")
 PAIRS = {
     "crash": ("all see C dead (ms)", "extra time until all see C dead (ms)"),
-    "pause": ("false deaths", "change in false deaths"),
+    "pause": DEATHS,
+    "crowded": DEATHS,
 }
 
 
@@ -199,14 +230,11 @@ def check(cases: list[str], trace: str, saved: str | None) -> Stats:
     return stats
 
 
-def summary(stats: Stats, policy: str) -> str:
+def summary(stats: Stats, page: str) -> str:
     result = []
-    for name, metrics in stats.items():
-        if name.partition("+")[2] != policy:
-            continue
-
+    for name in TRIALS[page]:
         result.append(name)
-        for key, counts in metrics.items():
+        for key, counts in stats[name].items():
             values = sorted(n for n in counts if n is not None)
             pairs = [f"{n}:{counts[n]}" for n in values]
             if None in counts:
@@ -222,7 +250,7 @@ def main() -> None:
     files.add_argument("--replay", type=Path)
     args = parser.parse_args()
 
-    cases = [case for policy in TRIALS for case in schedules(policy)]
+    cases = [case for page in TRIALS for case in schedules(page)]
     saved = None
     if args.replay:
         saved = args.replay.read_bytes().decode("ascii")
@@ -248,12 +276,11 @@ def main() -> None:
         raise SystemExit(run.stdout[-1000:])
 
     stats = check(cases, run.stdout, saved)
-    for policy in TRIALS:
-        text = summary(stats, policy)
+    for page in TRIALS:
+        text = summary(stats, page)
         print(text, end="")
 
-        page = policy or "delays"
-        guide = HERE.parents[2] / f"website/docs/swim/{page}.md"
+        guide = HERE.parents[2] / f"website/docs/swim/{page or 'delays'}.md"
         if f"```text\n{text}```" not in guide.read_text():
             raise ValueError(f"Update the measurements in {guide}")
 

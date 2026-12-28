@@ -1,4 +1,5 @@
 import QuorumKit.SWIM
+import QuorumKit.SWIM.Lifeguard.Buddy
 import QuorumKit.SWIM.Lifeguard.Probe
 import QuorumKit.SWIM.Lifeguard.Suspicion
 
@@ -10,9 +11,9 @@ Compare the time to the first miss with the time all three hear about C.
 Then pause A in a healthy shop. Expect some bad news about a live peer.
 
 Drive SWIM §3.1 probes and §4 gossip. Try each policy in Lifeguard
-§IV-A and §IV-B separately on the same links and clock. One tick is
-one virtual millisecond. The host picks the sample and breaks ties.
-`measure.py` checks each event.
+§IV separately on the same links and clock. One tick is one virtual
+millisecond. The host picks the sample and breaks ties. `measure.py`
+checks each event.
 -/
 
 open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
@@ -24,6 +25,7 @@ private inductive Policy where
   | basic
   | pace
   | confirm
+  | buddy
   deriving DecidableEq
 
 private structure Schedule where
@@ -38,7 +40,8 @@ private def Schedule.stopped (s : Schedule) (node : Node) : Bool :=
   node == printer && (s.relay || s.name == "crash" || s.name == "quiet")
 
 private def Schedule.awake (s : Schedule) (node : Node) (now : Nat) : Bool :=
-  !s.stopped node && !(s.name == "pause" && node == 0 && 1 ≤ now && now < 36)
+  let pause := s.name == "pause" || s.name == "crowded"
+  !s.stopped node && !(pause && node == 0 && 1 ≤ now && now < 36)
 
 /-- The relay run isolates dissemination. Only A samples C. A report
 at either other desk must have arrived on a packet. -/
@@ -73,8 +76,10 @@ private def Desk.step (desk : Desk) (policy : Policy) (now : Nat) (event : Event
     return (desk.pace, ← desk.book.step d now event claims)
 
   guard claims.isEmpty
-  let (pace, out) ← if policy = .pace then desk.pace.step d now event
-    else (d.step now event).map (desk.pace, ·)
+  let (pace, out) ← match policy with
+    | .pace => desk.pace.step d now event
+    | .buddy => (Buddy.step d now event).map (desk.pace, ·)
+    | _ => (d.step now event).map (desk.pace, ·)
 
   return (pace, {
     book := {}, next := out.next, result := out.result, changed := out.changed
@@ -235,9 +240,12 @@ private def probes (w : Shop) (s : Schedule) (now : Nat) : Except String Shop :=
   return next
 
 private def run (s : Schedule) : Except String (Array String) := do
-  let settings : Settings := {
-    wait := 3, period := 10, grace := 20, copies := 3
-    room := if s.name == "quiet" || s.name == "silent" then 0 else 2 }
+  let room := match s.name with
+    | "quiet" | "silent" => 0
+    | "crowded" => 1
+    | _ => 2
+
+  let settings : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room }
 
   let desks ← nodes.mapM fun node => do
     let reports := (nodes.erase node).map fun n => (Owner.join n).report
@@ -265,9 +273,10 @@ def main : IO Unit := do
       | [name] => pure (name, Policy.basic)
       | [name, "pace"] => pure (name, Policy.pace)
       | [name, "confirm"] => pure (name, Policy.confirm)
+      | [name, "buddy"] => pure (name, Policy.buddy)
       | _ => throw (IO.userError "Unknown policy")
 
-    unless ["well", "cut", "pause", "crash", "quiet", "relay", "silent"].contains name do
+    unless ["well", "cut", "pause", "crowded", "crash", "quiet", "relay", "silent"].contains name do
       throw (IO.userError "Unknown schedule")
 
     let offset := fun value => ["0", "1", "2"].idxOf? value
