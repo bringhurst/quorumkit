@@ -99,5 +99,8 @@ A change can finish after a timeout. Ask the current leader for
 `readMembership(membershipTimeout)` and check the applied list before
 taking the next step. [Try two changes in one term](./membership.md).
 
+What if C comes back at a new address? [Give D the old port](./reuse-port.md)
+and see which disk C needs to catch up.
+
 While we were out to lunch, the art department finished the almanac.
 They have a question about [the name on the cover](./cover.md).

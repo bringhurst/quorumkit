@@ -40,3 +40,6 @@ What if two workers both think they own the printer? Follow the
 [Raft coordination examples](../raft/index.md#coordination) to see
 how the printer can tell whose jobs to accept. Then [give two printers
 the same address](../java/printer-directory.md). Which one did A miss?
+
+[Start D on C's old port](../java/reuse-port.md) with C's reply still
+in A's inbox. Who can answer the next ping? Who can vote for A?

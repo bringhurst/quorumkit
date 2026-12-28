@@ -23,6 +23,7 @@ import org.quorumkit.swim.Detector;
 import org.quorumkit.swim.Report;
 import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Step;
+import org.quorumkit.swim.Step.Kind;
 import org.quorumkit.swim.Step.Outcome;
 import org.quorumkit.swim.Step.Result;
 import org.quorumkit.swim.Step.Timer;
@@ -128,6 +129,23 @@ class AddressTest {
     }
   }
 
+  @SuppressWarnings("SystemOut") // The port reuse guide shows these events with Gradle's --info.
+  private static void event(long now, long observer, String action) {
+    IO.println(now + " ms: " + observer + " " + action);
+  }
+
+  private static void trace(Step step) {
+    step.result()
+        .ifPresent(
+            r -> event(r.observedAt(), r.observer(), "probed " + r.subject() + ": " + r.outcome()));
+
+    for (var view : step.changes()) {
+      var report = view.report();
+      var news = report.state() + " at incarnation " + report.incarnation();
+      event(view.observedAt(), view.observer(), "sees " + report.subject() + " " + news);
+    }
+  }
+
   // Leave C's last reply in A's inbox past the deadline.
   private static Timer holdReply(Detector a, Port left, Detector c, Port right) throws Exception {
     var ping = a.probe(80, 47);
@@ -139,7 +157,8 @@ class AddressTest {
         new Result(Outcome.MISSED, 31, 47, 1, 9, 8, 80, 90, 90, OptionalLong.empty()),
         miss.result().orElseThrow());
     assertEquals(List.of(new View(31, new Report(47, 8, Health.SUSPECT), 90)), miss.changes());
-    assertEquals(140, miss.timers().getFirst().due());
+    assertEquals(List.of(new Timer(Kind.EXPIRE, 31, 47, 0, 0, 8, 140)), miss.timers());
+    trace(miss);
 
     return miss.timers().getFirst();
   }
@@ -195,6 +214,7 @@ class AddressTest {
           var missed = a.timeout(100, retry.timers().getFirst());
           assertEquals(Outcome.MISSED, missed.result().orElseThrow().outcome());
           assertEquals(List.of(alarm), missed.timers());
+          trace(missed);
         }
       }
 
@@ -220,7 +240,10 @@ class AddressTest {
 
     var answer = next.deliver(d, 101);
     assertEquals(List.of(new View(88, new Report(47, 8, Health.SUSPECT), 101)), answer.changes());
+    assertEquals(List.of(new Timer(Kind.EXPIRE, 88, 47, 0, 0, 8, 151)), answer.timers());
     assertEquals(0, answer.incarnation());
+    trace(answer);
+
     next.send(answer);
 
     var ack = left.deliver(a, 102);
@@ -228,10 +251,12 @@ class AddressTest {
         new Result(Outcome.DIRECT, 31, 88, 1, 11, 0, 100, 110, 102, OptionalLong.empty()),
         ack.result().orElseThrow());
     assertEquals(List.of(alarm), ack.timers());
+    trace(ack);
 
     var death = a.timeout(140, alarm);
     assertEquals(List.of(new View(31, new Report(47, 8, Health.DEAD), 140)), death.changes());
     assertTrue(death.timers().isEmpty());
+    trace(death);
 
     next.send(d.probe(140, 31));
     left.send(left.deliver(a, 141));
@@ -241,5 +266,6 @@ class AddressTest {
     assertEquals(
         new Result(Outcome.DIRECT, 88, 31, 3, 1, 0, 140, 150, 142, OptionalLong.empty()),
         back.result().orElseThrow());
+    trace(back);
   }
 }

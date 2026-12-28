@@ -99,7 +99,8 @@ the display.
 `DEAD` means A's [grace period](../swim/reports.md) ran out. The dash
 means A has no current warning. The display drops warnings older than
 ten seconds. A has yet to send a single ping to 88. Authenticate the
-peer at the address before you send a job.
+peer at the address before you send a job. See [what happens to a
+ping for 47](./reuse-port.md) when 88 starts listening on that port.
 
 ## Who can print?
 
