@@ -172,6 +172,49 @@ first start. Call `connect` and keep stepping B as it catches up.
 After `PeerError::OutcomeUnknown` or a timeout, the change can still
 commit. Check membership on the current leader before continuing.
 
+## Can we lose B too?
+
+Now the shop has three voters. C is down. We plan to add D and then
+remove C. When can B stop for maintenance? Try [both joint changes](./changing-voters.md#can-we-afford-another-failure)
+with A, B and D available.
+
+```rust
+//! C is down. When can the shop afford to lose one more voter?
+
+use quorumkit::raft::{Error, Voters};
+
+fn main() -> Result<(), Error> {
+    let three = ["a", "b", "c"];
+    let four = ["a", "b", "c", "d"];
+    let up = ["a", "b", "d"];
+
+    let adding = Voters::joint(&three, &four)?;
+    let removing = Voters::joint(&four, &up)?;
+
+    println!("Adding D: {}", adding.can_lose(&up, 1));
+    println!("Removing C: {}", removing.can_lose(&up, 1));
+    println!("After removal: {}", Voters::stable(&up)?.can_lose(&up, 1));
+    Ok(())
+}
+```
+
+```sh
+cargo run --quiet --manifest-path api/rust/Cargo.toml --example outages
+```
+
+```text
+Adding D: false
+Removing C: false
+After removal: true
+```
+
+Both changes need three votes on the four-voter list. Wait for the
+removal receipt before stopping B. A and D can then form a majority.
+
+`can_lose` runs the [Lean rule][margin] in the default SDK. Pass zero
+to check the names on hand. Each voter counts once per list. The check
+assumes the survivors can communicate and vote. It contacts no peers.
+
 ## Start your own application
 
 Try the first example in a separate crate:
@@ -212,6 +255,7 @@ What if a cashier loses power between sales? [Restart a till and replay
 through Bo's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
 For a single value, [restart an ABD writer](../abd/rust.md).
 
+[margin]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Configuration.lean
 [one]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/one.rs
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/peer.rs
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/raft/peer.rs

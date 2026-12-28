@@ -23,6 +23,7 @@
 mod native;
 #[cfg(feature = "raft-peer")]
 mod peer;
+mod voters;
 
 use crate::{Codec, milliseconds};
 use native::Group;
@@ -32,12 +33,17 @@ pub use peer::{
     Ticket, VoterChange, VoterReceipt,
 };
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::time::Duration;
+pub use voters::Voters;
 
-/// What the caller knows when a simulation call fails.
+const NAME_BYTES: RangeInclusive<usize> = 1..=256;
+const VOTER_COUNT: RangeInclusive<usize> = 1..=512;
+
+/// What the caller knows when a voter list or simulation call fails.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
-    /// Invalid voter count, stale voter or position from another group.
+    /// Invalid voter list or count, stale voter or position from another group.
     Invalid,
     /// Use a whole number of milliseconds from 1 to 60,000.
     InvalidTimeout,

@@ -40,11 +40,11 @@ cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
 cargo new --offline --vcs none --bin shop
 mkdir shop/src/bin
-cp quorumkit-*/examples/{one,till,sign,doors,reopen}.rs shop/src/bin/
+cp quorumkit-*/examples/{one,outages,till,sign,doors,reopen}.rs shop/src/bin/
 
 cd shop
 cargo add --offline --path ../quorumkit-*/
-for program in one till doors; do
+for program in one outages till doors; do
   cargo run --offline --quiet --bin "${program}" | tee actual.txt
   diff -u "../${program}.text" actual.txt
 done

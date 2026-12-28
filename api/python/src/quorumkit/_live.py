@@ -17,6 +17,7 @@ from typing import Self
 from quorumkit import _raft_peer as native
 from quorumkit._native import Bytes, uint64
 from quorumkit._session import Session
+from quorumkit._voters import encode_name as _name
 
 
 class NotLeaderError(RuntimeError):
@@ -120,16 +121,6 @@ class Status:
     applied: int
     deadline_ms: int
     leader_ready: bool
-
-
-def _name(value: str) -> bytes:
-    if type(value) is not str:
-        raise TypeError("Use a string for a group or voter name")
-
-    name = value.encode()
-    if not 1 <= len(name) <= 256 or b"\0" in name:
-        raise ValueError("Use 1 to 256 UTF-8 bytes without a zero byte")
-    return name
 
 
 def _now() -> int:

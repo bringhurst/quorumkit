@@ -381,6 +381,9 @@ proof connects its rules to the caller's contract.
   outages. Keep it separate from actual votes. Follow `native_can_lose`
   in `Raft/History/Membership/QuorumMargin.lean`. Run `vote_c` to try
   every outage on four peers and `election_cpp` to replace C with D.
+  Run `api/python/examples/outages.py` and `api/rust/examples/outages.rs`
+  with the default SDK. Assign one number per name across both lists
+  and pass the numbers to `quorumkit_raft_can_lose` in one call.
   `simulation/schedule.cpp` runs those drivers on one virtual clock.
   ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.
   Keep the election and network seeds separate. Deliver tied packets in

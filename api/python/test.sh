@@ -25,7 +25,7 @@ cp examples/*.py tests/test_*.py "${work}"
 cd "${work}"
 "${python}" -I -Werror -m unittest discover -v
 
-for program in one till doors; do
+for program in one outages till doors; do
   "${python}" -I -Werror "${program}.py" | tee actual.txt
   diff -u "${program}.text" actual.txt
 done
