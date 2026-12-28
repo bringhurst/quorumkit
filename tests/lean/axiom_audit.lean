@@ -10,6 +10,7 @@ import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
+import QuorumKit.Sharding.History
 import QuorumKit.Specification.Storage
 import QuorumKit.SWIM.History
 import QuorumKit.Zab.History
@@ -48,11 +49,12 @@ private def allowedImport (source target : Name) : Bool :=
   else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if source == `QuorumKit &&
-      [`QuorumKit.BPCon, `QuorumKit.SWIM, `QuorumKit.Zab].any (·.isPrefixOf target) then false
+      [`QuorumKit.BPCon, `QuorumKit.Sharding, `QuorumKit.SWIM, `QuorumKit.Zab].any
+        (·.isPrefixOf target) then false
   else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
       Name.isPrefixOf `QuorumKit.BPCon.Native target then true
   else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft,
-      `QuorumKit.SWIM, `QuorumKit.Zab].any fun protocol =>
+      `QuorumKit.Sharding, `QuorumKit.SWIM, `QuorumKit.Zab].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -84,6 +86,15 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.HistoryChecks.Proofs `QuorumKit.ABD.History
 #guard !allowedImport `QuorumKit.ABD.History `QuorumKit.HistoryChecks.AtomicRegister
 #guard !allowedImport `QuorumKit `QuorumKit.HistoryChecks.Native
+
+-- A key's shard has its own history and no place in the native archive.
+#guard !allowedImport `QuorumKit `QuorumKit.Sharding
+#guard !allowedImport `QuorumKit `QuorumKit.Sharding.Native
+#guard !allowedImport `QuorumKit.Sharding.Arc `QuorumKit.Sharding.History
+#guard !allowedImport `QuorumKit.Sharding.Arc `QuorumKit.Specification.Storage
+#guard !allowedImport `QuorumKit.Sharding.History `QuorumKit.Raft.History
+#guard !allowedImport `QuorumKit.Raft.Configuration `QuorumKit.Sharding.Arc
+#guard allowedImport `QuorumKit.Sharding.History `QuorumKit.Specification.Storage
 
 -- A missed probe gives the observer no votes in any protocol.
 #guard !allowedImport `QuorumKit `QuorumKit.SWIM

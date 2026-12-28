@@ -1,0 +1,114 @@
+---
+sidebar_label: A split at zero
+description: Follow key 14 through a split and count the keys that change groups on a join.
+---
+
+# Who owns zero?
+
+Sharding divides a keyspace across groups. Bo needs two answers to
+route an order. Which range contains the key? Which replica group
+serves that range?
+
+The shop uses a ring. The caller maps an order number to a position
+on the ring, called a **token**. Each range runs clockwise from one
+boundary up to the next. The **range map** assigns each range to a
+**replica group**. The members of that group agree on updates.
+
+West has `[12,4)` on a ring of 16 keys. Draw the keys in order:
+
+```text
+12 13 14 15 | 0 1 2 3 | 4 5 6 7 8 9 10 11
+    high        low          rest
+```
+
+Cut west in half. Where does Bo send key 14? What if the key lands
+right on the cut? Run [the orders example](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/sharding/Orders.lean)
+from the repository root:
+
+```sh
+lake build QuorumKit.Sharding.History
+lake env lean --run lean/examples/sharding/Orders.lean
+```
+
+```text
+after a split:
+key 14: group 9 owns [12,0)
+key 0: group 10 owns [0,4)
+key 4: group 8 owns [4,12)
+four ranges on two groups:
+key 1: group 7 owns [0,4)
+key 9: group 7 owns [8,12)
+adding a fifth group:
+arcs: moved 40, loads [16, 16, 16, 16, 16]
+modulo: moved 64, loads [16, 16, 16, 16, 16]
+rendezvous: moved 20, loads [9, 14, 19, 18, 20]
+```
+
+## What does a shard name?
+
+In the second map, groups 7 and 8 take turns around the ring.
+Group 7 serves two ranges. Put its three replicas on A, B and C.
+How many shards is that? The answer depends on what you count.
+
+| System | What it counts |
+| --- | --- |
+| MongoDB | A [shard](https://www.mongodb.com/docs/manual/core/sharded-cluster-shards/) is a replica set. It can hold many [chunks](https://www.mongodb.com/docs/manual/core/sharding-data-partitioning/), each covering a range of shard keys. |
+| [Bigtable, §§2 and 5.2](https://static.googleusercontent.com/media/research.google.com/en//archive/bigtable-osdi06.pdf) | A tablet covers a range of ordered row keys. One tablet server can manage many tablets. |
+| [Dynamo, §4.2](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) | A virtual node gives a physical node a position on the ring. A physical node can hold several positions. |
+| [Kafka](https://kafka.apache.org/41/getting-started/introduction/) | A topic partition gives events an order. Several brokers can each have a copy of that partition. |
+
+In QuorumKit, count **two ranges**, **one replica group** and **three
+replicas** for group 7. Each start token plays the role of a virtual
+node in this example. `RangeMap.equal` takes a group ID for each
+position. `[7, 8, 7, 8]` puts group 7 at tokens 0 and 8.
+
+Splitting a range changes the map. Moving a replica
+changes which host holds a copy. Rolling a segment starts
+another piece of the same ordered log. A service can do each of these
+on its own.
+
+## What makes the map complete?
+
+[An arc](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Arc.lean)
+includes its start and stops just before its end. `[15,0)` owns 15
+alone. `[0,0)` makes a full turn. Use `none` for an empty selection.
+Give the end to both neighbors and the first two groups both get zero.
+
+[Check each pair](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Arc.lean)
+for overlap by testing each start against the other arc. `split_keys`
+shows that every key in the parent belongs to exactly one child.
+`halves` checks the widths. `rejoin` recovers the parent.
+
+[Bo's cache](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Map.lean)
+can have gaps. `Cache.unique` and `Cache.lookup_iff` show that a hit
+names the only row covering the key in that cache. A committed map
+also needs a chain of ends back to the first token. Imagine a missing
+key. Number the tokens starting just after it. Each row moves forward
+in that order. How could the last one get back to the start?
+[RangeMap.covers](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Map.lean)
+uses that argument. `outside_split` checks the other rows.
+
+Run `python3 -B tests/simulation/storage/test_arcs.py` after the build.
+The test walks all 256 arcs on the 16-key ring and compares all 65,536
+ordered pairs. It also walks a two-key ring and checks seven endpoints
+on a 64-bit ring, including the largest key and zero.
+
+## How much work moves?
+
+Moving one replica changes no key assignments. Try adding a group.
+The last part of the example gives one order to each of 80 keys.
+Groups 2, 5, 7 and 8 start with 20 keys each under equal division.
+Group 11 joins.
+
+[Compare three choices](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Selection.lean).
+Redrawing equal arcs moves 40 keys. Dividing the key by the group
+count and using the remainder as an index moves 64. Both give each
+group 16 keys here. Rendezvous scores each key and group together.
+The highest score wins. The smaller group ID wins a tie. Only the 20
+keys that pick 11 move. The busiest group gets 11 more keys than the
+quietest. These counts describe this one input.
+
+[The stability proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Selection.lean)
+needs the same score function on both sides of the join. Two old
+groups keep their relative rank. This tells the shop where to route
+work. The writer still needs [authority to save the sale](routes.md).
