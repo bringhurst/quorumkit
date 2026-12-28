@@ -66,8 +66,9 @@ private theorem charged (batch : List Report) (item : Entry) :
   unfold Entry.charge
   split <;> rfl
 
-private theorem Spread.unique (run : Spread copies g sent) :
-    (g.entries.map subject).Nodup := by
+theorem Spread.unique (run : Spread copies g sent) :
+    (g.entries.map (fun item => item.report.subject)).Nodup := by
+  change (g.entries.map subject).Nodup
   induction run with
   | start => simp
   | record prior news ih =>

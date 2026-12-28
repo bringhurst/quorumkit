@@ -62,7 +62,7 @@ replicas** for group 7. Each start token plays the role of a virtual
 node in this example. `RangeMap.equal` takes a group ID for each
 position. `[7, 8, 7, 8]` puts group 7 at tokens 0 and 8.
 
-Splitting a range changes the map. Moving a replica
+Splitting a range changes the map. [Moving a replica](stores.md)
 changes which host holds a copy. [Rolling a segment](seal.md) starts
 another piece of the same ordered log. A service can do each of these
 on its own.

@@ -135,6 +135,11 @@ proof connects its rules to the caller's contract.
   Keep `tests/simulation/storage/history.py` independent of the rules.
   `Sharding/Arc.lean` gives a cut to the second child. Check both ends
   in `HistoryTests.Sharding` and [split at zero](website/docs/storage/ring.md).
+  [Close a segment](website/docs/storage/seal.md) after two lost links.
+  Follow a [transaction](website/docs/storage/decision.md) through
+  one decision slot and a slot per group. Test [placement](website/docs/storage/stores.md)
+  against every legal triple. Keep [reports](website/docs/storage/exchange.md)
+  separate from the decision to replace a copy.
   After `./test.sh`, run `python3 -B -m unittest discover -s tests/simulation/storage`.
 - `lean/QuorumKit/SWIM/Probe.lean` asks a neighbor to try a silent
   printer. [Run the probe](website/docs/swim/index.md) with the last

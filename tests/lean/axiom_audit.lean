@@ -10,6 +10,7 @@ import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
+import QuorumKit.Placement.History
 import QuorumKit.Raft.History
 import QuorumKit.SegmentedLog.History
 import QuorumKit.Sharding.History
@@ -51,13 +52,13 @@ private def allowedImport (source target : Name) : Bool :=
   else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if source == `QuorumKit &&
-      [`QuorumKit.AtomicCommit, `QuorumKit.BPCon, `QuorumKit.SegmentedLog,
+      [`QuorumKit.AtomicCommit, `QuorumKit.BPCon, `QuorumKit.Placement, `QuorumKit.SegmentedLog,
         `QuorumKit.Sharding, `QuorumKit.SWIM, `QuorumKit.Zab].any (·.isPrefixOf target) then false
   else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
       Name.isPrefixOf `QuorumKit.BPCon.Native target then true
   else [`QuorumKit.ABD, `QuorumKit.AtomicCommit, `QuorumKit.BPCon, `QuorumKit.Paxos,
-      `QuorumKit.Raft, `QuorumKit.SegmentedLog, `QuorumKit.Sharding, `QuorumKit.SWIM,
-      `QuorumKit.Zab].any fun protocol =>
+      `QuorumKit.Placement, `QuorumKit.Raft, `QuorumKit.SegmentedLog, `QuorumKit.Sharding,
+      `QuorumKit.SWIM, `QuorumKit.Zab].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -98,6 +99,15 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.AtomicCommit.History `QuorumKit.Paxos.History
 #guard !allowedImport `QuorumKit.Sharding.History `QuorumKit.AtomicCommit.TwoPhase
 #guard allowedImport `QuorumKit.AtomicCommit.History `QuorumKit.Specification.AtomicCommit
+
+-- A placement plan cannot change a voter list.
+#guard !allowedImport `QuorumKit `QuorumKit.Placement
+#guard !allowedImport `QuorumKit `QuorumKit.Placement.Native
+#guard !allowedImport `QuorumKit.Placement.Selection `QuorumKit.Placement.History
+#guard !allowedImport `QuorumKit.Placement.Selection `QuorumKit.Specification.Storage
+#guard !allowedImport `QuorumKit.Placement.History `QuorumKit.Raft.History
+#guard !allowedImport `QuorumKit.Raft.History `QuorumKit.Placement.Selection
+#guard allowedImport `QuorumKit.Placement.History `QuorumKit.Specification.Storage
 
 -- A data ACK has no vote in a metadata decision.
 #guard !allowedImport `QuorumKit `QuorumKit.SegmentedLog

@@ -32,6 +32,8 @@ class GuideTest(unittest.TestCase):
             ("routes.md", "sharding/Routes"),
             ("seal.md", "segmented-log/Seal"),
             ("decision.md", "atomic-commit/Decision"),
+            ("stores.md", "placement/Stores"),
+            ("exchange.md", "swim/Exchange"),
         ]:
             with self.subTest(page=page):
                 self.check_output(
