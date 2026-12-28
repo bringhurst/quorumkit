@@ -19,13 +19,15 @@ From the [checkout root](../how-to/build-and-test.md), with Python 3.11
 or newer, run:
 
 ```sh
-lake build QuorumKit.SWIM QuorumKit.SWIM.Lifeguard.Probe
+lake build QuorumKit.SWIM QuorumKit.SWIM.Lifeguard.Probe \
+  QuorumKit.SWIM.Lifeguard.Suspicion
 python3 -B tests/simulation/swim/measure.py --record .lake/swim.replay
 python3 -B tests/simulation/swim/measure.py --replay .lake/swim.replay
 ```
 
 Read the basic SWIM runs first. The `+pace` runs measure
-[Lifeguard's probe timers](./pace.md) on the same clock.
+[Lifeguard's probe timers](./pace.md). The `+confirm` runs try
+[shorter waits after a second miss](./confirm.md) on the same clock.
 
 Each pair below reads `value:runs`. For example, `10:19` means 19 runs
 had their first miss at 10 ms. All times are virtual. `open` means we
@@ -39,6 +41,8 @@ crash
   all see C dead (ms)  30:1 31:4 32:14 40:1 41:2 42:4 50:1
   probes  36:27
   NACKs sent  0:27
+  suspicions sent  8:2 9:25
+  first miss to first death (ms)  20:27
 quiet
   first miss (ms)  10:19 20:7 30:1
   first to last suspicion (ms)  0:3 10:12 20:12
@@ -49,6 +53,8 @@ relay
   first to last suspicion (ms)  2:12
   local expirations  3:12
   all see C dead (ms)  32:4 42:4 52:4
+  suspicions sent  9:12
+  first miss to first death (ms)  20:12
 silent
   first miss (ms)  10:4 20:4 30:4
   first to last suspicion (ms)  open:12
@@ -71,12 +77,14 @@ pause
   false deaths  0:5 1:13 3:48 4:15
   probes  45:81
   NACKs sent  0:81
+  suspicions sent  11:2 12:4 13:21 15:3 16:22 17:12 18:17
   local expirations  0:5 1:13 2:18 3:33 4:12
   current after wake (ms)  5:19 6:16 15:21 16:5 25:3 26:3 35:1 open:13
 ```
 
-Count each probe when a desk starts it. Only the [Lifeguard runs](./pace.md)
-use negative acknowledgments (NACKs).
+Count each probe when a desk starts it. Count each copy of a suspicion
+when it goes on a packet, including a packet the network drops.
+Only the [paced runs](./pace.md) use negative acknowledgments (NACKs).
 
 Each desk starts with its neighbors in name order. Try every starting
 position. Advance one position every 10 ms. Take the first eligible

@@ -50,7 +50,8 @@ The last run pauses A at 1 ms. A wakes up with the first timer
 still in its queue. It records one miss with a deadline of 10 ms and
 an observation time of 90 ms. A sent no requests to helpers. Check A's
 80 ms delay before sending someone upstairs. [Try Lifeguard](./pace.md)
-to give A longer on its next probe.
+to give A longer on its next probe. [Count who missed C](./confirm.md)
+to decide how long to wait for C's refutation.
 
 ## Can yesterday's timer fire today?
 

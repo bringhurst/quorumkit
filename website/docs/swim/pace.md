@@ -55,7 +55,8 @@ What if C answers B at 8 ms? B still forwards the ACK. A gets it at
 `+pace` runs after the basic SWIM runs. Match each run by the fault
 and the four starting positions. Rotate the sample order every 10 ms
 in both runs. Skip a turn if the desk is asleep or the previous period
-is still running. The 20 ms suspicion timer stays fixed.
+is still running. The 20 ms suspicion timer stays fixed. Try
+[checking who missed C](./confirm.md) in a separate run to vary that timer.
 
 Read each pair as `value:runs`. For each change, subtract the basic
 run's result. `open` means some rows still disagree with their owners
@@ -69,6 +70,8 @@ crash+pace
   all see C dead (ms)  30:1 31:4 32:7 34:1 40:7 41:2 44:1 50:4
   probes  33:27
   NACKs sent  3:27
+  suspicions sent  6:6 7:14 8:3 9:4
+  first miss to first death (ms)  20:27
   extra time until all see C dead (ms)  0:16 2:2 8:9
 well+pace
   relayed replies  0:81
@@ -87,6 +90,7 @@ pause+pace
   false deaths  0:4 1:9 2:18 3:33 4:15 5:2
   probes  38:72 39:5 40:4
   NACKs sent  3:81
+  suspicions sent  10:5 11:14 12:3 13:6 14:14 15:10 16:20 17:3 18:6
   local expirations  0:4 1:9 2:18 3:33 4:15 5:2
   current after wake (ms)  5:10 6:21 15:5 16:17 25:2 26:7 35:4 36:2 45:1 open:12
   change in false deaths  -1:19 0:51 1:6 2:5
