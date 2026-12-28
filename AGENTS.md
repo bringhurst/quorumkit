@@ -143,6 +143,10 @@ proof connects its rules to the caller's contract.
   `Spread.copies_sent` in `SWIM/History/Gossip.lean` follows a report
   through replacements and duplicates. Run `lean/examples/swim/Gossip.lean`
   to change how much fits on B's reply.
+  `SWIM/Detector.lean` handles one event at a time. Delay C's ACK in
+  [the detector example](website/docs/swim/detector.md). Open
+  `SWIM/History/Detector.lean`. `Session.sample` finds the incarnation
+  A saw at probe start. `Session.spread` counts sends to both helpers.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.

@@ -1,4 +1,5 @@
 import QuorumKit.SWIM
+import QuorumKit.SWIM.History.Detector
 import QuorumKit.SWIM.History.Gossip
 import QuorumKit.SWIM.History.Reports
 
@@ -209,5 +210,27 @@ theorem Run.old_reply (run : Run start p) (sender : Node) {id : Probe}
     obtain ⟨a, _, active, _, _, _, _, route⟩ := answered done
     have different := run.new_probe active old
     simp [Ne.symm different] at route
+
+/-- Gossip never starts or finishes a probe on its own. Project the
+observer's session onto the same probe, reply and timer steps. -/
+theorem Session.probes {first d : Detector} {sent : List Report}
+    (run : Session first d sent) (idle : first.peer.pending = none) :
+    Run first.peer d.peer := by
+  induction run with
+  | begin => exact .idle idle
+  | @step d _ now event _ prior accepted ih =>
+    obtain ⟨input, prepared, rfl⟩ := Option.map_eq_some_iff.mp accepted
+    change Run first.peer input.probe.next
+    cases event <;> simp [Detector.prepare, guard, Option.bind_eq_some_iff] at prepared
+    · obtain ⟨_, _, _, _, _, sent, rfl⟩ := prepared
+      exact .probe ih sent
+    · obtain ⟨_, _, rfl⟩ := prepared
+      exact .receive ih _ _ _
+    · obtain ⟨_, rfl⟩ := prepared
+      exact .timeout ih _ _
+    · obtain ⟨_, rfl⟩ := prepared
+      exact ih
+    · obtain ⟨_, _, rfl⟩ := prepared
+      exact ih
 
 end QuorumKit.SWIM.History
