@@ -139,6 +139,10 @@ proof connects its rules to the caller's contract.
   subject's incarnation at probe start. Run `lean/examples/swim/Reports.lean`
   to see C answer a suspicion. `Seen.stale` in `SWIM/History/Reports.lean`
   covers reports, probes and alarms from an earlier incarnation.
+  `SWIM/Gossip.lean` counts each send before the network can lose it.
+  `Spread.copies_sent` in `SWIM/History/Gossip.lean` follows a report
+  through replacements and duplicates. Run `lean/examples/swim/Gossip.lean`
+  to change how much fits on B's reply.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.
