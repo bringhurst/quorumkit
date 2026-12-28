@@ -219,11 +219,37 @@ class CoordinationTest {
 
         try (var ada = Coordination.connect(delayed, cluster::nowMillis);
             var old = ada.members("/workers", Codec.utf8()).register("Ada")) {
+          var current = other.node(old.path(), Codec.utf8()).read();
+          assertTrue(current.version().creationRevision() > old.version().creationRevision());
           assertFalse(old.isLive());
         }
 
         assertEquals(
             "Bo", other.node(workers.childPaths().getFirst(), Codec.utf8()).read().value());
+      }
+    }
+  }
+
+  @Test
+  void keepTheCreationReceiptAfterAnEdit() throws InterruptedException {
+    try (var cluster = PLAN.open(Tree.stateMachine())) {
+      var service = Coordination.serve(cluster, TTL);
+
+      try (var shop = Coordination.connect(service)) {
+        var ticket = shop.members("/workers", Codec.utf8()).register("Ada");
+        var worker = shop.node(ticket.path(), Codec.utf8());
+        var original = worker.read().version();
+
+        try (ticket) {
+          assertEquals(original, ticket.version());
+          assertTrue(worker.compareAndSet(original, "Ada"));
+          assertFalse(ticket.isLive());
+        }
+
+        var current = worker.read().version();
+        assertEquals(original, ticket.version());
+        assertEquals(ticket.fencingToken(), current.creationRevision());
+        assertTrue(current.lastModifiedRevision() > original.lastModifiedRevision());
       }
     }
   }
