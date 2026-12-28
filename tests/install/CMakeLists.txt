@@ -128,9 +128,15 @@ if(TEST_SWIM OR TARGET QuorumKit::SwimC)
   target_link_libraries(installed_swim_c PRIVATE QuorumKit::SwimC Threads::Threads)
   add_test(NAME installed_swim_c COMMAND installed_swim_c)
 
+  add_executable(installed_swim_cpp ../cpp/swim/detector.cpp)
+  target_link_libraries(installed_swim_cpp PRIVATE QuorumKit::Swim Threads::Threads)
+  add_test(NAME installed_swim_cpp COMMAND installed_swim_cpp)
+
   add_subdirectory(../../api/c/examples/swim swim)
+  add_subdirectory(../../api/cpp/examples/swim swim_cpp)
   check_guide(printer_c c/examples/swim/printer.c swim/c.md)
-  list(APPEND installed_tests installed_swim_c printer_c)
+  check_guide(printer_cpp cpp/examples/swim/printer.cpp swim/cpp.md)
+  list(APPEND installed_tests installed_swim_c installed_swim_cpp printer_c printer_cpp)
 endif()
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)

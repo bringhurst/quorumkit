@@ -158,6 +158,9 @@ proof connects its rules to the caller's contract.
   Follow [the printer in C](website/docs/swim/c.md) through `SWIM/Native.lean`.
   `accepted` in `SWIM/History/Native.lean` checks one step. `swim_c`
   tries a short ACK and reads the old timers after each refusal.
+  [Run the C++ example](website/docs/swim/cpp.md) to delay C's reply
+  until the next probe. Each `swim::Step` owns its packets and timers.
+  `swim_cpp` closes B before A reads the reply B sent.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.
