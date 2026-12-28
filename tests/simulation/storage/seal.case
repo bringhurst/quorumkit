@@ -1,0 +1,4 @@
+segment1 17 2 9 24 writer=1 copies=1,2,3 disks=41/41/41 sent=41,42 heard=1,1,1
+all A a B b C stop report c seal roll | 41,42 41,42 41,42 0 1 2 2 2 2 41,42 rolled:41,42:26
+two A a B b stop report seal | 41,42 41,42 41 0 1 2 2 1 2 41 sealed:41
+early A a B b C stop report flush c seal | 41,42 41,42 41,42 0 0 2 2 2 2 41 sealed:41

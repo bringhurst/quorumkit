@@ -1,0 +1,37 @@
+import QuorumKit.SegmentedLog.History.Inventory
+import QuorumKit.Specification.AppendReceipts
+
+/-!
+# Where can Bo read a sale after the roll?
+
+Use the writer's count at issue. Any later seal or verified copy that
+covers that count has the sale at its original offset. The delivery
+time of the reply plays no part in the argument.
+-/
+
+namespace QuorumKit.SegmentedLog.History
+open Specification.AppendReceipts
+
+variable {Value : Type} {segment : Segment} {writer : Writer segment Value}
+  {offset : Nat} {record : Value} {records : List Value}
+
+theorem issued_receipt (valid : segment.valid) (promised : offset < writer.committed) :
+    Issued offset segment.copies writer.counts := by
+  exact ((committed_iff (writerState := writer) valid (offset + 1)).mp promised).2
+
+/-- Use `survives` for a seal and `after_repair` for a replacement. -/
+theorem covered_receipt (promised : offset < writer.committed)
+    (sale : writer.issued[offset]? = some record)
+    (covers : writer.issued.take writer.committed <+: records) :
+    Sealed offset records.length ∧ Matches offset record records := by
+  have present : (writer.issued.take writer.committed)[offset]? = some record := by
+    simp [promised, sale]
+  have fits := (List.getElem?_eq_some_iff.mp present).choose
+
+  refine ⟨Nat.lt_of_lt_of_le fits covers.length_le, ?_⟩
+  intro actual read
+  obtain ⟨suffix, rfl⟩ := covers
+  rw [List.getElem?_append_left fits, present] at read
+  exact (Option.some.inj read).symm
+
+end QuorumKit.SegmentedLog.History

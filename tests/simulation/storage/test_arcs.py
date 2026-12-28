@@ -40,7 +40,9 @@ class ArcTest(unittest.TestCase):
             expected = sets[start, end]
             count = (end - start) % size or size
             self.assertEqual(int(width), count)
-            self.assertEqual(hits, "".join("1" if key in expected else "0" for key in keys))
+            self.assertEqual(
+                hits, "".join("1" if key in expected else "0" for key in keys)
+            )
 
             mid = (start + count // 2) % size
             self.assertEqual(half, "-" if count % 2 else halves(start, mid, end))

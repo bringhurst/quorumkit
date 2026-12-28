@@ -1,0 +1,119 @@
+---
+sidebar_label: The last disk to answer
+description: Lose two disks and follow the last receipt across a segment seal and restart.
+---
+
+# Can C close the book on its own?
+
+Ada has receipt six. A and B saved Bo's sale at index six. C still
+has that record in memory. Both links to A and B fail. Which records
+can Bo find after the shop closes this segment?
+
+A segment has one writer and a fixed list of copies. A **seal** fixes
+the final list of records. The metadata group can use C's report to
+seal the segment. C needs the group's decision before it can use the
+new length. See [Windows Azure Storage](https://sigops.org/sosp/sosp11/current/2011-Cascais/printable/11-calder.pdf),
+§§4.1–4.3, for the stream manager and extent replicas.
+
+## Move the crash
+
+Start the segment at offset 24. Try losing C's queue on restart, then
+letting C drain its queue at the seal, then saving the record before
+restart. In each run, crash the coordinator between the seal and the
+roll to the next segment. Run [the example](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/segmented-log/Seal.lean):
+
+```sh
+lake build QuorumKit.SegmentedLog.History
+lake env lean --run lean/examples/segmented-log/Seal.lean
+```
+
+```text
+saved 7 7 6, promised 6
+sealed 6, next offset 30, late append false
+saved 7 7 6, promised 6
+sealed 7, next offset 31, late append false
+saved 7 7 7, promised 7
+sealed 7, next offset 31, late append false
+```
+
+The first six records occupy offsets 24 through 29. Only the last
+run gives Bo a receipt before the seal. His sale also survives in
+the middle run. A missing reply leaves him unsure what happened.
+
+## Why wait for every disk?
+
+[The writer](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Active.lean)
+keeps each disk's highest durable count. The smallest count tells the
+shop how many receipts it can give out. Sending A's ACK twice cannot
+raise C's count. `committed_iff` in the [active log proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Active.lean)
+checks all the copies, including the writer's.
+
+The metadata group commits its intent to close. Each responding disk
+locks out appends, drains its queue and saves a fence that survives a
+restart. Only then can it [report the length](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Seal.lean).
+The model compares the records themselves. It needs one or more intact,
+compatible reports from distinct copies of this segment and generation.
+
+Pick the shortest report. Its disk has every record it ever acknowledged.
+[Run.fence and survives](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Seal.lean)
+cover ACKs delivered on either side of the seal. The argument assumes
+one writer sequence, honest reports, authenticated senders and durable
+saves. A failed save stops the disk until it recovers a complete image.
+No receipt can recover data after the loss of every intact copy.
+
+The [directory](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Directory.lean)
+orders the seal and roll. On restart read its committed entry. A repeat
+cannot change the length or pick another successor. The
+[read proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Directory.lean)
+follows an acknowledged prefix to any verified replacement. A sealed
+read stops at the chosen length. `localTail` can show an old or pending
+sale. `freshTail` needs a host read barrier covering the current entry
+and writer count, plus a disk that has caught up.
+
+## Could a late save hide an early receipt?
+
+Run `lake build HistoryTests.AppendReceipts`. Give each reader the same
+seven sales at the end of the run. In the [first run](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendReceipts.lean),
+C's seventh ACK reaches the writer before issue. In the second it arrives
+later. All three lists pass the prefix check. `checkIssue` names copy 3
+and its count of 6 in the second run. Mark a gap in the ACK tape and it
+returns `missing`. The final lists still pass.
+
+[The checker proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AppendReceipts.lean)
+uses the same [receipt rules](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AppendReceipts.lean)
+as the [writer proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Receipts.lean).
+Cut the tape at issue even if the reply arrives after the seal. Compare
+bytes only on a read that covers the original offset. A short read gives
+`none`. A seal of seven confirms the length alone.
+
+## Replay two failures
+
+```sh
+python3 -B tests/simulation/storage/segment.py --record /tmp/seal.replay
+python3 -B tests/simulation/storage/segment.py --replay /tmp/seal.replay
+python3 -B tests/simulation/storage/segment.py --replay tests/simulation/storage/seal.case
+```
+
+The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.py)
+starts with record 41 on three disks and 42 in flight. A and B save
+on delivery. C stages and flushes separately. Try one crash at C and
+one duplicate of its first ACK. Check every prefix, including orders
+that never finish. A terminal has no delivery left. Depth counts the
+longest shortest path to a state.
+
+| Rule | States | Transitions | Depth | Terminals | Cutoffs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All disks | 972 | 3546 | 13 | 3 | 0 |
+| Count A and B alone | 972 | 3546 | 13 | 3 | 0 |
+| Report before fencing | 1026 | 3789 | 13 | 3 | 0 |
+
+Read [the short runs](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/seal.case).
+Uppercase letters deliver the append. Lowercase letters deliver ACKs.
+In `two`, A and B give a receipt and C seals just 41. In `early`, C
+reports 41, then saves 42. All three ACKs arrive. Both runs leave Bo
+with a receipt past the seal. The full run checks 10,884 observations
+and finds 112 failures across the two weaker rules.
+
+Progress during a failure needs a live metadata quorum, a stable
+leader, delivery from at least one intact disk and space for a new
+set of copies. No timeout can produce a seal.
