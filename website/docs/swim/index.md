@@ -79,7 +79,8 @@ silent probe, the host must eventually run each timer. The example
 measures time to a local result.
 
 What if C is still printing at 10 ms? [Send C the suspicion](./reports.md)
-and give it a chance to answer.
+and give it a chance to answer. [Fill C's probe queue](../java/missed-probes.md#fill-the-probe-queue)
+and check when Ada gets her Raft receipt.
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Probe.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Probe.lean
