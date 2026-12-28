@@ -76,7 +76,8 @@ run `cd ../api/java && ./gradlew build -Ptransport=true && ./test-guide.sh`
 from `website/`. The script pairs `java` and `text` blocks in page order.
 Add a check for each new program. With TLS enabled, `check_processes` runs
 the second program in three JVMs and checks all three local reads.
-Add `-Pswim=true` to the Gradle build to check the [Java probe](docs/java/probe.md).
+Add `-Pswim=true` to the Gradle build to check the [Java probe](docs/java/probe.md)
+and the [printer directory](docs/java/printer-directory.md).
 The script uses Python 3 to read the [power cut trace](docs/java/power-cut.md)
 from the `shadedTest` report and compare it with the page.
 

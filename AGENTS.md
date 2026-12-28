@@ -595,6 +595,9 @@ proof connects its rules to the caller's contract.
   log when the roster changes. Run `shop.ProbeFleetTest` to cut power
   to three voters and let C answer during a move. Check the [power cut
   trace](website/docs/java/power-cut.md) with `./test-guide.sh`.
+  `shop.PrinterDirectory` matches each warning to a registration's
+  creation version in one tree. Run `shop.ProbePrinterTest` to share
+  an address and follow Ada's lock through a Raft election.
 
 ## Require hybrid post-quantum cryptography
 

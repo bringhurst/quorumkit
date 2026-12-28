@@ -20,6 +20,14 @@ public final class Registration implements AutoCloseable {
     return node.path();
   }
 
+  /// Match a directory entry to the original ticket in this tree. An edit or a second creation at
+  /// the same path changes the version in the directory. Use [#isLive()] for a fresh check.
+  ///
+  /// @return the version from the creation receipt, available even after close
+  public Version version() {
+    return version;
+  }
+
   /// Install this increasing creation revision at the protected resource before doing work.
   ///
   /// @return the creation revision of this ticket, unchanged by later updates to its value

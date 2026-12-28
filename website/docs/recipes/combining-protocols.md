@@ -38,4 +38,5 @@ to find out how much time the printer got. The examples use the
 
 What if two workers both think they own the printer? Follow the
 [Raft coordination examples](../raft/index.md#coordination) to see
-how the printer can tell whose jobs to accept.
+how the printer can tell whose jobs to accept. Then [give two printers
+the same address](../java/printer-directory.md). Which one did A miss?
