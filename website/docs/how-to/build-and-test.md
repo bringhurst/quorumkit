@@ -266,6 +266,10 @@ Run `./api/python/test.sh build/swim-sdk/lib` with the SDK from
 [the Python probe](../swim/python.md). The wheel tests check the
 full timer schedule and read a saved packet after its sender closes.
 
+Run `./api/rust/test.sh build/swim-sdk/lib` with the same SDK. It
+checks the crate with the `swim` feature and runs [the Rust printer
+probe](../swim/rust.md) from a separate Cargo project.
+
 ## Check a signed decision
 
 To include [the BPCon voters and verifier](../bpcon/receipt.md),

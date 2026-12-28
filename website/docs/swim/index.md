@@ -14,8 +14,9 @@ the probe A asked B to help with.
 QuorumKit runs [the probe][rules] in Lean. The result tells you what A
 heard. A missed probe gives A no right to remove C from a voting group.
 [Pause A in C](./c.md), [delay C's reply in C++](./cpp.md),
-[turn off gossip in Java](../java/probe.md) or
-[compare two alarms in Python](./python.md).
+[turn off gossip in Java](../java/probe.md),
+[compare two alarms in Python](./python.md) or
+[race the deadline in Rust](./rust.md).
 
 ## Can B reach the printer?
 

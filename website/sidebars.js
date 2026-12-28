@@ -90,7 +90,7 @@ const swim = section('SWIM', [
   'swim/detector',
   'swim/delays',
   'swim/wire',
-  section('Examples', ['swim/c', 'swim/cpp', 'java/probe', 'swim/python']),
+  section('Examples', ['swim/c', 'swim/cpp', 'java/probe', 'swim/python', 'swim/rust']),
 ], 'swim/index')
 
 const together = section('Combining protocols', [
