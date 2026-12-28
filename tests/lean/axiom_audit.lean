@@ -9,6 +9,7 @@ import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
 import QuorumKit.Paxos.History.Ring
 import QuorumKit.Raft.History
+import QuorumKit.SWIM.History
 import QuorumKit.Zab.History
 
 /-!
@@ -37,10 +38,12 @@ private def allowedImport (source target : Name) : Bool :=
   else if specification source then specification target
   else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
-  else if source == `QuorumKit && [`QuorumKit.BPCon, `QuorumKit.Zab].any (·.isPrefixOf target) then false
+  else if source == `QuorumKit &&
+      [`QuorumKit.BPCon, `QuorumKit.SWIM, `QuorumKit.Zab].any (·.isPrefixOf target) then false
   else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
       Name.isPrefixOf `QuorumKit.BPCon.Native target then true
-  else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft, `QuorumKit.Zab].any fun protocol =>
+  else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft,
+      `QuorumKit.SWIM, `QuorumKit.Zab].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -59,6 +62,20 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Raft.Configuration `QuorumKit.Specification.ReplicatedLog
 #guard allowedImport `QuorumKit.Raft.History.Commit.CommitAgreement `QuorumKit.Specification.ReplicatedLog
 #guard allowedImport `QuorumKit.Paxos.History.Log `QuorumKit.Specification.ReplicatedLog
+
+-- A missed probe gives the observer no votes in any protocol.
+#guard !allowedImport `QuorumKit `QuorumKit.SWIM
+#guard !allowedImport `QuorumKit `QuorumKit.SWIM.Native
+#guard !allowedImport `QuorumKit.SWIM.Probe `QuorumKit.SWIM.History
+#guard !allowedImport `QuorumKit.SWIM.Probe `QuorumKit.Raft.Vote
+#guard !allowedImport `QuorumKit.SWIM.History `QuorumKit.Paxos.History
+#guard !allowedImport `QuorumKit.Raft `QuorumKit.SWIM
+#guard !allowedImport `QuorumKit.Paxos `QuorumKit.SWIM.Probe
+#guard !allowedImport `QuorumKit.ABD.History `QuorumKit.SWIM.History
+#guard !allowedImport `QuorumKit.BPCon.Native `QuorumKit.SWIM
+#guard !allowedImport `QuorumKit.Zab `QuorumKit.SWIM
+#guard allowedImport `QuorumKit.SWIM `QuorumKit.SWIM.Probe
+#guard allowedImport `QuorumKit.SWIM.History `QuorumKit.SWIM
 
 -- The printer and the Raft log share a contract. Zab runs in Lean only.
 #guard !allowedImport `QuorumKit `QuorumKit.Zab

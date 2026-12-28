@@ -20,6 +20,8 @@ failures you expect.
 - **[BPCon](./bpcon/index.md)** gives the caller a signed receipt for
   one decision. With four voters, one can lie. The native examples need
   the [OpenSSL build](./how-to/build-and-test.md#check-a-signed-decision).
+- **[SWIM](./swim/index.md)** asks a neighbor to try a silent printer.
+  Run the probe in Lean and check when the observer reports a miss.
 
 ## What can I run?
 

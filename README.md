@@ -50,6 +50,7 @@ the example again](lean/examples/bpcon/Witness.lean).
 | [Ring Paxos][ring] | Pass a vote along a route | A relay or voter can crash | One-slot unicast experiment |
 | [Zab][zab] | Deliver page edits in order | Voters can stop | Lean model of broadcast in one synchronized epoch |
 | [BPCon][bpcon] | Check a winner when voters can lie | Up to `f` faulty voters among `3f + 1` | One-slot experiment with voters and an offline verifier |
+| [SWIM][swim] | Ask a neighbor to try the printer | A message can get lost or an observer can pause | Direct and indirect probes in Lean |
 
 ## How the pieces fit
 
@@ -133,4 +134,5 @@ cd api/java
 [receipt]: https://quorumkit.org/docs/bpcon/receipt#check-a-receipt-offline
 [ring]: https://quorumkit.org/docs/paxos/ring
 [rust]: https://quorumkit.org/docs/raft/rust
+[swim]: https://quorumkit.org/docs/swim
 [zab]: https://quorumkit.org/docs/zab
