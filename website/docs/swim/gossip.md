@@ -79,6 +79,9 @@ Every copy can get lost. Even with a working route, the sender needs
 another probe with room and a chance to reach the right peer. A finite
 number of tries gives no delivery guarantee. Gossip has no vote.
 
+Now [run the detector](./detector.md) and delay C's ACK until the next
+probe. Which timer can it stop?
+
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Gossip.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Gossip.lean
 [history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History/Gossip.lean

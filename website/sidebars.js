@@ -84,7 +84,7 @@ const bpcon = section('BPCon', [
   section('Proofs', ['protocols/pcon', 'protocols/bpcon']),
 ], 'bpcon/index')
 
-const swim = section('SWIM', ['swim/reports', 'swim/gossip'], 'swim/index')
+const swim = section('SWIM', ['swim/reports', 'swim/gossip', 'swim/detector'], 'swim/index')
 
 const together = section('Combining protocols', [
   'java/two-tills',
