@@ -69,6 +69,28 @@ check_processes() {
 }
 
 #######################################
+# Compare the power cut trace from the standalone jar test with the guide.
+# Globals:
+#   WORK_DIR
+#######################################
+check_power_cut() {
+  local page=../../website/docs/java/power-cut.md
+  local report=build/test-results/shadedTest/TEST-org.quorumkit.shop.ProbeFleetTest.xml
+
+  echo "Checking ${page}"
+  block text "${page}" > "${WORK_DIR}/expected"
+  [[ -s "${WORK_DIR}/expected" ]]
+
+  python3 -I - "${report}" > "${WORK_DIR}/actual" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+sys.stdout.write(ET.parse(sys.argv[1]).findtext('system-out', ''))
+PY
+  diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
+}
+
+#######################################
 # Check that a slot assignment cannot stand in for an applied sale.
 # Globals:
 #   WORK_DIR, JAR
@@ -172,6 +194,7 @@ main() {
 
   if grep -qx 'QUORUMKIT_BUILD_SWIM:BOOL=ON' build/native/CMakeCache.txt; then
     check probe Probe
+    check_power_cut
   fi
 
   check lost-leader Crash

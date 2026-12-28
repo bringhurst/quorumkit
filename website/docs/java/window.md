@@ -162,7 +162,8 @@ D now has two new voters. Its peer `4` can read the sale. Its peer
 Peer `2` in `inventory` still has a vote. Leave C on. Update the host
 map from fresh membership reads, check disk space and plan the last
 move. Leave the old stores in place until the operator checks every
-role on C.
+role on C. If [C loses power](./power-cut.md), follow the probes and
+check which moves can still finish.
 
 Try a fresh run with the two `isolate` calls removed. All three moves
 can finish. To move just the order book, approve only `orders` and
