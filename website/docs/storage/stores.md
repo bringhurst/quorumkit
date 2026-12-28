@@ -57,3 +57,31 @@ to see what happens if we count store IDs alone.
 See [CRUSH](https://www.usenix.org/legacy/event/osdi06/tech/weil.html)
 for placement rules and [the ring](ring.md) for how the shop assigns
 keys to groups. Changing the writer need not move a single key.
+
+## Who got the last spare?
+
+[Reserve D](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/Repair.lean)
+for group 7. Save the plan in D's capacity slot. Group 8 also needs D.
+It has to wait. A single allocator orders the claims and charges D
+until the published assignment takes over the charge.
+
+Start D as a learner. Copy through the committed index. Add D, then
+remove C. Each change goes through a joint entry and a final entry.
+Try losing each voter, host or zone in turn. Count **both** majorities
+at each joint entry. Try replacing A with D in A's zone. Each group of
+three survives the loss of that zone. The group of four loses two votes.
+
+[Cut power](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Repair.lean)
+at each membership save. Reopen the journal on a fresh planner. Read the
+slot and a quorum-confirmed group view. Raft can finish a joint change
+before the planner returns. Check the operation and exact final view.
+Save the receipt for one or both entries before starting the next change.
+A change of term or an unexpected index needs a new review. Replaying
+the voter names alone misses an intervening change.
+
+[The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Repair.lean)
+assumes the allocator serializes reservations and the group compares
+the view again on admission. Here each membership entry takes the next
+index. The host saves the operation ID on the learner, checks the copy
+and keeps the journal on durable storage. See [Raft §6](https://raft.github.io/raft.pdf)
+for the joint change.
