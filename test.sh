@@ -11,7 +11,7 @@ lake build QuorumKit QuorumKit.ABD.History QuorumKit.Paxos.History \
   QuorumKit.Raft.History QuorumKit.SWIM.History QuorumKit.Zab.History \
   QuorumKit.HistoryChecks.Proofs \
   QuorumKit.Foundation.Overlap QuorumKit.Specification.Storage \
-  QuorumKit.SegmentedLog.History QuorumKit.Sharding.History
+  QuorumKit.AtomicCommit.History QuorumKit.SegmentedLog.History QuorumKit.Sharding.History
 
 # leanchecker visits every built module under this prefix.
 lake env env LEAN_NUM_THREADS=0 leanchecker -v QuorumKit
@@ -22,6 +22,7 @@ lake env lean -DwarningAsError=true tests/lean/client_history.lean
 
 lake env lean -DwarningAsError=true lean/examples/raft/FirstVote.lean
 lake env lean -DwarningAsError=true lean/examples/abd/Sign.lean
+lake env lean -DwarningAsError=true --run lean/examples/atomic-commit/Decision.lean
 lake env lean -DwarningAsError=true --run lean/examples/bpcon/Witness.lean
 lake env lean -DwarningAsError=true lean/examples/paxos/Drawing.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Grid.lean

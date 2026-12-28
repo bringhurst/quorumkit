@@ -2,6 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import QuorumKit
 import QuorumKit.ABD.History
+import QuorumKit.AtomicCommit.History
 import QuorumKit.BPCon.History.Save
 import QuorumKit.Foundation.Overlap
 import QuorumKit.HistoryChecks.Proofs
@@ -50,12 +51,13 @@ private def allowedImport (source target : Name) : Bool :=
   else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if source == `QuorumKit &&
-      [`QuorumKit.BPCon, `QuorumKit.SegmentedLog, `QuorumKit.Sharding,
-        `QuorumKit.SWIM, `QuorumKit.Zab].any (·.isPrefixOf target) then false
+      [`QuorumKit.AtomicCommit, `QuorumKit.BPCon, `QuorumKit.SegmentedLog,
+        `QuorumKit.Sharding, `QuorumKit.SWIM, `QuorumKit.Zab].any (·.isPrefixOf target) then false
   else if Name.isPrefixOf `QuorumKit.BPCon.Native source &&
       Name.isPrefixOf `QuorumKit.BPCon.Native target then true
-  else [`QuorumKit.ABD, `QuorumKit.BPCon, `QuorumKit.Paxos, `QuorumKit.Raft,
-      `QuorumKit.SegmentedLog, `QuorumKit.Sharding, `QuorumKit.SWIM, `QuorumKit.Zab].any fun protocol =>
+  else [`QuorumKit.ABD, `QuorumKit.AtomicCommit, `QuorumKit.BPCon, `QuorumKit.Paxos,
+      `QuorumKit.Raft, `QuorumKit.SegmentedLog, `QuorumKit.Sharding, `QuorumKit.SWIM,
+      `QuorumKit.Zab].any fun protocol =>
     let native := protocol ++ `Native
     let history := Name.isPrefixOf (protocol ++ `History)
     let localRule := Name.isPrefixOf protocol
@@ -87,6 +89,15 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.HistoryChecks.Proofs `QuorumKit.ABD.History
 #guard !allowedImport `QuorumKit.ABD.History `QuorumKit.HistoryChecks.AtomicRegister
 #guard !allowedImport `QuorumKit `QuorumKit.HistoryChecks.Native
+
+-- Participants share a decision contract with Paxos.
+#guard !allowedImport `QuorumKit `QuorumKit.AtomicCommit
+#guard !allowedImport `QuorumKit `QuorumKit.AtomicCommit.Native
+#guard !allowedImport `QuorumKit.AtomicCommit.TwoPhase `QuorumKit.AtomicCommit.History
+#guard !allowedImport `QuorumKit.AtomicCommit.TwoPhase `QuorumKit.Specification.AtomicCommit
+#guard !allowedImport `QuorumKit.AtomicCommit.History `QuorumKit.Paxos.History
+#guard !allowedImport `QuorumKit.Sharding.History `QuorumKit.AtomicCommit.TwoPhase
+#guard allowedImport `QuorumKit.AtomicCommit.History `QuorumKit.Specification.AtomicCommit
 
 -- A data ACK has no vote in a metadata decision.
 #guard !allowedImport `QuorumKit `QuorumKit.SegmentedLog

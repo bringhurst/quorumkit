@@ -31,11 +31,19 @@ class GuideTest(unittest.TestCase):
             ("ring.md", "sharding/Orders"),
             ("routes.md", "sharding/Routes"),
             ("seal.md", "segmented-log/Seal"),
+            ("decision.md", "atomic-commit/Decision"),
         ]:
             with self.subTest(page=page):
                 self.check_output(
                     page,
-                    ["lake", "env", "lean", "--run", f"lean/examples/{example}.lean"],
+                    [
+                        "lake",
+                        "env",
+                        "lean",
+                        "-DwarningAsError=true",
+                        "--run",
+                        f"lean/examples/{example}.lean",
+                    ],
                 )
 
 
