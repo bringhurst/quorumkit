@@ -1,4 +1,5 @@
 import QuorumKit.SWIM
+import QuorumKit.SWIM.History.Gossip
 import QuorumKit.SWIM.History.Reports
 
 /-!

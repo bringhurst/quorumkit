@@ -78,9 +78,11 @@ sequence of probes, reports and timers. Once A hears 1, no input for 0
 can change the row. [The tests][tests] put two alarms at the same time
 and deliver a leave to a replacement printer.
 
-The example passes the reports by hand. A timer needs the host to run
-it. Peers can disagree about C. A report gives no authority to change
-[who votes](../protocols/membership.md#4-whose-vote-counts).
+A timer needs the host to run it. Peers can disagree about C. A report
+gives no authority to change [who votes](../protocols/membership.md#4-whose-vote-counts).
+
+The example passes the reports by hand. Next, [put the suspicion on
+a probe](./gossip.md). Can A get an ACK and still miss C's news?
 
 The suspicion rule comes from [SWIM §4.2][swim]. We follow
 [Lifeguard §III, note 3][lifeguard] in letting C refute both `suspect`
