@@ -89,6 +89,7 @@ const swim = section('SWIM', [
   'swim/gossip',
   'swim/detector',
   'swim/delays',
+  'swim/pace',
   'swim/wire',
   section('Examples', ['swim/c', 'swim/cpp', 'java/probe', 'swim/python', 'swim/rust']),
 ], 'swim/index')

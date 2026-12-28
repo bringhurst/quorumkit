@@ -150,6 +150,10 @@ proof connects its rules to the caller's contract.
   [Measure a pause](website/docs/swim/delays.md) with four detectors.
   Keep `tests/simulation/swim/reference.py` independent of `Shop.lean`.
   Check each event before counting misses and false alarms.
+  [Try Lifeguard](website/docs/swim/pace.md) on the same schedules.
+  `SWIM/Lifeguard/Probe.lean` sets the next two timers. B sends a NACK
+  and then forwards C's answer in `HistoryTests.LifeguardProbe`.
+  Keep the experiment in Lean.
   [Cut an ACK](website/docs/swim/wire.md) inside its last report.
   `SWIM/Wire.lean` checks the sender on each hop. Follow `delivery`
   in `SWIM/History/Wire.lean` back to `Detector.step`. Check every send
