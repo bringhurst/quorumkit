@@ -66,7 +66,7 @@ repository root, run `./api/python/test.sh build/sdk/lib` and
 Both scripts use `tests/install/guide.sh` to match each program to its
 source and expected output. They run the examples from the packaged
 wheel and crate. An SDK built with `QUORUMKIT_BUILD_SWIM=ON` adds
-[the Python printer probe](docs/swim/python.md) to the wheel tests.
+the printer probes in [Python](docs/swim/python.md) and [Rust](docs/swim/rust.md).
 
 ### Run the Java guide
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the Raft till and ABD sign from a packaged crate and installed SDK.
+# Run the shop from a packaged crate and installed SDK.
 set -euo pipefail
 
 library=$(cd "${1:?Pass the SDK library directory}" && pwd -P)
@@ -15,9 +15,16 @@ else
 fi
 
 test -f "${library}/libquorumkit_native.${suffix}"
+peer="${library}/libquorumkit_raft_peer.${suffix}"
+swim="${library}/../include/quorumkit/swim.h"
+
 features=''
-if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" ]]; then
+if [[ -f "${peer}" ]]; then
   features=raft-peer
+fi
+
+if [[ -f "${swim}" ]]; then
+  features="${features:+${features},}swim"
 fi
 
 work=$(mktemp -d)
@@ -25,7 +32,7 @@ trap 'rm -rf "${work}"' EXIT
 export CARGO_TARGET_DIR="${work}/target"
 
 ../../tests/install/guide.sh rust "${work}"
-if [[ -n "${features}" && -f "${library}/libquorumkit_transport.${suffix}" ]]; then
+if [[ -f "${peer}" && -f "${library}/libquorumkit_transport.${suffix}" ]]; then
   cp ../python/examples/voters.py "${work}"
 fi
 
@@ -49,7 +56,13 @@ for program in one outages till doors; do
   diff -u "../${program}.text" actual.txt
 done
 
-if [[ -n "${features}" ]]; then
+if [[ -f "${swim}" ]]; then
+  cp ../quorumkit-*/examples/printer.rs src/bin/
+  cargo run --offline --quiet --bin printer --features quorumkit/swim | tee actual.txt
+  diff -u ../printer.text actual.txt
+fi
+
+if [[ -f "${peer}" ]]; then
   cp ../quorumkit-*/examples/peer.rs src/bin/
   cargo build --offline --quiet --bin peer --features quorumkit/raft-peer
 

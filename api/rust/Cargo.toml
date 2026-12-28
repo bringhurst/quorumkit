@@ -5,15 +5,20 @@ edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/bringhurst/quorumkit"
-description = "Run Raft voters and ABD registers with the QuorumKit native SDK"
+description = "Run Raft voters, ABD registers and SWIM detectors with the QuorumKit native SDK"
 include = ["src/**", "examples/**", "tests/**", "README.md"]
 
 [features]
 raft-peer = []
+swim = []
 
 [[example]]
 name = "peer"
 required-features = ["raft-peer"]
+
+[[example]]
+name = "printer"
+required-features = ["swim"]
 
 [lints.rust]
 missing_docs = "deny"

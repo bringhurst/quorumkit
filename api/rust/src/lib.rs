@@ -1,10 +1,14 @@
 //! Can the shop remember Ada's sale through a crash? Run three voters
 //! with [`raft::Simulation`] or read a sign with [`abd::Simulation`].
+//! Enable `swim` to probe the printer on your own event loop.
 //! Link the native SDK from the same checkout.
 
 pub mod abd;
 mod bytes;
 pub mod raft;
+
+#[cfg(feature = "swim")]
+pub mod swim;
 
 use std::time::Duration;
 

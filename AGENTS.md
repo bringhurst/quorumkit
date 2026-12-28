@@ -169,6 +169,9 @@ proof connects its rules to the caller's contract.
   `api/python/test.sh` with the installed library directory. Pass the
   whole timer to `swim.Detector.timeout`. `test_swim.py` checks that
   a late reply can bring a new report during the next probe.
+  [Wake A up late in Rust](website/docs/swim/rust.md). Run `api/rust/test.sh`
+  with the same SDK. Keep borrowed arrays in `swim/native.rs`. `tests/swim.rs`
+  drops the helper before the observer reads its reply.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.

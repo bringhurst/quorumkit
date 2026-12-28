@@ -28,7 +28,8 @@ run a Raft simulation and drive an ABD register. Raft derives each
 majority from its voter list. ABD, Paxos and BPCon use fixed groups.
 C, C++ and Java also cover Paxos and BPCon.
 Run a SWIM detector on your own event loop in [C](../swim/c.md),
-[C++](../swim/cpp.md), [Java](../java/probe.md) or [Python](../swim/python.md).
+[C++](../swim/cpp.md), [Java](../java/probe.md), [Python](../swim/python.md)
+or [Rust](../swim/rust.md).
 [Pass the same register
 between all five languages](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
 

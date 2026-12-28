@@ -254,6 +254,7 @@ timeout. [Give it a number](../java/retry.md) before retrying.
 What if a cashier loses power between sales? [Restart a till and replay
 through Bo's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
 For a single value, [restart an ABD writer](../abd/rust.md).
+To check on the printer, [ask a neighbor to try it](../swim/rust.md).
 
 [margin]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Configuration.lean
 [one]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/one.rs
