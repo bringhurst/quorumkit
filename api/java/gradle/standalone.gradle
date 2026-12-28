@@ -21,7 +21,7 @@ def shadedTest = tasks.register('shadedTest', Test) {
     include '**/raft/MembershipTest.class', '**/raft/LiveGroupTest.class', '**/raft/VotersTest.class'
     include '**/raft/SimulatedNetworkTest.class', '**/raft/SimulationTest.class', '**/raft/VoterRaceTest.class'
     include '**/shop/ShopTelemetryTest.class', '**/shop/HostMetricsTest.class'
-    include '**/shop/HintTest.class', '**/shop/ProbeTest.class'
+    include '**/shop/HintTest.class', '**/shop/Probe*Test.class'
     include '**/shop/PlacementTest.class', '**/shop/RaftFleetTest.class', '**/shop/SpareSlotsTest.class'
     include '**/shop/LearnerDiskTest.class', '**/shop/VoterMoveTest.class', '**/shop/FleetRunTest.class'
     include '**/shop/ApprovedPlanTest.class', '**/shop/MoveJournalTest.class', '**/shop/MoveReviewTest.class'

@@ -27,6 +27,8 @@ The printer recognizes a repeat by the group, customer and order number.
 
 [Drop a ping to the printer](../java/missed-probes.md). See how the shop
 uses SWIM reports to schedule packets and counts the votes that come back.
+Then [cut power to C](../java/power-cut.md). Which group gets the last
+spare disk?
 
 Give the whole checkout one second. [Measure each step](../java/telemetry.md)
 to find out how much time the printer got. The examples use the

@@ -121,6 +121,7 @@ Ada's position before and after the restart.
 These times describe one schedule. A report gives the shop no right
 to retire C or reuse its disk. To move a voter, [check the group's
 membership](./membership.md) and [plan the drain](./window.md).
+What if [C loses power](./power-cut.md) before you can start?
 
 [hints]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/HintTest.java
 [printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/ProbeTest.java

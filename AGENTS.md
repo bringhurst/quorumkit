@@ -591,6 +591,10 @@ proof connects its rules to the caller's contract.
   Keep its packet queue and rate limits separate from the voters.
   Run `shop.ProbeTest` to fill the queue during a Raft write and
   compare the printer's receipt and restart time with a quiet run.
+  `shop.ProbeLog` counts each observer's own missed probes. Start a new
+  log when the roster changes. Run `shop.ProbeFleetTest` to cut power
+  to three voters and let C answer during a move. Check the [power cut
+  trace](website/docs/java/power-cut.md) with `./test-guide.sh`.
 
 ## Require hybrid post-quantum cryptography
 

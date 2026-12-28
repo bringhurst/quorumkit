@@ -17,7 +17,7 @@ import org.jspecify.annotations.NullMarked;
 /// section 4.2.1, on catching up the new server.
 @NullMarked
 public final class Placement {
-  private static final Duration MAX_AGE = Duration.ofSeconds(10);
+  static final Duration MAX_AGE = Duration.ofSeconds(10);
   private static final Duration GRACE = Duration.ofMinutes(1);
 
   /// An authorized machine. Each free slot has room for one more group's learner and disk.
@@ -53,8 +53,8 @@ public final class Placement {
     }
   }
 
-  /// Age is the time since the observer's last probe of this host. Silence is how long the host had
-  /// gone without answering at that probe. Use zero for a reply.
+  /// Age is the time since the last reading. Silence covers a run of missed probes through the last
+  /// deadline. Use zero for an answer or a refutation.
   public record Report(String observer, String host, Duration age, Duration silence) {
     public Report {
       if (age.isNegative() || silence.isNegative()) {
