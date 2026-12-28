@@ -258,6 +258,10 @@ Set `QUORUMKIT_BUILD_SWIM=ON` in the environment for `./test.sh` and
 the sanitizer scripts. Pass `-DTEST_SWIM=ON` to the [installed consumer
 build](./package.md) to require the detector and run both printer examples.
 
+In `api/java/`, run `./gradlew build -Pswim=true` and `./test-guide.sh`
+to check [the Java probe](../java/probe.md). The default build checks
+that opening a detector fails with the missing build flag in the message.
+
 ## Check a signed decision
 
 To include [the BPCon voters and verifier](../bpcon/receipt.md),

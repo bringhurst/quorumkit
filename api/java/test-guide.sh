@@ -170,6 +170,10 @@ main() {
     check_processes
   fi
 
+  if grep -qx 'QUORUMKIT_BUILD_SWIM:BOOL=ON' build/native/CMakeCache.txt; then
+    check probe Probe
+  fi
+
   check lost-leader Crash
   check two-tills Tills
   check sign Sign

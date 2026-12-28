@@ -8,6 +8,9 @@ set(BUILD_TESTING OFF)
 option(QUORUMKIT_INSTALL "Install the bridge with the native SDK" ${PROJECT_IS_TOP_LEVEL})
 add_subdirectory(../../.. quorumkit)
 
+# The SWIM binding loads the C API directly from java.library.path.
+set_target_properties(quorumkit_native PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
 add_executable(abd_exchange EXCLUDE_FROM_ALL ../src/test/cpp/abd/exchange.cpp)
 target_compile_options(abd_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(abd_exchange PRIVATE QuorumKit::Abd)

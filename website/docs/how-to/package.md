@@ -89,7 +89,8 @@ mv "$shop/stage" "$shop/sdk"
 For a [group of JVMs](../java/first-order.md#three-voters-in-separate-processes),
 add `-Ptransport=true` to `./gradlew build` above. That puts
 `libquorumkit_transport` in the SDK and runs the three-voter example
-in `test-guide.sh`.
+in `test-guide.sh`. Add `-Pswim=true` to try [the printer probe](../java/probe.md)
+with the moved SDK. Each option works on its own.
 
 The guide runs the sales, restarts and reads with the moved libraries.
 Pack the whole SDK for a host with the same platform and dependencies.

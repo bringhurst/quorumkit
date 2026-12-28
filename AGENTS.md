@@ -161,6 +161,10 @@ proof connects its rules to the caller's contract.
   [Run the C++ example](website/docs/swim/cpp.md) to delay C's reply
   until the next probe. Each `swim::Step` owns its packets and timers.
   `swim_cpp` closes B before A reads the reply B sent.
+  In `api/java/`, run `./gradlew build -Pswim=true && ./test-guide.sh`.
+  [Run the printer probe](website/docs/java/probe.md) with gossip off.
+  `swim.DetectorTest` checks the ACK and the alarm. Match `NativeStep`
+  to `quorumkit/swim.h` and keep the C views inside the downcall wrapper.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.
