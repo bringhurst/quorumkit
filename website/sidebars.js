@@ -103,6 +103,7 @@ const together = section('Combining protocols', [
     'storage/ring',
     'storage/routes',
     'storage/seal',
+    'storage/stream',
     'storage/decision',
     'storage/stores',
     'storage/exchange',

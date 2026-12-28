@@ -31,6 +31,7 @@ class GuideTest(unittest.TestCase):
             ("ring.md", "sharding/Orders"),
             ("routes.md", "sharding/Routes"),
             ("seal.md", "segmented-log/Seal"),
+            ("stream.md", "segmented-log/Stream"),
             ("decision.md", "atomic-commit/Decision"),
             ("stores.md", "placement/Stores"),
             ("exchange.md", "swim/Exchange"),
