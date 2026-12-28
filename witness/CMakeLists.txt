@@ -21,5 +21,13 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(witness_session tests/session.cpp)
     target_link_libraries(witness_session PRIVATE Witness::Api)
     add_test(NAME witness_session COMMAND witness_session)
+
+    add_executable(witness_contracts tests/contracts.cpp)
+    target_link_libraries(witness_contracts PRIVATE Witness::Api)
+    add_test(NAME witness_contracts COMMAND witness_contracts)
+
+    add_executable(stream_limit examples/stream_limit.cpp)
+    target_link_libraries(stream_limit PRIVATE Witness::Api)
+    add_test(NAME stream_limit COMMAND stream_limit)
   endif()
 endif()
