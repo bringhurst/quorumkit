@@ -39,19 +39,26 @@ class AddressTest {
   private static final String PROBES = "shop probes";
   private static final Swim SETTINGS = new Swim(3, 10, 50, 3, 2);
 
-  private record Desks(TlsPeer a, TlsPeer c, TlsPeer d) {}
+  private record Desks(TlsPeer a, TlsPeer c, TlsPeer d, OrderBook orders) {}
 
-  private static Desks desks(Path keys, String observer, String old, String next)
-      throws IOException, InterruptedException {
+  private static TlsPeer node(TlsPeer desk, long id) {
+    return new TlsPeer(Long.toUnsignedString(id), desk.keys(), desk.certificate(), desk.port());
+  }
+
+  private static Desks desks(Path home) throws IOException, InterruptedException {
+    var keys = home.resolve("keys");
     try (var first = TlsPeer.reserve();
-        var shared = TlsPeer.reserve()) {
-      var a = TlsPeer.create(keys, "a", observer, first.getLocalPort());
-      var c = TlsPeer.create(keys, "c", old, shared.getLocalPort());
-      var d = TlsPeer.create(keys, "d", next, shared.getLocalPort());
+        var second = TlsPeer.reserve();
+        var shared = TlsPeer.reserve();
+        var moved = TlsPeer.reserve()) {
+      var a = TlsPeer.create(keys, "a", "a", first.getLocalPort());
+      var b = TlsPeer.create(keys, "b", "b", second.getLocalPort());
+      var c = TlsPeer.create(keys, "c", "c", shared.getLocalPort());
+      var d = TlsPeer.create(keys, "d", "d", shared.getLocalPort());
       assertEquals(c.port(), d.port());
-      TlsPeer.enroll(a, c);
 
-      return new Desks(a, c, d);
+      var orders = new OrderBook(home.resolve("stores"), a, b, c, d, moved.getLocalPort());
+      return new Desks(node(a, 31), node(c, 47), node(d, 88), orders);
     }
   }
 
@@ -138,9 +145,27 @@ class AddressTest {
   }
 
   @Test
+  void onlyCMayReopenItsStore(@TempDir Path home) throws Exception {
+    var orders = desks(home).orders();
+    var receipts = orders.firstShift();
+
+    orders.reopen(receipts);
+  }
+
+  @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void anAckKeepsItsSenderAcrossAChangeOfAddress(@TempDir Path home) throws Exception {
-    var keys = desks(home, "31", "47", "88");
+    var keys = desks(home);
+    var orders = keys.orders();
+    var receipts = orders.firstShift();
+
+    TlsPeer.enroll(keys.a(), keys.c());
+    handoff(keys);
+
+    orders.reopen(receipts);
+  }
+
+  private static void handoff(Desks keys) throws Exception {
     var left = new Port(keys.a());
     var old = new Port(keys.c());
     var next = new Port(keys.d());
