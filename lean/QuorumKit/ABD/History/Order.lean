@@ -46,23 +46,13 @@ private def earlier (a b : Call α) : Prop :=
 private def before (a b : Call α) : Prop :=
   labels.tag a < labels.tag b ∨ (labels.tag a = labels.tag b ∧ earlier a b)
 
-private theorem same_start {a b : Call α} (ha : a ∈ calls) (hb : b ∈ calls)
-    (same : a.start = b.start) (unique : (calls.map Call.start).Nodup) : a = b := by
-  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp ha
-  obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hb
-  have equal : (calls.map Call.start)[i]'(by simpa) = (calls.map Call.start)[j]'(by simpa) := by
-    simpa using same
-  have := unique.getElem_inj.mp equal
-  subst j
-  rfl
-
 private theorem total (a : Call α) (ha : labels.keep a) (b : Call α) (hb : labels.keep b)
     (different : a ≠ b) : labels.before a b ∨ labels.before b a := by
   by_cases lt : labels.tag a < labels.tag b
   · exact Or.inl (Or.inl lt)
   rcases Tag.cases_le (Tag.le_of_not_lt lt) with equal | less
   · have distinct : a.start ≠ b.start := fun same => different
-      (same_start (labels.included _ ha) (labels.included _ hb) same labels.wellFormed.starts)
+      (labels.wellFormed.eq_of_same_start (labels.included _ ha) (labels.included _ hb) same)
     have order : earlier a b ∨ earlier b a := by unfold earlier; omega
     rcases order with left | right
     · exact Or.inl (Or.inr ⟨equal.symm, left⟩)

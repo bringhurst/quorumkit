@@ -36,6 +36,29 @@ For [storage](QuorumKit/Specification/Storage.lean), follow one order
 through a change of owner. A retry can return the original receipt.
 The position on it names the same sale after the move.
 
+## Can a recorded order explain a register read?
+
+[The checker](QuorumKit/HistoryChecks/AtomicRegister.lean) takes a starting
+value, calls and an order of start positions. It checks the order one
+step at a time. [The proof](QuorumKit/HistoryChecks/Proofs/AtomicRegister.lean)
+uses the last write at each step to build an `Account`. `check_iff` also
+shows that every order with such an account passes.
+
+[The ABD proof](QuorumKit/ABD/History/Linearizability.lean) finds an
+order from quorum replies and tags. Both proofs reach `Linearizable`
+for the same caller contract. Only the host knows whether a recording
+includes every call and preserves event order.
+
+For [a log](QuorumKit/HistoryChecks/Proofs/ReplicatedLog.lean), compare
+committed lists from one origin. For [one decision](QuorumKit/HistoryChecks/Proofs/Consensus.lean),
+compare the announcements to correct learners with the proposals. Each
+`check_iff` proves both answers against the corresponding specification.
+Run `lake build HistoryTests.Readers` for examples without a protocol.
+
+Checker rules can import `Foundation` and other checker rules. Checker
+proofs can also import `Specification`. Keep the protocol and checker
+paths separate. Import every checker proof in `HistoryChecks.Proofs`.
+
 ## History: why does this protocol meet the contract?
 
 [Raft](QuorumKit/Raft/History/Commit/CommitAgreement.lean) follows a

@@ -4,6 +4,7 @@ import QuorumKit
 import QuorumKit.ABD.History
 import QuorumKit.BPCon.History.Save
 import QuorumKit.Foundation.Overlap
+import QuorumKit.HistoryChecks.Proofs
 import QuorumKit.Paxos.History
 import QuorumKit.Paxos.History.Fast.Native
 import QuorumKit.Paxos.History.Fast.Reachable
@@ -32,11 +33,18 @@ private def variant (kind name : Name) : Bool :=
 private def allowedImport (source target : Name) : Bool :=
   let foundation := Name.isPrefixOf `QuorumKit.Foundation
   let specification := Name.isPrefixOf `QuorumKit.Specification
+  let checks := Name.isPrefixOf `QuorumKit.HistoryChecks
+  let proof := Name.isPrefixOf `QuorumKit.HistoryChecks.Proofs
+  let exportRule := Name.isPrefixOf `QuorumKit.HistoryChecks.Native
 
   -- Keep the math and the caller's contract independent. A history proof
   -- can use both to show how the protocol meets that contract.
   if foundation source then foundation target
   else if specification source then specification target
+  else if checks source then
+    foundation target || (proof source && specification target) ||
+      (checks target && (!proof target || proof source) &&
+        (!exportRule target || source == `QuorumKit.HistoryChecks.Proofs.Native))
   else if source == `QuorumKit && [`QuorumKit.Paxos.Native.Fast, `QuorumKit.Paxos.Native.Ring].contains target then true
   else if [`Ring, `Fast].any (fun k => variant k target && !variant k source) then false
   else if source == `QuorumKit &&
@@ -63,6 +71,19 @@ private def allowedImport (source target : Name) : Bool :=
 #guard !allowedImport `QuorumKit.Raft.Configuration `QuorumKit.Specification.ReplicatedLog
 #guard allowedImport `QuorumKit.Raft.History.Commit.CommitAgreement `QuorumKit.Specification.ReplicatedLog
 #guard allowedImport `QuorumKit.Paxos.History.Log `QuorumKit.Specification.ReplicatedLog
+
+-- A checker sees the calls. Only its proof needs the caller's contract.
+#guard allowedImport `QuorumKit.HistoryChecks.AtomicRegister `QuorumKit.Foundation.BigEndian
+#guard allowedImport `QuorumKit.HistoryChecks.Native `QuorumKit.HistoryChecks.AtomicRegister
+#guard allowedImport `QuorumKit.HistoryChecks.Proofs.Native `QuorumKit.HistoryChecks.Native
+#guard allowedImport `QuorumKit.HistoryChecks.Proofs.AtomicRegister `QuorumKit.Specification.AtomicRegister
+#guard !allowedImport `QuorumKit.HistoryChecks.AtomicRegister `QuorumKit.Specification.AtomicRegister
+#guard !allowedImport `QuorumKit.HistoryChecks.AtomicRegister `QuorumKit.HistoryChecks.Proofs
+#guard !allowedImport `QuorumKit.HistoryChecks.Native `QuorumKit.HistoryChecks.Proofs.Native
+#guard !allowedImport `QuorumKit.HistoryChecks.AtomicRegister `QuorumKit.HistoryChecks.Native
+#guard !allowedImport `QuorumKit.HistoryChecks.Proofs `QuorumKit.ABD.History
+#guard !allowedImport `QuorumKit.ABD.History `QuorumKit.HistoryChecks.AtomicRegister
+#guard !allowedImport `QuorumKit `QuorumKit.HistoryChecks.Native
 
 -- A missed probe gives the observer no votes in any protocol.
 #guard !allowedImport `QuorumKit `QuorumKit.SWIM
