@@ -36,6 +36,11 @@ jobs:
           # Match Apple Clang's default. Each target that needs C++20 must ask for it.
           cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14
           ./gradlew test --tests org.quorumkit.swim.DetectorTest
+      - name: Check the Python caller with SWIM off
+        working-directory: api/python
+        run: |
+          export QUORUMKIT_NATIVE="$GITHUB_WORKSPACE/api/java/build/native/libquorumkit_native.so"
+          PYTHONPATH=src python3 -Werror -m unittest discover -s tests -p test_swim.py
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
         run: ./gradlew build -Pbpcon=true -Ptransport=true -Pswim=true
