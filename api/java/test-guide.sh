@@ -69,13 +69,15 @@ check_processes() {
 }
 
 #######################################
-# Compare the power cut trace from the standalone jar test with the guide.
+# Compare a trace from the standalone jar test with the guide.
 # Globals:
 #   WORK_DIR
+# Arguments:
+#   Page name and test class under org.quorumkit.
 #######################################
-check_power_cut() {
-  local page=../../website/docs/java/power-cut.md
-  local report=build/test-results/shadedTest/TEST-org.quorumkit.shop.ProbeFleetTest.xml
+check_trace() {
+  local page="../../website/docs/java/$1.md"
+  local report="build/test-results/shadedTest/TEST-org.quorumkit.$2.xml"
 
   echo "Checking ${page}"
   block text "${page}" > "${WORK_DIR}/expected"
@@ -85,7 +87,11 @@ check_power_cut() {
 import sys
 import xml.etree.ElementTree as ET
 
-sys.stdout.write(ET.parse(sys.argv[1]).findtext('system-out', ''))
+suite = ET.parse(sys.argv[1]).getroot()
+if any(suite.get(key) != '0' for key in ('skipped', 'failures', 'errors')):
+    sys.exit(f'Run the full suite for {sys.argv[1]}')
+
+sys.stdout.write(suite.findtext('system-out', ''))
 PY
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
@@ -164,6 +170,10 @@ EOF
   done
 }
 
+enabled() {
+  grep -qx "QUORUMKIT_BUILD_$1:BOOL=ON" build/native/CMakeCache.txt
+}
+
 #######################################
 # Give the lessons a fresh directory so the restart example owns its disk.
 # Globals:
@@ -188,14 +198,18 @@ main() {
   trap 'rm -rf "${WORK_DIR}"' EXIT
 
   check first-order Moon
-  if grep -qx 'QUORUMKIT_BUILD_TRANSPORT:BOOL=ON' build/native/CMakeCache.txt; then
+  if enabled TRANSPORT; then
     check_processes
   fi
 
-  if grep -qx 'QUORUMKIT_BUILD_SWIM:BOOL=ON' build/native/CMakeCache.txt; then
+  if enabled SWIM; then
     check probe Probe
     check printer-directory Printers
-    check_power_cut
+    check_trace power-cut shop.ProbeFleetTest
+
+    if enabled TRANSPORT; then
+      check_trace reuse-port transport.AddressTest
+    fi
   fi
 
   check lost-leader Crash
@@ -211,7 +225,7 @@ main() {
   check grid Grid
   check fast Race
   check ring Drawing
-  if grep -qx 'QUORUMKIT_BUILD_BPCON:BOOL=ON' build/native/CMakeCache.txt; then
+  if enabled BPCON; then
     check verify Check
     check notebook Notebook "${WORK_DIR}/shop"
   fi

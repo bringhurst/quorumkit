@@ -579,6 +579,9 @@ proof connects its rules to the caller's contract.
   `TlsLoop` owns the native handle. Queue sends and replies, wake the
   owner and detach the handle before close. Run `TlsTest` to restart a
   caller with two replies in flight. Run `./test-guide.sh` for Raft.
+  Add `-Pswim=true` to the build to [reuse C's port](website/docs/java/reuse-port.md).
+  In `AddressTest`, queue the authenticated sender with the packet.
+  Follow C's vote and snapshot through `OrderBook` after the move.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
