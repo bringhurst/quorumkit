@@ -35,7 +35,8 @@ jobs:
         run: |
           # Match Apple Clang's default. Each target that needs C++20 must ask for it.
           cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14
-          ./gradlew test --tests org.quorumkit.swim.DetectorTest --tests org.quorumkit.shop.HintTest
+          ./gradlew test --tests org.quorumkit.swim.DetectorTest \
+            --tests org.quorumkit.shop.HintTest --tests org.quorumkit.shop.ProbePrinterTest
       - name: Check the Python caller with SWIM off
         working-directory: api/python
         run: |
