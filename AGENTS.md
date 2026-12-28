@@ -14,14 +14,14 @@ Call the compiled rule through the C API. Keep proofs out of the runtime.
 Build thin bindings for C, C++, Java, Python and Rust. Share the native
 driver when callers need the same steps. Keep language code focused on
 types, ownership, errors and host I/O. Test each binding with the same
-inputs. A Go program can generate independent test data. Keep Go out of
-application APIs, packages and build requirements.
+inputs. Use Go only to generate or check independent test data. Keep Go
+out of application APIs, packages and normal builds.
 
 QuorumKit is unreleased. Keep one current API and format for each job.
 Change callers, fixtures and guides together. Remove obsolete paths.
 Reject unknown formats. Never reset an existing voter after a failed
 reopen. Preserve stock braft interoperability. Keep Apache ZooKeeper
-checks local to Zab. Work on etcd needs a separate decision.
+checks local to Zab and stock etcd checks local to Raft.
 
 ## Lean proofs
 
@@ -379,6 +379,11 @@ proof connects its rules to the caller's contract.
   `api/rust/tests/peer.rs` restarts B between the save and the commit.
   `peer/native/membership.rs` copies the applied voter lists. Check
   the promotion receipt after a snapshot moves the configuration index.
+- `tests/interop/raft/etcd/test.sh` runs one stock etcd voter. Follow its log
+  through `Replay.lean`. Check the election and commit against the saved
+  term, vote and commit index. Give etcd the same old database in both
+  [recovery runs](website/docs/how-to/build-and-test.md#recover-a-stock-etcd-log).
+  Keep the Go module in this test directory.
 - `api/cpp/src/raft/` owns Raft elections, replication, storage and snapshots.
   `ReadDuringPromotion` in `driver_reads_cpp` reads the joint list with
   the final list already on disk. Follow `BeginMembershipRead` through
