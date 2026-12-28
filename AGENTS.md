@@ -156,7 +156,9 @@ proof connects its rules to the caller's contract.
   [Count who missed C](website/docs/swim/confirm.md) separately.
   `SWIM/Lifeguard/Suspicion.lean` tracks each origin across relays.
   `Counted.step` checks that each origin counts once per report.
-  Keep these experiments in Lean.
+  [Warn C on a ping](website/docs/swim/buddy.md) with `SWIM/Lifeguard/Buddy.lean`.
+  Follow `delivered` from the helper to C. Compare `crowded` and
+  `crowded+buddy` with one gossip slot each. Keep these experiments in Lean.
   [Cut an ACK](website/docs/swim/wire.md) inside its last report.
   `SWIM/Wire.lean` checks the sender on each hop. Follow `delivery`
   in `SWIM/History/Wire.lean` back to `Detector.step`. Check every send

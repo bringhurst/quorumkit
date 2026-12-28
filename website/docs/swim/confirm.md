@@ -111,6 +111,7 @@ pause+confirm
   NACKs sent  0:81
   suspicions sent  15:2 16:4 17:5 18:5 19:9 20:11 21:12 22:7 23:5 24:13 25:8
   local expirations  0:11 1:20 2:32 3:12 4:6
+  A's target refutes after wake (ms)  1:66 2:15
   current after wake (ms)  5:20 6:16 15:20 16:5 25:6 35:1 open:13
   change in false deaths  -2:2 -1:22 0:57
 ```

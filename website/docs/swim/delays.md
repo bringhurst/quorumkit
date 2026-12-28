@@ -20,7 +20,7 @@ or newer, run:
 
 ```sh
 lake build QuorumKit.SWIM QuorumKit.SWIM.Lifeguard.Probe \
-  QuorumKit.SWIM.Lifeguard.Suspicion
+  QuorumKit.SWIM.Lifeguard.Suspicion QuorumKit.SWIM.Lifeguard.Buddy
 python3 -B tests/simulation/swim/measure.py --record .lake/swim.replay
 python3 -B tests/simulation/swim/measure.py --replay .lake/swim.replay
 ```
@@ -28,6 +28,7 @@ python3 -B tests/simulation/swim/measure.py --replay .lake/swim.replay
 Read the basic SWIM runs first. The `+pace` runs measure
 [Lifeguard's probe timers](./pace.md). The `+confirm` runs try
 [shorter waits after a second miss](./confirm.md) on the same clock.
+The `+buddy` runs [warn the suspect on each ping](./buddy.md).
 
 Each pair below reads `value:runs`. For example, `10:19` means 19 runs
 had their first miss at 10 ms. All times are virtual. `open` means we
@@ -79,6 +80,7 @@ pause
   NACKs sent  0:81
   suspicions sent  11:2 12:4 13:21 15:3 16:22 17:12 18:17
   local expirations  0:5 1:13 2:18 3:33 4:12
+  A's target refutes after wake (ms)  1:66 2:15
   current after wake (ms)  5:19 6:16 15:21 16:5 25:3 26:3 35:1 open:13
 ```
 
@@ -138,6 +140,9 @@ SWIM `send` and `drop` line ends with the [packet bytes](./wire.md) in hex.
 | 37 ms | D hears the suspicion and raises its incarnation to 1. |
 | 41 and 51 ms | B and C learn about 1. No copy reaches A. |
 | 56 ms | A marks D dead. |
+
+Measure from A's wake to the moment the peer A missed raises its
+incarnation. In this run D takes 1 ms. How soon does A hear about it?
 
 Check all twelve remote rows against the owners' latest incarnations.
 In 68 runs the rows catch up within 35 ms of waking and stay current
