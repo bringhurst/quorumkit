@@ -69,8 +69,10 @@ with two helpers and an unrelated ping during A's probe.
 The rules follow [SWIM §3.1, Figure 1][paper]. They assume honest peers
 and a monotone clock at each observer. Clocks can differ. To finish a
 silent probe, the host must eventually run each timer. The example
-measures time to a local result. [Suspicion, gossip and refutation](../protocols/membership.md#follow-one-swim-probe)
-have their own delays.
+measures time to a local result.
+
+What if C is still printing at 10 ms? [Send C the suspicion](./reports.md)
+and give it a chance to answer.
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Probe.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Probe.lean

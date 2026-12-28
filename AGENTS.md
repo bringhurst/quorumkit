@@ -135,6 +135,10 @@ proof connects its rules to the caller's contract.
   reply missing. `SWIM/History.lean` checks which timer and sender can
   finish the probe. `HistoryTests.SWIM` repeats a probe in the same
   clock tick. Keep the detector independent of the voting protocols.
+  `SWIM/Reports.lean` keeps one observer's view of one node. Save the
+  subject's incarnation at probe start. Run `lean/examples/swim/Reports.lean`
+  to see C answer a suspicion. `Seen.stale` in `SWIM/History/Reports.lean`
+  covers reports, probes and alarms from an earlier incarnation.
 - `lean/QuorumKit/Zab/` runs the broadcast phase in one synchronized
   epoch. Follow [the printer](website/docs/zab/index.md) from `propose`
   through `deliver`. Count the primary's ACK after its own save.
