@@ -22,6 +22,7 @@ python3 history.py retry.case
 
 ## Follow the order number
 
+[Split the ring at zero](./ring.md) to see which group gets key 14.
 The [trace](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/retry.case)
 starts with `shop1 16`, an empty shop with 16 keys. Each line starts
 with a virtual tick. Read lines at the same tick in file order.
