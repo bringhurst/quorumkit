@@ -34,6 +34,7 @@ lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Returning.
 lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Stream.lean
 lake env lean -DwarningAsError=true --run lean/examples/sharding/Orders.lean
 lake env lean -DwarningAsError=true --run lean/examples/sharding/Routes.lean
+lake env lean -DwarningAsError=true --run lean/examples/sharding/Transfer.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Probe.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Reports.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Gossip.lean

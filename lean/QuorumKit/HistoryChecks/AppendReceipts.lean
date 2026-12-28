@@ -68,4 +68,14 @@ def conflict {Position Value : Type} [DecidableEq Position] [DecidableEq Value]
       some (first, second)
     else none
 
+/-- The recorder walks the committed links for one key. A missing page
+leaves the comparison open. Compare both log names and seal lengths. -/
+def checkPath (source installed : Option (List (Nat × Nat))) : Option Bool := do
+  let expected ← source
+  let inherited ← installed
+  return inherited == expected
+
+def checkPosition (path : List (Nat × Nat)) (log offset : Nat) : Bool :=
+  path.any fun tip => tip.1 == log && checkSeal offset tip.2
+
 end QuorumKit.HistoryChecks.AppendReceipts

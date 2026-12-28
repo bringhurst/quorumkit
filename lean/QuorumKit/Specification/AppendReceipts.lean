@@ -23,4 +23,11 @@ def Consistent {Position Value : Type} (order otherOrder : Nat)
   (order = otherOrder → position = otherPosition ∧ value = otherValue) ∧
   (position = otherPosition → order = otherOrder ∧ value = otherValue)
 
+/-- At activation, follow one key through the committed parent links.
+The successor must inherit the complete list of log IDs and final counts. -/
+def Inherits (source installed : List (Nat × Nat)) : Prop := installed = source
+
+def Reachable (path : List (Nat × Nat)) (log offset : Nat) : Prop :=
+  ∃ length, (log, length) ∈ path ∧ Sealed offset length
+
 end QuorumKit.Specification.AppendReceipts
