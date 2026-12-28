@@ -13,6 +13,7 @@ the probe A asked B to help with.
 
 QuorumKit runs [the probe][rules] in Lean. The result tells you what A
 heard. A missed probe gives A no right to remove C from a voting group.
+[Run two detectors in C](./c.md) to try the same rules in a host program.
 
 ## Can B reach the printer?
 

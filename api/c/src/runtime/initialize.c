@@ -12,6 +12,11 @@ lean_obj_res initialize_quorumkit_QuorumKit(uint8_t builtin);
 #ifdef QUORUMKIT_BUILD_BPCON
 lean_obj_res initialize_quorumkit_QuorumKit_BPCon_Native(uint8_t builtin);
 #endif
+
+#ifdef QUORUMKIT_BUILD_SWIM
+lean_obj_res initialize_quorumkit_QuorumKit_SWIM_Native(uint8_t builtin);
+#endif
+
 void lean_initialize_thread(void);
 void lean_finalize_thread(void);
 
@@ -42,6 +47,11 @@ static void initialize_runtime(void) {
 #ifdef QUORUMKIT_BUILD_BPCON
   ready = ready && loaded(initialize_quorumkit_QuorumKit_BPCon_Native(1));
 #endif
+
+#ifdef QUORUMKIT_BUILD_SWIM
+  ready = ready && loaded(initialize_quorumkit_QuorumKit_SWIM_Native(1));
+#endif
+
   if (!ready) {
     pthread_key_delete(worker_key);
     return;

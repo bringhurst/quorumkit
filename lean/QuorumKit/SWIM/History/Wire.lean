@@ -39,7 +39,7 @@ private theorem reports (rs : List Report)
     rw [List.length_cons, List.flatMap_cons]
     cases r with
     | mk node version state =>
-      cases state <;> simp [report, Health.rank, readReports, List.append_assoc,
+      cases state <;> simp [report, Health.rank, Health.ofRank, readReports, List.append_assoc,
         field subject, field incarnation, tail]
 
 private theorem read_body {sender : Node} {d : Datagram} (small : fits sender d) :

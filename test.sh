@@ -33,6 +33,8 @@ lake env lean -DwarningAsError=true --run lean/examples/zab/Printer.lean
 lake env lean -DwarningAsError=true lean/examples/recipes/Revision.lean
 
 readonly OUT=.lake/build/smoke-cmake
-cmake -S tests -B "${OUT}" -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}"
+cmake -S tests -B "${OUT}" \
+  -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}" \
+  -DQUORUMKIT_BUILD_SWIM="${QUORUMKIT_BUILD_SWIM:-OFF}"
 cmake --build "${OUT}" --parallel
 ctest --test-dir "${OUT}" --output-on-failure

@@ -82,7 +82,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
   add_test(NAME installed_c_abi COMMAND "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/abi.txt" "-DLIBRARY=$<TARGET_FILE:QuorumKit::Native>"
-    "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
+    "-DBPCON=$<TARGET_EXISTS:QuorumKit::BPConC>" "-DSWIM=$<TARGET_EXISTS:QuorumKit::SwimC>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_abi.cmake")
 endif()
 
 add_executable(installed_core ../cpp/raft/election_smoke.cpp)
@@ -119,6 +120,18 @@ set(installed_tests vote moon_c moon installed_c installed_abd_c installed_abd_p
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
     installed_paxos_rollback installed_shop installed_core installed_abd_simulation installed_raft_simulation)
+
+if(TEST_SWIM OR TARGET QuorumKit::SwimC)
+  find_package(Threads REQUIRED)
+  add_executable(installed_swim_c ../c/swim/detector.c)
+  target_compile_features(installed_swim_c PRIVATE c_std_11)
+  target_link_libraries(installed_swim_c PRIVATE QuorumKit::SwimC Threads::Threads)
+  add_test(NAME installed_swim_c COMMAND installed_swim_c)
+
+  add_subdirectory(../../api/c/examples/swim swim)
+  check_guide(printer_c c/examples/swim/printer.c swim/c.md)
+  list(APPEND installed_tests installed_swim_c printer_c)
+endif()
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)

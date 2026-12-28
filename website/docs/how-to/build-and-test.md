@@ -249,6 +249,14 @@ library, headers and callers from the same revision. Use a fresh group
 when the format changes. A missing or unreadable disk stops an existing
 voter. For stock braft interoperability, see the [adapter build](/compat/braft/).
 
+## Try a SWIM probe
+
+Pass `-DQUORUMKIT_BUILD_SWIM=ON` to include [the C detector](../swim/c.md).
+Link `QuorumKit::SwimC`. Check the exports in `api/c/swim-abi.txt`.
+Set `QUORUMKIT_BUILD_SWIM=ON` in the environment for `./test.sh` and
+the sanitizer scripts. Pass `-DTEST_SWIM=ON` to the [installed consumer
+build](./package.md) to require the detector and run the printer example.
+
 ## Check a signed decision
 
 To include [the BPCon voters and verifier](../bpcon/receipt.md),

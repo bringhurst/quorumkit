@@ -27,6 +27,7 @@ All five languages can host a Raft voter, [add and remove live voters](../raft/p
 run a Raft simulation and drive an ABD register. Raft derives each
 majority from its voter list. ABD, Paxos and BPCon use fixed groups.
 C, C++ and Java also cover Paxos and BPCon.
+In C you can [run a SWIM detector](../swim/c.md) on your own event loop.
 [Pass the same register
 between all five languages](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
 

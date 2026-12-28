@@ -53,12 +53,7 @@ def readWord (input : List UInt8) : Nat × List UInt8 :=
 def readReports : Nat → List UInt8 → Option (List Report)
   | 0, [] => some []
   | n + 1, tag :: rest => do
-    let state ← match tag with
-      | 0 => some Health.alive
-      | 1 => some Health.suspect
-      | 2 => some Health.dead
-      | 3 => some Health.left
-      | _ => none
+    let state ← Health.ofRank tag.toNat
 
     let (subject, rest) := readWord rest
     let (incarnation, rest) := readWord rest

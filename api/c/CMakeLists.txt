@@ -1,4 +1,5 @@
 option(QUORUMKIT_BUILD_BPCON "Build BPCon voters and the offline verifier with OpenSSL" OFF)
+option(QUORUMKIT_BUILD_SWIM "Build the host-driven SWIM detector" OFF)
 
 find_program(QUORUMKIT_LEAN lean REQUIRED)
 find_program(QUORUMKIT_LAKE lake REQUIRED)
@@ -33,15 +34,24 @@ file(CREATE_LINK "${quorumkit_root}/lean" "${lean_workspace}/lean" SYMBOLIC)
 file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/QuorumKit/*.lean")
 list(APPEND lean_sources "${quorumkit_root}/lean/QuorumKit.lean")
 
-set(lean_targets QuorumKit)
+set(lean_targets "")
 set(protocols Abd Paxos FastPaxos RingPaxos Raft)
+
 if(QUORUMKIT_BUILD_BPCON)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
   list(APPEND lean_targets BPConNative)
   list(APPEND protocols BPCon)
 endif()
 
+if(QUORUMKIT_BUILD_SWIM)
+  list(APPEND lean_targets SWIMNative)
+  list(APPEND protocols Swim)
+endif()
+
+# Both optional archives use BigEndian from the main archive.
+list(APPEND lean_targets QuorumKit)
 set(lean_archives "")
+
 foreach(name IN LISTS lean_targets)
   list(APPEND lean_archives "${lean_workspace}/.lake/build/lib/libquorumkit_${name}.a")
 endforeach()
@@ -87,6 +97,11 @@ if(QUORUMKIT_BUILD_BPCON)
   target_link_libraries(quorumkit_native PRIVATE OpenSSL::Crypto)
 endif()
 
+if(QUORUMKIT_BUILD_SWIM)
+  target_sources(quorumkit_native PRIVATE src/swim/detector.c)
+  target_compile_definitions(quorumkit_native PRIVATE QUORUMKIT_BUILD_SWIM)
+endif()
+
 # All protocols share one Lean runtime and one process initializer.
 set(protocol_targets "")
 foreach(protocol IN LISTS protocols)
@@ -103,6 +118,11 @@ set(abi_files "${CMAKE_CURRENT_SOURCE_DIR}/abi.txt")
 if(QUORUMKIT_BUILD_BPCON)
   list(APPEND abi_files "${CMAKE_CURRENT_SOURCE_DIR}/bpcon-abi.txt")
 endif()
+
+if(QUORUMKIT_BUILD_SWIM)
+  list(APPEND abi_files "${CMAKE_CURRENT_SOURCE_DIR}/swim-abi.txt")
+endif()
+
 quorumkit_exports(quorumkit_native ${abi_files})
 
 if(QUORUMKIT_INSTALL)
@@ -115,9 +135,15 @@ if(QUORUMKIT_INSTALL)
   install(TARGETS quorumkit_native ${protocol_targets}
           EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-          PATTERN "bpcon.h" EXCLUDE PATTERN "raft/peer.h" EXCLUDE PATTERN "transport.h" EXCLUDE)
+          PATTERN "bpcon.h" EXCLUDE PATTERN "raft/peer.h" EXCLUDE
+          PATTERN "swim.h" EXCLUDE PATTERN "transport.h" EXCLUDE)
+
   if(QUORUMKIT_BUILD_BPCON)
     install(FILES include/quorumkit/bpcon.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit")
+  endif()
+
+  if(QUORUMKIT_BUILD_SWIM)
+    install(FILES include/quorumkit/swim.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit")
   endif()
 
   install(FILES "${lean_runtime}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")

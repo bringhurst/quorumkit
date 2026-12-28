@@ -12,6 +12,7 @@ export CFLAGS="${CFLAGS:-} ${FLAGS}" CXXFLAGS="${CXXFLAGS:-} ${FLAGS}"
 export LDFLAGS="${LDFLAGS:-} -fsanitize=thread"
 
 cmake -S tests -B "${OUT}" -DCMAKE_BUILD_TYPE=Debug \
-  -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}"
+  -DQUORUMKIT_BUILD_BPCON="${QUORUMKIT_BUILD_BPCON:-OFF}" \
+  -DQUORUMKIT_BUILD_SWIM="${QUORUMKIT_BUILD_SWIM:-OFF}"
 cmake --build "${OUT}" --parallel 4
 ctest --test-dir "${OUT}" --output-on-failure --no-tests=error

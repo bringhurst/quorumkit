@@ -23,6 +23,21 @@ globs = [
 ]
 defaultFacets = ["static"]
 
+# Keep the detector optional. The main archive owns BigEndian for ABD.
+[[lean_lib]]
+name = "SWIMNative"
+srcDir = "lean"
+roots = ["QuorumKit.SWIM"]
+globs = [
+  "QuorumKit.SWIM.Probe",
+  "QuorumKit.SWIM.Reports",
+  "QuorumKit.SWIM.Gossip",
+  "QuorumKit.SWIM.Detector",
+  "QuorumKit.SWIM.Wire",
+  "QuorumKit.SWIM.Native",
+]
+defaultFacets = ["static"]
+
 [[lean_lib]]
 name = "HistoryTests"
 srcDir = "tests/lean"
