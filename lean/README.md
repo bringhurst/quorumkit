@@ -32,6 +32,10 @@ and announcements. For [a register](QuorumKit/Specification/AtomicRegister.lean)
 use calls and replies. Keep vote counts, record formats and recovery
 steps out of the contract.
 
+For [storage](QuorumKit/Specification/Storage.lean), follow one order
+through a change of owner. A retry can return the original receipt.
+The position on it names the same sale after the move.
+
 ## History: why does this protocol meet the contract?
 
 [Raft](QuorumKit/Raft/History/Commit/CommitAgreement.lean) follows a

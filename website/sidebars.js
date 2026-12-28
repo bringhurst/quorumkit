@@ -99,6 +99,7 @@ const swim = section('SWIM', [
 const together = section('Combining protocols', [
   'java/two-tills',
   'java/lost-receipt',
+  'storage/receipts',
   'java/checkout',
   'java/missed-probes',
   'java/power-cut',
