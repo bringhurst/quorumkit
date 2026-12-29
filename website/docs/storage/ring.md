@@ -67,6 +67,48 @@ changes which host holds a copy. [Rolling a segment](seal.md) starts
 another piece of the same ordered log. A service can do each of these
 on its own.
 
+## How do three groups divide 16 keys?
+
+Give the first group the spare key. The cuts fall at 0, 6, 11 and 16.
+The last cut wraps to zero. With one group the only row is `[0,0)`.
+
+[Partition](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Partition.lean)
+computes a row from its number. Pick any count from one through the number
+of keys. [The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Partition.lean)
+shows that every key has one owner and widths differ by at most one.
+When the size divides evenly, every cut agrees with `RangeMap.equal`.
+
+## Check a lookup in an existing index
+
+[This C++ index](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/sharding/lookup.cpp)
+sorts rows by their exclusive ends. `[8,0)` sorts first. Ask for key 14.
+The search runs off the end and returns to the first row. Check membership
+there. A gap in the cache can leave 14 with no row.
+
+Run both examples from the repository root with a C++20 compiler and
+[Elan](https://github.com/leanprover/elan):
+
+```sh
+mkdir -p build
+c++ -std=c++20 api/cpp/examples/sharding/lookup.cpp -o build/lookup
+build/lookup
+
+lake build QuorumKit.Sharding.History
+lake env lean --run lean/examples/sharding/Lookup.lean
+```
+
+Each program prints `All keys and ranges agree on five maps.`
+Replace `Index::Lookup` and `Index::Overlaps`
+with calls to your index. Return a missing result for a gap. List each hit
+once in order of exclusive end. The test walks the keys to find the first
+wrong answer.
+
+[The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Index.lean)
+covers every ring size in the Lean model. It assumes disjoint rows sorted
+by end and unsigned comparisons. The C++ test checks those five inputs.
+Review how the index orders keys and handles a missing iterator when you
+connect the model to your code.
+
 ## What makes the map complete?
 
 [An arc](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Arc.lean)
