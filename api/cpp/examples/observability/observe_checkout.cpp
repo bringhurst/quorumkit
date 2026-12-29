@@ -42,16 +42,17 @@ void Check(bool ok) {
 // One ticket per till. Record the first spelling and charge once.
 // See Ongaro's dissertation, section 6.3.
 struct Till {
-  std::optional<std::string> sold;
+  std::optional<std::string> spelling;
   int balance = 100;
 
   int Charge(std::string_view name) {
-    if (!sold) {
-      sold = name;
+    if (!spelling) {
+      spelling = name;
       --balance;
     }
 
-    Check(*sold == name);
+    // A retry must refer to the name on the original ticket.
+    Check(*spelling == name);
     return balance;
   }
 };
@@ -115,9 +116,9 @@ void Sign(const CheckoutMetrics& host) {
   }
 
   auto back = abd::Register::Reopen(options, disk);
-  std::stop_source customer;
-  customer.request_stop();
-  Check(std::get<Failure>(read(back, customer.get_token())) == Failure::kInterrupted);
+  std::stop_source caller;
+  caller.request_stop();
+  Check(std::get<Failure>(read(back, caller.get_token())) == Failure::kInterrupted);
   Check(std::get<std::string>(read(back)) == "Steve");
   Check(std::get<abd::WriteReceipt>(write(back, "Shirley")).tag.counter == 2);
 }
