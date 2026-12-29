@@ -4,10 +4,10 @@ The three addresses in `peers` use loopback ports 17401 through 17403.
 If a port is busy, change it before you start the voters.
 
 ```sh
-shop=$(mktemp -d)
+registry=$(mktemp -d)
 (
   set -e
-  cd "${shop:?}"
+  cd "${registry:?}"
   umask 077
 
   for voter in a b c; do
@@ -30,8 +30,10 @@ EOF
 )
 ```
 
-Start one process per voter in the same shell. Give it a name, a fresh
-log directory, its TLS directory and the shared `running` file. The `&`
-keeps each voter running in the background. `$!` gives you its process ID.
-Each voter prints its own line once it applies the rename. The lines can
-arrive in any order.
+Each voter needs a name, a fresh log directory and its own TLS directory.
+They share the `running` file so you can stop them together. In the same
+shell, start a process for each voter. The `&` runs it in the background
+and `$!` gives you its process ID.
+
+As each voter applies the correction, it prints the name it now has on
+file. The three lines can arrive in any order.

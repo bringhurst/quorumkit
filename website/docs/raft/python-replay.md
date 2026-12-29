@@ -42,7 +42,7 @@ with raft.Simulation(initial=0, commands=raft.INT64, apply=sell) as shop:
 Follow the [Python setup](./python.md#run-the-shop). From the repository root:
 
 ```sh
-build/shop/bin/python api/python/examples/till.py
+build/registry/bin/python api/python/examples/till.py
 ```
 
 ```text
@@ -99,7 +99,7 @@ for a quorum read. The order took effect after the deadline.
 | `raft.ApplicationError` | The simulation stopped. Check the original exception in `__cause__` and replay the same calls. |
 
 A total alone can't identify Ada's order. See how the [shop remembers a request number](../java/retry.md).
-For a sale where the customer gets the old name, try [Bo's first rename](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/moon.py).
+For a receipt that gives the previous name, try [Bob's correction](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/correction.py).
 
 The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/simulation/schedule.cpp)
 runs the Raft drivers and their [Lean rules](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Replica/Campaign.lean).

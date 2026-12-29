@@ -7,11 +7,13 @@ import RaftSdk from '@site/src/components/RaftSdk.mdx'
 import VoterKeys from '@site/src/components/VoterKeys.mdx'
 import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# Rust: Rename the Moon with Raft
+# Rust: Correct a Registry entry with Raft
 
-Ada wants a receipt that says what the Moon was called before she
-renamed it *Steve*. Can we give her the old name and keep the new one
-on the sign?
+The National Goose Registry lists Dave as goose 1042. Dave inspected
+the goose. His name belongs in the next box.
+
+Alice needs the old name for her receipt and the new one, Steve, for
+the sign. Can one call give her both?
 
 ## Getting started {#run-the-shop}
 
@@ -32,19 +34,19 @@ fi
 
 ## One voter on one machine
 
-[one.rs][one] opens a shop with one voter, a log in memory and a virtual
-clock. The voter owns a `String`. `mem::replace` moves the new name
-onto the sign. Where does the old one go?
+[one.rs][one] gives one voter a log in memory and a virtual clock.
+The voter owns the `String` on the sign. When `mem::replace` moves
+Steve onto the sign, where does Dave go?
 
 ```rust
-//! What was the Moon called before Steve?
+//! Which name goes on Alice's receipt when she corrects file 1042?
 
 use quorumkit::raft::{Error, Simulation};
 use std::mem;
 
 fn main() -> Result<(), Error> {
-    let mut shop = Simulation::seeded(1, 42, String::from("Moon"), mem::replace)?;
-    let mut leader = shop.wait_for_leader()?;
+    let mut registry = Simulation::seeded(1, 42, String::from("Dave"), mem::replace)?;
+    let mut leader = registry.wait_for_leader()?;
 
     let receipt = leader.submit("Steve")?;
     println!("Before: {}", receipt.result);
@@ -58,26 +60,27 @@ cargo run --quiet --manifest-path api/rust/Cargo.toml --example one
 ```
 
 ```text
-Before: Moon
+Before: Dave
 After: Steve
 ```
 
-One voter can elect itself and commit the sale. `submit` waits for the
-leader to apply the change. The return value of `mem::replace` goes into
-`receipt.result`. The read borrows the name now on the sign.
+One voter can elect itself and commit the correction. By the time
+`submit` returns, the leader has applied the change and moved the old
+name into `receipt.result`. Alice now owns Dave's name. The read
+borrows Steve's.
 
 ## Three voters in separate processes
 
-Give each cashier a sign and a private log. Just one cashier takes Ada's
-order. When can the others put *Steve* on their signs?
+Each voter gets a sign, a private log and a copy of [peer.rs][peer].
+Only the leader proposes the correction. When can the others put
+Steve on their signs?
 
-[peer.rs][peer] runs once per cashier. `step` waits for a message or a
-Raft timer. The thread that owns the voter handles
-both. `apply` borrows a command for one call and copies the name onto
-this cashier's sign.
+The thread that owns the voter waits in `step` for a message or a Raft
+timer. When the voter has a command to apply, `apply` borrows it for
+one call and copies the name onto the sign.
 
 ```rust
-//! Can all three cashiers see Steve?
+//! When does each voter see the correction to Steve?
 
 use quorumkit::raft::{Entry, Peer, StateMachine};
 use std::error::Error;
@@ -105,13 +108,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let voters = ["a", "b", "c"];
     let sign = Sign {
-        name: String::from("Moon"),
+        name: String::from("Dave"),
     };
-    let mut peer = Peer::create("moon", &local, directory, &voters, sign, Instant::now())?;
+
+    let mut peer = Peer::create("registry", &local, directory, &voters, sign, Instant::now())?;
     peer.connect(keys, Duration::from_millis(500))?;
 
     let mut proposed = false;
-    while peer.state()?.name == "Moon" {
+    while peer.state()?.name == "Dave" {
         // A failed start can leave this voter waiting for a majority.
         if !running.try_exists()? {
             return Err("stopped before the rename".into());
@@ -146,9 +150,9 @@ cargo build --manifest-path api/rust/Cargo.toml --target-dir build/rust \
 <VoterKeys />
 
 ```sh
-./build/rust/debug/examples/peer a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
-./build/rust/debug/examples/peer b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
-./build/rust/debug/examples/peer c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
+./build/rust/debug/examples/peer a "$registry/log-a" "$registry/a" "$registry/running" & a=$!
+./build/rust/debug/examples/peer b "$registry/log-b" "$registry/b" "$registry/running" & b=$!
+./build/rust/debug/examples/peer c "$registry/log-c" "$registry/c" "$registry/running" & c=$!
 ```
 
 ```text
@@ -157,8 +161,8 @@ b: Steve
 c: Steve
 ```
 
-The leader can commit once a second voter saves the order and replies.
-Each cashier changes the sign when its own voter learns of the commit.
+The leader can commit once a second voter saves the change and replies.
+Each voter updates its own sign when it learns of the commit.
 Dropping `peer` closes the listener and log.
 
 <StopVoters />
@@ -176,7 +180,7 @@ first start. Call `connect` and keep stepping B as it catches up.
 2. Start `let change = peer.add_voter(Instant::now(), "b", &view)?`.
    Keep stepping until `peer.check_change(change)?` gives you
    `Some(receipt)`. Save `receipt.group` and `receipt.position`.
-   Both A and B now have to save the next sale.
+   Both A and B now have to save the next change.
 3. To go back to one voter, get a new view. Call
    `peer.remove_voter(Instant::now(), "b", &view)?` and wait for
    its receipt before stopping B.
@@ -187,12 +191,12 @@ commit. Check membership on the current leader before continuing.
 
 ## Can we lose B too?
 
-Now the shop has three voters. C is down. We plan to add D and then
+Give the Registry three voters. C is down, so we plan to add D and then
 remove C. When can B stop for maintenance? Try [both joint changes](./changing-voters.md#can-we-afford-another-failure)
 with A, B and D available.
 
 ```rust
-//! C is down. When can the shop afford to lose one more voter?
+//! C is down. When can the Registry afford to lose one more voter?
 
 use quorumkit::raft::{Error, Voters};
 
@@ -233,10 +237,10 @@ assumes the survivors can communicate and vote. It contacts no peers.
 Try the first example in a separate crate:
 
 ```sh
-cargo new --vcs none build/shop-rs
-cargo add --manifest-path build/shop-rs/Cargo.toml --path api/rust
-cp api/rust/examples/one.rs build/shop-rs/src/main.rs
-cargo run --quiet --manifest-path build/shop-rs/Cargo.toml
+cargo new --vcs none build/registry-rs
+cargo add --manifest-path build/registry-rs/Cargo.toml --path api/rust
+cp api/rust/examples/one.rs build/registry-rs/src/main.rs
+cargo run --quiet --manifest-path build/registry-rs/Cargo.toml
 ```
 
 To host a [live voter][driver], add `--features raft-peer` to `cargo add`.
@@ -257,15 +261,16 @@ On timeout, complete the call with its destination and an empty slice.
 [Follow one packet](./processes.md#follow-one-packet) from A to B.
 
 `propose` returns a log position. Match the term, index and bytes in
-`apply` before issuing a receipt. The order can still commit after a
+`apply` before issuing a receipt. The command can still commit after a
 timeout. [Give it a number](../java/retry.md) before retrying.
 
 <span id="borrow-a-cashier" />
 <span id="read-through-bos-receipt" />
 <span id="lose-a-receipt" />
 
-What if a cashier loses power between sales? [Restart a till and replay
-through Bo's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
+Can a voter that still lists Dave as a goose [win the next election](./index.md)?
+Try a failure at the fee counter. [Restart a till and replay through
+Bob's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
 For a single value, [restart an ABD writer](../abd/rust.md).
 To check on the printer, [ask a neighbor to try it](../swim/rust.md).
 

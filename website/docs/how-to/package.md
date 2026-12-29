@@ -4,13 +4,13 @@ sidebar_label: Package the SDK
 
 # Does the SDK work on somebody else's computer?
 
-The shop passes its tests on your laptop. It even wins an election.
-Then somebody installs your SDK on a clean machine and discovers that
-the library needs a file you forgot to ship.
+The north office can correct Dave's file on the machine that built the
+SDK. The south office gets a copy in the post. Did we pack everything
+Bob needs to run the same program?
 
-Let's be that somebody before we send out the release. We'll make an
-archive, move it away from the build tree, and build a client using
-only what we unpack.
+Try Bob's end of the handoff before shipping a release. We'll move the
+archive away from the build tree and build a client using only what we
+unpack.
 
 [Build](./build-and-test.md) from a clean checkout. Record the commit,
 tree, platform, compiler, and dependency versions. In particular, the
@@ -71,19 +71,19 @@ To run the same example with a wheel and a crate, use the moved libraries:
 
 The [Java build](../java/first-order.md#open-for-business) puts
 `libquorumkit_java` beside `libquorumkit_native` and the Lean runtime.
-Build the rest of that SDK. Copy the library and the shop examples
+Build the rest of that SDK. Copy the library and the Registry examples
 into it. From the checkout root:
 
 ```sh
 cd api/java
 ./gradlew build
-shop=$(mktemp -d)
+kit=$(mktemp -d)
 cmake --build build/native --parallel 4
-cmake --install build/native --prefix "$shop/stage"
-cp build/libs/quorumkit-all.jar build/libs/quorumkit-examples.jar "$shop/stage/"
-mv "$shop/stage" "$shop/sdk"
+cmake --install build/native --prefix "$kit/stage"
+cp build/libs/quorumkit-all.jar build/libs/quorumkit-examples.jar "$kit/stage/"
+mv "$kit/stage" "$kit/sdk"
 
-./test-guide.sh "$shop/sdk"
+./test-guide.sh "$kit/sdk"
 ```
 
 For a [group of JVMs](../java/first-order.md#three-voters-in-separate-processes),
@@ -92,15 +92,16 @@ add `-Ptransport=true` to `./gradlew build` above. That puts
 in `test-guide.sh`. Add `-Pswim=true` to try [the printer probe](../java/probe.md)
 with the moved SDK. Each option works on its own.
 
-The guide runs the sales, restarts and reads with the moved libraries.
-`quorumkit-examples.jar` holds the shop code and public test keys for the
+The guide runs the corrections, restarts and reads with the moved libraries.
+`quorumkit-examples.jar` holds the Registry code and public test keys for the
 drawing. Leave that JAR out of your service. Ship `quorumkit-all.jar` and
 the native libraries for the target platform.
-To try [Moon.java](../java/first-order.md) with this copy, run:
+
+To try [Correction.java](../java/first-order.md) with this copy, run:
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -Djava.library.path="$shop/sdk/lib" \
-  -cp "$shop/sdk/quorumkit-all.jar" Moon.java
+java --enable-native-access=ALL-UNNAMED -Djava.library.path="$kit/sdk/lib" \
+  -cp "$kit/sdk/quorumkit-all.jar" Correction.java
 ```
 
 ## Record the build

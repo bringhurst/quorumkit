@@ -1,10 +1,12 @@
-Wait for all three names. Remove `running` to tell the voters to close
-their listeners and logs. Wait for the processes to exit.
+Once all three lines appear, you can remove `running` to tell the
+voters to close their listeners and logs. `wait` returns when all
+three processes have exited.
 
 ```sh
-rm "$shop/running"
+rm "$registry/running"
 wait "$a" "$b" "$c"
 ```
 
-Look in `"$shop/log-a"` to see what A saved. Run `rm -r "$shop"` when
-you have finished with the logs and keys. Use a fresh directory for each run.
+The logs and keys survive shutdown. You'll find A's log in
+`"$registry/log-a"`. When you're done inspecting the files, remove this
+run with `rm -r "${registry:?}"`. Use a fresh directory for each run.

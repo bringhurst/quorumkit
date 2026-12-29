@@ -16,14 +16,14 @@ int main(int argc, char** argv) try {
     return 1;
   }
 
-  std::string sign = "Moon";
+  std::string sign = "Dave";
   auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
-  auto peer = raft::Peer::Create({"moon", argv[1], argv[2], apply}, {"a", "b", "c"});
 
+  auto peer = raft::Peer::Create({"registry", argv[1], argv[2], apply}, {"a", "b", "c"});
   peer.Connect(argv[3], 500ms);
 
   std::optional<raft::LogPosition> proposal;
-  while (sign == "Moon") {
+  while (sign == "Dave") {
     // A failed start can leave this voter waiting for a majority.
     if (!std::filesystem::exists(argv[4])) {
       return 1;

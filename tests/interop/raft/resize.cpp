@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
 
   std::string sales;
   int count = 0;
-  Peer::Options options{"moon", argv[2], argv[3], [&](quorumkit::raft::AppliedData order) {
+  Peer::Options options{"registry", argv[2], argv[3], [&](quorumkit::raft::AppliedData order) {
                           sales += order.data;
                           ++count;
                         }};
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     term = peer.GetStatus().term;
     if (reopen) {
       Membership(peer, term);
-      (void)peer.Propose(term, "Ada");
+      (void)peer.Propose(term, "Gus");
     } else {
       (void)peer.Propose(term, "Steve");
       Change(peer, term, Edit::kAdd, "bcde");

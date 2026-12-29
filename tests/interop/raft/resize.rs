@@ -76,11 +76,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let sales = Sales::default();
     let now = Instant::now();
     let mut peer = if reopen {
-        Peer::reopen("moon", local, log, sales, now)?
+        Peer::reopen("registry", local, log, sales, now)?
     } else if leader {
-        Peer::create("moon", local, log, &["a"], sales, now)?
+        Peer::create("registry", local, log, &["a"], sales, now)?
     } else {
-        Peer::join_as_learner("moon", local, log, sales, now)?
+        Peer::join_as_learner("registry", local, log, sales, now)?
     };
 
     peer.connect(keys, Duration::from_millis(500))?;
@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         term = peer.status()?.term;
         if reopen {
             membership(&mut peer, term)?;
-            peer.propose(Instant::now(), term, b"Ada")?;
+            peer.propose(Instant::now(), term, b"Gus")?;
         } else {
             peer.propose(Instant::now(), term, b"Steve")?;
             change(&mut peer, term, Edit::Add, &["b", "c", "d", "e"])?;

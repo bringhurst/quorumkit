@@ -78,7 +78,7 @@ final class Resize {
     boolean reopen = args[0].equals("reopen");
     var local = args[1];
     var tls = Transport.tls(Path.of(args[3]), Duration.ofMillis(500));
-    var group = Raft.group("moon").localPeer(local).directory(Path.of(args[2])).transport(tls);
+    var group = Raft.group("registry").localPeer(local).directory(Path.of(args[2])).transport(tls);
     var sales = StateMachine.returningNewState("", Codec.utf8(), String::concat);
 
     if (!local.equals("a")) {
@@ -93,7 +93,7 @@ final class Resize {
       var leader = replica.awaitLeadership(WAIT);
       if (reopen) {
         membership(leader);
-        report(leader.submit("Ada", WAIT));
+        report(leader.submit("Gus", WAIT));
         return;
       }
 

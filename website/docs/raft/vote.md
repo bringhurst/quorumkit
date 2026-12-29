@@ -5,9 +5,9 @@ description: Run the Raft voting rule in C. Restart a voter with its saved term 
 
 # C: Does a vote survive a restart?
 
-Two cashiers want to lead the Moon shop. A asks B for a vote in term 8.
-B says yes and restarts. C asks for B's vote in the same term. All three
-have the same log. What will B tell C? What if C tries again in term 9?
+All three computers at the Registry have the same log. In term 8, B
+votes for A and loses power. By the time it restarts, C wants its vote
+in the same term. What will B tell C? Will that answer change in term 9?
 
 The [C API][header] lets you run one Raft decision at a time. Here
 `saved` plays the part of B's disk. A is candidate 1 and C is candidate 3.
@@ -56,7 +56,7 @@ Follow [the C setup](../api/c.md#getting-started) to build the SDK
 and [vote.c][vote]. From the root of the checkout, run:
 
 ```sh
-./build/shop-c/vote
+./build/registry-c/vote
 ```
 
 ```text

@@ -16,7 +16,7 @@ door again. Can Charlie still find the name?
 
 Follow the [Python setup](../raft/python.md#run-the-shop). From the
 checkout root, run [doors.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/doors.py)
-with `build/shop/bin/python api/python/examples/doors.py`.
+with `build/registry/bin/python api/python/examples/doors.py`.
 
 ```python
 """Ada lost her receipt. Can Bo still read Steve?"""
@@ -110,7 +110,7 @@ through a restart.
 ## The disk wrote Steve and reported an error. Now what?
 
 Run [reopen.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/reopen.py)
-with `build/shop/bin/python api/python/examples/reopen.py`. This shop
+with `build/registry/bin/python api/python/examples/reopen.py`. This shop
 has one door. Its first save creates the register. The second saves
 Steve, then raises an error. Can Ada print a receipt? What will Bo read?
 
@@ -136,7 +136,7 @@ to the call's `started` field when an answer arrives. Call `retry` to
 repeat the pending request.
 
 To run the two halves of a read yourself, try
-`build/shop/bin/python api/python/examples/sign.py`. In [sign.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py),
+`build/registry/bin/python api/python/examples/sign.py`. In [sign.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py),
 `Group.select` returns `None` until a majority answers. Keep the selected
 peer's tag and bytes together. `Group.acknowledged` checks the replies
 to that copy. What happens if B has already saved a later name?

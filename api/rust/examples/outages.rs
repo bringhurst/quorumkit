@@ -1,4 +1,4 @@
-//! C is down. When can the shop afford to lose one more voter?
+//! C is down. When can the Registry afford to lose one more voter?
 
 use quorumkit::raft::{Error, Voters};
 
