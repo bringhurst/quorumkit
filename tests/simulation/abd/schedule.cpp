@@ -21,7 +21,7 @@ namespace {
 // What if A's packet turns up after B restarts? Keep the bytes emitted
 // by each named step. Deliver one packet by naming the step and its
 // destination. Deliver it again to test a duplicate. Only the real driver
-// can create a packet. Only the customer history can explain a receipt.
+// can create a packet. Only the caller history can explain a receipt.
 void Check(bool ok, const std::string& problem) {
   if (!ok) {
     throw std::runtime_error(problem);
@@ -35,7 +35,7 @@ struct Server : Store {
   std::optional<Image> disk;
   Cut cut = Cut::kNone;
   std::optional<Register> handle;
-  std::optional<Request> customer;
+  std::optional<Request> caller;
   std::optional<abd::Request> pending;
 
   std::optional<Image> Load() override { return disk; }
@@ -67,25 +67,25 @@ struct Sent {
   }
 };
 
-class Shop {
+class Boards {
  public:
-  explicit Shop(uint64_t size, std::optional<Peer> writer = 0) : writer_(writer), servers_(size) {
+  explicit Boards(uint64_t size, std::optional<Peer> writer = 0) : writer_(writer), servers_(size) {
     for (Peer peer = 0; peer < size; ++peer) {
       auto& server = servers_[peer];
       server.handle.emplace(Register::Create(Group(peer), server));
     }
   }
 
-  // The customer ID belongs to the test. A power cut before reservation
+  // The caller ID belongs to the test. A power cut before reservation
   // can leave the next caller free to use the same protocol sequence.
   void Begin(const std::string& label, Peer peer, std::optional<std::string> value) {
     auto& server = servers_.at(peer);
-    Check(!server.customer, "Overlapping calls at one peer");
-    server.customer = Request{peer, ++calls_};
+    Check(!server.caller, "Overlapping calls at one peer");
+    server.caller = Request{peer, ++calls_};
     if (value) {
-      history_.BeginWrite(*server.customer, *value);
+      history_.BeginWrite(*server.caller, *value);
     } else {
-      history_.BeginRead(*server.customer);
+      history_.BeginRead(*server.caller);
     }
 
     Act(label, peer, [&](Register& handle) { return value ? handle.BeginWrite(*value) : handle.BeginRead(); });
@@ -107,9 +107,9 @@ class Shop {
     auto& server = servers_.at(peer);
     Check(server.handle.has_value(), "Peer already down");
     server.handle.reset();
-    if (server.customer) {
-      history_.LoseReply(*server.customer);
-      server.customer.reset();
+    if (server.caller) {
+      history_.LoseReply(*server.caller);
+      server.caller.reset();
       server.pending.reset();
     }
   }
@@ -135,19 +135,19 @@ class Shop {
 
   void Finish() const {
     for (const auto& server : servers_) {
-      Check(!server.customer && server.cut == Cut::kNone, "Unfinished schedule");
+      Check(!server.caller && server.cut == Cut::kNone, "Unfinished schedule");
     }
     Check(receipts_ > 0, "Schedule has no receipts");
     CheckHistory();
   }
 
  private:
-  Options Group(Peer peer) const { return {"sign", peer, servers_.size(), writer_, "Moon"}; }
+  Options Group(Peer peer) const { return {"sign", peer, servers_.size(), writer_, "Gale"}; }
 
   void CheckHistory() const {
     const auto result = history_.Check();
     if (const auto* conflict = std::get_if<Conflict>(&result)) {
-      throw std::runtime_error("No legal order through customer event " + std::to_string(conflict->through));
+      throw std::runtime_error("No legal order through caller event " + std::to_string(conflict->through));
     }
   }
 
@@ -163,20 +163,20 @@ class Shop {
       return;
     }
     if (step.started) {
-      Check(server.customer && !server.pending && step.started->owner == peer, "Unexpected admission");
+      Check(server.caller && !server.pending && step.started->owner == peer, "Unexpected admission");
       server.pending = step.started;
     }
     if (step.completed) {
-      Check(server.customer && server.pending, "Completion without a caller");
+      Check(server.caller && server.pending, "Completion without a caller");
       if (const auto* answer = std::get_if<ReadResult>(&*step.completed)) {
         Check(answer->request == *server.pending, "Answer to an old read");
-        history_.Read(*server.customer, answer->value);
+        history_.Read(*server.caller, answer->value);
       } else {
         Check(std::get<WriteReceipt>(*step.completed).request == *server.pending, "Receipt for an old write");
-        history_.Written(*server.customer);
+        history_.Written(*server.caller);
       }
       ++receipts_;
-      server.customer.reset();
+      server.caller.reset();
       server.pending.reset();
       CheckHistory();
     }
@@ -186,7 +186,7 @@ class Shop {
 
   const std::optional<Peer> writer_;
   std::vector<Server> servers_;
-  History history_{"Moon"};
+  History history_{"Gale"};
   std::map<std::string, Sent> sent_;
   uint64_t calls_ = 0;
   unsigned receipts_ = 0;
@@ -195,61 +195,61 @@ class Shop {
 // Include the last peer in both majorities. With 64 peers that exercises
 // the high bit of the sender mask. Hold back the last reply of each trip.
 void Fanout(uint64_t size) {
-  Shop shop(size);
+  Boards boards(size);
   const auto reader = size - 1;
   const auto remote = size / 2;
-  shop.Begin("sale", 0, "Steve");
-  Check(shop.Result("sale").outgoing.size() == size - 1, "Missing destinations");
+  boards.Begin("update", 0, "Steve");
+  Check(boards.Result("update").outgoing.size() == size - 1, "Missing destinations");
   for (Peer i = 0; i < remote; ++i) {
-    shop.Waiting(0, "copy");
+    boards.Waiting(0, "copy");
     const auto id = std::to_string(i);
-    shop.Deliver("saved" + id, reader - i, "sale");
-    shop.Deliver("receipt" + id, 0, "saved" + id);
+    boards.Deliver("saved" + id, reader - i, "update");
+    boards.Deliver("receipt" + id, 0, "saved" + id);
   }
 
-  shop.Begin("ask", reader, std::nullopt);
+  boards.Begin("ask", reader, std::nullopt);
   for (Peer i = 0; i < remote; ++i) {
-    shop.Waiting(reader, "query");
+    boards.Waiting(reader, "query");
     const auto id = std::to_string(i);
-    shop.Deliver("answer" + id, i, "ask");
-    shop.Deliver("copy" + id, reader, "answer" + id);
+    boards.Deliver("answer" + id, i, "ask");
+    boards.Deliver("copy" + id, reader, "answer" + id);
   }
 
   const auto copy = "copy" + std::to_string(remote - 1);
   for (Peer i = 0; i < remote; ++i) {
-    shop.Waiting(reader, "copy");
+    boards.Waiting(reader, "copy");
     const auto id = std::to_string(i);
-    shop.Deliver("ack" + id, i, copy);
-    shop.Deliver("read" + id, reader, "ack" + id);
+    boards.Deliver("ack" + id, i, copy);
+    boards.Deliver("read" + id, reader, "ack" + id);
   }
-  const auto& step = shop.Result("read" + std::to_string(remote - 1));
+  const auto& step = boards.Result("read" + std::to_string(remote - 1));
   Check(std::get<ReadResult>(step.completed.value()).value == "Steve", "Wrong answer");
-  shop.Finish();
+  boards.Finish();
 }
 
 // Freeze both queries before delivering either copy. Try all four
 // deliveries in every order, then all four acknowledgments in every
 // order. An acknowledgment can describe a higher tag than the request.
 void Race(const std::array<int, 4>& copies, const std::array<int, 4>& acks) {
-  Shop shop(3, std::nullopt);
-  shop.Begin("ada", 0, "Steve");
-  shop.Begin("bo", 1, "Shirley");
-  shop.Deliver("aReport", 2, "ada");
-  shop.Deliver("bReport", 2, "bo");
-  shop.Deliver("aCopy", 0, "aReport");
-  shop.Deliver("bCopy", 1, "bReport");
+  Boards boards(3, std::nullopt);
+  boards.Begin("alice", 0, "Steve");
+  boards.Begin("bob", 1, "Shirley");
+  boards.Deliver("aReport", 2, "alice");
+  boards.Deliver("bReport", 2, "bob");
+  boards.Deliver("aCopy", 0, "aReport");
+  boards.Deliver("bCopy", 1, "bReport");
 
   constexpr std::array<Peer, 4> destinations{1, 2, 0, 2};
   for (int i : copies) {
-    shop.Deliver("ack" + std::to_string(i), destinations[i], i < 2 ? "aCopy" : "bCopy");
+    boards.Deliver("ack" + std::to_string(i), destinations[i], i < 2 ? "aCopy" : "bCopy");
   }
 
   std::array<bool, 2> finished{};
   for (int i : acks) {
     const Peer writer = i / 2;
     const auto label = "done" + std::to_string(i);
-    shop.Deliver(label, writer, "ack" + std::to_string(i));
-    const auto& done = shop.Result(label).completed;
+    boards.Deliver(label, writer, "ack" + std::to_string(i));
+    const auto& done = boards.Result(label).completed;
     Check(done.has_value() != finished[writer], "Expected a single receipt on the first reply");
     if (done) {
       Check(std::get<WriteReceipt>(*done).tag == Tag{1, writer}, "Wrong writer on a tied counter");
@@ -257,18 +257,18 @@ void Race(const std::array<int, 4>& copies, const std::array<int, 4>& acks) {
     }
   }
 
-  shop.Stop(0);
-  shop.Stop(1);
-  shop.Restart(0);
-  shop.Restart(1);
-  shop.Begin("ask", 2, std::nullopt);
-  shop.Deliver("answer", 0, "ask");
-  shop.Deliver("copy", 2, "answer");
-  shop.Deliver("saved", 1, "copy");
-  shop.Deliver("charlie", 2, "saved");
-  const auto& result = std::get<ReadResult>(shop.Result("charlie").completed.value());
+  boards.Stop(0);
+  boards.Stop(1);
+  boards.Restart(0);
+  boards.Restart(1);
+  boards.Begin("ask", 2, std::nullopt);
+  boards.Deliver("answer", 0, "ask");
+  boards.Deliver("copy", 2, "answer");
+  boards.Deliver("saved", 1, "copy");
+  boards.Deliver("carol", 2, "saved");
+  const auto& result = std::get<ReadResult>(boards.Result("carol").completed.value());
   Check(result.value == "Shirley" && result.tag == Tag{1, 1}, "Lost the higher tag");
-  shop.Finish();
+  boards.Finish();
 }
 
 void Race() {
@@ -281,48 +281,48 @@ void Race() {
   } while (std::next_permutation(copies.begin(), copies.end()));
 }
 
-void Event(Shop& shop, std::istringstream& line, const std::string& op) {
+void Event(Boards& boards, std::istringstream& line, const std::string& op) {
   Peer peer = 0;
   std::string label;
   std::string value;
   if (op == "write") {
     line >> label >> peer >> value;
-    shop.Begin(label, peer, value);
+    boards.Begin(label, peer, value);
   } else if (op == "read") {
     line >> label >> peer;
-    shop.Begin(label, peer, std::nullopt);
+    boards.Begin(label, peer, std::nullopt);
   } else if (op == "deliver") {
     line >> label >> peer >> value;
-    shop.Deliver(label, peer, value);
+    boards.Deliver(label, peer, value);
   } else if (op == "retry") {
     line >> label >> peer;
-    shop.Retry(label, peer);
+    boards.Retry(label, peer);
   } else if (op == "stop") {
     line >> peer;
-    shop.Stop(peer);
+    boards.Stop(peer);
   } else if (op == "restart") {
     line >> peer;
-    shop.Restart(peer);
+    boards.Restart(peer);
   } else if (op == "cut") {
     line >> peer >> value;
     Check(value == "before" || value == "after", "Expected before or after");
-    shop.Fail(peer, value == "before" ? Cut::kBefore : Cut::kAfter);
+    boards.Fail(peer, value == "before" ? Cut::kBefore : Cut::kAfter);
   } else if (op == "waiting") {
     line >> peer >> value;
-    shop.Waiting(peer, value);
+    boards.Waiting(peer, value);
   } else if (op == "answer") {
     line >> label >> value;
-    const auto& done = shop.Result(label).completed.value();
+    const auto& done = boards.Result(label).completed.value();
     Check(std::get<ReadResult>(done).value == value, "Wrong name on the sign");
   } else if (op == "receipt") {
     uint64_t counter = 0;
     line >> label >> counter;
-    const auto& done = shop.Result(label).completed.value();
+    const auto& done = boards.Result(label).completed.value();
     Check(std::get<WriteReceipt>(done).tag.counter == counter, "Unexpected writer counter");
   } else if (op == "sequence") {
     uint64_t sequence = 0;
     line >> label >> sequence;
-    Check(shop.Result(label).started.value().sequence == sequence, "Unexpected request number");
+    Check(boards.Result(label).started.value().sequence == sequence, "Unexpected request number");
   } else {
     throw std::invalid_argument("Unknown event");
   }
@@ -331,7 +331,7 @@ void Event(Shop& shop, std::istringstream& line, const std::string& op) {
 void Run(const std::string& path) {
   std::ifstream file(path);
   std::string text;
-  std::unique_ptr<Shop> shop;
+  std::unique_ptr<Boards> boards;
   size_t number = 0;
   while (std::getline(file, text)) {
     ++number;
@@ -341,21 +341,21 @@ void Run(const std::string& path) {
       continue;
     }
     try {
-      if (!shop) {
+      if (!boards) {
         uint64_t size = 0;
         line >> size;
         Check((op == "group" || op == "writers") && size > 0 && size <= 64, "Expected group size");
-        shop = std::make_unique<Shop>(size, op == "writers" ? std::nullopt : std::optional<Peer>{0});
+        boards = std::make_unique<Boards>(size, op == "writers" ? std::nullopt : std::optional<Peer>{0});
       } else {
-        Event(*shop, line, op);
+        Event(*boards, line, op);
       }
       Check(!line.fail() && !(line >> op), "Missing or extra argument");
     } catch (const std::exception& error) {
       throw std::runtime_error(path + ":" + std::to_string(number) + ": " + text + ": " + error.what());
     }
   }
-  Check(file.eof() && shop, "Cannot read schedule " + path);
-  shop->Finish();
+  Check(file.eof() && boards, "Cannot read schedule " + path);
+  boards->Finish();
 }
 
 }  // namespace

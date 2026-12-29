@@ -1,16 +1,16 @@
-# Bo saves his local copy and loses power before he can return it.
+# Bob saves his local copy and loses power before he can return it.
 group 3
-write sale 0 Steve
-read bo 1
-deliver fromA 0 bo
+write update 0 Steve
+read bob 1
+deliver fromA 0 bob
 deliver copy 1 fromA
 waiting 1 copy
 stop 1
 stop 0
 restart 1
 
-read charlie 2
-deliver fromB 1 charlie
+read carol 2
+deliver fromB 1 carol
 deliver help 2 fromB
 deliver saved 1 help
 deliver done 2 saved

@@ -14,7 +14,7 @@
 namespace quorumkit::abd::test {
 namespace {
 
-// Ada reaches one door. Can Bo see Steve and Charlie later see Moon?
+// Alice reaches one door. Can Bob see Steve and Carol later see Gale?
 // Separate the moment a server reads its disk from the moment the caller
 // sees its reply. Try every order of both events. See ABD, section 4,
 // and Lynch and Shvartsman, section 4.1 for the race between two writers.
@@ -23,18 +23,18 @@ enum class Fault { kNone, kSkipCopy, kCountTwice, kReuseTag };
 enum class Read { kCopy, kCheckReports };
 enum class Phase { kIdle, kQuery, kCopy, kDone };
 enum class Mail { kRequest, kReply, kDelivered };
-enum class Name { kMoon, kSteve, kShirley };
+enum class Name { kGale, kSteve, kShirley };
 
 std::string Text(Name name) {
-  if (name == Name::kMoon) {
-    return "Moon";
+  if (name == Name::kGale) {
+    return "Gale";
   }
   return name == Name::kSteve ? "Steve" : "Shirley";
 }
 
 struct Cell {
   int tag = 0;  // Two times the counter plus the writer's number.
-  Name name = Name::kMoon;
+  Name name = Name::kGale;
 
   auto operator<=>(const Cell&) const = default;
 };
@@ -115,7 +115,7 @@ class Model {
       return "one tag names two values";
     }
     const auto done = [&](int id) { return state.client[id].phase == Phase::kDone; };
-    History sign("Moon");
+    History sign("Gale");
     sign.BeginWrite({0, 1}, "Steve");
     if (trial_ == Trial::kRace) {
       sign.BeginWrite({1, 1}, "Shirley");
@@ -140,7 +140,7 @@ class Model {
       return "no legal register history";
     }
 
-    // Either order of concurrent writes can satisfy the customer. The
+    // Either order of concurrent writes can satisfy the caller. The
     // protocol also promises to pick the greater tag after both finish.
     if (trial_ == Trial::kRace && done(2)) {
       const auto& a = state.client[0].selected;
@@ -225,7 +225,7 @@ class Model {
 enum class First { kWrite, kShortRead };
 
 // Count every pair of responder sets on five servers. Two matching
-// replies can leave three other doors showing Moon.
+// replies can leave three other doors showing Gale.
 int StaleReads(First first, int saves, int queries) {
   int stale = 0;
   for (unsigned saved = 0; saved < 32; ++saved) {
@@ -236,10 +236,10 @@ int StaleReads(First first, int saves, int queries) {
       if (std::popcount(answers) != queries) {
         continue;
       }
-      History sign("Moon");
+      History sign("Gale");
       sign.BeginWrite({0, 1}, "Steve");
       if (first == First::kShortRead) {
-        // Bo returned the interrupted writer's name on the strength of these copies.
+        // Bob returned the interrupted writer's name on the strength of these copies.
         sign.BeginRead({2, 1});
         sign.Read({2, 1}, "Steve");
       } else {
@@ -247,7 +247,7 @@ int StaleReads(First first, int saves, int queries) {
       }
 
       sign.BeginRead({1, 1});
-      sign.Read({1, 1}, (saved & answers) ? "Steve" : "Moon");
+      sign.Read({1, 1}, (saved & answers) ? "Steve" : "Gale");
       stale += std::holds_alternative<Conflict>(sign.Check());
     }
   }

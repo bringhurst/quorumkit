@@ -13,9 +13,9 @@
 
 namespace quorumkit::abd::test {
 
-// Did the Moon change its name twice? Ada lost her reply, Bo read Steve
-// and Charlie read Moon. Try every place where Ada's write could fit.
-// We know only what each customer asked for and when they heard back.
+// Did the inspection board change twice? Alice lost her reply, Bob read Steve
+// and Carol read Gale. Try every place where Alice's write could fit.
+// We know only what each caller asked for and when they heard back.
 // See Herlihy and Wing, Linearizability, section 2.
 struct Request {
   uint64_t client;

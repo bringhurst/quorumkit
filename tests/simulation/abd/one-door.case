@@ -1,9 +1,9 @@
 # The initiating event also returns the receipt.
 group 1
 read initial 0
-answer initial Moon
-write sale 0 Steve
-receipt sale 1
+answer initial Gale
+write update 0 Steve
+receipt update 1
 stop 0
 restart 0
 read again 0

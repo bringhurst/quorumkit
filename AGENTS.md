@@ -219,7 +219,7 @@ proof connects its rules to the caller's contract.
   `ABD/Replica.lean` runs one peer. Follow `beginCall` through `stage`
   and `Disk.publish` in `ABD/Storage.lean`. `History.start_saved` checks
   the first request after a restart. Run `HistoryTests.SignSteps` to
-  deliver Shirley during Bo's write-back and restart B after two writers race.
+  deliver Shirley during Bob's write-back and restart B after two writers race.
   `ABD/Records.lean` and BPCon share `Foundation/BigEndian.lean` for
   integer fields. `History.recover_image` checks both counters and the
   whole value. Run `HistoryTests.SignRecords` to cut each record at
@@ -333,7 +333,7 @@ proof connects its rules to the caller's contract.
   `ctypes`. Check integers before conversion and cap reply iterators.
   `abd/_simulation.py` gives each door one disk. After a timeout, wait on
   `pending` to keep the same request. Follow `api/python/examples/doors.py`
-  through Ada's two crashes. Share the codecs and the `with` block checks
+  through Alice's two crashes. Share the codecs and the `with` block checks
   with Raft. Set `QUORUMKIT_NATIVE` to the absolute library path. Run
   `api/python/test.sh` with the installed library directory to check the
   wheel in isolation.
@@ -346,12 +346,12 @@ proof connects its rules to the caller's contract.
   from `ABD.Native.frame`. Keep the client, server and records in Lean.
   Map the released step to typed C++ packets and results. `Busy` and
   `NotWriter` leave the peer open. `api/cpp/src/abd/simulation.cpp` runs
-  those same peers on in-memory disks. Run `abd_simulation` to lose Ada's
+  those same peers on in-memory disks. Run `abd_simulation` to lose Alice's
   receipt, restart a reader and race two writers. Match each call to the
-  group and the request number from the driver. `abd_customers` checks
+  group and the request number from the driver. `abd_callers` checks
   the names that reach callers after a crash. Keep tags and driver
   request numbers out of that history.
-- `api/rust/src/abd/simulation.rs` lends the shop to each `wait`. Drop
+- `api/rust/src/abd/simulation.rs` lends the simulation to each `wait`. Drop
   the borrow after decoding the answer. `api/rust/examples/doors.rs`
   loses the writer's receipt. Keep the original `Write` with the error
   so a caller can wait again. Raft and ABD share `quorumkit::Codec`.
