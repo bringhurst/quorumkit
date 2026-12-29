@@ -5,6 +5,12 @@ at one log position? Can a crash lose a write after a client gets a receipt?
 Give the smallest example that answers the question. Use synthetic data.
 A replay file can contain every byte the test wrote.
 
+Show the commands a reader can run in a fresh shell. Name the tools,
+inputs and working directory. Show how to start and stop each process.
+Explain where a program gets its clock, network and storage. Keep the
+operation under study in the example. Run the commands and check the
+output before you send the patch.
+
 [Build and test](./build-and-test.md) lists
 the tools and commands. Run `./test.sh` from the repository root to check
 the Lean proofs, imports, axioms, C ABI and C++ driver.

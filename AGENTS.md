@@ -692,6 +692,19 @@ Continue the Moon shop story in the guides. Ask the reader what happens
 when a message arrives late or the power fails. Run the example and check
 the output. See [website/README.md](website/README.md) for navigation.
 
+## Examples
+
+Show the commands a reader can run in a fresh shell. Name the working
+folder, tools, input files and expected output. Use the compiler, runtime
+and public APIs directly. Keep test launchers and private fixtures out of
+examples. Show how each process starts, communicates and stops. Point out
+which files survive a restart and how to clean up.
+
+Keep the step the example teaches in view. If a helper sets up a clock,
+disk or network, show what it does and where its inputs come from. Explain
+any default that changes the result. Run the commands as printed. Check
+that the result follows from the steps the reader can see.
+
 ## Inline comments
 
 Review every change for places where a reader would have to stop and work
