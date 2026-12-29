@@ -85,15 +85,20 @@ sorts rows by their exclusive ends. `[8,0)` sorts first. Ask for key 14.
 The search runs off the end and returns to the first row. Check membership
 there. A gap in the cache can leave 14 with no row.
 
+Run both examples from the repository root with a C++20 compiler and
+[Elan](https://github.com/leanprover/elan):
+
 ```sh
-c++ -std=c++20 api/cpp/examples/sharding/lookup.cpp -o /tmp/lookup
-/tmp/lookup
+mkdir -p build
+c++ -std=c++20 api/cpp/examples/sharding/lookup.cpp -o build/lookup
+build/lookup
 
 lake build QuorumKit.Sharding.History
 lake env lean --run lean/examples/sharding/Lookup.lean
 ```
 
-Both programs visit five maps. Replace `Index::Lookup` and `Index::Overlaps`
+Each program prints `All keys and ranges agree on five maps.`
+Replace `Index::Lookup` and `Index::Overlaps`
 with calls to your index. Return a missing result for a gap. List each hit
 once in order of exclusive end. The test walks the keys to find the first
 wrong answer.

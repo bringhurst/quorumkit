@@ -1,4 +1,5 @@
 import QuorumKit.Sharding.Partition
+import QuorumKit.Sharding.Selection
 import QuorumKit.Sharding.History.Arc
 
 /-!
@@ -20,6 +21,7 @@ theorem last : p.cut p.count = size := by
 
 theorem step (i : Nat) : p.cut (i + 1) = p.cut i + size / p.count +
     (if i < size % p.count then 1 else 0) := by
+  -- The extra-key count advances by one until it reaches the remainder.
   simp only [cut, Nat.succ_mul]
   split <;> omega
 
@@ -107,5 +109,26 @@ theorem balanced (i j : Fin p.count) : (p.arc i).width ≤ (p.arc j).width + 1 :
 theorem equal_cut (divides : size % p.count = 0) (i : Nat) :
     (p.token i).val = i * (size / p.count) % size := by
   simp [token, cut, divides]
+
+/-- On an even division the two builders check the same ordered list of
+assignments, down to the group and generation at each cut. -/
+theorem equal_map (owners : List Nat) (generation : Nat) (length : owners.length = p.count)
+    (divides : size % p.count = 0) :
+    RangeMap.equal size owners generation = RangeMap.check (owners.zipIdx.map fun (group, i) =>
+      Row.mk ⟨p.token i, p.token (i + 1)⟩ group generation) := by
+  -- The partition witnesses discharge both guards in the equal-width builder.
+  have positive := Nat.lt_of_lt_of_le p.positive p.fits
+  have present : owners ≠ [] := by
+    have := p.positive
+    intro empty
+    simp [empty] at length
+    omega
+
+  -- Identify the endpoint functions once. This also covers the final cut
+  -- at the ring size, which both functions turn into zero.
+  have same (i : Nat) : Fin.mk (i * (size / p.count) % size) (Nat.mod_lt _ positive) = p.token i :=
+    Fin.ext (p.equal_cut divides i).symm
+
+  simp [RangeMap.equal, positive, present, length, divides, same, guard]
 
 end QuorumKit.Sharding.Partition
