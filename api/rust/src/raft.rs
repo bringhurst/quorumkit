@@ -5,7 +5,7 @@
 //! See Ongaro's thesis, sections 3.6 and 6.4.
 //!
 //! Enable `raft-peer` to run a durable `Peer` with TLS or a custom transport.
-//! Build the matching SDK with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON`.
+//! Build the matching SDK with `QUORUMKIT_BUILD_RAFT_PEER=ON`.
 //!
 //! ```
 //! use quorumkit::raft::{Error, Simulation};

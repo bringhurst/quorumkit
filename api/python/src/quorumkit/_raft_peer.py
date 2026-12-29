@@ -90,7 +90,7 @@ def library() -> ctypes.CDLL:
         lib = sibling("raft_peer")
     except OSError as error:
         raise ImportError(
-            "Install the SDK with QUORUMKIT_BUILD_BRAFT_COMPAT=ON"
+            "Install the SDK with QUORUMKIT_BUILD_RAFT_PEER=ON"
         ) from error
 
     lib.quorumkit_raft_peer_create.argtypes = [

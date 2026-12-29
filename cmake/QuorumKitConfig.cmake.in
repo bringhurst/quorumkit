@@ -2,6 +2,10 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitTargets.cmake")
 
+if(TARGET QuorumKit::RaftPeer)
+  set(QuorumKit_RaftPeer_FOUND TRUE)
+endif()
+
 if("Braft" IN_LIST QuorumKit_FIND_COMPONENTS OR "BraftRpc" IN_LIST QuorumKit_FIND_COMPONENTS OR
    "BraftNode" IN_LIST QuorumKit_FIND_COMPONENTS)
   if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftTargets.cmake")

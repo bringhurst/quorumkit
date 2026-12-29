@@ -51,8 +51,10 @@ Then [link a Rust application](../raft/rust.md) to the SDK and
 [read through two receipts](../raft/rust-replay.md).
 
 To host a voter in C or C++, install `protoc` and the protobuf development
-library. Configure with `-DQUORUMKIT_BUILD_BRAFT_COMPAT=ON` and install
-the SDK again. Link `QuorumKit::RaftPeer`. Include
+library. Configure with `-DQUORUMKIT_BUILD_RAFT_PEER=ON` and install
+the SDK again. Use `find_package(QuorumKit CONFIG REQUIRED COMPONENTS RaftPeer)`
+and link `QuorumKit::RaftPeer`. The peer shares packet and disk formats
+with the braft adapter. This build skips the adapter and its headers. Include
 [`<quorumkit/raft/peer.hpp>`](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp)
 in C++ or [`<quorumkit/raft/peer.h>`](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/peer.h)
 in C. For the [three-process examples](../raft/processes.md), also set

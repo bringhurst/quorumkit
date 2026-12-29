@@ -104,7 +104,7 @@ This combines the artifact with the published history. Restore
 
 The [installed SDK tests](docs/how-to/package.md) build the C and C++
 examples. They compare the code and output with the guides. An SDK built
-with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` and `QUORUMKIT_BUILD_TRANSPORT=ON`
+with `QUORUMKIT_BUILD_RAFT_PEER=ON` and `QUORUMKIT_BUILD_TRANSPORT=ON`
 adds both three-process runs. The [test launcher](../tests/interop/raft/voters.py)
 uses Python 3.11 or newer and the `openssl` command from OpenSSL 3.5 or
 newer. Readers run the three commands directly. Install

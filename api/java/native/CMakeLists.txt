@@ -3,7 +3,7 @@ project(QuorumKitJava LANGUAGES C CXX)
 
 # Build the bridge and the SDK against one copy of the Lean runtime.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-set(QUORUMKIT_BUILD_BRAFT_COMPAT ON)
+set(QUORUMKIT_BUILD_RAFT_PEER ON)
 set(BUILD_TESTING OFF)
 option(QUORUMKIT_INSTALL "Install the bridge with the native SDK" ${PROJECT_IS_TOP_LEVEL})
 add_subdirectory(../../.. quorumkit)

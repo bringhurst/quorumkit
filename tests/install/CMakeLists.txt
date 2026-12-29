@@ -1,7 +1,20 @@
 cmake_minimum_required(VERSION 3.24)
 project(QuorumKitInstalledConsumer LANGUAGES C CXX)
 enable_testing()
-find_package(QuorumKit CONFIG REQUIRED)
+
+if(TEST_RAFT_PEER_ONLY)
+  # An application only needs the peer. No protobuf lookup or braft
+  # development files should reach the consumer through the SDK.
+  set(CMAKE_DISABLE_FIND_PACKAGE_Protobuf TRUE)
+  find_package(QuorumKit CONFIG REQUIRED COMPONENTS RaftPeer)
+
+  if(EXISTS "${QuorumKit_DIR}/QuorumKitBraftTargets.cmake")
+    message(FATAL_ERROR "The peer-only SDK installed the braft adapter")
+  endif()
+else()
+  find_package(QuorumKit CONFIG REQUIRED)
+endif()
+
 add_subdirectory(../support support)
 
 add_subdirectory(../../api/c/examples/raft vote)
