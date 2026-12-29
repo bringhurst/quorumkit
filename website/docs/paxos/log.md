@@ -8,9 +8,9 @@ The Registry has received a correction to the goose field. The new
 name is the empty string. The clerk has checked. That is the entire
 correction.
 
-The front desk has to print the **previous** name on the receipt. It
-knows the empty string won slot 2. It has heard nothing about slot 1.
-What goes on the receipt?
+The file started with *Dave*. The front desk has to print the
+**previous** name on the receipt. It knows the empty string won slot 2.
+It has heard nothing about slot 1. What goes on the receipt?
 
 [A drawing](./index.md) settles one question. Give each correction
 its own drawing and number the results from 1. Each position in that
@@ -48,8 +48,11 @@ Compare [the proof run][takeover] with `HoleBeforeAChosenSlot` in the
 | C fills slot 1 and adopts slot 2 | C saves both local votes before sending the batch. The model lists the votes separately. |
 | B answers for slot 2 first | C still needs slot 1. Its next answer releases a no-op and then the empty command. |
 
-Try delivering Shirley to B now. The promise for 3 rules it out. See
-`LatePromise` for a restart that leaves two replies for A in flight.
+The receipt says **Dave**. The no-op in slot 1 left his name on file.
+In the Lean example, `correct` puts Dave on the receipt as it clears
+the field. Try delivering Shirley to B now. The promise for 3 rules it out.
+
+See `LatePromise` for a restart that leaves two replies for A in flight.
 One belongs to an old ballot. The other arrives after A froze its table.
 
 Suppose B needs three pages to report its votes. Can A take B's
@@ -98,6 +101,10 @@ in five steps. Treating the empty command as a hole gives two choices
 in slot 2 in three steps. `RestartBehindAHole` in the [driver test][driver-tests]
 tries both orders of the race and loses C's first announcements. B
 recovers both slots from a retry delivered in reverse order.
+
+Look at `CheckReceipts` in that test. The file ends up blank in both
+runs. If B saved Shirley first, which name did slot 2 erase? The two
+receipts say **Dave**, then **Shirley**.
 
 ## How fresh is the balance?
 
