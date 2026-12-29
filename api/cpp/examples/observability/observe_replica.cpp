@@ -23,8 +23,8 @@
 #include <system_error>
 #include <utility>
 
-#include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 #include "reader.hpp"
 
 namespace {
@@ -136,14 +136,14 @@ void Check(std::error_code ec) {
   }
 }
 
-std::array<Sample, 2> RunReplica(const std::string& group, raft::test::Disk& disk) {
+std::array<Sample, 2> RunReplica(const std::string& group, raft::MemoryDisk& disk) {
   // This memory disk starts with no configuration entry. The host keeps
   // the original voter list and gives it to the driver on every open.
   std::error_code ec;
   auto driver = raft::Driver::Open(
       {.group_id = group, .local_peer = "a", .initial_voters = {.peers = {"a"}, .old_peers = {}}}, {},
-      std::make_unique<raft::test::MemoryStorage>(disk), {}, 0,
-      [](uint64_t, raft::LogEntry) { return std::error_code{}; }, ec);
+      std::make_unique<raft::VolatileStorage>(disk), {}, 0, [](uint64_t, raft::LogEntry) { return std::error_code{}; },
+      ec);
   Check(ec);
 
   raft::ReplicaView view;
@@ -252,11 +252,11 @@ int main(int argc, char** argv) {
 
     // Hand copies of the view to the telemetry worker. The replica never
     // calls the logger, metrics SDK, or trace exporter.
-    raft::test::Disk orders;
+    raft::MemoryDisk orders;
     const auto samples = RunReplica("orders", orders);
 
     if (argc == 4) {
-      raft::test::Disk gifts;
+      raft::MemoryDisk gifts;
       const auto other = RunReplica("gifts", gifts);
       const auto back = RunReplica("orders", orders);
 

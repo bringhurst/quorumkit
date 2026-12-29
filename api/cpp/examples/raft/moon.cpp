@@ -5,8 +5,8 @@
 #include <system_error>
 #include <utility>
 
-#include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 
 namespace raft = quorumkit::raft;
 
@@ -23,8 +23,9 @@ int main() {
     return std::error_code{};
   };
 
-  raft::test::Disk disk;
-  auto storage = std::make_unique<raft::test::MemoryStorage>(disk);
+  // The driver owns storage. Keep the bytes alive until the driver closes.
+  raft::MemoryDisk disk;
+  auto storage = std::make_unique<raft::VolatileStorage>(disk);
   raft::ReplicaConfig config{.group_id = "moon", .local_peer = "a", .initial_voters = {{"a"}, {}}};
 
   std::error_code error;
@@ -35,6 +36,7 @@ int main() {
     return 1;
   }
 
+  // No other voters can send packets. Jump to A's election deadline.
   const auto now = driver->NextDeadline().value();
   raft::ReplicaView view;
   if (driver->Tick(now) || driver->GetView(view)) {
