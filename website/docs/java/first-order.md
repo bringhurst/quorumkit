@@ -23,16 +23,10 @@ line tools and run `brew install cmake ninja protobuf`.
 
 From the root of [your checkout](https://github.com/bringhurst/quorumkit),
 build the JAR and native libraries. Keep this shell open in `api/java/`.
-The `moon` function runs a Java source file with the library on its class path.
 
 ```sh
 cd api/java
 ./gradlew build
-
-moon() {
-  java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar "$@"
-}
 ```
 
 <span id="put-the-question-in-the-order" />
@@ -61,8 +55,13 @@ void main() throws InterruptedException {
 }
 ```
 
+Run the source file with JDK 25. `java` compiles it in memory and calls
+`main`. The JAR contains the Java API. The JVM loads the Raft driver
+from `build/native`.
+
 ```sh
-moon Moon.java
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Moon.java
 ```
 
 ```text
@@ -123,20 +122,29 @@ void main(String[] args) throws Exception {
 }
 ```
 
-Install Boost 1.83 or newer, OpenSSL 3.5 or newer with its command line
-tools. Build the transport in `api/java/`. Keep the `moon` command from
-the first example in this shell.
+Install Boost 1.83 or newer and OpenSSL 3.5 or newer with its command line
+tools. In `api/java/`, build the TLS transport and compile `MoonPeer.java`
+once. Each JVM will load `MoonPeer.class` from `build/voters`.
 
 ```sh
 ./gradlew build -Ptransport=true
+javac -cp build/libs/quorumkit-all.jar -d build/voters MoonPeer.java
 ```
 
 <VoterKeys />
 
 ```sh
-moon MoonPeer.java a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
-moon MoonPeer.java b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
-moon MoonPeer.java c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
+  a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
+  b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
+  c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text

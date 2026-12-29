@@ -20,7 +20,8 @@ QuorumKit has a state machine for jobs like this. It's a tree of small
 values, each with a path and a version.
 
 We'll put the name at `/name` and the approved artwork at `/cover`.
-Save this as `Cover.java` and run [`moon Cover.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Cover.java` in `api/java/`.
 
 ```java
 import java.time.Duration;
@@ -69,6 +70,11 @@ void main() throws InterruptedException {
     }
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Cover.java
 ```
 
 ```text

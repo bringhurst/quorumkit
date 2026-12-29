@@ -15,8 +15,8 @@ result and before it can hand it to Ada. Then we'll use Multi-Paxos to
 cut the power one step earlier. The second vote has reached disk. Even
 the cashier taking the order hasn't heard about it yet.
 
-Save this as `Receipt.java`. Run it with
-[`moon Receipt.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Receipt.java` in `api/java/`.
 
 ```java
 import java.io.IOException;
@@ -57,6 +57,11 @@ void main() throws IOException, InterruptedException {
     IO.println("Paxos: " + cluster.applied(2).getLast().result());
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Receipt.java
 ```
 
 ```text

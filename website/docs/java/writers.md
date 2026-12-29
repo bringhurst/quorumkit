@@ -9,8 +9,8 @@ Ada paints *Steve* at door A. Bo paints *Shirley* at B. They start
 before either has heard from the other. When both have receipts,
 what will Charlie read at C?
 
-Save this as `Writers.java`. Run it with
-[`moon Writers.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Writers.java` in `api/java/`.
 
 ```java
 import java.io.IOException;
@@ -35,6 +35,11 @@ void main() throws IOException {
     IO.println("Charlie: " + shop.read(2));
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Writers.java
 ```
 
 ```text

@@ -63,8 +63,10 @@ check_processes() {
   [[ -s "${WORK_DIR}/expected" ]]
 
   echo 'Running three JVMs over TLS'
+  javac -cp "${JAR}" -d "${WORK_DIR}/voters" "${source}"
+
   python3 -I -Werror ../../tests/interop/raft/voters.py java --enable-native-access=ALL-UNNAMED \
-    "-Djava.library.path=${LIBRARY}" -cp "${JAR}" "${source}" > "${WORK_DIR}/actual"
+    "-Djava.library.path=${LIBRARY}" -cp "${WORK_DIR}/voters:${JAR}" MoonPeer > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
 

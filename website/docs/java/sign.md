@@ -11,8 +11,8 @@ it at door A. We lose every packet she sends to B and C.
 Bo reads through B and A. Then A shuts down. Charlie reads through C
 and B. Will the two readers agree?
 
-Save this as `Sign.java`. Run it with
-[`moon Sign.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Sign.java` in `api/java/`.
 
 ```java
 import java.io.IOException;
@@ -40,6 +40,11 @@ void main() throws IOException {
     IO.println("Charlie: " + shop.read(2));
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Sign.java
 ```
 
 ```text

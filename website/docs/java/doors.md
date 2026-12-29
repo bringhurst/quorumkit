@@ -13,8 +13,8 @@ Give each door its own [client]. The client's platform thread answers
 packets, saves the sign and retries a missing request. Bo can wait
 without holding up the shop.
 
-Save this as `Doors.java`. Run it with
-[`moon Doors.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Doors.java` in `api/java/`.
 
 ```java
 import java.time.Duration;
@@ -72,6 +72,11 @@ void main() throws Exception {
     }
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Doors.java
 ```
 
 ```text
