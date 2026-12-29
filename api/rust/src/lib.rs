@@ -1,4 +1,4 @@
-//! Can the shop remember Ada's sale through a crash? Run three voters
+//! Can the Registry recover a fee after a crash? Run three voters
 //! with [`raft::Simulation`] or read a sign with [`abd::Simulation`].
 //! Enable `swim` to probe the printer on your own event loop.
 //! Link the native SDK from the same checkout.
@@ -13,7 +13,7 @@ pub mod swim;
 use std::time::Duration;
 
 /// How should a second door read Steve? Give every peer the same codec.
-/// Each encoded value or order can take up to 65,536 bytes. Give the
+/// Each encoded value or command can take up to 65,536 bytes. Give the
 /// same bytes the same meaning on replay.
 pub trait Codec: Sized {
     /// Encode one value.

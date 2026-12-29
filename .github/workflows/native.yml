@@ -60,14 +60,14 @@ jobs:
           cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON -DTEST_SWIM=ON
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
-      - name: Run the Raft shop and ABD sign from the packaged Rust crate
+      - name: Run the Raft fee book and ABD board from the packaged Rust crate
         run: ./api/rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
       - name: Run adapter simulations
         run: |
           cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation
-      - name: Run the Raft shop and ABD sign from the installed wheel
+      - name: Run the Raft fee book and ABD board from the installed wheel
         run: ./api/python/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
 
   sanitizers:

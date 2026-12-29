@@ -22,16 +22,16 @@ class PeerTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.now = 10
-        self.orders = {peer: [] for peer in "abcd"}
+        self.entries = {peer: [] for peer in "abcd"}
 
     def peer(self, local="a", bootstrap=None, **options):
         return raft.Peer(
-            "moon",
+            "registry",
             local,
             self.root / local,
             bootstrap=bootstrap,
             clock_ms=lambda: self.now,
-            apply=options.pop("apply", self.orders[local].append),
+            apply=options.pop("apply", self.entries[local].append),
             **options,
         )
 
@@ -56,10 +56,10 @@ class PeerTest(unittest.TestCase):
             self.assertRaises(raft.NotLeaderError, a.propose, term - 1, b"")
 
             first = a.propose(term, b"")
-            sale = a.propose(term, b"S\0\xff")
+            edit = a.propose(term, b"S\0\xff")
             self.assertEqual(
-                self.orders["a"],
-                [raft.Entry(first, b""), raft.Entry(sale, b"S\0\xff")],
+                self.entries["a"],
+                [raft.Entry(first, b""), raft.Entry(edit, b"S\0\xff")],
             )
             a.snapshot(b"\0image")
 
@@ -67,8 +67,8 @@ class PeerTest(unittest.TestCase):
         self.assertRaises(OSError, self.peer(bootstrap=["a"]).__enter__)
         self.assertRaises(raft.ApplicationError, self.peer().__enter__)
         with self.peer(restore=images.append) as reopened:
-            self.assertEqual(images, [raft.Entry(sale, b"\0image")])
-            self.assertEqual(reopened.status.applied, sale.index)
+            self.assertEqual(images, [raft.Entry(edit, b"\0image")])
+            self.assertEqual(reopened.status.applied, edit.index)
 
         (self.root / "a/quorumkit/identity.v1").write_bytes(b"bad")
         self.assertRaises(OSError, self.peer().__enter__)
@@ -84,7 +84,7 @@ class PeerTest(unittest.TestCase):
                 ValueError, raft.Peer, name, "a", self.root, apply=print
             )
         self.assertRaises(
-            ValueError, raft.Peer, "moon", "a", "bad\0path", apply=print
+            ValueError, raft.Peer, "registry", "a", "bad\0path", apply=print
         )
         self.assertFalse((self.root / "a").exists())
 
@@ -134,7 +134,7 @@ class PeerTest(unittest.TestCase):
             self.assertRaises(RuntimeError, a.close)
             self.assertRaises(RuntimeError, a.tick)
             self.assertRaises(RuntimeError, a.read_membership, 1)
-            raise ValueError("bad price")
+            raise ValueError("bad fee")
 
         with self.peer(bootstrap=["a"], apply=failed) as a:
             self.advance(a)
@@ -145,7 +145,7 @@ class PeerTest(unittest.TestCase):
 
         with self.peer() as a:
             self.advance(a)
-            self.assertEqual([sale.data for sale in self.orders["a"]], [b"3"])
+            self.assertEqual([edit.data for edit in self.entries["a"]], [b"3"])
 
     def test_interrupt_closes_only_one_voter(self):
         def interrupted(entry):
@@ -162,7 +162,7 @@ class PeerTest(unittest.TestCase):
             self.now = max(self.now, b.status.deadline_ms)
             b.tick()
             b.propose(b.status.term, b"5")
-            self.assertEqual(self.orders["b"][0].data, b"5")
+            self.assertEqual(self.entries["b"][0].data, b"5")
 
     def test_failed_snapshot_stops_the_voter(self):
         with self.peer(bootstrap=["a"], restore=self.fail) as a:
@@ -209,7 +209,7 @@ class PeerTest(unittest.TestCase):
 
             first = current = read()
             self.assertEqual(
-                first, raft.Membership("moon", term, 1, 0, ("a",), (), None)
+                first, raft.Membership("registry", term, 1, 0, ("a",), (), None)
             )
             for name in "bcd":
                 add = a.add_voter(name, current)
@@ -219,7 +219,7 @@ class PeerTest(unittest.TestCase):
                 self.assertTrue(current.stable)
                 self.assertEqual(current.old_voters, ())
                 self.assertIsNone(current.target)
-                self.assertEqual(receipt.group, "moon")
+                self.assertEqual(receipt.group, "registry")
                 self.assertEqual(
                     receipt.position, raft.LogPosition(term, before.applied + 2)
                 )
@@ -241,12 +241,12 @@ class PeerTest(unittest.TestCase):
             current = read()
             self.assertEqual(current.voters, ("a", "b", "c"))
 
-            # A and B can now commit a sale without C or D.
-            sale = a.propose(term, b"Steve")
+            # A and B can now commit an edit without C or D.
+            edit = a.propose(term, b"Steve")
             for _ in range(4):
                 self.deliver(a, {"b": b})
-            self.assertEqual(self.orders["a"], [raft.Entry(sale, b"Steve")])
-            self.assertEqual(self.orders["c"], [])
+            self.assertEqual(self.entries["a"], [raft.Entry(edit, b"Steve")])
+            self.assertEqual(self.entries["c"], [])
 
             for name in "cb":
                 change = a.remove_voter(name, current)
@@ -262,14 +262,14 @@ class PeerTest(unittest.TestCase):
                 raft.StaleMembershipError, a.add_voter, "b", first
             )
             last = a.propose(term, b"Shirley")
-            self.assertEqual(self.orders["a"][-1].position, last)
+            self.assertEqual(self.entries["a"][-1].position, last)
 
-        self.orders["a"].clear()
+        self.entries["a"].clear()
         with self.peer() as reopened:
             self.advance(reopened)
             self.assertTrue(reopened.status.leader_ready)
             self.assertEqual(
-                [order.data for order in self.orders["a"]],
+                [entry.data for entry in self.entries["a"]],
                 [b"Steve", b"Shirley"],
             )
             self.assertRaises(ValueError, reopened.check_change, change)
@@ -391,20 +391,22 @@ class PeerTest(unittest.TestCase):
                 self.exchange(a, b)
             self.assertTrue(a.status.leader_ready)
             position = a.propose(a.status.term, b"Steve")
-            self.assertEqual(self.orders["a"], [])
+            self.assertEqual(self.entries["a"], [])
             self.exchange(a, b)
 
-            self.assertEqual(self.orders["a"], [raft.Entry(position, b"Steve")])
-            self.assertEqual(self.orders["b"], [])
+            self.assertEqual(
+                self.entries["a"], [raft.Entry(position, b"Steve")]
+            )
+            self.assertEqual(self.entries["b"], [])
             b.close()
             with self.peer("b") as reopened:
                 self.advance(a)
                 self.exchange(a, reopened)
-                self.assertEqual(self.orders["b"], self.orders["a"])
+                self.assertEqual(self.entries["b"], self.entries["a"])
 
 
 @unittest.skipIf(LIVE, "SDK includes live voters")
 class DefaultTest(unittest.TestCase):
     def test_missing_library(self):
         with self.assertRaisesRegex(ImportError, "QUORUMKIT_BUILD_BRAFT"):
-            raft.Peer("moon", "a", "unused", apply=print)
+            raft.Peer("registry", "a", "unused", apply=print)

@@ -1,54 +1,64 @@
 ---
-sidebar_label: 'Rust: Replay a sale'
-description: Take an order in Rust, crash the leader and use a receipt to wait for replay in a Raft simulation.
+sidebar_label: 'Rust: Replay two fees'
+description: Restart a Raft voter in Rust and use two receipts to check how far it has replayed the fee book.
 ---
 
-# Rust: How far should a restarted till replay?
+# Rust: Can Alice's receipt bring back the old total?
 
-Ada pays $3. The cashier hands her a receipt and loses power. Bo pays
-$2 at the next till. When we plug the first till back in, how can we
-ask it to show a balance that includes Bo's order?
+The National Goose Registry opens a new fee book. Alice pays $3 for a
+certified copy of file 1042. The front desk hands her a receipt and
+loses power. Bob pays $2 at the next desk for a certificate stating
+that Dave is a person.
 
-## Borrow a cashier
+You have both receipts. When the front desk restarts, use Bob's to
+wait for both payments. What do you expect to see when you hand over
+Alice's older receipt?
 
-Open the shop with a zero balance and a rule for each sale. The rule
-gets a mutable reference to one voter's total and the price on the
-order. Its return value goes on the receipt.
+## Borrow a voter {#borrow-a-cashier}
+
+Give each voter a zero balance. `collect` takes a mutable reference to
+one voter's total and adds a fee. The string it returns goes on the
+receipt. Which of those two values will survive a call to `crash()`?
 
 ```rust
-//! Ada pays $3. Will the next leader remember the sale?
+//! The front desk lost power after Alice paid $3. Will it count Bob's $2?
 
 use quorumkit::raft::{Error, Simulation};
 
-fn sell(total: &mut i64, price: i64) -> String {
-    *total += price;
-    format!("Paid ${price}")
+fn collect(total: &mut i64, fee: i64) -> String {
+    // Every voter runs this rule, including on replay. Print only in the caller.
+    *total += fee;
+    format!("Paid ${fee}")
 }
 
 fn main() -> Result<(), Error> {
-    let mut shop = Simulation::new(0, sell)?;
-    let mut leader = shop.wait_for_leader()?;
-    let ada = leader.submit(3)?;
-    println!("{}", ada.result);
+    let mut book = Simulation::new(0, collect)?;
+    let mut leader = book.wait_for_leader()?;
+    let alice = leader.submit(3)?;
+    println!("{}", alice.result);
     println!("Total: {}", leader.read_with_quorum()?);
 
     let stopped = leader.crash()?;
-    let mut replacement = shop.wait_for_leader()?;
+    let mut replacement = book.wait_for_leader()?;
     println!("After the election: {}", replacement.read_with_quorum()?);
 
-    let bo = replacement.submit(2)?;
-    let mut cashier = shop.restart(&stopped)?;
-    println!("After replay: {}", cashier.read_at_least(bo.position)?);
+    let bob = replacement.submit(2)?;
+    let mut desk = book.restart(&stopped)?;
+    println!("After replay: {}", desk.read_at_least(bob.position)?);
+
+    // Alice's position sets a minimum. It cannot rewind the fee book.
+    let total = desk.read_at_least(alice.position)?;
+    println!("With Alice's receipt: {total}");
     Ok(())
 }
 ```
 
-## Run the shop
+## Run the example {#run-the-shop}
 
 Follow the [Rust setup](./rust.md#run-the-shop). From the repository root:
 
 ```sh
-cargo run --quiet --manifest-path api/rust/Cargo.toml --example till
+cargo run --quiet --manifest-path api/rust/Cargo.toml --example fees
 ```
 
 ```text
@@ -56,52 +66,63 @@ Paid $3
 Total: 3
 After the election: 3
 After replay: 5
+With Alice's receipt: 5
 ```
 
-Edit [till.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/till.rs)
-and repeat the command. All three voters run in one process.
-The example uses `i64` prices. You can also send a `String`, a `Vec<u8>`
-or a command that implements `quorumkit::Codec`.
+All three voters run in one process. Edit [fees.rs][example] and repeat
+the command to start with empty disks. This book takes `i64` fees. You
+can also send a `String`, a `Vec<u8>` or a command that implements
+`quorumkit::Codec`.
 
-## Read through Bo's receipt
+## Read through Bob's receipt {#read-through-bos-receipt}
 
-`wait_for_leader()` borrows the shop because one sale can advance all
-three voters. `submit(3)` waits for the leader to apply Ada's order.
-`ada.result` belongs to the caller. Try printing it again after the
-crash. Now try calling `leader.submit(2)` there. The compiler will
-point to the call to `crash()` that consumed `leader`.
+`wait_for_leader()` borrows the simulation because a single payment can
+advance all three voters. `submit(3)` waits for the leader to apply
+Alice's payment. The caller now owns `alice.result`. Try printing it
+again after the crash.
 
-That leaves the shop free to elect a replacement. Its `read_with_quorum()`
-checks with a fresh majority. [Why does it count Ada's $3?](./index.md)
+Now try calling `leader.submit(2)` there. The compiler will point to
+the call to `crash()` that consumed `leader`. That ends the borrow, so
+the simulation can elect a replacement. Its `read_with_quorum()` checks
+with a fresh majority. [Why does it count Alice's $3?](./index.md)
 
-Take Bo's order at the new till. His receipt gives us `bo.position`,
-the term and index of his sale in this shop. The first till restarts
-on its own disk with an empty balance. `read_at_least(bo.position)`
-waits for it to replay both sales. A later order can show up too.
-This read needs no new quorum check.
+Take Bob's payment at the new leader. `bob.position` identifies the
+entry by group, term and index. The front desk restarts on its own disk
+with a balance of zero. `read_at_least(bob.position)` waits for it to
+apply both payments. The desk can now answer a read through either
+position without a new quorum check. Even with Alice's receipt, you get
+`5`. The read includes everything the desk has applied so far.
 
-Each voter runs `sell` on its own state. The [native scheduler](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/simulation/schedule.cpp)
-runs the Raft drivers on a virtual clock. The [Rust caller](https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/raft.rs)
-applies each command after the driver returns. Keep the rule deterministic
-and print the receipt in the caller. Replay runs the rule again.
+The [scheduler][scheduler] runs the Raft drivers on a virtual clock.
+The [Rust caller][caller] applies each command after the driver returns.
+Keep `collect` deterministic. Printing inside that function would give
+Alice another receipt every time the front desk restarted and replayed
+her payment.
 
 ## Lose a receipt
 
-The default shop has three voters and seed 42. Give `leader` one virtual
-millisecond with `leader.set_timeout(std::time::Duration::from_millis(1))?`.
-Now match on `leader.submit(3)`. Which error will you get?
+Start again with three voters and the default seed of 42. Give `leader`
+one virtual millisecond with `leader.set_timeout(std::time::Duration::from_millis(1))?`.
+Now match on `leader.submit(3)`. Which result will you get?
 
-| Result | What the shop knows |
+| Result | What the caller knows |
 | --- | --- |
-| `Ok(receipt)` | The leader applied the order. Take `receipt.result` to the customer. |
-| `Err(Error::NotLeader)` | This voter refused the order. Look up the leader again. |
-| `Err(Error::OutcomeUnknown)` | The leader took the order. Check its outcome before charging again. |
+| `Ok(receipt)` | The leader applied the payment. Give Alice `receipt.result`. |
+| `Err(Error::NotLeader)` | This voter refused the command. Look up the leader again. |
+| `Err(Error::OutcomeUnknown)` | The leader took the command. Check its outcome before charging again. |
 
-You'll get `OutcomeUnknown`. The sale can still reach a majority.
-[Run the late sale](https://github.com/bringhurst/quorumkit/blob/master/api/rust/tests/raft.rs)
-to see Bo's receipt include Ada's $3. A wait for a leader or a read
-can return `Error::TimedOut`. A failed decoder or a panic during replay
-stops the group. Dropping the shop discards its in-memory disks.
+You'll get `OutcomeUnknown`. The payment can still reach a majority.
+[Run the late payment][late] to see Bob's receipt include Alice's $3.
+The test puts the running total on each receipt, so Bob gets `5`.
+
+A wait for a leader or a read can return `Error::TimedOut`. A failed
+decoder or a panic during replay stops the group. Dropping the
+simulation discards its in-memory disks.
 
 To use real logs, [run a Rust process per voter](./rust.md#three-voters-in-separate-processes).
 To read and write one value, [restart an ABD writer in Rust](../abd/rust.md).
+
+[example]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/fees.rs
+[scheduler]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/simulation/schedule.cpp
+[caller]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/src/raft.rs
+[late]: https://github.com/bringhurst/quorumkit/blob/master/api/rust/tests/raft.rs

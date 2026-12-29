@@ -242,7 +242,7 @@ A failed callback stops the voter. Fix the cause before reopening.
 
 Can a voter that still lists Dave as a goose [win the next election](./index.md)?
 Try a failure at the Registry's fee counter. [Crash the leader and replay
-the till](./python-replay.md) or [give Alice one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
+two payments](./python-replay.md) or [give Alice one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
 For a single value, [restart an ABD writer](../abd/python.md).
 To check on a silent printer, [run two SWIM detectors](../swim/python.md).
 

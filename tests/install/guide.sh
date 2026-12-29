@@ -7,7 +7,7 @@ language=${1:?Pass python or rust}
 work=${2:?Pass the test directory}
 lessons=(
   "raft/${language}:one:1" "raft/${language}:peer:2"
-  "raft/${language}:outages:3" "raft/${language}-replay:till:1"
+  "raft/${language}:outages:3" "raft/${language}-replay:fees:1"
   "abd/${language}:doors:1" "swim/${language}:printer:1"
 )
 

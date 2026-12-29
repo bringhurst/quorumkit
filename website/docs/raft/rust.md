@@ -269,7 +269,7 @@ timeout. [Give it a number](../java/retry.md) before retrying.
 <span id="lose-a-receipt" />
 
 Can a voter that still lists Dave as a goose [win the next election](./index.md)?
-Try a failure at the fee counter. [Restart a till and replay through
+Try a failure at the fee counter. [Restart the front desk and read through
 Bob's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
 For a single value, [restart an ABD writer](../abd/rust.md).
 To check on the printer, [ask a neighbor to try it](../swim/rust.md).

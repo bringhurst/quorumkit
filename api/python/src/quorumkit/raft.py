@@ -1,7 +1,7 @@
-"""Ada pays $3 and the leader dies. What will the next cashier count?
+"""Alice pays $3 and the front desk loses power. Who remembers the fee?
 
-Open a Simulation, wait_for_leader(), then submit the sale. The next
-leader's read_with_quorum() includes Ada's $3. Restart the first cashier
+Open a Simulation, wait_for_leader(), then submit the payment. The next
+leader's read_with_quorum() includes Alice's $3. Restart the front desk
 and ask it to read_at_least() the position on her receipt.
 
 Use Peer for a live voter with a directory and TLS or a custom transport.
@@ -74,7 +74,7 @@ R = TypeVar("R")
 
 @dataclass(frozen=True, slots=True)
 class Transition(Generic[S, R]):
-    """The state to keep and the result to put on this customer's receipt."""
+    """The state to keep and the result to put on the caller's receipt."""
 
     state: S
     result: R
@@ -82,7 +82,7 @@ class Transition(Generic[S, R]):
 
 @dataclass(frozen=True, slots=True)
 class Position:
-    """One committed order in this simulation. Get it from a Receipt."""
+    """One committed command in this simulation. Get it from a Receipt."""
 
     term: int
     index: int
@@ -136,10 +136,10 @@ class Simulation(SimulationSession, Generic[S, C, R]):
         return self._open(_raft.open_group, len(self._states), self._seed)
 
     def _drain(
-        self, order: tuple[_raft.Peer, _raft.Position] | None
+        self, target: tuple[_raft.Peer, _raft.Position] | None
     ) -> Receipt[R] | None:
-        # Several voters can apply the same order in a single call. A
-        # late order can also arrive just ahead of this customer's sale.
+        # One call can deliver Alice's late payment and Bob's new one to
+        # several voters. Match both the peer and position on Bob's receipt.
         receipt = None
         command = _raft.Command()
         while True:
@@ -157,31 +157,31 @@ class Simulation(SimulationSession, Generic[S, C, R]):
                     raise TypeError("The application must return a Transition")
 
                 self._states[peer] = step.state
-                if order is not None and command.matches(*order):
+                if target is not None and command.matches(*target):
                     entry = command.position
                     position = Position(entry.term, entry.index, entry.group)
                     receipt = Receipt(copy.deepcopy(step.result), position)
             except Exception as error:
                 raise ApplicationError(
-                    f"Voter {peer} could not apply the order"
+                    f"Voter {peer} could not apply the command"
                 ) from error
 
     def _run(
         self,
         call: Callable[..., int],
         *args: object,
-        order: tuple[_raft.Peer, _raft.Position] | None = None,
+        target: tuple[_raft.Peer, _raft.Position] | None = None,
     ) -> Receipt[R] | None:
         # Stop on interruption between admission and application. A voter
         # that missed a command can no longer answer a read.
         try:
             status = call(self._handle, *args)
             if status == _raft.STOPPED:
-                raise RuntimeError("Raft stopped. An order may have committed")
+                raise RuntimeError("Raft stopped. A write may have committed")
             if status == _raft.NEEDS_APPLY:
                 raise RuntimeError("Missed a committed Raft command")
 
-            receipt = self._drain(order if status == _raft.OK else None)
+            receipt = self._drain(target if status == _raft.OK else None)
             if status == _raft.OK:
                 return receipt
         except BaseException:
@@ -195,7 +195,7 @@ class Simulation(SimulationSession, Generic[S, C, R]):
         if status == _raft.TIMED_OUT:
             raise TimeoutError("Ran out of virtual time")
         if status == _raft.UNKNOWN:
-            raise OutcomeUnknownError("The order may still commit")
+            raise OutcomeUnknownError("The command may still commit")
 
         self._stop()
         raise RuntimeError(f"Unexpected Raft status {status}")
@@ -217,9 +217,9 @@ class Simulation(SimulationSession, Generic[S, C, R]):
 
 @dataclass(frozen=True, slots=True)
 class Voter(Generic[S, C, R]):
-    """One running cashier. A crash ends this handle's lifetime."""
+    """One running voter. A crash ends this handle's lifetime."""
 
-    _shop: Simulation[S, C, R]
+    _simulation: Simulation[S, C, R]
     _peer: _raft.Peer
 
     @property
@@ -230,77 +230,80 @@ class Voter(Generic[S, C, R]):
     def read_at_least(
         self, position: Position, *, timeout_ms: int = 10_000
     ) -> S:
-        """Wait through this order without a quorum check. Later sales may appear."""
-        with self._shop._call():
-            self._shop._run(
+        """Wait through this position. Later writes can appear too.
+
+        This read makes no quorum check.
+        """
+        with self._simulation._call():
+            self._simulation._run(
                 _raft.read_at_least,
                 self._peer,
                 position._native(),
                 _timeout(timeout_ms),
             )
-            return copy.deepcopy(self._shop._states[self.number])
+            return copy.deepcopy(self._simulation._states[self.number])
 
     def crash(self) -> CrashedVoter[S, C, R]:
         """Cut the power. Use the returned handle to restart on the same disk."""
-        with self._shop._call():
-            initial = copy.deepcopy(self._shop._initial)
-            self._shop._run(_raft.crash, self._peer)
-            self._shop._states[self.number] = initial
-            return CrashedVoter(self._shop, self._peer)
+        with self._simulation._call():
+            initial = copy.deepcopy(self._simulation._initial)
+            self._simulation._run(_raft.crash, self._peer)
+            self._simulation._states[self.number] = initial
+            return CrashedVoter(self._simulation, self._peer)
 
 
 @dataclass(frozen=True, slots=True)
 class CrashedVoter(Generic[S, C, R]):
     """The disk of one crashed voter. Restart it once."""
 
-    _shop: Simulation[S, C, R]
+    _simulation: Simulation[S, C, R]
     _peer: _raft.Peer
 
     def restart(self) -> Voter[S, C, R]:
-        """Replay from the initial state. Use read_at_least to wait for a sale."""
-        with self._shop._call():
+        """Replay from the initial state. Wait for a position with read_at_least."""
+        with self._simulation._call():
             peer = _raft.Peer()
-            self._shop._run(_raft.restart, self._peer, peer)
-            return Voter(self._shop, peer)
+            self._simulation._run(_raft.restart, self._peer, peer)
+            return Voter(self._simulation, peer)
 
 
 class Leader(Voter[S, C, R]):
     """A voter that won an election. Each call checks its leadership again."""
 
     def submit(self, command: C, *, timeout_ms: int = 10_000) -> Receipt[R]:
-        """Wait for an applied receipt. Never retry an unknown sale here.
+        """Wait for the leader to apply the command and issue a receipt.
 
-        NotLeaderError means the voter refused the order. After admission,
+        NotLeaderError means the voter refused the command. After admission,
         a deadline or a change of leader can raise OutcomeUnknownError.
         """
-        with self._shop._call():
+        with self._simulation._call():
             timeout = _timeout(timeout_ms)
-            data = self._shop._commands.encode(command)
+            data = self._simulation._commands.encode(command)
             if type(data) is not bytes:
                 raise TypeError("Encode the command as bytes")
             if len(data) > 65_536:
                 raise ValueError("A command can have at most 65,536 bytes")
 
             position = _raft.Position()
-            receipt = self._shop._run(
+            receipt = self._simulation._run(
                 _raft.submit,
                 self._peer,
                 data,
                 len(data),
                 timeout,
                 position,
-                order=(self._peer, position),
+                target=(self._peer, position),
             )
             if receipt is None:
-                self._shop._stop()
-                raise RuntimeError("Missing result for a committed order")
+                self._simulation._stop()
+                raise RuntimeError("Missing result for a committed command")
 
             return receipt
 
     def read_with_quorum(self, *, timeout_ms: int = 10_000) -> S:
         """Check with a fresh majority and return a copy of the current state."""
-        with self._shop._call():
-            self._shop._run(
+        with self._simulation._call():
+            self._simulation._run(
                 _raft.read_with_quorum, self._peer, _timeout(timeout_ms)
             )
-            return copy.deepcopy(self._shop._states[self.number])
+            return copy.deepcopy(self._simulation._states[self.number])

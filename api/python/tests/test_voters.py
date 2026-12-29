@@ -20,7 +20,7 @@ LIVE = path.with_name(f"libquorumkit_raft_peer.{SUFFIX}").is_file()
 
 
 def reopen(local: str, directory: str, keys: str, running: str) -> None:
-    """Make each voter its own group. Break the sign on the first sale."""
+    """Make each voter its own group. Break the sign on the first correction."""
 
     def fail(entry: raft.Entry) -> None:
         raise ValueError("broken sign")
@@ -56,15 +56,15 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
             voter.propose(voter.status.term, b"Steve")
 
         # The failed apply must release both the listener and the disk.
-        orders: list[raft.Entry] = []
+        entries: list[raft.Entry] = []
         with raft.Peer(
-            local, local, directory, apply=orders.append
+            local, local, directory, apply=entries.append
         ) as reopened:
             reopened.connect(keys, timeout_ms=100)
-            while not orders:
+            while not entries:
                 reopened.step()
 
-            print(f"{local}: {orders[0].data.decode()}", flush=True)
+            print(f"{local}: {entries[0].data.decode()}", flush=True)
             while Path(running).exists():
                 reopened.step(50)
 

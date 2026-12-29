@@ -420,7 +420,7 @@ proof connects its rules to the caller's contract.
   the prefixes before and after B restarts with `RestartBehindAHole`
   in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
   from a no-op.
-- `api/rust/examples/till.rs` runs two sales across a Raft election.
+- `api/rust/examples/fees.rs` records two fees across a Raft election.
   Keep the native handle in `api/rust/src/raft/native.rs`. Borrow the
   simulator through each command slice. A panic during application
   must drop the handle. Check the next read in `api/rust/tests/raft.rs`
@@ -458,13 +458,13 @@ proof connects its rules to the caller's contract.
   send order, including packets from a peer that has since crashed.
   Follow a receipt from `quorumkit_raft_sim_submit` to `quorumkit_raft_sim_next`.
   Apply each command to the named voter outside the native call. Run
-  `raft_simulation` to lose the leader between two sales. Check the replay
-  and the late sale in `tests/c/raft/simulation.c`.
+  `raft_simulation` to lose the leader between two edits. Check the replay
+  and the late edit in `tests/c/raft/simulation.c`.
   Share the byte reader in `api/cpp/src/bytes/` when the wire formats agree.
   `peer/endpoint.cpp` opens one voter over the braft log. Take the sender
   from the transport. Match the peer and call number before using a reply.
   Drain application updates before sending requests. Run `raft_endpoint`
-  to restart B after it saves an order and before it learns the commit.
+  to restart B after it saves an edit and before it learns the commit.
   `peer/peer.cpp` exposes that endpoint as `QuorumKit::RaftPeer` in
   the braft build. Keep the call ticket on the sender. Use `raft_peer_c`
   to try a stale ticket after reopen and fail a snapshot publication.
@@ -482,7 +482,7 @@ proof connects its rules to the caller's contract.
   again and run one step. Send the reply only when the host asks
   for the effect after the last update. Check `raft_tls` with C down
   and B restarting from a snapshot.
-- `api/python/examples/till.py` takes two sales through that crash. Keep
+- `api/python/examples/fees.py` replays both fees after the election. Keep
   `api/python/src/quorumkit/raft.py` focused on the caller. Each voter
   runs the same rule on its own state after the native call. Stop the group
   if an application error or interruption cuts replay short. Match the
