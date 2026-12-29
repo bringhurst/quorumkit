@@ -34,7 +34,9 @@ use all three.
   moving a prepare quorum and an accept quorum onto different continents.
   [Where must they still meet?](./quorums.md#try-it-without-counting)
 
-## What if both applicants go first? {#what-if-both-customers-go-first}
+<span id="what-if-both-customers-go-first" />
+
+## What if both applicants go first?
 
 In [Fast Paxos][fast], a coordinator can open a fast round and let clients
 send their proposals directly to acceptors. Try a drawing for the **one**
@@ -64,7 +66,9 @@ Every pair of these three sets intersects. Their **triple** intersection
 is empty. [Try four votes in Lean](../paxos/fast.md). Then let C
 vote for Steve. Can anyone still propose Shirley for Bob?
 
-## Which corrections conflict? {#which-orders-conflict}
+<span id="which-orders-conflict" />
+
+## Which corrections conflict?
 
 Go back to the two files. Alice and Bob can change the names in either
 order if each receipt gives the previous name on that file.

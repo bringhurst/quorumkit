@@ -58,7 +58,7 @@ const raft = section('Raft', [
 
 const paxos = section('Paxos', [
   section('Examples', [
-    'paxos/shop',
+    'paxos/takeover',
     'java/cashiers',
     'java/balance',
     'java/retry',

@@ -87,7 +87,9 @@ from [Fast Flexible Paxos, equations 11–14][flex]:
 three on five voters. Three fast votes leave 180 of 1,000 triples with
 no shared name. Four leave zero of 250.
 
-## What can the next coordinator propose? {#what-can-the-next-cashier-propose}
+<span id="what-can-the-next-cashier-propose" />
+
+## What can the next coordinator propose?
 
 Give the coordinator two consecutive rounds. Odd rounds are fast. Even
 rounds are classic. Save the number with each vote so the same vote
@@ -216,7 +218,9 @@ enough replies for that prepare and a classic decision.
 [Try the power cut in Java](../java/fast.md). Change one vote and
 predict what A will hear when it opens the store again.
 
-## Ask the coordinator in C {#ask-the-cashier-in-c}
+<span id="ask-the-cashier-in-c" />
+
+## Ask the coordinator in C
 
 What happens if A and C both voted for Steve and used different
 buffers? [The C caller][caller] passes the whole name in each reply.
@@ -269,7 +273,7 @@ Link `QuorumKit::FastPaxos` and include
 `.lake/build/smoke-cmake/fast_paxos_cpp`. Look at `LastVote`. This
 time one disk write decides which caption reaches the press.
 
-Give each voter its own [store](./shop.md). Open A with
+Give each voter its own [store](./takeover.md). Open A with
 `Drawing::Create({"book", 0, {5, 3, 3, 4}}, store)`. Give B through E
 numbers 1 through 4. Use `Drawing::Reopen` to restart a voter from
 the latest complete image. Drive each voter on one thread. Deliver
@@ -307,7 +311,9 @@ report from each peer in memory. Learning releases slot one once per
 handle. A restart can learn it again. Save the request number and receipt
 in the application before answering the applicant.
 
-## Can the checker find the hidden votes? {#can-a-separate-reader-find-the-sale}
+<span id="can-a-separate-reader-find-the-sale" />
+
+## Can the checker find the hidden votes?
 
 Run `.lake/build/smoke-cmake/paxos_fast_replay` after `./test.sh`.
 [The checker][observer] reads the bytes at each save. It checks the
