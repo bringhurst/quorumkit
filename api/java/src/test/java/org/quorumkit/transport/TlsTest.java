@@ -38,7 +38,7 @@ import org.quorumkit.paxos.Paxos;
 import org.quorumkit.raft.CommitPosition;
 import org.quorumkit.raft.Raft;
 
-/// Can an old reply complete the next sale? Leave a request at B, close A and start A again on the
+/// Can an old reply complete the next call? Leave a request at B, close A and start A again on the
 /// same port. Finish the two requests in reverse order.
 @NullMarked
 @Timeout(20)
@@ -126,9 +126,9 @@ class TlsTest {
       failed(IllegalArgumentException.class, a.send(GROUP, A, "absent", new byte[0]));
       failed(IllegalArgumentException.class, a.send(GROUP, A, B + "\0x", new byte[0]));
 
-      byte[] order = {0, -1};
-      var call = a.send(GROUP, A, B, order).toCompletableFuture();
-      order[0]++;
+      byte[] payload = {0, -1};
+      var call = a.send(GROUP, A, B, payload).toCompletableFuture();
+      payload[0]++;
       assertEquals(A, sender.get());
       assertArrayEquals(new byte[] {0, -1}, packet.get());
       assertArrayEquals(new byte[0], b.send(GROUP, B, A, new byte[0]).toCompletableFuture().get());
@@ -257,7 +257,7 @@ class TlsTest {
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.transport", matches = "true")
   void checkThePinAgainAfterReopening(@TempDir Path home) throws Exception {
-    var keys = enroll(home.resolve("shop"), A, B);
+    var keys = enroll(home.resolve("registry"), A, B);
     var foreign = enroll(home.resolve("foreign"), A, B);
     var a = new Tls(keys.a(), WAIT);
     var b = new Tls(keys.b(), WAIT);
@@ -337,21 +337,21 @@ class TlsTest {
       assertTrue(failure.toString().contains("bind"));
     }
 
-    CommitPosition sale;
+    CommitPosition charge;
     try (var leader = a.open(rule);
         var learner = b.joinAsLearner().open(rule)) {
       var term = leader.awaitLeadership(WAIT);
       term.addVoter(B, WAIT);
 
-      sale = term.submitWithPosition(7L).position();
-      assertEquals(7L, learner.readAtLeast(sale, WAIT));
+      charge = term.submitWithPosition(7L).position();
+      assertEquals(7L, learner.readAtLeast(charge, WAIT));
     }
 
     // Both voters must come back to confirm the commit after restart.
     try (var first = a.open(rule);
         var second = b.open(rule)) {
-      assertEquals(7L, first.readAtLeast(sale, WAIT));
-      assertEquals(7L, second.readAtLeast(sale, WAIT));
+      assertEquals(7L, first.readAtLeast(charge, WAIT));
+      assertEquals(7L, second.readAtLeast(charge, WAIT));
     }
   }
 
@@ -390,25 +390,25 @@ class TlsTest {
 
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.transport", matches = "true")
-  void closingTheSignLeavesTheOrderBookOpen(@TempDir Path home) throws Exception {
+  void closingTheBoardLeavesTheFeeBookOpen(@TempDir Path home) throws Exception {
     var doors = enroll(home.resolve("sign"), "0", "1");
     var desks = enroll(home.resolve("till"), "0", "1");
     var sign = Abd.singleWriter("sign", 2, 0);
     var book = Paxos.majority("book", 2);
     var rule = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
-    try (var orders = book.createClient(0, Journal.memory(), rule, Transport.tls(desks.a(), WAIT));
+    try (var fees = book.createClient(0, Journal.memory(), rule, Transport.tls(desks.a(), WAIT));
         var other = book.createClient(1, Journal.memory(), rule, Transport.tls(desks.b(), WAIT))) {
       try (var a =
               sign.createClient(
-                  0, Store.inMemory(), "Moon", Codec.utf8(), Transport.tls(doors.a(), WAIT));
+                  0, Store.inMemory(), "Gale", Codec.utf8(), Transport.tls(doors.a(), WAIT));
           var b =
               sign.createClient(
-                  1, Store.inMemory(), "Moon", Codec.utf8(), Transport.tls(doors.b(), WAIT));
+                  1, Store.inMemory(), "Gale", Codec.utf8(), Transport.tls(doors.b(), WAIT));
           var users = Executors.newVirtualThreadPerTaskExecutor()) {
-        var sale = users.submit(() -> orders.submit(3L));
+        var charge = users.submit(() -> fees.submit(3L));
         a.write("Steve");
         assertEquals("Steve", b.read());
-        assertEquals(3L, sale.get());
+        assertEquals(3L, charge.get());
       }
       assertEquals(3L, other.readWithQuorum());
       assertEquals(5L, other.submit(2L));

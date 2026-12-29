@@ -45,7 +45,7 @@ import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Swim;
 
 /// C loses power. Can D take all three votes? D already votes in inventory. E needs a second
-/// printer. Follow the order book through both changes on the same clock as the probes.
+/// printer. Follow the ledger through both changes on the same clock as the probes.
 @NullMarked
 @Timeout(30)
 @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
@@ -70,13 +70,13 @@ final class ProbeFleetTest {
 
   private final ProbeClock clock = new ProbeClock(new SimulatedNetwork());
   private final ProbeLog log = new ProbeLog(NODES);
-  private final Simulation<String, String, String> orders =
-      Simulation.group("orders")
+  private final Simulation<String, String, String> ledger =
+      Simulation.group("ledger")
           .voters("1", "2", "3")
           .seed(42)
           .openOn(
               clock.network(),
-              StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name));
+              StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name));
   private final Simulation<Long, Long, Long> stock =
       Simulation.group("inventory").voters("1", "2", "3").seed(7).openOn(clock.network(), COUNT);
   private final Simulation<Long, Long, Long> printer =
@@ -85,17 +85,17 @@ final class ProbeFleetTest {
       new RaftFleet(
           HOSTS,
           List.of(
-              new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), orders::awaitLeader),
+              new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), ledger::awaitLeader),
               new Route("inventory", Map.of("b", "1", "c", "2", "d", "3"), stock::awaitLeader),
               new Route("receipts", Map.of("a", "p", "c", "q", "e", "r"), printer::awaitLeader)),
           clock::now);
-  private final SpareSlots slots = new SpareSlots(fleet, List.of(new Spare("orders", "d", "4")));
+  private final SpareSlots slots = new SpareSlots(fleet, List.of(new Spare("ledger", "d", "4")));
 
   @AfterEach
   void close() {
     printer.close();
     stock.close();
-    orders.close();
+    ledger.close();
   }
 
   private Conditions conditions() {
@@ -126,39 +126,39 @@ final class ProbeFleetTest {
     // A's printer was already down. C loses all three voters at once.
     printer.crash(printer.peer("p"));
 
-    orders.crash(orders.peer("3"));
+    ledger.crash(ledger.peer("3"));
     printer.crash(printer.peer("q"));
     stock.crash(stock.peer("2"));
 
     try (var probes = new ProbeNetwork(clock, DESKS, WATCH, log::observe)) {
       watch(probes);
 
-      var sale = orders.awaitLeader().submit("Steve");
-      assertEquals("Steve", sale);
-      trace("orders: " + sale);
+      var name = ledger.awaitLeader().submit("Steve");
+      assertEquals("Steve", name);
+      trace("ledger: " + name);
 
       var count = stock.awaitLeader().submitWithPosition(7L);
       assertEquals(7L, count.result());
       trace("inventory: " + count.result());
 
       var plan = inspectOutage(probes);
-      var removal = moveOrders(home, plan);
-      var copy = orders.peer("4").readAtLeast(removal, WAIT);
+      var removal = moveLedger(home, plan);
+      var copy = ledger.peer("4").readAtLeast(removal, WAIT);
       assertEquals("Steve", copy);
-      trace("orders on D: " + copy);
+      trace("ledger on D: " + copy);
 
       assertThrows(
           IllegalArgumentException.class, () -> stock.peer("3").readAtLeast(removal, WAIT));
-      assertEquals(List.of("1", "2", "4"), orders.awaitLeader().status().voters());
+      assertEquals(List.of("1", "2", "4"), ledger.awaitLeader().status().voters());
       assertEquals(List.of("1", "2", "3"), stock.awaitLeader().status().voters());
       assertThrows(RequestTimeoutException.class, () -> printer.awaitLeader(WAIT));
 
       // Reopen C's other disks. The old stock count must catch up. E now has a partner.
       assertThrows(IllegalArgumentException.class, () -> stock.startLearner("2"));
-      var ledger = stock.restart("2");
-      assertEquals(0L, ledger.readLocal());
+      var inventory = stock.restart("2");
+      assertEquals(0L, inventory.readLocal());
 
-      var restored = ledger.readAtLeast(count.position(), WAIT);
+      var restored = inventory.readAtLeast(count.position(), WAIT);
       assertEquals(7L, restored);
       trace("inventory on C: " + restored);
 
@@ -167,7 +167,7 @@ final class ProbeFleetTest {
       assertEquals(1L, printed);
       trace("receipts: " + printed);
 
-      assertEquals("Shirley", orders.awaitLeader().submit("Shirley"));
+      assertEquals("Shirley", ledger.awaitLeader().submit("Shirley"));
     }
   }
 
@@ -179,8 +179,8 @@ final class ProbeFleetTest {
     assertEquals(12, probes.results().size());
 
     var early = survey.repair("early", log.snapshot(clock.now()));
-    var advice = early.forGroup("orders").advice().explain();
-    assertEquals("orders: wait, check the probe reports", advice);
+    var advice = early.forGroup("ledger").advice().explain();
+    assertEquals("ledger: wait, check the probe reports", advice);
     trace(advice);
 
     clock.advance(1);
@@ -195,19 +195,19 @@ final class ProbeFleetTest {
     assertEquals(
         List.of(
             "inventory: wait, no spare in a third zone",
-            "orders: add d in east, then remove c",
+            "ledger: add d in east, then remove c",
             "receipts: wait, no quorum-confirmed membership"),
         plan.explain());
     plan.explain().forEach(this::trace);
 
     assertThrows(IllegalArgumentException.class, () -> plan.approve("receipts", "s", 0));
-    assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+    assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
     assertEquals(List.of("p", "q", "r"), printer.peer("r").status().voters());
     return plan;
   }
 
-  private CommitPosition moveOrders(Path home, Plan plan) throws Exception {
-    var approved = plan.approve("orders", "4", 0);
+  private CommitPosition moveLedger(Path home, Plan plan) throws Exception {
+    var approved = plan.approve("ledger", "4", 0);
     assertEquals("3", approved.retiring());
 
     var file = home.resolve("plan");
@@ -219,21 +219,21 @@ final class ProbeFleetTest {
     var run = MoveJournal.start(work, saved, slots);
     var report =
         run.apply(
-            (slot, left) -> orders.startLearner(slot.approval().learner()), this::conditions, WAIT);
+            (slot, left) -> ledger.startLearner(slot.approval().learner()), this::conditions, WAIT);
     assertEquals(
         List.of(
             "inventory: wait, no spare in a third zone",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: wait, no quorum-confirmed membership"),
         report.explain());
 
-    var move = report.forGroup("orders").attempt().orElseThrow();
+    var move = report.forGroup("ledger").attempt().orElseThrow();
     var lists = move.views().stream().map(Membership::voters).toList();
     assertEquals(List.of(approved.original().voters(), approved.during(), approved.after()), lists);
     assertTrue(move.views().stream().allMatch(Membership::stable));
-    trace("orders: " + lists);
+    trace("ledger: " + lists);
 
-    var history = MoveJournal.read(work, saved, "orders");
+    var history = MoveJournal.read(work, saved, "ledger");
     var added = move.added().orElseThrow();
     var removal = move.removed().orElseThrow();
     assertEquals(added.term(), history.added().orElseThrow().term());
@@ -241,7 +241,7 @@ final class ProbeFleetTest {
     assertEquals(removal.term(), history.removed().orElseThrow().term());
     assertEquals(removal.index(), history.removed().orElseThrow().index());
     assertTrue(added.index() < removal.index());
-    trace("orders: added at " + added.index() + ", removed at " + removal.index());
+    trace("ledger: added at " + added.index() + ", removed at " + removal.index());
 
     return removal;
   }
@@ -255,13 +255,13 @@ final class ProbeFleetTest {
       clock.advance(70_000 - clock.now());
 
       var plan = survey.repair("last-tick", log.snapshot(clock.now()));
-      var approved = plan.approve("orders", "4", 0);
+      var approved = plan.approve("ledger", "4", 0);
       assertEquals(
           new Blocked("check the placement and probe reports"),
           slots.reserve(approved, this::conditions, WAIT));
       assertTrue(clock.now() > 70_000);
       assertEquals(Duration.ofSeconds(10), plan.reports().getFirst().age());
-      assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+      assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
     }
   }
 
@@ -282,11 +282,11 @@ final class ProbeFleetTest {
       clock.advance(60_000);
       var survey = fleet.inspect("c", WAIT);
       var plan = survey.repair("old", log.snapshot(clock.now()));
-      var approved = plan.approve("orders", "4", 0);
+      var approved = plan.approve("ledger", "4", 0);
 
       var readings = next.snapshot(clock.now());
       assertEquals(List.of(plan.reports().getFirst()), readings);
-      assertInstanceOf(Wait.class, survey.repair("new", readings).forGroup("orders").advice());
+      assertInstanceOf(Wait.class, survey.repair("new", readings).forGroup("ledger").advice());
       assertEquals(
           new Blocked("check the placement and probe reports"),
           slots.reserve(
@@ -298,8 +298,8 @@ final class ProbeFleetTest {
       var current = log.snapshot(clock.now());
       assertEquals(3, current.size());
       assertEquals(new Report("e", "c", Duration.ZERO, Duration.ZERO), current.getLast());
-      assertInstanceOf(Wait.class, survey.repair("heard", current).forGroup("orders").advice());
-      assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+      assertInstanceOf(Wait.class, survey.repair("heard", current).forGroup("ledger").advice());
+      assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
     }
   }
 
@@ -309,7 +309,7 @@ final class ProbeFleetTest {
       watch(probes);
       clock.advance(60_000);
       var first = fleet.inspect("c", WAIT).repair("first", log.snapshot(clock.now()));
-      var approval = first.approve("orders", "4", 0);
+      var approval = first.approve("ledger", "4", 0);
 
       // C answers both observers while the reservation waits for a fresh membership read.
       probes.cut(Set.of());
@@ -318,22 +318,22 @@ final class ProbeFleetTest {
       assertEquals(
           new Blocked("check the placement and probe reports"),
           slots.reserve(approval, this::conditions, WAIT));
-      assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+      assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
       assertEquals(1, probes.view(AC).report().incarnation());
       assertEquals(1, probes.view(BC).report().incarnation());
-      assertEquals("Steve", orders.awaitLeader().submit("Steve"));
+      assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
 
       clock.advance(WATCH.period());
       watch(probes);
       clock.advance(60_000);
       var second = fleet.inspect("c", WAIT).repair("second", log.snapshot(clock.now()));
-      var retry = second.approve("orders", "4", 0);
+      var retry = second.approve("ledger", "4", 0);
       var move = new VoterMove(slots, retry);
 
       var report =
           move.apply(
               (held, left) -> {
-                var learner = orders.startLearner(held.approval().learner());
+                var learner = ledger.startLearner(held.approval().learner());
                 probes.cut(Set.of(BC));
                 probes.probe(A, C);
                 clock.advance(2);
@@ -348,29 +348,29 @@ final class ProbeFleetTest {
       assertTrue(report.added().isEmpty());
       assertEquals(2, probes.view(AC).report().incarnation());
       assertEquals(Health.SUSPECT, probes.view(BC).report().state());
-      assertTrue(orders.peer("4").status().voters().isEmpty());
-      assertEquals(retry.original(), orders.awaitLeader().requireLeadership().readMembership(WAIT));
-      assertEquals("Steve", orders.awaitLeader().readWithQuorum());
+      assertTrue(ledger.peer("4").status().voters().isEmpty());
+      assertEquals(retry.original(), ledger.awaitLeader().requireLeadership().readMembership(WAIT));
+      assertEquals("Steve", ledger.awaitLeader().readWithQuorum());
     }
   }
 
   @Test
   void cAnswersDuringCatchUp() throws InterruptedException {
-    // C's detector can answer while its orders voter is down.
-    orders.crash(orders.peer("3"));
+    // C's detector can answer while its ledger voter is down.
+    ledger.crash(ledger.peer("3"));
 
     try (var probes = new ProbeNetwork(clock, DESKS, WATCH, log::observe)) {
       watch(probes);
       clock.advance(60_000);
       var plan = fleet.inspect("c", WAIT).repair("catch-up", log.snapshot(clock.now()));
-      var approved = plan.approve("orders", "4", 0);
+      var approved = plan.approve("ledger", "4", 0);
       var move = new VoterMove(slots, approved);
 
       // Let promotion start with C's reply still on the way.
       var report =
           move.apply(
               (held, left) -> {
-                var learner = orders.startLearner(held.approval().learner());
+                var learner = ledger.startLearner(held.approval().learner());
                 probes.cut(Set.of(BC));
                 probes.probe(A, C);
                 return learner;
@@ -384,21 +384,21 @@ final class ProbeFleetTest {
       assertEquals("check the placement and probe reports", report.reason());
       assertTrue(report.removed().isEmpty());
 
-      var four = orders.awaitLeader().requireLeadership().readMembership(WAIT);
+      var four = ledger.awaitLeader().requireLeadership().readMembership(WAIT);
       assertTrue(four.stable());
       assertEquals(approved.during(), four.voters());
       assertEquals(report.added().orElseThrow().index(), four.configurationIndex());
-      assertEquals("Steve", orders.awaitLeader().submit("Steve"));
+      assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
     }
   }
 
   @Test
   void aWakesWithAFullQueueAndCStillNeedsASnapshot() throws InterruptedException {
     var old = stock.awaitLeader().submitWithPosition(7L);
-    var ledger = stock.peer("2");
-    assertEquals(7L, ledger.readAtLeast(old.position(), WAIT));
-    ledger.saveSnapshot();
-    stock.crash(ledger);
+    var inventory = stock.peer("2");
+    assertEquals(7L, inventory.readAtLeast(old.position(), WAIT));
+    inventory.saveSnapshot();
+    stock.crash(inventory);
 
     var leader = stock.awaitLeader();
     var count = leader.submitWithPosition(2L);
@@ -422,7 +422,7 @@ final class ProbeFleetTest {
       assertEquals(1, probes.full());
 
       var survey = fleet.inspect("c", WAIT);
-      assertEquals("Steve", orders.awaitLeader().submit("Steve"));
+      assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
       assertEquals(1L, printer.awaitLeader().submit(1L));
 
       clock.advance(start + 60_009 - clock.now());
@@ -437,7 +437,7 @@ final class ProbeFleetTest {
       var readings = log.snapshot(clock.now());
       assertEquals(
           new Report("a", "c", Duration.ofMinutes(1), Duration.ofMillis(10)), readings.getFirst());
-      assertInstanceOf(Wait.class, survey.repair("late", readings).forGroup("orders").advice());
+      assertInstanceOf(Wait.class, survey.repair("late", readings).forGroup("ledger").advice());
 
       probes.probe(E, C);
       clock.advance(2);
@@ -455,12 +455,12 @@ final class ProbeFleetTest {
   @Test
   void healthyDesksCannotGiveTheLeaderAnotherVote() throws InterruptedException {
     try (var probes = new ProbeNetwork(clock, DESKS, WATCH, log::observe)) {
-      var sale = fleet.inspect("c", WAIT).drain("fan").approve("orders", "4", 1);
-      var leader = orders.awaitLeader();
+      var move = fleet.inspect("c", WAIT).drain("dock").approve("ledger", "4", 1);
+      var leader = ledger.awaitLeader();
 
-      for (var id : sale.original().voters()) {
+      for (var id : move.original().voters()) {
         if (!id.equals(leader.localPeer())) {
-          orders.isolate(id);
+          ledger.isolate(id);
         }
       }
 
@@ -474,22 +474,22 @@ final class ProbeFleetTest {
               new Report("a", "c", Duration.ZERO, Duration.ZERO),
               new Report("b", "c", Duration.ZERO, Duration.ZERO)),
           healthy.reports());
-      assertTrue(sale.canProceed(healthy.available()));
+      assertTrue(move.canProceed(healthy.available()));
 
       assertEquals(
-          new Blocked("no quorum-confirmed membership"), slots.reserve(sale, () -> healthy, WAIT));
+          new Blocked("no quorum-confirmed membership"), slots.reserve(move, () -> healthy, WAIT));
       var again = fleet.inspect("c", WAIT).drain("retry");
-      assertInstanceOf(Wait.class, again.forGroup("orders").advice());
-      assertTrue(again.forGroup("orders").membership().isEmpty());
-      assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+      assertInstanceOf(Wait.class, again.forGroup("ledger").advice());
+      assertTrue(again.forGroup("ledger").membership().isEmpty());
+      assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
       assertEquals(8L, stock.awaitLeader().submit(8L));
       assertEquals(1L, printer.awaitLeader().submit(1L));
 
-      orders.healNetwork();
+      ledger.healNetwork();
       assertEquals(
-          sale.original().voters(),
-          orders.awaitLeader().requireLeadership().readMembership(WAIT).voters());
-      assertEquals("Steve", orders.awaitLeader().submit("Steve"));
+          move.original().voters(),
+          ledger.awaitLeader().requireLeadership().readMembership(WAIT).voters());
+      assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
     }
   }
 }

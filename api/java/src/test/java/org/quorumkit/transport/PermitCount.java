@@ -25,11 +25,11 @@ import org.quorumkit.raft.Raft;
 import org.quorumkit.raft.RequestTimeoutException;
 import org.quorumkit.raft.Voters;
 
-/// C saved seven orders. A and B took two more. Can A elect itself with D on C's old port? Only A
-/// and C can form a majority while B is away. C needs A's snapshot before it can show all nine
-/// orders. See the Raft paper §§5.2, 5.4 and 7.
+/// C counted seven permits. A and B issued two more. Can A elect itself with D on C's old port?
+/// Only A and C can form a majority while B is away. C needs A's snapshot before it can show all
+/// nine permits. See the Raft paper §§5.2, 5.4 and 7.
 @NullMarked
-record OrderBook(Path stores, TlsPeer a, TlsPeer b, TlsPeer c, TlsPeer d, int newPort) {
+record PermitCount(Path stores, TlsPeer a, TlsPeer b, TlsPeer c, TlsPeer d, int newPort) {
   private static final Duration WAIT = Duration.ofSeconds(5);
   private static final StateMachine<Long, Long, Long> TOTAL =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
@@ -37,7 +37,7 @@ record OrderBook(Path stores, TlsPeer a, TlsPeer b, TlsPeer c, TlsPeer d, int ne
   record Receipts(CommitPosition seven, CommitPosition nine) {}
 
   private Raft peer(TlsPeer desk) {
-    return Raft.group("orders")
+    return Raft.group("permits")
         .localPeer(desk.name())
         .directory(stores.resolve(desk.name()))
         .transport(org.quorumkit.raft.Transport.tls(desk.keys(), WAIT));
@@ -101,7 +101,7 @@ record OrderBook(Path stores, TlsPeer a, TlsPeer b, TlsPeer c, TlsPeer d, int ne
 
   private void checkOwnership(TlsPeer moved) throws IOException {
     var disk = stores.resolve("c");
-    var foreign = Raft.group("returns").localPeer("c");
+    var foreign = Raft.group("inspections").localPeer("c");
     refused(peer(d), disk, "Replica identity does not match the store");
     refused(foreign, disk, "Replica identity does not match the store");
     refused(peer(moved).bootstrap("c"), disk, "Replica store already exists");
@@ -155,8 +155,8 @@ record OrderBook(Path stores, TlsPeer a, TlsPeer b, TlsPeer c, TlsPeer d, int ne
         assertFalse(voters.canLose(Set.of("a", "d"), 0));
         assertTrue(voters.canLose(Set.of("a", "c"), 0));
 
-        var sale = leader.submitWithPosition(1L);
-        assertEquals(10L, third.readAtLeast(sale.position(), WAIT));
+        var permit = leader.submitWithPosition(1L);
+        assertEquals(10L, third.readAtLeast(permit.position(), WAIT));
         assertEquals(10L, leader.readWithQuorum());
       }
     }

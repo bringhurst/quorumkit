@@ -596,7 +596,7 @@ proof connects its rules to the caller's contract.
   caller with two replies in flight. Run `./test-guide.sh` for Raft.
   Add `-Pswim=true` to the build to [reuse C's port](website/docs/java/reuse-port.md).
   In `AddressTest`, queue the authenticated sender with the packet.
-  Follow C's vote and snapshot through `OrderBook` after the move.
+  Follow C's vote and snapshot through `PermitCount` after the move.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
@@ -604,7 +604,7 @@ proof connects its rules to the caller's contract.
   `raft.ProbeClock` puts test events on the voters' timeline. `ProbeLinks`
   gives a suspect route five extra milliseconds per packet. Repeated
   misses share one 100 ms window. Check both trips of the read and
-  the votes behind each sale.
+  the votes behind each fee.
   With `-Pswim=true`, `registry.ProbeNetwork` runs one detector per desk.
   Keep its packet queue and rate limits separate from the voters.
   Run `registry.ProbeTest` to fill the queue during a Raft write and
@@ -615,7 +615,7 @@ proof connects its rules to the caller's contract.
   trace](website/docs/java/power-cut.md) with `./test-guide.sh`.
   `registry.PrinterDirectory` matches each warning to a registration's
   creation version in one tree. Run `registry.ProbePrinterTest` to share
-  an address and follow Ada's lock through a Raft election.
+  an address and follow Alice's lock through a Raft election.
 
 ## Require hybrid post-quantum cryptography
 

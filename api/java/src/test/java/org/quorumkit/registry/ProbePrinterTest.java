@@ -38,15 +38,15 @@ import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Step;
 import org.quorumkit.swim.Swim;
 
-/// A declares C dead. Can Bo take the printer? Keep Ada's session open through a Raft election.
-/// Expect Bo to wait until the service commits expiry and the printer installs his fence.
+/// A declares C dead. Can Bob take the printer? Keep Alice's session open through a Raft election.
+/// Expect Bob to wait until the service commits expiry and the printer installs his fence.
 @NullMarked
 @Timeout(20)
 final class ProbePrinterTest {
   private static final Duration IDLE = Duration.ofSeconds(5);
   private static final Simulation.Plan PLAN =
       Simulation.group("press").voters("p", "q", "r").seed(42);
-  private static final String ADDRESS = "press.moon:9100";
+  private static final String ADDRESS = "press.example:9100";
   private static final String PRINTERS = "/printers";
   private static final String LOCK = "/queue";
 
@@ -55,12 +55,12 @@ final class ProbePrinterTest {
   void onlyTheWarningChanges(Feed feed) throws InterruptedException {
     try (var group = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(group, IDLE);
-      try (var ada = Coordination.connect(service);
-          var bo = Coordination.connect(service);
-          var old = ada.members(PRINTERS, Codec.utf8()).register(ADDRESS);
-          var lock = ada.fencedLock(LOCK).acquire(IDLE);
-          var next = bo.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
-        var printers = bo.members(PRINTERS, Codec.utf8());
+      try (var alice = Coordination.connect(service);
+          var bob = Coordination.connect(service);
+          var old = alice.members(PRINTERS, Codec.utf8()).register(ADDRESS);
+          var lock = alice.fencedLock(LOCK).acquire(IDLE);
+          var next = bob.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
+        var printers = bob.members(PRINTERS, Codec.utf8());
         var display =
             new PrinterDirectory(printers, 31, Map.of(old.version(), 47L, next.version(), 88L));
         var miss = new Step.View(31, new Report(47, 7, Health.SUSPECT), 100);
@@ -98,7 +98,7 @@ final class ProbePrinterTest {
 
         assertThrows(
             RequestTimeoutException.class,
-            () -> bo.fencedLock(LOCK).acquire(Duration.ofMillis(250)));
+            () -> bob.fencedLock(LOCK).acquire(Duration.ofMillis(250)));
         assertTrue(lock.isLive());
         assertTrue(old.isLive());
         assertTrue(next.isLive());
@@ -110,11 +110,11 @@ final class ProbePrinterTest {
   void replacingOrEditingATicketEndsTheAssignment() throws InterruptedException {
     try (var group = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(group, IDLE);
-      try (var ada = Coordination.connect(service);
-          var bo = Coordination.connect(service)) {
-        var printers = bo.members(PRINTERS, Codec.utf8());
-        var old = ada.members(PRINTERS, Codec.utf8()).register(ADDRESS);
-        var path = bo.node(old.path(), Codec.utf8());
+      try (var alice = Coordination.connect(service);
+          var bob = Coordination.connect(service)) {
+        var printers = bob.members(PRINTERS, Codec.utf8());
+        var old = alice.members(PRINTERS, Codec.utf8()).register(ADDRESS);
+        var path = bob.node(old.path(), Codec.utf8());
         var display = new PrinterDirectory(printers, 31, Map.of(old.version(), 47L));
 
         try (old) {
@@ -148,8 +148,8 @@ final class ProbePrinterTest {
   void adaLeavesWhileTheListIsOnItsWay() throws InterruptedException {
     try (var group = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(group, IDLE);
-      try (var ada = Coordination.connect(service);
-          var old = ada.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
+      try (var alice = Coordination.connect(service);
+          var old = alice.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
         var leave = new AtomicBoolean();
         Coordination.Endpoint delayed =
             (request, timeout) -> {
@@ -161,9 +161,9 @@ final class ProbePrinterTest {
               return reply;
             };
 
-        try (var bo = Coordination.connect(delayed, group::nowMillis);
-            var next = bo.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
-          var printers = bo.members(PRINTERS, Codec.utf8());
+        try (var bob = Coordination.connect(delayed, group::nowMillis);
+            var next = bob.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
+          var printers = bob.members(PRINTERS, Codec.utf8());
           var assignments = new HashMap<>(Map.of(old.version(), 47L, next.version(), 88L));
           var display = new PrinterDirectory(printers, 31, assignments);
           assignments.clear();
@@ -192,9 +192,9 @@ final class ProbePrinterTest {
   void warningAgeUsesTheDetectorsUnsignedClock() throws InterruptedException {
     try (var group = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(group, IDLE);
-      try (var bo = Coordination.connect(service);
-          var ticket = bo.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
-        var printers = bo.members(PRINTERS, Codec.utf8());
+      try (var bob = Coordination.connect(service);
+          var ticket = bob.members(PRINTERS, Codec.utf8()).register(ADDRESS)) {
+        var printers = bob.members(PRINTERS, Codec.utf8());
         var display = new PrinterDirectory(printers, 31, Map.of(ticket.version(), 88L));
         display.observe(new Step.View(31, new Report(88, 0, Health.SUSPECT), 0));
         assertTrue(display.list(() -> Long.MIN_VALUE).getFirst().warning().isEmpty());
@@ -223,21 +223,21 @@ final class ProbePrinterTest {
 
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
-  void thePrinterKeepsAdasFenceUntilBoInstallsHis() throws InterruptedException {
+  void thePrinterKeepsAlicesFenceUntilBobInstallsHis() throws InterruptedException {
     var clock = new ProbeClock(new SimulatedNetwork());
     try (var group = PLAN.openOn(clock.network(), Tree.stateMachine())) {
       var service = Coordination.serve(group, IDLE);
-      try (var ada = Coordination.connect(service);
-          var bo = Coordination.connect(service);
-          var old = ada.members(PRINTERS, Codec.utf8()).register(ADDRESS);
-          var first = ada.fencedLock(LOCK).acquire(IDLE);
-          var next = bo.members(PRINTERS, Codec.utf8()).register(ADDRESS);
+      try (var alice = Coordination.connect(service);
+          var bob = Coordination.connect(service);
+          var old = alice.members(PRINTERS, Codec.utf8()).register(ADDRESS);
+          var first = alice.fencedLock(LOCK).acquire(IDLE);
+          var next = bob.members(PRINTERS, Codec.utf8()).register(ADDRESS);
           var press = Coordination.connect(service)) {
-        var printers = bo.members(PRINTERS, Codec.utf8());
+        var printers = bob.members(PRINTERS, Codec.utf8());
         var display =
             new PrinterDirectory(printers, 31, Map.of(old.version(), 47L, next.version(), 88L));
 
-        // Leave Ada's job in flight across a Raft election and a change of worker.
+        // Leave Alice's job in flight across a Raft election and a change of worker.
         var fence = press.node("/fence", Codec.int64());
         var page = press.node("/page", Codec.utf8());
         assertTrue(fence.create(first.fencingToken()));
@@ -275,28 +275,28 @@ final class ProbePrinterTest {
         clock.advance(IDLE.toMillis());
         service.expireIdleSessions(clock.now());
 
-        var election = bo.election(LOCK);
+        var election = bob.election(LOCK);
         assertEquals(first.version(), election.leader().orElseThrow().version());
         assertThrows(
             RequestTimeoutException.class,
-            () -> bo.fencedLock(LOCK).acquire(Duration.ofMillis(250)));
+            () -> bob.fencedLock(LOCK).acquire(Duration.ofMillis(250)));
         assertTrue(first.isLive());
 
         clock.advance(IDLE.toMillis() / 2);
-        bo.renew();
+        bob.renew();
         press.renew();
         clock.advance(IDLE.toMillis() / 2);
         service.expireIdleSessions(clock.now());
         assertTrue(election.leader().isEmpty());
         assertThrows(IllegalStateException.class, old::isLive);
-        assertEquals(Session.State.EXPIRED, ada.state());
+        assertEquals(Session.State.EXPIRED, alice.state());
 
         var remaining = display.list(clock::now);
         assertEquals(1, remaining.size());
         assertEquals(next.version(), remaining.getFirst().printer().version());
         assertTrue(remaining.getFirst().warning().isEmpty());
 
-        try (var second = bo.fencedLock(LOCK).acquire(IDLE)) {
+        try (var second = bob.fencedLock(LOCK).acquire(IDLE)) {
           assertTrue(second.fencingToken() > installed.value());
           assertEquals(second.version(), election.leader().orElseThrow().version());
 

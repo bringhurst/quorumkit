@@ -37,10 +37,10 @@ import org.quorumkit.swim.Swim;
 @EnabledIfSystemProperty(named = "quorumkit.transport", matches = "true")
 class AddressTest {
   private static final Duration WAIT = Duration.ofSeconds(5);
-  private static final String PROBES = "shop probes";
+  private static final String PROBES = "registry probes";
   private static final Swim SETTINGS = new Swim(3, 10, 50, 3, 2);
 
-  private record Desks(TlsPeer a, TlsPeer c, TlsPeer d, OrderBook orders) {}
+  private record Desks(TlsPeer a, TlsPeer c, TlsPeer d, PermitCount permits) {}
 
   private static TlsPeer node(TlsPeer desk, long id) {
     return new TlsPeer(Long.toUnsignedString(id), desk.keys(), desk.certificate(), desk.port());
@@ -58,8 +58,8 @@ class AddressTest {
       var d = TlsPeer.create(keys, "d", "d", shared.getLocalPort());
       assertEquals(c.port(), d.port());
 
-      var orders = new OrderBook(home.resolve("stores"), a, b, c, d, moved.getLocalPort());
-      return new Desks(node(a, 31), node(c, 47), node(d, 88), orders);
+      var permits = new PermitCount(home.resolve("stores"), a, b, c, d, moved.getLocalPort());
+      return new Desks(node(a, 31), node(c, 47), node(d, 88), permits);
     }
   }
 
@@ -165,23 +165,23 @@ class AddressTest {
 
   @Test
   void onlyCMayReopenItsStore(@TempDir Path home) throws Exception {
-    var orders = desks(home).orders();
-    var receipts = orders.firstShift();
+    var permits = desks(home).permits();
+    var receipts = permits.firstShift();
 
-    orders.reopen(receipts);
+    permits.reopen(receipts);
   }
 
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void anAckKeepsItsSenderAcrossAChangeOfAddress(@TempDir Path home) throws Exception {
     var keys = desks(home);
-    var orders = keys.orders();
-    var receipts = orders.firstShift();
+    var permits = keys.permits();
+    var receipts = permits.firstShift();
 
     TlsPeer.enroll(keys.a(), keys.c());
     handoff(keys);
 
-    orders.reopen(receipts);
+    permits.reopen(receipts);
   }
 
   private static void handoff(Desks keys) throws Exception {

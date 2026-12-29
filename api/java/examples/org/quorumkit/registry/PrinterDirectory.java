@@ -25,7 +25,7 @@ public final class PrinterDirectory {
   /// Date each warning on the observer's clock so the display can discard stale reports.
   public record Warning(Step.View view, Duration age) {}
 
-  /// A registered printer can appear before the shop assigns its node ID.
+  /// A registered printer can appear before Alice assigns its node ID.
   public record Entry(Versioned<String> printer, OptionalLong node, Optional<Warning> warning) {}
 
   private final Members<String> printers;

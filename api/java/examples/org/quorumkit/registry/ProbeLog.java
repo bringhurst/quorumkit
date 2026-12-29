@@ -12,7 +12,7 @@ import org.quorumkit.registry.Placement.Report;
 import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Step;
 
-/// A misses C and tells B. How many witnesses does the shop have? Count only A until B runs its own
+/// A misses C and tells B. How many witnesses can Alice count? Count only A until B runs its own
 /// probe. A reply ends that observer's run of misses. A new incarnation ends every run for C. See
 /// SWIM §§3.1 and 4.2.
 ///
