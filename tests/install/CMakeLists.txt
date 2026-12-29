@@ -19,6 +19,9 @@ check_guide(vote c/examples/raft/vote.c raft/vote.md)
 check_guide(correction_c c/examples/raft/correction.c api/c.md)
 check_guide(correction_cpp cpp/examples/raft/correction.cpp tutorials/first-replica.md)
 
+add_test(NAME installed_check_log COMMAND "${CMAKE_COMMAND}"
+  "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_log.cmake")
+
 add_executable(installed_history_c ../c/history/log.c)
 target_compile_features(installed_history_c PRIVATE c_std_11)
 target_link_libraries(installed_history_c PRIVATE QuorumKit::HistoryC)

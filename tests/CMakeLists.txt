@@ -6,6 +6,10 @@ add_subdirectory(../api/cpp quorumkit-native)
 add_subdirectory(support)
 find_package(Threads REQUIRED)
 
+add_subdirectory(../tools tools)
+add_test(NAME check_log COMMAND "${CMAKE_COMMAND}"
+  "-DCHECKER=$<TARGET_FILE:quorumkit-check-log>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_log.cmake")
+
 add_executable(history_c c/history/log.c)
 target_compile_features(history_c PRIVATE c_std_11)
 target_compile_options(history_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)

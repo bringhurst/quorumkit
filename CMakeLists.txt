@@ -32,6 +32,7 @@ endif()
 
 add_subdirectory(api/c)
 add_subdirectory(api/cpp)
+add_subdirectory(tools)
 
 if(QUORUMKIT_BUILD_TRANSPORT)
   add_subdirectory(api/cpp/src/transport)
