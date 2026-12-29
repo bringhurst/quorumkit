@@ -163,6 +163,31 @@ impl Handle {
         Ok(view)
     }
 
+    pub fn leadership(&self) -> Result<(Option<String>, bool), PeerError> {
+        let mut leader = ptr::null();
+        let mut transferring = false;
+
+        // SAFETY: The outputs are local. The voter owns any returned name
+        // until its next event, which needs a mutable borrow of this handle.
+        unsafe {
+            check(quorumkit_raft_peer_leadership(
+                self.0.as_ptr(),
+                &mut leader,
+                &mut transferring,
+            ))?;
+
+            let name = if leader.is_null() {
+                None
+            } else {
+                let name = CStr::from_ptr(leader)
+                    .to_str()
+                    .map_err(|_| PeerError::Invalid)?;
+                Some(name.to_owned())
+            };
+            Ok((name, transferring))
+        }
+    }
+
     pub fn next(&mut self) -> Result<Option<Effect<'_>>, PeerError> {
         let mut output = std::mem::MaybeUninit::uninit();
 
@@ -247,6 +272,13 @@ impl Handle {
             )
         })?;
         Ok(position)
+    }
+
+    pub fn transfer_to(&mut self, now: u64, term: u64, target: &str) -> Result<(), PeerError> {
+        let target = name(target)?;
+
+        // SAFETY: The open peer borrows the target name for this call.
+        check(unsafe { quorumkit_raft_peer_transfer(self.0.as_ptr(), now, term, target.as_ptr()) })
     }
 
     pub fn begin_read(&mut self, now: u64, term: u64) -> Result<QuorumRead, PeerError> {
@@ -350,6 +382,17 @@ unsafe extern "C" {
     ) -> c_int;
     fn quorumkit_raft_peer_close(handle: *mut c_void);
     fn quorumkit_raft_peer_inspect(handle: *mut c_void, view: *mut View) -> c_int;
+    fn quorumkit_raft_peer_leadership(
+        handle: *mut c_void,
+        leader: *mut *const c_char,
+        transferring: *mut bool,
+    ) -> c_int;
+    fn quorumkit_raft_peer_transfer(
+        handle: *mut c_void,
+        now: u64,
+        term: u64,
+        target: *const c_char,
+    ) -> c_int;
     fn quorumkit_raft_peer_next(handle: *mut c_void, out: *mut Output) -> c_int;
     fn quorumkit_raft_peer_connect(
         handle: *mut c_void,

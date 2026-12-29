@@ -254,13 +254,81 @@ fn an_error_or_panic_closes_only_the_failed_voter() -> Result<(), PeerError> {
 }
 
 fn round(a: &mut Peer<Sign>, b: &mut Peer<Sign>, now: Instant) -> Result<(), PeerError> {
-    let calls = a.take_requests()?;
+    send_one(a, "a", b, "b", now)
+}
+
+fn send_one(
+    from: &mut Peer<Sign>,
+    sender: &str,
+    to: &mut Peer<Sign>,
+    target: &str,
+    now: Instant,
+) -> Result<(), PeerError> {
+    let calls = from.take_requests()?;
     assert_eq!(calls.len(), 1);
     let call = &calls[0];
-    assert_eq!(call.destination, "b");
+    assert_eq!(call.destination, target);
 
-    let reply = b.receive(now, "a", &call.data)?;
-    a.complete(now, "b", call.ticket, &reply)
+    let reply = to.receive(now, sender, &call.data)?;
+    from.complete(now, target, call.ticket, &reply)
+}
+
+#[test]
+fn a_transfer_back_does_not_revive_the_first_term() -> Result<(), PeerError> {
+    let registry = Registry::new();
+    let start = Instant::now();
+    let mut a = registry.create("a", &["a", "b"], start)?;
+    let mut b = registry.create("b", &["a", "b"], start)?;
+    assert!(a.status()?.known_leader.is_none());
+
+    let now = a.status()?.deadline;
+    a.tick(now)?;
+    for _ in 0..3 {
+        round(&mut a, &mut b, now)?;
+    }
+
+    let first = a.status()?;
+    assert_eq!(first.known_leader.as_deref(), Some("a"));
+    assert!(matches!(
+        a.transfer_to(now, first.term - 1, "b"),
+        Err(PeerError::NotLeader)
+    ));
+    assert!(matches!(
+        a.transfer_to(now, first.term, "a"),
+        Err(PeerError::Invalid)
+    ));
+    assert!(matches!(
+        a.transfer_to(now, first.term, "b\0c"),
+        Err(PeerError::Invalid)
+    ));
+
+    // The handoff goes to B. Its vote request and opening entry go to A.
+    a.transfer_to(now, first.term, "b")?;
+    assert!(a.status()?.transferring);
+    assert!(matches!(
+        a.propose(now, first.term, b"Steve"),
+        Err(PeerError::Busy)
+    ));
+    round(&mut a, &mut b, now)?;
+    send_one(&mut b, "b", &mut a, "a", now)?;
+    send_one(&mut b, "b", &mut a, "a", now)?;
+
+    let second = a.status()?;
+    assert_eq!(second.known_leader.as_deref(), Some("b"));
+    assert!(!second.transferring && second.term > first.term);
+    b.transfer_to(now, second.term, "a")?;
+    send_one(&mut b, "b", &mut a, "a", now)?;
+    round(&mut a, &mut b, now)?;
+    round(&mut a, &mut b, now)?;
+
+    let current = a.status()?;
+    assert!(current.leader_ready && current.term > second.term);
+    assert!(matches!(
+        a.propose(now, first.term, b"Steve"),
+        Err(PeerError::NotLeader)
+    ));
+    assert_eq!(a.propose(now, current.term, b"Steve")?.index, 4);
+    Ok(())
 }
 
 #[test]
