@@ -6,6 +6,12 @@ add_subdirectory(../api/cpp quorumkit-native)
 add_subdirectory(support)
 find_package(Threads REQUIRED)
 
+add_executable(sharding_c c/sharding/ring.c)
+target_compile_features(sharding_c PRIVATE c_std_11)
+target_compile_options(sharding_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(sharding_c PRIVATE QuorumKit::ShardingC)
+add_test(NAME sharding_c COMMAND sharding_c)
+
 add_executable(sharding_lookup ../api/cpp/examples/sharding/lookup.cpp)
 target_compile_features(sharding_lookup PRIVATE cxx_std_20)
 target_compile_options(sharding_lookup PRIVATE -Wall -Wextra -Werror)

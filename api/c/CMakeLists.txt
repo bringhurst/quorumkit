@@ -34,8 +34,8 @@ file(CREATE_LINK "${quorumkit_root}/lean" "${lean_workspace}/lean" SYMBOLIC)
 file(GLOB_RECURSE lean_sources CONFIGURE_DEPENDS "${quorumkit_root}/lean/QuorumKit/*.lean")
 list(APPEND lean_sources "${quorumkit_root}/lean/QuorumKit.lean")
 
-set(lean_targets "")
-set(protocols Abd Paxos FastPaxos RingPaxos Raft)
+set(lean_targets ShardingNative)
+set(protocols Abd Paxos FastPaxos RingPaxos Raft Sharding)
 
 if(QUORUMKIT_BUILD_BPCON)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
@@ -76,6 +76,7 @@ add_library(quorumkit_native SHARED
   src/paxos/fast.c
   src/paxos/ring.c
   src/raft/replica.c
+  src/sharding/ring.c
 )
 add_dependencies(quorumkit_native quorumkit_lean_build)
 set_target_properties(quorumkit_native PROPERTIES
