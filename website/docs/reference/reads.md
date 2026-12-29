@@ -15,7 +15,7 @@ committed through the new leader.
 
 Check `GetView` on each leader before the north office takes another
 tick. Each points to itself. Which one can answer a read that started
-**after** Bob got his receipt?
+**after** the leader confirmed Bob's write?
 
 Here are three ways to keep the old leader from answering Steve.
 In each case, once the check succeeds, **read the application on the
@@ -136,6 +136,7 @@ applied log from an index (starting at 1) for the next data entry. A
 compacted index gives `result_out_of_range` and an empty range gives
 an empty result. On A it might find Steve. That tells us what was in
 the log at one point. For today's name we still need a read check.
-For the outcome of Alice's request we need [her receipt](../recipes/versioned-value.md).
+To find out what happened to Alice's request, look up the
+[saved result](../recipes/versioned-value.md).
 
 [promotion]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_reads_smoke.cpp

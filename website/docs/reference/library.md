@@ -66,14 +66,14 @@ Alice wants to correct file 1042. Once the leader is ready, give
 
 Until the entry commits, a new leader might replace the proposal.
 Even a failed call can leave a write behind. If Alice asks again, use a
-[saved receipt](../recipes/versioned-value.md) to tell her what happened.
+[saved result](../recipes/versioned-value.md) to tell her what happened.
 
 Callbacks and ordinary storage calls run on the driver thread. Never
 throw or call back into the driver from either one.
 
 ## Linearizable reads
 
-Alice's receipt tells her which name she replaced. What does the file
+The reply tells Alice which name she replaced. What does the file
 say **now**? `GetView` shows the local role, term, known leader,
 voters, snapshot, commit, apply, and leader-side replication progress.
 A might have lost an election without hearing about it. Use a

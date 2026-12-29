@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-// The front desk saved Steve. Can it issue a receipt yet? Apply the
+// The front desk saved Steve. Can it reply to Alice yet? Apply the
 // command when the driver reports the commit. Saving the entry and
 // learning the commit can take separate calls (Raft, section 5.3).
 typedef struct quorumkit_raft_peer quorumkit_raft_peer;
@@ -151,7 +151,7 @@ quorumkit_raft_peer_result quorumkit_raft_peer_remove_voter(quorumkit_raft_peer*
 
 // Keep driving the peer while PENDING. OK names the final applied entry.
 // Copy the group before close. The next admitted change replaces this
-// receipt. On UNKNOWN or a caller timeout, read membership on the current
+// result. On UNKNOWN or a caller timeout, read membership on the current
 // leader before taking further action. Stopping the wait leaves Raft running.
 quorumkit_raft_peer_result quorumkit_raft_peer_check_change(quorumkit_raft_peer* peer,
                                                             quorumkit_raft_voter_change change,

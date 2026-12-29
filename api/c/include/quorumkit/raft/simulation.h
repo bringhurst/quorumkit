@@ -70,7 +70,7 @@ quorumkit_raft_sim_status quorumkit_raft_sim_submit(quorumkit_raft_simulation* s
 quorumkit_raft_sim_status quorumkit_raft_sim_read_with_quorum(quorumkit_raft_simulation* sim,
                                                               quorumkit_raft_sim_peer leader, uint64_t timeout_ms);
 
-// Wait for a peer to apply through an earlier receipt. Its state may
+// Wait for a peer to apply through a log position. Its state may
 // include later commands. This call makes no freshness check.
 quorumkit_raft_sim_status quorumkit_raft_sim_read_at_least(quorumkit_raft_simulation* sim, quorumkit_raft_sim_peer peer,
                                                            quorumkit_raft_sim_position position, uint64_t timeout_ms);

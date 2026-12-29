@@ -6,7 +6,7 @@
 #include "../../simulation/network.hpp"
 #include "schedule.hpp"
 
-// Alice has a position in the log. Can the Registry give her a receipt?
+// Alice has a position in the log. Can the Registry confirm her correction?
 // Wait for the driver to apply that term and index, then let the host
 // match the command to its own result. A deadline can pass between the
 // local append and the first reply. Never resubmit that command here.
