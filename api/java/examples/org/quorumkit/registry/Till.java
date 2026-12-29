@@ -11,9 +11,9 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.machine.Transition;
 
-/// Ada spends a dollar from the club's $100 account. Her receipt gets lost. Bo spends another
-/// dollar. What balance should Ada see when she tries again? Keep every sale for the life of this
-/// account. Even a full book has only 100 entries. See Ongaro's dissertation, section 6.3.
+/// Alice and Bob each file request 7 for a certified copy. Both fees come out of the same $100
+/// fund. Alice loses her receipt. Should her next copy show $99 or $98? Keep all 100 receipts for
+/// the life of the fund. See Ongaro's dissertation, section 6.3.
 @NullMarked
 public final class Till {
   private static final int CREDIT = 100;
@@ -25,14 +25,14 @@ public final class Till {
     this.book = List.copyOf(book);
   }
 
-  /// A customer keeps the same order number and spelling across attempts.
+  /// The number belongs to one applicant. Keep the spelling and number across attempts.
   @NullMarked
-  public record Order(String customer, long number, String name) {
-    public Order {
+  public record Request(String applicant, long number, String name) {
+    public Request {
       if (number <= 0) {
-        throw new IllegalArgumentException("Start order numbers at one");
+        throw new IllegalArgumentException("Start request numbers at one");
       }
-      checkName(customer);
+      checkName(applicant);
       checkName(name);
     }
 
@@ -45,20 +45,20 @@ public final class Till {
       }
     }
 
-    private boolean sameNumber(Order other) {
-      return number == other.number && customer.equals(other.customer);
+    private boolean sameNumber(Request other) {
+      return number == other.number && applicant.equals(other.applicant);
     }
   }
 
-  /// The till answers after it applies the order, including on a retry.
+  /// The till answers after it applies the request, including on a retry.
   @NullMarked
   public sealed interface Result permits Receipt, Refusal {}
 
-  /// The balance on the day of the sale. A duplicate gets a copy of this receipt.
+  /// The balance just after this charge. A duplicate gets a copy of this receipt.
   @NullMarked
-  public record Receipt(Order order, int balance) implements Result {}
+  public record Receipt(Request request, int balance) implements Result {}
 
-  /// The order reused a number with a new spelling or the club spent its last dollar.
+  /// The request reused a number with a new spelling or the fund ran out.
   @NullMarked
   public enum Refusal implements Result {
     NUMBER_IN_USE,
@@ -69,16 +69,17 @@ public final class Till {
     return CREDIT - book.size();
   }
 
-  public static StateMachine<Till, Order, Result> machine() {
+  public static StateMachine<Till, Request, Result> machine() {
     return StateMachine.returningCustomResult(
-            new Till(List.of()), Codec.of(Till::encode, Till::decode), Till::sell)
+            new Till(List.of()), Codec.of(Till::encode, Till::decode), Till::charge)
         .snapshotsWith(Codec.of(Till::snapshot, Till::restore));
   }
 
-  private Transition<Till, Result> sell(Order order) {
+  private Transition<Till, Result> charge(Request request) {
+    // Even after the last dollar goes, Alice can ask for the receipt we already issued.
     for (var receipt : book) {
-      if (receipt.order().sameNumber(order)) {
-        Result result = receipt.order().equals(order) ? receipt : Refusal.NUMBER_IN_USE;
+      if (receipt.request().sameNumber(request)) {
+        Result result = receipt.request().equals(request) ? receipt : Refusal.NUMBER_IN_USE;
         return new Transition<>(this, result);
       }
     }
@@ -87,31 +88,32 @@ public final class Till {
       return new Transition<>(this, Refusal.OUT_OF_CREDIT);
     }
 
-    var receipt = new Receipt(order, balance() - 1);
-    var sales = new ArrayList<>(book);
-    sales.add(receipt);
-    return new Transition<>(new Till(sales), receipt);
+    var receipt = new Receipt(request, balance() - 1);
+    // Each replica starts from the same state. Leave the previous book untouched.
+    var receipts = new ArrayList<>(book);
+    receipts.add(receipt);
+    return new Transition<>(new Till(receipts), receipt);
   }
 
-  // One byte each for the format and both lengths. The longest order takes 521 bytes.
-  private static byte[] encode(Order order) {
-    var customer = order.customer().getBytes(UTF_8);
-    var name = order.name().getBytes(UTF_8);
-    var out = ByteBuffer.allocate(3 + customer.length + Long.BYTES + name.length);
-    out.put((byte) FORMAT).put((byte) customer.length).put(customer).putLong(order.number());
+  // One byte each for the format and both lengths. The longest request takes 521 bytes.
+  private static byte[] encode(Request request) {
+    var applicant = request.applicant().getBytes(UTF_8);
+    var name = request.name().getBytes(UTF_8);
+    var out = ByteBuffer.allocate(3 + applicant.length + Long.BYTES + name.length);
+    out.put((byte) FORMAT).put((byte) applicant.length).put(applicant).putLong(request.number());
     return out.put((byte) name.length).put(name).array();
   }
 
-  private static Order decode(byte[] bytes) {
+  private static Request decode(byte[] bytes) {
     var input = ByteBuffer.wrap(bytes);
-    var order = readOrder(input);
+    var request = readRequest(input);
     checkEnd(input);
-    return order;
+    return request;
   }
 
-  private static Order readOrder(ByteBuffer input) {
+  private static Request readRequest(ByteBuffer input) {
     checkFormat(input);
-    return new Order(readName(input), input.getLong(), readName(input));
+    return new Request(readName(input), input.getLong(), readName(input));
   }
 
   private static String readName(ByteBuffer input) {
@@ -124,15 +126,15 @@ public final class Till {
     }
   }
 
-  // Save each original result with the order. A new owner can answer a retry without charging
-  // the club again or asking the printer what came out before the power cut.
+  // Save each original result with the request. A new owner can answer a retry without charging
+  // the fund again or asking the printer what came out before the power cut.
   private byte[] snapshot() {
-    var orders = book.stream().map(receipt -> encode(receipt.order())).toList();
-    int size = orders.stream().mapToInt(bytes -> bytes.length + Integer.BYTES).sum();
+    var requests = book.stream().map(receipt -> encode(receipt.request())).toList();
+    int size = requests.stream().mapToInt(bytes -> bytes.length + Integer.BYTES).sum();
     var out = ByteBuffer.allocate(2 + size);
     out.put((byte) FORMAT).put((byte) book.size());
     for (int i = 0; i < book.size(); i++) {
-      out.put(orders.get(i)).putInt(book.get(i).balance());
+      out.put(requests.get(i)).putInt(book.get(i).balance());
     }
     return out.array();
   }
@@ -141,19 +143,20 @@ public final class Till {
     var input = ByteBuffer.wrap(bytes);
     checkFormat(input);
     int count = Byte.toUnsignedInt(input.get());
-    var sales = new ArrayList<Receipt>();
+    var receipts = new ArrayList<Receipt>();
     for (int i = 0; i < count; i++) {
-      var order = readOrder(input);
+      var request = readRequest(input);
       int balance = input.getInt();
+      // A valid book spends one dollar per entry and never charges a ticket twice.
       if (balance < 0
           || balance != CREDIT - i - 1
-          || sales.stream().anyMatch(sale -> order.sameNumber(sale.order()))) {
+          || receipts.stream().anyMatch(receipt -> request.sameNumber(receipt.request()))) {
         throw new IllegalArgumentException("Invalid receipt book");
       }
-      sales.add(new Receipt(order, balance));
+      receipts.add(new Receipt(request, balance));
     }
     checkEnd(input);
-    return new Till(sales);
+    return new Till(receipts);
   }
 
   private static void checkFormat(ByteBuffer input) {

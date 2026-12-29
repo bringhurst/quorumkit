@@ -1,20 +1,21 @@
 ---
-sidebar_label: 'Java: Retry a sale'
+sidebar_label: 'Java: Retry a charge'
 ---
 
-# Can we charge Ada twice?
+# Can we charge Alice twice?
 
-The astronomy club puts $100 on the counter. Each member can spend a
-dollar to name the Moon. Ada buys *Steve*. The cashier loses power
-[before Ada gets her receipt](./lost-receipt.md). Bo buys *Shirley*.
-Ada tries again. How much money does the club have left? What balance
-should Ada see on her receipt?
+The National Goose Registry has set aside $100 for certified copies.
+Each copy costs $1. Alice files request 7 for Steve. The lights go out
+[before she gets her receipt](./lost-receipt.md).
 
-Ask Ada to keep her order number. She gives the next cashier the same
-three things: her name, number 7 and *Steve*. Bo has a number 7 too.
+Bob files request 7 for Shirley. He gets his copy.
 
-Save this as `Copy.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
-as before. The second JAR contains the shop's [Till][till].
+Alice files request 7 for Steve again. What balance belongs on her
+receipt? How much money is left in the fund?
+
+Write down both answers. Save this as `Copy.java` in `api/java/`.
+Use the [Java build tools](./first-order.md#open-for-business). The
+examples JAR contains the Registry's [Till][till].
 
 ```sh
 ./gradlew build
@@ -27,73 +28,85 @@ import java.io.IOException;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
 import org.quorumkit.registry.Till;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
+import org.quorumkit.registry.Till.Request;
 
 void main() throws IOException {
-  var ada = new Order("Ada", 7, "Steve");
-  var bo = new Order("Bo", 7, "Shirley");
+  var alice = new Request("Alice", 7, "Steve");
+  var bob = new Request("Bob", 7, "Shirley");
 
-  try (var shop = new Simulation<>(Paxos.majority("club", 3), 42, Till.machine())) {
-    shop.prepare(0);
-    shop.drain();
-    IO.println("First slot: " + shop.submit(0, ada));
-    shop.deliverNext();
-    shop.crash(0);
+  try (var book = new Simulation<>(Paxos.majority("fees", 3), 42, Till.machine())) {
+    book.prepare(0);
+    book.drain();
 
-    shop.prepare(2);
-    shop.drain();
-    shop.submit(2, bo);
-    shop.drain();
-    long retry = shop.submit(2, ada);
-    IO.println("Second slot: " + retry);
-    shop.drain();
+    IO.println("Alice filed in slot " + book.submit(0, alice));
+    // One other desk saves the vote. Its reply is still in flight when the lights go out.
+    book.deliverNext();
+    book.crash(0);
 
-    for (var sale : shop.applied(2)) {
-      if (sale.slot() == retry
-          && sale.command().equals(ada)
-          && sale.result() instanceof Receipt copy) {
-        IO.println("Ada's receipt: $" + copy.balance());
+    book.prepare(2);
+    book.drain();
+
+    IO.println("Bob filed in slot " + book.submit(2, bob));
+    book.drain();
+
+    long retry = book.submit(2, alice);
+    IO.println("Alice retried in slot " + retry);
+    book.drain();
+
+    // The last receipt in the book belongs to Bob. Match this call to its own slot.
+    for (var charge : book.applied(2)) {
+      if (charge.slot() == retry
+          && charge.command().equals(alice)
+          && charge.result() instanceof Receipt copy) {
+        IO.println("Alice's receipt: $" + copy.balance());
       }
     }
-    IO.println("In the till: $" + shop.readLocal(2).balance());
+    IO.println("In the fund: $" + book.readLocal(2).balance());
   }
 }
 ```
 
 ```text
-First slot: 1
-Second slot: 3
-Ada's receipt: $99
-In the till: $98
+Alice filed in slot 1
+Bob filed in slot 2
+Alice retried in slot 3
+Alice's receipt: $99
+In the fund: $98
 ```
 
 ## Which number survives a retry?
 
-Slot 1 belongs to the log. Number 7 belongs to Ada. A slot assignment
-can still fall through. Drop both accepts before the crash and Bo can
-get slot 1. Check the order on every applied result before handing it
-to a customer. In a live shop check the results of every step, including
+A slot belongs to the log. A request number belongs to an applicant.
+Alice and Bob may both use 7. The fee book looks up the pair `(Alice, 7)`
+before spending a dollar. It also checks the spelling on the ticket.
+
+Peer 2 recovers Alice's first request in slot 1. Applying it saves
+her $99 receipt with the charge. Bob spends the next dollar in slot 2.
+Slot 3 returns Alice's receipt. That explains how the desk can print
+$99 with only $98 left in the fund.
+
+Try changing the spelling on Alice's retry to *Shirley*. The till
+returns `NUMBER_IN_USE`. The example prints a balance for the fund
+and skips the receipt line. Why?
+
+Now drop both accepts before the crash. Bob can get slot 1. A slot
+assignment alone promises no result. Match the command and slot on
+each applied result. With a live voter, check every step, including
 `prepare` and `receive`.
 
-In this run the next leader recovers Ada's order. Slot 1 debits the
-account and saves the order and its result together. Slot 2 charges Bo.
-Slot 3 looks up Ada's number, checks the spelling and hands back the
-original result. Try changing the spelling to *Shirley* on the retry.
-The till returns `NUMBER_IN_USE` and leaves the money alone.
-
-The club makes one deposit. Its book has room for all 100 sales. Keep
-those receipts for the life of the account, even after the last dollar
-is gone. Replaying the book never calls a printer. A printer needs its
-own record of the customer and order numbers it has printed.
+The fund gets one deposit. All 100 receipts fit in the book. Keep them
+even after the last dollar goes. Replaying the log must never start the
+printer. [Follow Alice's ticket to the tray](./checkout.md) to see where
+the printer checks for duplicates.
 
 ## What survives a restart?
 
 This Paxos peer replays the log. A new group can [save the till](./checkpoint.md)
 with a checkpoint. Raft can [save a snapshot](./restart.md) with the same
-rule. Each copy carries every order and the balance at the time of sale.
+rule. Each copy carries every request and the balance after each charge.
 [Run the recovery tests][tests] and look for
-Ada's $99 after Bo has spent another dollar. See [Ongaro's dissertation,
+Alice's $99 after Bob has spent another dollar. See [Ongaro's dissertation,
 section 6.3][clients] for the cost of keeping old answers.
 
 [till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Till.java

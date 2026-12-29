@@ -1,13 +1,15 @@
 ---
 sidebar_label: 'Java: One rule on two logs'
-description: Run one Java state machine on two independent logs and compare the receipts.
+description: Run one Java fee counter on two logs and compare the receipts.
 ---
 
-# Does closing one till close the shop?
+# Does closing one till stop the other?
 
-The Moon shop has two tills. Each starts at zero. Ada pays three dollars
-at the front desk. Bo pays two at the back. We gave both tills the same
-Java object. Will Bo's receipt say two or five?
+The Registry opens two fee counters with the same Java object. Each
+starts at zero. Alice pays $3 at the front desk. Bob pays $2 at the
+back. Will Bob's receipt say two or five?
+
+Close the back desk. Can the front desk still take another dollar?
 
 [Build the Java library](./first-order.md#open-for-business) and save
 this as `Tills.java` in `api/java/`.
@@ -25,18 +27,19 @@ void main() throws IOException, InterruptedException {
   var backDesk = Paxos.majority("back", 3);
 
   try (var front = frontDesk.open(till)) {
-    var cashier = front.awaitLeader();
-    IO.println(cashier.submit(3L));
+    var leader = front.awaitLeader();
+    IO.println(leader.submit(3L));
 
     try (var back = new org.quorumkit.paxos.Simulation<>(backDesk, 42, till)) {
       back.prepare(0);
       back.drain();
+      // submit gives us a slot. Wait for the voters before reading the total.
       back.submit(0, 2L);
       back.drain();
       IO.println(back.applied(0).getLast().result());
     }
 
-    IO.println(cashier.submit(1L));
+    IO.println(leader.submit(1L));
   }
 }
 ```
@@ -52,20 +55,20 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 4
 ```
 
-`Long::sum` tells a till how to add a sale. Each log starts with its
+`Long::sum` tells a till how to add a fee. Each log starts with its
 own zero. Closing the back desk leaves three dollars in the front till.
 The next dollar brings that total to four.
 
 ## When can we print?
 
-At the front, `submit` waits for Raft to commit the sale and apply it
+At the front, `submit` waits for Raft to commit the fee and apply it
 here. The caller gets the new total.
 
 At the back, the Paxos simulation lets us stop between packets. Try
 printing the number returned by `back.submit`. It's **1**, the slot
-assigned to Bo's order. Look at `back.applied(0)` before the second
+assigned to Bob's payment. Look at `back.applied(0)` before the second
 `drain`. The list is still empty.
 
-We have one order at the back desk, so the last result belongs to Bo.
-A busy shop needs to match the order number too. [Lose a receipt](./lost-receipt.md)
+Only Bob used the back desk. With several callers, match each result
+to its slot and request. [Lose a receipt](./lost-receipt.md)
 to see why a slot alone can't tell you who paid.

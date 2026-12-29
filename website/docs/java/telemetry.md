@@ -3,23 +3,23 @@ sidebar_label: 'Java: OpenTelemetry metrics'
 description: Measure a Java checkout with OpenTelemetry. Count calls, retries and saves, then find out where the deadline went.
 ---
 
-# Did Ada pay twice?
+# Did Alice pay twice?
 
-Ada gives the cashier a ticket. She waits 250 ms for a receipt and
-goes home empty-handed. She tries the same ticket again and gets the
-receipt in 50 ms. How many sales should show up on the chart?
+Alice files request 7 for a certified copy. After 250 ms she gives up.
+Her second attempt takes 50 ms and brings back the receipt. How many
+calls belong on the chart? How many dollars came out of the fund?
 
-Start with the [checkout](./checkout.md). Wrap the sign and order book
+Start with the [checkout](./checkout.md). Wrap the sign and fee book
 with [CheckoutMetrics][calls]. Pass your `OpenTelemetry` instance to the
-constructor. Use `metrics.sign(sign)` and `metrics.orders(orders)` when
-building `Checkout`. The shop owns the meter, the clients and the printer.
+constructor. Use `metrics.sign(sign)` and `metrics.fees(fees)` when
+building `Checkout`. The application owns the meter, the clients and the printer.
 The example uses the OpenTelemetry API. The client JARs have no telemetry
 dependency.
 
 ## Count the calls
 
-Time `submit` on Ada's thread. A recovering voter can apply the same
-order again. A timer inside the state machine would count the replay.
+Time `submit` on Alice's thread. A recovering voter can apply the same
+request again. A timer inside the state machine would count the replay.
 
 | Attempt | `Outcome` | `Calls` | `CallDuration` in seconds |
 | --- | --- | ---: | ---: |
@@ -39,9 +39,9 @@ gives the units and outcomes for C++ and Java. Try [the same thirteen
 calls][thirteen] in both languages. Both readers check the same counts,
 labels and durations.
 
-## Follow a slow order
+## Follow a slow request {#follow-a-slow-order}
 
-Give Ada a second to buy a name and print the receipt. The transport
+Give Alice a second to pay the fee and print the receipt. The transport
 drops the first offer to B and loses B's reply to the next one. How
 much time is left for the printer?
 
@@ -49,11 +49,11 @@ much time is left for the printer?
 Call `batch.packet(bytes, queued)` for each offer and wrap each journal
 write with `batch.save(data.length, () -> disk.save(next, data))`.
 Hand each finished batch to the reporter once. It calls `record` off the
-owner thread. A full batch drops samples. The shop keeps processing
+owner thread. A full batch drops samples. The host keeps processing
 packets and saves.
 
 [Follow three attempts][slow] through one 750 ms call. The printer puts
-the receipt in the tray and misses the remaining 250 ms deadline. Ada
+the receipt in the tray and misses the remaining 250 ms deadline. Alice
 can retry the print with the same ticket. Check the tray and the balance
 in [CheckoutDelayTest][delay].
 
@@ -79,9 +79,9 @@ A collection already underway can finish with its last observation.
 
 Trace a $3 fee with `recorder.trace("registry.charge", () -> replica.submit(3L))`.
 For coordination, pass `recorder.traceExchanges(endpoint)` to `Coordination.connect`.
-Keep names fixed. Leave order IDs, commands, replies and exception
+Keep names fixed. Leave request IDs, commands, replies and exception
 messages out of telemetry. A failed span records the caller's experience.
-The order can still commit.
+The fee can still commit.
 
 ## Run the checks
 
@@ -103,7 +103,7 @@ Which count tells you that the chart missed a save?
 [recorder]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/RegistryTelemetry.java
 [table]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#what-goes-on-the-same-chart
 [thirteen]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#did-ada-pay-twice
-[slow]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#where-did-adas-second-go
+[slow]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#where-did-alices-second-go
 [election]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#plot-one-line-per-peer
 [groups]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#which-voter-won-its-second-election
 [queues]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#can-c-get-a-promise

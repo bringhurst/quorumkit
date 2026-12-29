@@ -12,55 +12,55 @@ import org.quorumkit.raft.RequestTimeoutException;
 import org.quorumkit.registry.Checkout.Book;
 import org.quorumkit.registry.Checkout.Sign;
 import org.quorumkit.registry.Checkout.Submit;
-import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Till.Request;
 import org.quorumkit.registry.Till.Result;
 
-/// Which parts of a sale can the shop change? Bind a book to the actual destination and translate
-/// the two ways a customer can lose a receipt. The shop can borrow either cashier for one call.
+/// Can the same ticket go to Raft or Paxos? Bind it to one fee book. Both protocols can lose the
+/// answer after admitting the request. Tell the caller when the fee may have gone through.
 @NullMarked
 public final class Cashiers {
   private Cashiers() {}
 
-  /// The cashier took the order. Retry with the original ticket to recover its result.
+  /// The cashier took the request. Retry with the original ticket to recover its result.
   @NullMarked
-  public static final class SaleUnknownException extends IOException {
+  public static final class ChargeUnknownException extends IOException {
     private static final long serialVersionUID = 1L;
 
-    SaleUnknownException(Throwable cause) {
-      super("The club may already owe a dollar", cause);
+    ChargeUnknownException(Throwable cause) {
+      super("The fund may already be down a dollar", cause);
     }
   }
 
-  /// The caller stopped waiting after submission. The sale can still complete.
+  /// The caller stopped waiting after submission. The charge can still complete.
   @NullMarked
-  public static final class InterruptedSaleException extends InterruptedException {
+  public static final class InterruptedChargeException extends InterruptedException {
     private static final long serialVersionUID = 1L;
 
-    InterruptedSaleException(InterruptedException cause) {
-      super("Customer left after ordering");
+    InterruptedChargeException(InterruptedException cause) {
+      super("Applicant left after filing");
       initCause(cause);
     }
   }
 
-  public static Book orders(Client<Till, Order, Result> client) {
+  public static Book fees(Client<Till, Request, Result> client) {
     return bind(client.group().group(), client::submit);
   }
 
-  public static Book orders(Operations<Till, Order, Result> replica) {
+  public static Book fees(Operations<Till, Request, Result> replica) {
     return bind(replica.group(), replica::submit);
   }
 
   private static Book bind(String group, Submit submit) {
     return new Book(
         group,
-        (order, time) -> {
+        (request, time) -> {
           try {
-            return submit.submit(order, milliseconds(time));
+            return submit.submit(request, milliseconds(time));
           } catch (org.quorumkit.paxos.OutcomeUnknownException
               | org.quorumkit.raft.OutcomeUnknownException lost) {
-            throw new SaleUnknownException(lost);
+            throw new ChargeUnknownException(lost);
           } catch (InterruptedOrderException | InterruptedWriteException interrupted) {
-            throw new InterruptedSaleException(interrupted);
+            throw new InterruptedChargeException(interrupted);
           } catch (RequestTimeoutException expired) {
             throw timeout(expired);
           }

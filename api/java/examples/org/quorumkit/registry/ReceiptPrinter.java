@@ -11,7 +11,7 @@ import org.quorumkit.registry.Till.Receipt;
 /// would need to honor the same key across its own power cuts.
 @NullMarked
 public final class ReceiptPrinter {
-  private record Key(String group, String customer, long number) {}
+  private record Key(String group, String applicant, long number) {}
 
   private final LinkedHashMap<Key, Receipt> tray = new LinkedHashMap<>();
 
@@ -21,11 +21,11 @@ public final class ReceiptPrinter {
       throw new TimeoutException("No time to print");
     }
 
-    var order = receipt.order();
-    var key = new Key(group, order.customer(), order.number());
+    var request = receipt.request();
+    var key = new Key(group, request.applicant(), request.number());
     var previous = tray.putIfAbsent(key, receipt);
     if (previous != null && !previous.equals(receipt)) {
-      throw new IllegalArgumentException("Two receipts for one order");
+      throw new IllegalArgumentException("Two receipts for one request");
     }
   }
 

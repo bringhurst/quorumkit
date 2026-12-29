@@ -2,16 +2,18 @@
 sidebar_label: 'Java: Save the till'
 ---
 
-# Can we throw away Ada's vote?
+# Can we throw away the vote for Alice's copy?
 
-Ada bought *Steve* in slot 1. Both cashiers have [her receipt](./retry.md).
-They save the till and erase their votes for that slot. Bo buys *Shirley*
-in slot 2. A third cashier opens up after lunch. Which orders should the
-new cashier run? What balance will Ada see if she asks for a copy?
+Alice asks two desks to charge the Registry's $100 fund a dollar for a certified
+copy for Steve. They save the fee book through slot 1 and erase the
+votes that got them there. Bob files for Shirley in slot 2.
 
-Save this as `SavedTill.java` in `api/java/`. The examples JAR holds the shop's
-[Till][till]. Use the [same tools](./first-order.md#open-for-business)
-as before.
+Now the third desk opens for the afternoon. Which requests must it
+replay? Alice would like [her original receipt](./retry.md). Which
+balance will it show?
+
+Save this as `SavedTill.java` in `api/java/`. The examples JAR contains
+[Till][till]. Use the [Java build tools](./first-order.md#open-for-business).
 
 ```sh
 ./gradlew build
@@ -24,69 +26,74 @@ import java.io.IOException;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
 import org.quorumkit.registry.Till;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
+import org.quorumkit.registry.Till.Request;
 
 void main() throws IOException {
-  var club = Paxos.majority("club", 3).withCheckpoints("till/1");
-  var ada = new Order("Ada", 7, "Steve");
-  var bo = new Order("Bo", 7, "Shirley");
+  var fund = Paxos.majority("fees", 3).withCheckpoints("till/1");
+  var alice = new Request("Alice", 7, "Steve");
+  var bob = new Request("Bob", 7, "Shirley");
 
-  try (var shop = new Simulation<>(club, 42, Till.machine())) {
-    shop.crash(2);
-    shop.prepare(0);
-    shop.drain();
-    shop.submit(0, ada);
-    shop.drain();
-    shop.saveCheckpoint(0);
-    shop.saveCheckpoint(1);
+  try (var book = new Simulation<>(fund, 42, Till.machine())) {
+    // The third desk misses the original requests and both checkpoints.
+    book.crash(2);
+    book.prepare(0);
+    book.drain();
+    book.submit(0, alice);
+    book.drain();
 
-    shop.submit(0, bo);
-    shop.drain();
-    shop.restart(2);
-    shop.prepare(2);
-    shop.drain();
-    IO.println("Restored through slot " + shop.status(2).cut());
-    for (var sale : shop.applied(2)) {
-      IO.println("Replayed " + sale.command().customer());
+    book.saveCheckpoint(0);
+    book.saveCheckpoint(1);
+
+    book.submit(0, bob);
+    book.drain();
+
+    // Peer 2 restores the first receipt. Only the second request needs replay.
+    book.restart(2);
+    book.prepare(2);
+    book.drain();
+    IO.println("Restored through slot " + book.status(2).cut());
+    for (var charge : book.applied(2)) {
+      IO.println("Replayed " + charge.command().applicant());
     }
 
-    long retry = shop.submit(2, ada);
-    shop.drain();
-    var sale = shop.applied(2).getLast();
-    if (sale.slot() == retry
-        && sale.command().equals(ada)
-        && sale.result() instanceof Receipt copy) {
-      IO.println("Ada's receipt: $" + copy.balance());
+    long retry = book.submit(2, alice);
+    book.drain();
+    var charge = book.applied(2).getLast();
+    if (charge.slot() == retry
+        && charge.command().equals(alice)
+        && charge.result() instanceof Receipt copy) {
+      IO.println("Alice's receipt: $" + copy.balance());
     }
-    IO.println("In the till: $" + shop.readLocal(2).balance());
+    IO.println("In the fund: $" + book.readLocal(2).balance());
 
-    shop.saveCheckpoint(2);
-    shop.crash(1);
-    shop.restart(1);
-    shop.catchUp(1, 2);
-    shop.drain();
-    IO.println("Back at B: $" + shop.readLocal(1).balance());
+    // B still has the old checkpoint. Ask C how much it can skip on restart.
+    book.saveCheckpoint(2);
+    book.crash(1);
+    book.restart(1);
+    book.catchUp(1, 2);
+    book.drain();
+    IO.println("Back at B: $" + book.readLocal(1).balance());
   }
 }
 ```
 
 ```text
 Restored through slot 1
-Replayed Bo
-Ada's receipt: $99
-In the till: $98
+Replayed Bob
+Alice's receipt: $99
+In the fund: $98
 Back at B: $98
 ```
 
-## Why does Ada's receipt still say $99?
+## Why does Alice's receipt still say $99? {#why-does-adas-receipt-still-say-99}
 
-The **cut** is the last slot in a saved till. Each of the first two
+The **cut** is the last slot included in the saved fee book. Each of the first two
 cashiers offers a checkpoint through slot 1. That copy includes
-Ada's number, order and original receipt. Replaying Bo's sale spends the
-second dollar. The retry uses slot 3 and returns Ada's original receipt.
+Alice's number, request and original receipt. Replaying Bob's charge spends the
+second dollar. The retry uses slot 3 and returns Alice's original receipt.
 
-Try moving both calls to `saveCheckpoint` after Bo's sale. Predict the
+Try moving both calls to `saveCheckpoint` after Bob's charge. Predict the
 cut and the replay lines. Now leave one cashier's copy at slot 1. The
 new cashier counts its own promise and the first one that arrives.
 Which copy wins?
@@ -94,15 +101,15 @@ Which copy wins?
 ## Can B open again without another election?
 
 After B restarts, its saved till still shows $99. C has closed slot 3.
-`shop.catchUp(1, 2)` asks C for the next gap in B's log. C offers its
+`book.catchUp(1, 2)` asks C for the next gap in B's log. C offers its
 till. B saves that copy with its own promise and later votes. It can now
-show the $98 balance. C keeps taking orders.
+show the $98 balance. C keeps taking fees.
 
-Try removing `shop.saveCheckpoint(2)`. C can send B the decisions for
-slots 2 and 3. Check `shop.applied(1)` to see the difference. A leader
+Try removing `book.saveCheckpoint(2)`. C can send B the decisions for
+slots 2 and 3. Check `book.applied(1)` to see the difference. A leader
 can send up to 256 decisions at once. Ask again when there is more to
 learn. A missing reply tells B nothing about the latest balance. Use a
-[read barrier](./balance.md) when the customer needs a fresh answer.
+[read barrier](./balance.md) when the applicant needs a fresh answer.
 
 ## What goes on disk?
 
@@ -113,14 +120,14 @@ can take up to 8 MiB. Choose the format when creating the group. A full
 log leaves the format name empty.
 
 With a [step driver][replica], call `saveCheckpoint()` after applying
-the orders. It closes the slots through `status().delivered()` and
+the requests. It closes the slots through `status().delivered()` and
 returns the new cut. Finish any pending reads first. The driver drops
 read tickets through the cut. A new read needs a new marker.
 
 `Journal.directory(path)` gives Java and C++ the same [files and writer lock](../paxos/power.md#which-file-should-b-trust).
 A checkpoint starts a new base with the current promise and every vote
 above the cut. The next vote appends one batch. After a crash, call
-`club.reopen` with the same directory and machine. `readLocal()`
+`fund.reopen` with the same directory and machine. `readLocal()`
 now starts at the checkpoint. Prepare a fresh ballot to recover the
 suffix. A missing page can stall takeover. `retry()` asks for it again.
 Call `prepare()` for a new quorum if the source goes away.
@@ -137,7 +144,7 @@ once and then losing every copy in the first ballot.
 B promises C a copy through slot 1. A read marker in slot 2 leaves
 the balance alone. B saves the same balance through slot 2 and restarts.
 C asks for a fresh copy. Just then the last page of the first copy
-arrives. Should C start taking orders?
+arrives. Should C start taking fees?
 
 [Follow B from Java to C++ and back][exchange]. The two copies have
 identical bytes. The late page names the old ballot, generation and cut.

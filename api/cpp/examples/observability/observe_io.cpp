@@ -108,8 +108,8 @@ History Sign(HostSamples* samples, int losses) {
   Shop shop{samples};
   Door first(shop);
   Door second(shop, true);
-  const abd::Options options{"sign", 1, 2, 0, "Moon"};
-  auto a = abd::Register::Create({"sign", 0, 2, 0, "Moon"}, first);
+  const abd::Options options{"sign", 1, 2, 0, "Gale"};
+  auto a = abd::Register::Create({"sign", 0, 2, 0, "Gale"}, first);
 
   {
     auto b = abd::Register::Create(options, second);
@@ -205,9 +205,9 @@ void Export(const std::string& rows, const char* prediction) {
   }
 }
 
-// The Java till encodes Ada's ticket in 19 bytes. Give this till an
-// order of the same size. Start counting after the prepare. Lose A's
-// first offer too. How much of Ada's second is left for the printer?
+// The Java till encodes Alice's ticket in 21 bytes. Give this till a
+// request of the same size. Start counting after the prepare. Lose A's
+// first offer too. How much of Alice's second is left for the printer?
 void SlowOrder(const char* prediction) {
   auto reader = std::make_shared<shop::Reader>();
   shop::sdk::MeterProvider provider;
@@ -218,7 +218,7 @@ void SlowOrder(const char* prediction) {
   Tills tills(nullptr);
   tills.host.samples = &samples;
   shop::CheckoutMetrics calls(*meter, [&] { return tills.host.now; });
-  const std::string order = "Ada's ticket: Steve";
+  const std::string order = "Alice's ticket: Steve";
   const auto deadline = tills.host.now + 1s;
 
   const auto answer = calls.Measure(shop::Call::kPaxosSubmit, [&]() -> shop::Answer<std::string> {

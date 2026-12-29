@@ -1,33 +1,37 @@
 ---
 slug: /applications
 sidebar_label: Combining protocols
-description: Run one state machine on Raft and Paxos. Read a name from ABD and save it with the order.
+description: Run one state machine on Raft and Paxos. Read a name from ABD and save it with the request.
 ---
 
 # Combining protocols
 
-Use [ABD](../abd/index.md) for the name on the sign and [Raft](../raft/index.md)
-or [Paxos](../paxos/index.md) for the log of sales. The sign can change
-between the read and the sale. Which name did Ada buy?
+Alice wants a certified copy of the inspection notice. The board says
+Steve when she opens her ticket. By the time her dollar reaches the fee
+book, the board says Shirley. Which name should the printer use?
 
-## Orders and receipts
+Use [ABD](../abd/index.md) for the notice and [Raft](../raft/index.md)
+or [Paxos](../paxos/index.md) for the fee book. Each protocol answers
+one part of the question. The ticket ties the answers together.
+
+## Requests and receipts {#orders-and-receipts}
 
 Start with [one state machine on two logs](../java/two-tills.md).
-Give both tills the same rule for a sale. [Lose Ada's reply](../java/lost-receipt.md)
-on each log and see what the next cashier recovers.
+Give both tills the same rule for a fee. Then [lose a correction receipt](../java/lost-receipt.md)
+on each log and see what the next desk recovers.
 
-Give each order a number. [Save the receipt with the sale](../java/retry.md)
-so a retry can return Ada's original receipt after Bo pays.
-[Check a receipt after the order book moves](../storage/receipts.md).
-Who can accept the next sale?
+Give each request a number. [Save the receipt with the charge](../java/retry.md)
+so a retry can return Alice's original receipt after Bob pays.
+[Check a receipt after the fee book moves](../storage/receipts.md).
+Who can record the next fee?
 
 ## Checkout
 
-[Connect the sign, till and printer](../java/checkout.md). Put the name
-Ada saw on her ticket. Send that same ticket to the till on every try.
-The printer recognizes a repeat by the group, customer and order number.
+[Connect the board, till and printer](../java/checkout.md). Put the name
+Alice saw on her ticket. Send that same ticket to the till on every try.
+The printer recognizes a repeat by the group, applicant and request number.
 
-[Drop a ping to the printer](../java/missed-probes.md). See how the shop
+[Drop a ping to the printer](../java/missed-probes.md). See how the host
 uses SWIM reports to schedule packets and counts the votes that come back.
 Then [cut power to C](../java/power-cut.md). Which group gets the last
 spare disk?

@@ -98,14 +98,16 @@ both tills apply. Only the test keeps the bytes. Give each owner a
 fresh batch when the reporter takes the previous one. Let the reporter
 record each batch once outside the driver and the store.
 
-## Where did Ada's second go?
+## Where did Alice's second go?
 
-Ada has a ticket for Steve and one second to get a printout. The
-printer times out. How long did the sale take?
+Alice has one second to get a certified copy for Steve. The printer
+times out. How long did the fee take?
 
 Run `ctest --test-dir build/observability -V -R '^observe_order$'`.
 [The two voters](observe_io.cpp) have already opened a ballot.
-Start the test clock when Ada submits her 19-byte order.
+Start the clock when Alice submits her 21-byte request. Java writes
+two five-byte names, two lengths, a version and an eight-byte number.
+C++ submits a string of the same length.
 
 | Time (ms) | What happened |
 | ---: | --- |
@@ -114,21 +116,21 @@ Start the test clock when Ada submits her 19-byte order.
 | 375 to 500 | B gets the second offer and saves its vote. The transport drops the reply. |
 | 500 to 750 | A waits again. The third offer reaches B. B answers from disk. |
 | 750 | A announces the decision. Both tills show $99. A gets B's acknowledgment. |
-| 750 to 1,000 | The Java printer puts the receipt in the tray. Ada gets no reply. |
+| 750 to 1,000 | The Java printer puts the receipt in the tray. Alice gets no reply. |
 
 Each save costs 125 ms. Each wait costs 250 ms. The test clock
 charges nothing for delivery or application. The two saves account
 for a quarter second of one successful 750 ms call. Count seven
-offers: three accepts and one decision at 91 bytes each, two votes
-and an acknowledgment at 67 each. That's 565 bytes including the two
-dropped offers. The two journals each get one 131-byte vote.
+offers: three accepts and one decision at 93 bytes each, two votes
+and an acknowledgment at 67 each. That's 573 bytes including the two
+dropped offers. The two journals each get one 133-byte vote.
 
 Both readers check [these seven lines](slow.txt). Run the
 [Java checkout](../../../java/src/test/java/org/quorumkit/registry/CheckoutDelayTest.java)
 from `api/java/` with `./gradlew test --tests org.quorumkit.registry.CheckoutDelayTest`.
-Ada still has her ticket and the till's answer. Try printing again
+Alice still has her ticket and the till's answer. Try printing again
 with the same ticket. The tray holds one receipt and the balance
-stays at $99. Only the shop can check the tray.
+stays at $99. Only the Java example runs the printer.
 
 ## What goes on the same chart?
 

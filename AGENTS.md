@@ -554,8 +554,8 @@ proof connects its rules to the caller's contract.
   choice in `InboxTest` when changing a wire header or packet kind.
   Keep the native decoder responsible for admitting every packet.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
-- `api/java/examples/org/quorumkit/registry/Checkout.java` borrows a sign, a book
-  and a printer. Pass one deadline through all three. Keep protocol imports
+- `api/java/examples/org/quorumkit/registry/Checkout.java` borrows a board, a fee
+  book and a printer. Pass one deadline through all three. Keep protocol imports
   in `Cashiers.java` and check both providers in `CheckoutTest`.
 - `Placement.java` in the same shop plans a drain or repair from saved
   host and group records. Keep probe reports out of Raft. Run `PlacementTest`

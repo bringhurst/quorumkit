@@ -2,18 +2,20 @@
 sidebar_label: 'Java: Open two cashiers'
 ---
 
-# Who answers when A goes home?
+# Who answers when the front desk closes?
 
-Ada hands A order 7. A charges the club a dollar and goes home. Bo asks
-B to ring up another sale. Can B do it alone? Can B find Ada's old
-receipt once A comes back?
+Alice files request 7 for Steve at the front desk. Desk A charges the
+$100 fund a dollar and closes. Bob takes his request for Shirley to B.
+Can B issue a receipt while A is closed? Can it find Alice's receipt
+when A opens again?
 
-Give each cashier a [client]. It keeps serving packets on its own thread
-while a customer waits. Send orders to one cashier at a time. The first
-order there starts a ballot. Further orders can use the same ballot.
+Give each desk a [client]. Its thread serves packets while the caller
+waits. Send requests to one desk at a time. The first starts a ballot.
+Later requests at the same desk can share that ballot.
 
-Save this as `Cashiers.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
-as before. The second JAR contains the [till] and [shop network][network].
+Save this as `Cashiers.java` in `api/java/`. Follow the
+[Java setup](./first-order.md#open-for-business). The examples JAR
+contains the [till] and the [network] that connects both desks.
 
 ```sh
 ./gradlew build
@@ -28,67 +30,68 @@ import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.registry.RegistryNetwork;
 import org.quorumkit.registry.Till;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
+import org.quorumkit.registry.Till.Request;
 
 void main() throws Exception {
-  var shop = Paxos.majority("club", 2);
+  var book = Paxos.majority("fees", 2);
   var counter = new RegistryNetwork();
   var disk = Journal.memory();
-  var ada = new Order("Ada", 7, "Steve");
-  var bo = new Order("Bo", 3, "Shirley");
+  var alice = new Request("Alice", 7, "Steve");
+  var bob = new Request("Bob", 3, "Shirley");
 
-  try (var b = shop.createClient(1, Journal.memory(), Till.machine(), counter)) {
-    try (var a = shop.createClient(0, disk, Till.machine(), counter)) {
-      IO.println(a.submit(ada));
+  try (var b = book.createClient(1, Journal.memory(), Till.machine(), counter)) {
+    try (var a = book.createClient(0, disk, Till.machine(), counter)) {
+      IO.println(a.submit(alice));
     }
 
     try {
-      b.submit(bo, Duration.ofMillis(200));
+      b.submit(bob, Duration.ofMillis(200));
     } catch (TimeoutException expired) {
-      IO.println("Bo's order never started");
+      IO.println("Bob's request never started");
     }
 
-    try (var back = shop.reopenClient(0, disk, Till.machine(), counter)) {
-      IO.println(back.submit(bo));
-      if (b.submit(ada) instanceof Receipt copy) {
-        IO.println("Ada's receipt: $" + copy.balance());
+    // Give A its own journal back. An empty one would forget the vote for Alice.
+    try (var back = book.reopenClient(0, disk, Till.machine(), counter)) {
+      IO.println(back.submit(bob));
+      if (b.submit(alice) instanceof Receipt copy) {
+        IO.println("Alice's receipt: $" + copy.balance());
       }
-      IO.println("In the till: $" + b.readWithQuorum().balance());
+      IO.println("In the fund: $" + b.readWithQuorum().balance());
     }
   }
 }
 ```
 
 ```text
-Receipt[order=Order[customer=Ada, number=7, name=Steve], balance=99]
-Bo's order never started
-Receipt[order=Order[customer=Bo, number=3, name=Shirley], balance=98]
-Ada's receipt: $99
-In the till: $98
+Receipt[request=Request[applicant=Alice, number=7, name=Steve], balance=99]
+Bob's request never started
+Receipt[request=Request[applicant=Bob, number=3, name=Shirley], balance=98]
+Alice's receipt: $99
+In the fund: $98
 ```
 
-## When did the order start?
+## When did the request start? {#when-did-the-order-start}
 
 B needed both promises. A was gone. The deadline expired before B could
-submit Bo's order. Opening A's original store lets the pair work again.
+submit Bob's request. Opening A's original store lets the pair work again.
 A takes a fresh ballot and recovers the log. B later takes over and
-[finds Ada's receipt](./retry.md). The [read marker](./balance.md)
-puts the last question after both sales.
+[finds Alice's receipt](./retry.md). The [read marker](./balance.md)
+puts the last question after both charges.
 
-What if A had already saved its vote for Bo before the line went dead?
-[Drop the reply][test] after B saves the second vote. Bo can leave with
-an `OutcomeUnknownException` and the club can still owe a dollar.
-Keep the same customer, order number and spelling on a retry. The till
-records each sale and its answer together.
+What if A had already saved its vote for Bob before the line went dead?
+[Drop the reply][test] after B saves the second vote. Bob can leave with
+an `OutcomeUnknownException` and the fund can still be down a dollar.
+Keep the same applicant, request number and spelling on a retry. The till
+records each charge and its answer together.
 
-| Result of `submit` | What the customer knows |
+| Result of `submit` | What the applicant knows |
 | --- | --- |
 | `Till.Result` | The till applied the matching command and returned a receipt or refusal. |
-| `TimeoutException` or plain `InterruptedException` | The order never entered the log on this attempt. |
+| `TimeoutException` or plain `InterruptedException` | The request never entered the log on this attempt. |
 | `RejectedExecutionException` | The cashier already has a caller. |
 | `LimitException` | No ballot or slot was available. |
-| `OutcomeUnknownException` or `InterruptedOrderException` | The order may still take effect. |
+| `OutcomeUnknownException` or `InterruptedOrderException` | The request may still take effect. |
 
 Calls allow five seconds by default. Pass a `Duration` to spend the time
 left at checkout. The client preserves the interrupt flag. Closing it
@@ -101,17 +104,17 @@ creating the client. Use the same directory on every restart.
 
 The client waits 50 ms for the first promises. Each new prepare replaces
 the ballot. Double the wait up to five seconds to give late replies a
-chance. Once the order has a slot, retry missing votes and decisions
+chance. Once the request has a slot, retry missing votes and decisions
 in batches of up to 256 slots or 1 MiB, one batch every 50 ms.
 
 ## Who gets the next reply?
 
-B stops in the middle of a disk write. A sends 513 copies of the order.
-C asks B for a promise. When the disk wakes up, how many orders will B
+B stops in the middle of a disk write. A sends 513 copies of the request.
+C asks B for a promise. When the disk wakes up, how many copies will B
 handle before it answers C?
 
 [Stop the disk][test] after B starts saving the first vote. A can fill
-its share of the order queue with 512 more packets. C's request goes
+its share of the slot queue with 512 more packets. C's request goes
 into a separate recovery queue. B finishes the vote, answers C, then
 returns to A's queue. A's old ballot now falls short of B's promise.
 
@@ -138,7 +141,7 @@ pages of 256 votes from each voter in its recovery queue.
 Each new promise or vote appends a batch. A checkpoint or a full
 segment starts a new base. A takeover can save a promise and reissue
 votes in one call. If you implement [Journal.Storage][journal], finish
-each save in order before releasing any packet or applying a command.
+each save in sequence before releasing any packet or applying a command.
 [Follow a vote through a power cut](../paxos/power.md).
 
 A slow disk, two cashiers competing for the ballot or loss of a quorum
