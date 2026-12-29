@@ -6,6 +6,10 @@ Choose a C++20 driver from CMake:
 Include quorumkit/paxos/driver.hpp. Give each voter a DirectoryJournal
 in its own private directory. Use MemoryJournal for simulations.
 
+To compare two committed logs, run tools/quorumkit/quorumkit-check-log
+with one reading per line on standard input. Use --help for the format.
+Link QuorumKit::History in C++ or QuorumKit::HistoryC in C.
+
 For a partition map, link QuorumKit::Sharding and include
 quorumkit/sharding.hpp. The C target is QuorumKit::ShardingC.
 
