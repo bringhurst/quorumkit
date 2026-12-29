@@ -1,16 +1,20 @@
 ---
 sidebar_label: C++
-description: Elect a leader and apply the first order in C++. Run one Raft driver in memory and three in separate processes.
+description: Elect a leader and correct a name in C++. Run one Raft driver in memory and three in separate processes.
 ---
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
 import VoterKeys from '@site/src/components/VoterKeys.mdx'
 import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# C++: Rename the Moon with Raft
+# C++: Correct a Registry entry with Raft
 
-Ada wants to name the Moon Steve. Our shop has one computer, A. To
-accept the order A needs a leader. A is the entire electorate.
+Dave inspected goose 1042. His name went in the box marked “Goose.”
+Alice has the right name, Steve, and one computer on which to fix the
+National Goose Registry.
+
+Before A can take her correction it needs to elect a leader.
+A is the entire electorate.
 
 ## Getting started
 
@@ -19,14 +23,15 @@ accept the order A needs a leader. A is the entire electorate.
 Build the [C++ examples][examples] against that SDK:
 
 ```sh
-cmake -S api/cpp/examples/raft -B build/moon -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
-cmake --build build/moon
+cmake -S api/cpp/examples/raft -B build/registry-cpp -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/registry-cpp
 ```
 
 ## One voter on one machine
 
-In [moon.cpp][moon], open a [Raft driver][driver] and advance the clock to the election.
-We call `Submit` once. Why does the program check for index 2?
+[correction.cpp][correction] opens a [Raft driver][driver] and advances
+the clock to the election. Alice submits one correction. Why does the
+program expect to find it at index 2?
 
 ```cpp
 #include <cstdint>
@@ -42,7 +47,8 @@ We call `Submit` once. Why does the program check for index 2?
 namespace raft = quorumkit::raft;
 
 int main() {
-  std::string sign = "Moon";
+  std::string sign = "Dave";
+
   auto apply = [&](uint64_t, const raft::LogEntry& entry) {
     // The leader opens its term with an entry that leaves the sign alone.
     if (entry.kind == raft::EntryKind::kData) {
@@ -57,7 +63,7 @@ int main() {
   // The driver owns storage. Keep the bytes alive until the driver closes.
   raft::MemoryDisk disk;
   auto storage = std::make_unique<raft::VolatileStorage>(disk);
-  raft::ReplicaConfig config{.group_id = "moon", .local_peer = "a", .initial_voters = {{"a"}, {}}};
+  raft::ReplicaConfig config{.group_id = "registry", .local_peer = "a", .initial_voters = {{"a"}, {}}};
 
   std::error_code error;
   auto driver = raft::Driver::Open(config, {}, std::move(storage), {}, 0, apply, error);
@@ -86,22 +92,23 @@ int main() {
 <span id="run-the-shop"></span>
 
 ```sh
-./build/moon/moon
+./build/registry-cpp/correction_cpp
 ```
 
 ```text
-Before: Moon
+Before: Dave
 After: Steve
 ```
 
 ### Hang on. Two?
 
 `Tick` runs the election. A votes for itself, wins and opens its term
-with a **no-op**. That entry takes index 1. Ada's order takes index 2.
-The callback prints the sign before and after it applies the order.
+with a **no-op**. It takes index 1 and leaves Dave on the sign.
+Alice's correction goes at index 2. As `apply` changes the sign, it
+prints both the name it found and the one it leaves behind.
 
-A can commit an order all by itself. By the time `Submit` returns,
-`apply` has already printed Steve. Try giving `initial_voters` the value
+By the time `Submit` returns, `apply` has already printed Steve.
+How much of that depends on A being the only voter? Give `initial_voters` the value
 `{{"a", "b", "c"}, {}}`. Rebuild and run again. A needs a second vote.
 Nobody has delivered a single message to B or C. The program exits with
 status 1 and prints nothing.
@@ -112,7 +119,8 @@ Give B and C their own copies of [peer.cpp][peer]. Each copy opens a
 [Raft peer][handle] with the same C++ driver and a log on disk.
 `Peer::Create` gives the caller a voter that closes when it goes out of
 scope. `Connect` opens its TLS listener. `Step` waits for a message or
-a timer and applies any new orders. Which process will submit Ada's order?
+a timer and applies newly committed entries. Which process will submit
+Alice's correction?
 
 ```cpp
 #include "quorumkit/raft/peer.hpp"
@@ -133,14 +141,14 @@ int main(int argc, char** argv) try {
     return 1;
   }
 
-  std::string sign = "Moon";
+  std::string sign = "Dave";
   auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
-  auto peer = raft::Peer::Create({"moon", argv[1], argv[2], apply}, {"a", "b", "c"});
 
+  auto peer = raft::Peer::Create({"registry", argv[1], argv[2], apply}, {"a", "b", "c"});
   peer.Connect(argv[3], 500ms);
 
   std::optional<raft::LogPosition> proposal;
-  while (sign == "Moon") {
+  while (sign == "Dave") {
     // A failed start can leave this voter waiting for a majority.
     if (!std::filesystem::exists(argv[4])) {
       return 1;
@@ -170,9 +178,9 @@ int main(int argc, char** argv) try {
 <VoterKeys />
 
 ```sh
-./build/moon/peer_cpp a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
-./build/moon/peer_cpp b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
-./build/moon/peer_cpp c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
+./build/registry-cpp/peer_cpp a "$registry/log-a" "$registry/a" "$registry/running" & a=$!
+./build/registry-cpp/peer_cpp b "$registry/log-b" "$registry/b" "$registry/running" & b=$!
+./build/registry-cpp/peer_cpp c "$registry/log-c" "$registry/c" "$registry/running" & c=$!
 ```
 
 ```text
@@ -181,10 +189,13 @@ b: Steve
 c: Steve
 ```
 
-Any voter can win the election. The ready leader proposes Steve.
-Two voters can commit the order. Each voter calls `apply` when it learns
-the commit. The callback owns the order and moves the name to the sign.
-The 50 ms wait lets each voter check for shutdown as it serves the others.
+Any voter can win. Once the leader is ready, it proposes Steve and
+needs one other voter to save the entry before it can commit. Each voter
+calls `apply` when it learns of the commit. The callback owns the command
+and moves the name to the sign.
+
+Even the first voter to print Steve keeps answering requests. The 50 ms
+wait gives it a chance to notice when you ask it to stop.
 
 <StopVoters />
 
@@ -204,7 +215,7 @@ Keep the driver on one thread and pass it a monotonic clock in milliseconds.
 
 Link `QuorumKit::RaftPeer` for the second example. Create each voter
 once. After a restart, start with a fresh sign and call
-`raft::Peer::Reopen({"moon", local, directory, apply})`. Raft reads the
+`raft::Peer::Reopen({"registry", local, directory, apply})`. Raft reads the
 voters from disk. If you use `Snapshot`, add a `restore` callback after
 `apply` on every open. A failed callback stops the peer and passes the
 exception back to you. Check the failure before reopening the directory.
@@ -220,10 +231,13 @@ to `Receive()` and `Complete()`. A reply leaves `Receive()` after the
 application catches up. Call `Tick()` by `GetStatus().deadline_ms`.
 
 `Propose` gives you a position. Wait for the matching term, index and
-order in `apply` before handing out a receipt. A voter can replay that
-order after a restart. Keep the printer outside the callback. Follow
-[one request around the event loop](../reference/library.md) to see how
-B's vote reaches A.
+command in `apply` before handing out a receipt. A voter can replay that
+command after a restart. Keep the printer outside the callback.
+
+If the leader dies just after printing Alice's receipt, can the voter
+that still lists Dave as a goose [win the election](../raft/index.md)?
+Follow [one request around the event loop](../reference/library.md) to
+see how B's vote reaches A.
 
 Is the printer still answering? [Run a SWIM probe](../swim/cpp.md)
 on your event loop and ask another desk to help.
@@ -232,5 +246,5 @@ on your event loop and ask another desk to help.
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/peer.cpp
 [handle]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/driver.hpp
-[moon]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/moon.cpp
+[correction]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/correction.cpp
 [disk]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/volatile_storage.hpp

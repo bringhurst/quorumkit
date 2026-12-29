@@ -104,12 +104,12 @@ int main(int argc, char** argv) {
   struct Shop shop = {0};
   quorumkit_raft_peer_result result;
   if (reopen) {
-    result = quorumkit_raft_peer_reopen("moon", argv[2], argv[3], Now(), &shop.peer);
+    result = quorumkit_raft_peer_reopen("registry", argv[2], argv[3], Now(), &shop.peer);
   } else if (leader) {
     const char* voters[] = {"a"};
-    result = quorumkit_raft_peer_create("moon", argv[2], argv[3], voters, 1, Now(), &shop.peer);
+    result = quorumkit_raft_peer_create("registry", argv[2], argv[3], voters, 1, Now(), &shop.peer);
   } else {
-    result = quorumkit_raft_peer_join_as_learner("moon", argv[2], argv[3], Now(), &shop.peer);
+    result = quorumkit_raft_peer_join_as_learner("registry", argv[2], argv[3], Now(), &shop.peer);
   }
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
     shop.term = view.term;
     if (reopen) {
       Membership(&shop);
-      Sell(&shop, "Ada");
+      Sell(&shop, "Gus");
     } else {
       Sell(&shop, "Steve");
       Change(&shop, "bcde", true);

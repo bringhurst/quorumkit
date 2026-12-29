@@ -1,14 +1,14 @@
 ---
 slug: /raft
 sidebar_label: Raft
-description: Use Raft to order commands across replicas. See how a new leader recovers a committed sale.
+description: Use Raft to order commands across replicas. See how one vote protects a correction after a crash.
 ---
 
 # Raft
 
 Raft replicates a log of commands across servers. Use it when every
-server must apply updates in the same order. An inventory service,
-for example, needs to know who bought the last item.
+server must apply updates in the same order, even if the leader fails
+halfway through an update.
 
 In a fixed group, a majority of voters elects a leader. The leader
 appends each command to its log and sends it to the other voters.
@@ -18,19 +18,31 @@ those entries.
 
 ## How does Raft remember Steve?
 
-A and B have saved Ada's order to name the Moon Steve. A commits the
-order, sends Ada a receipt and loses power. C still calls it the Moon.
+The National Goose Registry has received a complaint from Dave.
+According to file 1042, he's a goose.
 
-Give C a head start in the next election. Can it win?
+Dave inspected the goose. His name belongs in the next box.
 
-Suppose the three logs were identical up to Ada's order. C needs a
-second vote. Only B can answer. C tells B the term and index of its
-last entry. B compares those with its own, spots the shorter log and
-says no. Now try the election the other way around. C can vote for B.
+Alice [corrects the name](../api/index.md) to Steve. A and B save the
+change in term 8. A commits it, sends Alice a receipt and loses power.
+The only computer that still lists Dave as a goose starts an election.
 
-That's a handy way to remember two of Raft's rules. A candidate needs
-a majority. Each voter checks how far the candidate got. For the full
-rule, try giving C a **shorter** log that ends in a **later** term.
+You're B. C wants your vote in term 9. Both logs agree through index 6.
+Here are their last entries:
+
+| Voter | Last term | Last index | Name on file |
+| --- | ---: | ---: | --- |
+| B | 8 | 7 | Steve |
+| C | 8 | 6 | Dave |
+
+Would you vote for C?
+
+B compares the last terms first. They're equal, so the index settles it.
+C is one entry behind. B refuses, and with A down there's nobody else
+who can give C a second vote. Now let B stand for election. C can vote
+for B, and the correction survives.
+
+Try giving C a **shorter** log that ends in a **later** term.
 [Which log wins the comparison?](./elections.md#follow-a-ballot-in-lean)
 
 ## Follow one vote
@@ -47,9 +59,9 @@ one term?
 
 ## Follow one receipt
 
-We've settled one election. Ada would like her receipt to survive the
-next hundred. Take [the bet at index 7](./raft-proof-guide.md) and try
-to commit a different name there. You can [delay a reply](./commit.md),
+Alice would like her receipt to survive the next hundred elections.
+Take [the bet at index 7](./raft-proof-guide.md) and try to commit a
+different name there. You can [delay a reply](./commit.md),
 [throw away part of a log](./snapshots.md) or even
 [replace all three voters](./changing-voters.md).
 
@@ -80,7 +92,7 @@ printer to a new worker](../java/printer.md).
 | How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
 | How far should a restarted voter replay? | [Read through a receipt in Rust](./rust-replay.md) |
 | Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
-| Can I run three voters in one process? | [Count sales in Python](./python-replay.md) or [rename the Moon in Java](../java/lost-leader.md) |
+| Can I run three voters in one process? | [Count fees in Python](./python-replay.md) or [lose the leader in Java](../java/lost-leader.md) |
 | How do three processes talk? | [Follow a request between voters](./processes.md) |
 | How do I reopen a store? | [Recover a Java snapshot and log](../java/restart.md) |
 | Can two operators change the same list? | [Race two approvals in Java](../java/membership.md) |

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the shop against a wheel in a clean Python environment.
+# Run the examples against a wheel in a clean Python environment.
 set -euo pipefail
 
 library=$(cd "${1:?Pass the SDK library directory}" && pwd -P)
@@ -45,9 +45,9 @@ reopened=$("${python}" -I -Werror reopen.py)
 printf '%s\n' "${reopened}"
 [[ ${reopened} == $'Lost contact after the write\nAfter restart: Steve' ]]
 
-moon=$("${python}" -I -Werror moon.py)
-printf '%s\n' "${moon}"
-[[ ${moon} == $'Ada replaced Moon\nAfter the election: Steve\nBo replaced Steve\nAfter replay: Shirley' ]]
+correction=$("${python}" -I -Werror correction.py)
+printf '%s\n' "${correction}"
+[[ ${correction} == $'Alice replaced Dave\nAfter the election: Steve\nBob replaced Steve\nAfter replay: Shirley' ]]
 
 name=$("${python}" -I -Werror sign.py)
 printf 'Bo: %s\n' "${name}"

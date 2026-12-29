@@ -41,13 +41,14 @@ static bool Step(quorumkit_raft_peer* peer, char sign[32]) {
 }
 
 static int Run(quorumkit_raft_peer* peer, const char* local, const char* keys, const char* running) {
-  char sign[32] = "Moon";
+  char sign[32] = "Dave";
+
   if (!Drain(peer, sign) || quorumkit_raft_peer_connect(peer, keys, 500) != QUORUMKIT_RAFT_PEER_OK) {
     return 1;
   }
 
   quorumkit_raft_log_position proposal = {0};
-  while (strcmp(sign, "Moon") == 0) {
+  while (strcmp(sign, "Dave") == 0) {
     // A failed start can leave this voter waiting for a majority.
     if (access(running, F_OK) != 0) {
       return 1;
@@ -93,7 +94,7 @@ int main(int argc, char** argv) {
 
   const char* voters[] = {"a", "b", "c"};
   quorumkit_raft_peer* peer;
-  if (quorumkit_raft_peer_create("moon", argv[1], argv[2], voters, 3, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
+  if (quorumkit_raft_peer_create("registry", argv[1], argv[2], voters, 3, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
     return 1;
   }
 

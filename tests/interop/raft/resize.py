@@ -41,7 +41,7 @@ def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
     reopen = phase == "reopen"
 
     with raft.Peer(
-        "moon",
+        "registry",
         local,
         log,
         apply=sales.append,
@@ -56,7 +56,7 @@ def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
             term = peer.status.term
             if reopen:
                 membership(peer, term)
-                peer.propose(term, b"Ada")
+                peer.propose(term, b"Gus")
             else:
                 peer.propose(term, b"Steve")
                 change(peer, term, "bcde", add=True)

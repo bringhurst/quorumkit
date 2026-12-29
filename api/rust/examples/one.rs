@@ -1,11 +1,11 @@
-//! What was the Moon called before Steve?
+//! Which name goes on Alice's receipt when she corrects file 1042?
 
 use quorumkit::raft::{Error, Simulation};
 use std::mem;
 
 fn main() -> Result<(), Error> {
-    let mut shop = Simulation::seeded(1, 42, String::from("Moon"), mem::replace)?;
-    let mut leader = shop.wait_for_leader()?;
+    let mut registry = Simulation::seeded(1, 42, String::from("Dave"), mem::replace)?;
+    let mut leader = registry.wait_for_leader()?;
 
     let receipt = leader.submit("Steve")?;
     println!("Before: {}", receipt.result);

@@ -1,8 +1,9 @@
 # QuorumKit APIs
 
-[Rename the Moon with Raft](https://quorumkit.org/docs/api). Run one voter,
-then three voters in separate processes. Each guide includes the code,
-build instructions and expected output.
+The National Goose Registry lists Dave as a goose. [Correct his file
+with Raft](https://quorumkit.org/docs/api) on one voter, then run three
+voters in separate processes. Each guide includes the code, build
+instructions and expected output.
 
 | Guide | Source |
 | --- | --- |

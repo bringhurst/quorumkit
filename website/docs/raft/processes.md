@@ -5,10 +5,11 @@ description: Follow a Raft request from A to B over TLS. See who can send it and
 
 # Who told B to save Steve?
 
-A asks B to save a sale. The message says it came from A. How does B
-know who sent it?
+A asks B to correct file 1042 at the National Goose Registry. The
+packet says to replace Dave with Steve. It also says it came from A.
+Which part of that can B check before it opens the packet?
 
-Run the shop in [C](../api/c.md#three-voters-in-separate-processes),
+Run three voters in [C](../api/c.md#three-voters-in-separate-processes),
 [C++](../tutorials/first-replica.md#three-voters-in-separate-processes),
 [Java](../java/first-order.md#three-voters-in-separate-processes),
 [Python](./python.md#three-voters-in-separate-processes)
@@ -72,7 +73,7 @@ In C, drain recovery through `QUORUMKIT_RAFT_PEER_EMPTY` and call
 The voter keeps the tickets, sends packets and matches replies. A missing
 route or dropped connection ends that call. Raft can try again. Keep
 stepping while other voters catch up. Run the [two-voter test][tls] to
-see B restart after A commits a sale with C offline.
+see B restart after A commits a change with C offline.
 
 ## Give B a vote
 
@@ -92,10 +93,10 @@ On A, use the term from `GetStatus()` once `leader_ready` is true:
    up before A writes the [joint list](./changing-voters.md).
 3. Keep stepping both voters. `CheckChange(change)` returns a receipt
    once A applies the final list. Save its group, term and index before
-   starting another change. A now needs B to commit a sale.
+   starting another change. A now needs B to commit a correction.
 4. Get a fresh approval and call `RemoveVoter("b", approved)`. Keep B
    running until A returns the receipt. The joint entry needs both votes.
-   Now A can commit the next sale on its own.
+   Now A can commit the next correction on its own.
 
 In C use `quorumkit_raft_peer_read_membership`, `check_membership`,
 `add_voter`, `remove_voter` and `check_change` with the same prefix.
@@ -115,23 +116,28 @@ through `Leadership`. The replica threads drive Raft during the wait.
 
 ## Which entry removed B?
 
-In the [five-process test][grow], A sells *Steve* alone. It adds B, C,
-D and E one at a time. Each learner copies the first sale. A needs three
-votes for *Shirley*. Wait for all five cashiers to see both sales.
+The [five-process test][grow] keeps a board with the name of the next
+goose due for inspection. A puts up *Steve* before any other voter joins.
+As B, C, D and E join in turn, each learner copies that first entry.
+By the time Shirley is due, A needs three votes to put her name up.
 
-A now removes E, D, C and B in that order. Removing B still needs both
-A and B for the joint entry at index 18. A can commit the final entry
-at 19 on its own. Check that the receipt names 19. Stop all five cashiers
-and reopen A's log in a different language. Can A take another order?
-The [log check][records] looks for both voter lists on disk, the new
-leader's opening entry at 20 and Ada's order at 21.
+Once all five boards show Shirley, A removes E, D, C and B in that order.
+The joint entry at index 18 still needs B's vote. A can commit the final
+entry at 19 on its own. Which index should appear on the receipt?
+
+Look for 19. To check that A can work alone, the test stops all five
+voters and reopens A's log in a different language. The [log check][records]
+looks for both voter lists on disk, the new leader's opening entry at 20
+and the next appointment, Gus, at 21.
 
 ## Why keep the leader running?
 
-A can commit with B's reply. B still needs to learn that the entry
-committed. C may need both the entry and the commit. Keep serving
-messages after reporting the local name. Wait for `a: Steve`, `b: Steve`
-and `c: Steve` in any order. Remove `"$shop/running"` to stop the voters.
+Back in the three-process example, A can commit with B's reply.
+If A quits as soon as it prints Steve, B may still be waiting for news
+of the commit and C may need the entry itself. That's why every voter
+keeps serving until you see `a: Steve`, `b: Steve` and `c: Steve` in
+any order and remove `"$registry/running"`.
+
 The file controls shutdown. All Raft messages go over TLS.
 
 For a repeatable power cut and restart,

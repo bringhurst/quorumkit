@@ -6,10 +6,18 @@ description: Run your first QuorumKit program in C, C++, Java, Python or Rust. E
 
 # Language APIs
 
-Rename the Moon *Steve* with Raft. Each guide runs the same two examples:
+File 1042 at the National Goose Registry has two boxes:
 
-1. Start one voter. Submit the rename and print the name before and after the change.
-2. Start three voters in separate processes. Submit the rename to the leader and check that all three print *Steve*.
+| Goose | Inspector |
+| --- | --- |
+| Dave | Steve |
+
+Dave did the inspection. He'd like you to start with the first box.
+
+Each guide uses Raft to change one string from *Dave* to *Steve*.
+Start with one voter to see where the old name goes. Then run three
+voters in separate processes. Only the leader proposes the correction.
+When can each voter print *Steve*?
 
 Choose a language for setup, code and expected output:
 
@@ -21,7 +29,10 @@ The examples run on Linux and macOS.
 
 ## What can I build next?
 
-[Choose a protocol](../guides.md) for the guarantee your shop needs.
+If the leader dies after replying, can a voter that still shows Dave
+[win the election](../raft/index.md)? Follow the vote or [choose a
+protocol](../guides.md) for the guarantee you need.
+
 All five languages can host a Raft voter, [add and remove live voters](../raft/processes.md#give-b-a-vote),
 run a Raft simulation and drive an ABD register. Raft derives each
 majority from its voter list. ABD, Paxos and BPCon use fixed groups.
@@ -32,5 +43,5 @@ or [Rust](../swim/rust.md).
 [Pass the same register
 between all five languages](../abd/index.md#can-rust-reopen-a-sign-last-used-by-c).
 
-Ready to connect the pieces? [Build a checkout](../recipes/combining-protocols.md)
+Ready to connect the pieces? [Issue a certified copy](../recipes/combining-protocols.md)
 or [test a crash](../explanation/testing-architecture.md).

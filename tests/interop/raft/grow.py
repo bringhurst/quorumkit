@@ -14,14 +14,14 @@ PEERS = tuple("abcde")
 async def view(leader: asyncio.subprocess.Process, expected: str) -> int:
     line = await report("a", leader)
     group, term, rest = line.split(" ", 2)
-    assert group == "moon" and rest == expected, line
+    assert group == "registry" and rest == expected, line
     assert int(term) > 0, line
     return int(term)
 
 
 async def receipt(leader: asyncio.subprocess.Process, term: int, index: int) -> None:
     line = await report("a", leader)
-    assert line == f"moon {term} {index}", line
+    assert line == f"registry {term} {index}", line
 
 
 async def resize(root: Path, programs: dict[str, list[str]]) -> None:
@@ -61,9 +61,9 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
         later = await view(a, "19 20 a")
         assert later > term
         recovered = await report("a", a)
-        assert recovered == "SteveShirleyAda", recovered
+        assert recovered == "SteveShirleyGus", recovered
 
-    entries.extend([record(later, 1, b""), record(later, 2, b"Ada")])
+    entries.extend([record(later, 1, b""), record(later, 2, b"Gus")])
     check_store(root, "a", entries)
 
 
