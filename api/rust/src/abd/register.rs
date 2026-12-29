@@ -159,9 +159,9 @@ pub struct Step {
 ///
 /// ```compile_fail
 /// use quorumkit::abd::{MemoryStore, Options};
-/// fn open_twice(shop: Options<'_>, disk: &mut MemoryStore) {
-///     let first = shop.create(0, disk).unwrap();
-///     let second = shop.reopen(0, disk).unwrap();
+/// fn open_twice(boards: Options<'_>, disk: &mut MemoryStore) {
+///     let first = boards.create(0, disk).unwrap();
+///     let second = boards.reopen(0, disk).unwrap();
 ///     drop(first);
 /// }
 /// ```

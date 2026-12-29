@@ -1,5 +1,5 @@
-//! Can Charlie's read overwrite Bo's answer? Borrow the whole group until
-//! Bo has copied his bytes. See `quorumkit/abd/simulation.h`.
+//! Can Carol's read overwrite Bob's answer? Borrow the whole group until
+//! Bob has copied his bytes. See `quorumkit/abd/simulation.h`.
 
 use crate::abd::{Bytes, Error, INCOMPLETE, Request, Tag, Writers, check};
 use std::ffi::{c_int, c_void};
@@ -26,9 +26,9 @@ pub(super) struct Answer<'a> {
 }
 
 // NonNull keeps the group on its opening thread. Only Drop closes it.
-pub(super) struct Shop(NonNull<c_void>);
+pub(super) struct Boards(NonNull<c_void>);
 
-impl Shop {
+impl Boards {
     pub fn open(peers: u64, seed: u64, writers: Writers, initial: &[u8]) -> Result<Self, Error> {
         let writer = writers.number(peers)?;
         let bytes = Bytes::value(initial)?;
@@ -111,7 +111,7 @@ impl Shop {
     }
 }
 
-impl Drop for Shop {
+impl Drop for Boards {
     fn drop(&mut self) {
         // SAFETY: open gave us sole ownership. All answers have expired.
         unsafe { quorumkit_abd_sim_close(self.0.as_ptr()) }
@@ -127,15 +127,15 @@ unsafe extern "C" {
         seed: u64,
         out: *mut *mut c_void,
     ) -> c_int;
-    fn quorumkit_abd_sim_close(shop: *mut c_void);
-    fn quorumkit_abd_sim_begin_read(shop: *mut c_void, peer: u64, out: *mut Call) -> c_int;
+    fn quorumkit_abd_sim_close(boards: *mut c_void);
+    fn quorumkit_abd_sim_begin_read(boards: *mut c_void, peer: u64, out: *mut Call) -> c_int;
     fn quorumkit_abd_sim_begin_write(
-        shop: *mut c_void,
+        boards: *mut c_void,
         peer: u64,
         value: Bytes,
         out: *mut Call,
     ) -> c_int;
-    fn quorumkit_abd_sim_wait(shop: *mut c_void, call: Call, ms: u64, out: *mut Reply) -> c_int;
-    fn quorumkit_abd_sim_crash(shop: *mut c_void, peer: u64) -> c_int;
-    fn quorumkit_abd_sim_restart(shop: *mut c_void, peer: u64) -> c_int;
+    fn quorumkit_abd_sim_wait(boards: *mut c_void, call: Call, ms: u64, out: *mut Reply) -> c_int;
+    fn quorumkit_abd_sim_crash(boards: *mut c_void, peer: u64) -> c_int;
+    fn quorumkit_abd_sim_restart(boards: *mut c_void, peer: u64) -> c_int;
 }

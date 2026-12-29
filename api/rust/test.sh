@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the shop from a packaged crate and installed SDK.
+# Run the registry from a packaged crate and installed SDK.
 set -euo pipefail
 
 library=$(cd "${1:?Pass the SDK library directory}" && pwd -P)
@@ -45,11 +45,11 @@ cargo package --offline --locked --features "${features}"
 # Unpack the archive so the example cannot find a missing file in the checkout.
 cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
-cargo new --offline --vcs none --bin shop
-mkdir shop/src/bin
-cp quorumkit-*/examples/{one,outages,till,sign,doors,reopen}.rs shop/src/bin/
+cargo new --offline --vcs none --bin registry
+mkdir registry/src/bin
+cp quorumkit-*/examples/{one,outages,till,sign,doors,reopen}.rs registry/src/bin/
 
-cd shop
+cd registry
 cargo add --offline --path ../quorumkit-*/
 for program in one outages till doors; do
   cargo run --offline --quiet --bin "${program}" | tee actual.txt
@@ -77,5 +77,5 @@ printf '%s\n' "${reopened}"
 [[ ${reopened} == $'Lost contact after the write\nAfter restart: Steve' ]]
 
 name=$(cargo run --offline --quiet --bin sign)
-printf 'Bo: %s\n' "${name}"
+printf 'Bob: %s\n' "${name}"
 [[ ${name} == Steve ]]

@@ -1,4 +1,4 @@
-//! What does a write timeout tell Ada? She may have put Steve on the
+//! What does a write timeout tell Alice? She may have put Steve on the
 //! sign. Keep the call so she can wait for the same receipt later.
 //! See Attiya, Bar-Noy and Dolev, section 4, and Lynch and Shvartsman,
 //! section 4.1, for the two writer policies.
@@ -7,21 +7,21 @@ mod native;
 
 use super::{Error, ReadResult, WriteReceipt, Writers};
 use crate::{Codec, milliseconds};
-use native::{Call, Shop};
+use native::{Boards, Call};
 use std::marker::PhantomData;
 use std::time::Duration;
 
-/// A read in one shop. A crash or a newer call at this door ends its life.
+/// A read at one door. A crash or a newer call there ends its life.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use = "wait for the read to finish write-back"]
 pub struct Read(Call);
 
 impl Read {
     /// Wait for the original read. The returned value belongs to the caller.
-    pub fn wait<T: Codec>(self, shop: &mut Simulation<T>) -> Result<ReadResult<T>, Error> {
-        let answer = shop
+    pub fn wait<T: Codec>(self, boards: &mut Simulation<T>) -> Result<ReadResult<T>, Error> {
+        let answer = boards
             .group
-            .wait(self.0, shop.timeout_ms)?
+            .wait(self.0, boards.timeout_ms)?
             .ok_or(Error::ReadTimeout(self))?;
 
         let bytes = answer.value.ok_or(Error::Stopped)?;
@@ -40,10 +40,10 @@ pub struct Write(Call);
 
 impl Write {
     /// Wait for this receipt until a crash or another call at the same door.
-    pub fn wait<T: Codec>(self, shop: &mut Simulation<T>) -> Result<WriteReceipt, Error> {
-        let answer = shop
+    pub fn wait<T: Codec>(self, boards: &mut Simulation<T>) -> Result<WriteReceipt, Error> {
+        let answer = boards
             .group
-            .wait(self.0, shop.timeout_ms)?
+            .wait(self.0, boards.timeout_ms)?
             .ok_or(Error::WriteUnknown(self))?;
         if answer.value.is_some() {
             return Err(Error::Stopped);
@@ -57,30 +57,32 @@ impl Write {
 }
 
 /// One register with a virtual clock and a disk at each door. A wait
-/// runs the whole group. Dropping the shop discards the in-memory disks.
+/// runs the whole group. Dropping the simulation discards the in-memory disks.
 ///
 /// ```
 /// use quorumkit::abd::{Error, Simulation, Writers};
 ///
-/// let mut shop = Simulation::new(Writers::All, String::from("Moon"))?;
-/// let ada = shop.begin_write(0, "Steve")?;
-/// let bo = shop.begin_write(1, "Shirley")?;
+/// let mut boards = Simulation::new(Writers::All, String::from("Gale"))?;
+/// // Start both writes before waiting. With this seed both writers see counter zero.
+/// let alice = boards.begin_write(0, "Steve")?;
+/// let bob = boards.begin_write(1, "Shirley")?;
 ///
-/// assert_eq!(ada.wait(&mut shop)?.tag.counter, 1);
-/// assert_eq!(bo.wait(&mut shop)?.tag.counter, 1);
-/// assert_eq!(shop.read(2)?, "Shirley");
+/// assert_eq!(alice.wait(&mut boards)?.tag.counter, 1);
+/// assert_eq!(bob.wait(&mut boards)?.tag.counter, 1);
+/// // Both counters are one. Bob's higher writer number breaks the tie.
+/// assert_eq!(boards.read(2)?, "Shirley");
 /// # Ok::<(), Error>(())
 /// ```
 ///
-/// Keep the shop on the opening thread.
+/// Keep the simulation on the opening thread.
 ///
 /// ```compile_fail
 /// use quorumkit::abd::{Simulation, Writers};
-/// let shop = Simulation::new(Writers::One(0), 0_i64).unwrap();
-/// std::thread::spawn(move || drop(shop));
+/// let boards = Simulation::new(Writers::One(0), 0_i64).unwrap();
+/// std::thread::spawn(move || drop(boards));
 /// ```
 pub struct Simulation<T> {
-    group: Shop,
+    group: Boards,
     timeout_ms: u64,
     values: PhantomData<T>,
 }
@@ -93,7 +95,7 @@ impl<T: Codec> Simulation<T> {
 
     /// Open 1 to 64 doors. Repeat the seed and calls to repeat the delays.
     pub fn seeded(peers: u64, seed: u64, writers: Writers, initial: T) -> Result<Self, Error> {
-        let group = Shop::open(peers, seed, writers, &initial.encode())?;
+        let group = Boards::open(peers, seed, writers, &initial.encode())?;
         Ok(Self {
             group,
             timeout_ms: 10_000,
