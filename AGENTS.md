@@ -682,10 +682,7 @@ API docs, commits and pull requests.
 Write code in every language like a textbook. Start a substantial module
 with the question it answers. Give the reader a small example and a
 prediction to check. Arrange the code so the reader can follow the answer.
-Cite the paper, section or figure for a protocol rule. Explain choices where
-they matter. For example, why must this disk write finish before we reply?
-In a proof, say where a witness comes from or why a case matters. Leave
-obvious steps to the code.
+Cite the paper, section or figure for a protocol rule.
 
 State the fault model, voter assumptions and clock assumptions. Keep safety
 and progress claims separate. Use the [proof guide](website/docs/raft/raft-proof-guide.md)
@@ -694,6 +691,21 @@ to find related results.
 Continue the Moon shop story in the guides. Ask the reader what happens
 when a message arrives late or the power fails. Run the example and check
 the output. See [website/README.md](website/README.md) for navigation.
+
+## Inline comments
+
+Review every change for places where a reader would have to stop and work
+out why the code is correct. Add a short comment next to each such step in
+any language. Explain the invariant, the assumption or the failure the code
+prevents. For example, say why a save must finish before a reply can leave
+or which call ends a buffer's lifetime. Keep comments in sync with the code.
+
+Take extra care with Lean. Give a long proof a short outline. Use `--`
+comments inside the proof to explain the key steps. Say where a witness
+comes from, why the induction needs a stronger claim or how a hypothesis
+rules out a case. When a tactic such as `simp` or `omega` hides the main
+argument, explain the fact that makes it work. Use a small example for a
+subtle edge case. Leave routine steps to the code.
 
 ## Code style
 
