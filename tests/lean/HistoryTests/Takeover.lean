@@ -7,6 +7,7 @@ import QuorumKit.Paxos.History
 Follow `HoleBeforeAChosenSlot` in tests/cpp/paxos/driver_smoke.cpp.
 A proposes Shirley in slot one and the empty string in slot two.
 B sees only slot two. C prepares with B. Which slot needs a no-op?
+Start with Dave on file. Which name goes on the receipt for slot two?
 -/
 
 namespace HistoryTests.Takeover
@@ -65,8 +66,8 @@ private def takeover := promise.enter 2 (.leading 3 table)
 private def noop : Vote Command := ⟨3, none⟩
 private def recovered : Vote Command := ⟨3, some ""⟩
 private def fill := accept takeover 2 1 noop
-private def repeatOrder := accept fill 2 2 recovered
-private def later := accept repeatOrder 1 2 recovered
+private def clearAgain := accept fill 2 2 recovered
+private def later := accept clearAgain 1 2 recovered
 private def done := accept later 1 1 noop
 
 private theorem prepared : Reached group takeover := by
@@ -86,7 +87,8 @@ private theorem prepared : Reached group takeover := by
 private theorem complete : Reached group done := by
   have gap : Reached group fill := .step prepared
     (.issue 1 noop _ table none (by decide) rfl rfl rfl)
-  have adopt : Reached group repeatOrder := .step gap
+  -- C offers another no-op. B's vote for the empty string takes precedence.
+  have adopt : Reached group clearAgain := .step gap
     (.issue 2 recovered _ table none (by decide) rfl rfl rfl)
   have high : Reached group later := .step adopt (.accept 1 2 recovered _ (by decide) List.mem_cons_self rfl)
   exact .step high (.accept 1 1 noop _ (by decide) (List.mem_cons_of_mem _ List.mem_cons_self) rfl)
@@ -131,6 +133,19 @@ private theorem printed : Delivery group done [(1, noop), (2, recovered)] [none,
 
 example : complete.execution.Applied [none, some ""] := (printed.sound complete).2
 
+-- A no-op leaves the file alone. Every correction puts the previous
+-- name on a receipt, even when the new name has no bytes.
+private def correct (file : String × List String) : Command → String × List String
+  | none => file
+  | some name => (name, file.2 ++ [file.1])
+
+-- If B had saved Shirley first, slot two would erase a different name.
+#guard [lost.value, recovered.value].foldl correct ("Dave", []) == ("", ["Dave", "Shirley"])
+
+-- Use the two slots the learner actually delivered in `printed`.
+example : Published group done correct ("Dave", []) ⟨2, ("", ["Dave"])⟩ :=
+  ⟨_, _, printed, rfl⟩
+
 -- A learned the empty string at ballot one. B has overwritten its
 -- vote. The proof record still lets us compare the two choices.
 private theorem earlier : Delivery group done [(2, clearName)] [] := by
@@ -173,7 +188,7 @@ example : Reached group (done.enter 0 .idle) := .step complete (.restart 0)
 example : ((done.enter 0 .idle).logs 0).disk.prepare 1 = none := rfl
 example : State.owner group 4 = 0 := rfl
 
--- A no-op closes a slot. An empty command earns a receipt.
+-- The checkpoint tests below keep just the submitted names, newest first.
 private def receipts (book : List String) (command : Command) : List String :=
   match command with
   | none => book
@@ -196,7 +211,7 @@ example : ¬ Delivery group done [(2, recovered)] [some ""] := by
 private def disk := trim emptyTill (done.logs 1).disk
 
 -- B saves slot two while the first checkpoint is on the wire.
-private def waiting := trim emptyTill (repeatOrder.logs 1).disk
+private def waiting := trim emptyTill (clearAgain.logs 1).disk
 
 example : ((waiting.accept 2 recovered).map (·.install closedHole)).map
     (fun localDisk => localDisk.suffix.accepted 2) = some (some recovered) := rfl

@@ -2,6 +2,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "notebook.hpp"
 #include "quorumkit/paxos/driver.hpp"
@@ -70,7 +71,8 @@ void HoleBeforeAChosenSlot() {
   assert(result.submitted == 2 && decision.ready.empty());
   assert(c.Receive(0, To(decision, 2)).ready.empty());
 
-  // C and B report a hole at 1 and an empty string at 2. Recover both.
+  // C has no votes. B reports just the empty string at slot 2.
+  // Fill the gap at 1 and keep B's command at 2.
   const auto takeover = b.Receive(2, To(c.Prepare(), 1));
   const auto recovered = c.Receive(1, To(takeover, 2));
   const auto second_ack = b.Receive(2, To(recovered, 1, 1));
@@ -85,6 +87,25 @@ void HoleBeforeAChosenSlot() {
   const auto reject = b.Receive(0, To(lost, 1));
   assert(a.Receive(1, To(reject, 0)).ready.empty());
   assert(a.GetStatus().phase == Phase::kFollower);
+}
+
+// What did the empty command replace? Replay from Dave on each desk.
+// A no-op skips the printer. An empty string still earns a receipt.
+void CheckReceipts(const Step& step, bool save_shirley) {
+  std::string name = "Dave";
+  std::vector<std::string> receipts;
+  for (const auto& entry : step.ready) {
+    if (entry.command) {
+      receipts.push_back(std::exchange(name, *entry.command));
+    }
+  }
+
+  assert(name.empty());
+  if (save_shirley) {
+    assert((receipts == std::vector<std::string>{"Dave", "Shirley"}));
+  } else {
+    assert(receipts == std::vector<std::string>{"Dave"});
+  }
 }
 
 // The two-slot search puts B's restart on either side of its first
@@ -143,6 +164,7 @@ void RestartBehindAHole(bool save_shirley) {
       assert(!first_slot.command);
     }
     assert(step->ready[1].slot == 2 && step->ready[1].command == "");
+    CheckReceipts(*step, save_shirley);
   }
 }
 
