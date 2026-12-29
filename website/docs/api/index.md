@@ -6,15 +6,14 @@ description: Run your first QuorumKit program in C, C++, Java, Python or Rust. E
 
 # Language APIs
 
-Pick a language and run one Raft voter on your machine. Then start
-three processes and see when each voter learns the sale committed.
-Each guide includes setup, both programs and their output.
+Rename the Moon *Steve* with Raft. Each guide runs the same two examples:
 
-- [**C: Apply a rename.**](./c.md) Check when each voter can change its sign.
-- [**C++: Elect a leader.**](../tutorials/first-replica.md) Submit an order and find it in the log.
-- [**Java: Change the Moon's name.**](../java/first-order.md) Return the old name on each receipt.
-- [**Python: Update three signs.**](../raft/python.md) Find out when each cashier sees the new name.
-- [**Rust: Give each voter a sign.**](../raft/rust.md) Borrow a command and keep its name.
+1. Start one voter. Submit the rename and print the name before and after the change.
+2. Start three voters in separate processes. Submit the rename to the leader and check that all three print *Steve*.
+
+Choose a language for setup, code and expected output:
+
+[**C**](./c.md) · [**C++**](../tutorials/first-replica.md) · [**Java**](../java/first-order.md) · [**Python**](../raft/python.md) · [**Rust**](../raft/rust.md)
 
 Start from [a QuorumKit checkout](https://github.com/bringhurst/quorumkit).
 Build the language package and native libraries from the same revision.

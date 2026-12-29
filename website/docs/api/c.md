@@ -5,7 +5,7 @@ description: Elect one Raft voter in C, then start three processes and check the
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
 
-# C: When can B change the sign?
+# C: Rename the Moon with Raft
 
 Ada pays to rename the Moon *Steve*. A takes the order. B has a copy
 on disk. Can B put Steve on the sign yet?
@@ -44,6 +44,7 @@ static int Rename(quorumkit_raft_simulation* shop) {
     return 1;
   }
 
+  char sign[32] = "Moon";
   const uint8_t name[] = "Steve";
   quorumkit_raft_sim_position sale;
   if (quorumkit_raft_sim_submit(shop, leader, name, sizeof(name) - 1, 10000, &sale) != QUORUMKIT_RAFT_SIM_OK) {
@@ -52,11 +53,16 @@ static int Rename(quorumkit_raft_simulation* shop) {
 
   if (quorumkit_raft_sim_next(shop, &command) != QUORUMKIT_RAFT_SIM_OK || command.peer.id != leader.id ||
       command.position.term != sale.term || command.position.index != sale.index || command.size != sizeof(name) - 1 ||
-      memcmp(command.data, name, command.size)) {
+      command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
     return 1;
   }
 
-  printf("Moon: %.*s\n", (int)command.size, (const char*)command.data);
+  // Copy the command before asking the simulator for another one.
+  printf("Before: %s\n", sign);
+  memcpy(sign, command.data, command.size);
+  sign[command.size] = '\0';
+  printf("After: %s\n", sign);
+
   return quorumkit_raft_sim_next(shop, &command) == QUORUMKIT_RAFT_SIM_EMPTY ? 0 : 1;
 }
 
@@ -77,13 +83,14 @@ int main(void) {
 ```
 
 ```text
-Moon: Steve
+Before: Moon
+After: Steve
 ```
 
 A votes for itself. Its [opening entry](../tutorials/first-replica.md#hang-on-two)
 has no command, so the first `next` returns `EMPTY`. A can commit Ada's
 order on its own. The program checks the voter, term, index and bytes
-before printing the name. Closing the simulation discards the log.
+before changing the sign. Closing the simulation discards the log.
 
 ## Three voters in separate processes
 

@@ -3,11 +3,10 @@ sidebar_label: Java
 description: Run one Raft voter in memory, then start three JVMs and check what each one applied.
 ---
 
-# Java: What was the Moon called before Steve?
+# Java: Rename the Moon with Raft
 
-Ada buys a new name for the Moon. She wants the old one on her receipt.
-You read *Moon*. Bo buys *Shirley*. You sell Ada *Steve*. What should
-her receipt say?
+Ada pays to rename the Moon *Steve*. What name goes on her receipt?
+What name goes on the sign?
 
 <span id="getting-started" />
 
@@ -53,10 +52,8 @@ void main() throws InterruptedException {
           "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 
   try (var replica = Raft.inMemory("moon").open(moonNames)) {
-    IO.println(replica.submit("Shirley"));
-    IO.println(replica.submit("Steve"));
-
-    IO.println(replica.readWithQuorum());
+    IO.println("Before: " + replica.submit("Steve"));
+    IO.println("After: " + replica.readWithQuorum());
   }
 }
 ```
@@ -66,18 +63,18 @@ moon Moon.java
 ```
 
 ```text
-Moon
-Shirley
-Steve
+Before: Moon
+After: Steve
 ```
 
-Bo gets *Moon*. Ada gets *Shirley*. The astronomers get *Steve*.
+Ada gets *Moon* on her receipt. The sign now reads *Steve*.
 `submit` waits for the command to commit and this replica to apply it.
 The first value in `Transition` becomes the state. The second goes back
 to the caller. `readWithQuorum()` checks with a majority before answering.
 
 One voter makes a majority here. It elects itself before `open` returns.
-Run it again. Each run starts with a fresh log in memory.
+Each run starts with a fresh log in memory. Try submitting *Shirley*
+just before Ada's order. What name will she get on her receipt?
 
 ## Three voters in separate processes
 

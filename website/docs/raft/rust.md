@@ -5,7 +5,7 @@ description: Run one Raft voter in a Rust simulation and three voters in separat
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
 
-# Rust: Who owns the old name?
+# Rust: Rename the Moon with Raft
 
 Ada wants a receipt that says what the Moon was called before she
 renamed it *Steve*. Can we give her the old name and keep the new one

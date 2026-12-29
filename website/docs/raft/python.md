@@ -5,7 +5,7 @@ description: Run one Raft voter in a Python simulation and three voters in separ
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
 
-# Python: Who changed the Moon's name?
+# Python: Rename the Moon with Raft
 
 Ada pays to rename the Moon *Steve*. She wants the old name on her
 receipt. Everyone walking past the shop wants to see the new name.

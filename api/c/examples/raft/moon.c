@@ -14,6 +14,7 @@ static int Rename(quorumkit_raft_simulation* shop) {
     return 1;
   }
 
+  char sign[32] = "Moon";
   const uint8_t name[] = "Steve";
   quorumkit_raft_sim_position sale;
   if (quorumkit_raft_sim_submit(shop, leader, name, sizeof(name) - 1, 10000, &sale) != QUORUMKIT_RAFT_SIM_OK) {
@@ -22,11 +23,16 @@ static int Rename(quorumkit_raft_simulation* shop) {
 
   if (quorumkit_raft_sim_next(shop, &command) != QUORUMKIT_RAFT_SIM_OK || command.peer.id != leader.id ||
       command.position.term != sale.term || command.position.index != sale.index || command.size != sizeof(name) - 1 ||
-      memcmp(command.data, name, command.size)) {
+      command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
     return 1;
   }
 
-  printf("Moon: %.*s\n", (int)command.size, (const char*)command.data);
+  // Copy the command before asking the simulator for another one.
+  printf("Before: %s\n", sign);
+  memcpy(sign, command.data, command.size);
+  sign[command.size] = '\0';
+  printf("After: %s\n", sign);
+
   return quorumkit_raft_sim_next(shop, &command) == QUORUMKIT_RAFT_SIM_EMPTY ? 0 : 1;
 }
 

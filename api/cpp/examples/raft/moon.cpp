@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -10,9 +11,13 @@
 namespace raft = quorumkit::raft;
 
 int main() {
-  auto apply = [](uint64_t index, const raft::LogEntry& entry) {
+  std::string sign = "Moon";
+  auto apply = [&](uint64_t, const raft::LogEntry& entry) {
+    // The leader opens its term with an entry that leaves the sign alone.
     if (entry.kind == raft::EntryKind::kData) {
-      std::cout << index << ": The Moon is now called " << entry.data << ".\n";
+      std::cout << "Before: " << sign << '\n';
+      sign = entry.data;
+      std::cout << "After: " << sign << '\n';
     }
 
     return std::error_code{};
@@ -37,5 +42,9 @@ int main() {
   }
 
   raft::LogPosition position;
-  return driver->Submit(now, view.term, "Steve", position) ? 1 : 0;
+  if (driver->Submit(now, view.term, "Steve", position)) {
+    return 1;
+  }
+
+  return position.index == 2 && sign == "Steve" ? 0 : 1;
 }
