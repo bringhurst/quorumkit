@@ -1,4 +1,4 @@
-import QuorumKit.SegmentedLog.History.Snapshot
+import QuorumKit.SegmentedLog.History.Publication
 
 /-!
 # Can the archive answer a retry after restoring a stopped writer?
@@ -25,7 +25,7 @@ private def log : List Command := [
   ⟨1, .append first 0 a⟩, ⟨2, .append first 1 b⟩, ⟨3, .stop first⟩,
   ⟨4, .roll first link⟩, ⟨5, .append second 0 c⟩, ⟨6, .expire first link⟩]
 
--- Supply a covering ACK from each disk to witness the three live commits.
+-- Each disk sends a covering ACK for the three live commits.
 private def acknowledged (segment : Segment) (items : List Record) : Writer segment Record :=
   segment.copies.foldl (fun w peer => w.hear ⟨segment, peer, items.length⟩) { issued := items }
 
@@ -63,5 +63,50 @@ private def cut (n : Nat) := (log.take n).foldlM State.apply initial >>= capture
   let loaded ← reopen 7 6 image log
   guard (loaded.book.live = [c])
   return retry loaded.book.results (some 42) [42, 0, 255]) == some (.committed ⟨7, 1⟩)
+
+-- Write a byte at a time to include every possible short write. A crash
+-- between rename and directory sync may leave either manifest in place.
+private def publish (image : Image) : List Action :=
+  List.replicate image.data.length (.write 1) ++
+    [.syncData, .syncDirectory, .writeManifest, .syncManifest, .rename, .syncDirectory,
+     .truncate 1, .truncate 2, .truncate 3]
+
+private def installed (image : Image) (steps : List Action) := steps.foldlM (Install.step image) {}
+
+private def survives (old target : Image) (steps : List Action) : Bool :=
+  match installed target steps with
+  | none => false
+  | some s => [false, true].all fun switched => s.restart 7 6 old target log switched == some final
+
+#guard (do
+  let old ← cut 0
+  let image ← cut 3
+  let actions := publish image
+  return (List.range (actions.length + 1)).all fun n =>
+    let prefixSteps := actions.take n
+    survives old image prefixSteps && survives old image (prefixSteps ++ [.fail]) &&
+      (installed image (prefixSteps ++ [.fail, .syncDirectory])).isNone) == some true
+
+-- Omit any sync or either file write. The remaining sequence cannot
+-- reach truncation. Slot four lives only in the log after this snapshot.
+#guard (do
+  let image ← cut 3
+  let actions := publish image
+  let ready := actions.take (image.data.length + 6)
+  guard ((List.range ready.length).all fun i => (installed image (ready.eraseIdx i ++ [.truncate 1])).isNone)
+  guard ((installed image (actions ++ [.truncate 4])).isNone)
+  guard ((installed image (actions ++ [.truncate 2])).isNone)
+  guard ((installed image [.write (image.data.length + 1)]).isNone)
+  guard ((installed image [.write 0]).isNone)
+
+  -- Pretend the old manifest survived and a faulty host discarded slot
+  -- one after rename. Recovery must refuse to skip the missing command.
+  let old ← cut 0
+  guard ((reopen 7 6 old (log.drop 1)).isNone)
+  let s ← installed image (ready.dropLast)
+  guard (s.crash old image log false = (old, log))
+  guard (s.crash old image log true = (image, log))
+  let done ← installed image actions
+  return done.crash old image log false) == (do return (← cut 3, log.drop 3))
 
 end HistoryTests.SegmentSnapshot
