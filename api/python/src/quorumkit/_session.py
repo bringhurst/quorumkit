@@ -5,10 +5,16 @@ alive until the caller has copied the answer.
 """
 
 import ctypes
+import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from types import TracebackType
+
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 
 class Session:
@@ -24,11 +30,12 @@ class Session:
         self._busy = False
         self._close = close
 
+    @override
     def __getstate__(self) -> None:
         raise TypeError("A native handle has one owner and cannot be copied")
 
     @contextmanager
-    def _opening(self) -> Iterator[None]:
+    def _opening(self) -> Generator[None, None, None]:
         # Only the first thread can enter, even if opening fails.
         if not self._entered.acquire(blocking=False):
             raise RuntimeError("Enter a session only once")
@@ -69,7 +76,7 @@ class Session:
         self._stop()
 
     @contextmanager
-    def _call(self) -> Iterator[None]:
+    def _call(self) -> Generator[None, None, None]:
         self._check_owner()
         if not self._handle:
             raise RuntimeError("The session has stopped")

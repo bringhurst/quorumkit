@@ -7,6 +7,7 @@ in QuorumKit.ABD.History.Native and the two trips in ABD, section 4.
 
 from __future__ import annotations
 
+import sys
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -19,6 +20,11 @@ from quorumkit._session import Session
 from quorumkit.abd import _native, _peer
 from quorumkit.abd._calls import BusyError, ReadResult, WriteReceipt, writer_id
 from quorumkit.abd._rules import Request, Tag, _check
+
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,9 +65,11 @@ class MemoryStore(Store):
         super().__init__()
         self._image: Image | None = None
 
+    @override
     def load(self) -> Image | None:
         return self._image
 
+    @override
     def save(self, image: Image) -> None:
         current = self._image.generation if self._image else 0
         if image.generation != current + 1:
@@ -207,6 +215,7 @@ class Register(Session):
 
         return self
 
+    @override
     def _stop(self) -> None:
         super()._stop()
         if self._leased:

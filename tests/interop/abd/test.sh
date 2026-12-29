@@ -15,7 +15,7 @@ class=org/quorumkit/abd/SignHandoff.class
 mkdir -p "${work}/$(dirname "${class}")"
 cp "api/java/build/classes/java/test/${class}" "${work}/${class}"
 
-uv venv --python '>=3.11' "${work}/env"
+UV_PROJECT_ENVIRONMENT="${work}/env" uv sync --locked --no-dev --no-install-workspace
 uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl

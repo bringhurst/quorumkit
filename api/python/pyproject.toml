@@ -9,9 +9,7 @@ description = "Run Raft voters, ABD registers and SWIM detectors with the Quorum
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+dependencies = ["typing-extensions>=4.4; python_version < '3.12'"]
 
 [project.urls]
 Repository = "https://github.com/bringhurst/quorumkit"
-
-[tool.ruff]
-line-length = 80

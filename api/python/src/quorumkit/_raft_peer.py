@@ -45,7 +45,7 @@ class Names(ctypes.Structure):
     _fields_ = [("names", ctypes.POINTER(_name)), ("count", ctypes.c_size_t)]
 
     def copy(self) -> tuple[str, ...]:
-        return tuple(self.names[i].decode() for i in range(self.count))
+        return tuple(str(self.names[i], "utf-8") for i in range(self.count))
 
 
 class Membership(ctypes.Structure):
