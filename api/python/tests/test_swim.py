@@ -3,14 +3,16 @@
 import copy
 import itertools
 import struct
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError, replace
 
 import pytest
-from quorumkit._native import library
-from quorumkit.swim import Health, Outcome, Report, Timer, TimerKind, View
+from invalid import rejects
 
 from quorumkit import swim
+from quorumkit._native import library
+from quorumkit.swim import Health, Outcome, Report, Timer, TimerKind, View
 
 ENABLED = hasattr(library, "quorumkit_swim_open")
 MAX = (1 << 64) - 1
@@ -20,14 +22,21 @@ B = Report(0, 0, Health.ALIVE)
 C = Report(3, 0, Health.ALIVE)
 
 
-def desk(node=1, others=(B, C), *, now=0, boot=7, settings=SETTINGS):
+def desk(
+    node: int = 1,
+    others: Iterable[Report] = (B, C),
+    *,
+    now: int = 0,
+    boot: int = 7,
+    settings: swim.Settings = SETTINGS,
+) -> swim.Detector:
     return swim.Detector(
         node, boot=boot, now=now, others=others, settings=settings
     )
 
 
 @pytest.mark.skipif(ENABLED, reason="SDK includes SWIM")
-def test_default_sdk_has_no_detector():
+def test_default_sdk_has_no_detector() -> None:
     for _ in range(2):
         with pytest.raises(RuntimeError, match="QUORUMKIT_BUILD_SWIM=ON"):
             desk()
@@ -35,13 +44,13 @@ def test_default_sdk_has_no_detector():
 
 @pytest.mark.skipif(not ENABLED, reason="SDK has no detector")
 class TestDetector:
-    def packet(self, step, to):
+    def packet(self, step: swim.Step, to: int) -> bytes:
         (packet,) = step.outgoing
         assert packet.to == to
         assert type(packet.data) is bytes
         return packet.data
 
-    def test_helper_zero_answers_before_the_direct_ack(self):
+    def test_helper_zero_answers_before_the_direct_ack(self) -> None:
         with desk() as a, desk(3, [A, B], boot=8) as c:
             helpers = [0]
             ping = a.probe(10, 3, helpers)
@@ -80,12 +89,13 @@ class TestDetector:
             assert miss.changes == (View(1, Report(3, 0, Health.SUSPECT), 36),)
 
         assert self.packet(ping, 3)[:5] == b"SWIM1"
+        assert answer.result is not None
         assert answer.result.via == 0
         for record, field, value in ((timer, "due", 0), (miss, "changes", ())):
             with pytest.raises(FrozenInstanceError):
                 setattr(record, field, value)
 
-    def test_old_answer_brings_a_new_report(self):
+    def test_old_answer_brings_a_new_report(self) -> None:
         with desk() as a, desk(3, [A, B]) as c:
             suspect = Report(3, 0, Health.SUSPECT)
             alarm = a.notice(0, suspect).timers[0]
@@ -103,6 +113,7 @@ class TestDetector:
 
             # The second probe sampled incarnation 0. See SWIM §4.2.
             end = a.timeout(20, late.timers[0])
+            assert end.result is not None
             assert end.result.outcome == Outcome.MISSED
             assert end.result.incarnation == 0
             assert (end.changes, end.timers) == ((), ())
@@ -115,7 +126,7 @@ class TestDetector:
             with pytest.raises(ValueError):
                 a.probe(24, 3)
 
-    def test_only_a_complete_ack_from_c_finishes_the_probe(self):
+    def test_only_a_complete_ack_from_c_finishes_the_probe(self) -> None:
         with desk(settings=replace(SETTINGS, room=0)) as a:
             suspect = Report(3, 0, Health.SUSPECT)
             alarm = a.notice(9, suspect).timers[0]
@@ -146,8 +157,9 @@ class TestDetector:
                 a.receive(99, 3, ack + b"\0")
             with pytest.raises(ValueError):
                 a.receive(99, 3, bytes(1144))
-            with pytest.raises(TypeError):
-                a.receive(99, 3, bytearray(ack))
+            rejects(
+                "Encode the value as bytes", a.receive, 99, 3, bytearray(ack)
+            )
             with pytest.raises(ValueError):
                 a.probe(99, 0)
             assert a.last_step == ping
@@ -160,7 +172,7 @@ class TestDetector:
             dead = Report(3, 0, Health.DEAD)
             assert a.timeout(29, alarm).changes == (View(1, dead, 29),)
 
-    def test_all_timers_and_the_last_report_fit(self):
+    def test_all_timers_and_the_last_report_fit(self) -> None:
         rows = [Report(i, MAX - i, Health.SUSPECT) for i in range(512)]
         full = replace(SETTINGS, room=64)
         session = desk(MAX, iter(rows), now=5, boot=MAX, settings=full)
@@ -192,6 +204,7 @@ class TestDetector:
             assert [len(p.data) for p in ask.outgoing] == [72] * 2 + [55] * 14
 
             end = a.timeout(16, ask.timers[0])
+            assert end.result is not None
             assert end.result.incarnation == MAX
             assert end.timers == start.timers
 
@@ -209,17 +222,20 @@ class TestDetector:
                 64, Report(63, MAX - 63, Health.DEAD), 27
             )
 
-    def test_starting_rows_and_settings(self):
+    def test_starting_rows_and_settings(self) -> None:
         with desk(others=[]) as alone:
             assert alone.last_step.changes == ()
             with pytest.raises(ValueError):
                 alone.probe(0, 3)
 
-        with pytest.raises(TypeError):
-            desk(settings=None)
-        for wrong in ("", b"", [3], [replace(C, state=0)]):
-            with pytest.raises(TypeError):
-                desk(others=wrong)
+        rejects("Expected SWIM settings", desk, settings=None)
+        for wrong in ("", b"", [3]):
+            rejects("SWIM report", desk, others=wrong)
+
+        def open_with_state(state: Health) -> None:
+            desk(others=[replace(C, state=state)])
+
+        rejects("Health state", open_with_state, 0)
 
         for rows in ([A], [C, C], itertools.repeat(C)):
             with pytest.raises(ValueError), desk(others=rows):
@@ -237,37 +253,57 @@ class TestDetector:
             with pytest.raises(RuntimeError):
                 session.__enter__()
 
-    def test_bad_inputs_never_wrap(self):
+    @pytest.mark.parametrize("bad", [-1, MAX + 1])
+    def test_bad_inputs_never_wrap(self, bad: int) -> None:
         with desk() as a:
             initial = a.last_step
-            for error, bad in (
-                (OverflowError, -1),
-                (OverflowError, MAX + 1),
-                (TypeError, True),
-                (TypeError, 1.0),
-            ):
-                with pytest.raises(error):
-                    desk(boot=bad)
-                with pytest.raises(error):
-                    desk(settings=replace(SETTINGS, copies=bad))
-                with pytest.raises(error):
-                    a.probe(bad, 3)
-                with pytest.raises(error):
-                    a.probe(0, bad)
-                with pytest.raises(error):
-                    a.probe(0, 3, [bad])
-                with pytest.raises(error):
-                    a.notice(0, replace(C, incarnation=bad))
+            with pytest.raises(OverflowError):
+                desk(boot=bad)
+            with pytest.raises(OverflowError):
+                desk(settings=replace(SETTINGS, copies=bad))
+            with pytest.raises(OverflowError):
+                a.probe(bad, 3)
+            with pytest.raises(OverflowError):
+                a.probe(0, bad)
+            with pytest.raises(OverflowError):
+                a.probe(0, 3, [bad])
+            with pytest.raises(OverflowError):
+                a.notice(0, replace(C, incarnation=bad))
+            assert a.last_step == initial
 
-            with pytest.raises(TypeError):
-                a.notice(0, replace(C, state=Outcome.MISSED))
+    @pytest.mark.parametrize("bad", [True, 1.0])
+    def test_do_not_coerce_counters(self, bad: object) -> None:
+        def open_with_copies(count: int) -> None:
+            desk(settings=replace(SETTINGS, copies=count))
+
+        def report_boot(boot: int) -> None:
+            a.notice(0, replace(C, incarnation=boot))
+
+        with desk() as a:
+            initial = a.last_step
+            reason = "Expected an integer"
+            rejects(reason, desk, boot=bad)
+            rejects(reason, open_with_copies, bad)
+            rejects(reason, a.probe, bad, 3)
+            rejects(reason, a.probe, 0, bad)
+            rejects(reason, a.probe, 0, 3, [bad])
+            rejects(reason, report_boot, bad)
+            assert a.last_step == initial
+
+    def test_bad_state_and_helpers(self) -> None:
+        def notice(state: Health) -> None:
+            a.notice(0, replace(C, state=state))
+
+        with desk() as a:
+            initial = a.last_step
+            rejects("Health state", notice, Outcome.MISSED)
             with pytest.raises(TypeError):
                 a.probe(0, 3, b"\0")
             with pytest.raises(ValueError):
                 a.probe(0, 3, [0, 0])
             assert a.last_step == initial
 
-    def test_last_tick(self):
+    def test_last_tick(self) -> None:
         suspect = Report(3, 9, Health.SUSPECT)
         with (
             pytest.raises(OverflowError),
@@ -280,14 +316,19 @@ class TestDetector:
             assert alarm.due == MAX
             with pytest.raises(OverflowError):
                 a.timeout(MAX, replace(alarm, due=-1))
-            with pytest.raises(TypeError):
-                a.timeout(MAX, replace(alarm, kind=Health.DEAD))
+
+            def expire(kind: TimerKind) -> None:
+                a.timeout(MAX, replace(alarm, kind=kind))
+
+            rejects("TimerKind", expire, Health.DEAD)
             with pytest.raises(ValueError):
                 a.timeout(MAX, replace(alarm, boot=7))
             assert a.timeout(MAX, alarm).changes[0].report.state == Health.DEAD
 
-    def test_repeat_the_copy_after_an_allocation_failure(self, monkeypatch):
-        def fail_copy(*args, **kwargs):
+    def test_repeat_the_copy_after_an_allocation_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail_copy(*args: object, **kwargs: object) -> None:
             raise MemoryError
 
         with desk() as a:
@@ -298,9 +339,11 @@ class TestDetector:
 
             ping = a.last_step
             assert self.packet(ping, 3)[:5] == b"SWIM1"
-            assert a.timeout(20, ping.timers[0]).result.sequence == 1
+            result = a.timeout(20, ping.timers[0]).result
+            assert result is not None
+            assert result.sequence == 1
 
-    def test_only_the_opening_thread_can_call_or_close(self):
+    def test_only_the_opening_thread_can_call_or_close(self) -> None:
         with desk() as a, ThreadPoolExecutor(1) as other:
             with pytest.raises(RuntimeError):
                 a.__enter__()
@@ -311,7 +354,7 @@ class TestDetector:
             with pytest.raises(RuntimeError):
                 other.submit(a.probe, 0, 3).result()
 
-            def helpers():
+            def helpers() -> Iterator[int]:
                 with pytest.raises(RuntimeError):
                     a.close()
                 with pytest.raises(RuntimeError):

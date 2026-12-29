@@ -3,42 +3,59 @@
 import copy
 import dataclasses
 import sys
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import TypeVar
 
 import pytest
-from quorumkit._native import path
+from invalid import rejects
 
 from quorumkit import raft
+from quorumkit._native import path
 
 SUFFIX = "dylib" if sys.platform == "darwin" else "so"
 LIVE = path.with_name(f"libquorumkit_raft_peer.{SUFFIX}").is_file()
+Result = TypeVar("Result")
+Ticket = TypeVar("Ticket")
 
 
 @pytest.mark.skipif(not LIVE, reason="SDK has no live voter")
 class TestPeer:
     @pytest.fixture(autouse=True)
-    def cluster(self, tmp_path):
+    def cluster(self, tmp_path: Path) -> None:
         self.root = tmp_path
         self.now = 10
-        self.entries = {peer: [] for peer in "abcd"}
+        self.entries: dict[str, list[raft.Entry]] = {
+            peer: [] for peer in "abcd"
+        }
 
-    def peer(self, local="a", bootstrap=None, **options):
+    def peer(
+        self,
+        local: str = "a",
+        bootstrap: Sequence[str] | None = None,
+        *,
+        apply: Callable[[raft.Entry], None] | None = None,
+        restore: Callable[[raft.Entry], None] | None = None,
+        join_as_learner: bool = False,
+    ) -> raft.Peer:
         return raft.Peer(
             "registry",
             local,
             self.root / local,
             bootstrap=bootstrap,
             clock_ms=lambda: self.now,
-            apply=options.pop("apply", self.entries[local].append),
-            **options,
+            apply=apply if apply is not None else self.entries[local].append,
+            restore=restore,
+            join_as_learner=join_as_learner,
         )
 
-    def advance(self, peer):
+    def advance(self, peer: raft.Peer) -> None:
         self.now = peer.status.deadline_ms
         peer.tick()
 
-    def test_directory_owner_and_snapshot(self):
-        images = []
+    def test_directory_owner_and_snapshot(self) -> None:
+        images: list[raft.Entry] = []
         with self.peer(bootstrap=["a"], restore=images.append) as a:
             with pytest.raises(OSError):
                 self.peer().__enter__()
@@ -83,7 +100,7 @@ class TestPeer:
         with pytest.raises(OSError):
             self.peer(bootstrap=["a"]).__enter__()
 
-    def test_invalid_arguments(self):
+    def test_invalid_arguments(self) -> None:
         for names in ([], "a", ["a", "a"], ["b"], ["a", "a\0b"], ["a"] * 513):
             with pytest.raises(ValueError), self.peer(bootstrap=names):
                 pytest.fail("Opened a bad roster")
@@ -104,8 +121,9 @@ class TestPeer:
                 a.snapshot(b"image")
             with pytest.raises(TypeError):
                 a.propose(True, b"")
-            with pytest.raises(TypeError):
-                a.propose(a.status.term, "Steve")
+            rejects(
+                "Encode the value as bytes", a.propose, a.status.term, "Steve"
+            )
             for term in (-1, 1 << 64):
                 with pytest.raises(OverflowError):
                     a.propose(term, b"")
@@ -115,7 +133,7 @@ class TestPeer:
                 a.tick()
             assert a.status.applied == 1
 
-    def test_connect_before_the_first_event(self):
+    def test_connect_before_the_first_event(self) -> None:
         with self.peer(bootstrap=["a"]) as a:
             with pytest.raises(ValueError):
                 a.step(0)
@@ -144,8 +162,8 @@ class TestPeer:
         with pytest.raises(RuntimeError):
             a.step()
 
-    def test_stop_on_failed_application(self):
-        def failed(entry):
+    def test_stop_on_failed_application(self) -> None:
+        def failed(entry: raft.Entry) -> None:
             with pytest.raises(RuntimeError):
                 a.close()
             with pytest.raises(RuntimeError):
@@ -166,8 +184,8 @@ class TestPeer:
             self.advance(a)
             assert [edit.data for edit in self.entries["a"]] == [b"3"]
 
-    def test_interrupt_closes_only_one_voter(self):
-        def interrupted(entry):
+    def test_interrupt_closes_only_one_voter(self) -> None:
+        def interrupted(entry: raft.Entry) -> None:
             raise KeyboardInterrupt
 
         with (
@@ -185,7 +203,7 @@ class TestPeer:
             b.propose(b.status.term, b"5")
             assert self.entries["b"][0].data == b"5"
 
-    def test_failed_snapshot_stops_the_voter(self):
+    def test_failed_snapshot_stops_the_voter(self) -> None:
         with self.peer(
             bootstrap=["a"], restore=lambda _: pytest.fail("Unexpected restore")
         ) as a:
@@ -198,7 +216,7 @@ class TestPeer:
             with pytest.raises(RuntimeError):
                 a.tick()
 
-    def deliver(self, a, followers):
+    def deliver(self, a: raft.Peer, followers: dict[str, raft.Peer]) -> None:
         for call in a.take_requests():
             peer = followers.get(call.destination)
             reply = b"" if peer is None else peer.receive("a", call.data)
@@ -207,7 +225,13 @@ class TestPeer:
         self.now += 100
         a.tick()
 
-    def finish(self, a, followers, check, ticket):
+    def finish(
+        self,
+        a: raft.Peer,
+        followers: dict[str, raft.Peer],
+        check: Callable[[Ticket], Result | None],
+        ticket: Ticket,
+    ) -> Result:
         for _ in range(20):
             result = check(ticket)
             if result is not None:
@@ -216,7 +240,7 @@ class TestPeer:
 
         pytest.fail(f"No answer for {ticket}")
 
-    def test_grow_to_four_and_shrink_to_one(self):
+    def test_grow_to_four_and_shrink_to_one(self) -> None:
         with (
             self.peer(bootstrap=["a"]) as a,
             self.peer("b", join_as_learner=True) as b,
@@ -227,7 +251,7 @@ class TestPeer:
             self.advance(a)
             term = a.status.term
 
-            def read():
+            def read() -> raft.Membership:
                 return self.finish(
                     a, followers, a.check_membership, a.read_membership(term)
                 )
@@ -295,11 +319,10 @@ class TestPeer:
             with pytest.raises(ValueError):
                 reopened.check_change(change)
 
-    def test_stale_approval_and_canceled_attempt(self):
+    def test_stale_approval_and_canceled_attempt(self) -> None:
         with pytest.raises(ValueError):
             self.peer("b", ["b"], join_as_learner=True)
-        with pytest.raises(TypeError):
-            self.peer("b", join_as_learner=1)
+        rejects("True or False", self.peer, "b", join_as_learner=1)
         with self.peer("b", join_as_learner=True) as b:
             self.advance(b)
             assert not b.status.leader_ready
@@ -311,10 +334,10 @@ class TestPeer:
             term = a.status.term
             read = a.read_membership(term)
             start = a.check_membership(read)
+            assert start is not None
             with pytest.raises(ValueError):
                 b.check_membership(read)
-            with pytest.raises(TypeError):
-                a.add_voter("b", read)
+            rejects("approved membership", a.add_voter, "b", read)
             with pytest.raises(ValueError):
                 a.remove_voter("a", start)
             with pytest.raises(ValueError):
@@ -343,10 +366,8 @@ class TestPeer:
 
             first = a.add_voter("b", start)
             assert a.check_change(first) is None
-            with pytest.raises(TypeError):
-                a.check_change(read)
-            with pytest.raises(TypeError):
-                a.check_membership(first)
+            rejects("add_voter or remove_voter", a.check_change, read)
+            rejects("result of read_membership", a.check_membership, first)
             with pytest.raises(ValueError):
                 b.check_change(first)
             with pytest.raises(raft.BusyError):
@@ -354,6 +375,7 @@ class TestPeer:
             assert a.check_membership(read) == start
 
             catchup = a.check_membership(a.read_membership(term))
+            assert catchup is not None
             assert not catchup.stable
             assert catchup.target == ("a", "b")
             with pytest.raises(raft.StaleMembershipError):
@@ -389,14 +411,14 @@ class TestPeer:
             with pytest.raises(raft.NotLeaderError):
                 a.remove_voter("a", pair)
 
-    def to_b(self, a):
+    def to_b(self, a: raft.Peer) -> raft.Request:
         b, c = a.take_requests()
         assert (b.destination, c.destination) == ("b", "c")
         assert b.number != c.number
         a.complete(c, "c", b"")
         return b
 
-    def exchange(self, a, b):
+    def exchange(self, a: raft.Peer, b: raft.Peer) -> None:
         call = self.to_b(a)
         with pytest.raises(ValueError):
             b.receive("c", call.data)
@@ -406,7 +428,7 @@ class TestPeer:
         a.complete(call, "b", reply)
         a.complete(call, "b", reply)
 
-    def test_late_reply_and_follower_recovery(self):
+    def test_late_reply_and_follower_recovery(self) -> None:
         voters = ["a", "b", "c"]
         with self.peer("a", voters) as a, self.peer("b", voters) as b:
             self.advance(a)
@@ -440,6 +462,6 @@ class TestPeer:
 
 
 @pytest.mark.skipif(LIVE, reason="SDK includes live voters")
-def test_missing_library():
+def test_missing_library() -> None:
     with pytest.raises(ImportError, match="QUORUMKIT_BUILD_BRAFT"):
         raft.Peer("registry", "a", "unused", apply=print)
