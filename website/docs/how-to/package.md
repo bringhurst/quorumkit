@@ -70,7 +70,7 @@ Run the same example with a wheel and a crate against the moved libraries:
 
 ## Will the Java bridge find the driver?
 
-The [Java build](../java/first-order.md#open-for-business) puts
+The [Java build](../java/correction.md#getting-started) puts
 `libquorumkit_java` beside `libquorumkit_native` and the Lean runtime.
 Build the rest of that SDK. Copy the library and the Registry examples
 into it. From the checkout root:
@@ -87,7 +87,7 @@ mv "$kit/stage" "$kit/sdk"
 ./test-guide.sh "$kit/sdk"
 ```
 
-For a [group of JVMs](../java/first-order.md#three-voters-in-separate-processes),
+For a [group of JVMs](../java/correction.md#three-voters-in-separate-processes),
 add `-Ptransport=true` to `./gradlew build` above. That puts
 `libquorumkit_transport` in the SDK and runs the three-voter example
 in `test-guide.sh`. Add `-Pswim=true` to try [the printer probe](../java/probe.md)
@@ -98,7 +98,7 @@ The guide runs the corrections, restarts and reads with the moved libraries.
 drawing. Leave that JAR out of your service. Ship `quorumkit-all.jar` and
 the native libraries for the target platform.
 
-Still in `api/java`, save the [one-voter program](../java/first-order.md#one-voter-on-one-machine)
+Still in `api/java`, save the [one-voter program](../java/correction.md#one-voter-on-one-machine)
 as `Correction.java`. Can Bob get the old name back with just the
 library JAR and the moved SDK?
 

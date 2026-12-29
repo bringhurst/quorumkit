@@ -13,7 +13,7 @@ in her outbox. Before it leaves, C answers a second ping. Would you
 send the request early?
 
 Run [the till and sign cases][hints] and [the printer cases][printer]
-from `api/java/` with the [Java build tools](./first-order.md#open-for-business):
+from `api/java/` with the [Java build tools](./correction.md#getting-started):
 
 ```sh
 ./gradlew test -Pswim=true \
@@ -52,7 +52,9 @@ starting at the first observation. Then packets go out at once.
 An `ALIVE` report or 100 ms of silence lets the next suspicion start
 a new window.
 
-## Which arrives first, the name or the fee? {#which-arrives-first-the-name-or-the-sale}
+<span id="which-arrives-first-the-name-or-the-sale" />
+
+## Which arrives first, the name or the fee?
 
 Start a fresh run. A has prepared a [Paxos](../paxos/index.md) ballot
 with C. Cut the probe link at 100 ms with a ping in flight. Keep the

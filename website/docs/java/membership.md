@@ -13,7 +13,7 @@ While Bob is at lunch, Alice adds D, runs a test and takes D out again.
 Bob comes back to the same three voters and the same leader. Which
 number on his form gives away the two changes he missed?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Voters.java` in `api/java/`. The simulation runs each voter
 on its own log in one JVM.
 

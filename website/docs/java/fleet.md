@@ -14,7 +14,7 @@ each leader a chance to confirm its voters. Try to predict the three
 answers from the [host map](./groups.md). The north office printer
 is still out for repairs.
 
-Save `Survey.java` in `api/java/`. Build with [JDK 25](./first-order.md#open-for-business).
+Save `Survey.java` in `api/java/`. Build with [JDK 25](./correction.md#getting-started).
 The second JAR contains the [fleet planner][fleet].
 
 ```sh

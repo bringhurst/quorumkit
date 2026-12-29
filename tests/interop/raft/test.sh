@@ -18,7 +18,7 @@ cp "api/java/build/classes/java/test/${class}" "${work}/${class}"
 
 awk '/^```java$/ { print_code = (++example == 2); next }
      /^```$/ { print_code = 0 }
-     print_code' website/docs/java/first-order.md > "${work}/RegistryPeer.java"
+     print_code' website/docs/java/correction.md > "${work}/RegistryPeer.java"
 javac -proc:none -cp "${sdk}/quorumkit-all.jar" "${work}/RegistryPeer.java"
 
 uv venv --python '>=3.11' "${work}/env"

@@ -20,7 +20,7 @@ printer and 88 to Bob's. Both sessions can reach the coordination
 service. Drop A's ping to 47.
 
 Save this as `Printers.java` in `api/java/`. Follow the
-[Java setup](./first-order.md#open-for-business). The second JAR contains
+[Java setup](./correction.md#getting-started). The second JAR contains
 the Registry’s [PrinterDirectory][directory].
 
 ```sh

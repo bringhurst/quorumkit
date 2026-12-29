@@ -10,7 +10,7 @@ how much money is left. A still thinks it leads the group.
 
 Predict two answers. How much does A see? How much can A promise Bob?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Balance.java` in `api/java/`.
 
 ```java

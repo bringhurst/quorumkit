@@ -4,25 +4,28 @@ sidebar_label: 'Java: Watches and versions'
 
 # We've had two Steves
 
-Alice has spent three days drawing Steve for the cover of the National
-Goose Registry's annual report. Before she sends the portrait to press,
-she checks the name on the board. It still says Steve.
+Alice has spent three days drawing Steve for the cover of the annual
+report. She checks the name on the board before sending the portrait
+to press. It still says Steve.
 
-Would you sign off on the cover?
+Bob asks which way the goose is facing.
 
-Bob would like to know which eye has the white patch. Steve in file
-1042 has it over his left eye. Steve in file 1046 has it over his right.
+The first Steve has a white patch over his left eye. The second Steve
+has a white patch over his right eye.
+
+Should the press accept the portrait?
 
 ## Watch the sign
 
-Here's what happened while Alice was drawing. Bob changed the name to
-Shirley. Then he changed it to Steve for the goose in file 1046.
+Alice drew the goose in file 1042 at the National Goose Registry.
+While she was drawing, Bob changed the name on the board to Shirley.
+Then he changed it to Steve for the goose in file 1046.
 
 The Registry keeps the name at `/name` in a tree of small values. Each
 path has a version. Alice can watch the name and ask the tree to create
 `/cover` only if the version she saw when she started drawing still holds.
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Cover.java` in `api/java/`. Predict three answers. What name
 will Alice see? Will the transaction pass? Will `/cover` be empty?
 

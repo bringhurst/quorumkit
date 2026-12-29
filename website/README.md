@@ -115,8 +115,8 @@ the printer probes in [Python](docs/swim/python.md) and [Rust](docs/swim/rust.md
 
 ### Run the Java guide
 
-With the [Java build tools](docs/java/first-order.md#open-for-business)
-and the [TLS tools](docs/java/first-order.md#three-voters-in-separate-processes),
+With the [Java build tools](docs/java/correction.md#getting-started)
+and the [TLS tools](docs/java/correction.md#three-voters-in-separate-processes),
 run `cd ../api/java && ./gradlew build -Ptransport=true && ./test-guide.sh`
 from `website/`. The script pairs `java` and `text` blocks in page order.
 Add a check for each new program. With TLS enabled, `check_processes` runs

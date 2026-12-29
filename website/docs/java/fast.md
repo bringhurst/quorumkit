@@ -16,7 +16,7 @@ only B and C. Which name does A see before the crash? Which name
 can it put on Bob's receipt?
 
 Save this as `Race.java` in `api/java/`. Use the
-[same tools](./first-order.md#open-for-business) as before.
+[same tools](./correction.md#getting-started) as before.
 
 ```sh
 ./gradlew build

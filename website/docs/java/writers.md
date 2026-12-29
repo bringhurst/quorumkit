@@ -12,7 +12,7 @@ All three boards start with *Gale*.
 Alice picks Steve. Bob picks Shirley. They start before either has heard
 from the other. Can both changes go through? What will Carol read at C?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Writers.java` in `api/java/`.
 
 ```java

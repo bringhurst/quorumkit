@@ -14,7 +14,7 @@ Run the move twice on [simulated replicas](./groups.md) in one JVM.
 Start the second run with fresh logs. This time leave Alice just one
 millisecond after starting D. Will she know how many votes to count?
 
-Save `Move.java` in `api/java/`. Follow the [Java setup](./first-order.md#open-for-business).
+Save `Move.java` in `api/java/`. Follow the [Java setup](./correction.md#getting-started).
 The second JAR contains the [move][move] and the [reservation book](./fleet.md).
 
 ```sh

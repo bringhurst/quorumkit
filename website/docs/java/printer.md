@@ -15,7 +15,7 @@ How many copies should we order paper for?
 
 ## Give each worker a ticket
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Printer.java` in `api/java/`. The simulation gives Alice the
 lock on `/printer` and lets her session expire. Once Bob has the lock,
 can Alice still read the number on her ticket?

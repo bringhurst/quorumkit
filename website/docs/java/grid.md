@@ -14,7 +14,7 @@ same cord can choose a correction. Leave only BE plugged in. Can B
 record Steve? When B closes and CF comes back, can C start a ballot
 for Bob's next correction?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Grid.java` in `api/java/`.
 
 ```java
@@ -97,7 +97,9 @@ could take over without hearing from anyone who chose Steve.
 [Check all 64 outages](../paxos/grid.md)
 or [run the drawing in C++](../paxos/shop.md#can-d-run-the-drawing).
 
-## Give each desk the same voting sets {#give-each-peer-the-same-shop}
+<span id="give-each-peer-the-same-shop" />
+
+## Give each desk the same voting sets
 
 `VotingSets` and `Paxos.majority` both give you a `PaxosGroup`. Pass
 either to the simulator or open [a live client](./cashiers.md). Give

@@ -56,7 +56,7 @@ check() {
 #   WORK_DIR, JAR, LIBRARY
 #######################################
 check_processes() {
-  local page=../../website/docs/java/first-order.md
+  local page=../../website/docs/java/correction.md
   local source="${WORK_DIR}/RegistryPeer.java"
 
   block java "${page}" 2 > "${source}"
@@ -201,7 +201,7 @@ main() {
   readonly WORK_DIR
   trap 'rm -rf "${WORK_DIR}"' EXIT
 
-  check first-order Correction
+  check correction Correction
   if enabled TRANSPORT; then
     check_processes
   fi

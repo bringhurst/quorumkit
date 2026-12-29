@@ -12,7 +12,7 @@ news.
 Bob has time to check the front desk before it closes. Carol arrives
 later at the side entrance. Will they call in the same goose?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Sign.java` in `api/java/`.
 
 ```java

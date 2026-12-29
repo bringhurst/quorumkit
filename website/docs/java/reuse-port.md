@@ -13,8 +13,8 @@ probe? Can D vote in C's place on the permit count?
 
 ## Run the handoff
 
-Use the [Java build tools](./first-order.md#open-for-business) and
-[TLS tools](./first-order.md#three-voters-in-separate-processes).
+Use the [Java build tools](./correction.md#getting-started) and
+[TLS tools](./correction.md#three-voters-in-separate-processes).
 Run [AddressTest][cases] from `api/java/`:
 
 ```sh

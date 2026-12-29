@@ -21,7 +21,7 @@ are in the north. Try placing each group on paper first.
 
 ## Ask for maintenance
 
-Save this as `Drain.java` in `api/java/`. Use [JDK 25](./first-order.md#open-for-business).
+Save this as `Drain.java` in `api/java/`. Use [JDK 25](./correction.md#getting-started).
 The [planner] reads the host list and voter lists below. You can run
 it with every cable unplugged.
 
