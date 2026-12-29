@@ -16,7 +16,7 @@ away with it.
 
 Want to start with a different rulebook? [Compare Raft, Multi-Paxos,
 Viewstamped Replication and Zab](../protocols/logs.md) at the instant a
-cashier loses power. Or [pick a problem](../protocols/index.md) and work
+registrar loses power. Or [pick a problem](../protocols/index.md) and work
 back to the papers.
 
 ## Can we change who votes?
@@ -34,7 +34,7 @@ back to the papers.
 ## Can we do less waiting?
 
 The answer depends on who's waiting. A candidate waiting to try again,
-a leader waiting for a disk, and Ada waiting for her receipt have
+a leader waiting for a disk, and Alice waiting for her receipt have
 rather different ideas of what to speed up.
 
 - [Raft Refloated][refloated] experiments with election timing and backoff.
@@ -49,7 +49,7 @@ rather different ideas of what to speed up.
 ## How much of that can we prove?
 
 Suppose a faster design passes every test you can think of. How do you
-get from a packet crossing the network to a guarantee about Ada's
+get from a packet crossing the network to a guarantee about Alice's
 receipt? Follow [Verdi][verdi] and [Planning for Change][planning] on
 that trip to linearizability in Coq. Watch where membership and compaction
 enter the picture. For a comparison of reconfiguration schemes using

@@ -5,9 +5,9 @@
 
 namespace quorumkit::raft::simulation {
 
-// What if A loses power after B saves an order? Run one driver per
-// voter. Only the disk survives a crash. Recovery starts the application
-// over and delivers committed commands in log order (Raft, section 5.3).
+// The leader goes dark just as the front desk saves Steve. What survives?
+// Give each voter a driver and a disk. Restart the application from its
+// initial state and replay committed commands in log order (Raft, §5.3).
 void Check(std::error_code error) {
   if (error) {
     throw std::system_error(error);

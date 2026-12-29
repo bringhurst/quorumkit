@@ -5,16 +5,19 @@ sidebar_label: Snapshots
 
 # The follower that knew too much
 
-Rewind to Ada's order in term 8. This time we let B's reply out of
-[the drawer](./commit.md) right away, so A knows Steve committed at
-index 7. A has also heard that C made it through 6.
+The ferry office has just sent the Registry a postcard confirming that
+file 1042 now says Steve. Throw the postcard away.
 
-C catches up, learns that 7 committed, and applies Steve. It takes a
-snapshot: a picture of the shop at 7, plus the term and voters at that
-point. Now C can discard the log through 7.
+Here's what the leader at the north office (A) knows. The front desk
+(B) confirmed Alice's correction in term 8, so A committed it at index
+7. The last reply from the ferry (C) covered index 6.
 
-I'll lose C's reply and unplug B. A and C have **identical application
-state**. Watch them try to agree.
+On board the ferry, the computer has caught up, learned that 7 committed
+and applied Steve. It takes a **snapshot** of the files at 7, along with
+the term and voter list at that point. Now it can discard the log through 7.
+
+Unplug the front desk. A and C have identical files. Watch them try to
+agree.
 
 ```text
 A: Let's start after index 6.
@@ -51,14 +54,13 @@ uses log matching to explain why replay from a matching image works.
 
 ## Now crash between publication and deletion
 
-Try deleting first. One power cut and C has neither the orders nor a
-picture of what they bought. Publish a verified image durably **first**.
+Try deleting first. A power cut can leave the ferry without either the
+log or a copy of the files. Publish a verified image durably **first**.
 Now a crash may leave us with both. [SnapshotRecovery][snapshot-recovery]
 shows that reopen chooses the same suffix even partway through removing
 the old log.
 
-The shop's name for the Moon is only half of what we must recover.
-Who gets to vote? [SnapshotVoters][snapshot-voters] starts with the
+The file says Steve again. Who gets to vote? [SnapshotVoters][snapshot-voters] starts with the
 image's voters and reads the surviving suffix. A stale configuration
 in discarded bytes gets no vote.
 

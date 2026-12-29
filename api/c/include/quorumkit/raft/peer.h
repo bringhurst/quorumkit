@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-// B saved the sale. When can its cashier print a receipt? Apply the
+// The front desk saved Steve. Can it issue a receipt yet? Apply the
 // command when the driver reports the commit. Saving the entry and
 // learning the commit can take separate calls (Raft, section 5.3).
 typedef struct quorumkit_raft_peer quorumkit_raft_peer;
@@ -18,7 +18,7 @@ typedef enum {
   QUORUMKIT_RAFT_PEER_INVALID,      // Bad argument, packet, sender or ticket.
   QUORUMKIT_RAFT_PEER_NOT_LEADER,   // The peer refused this proposal.
   QUORUMKIT_RAFT_PEER_NEEDS_DRAIN,  // Finish the previous event first.
-  QUORUMKIT_RAFT_PEER_STOPPED,      // Close the peer. A sale may have committed.
+  QUORUMKIT_RAFT_PEER_STOPPED,      // Close the peer. A write may have committed.
   QUORUMKIT_RAFT_PEER_UNAVAILABLE,  // This SDK was built without the TLS transport.
   QUORUMKIT_RAFT_PEER_CONFIG,       // Check the roster, keys and TLS provider.
   QUORUMKIT_RAFT_PEER_LISTEN,       // Cannot bind the local address.
@@ -121,7 +121,7 @@ void quorumkit_raft_peer_close(quorumkit_raft_peer* peer);
 quorumkit_raft_peer_result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect* out);
 quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out);
 
-// Tick by the next deadline. Only a ready leader can take a sale here.
+// Tick by the next deadline. Only a ready leader can accept a command.
 // Submit borrows up to 64 MiB and returns its proposed log position.
 // Match term, index and bytes at APPLY to find the result. A timeout or
 // a change of leader after admission leaves the outcome unknown.

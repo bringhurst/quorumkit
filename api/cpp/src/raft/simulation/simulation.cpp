@@ -6,10 +6,10 @@
 #include "../../simulation/network.hpp"
 #include "schedule.hpp"
 
-// Ada has a position in the log. Can the cashier hand her a receipt?
+// Alice has a position in the log. Can the Registry give her a receipt?
 // Wait for the driver to apply that term and index, then let the host
 // match the command to its own result. A deadline can pass between the
-// local append and the first reply. Never resubmit that sale here.
+// local append and the first reply. Never resubmit that command here.
 namespace raft = quorumkit::raft;
 using raft::simulation::Check;
 using raft::simulation::Schedule;

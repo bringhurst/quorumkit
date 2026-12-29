@@ -23,24 +23,27 @@ According to file 1042, he's a goose.
 
 Dave inspected the goose. His name belongs in the next box.
 
-Alice [corrects the name](../api/index.md) to Steve. A and B save the
-change in term 8. A commits it, sends Alice a receipt and loses power.
+Alice [corrects the name](../api/index.md) to Steve. The leader at the
+north office and the computer at the front desk save the change in
+term 8. The leader commits it, sends Alice a receipt and loses power.
+
 The only computer that still lists Dave as a goose starts an election.
 
-You're B. C wants your vote in term 9. Both logs agree through index 6.
-Here are their last entries:
+You're at the front desk. The ferry office wants your vote in term 9.
+All three logs agree through index 6. Here are the two you can still see:
 
 | Voter | Last term | Last index | Name on file |
 | --- | ---: | ---: | --- |
-| B | 8 | 7 | Steve |
-| C | 8 | 6 | Dave |
+| B, front desk | 8 | 7 | Steve |
+| C, ferry office | 8 | 6 | Dave |
 
-Would you vote for C?
+Would you vote for the ferry office?
 
 B compares the last terms first. They're equal, so the index settles it.
-C is one entry behind. B refuses, and with A down there's nobody else
-who can give C a second vote. Now let B stand for election. C can vote
-for B, and the correction survives.
+The ferry office is one entry behind. With the north office (A) down,
+there's nobody else to give C a second vote. [Run the comparison in
+Lean](./first-vote.md#what-did-the-ferry-miss). What if the front desk
+stands in the next term? C can vote for B, and the correction survives.
 
 Try giving C a **shorter** log that ends in a **later** term.
 [Which log wins the comparison?](./elections.md#follow-a-ballot-in-lean)

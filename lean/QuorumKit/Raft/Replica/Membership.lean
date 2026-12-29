@@ -4,8 +4,8 @@ import QuorumKit.Raft.Replica.Replication
 # When can D vote?
 
 A wants to add D. First find the reply that shows D has caught up.
-Now suppose A still has an order at index 7 waiting for a majority.
-QuorumKit waits for that order to commit before writing the change at 8.
+Now suppose A still has a correction at index 7 waiting for a majority.
+QuorumKit waits for that correction to commit before writing the change at 8.
 `appendMembership_drains_log` spells out this rule.
 
 Follow the joint and final entries in Figure 11 of the
@@ -28,7 +28,7 @@ inductive ChangeAdmission where
   | ready
   deriving DecidableEq
 
-/-- Ada adds B and removes it again in the same term. Bo's old voter
+/-- Alice adds B and removes it again in the same term. Bob's old voter
 list matches, so check the index too. The host checks the group name
 and passes the index from its log or snapshot. That index can move
 past `current.index` when a snapshot covers the last change.

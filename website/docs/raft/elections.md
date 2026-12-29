@@ -5,20 +5,22 @@ sidebar_label: Elections
 
 # One term, two presidents?
 
-To put two different orders at index 7, I'd love to have two leaders
-writing there at once. Here's my election report for term 8:
+Two offices have sent in their election returns. Both claim the right
+to sign the Registry's next entry at index 7. Check the votes for term 8:
 
 ```text
 A's votes: A B
 C's votes:   B C
 ```
 
-A has a majority. So does C. Before you pay up, take a look at B.
+The north office (A) has a majority. So does the ferry office (C).
+Whose signature appears on both forms?
 
 ## Give B an alibi
 
-B says it voted for A, crashed, and forgot. By the time C asked for a
-vote, B had every reason to think it still had one to give.
+The front desk (B) says it voted for the north office, crashed and
+forgot. By the time the ferry asked, the front desk had every reason
+to think it still had a vote to give.
 
 Let's make B write down its choice. Where would you put the write?
 I'll put the crash right between the two operations.
@@ -54,11 +56,12 @@ question about whether a campaign might succeed, makes no durable promise.
 
 `one_candidate_per_vote` gets us one choice per voter per term.
 [Two majorities][quorum] share a voter. Put the two facts together and
-we get [election safety][election-safety]. Sorry, C.
+we get [election safety][election-safety]. At most one office can win
+that term.
 
 ## Follow a ballot in Lean
 
-[Run the three requests](./first-vote.md) to see what B remembers.
+[Run the requests](./first-vote.md) to see what the front desk remembers.
 
 - [Vote][vote] and [Election][election] implement Raft §5.2 and §5.4.1.
   Compare the last log term first, then the last index.

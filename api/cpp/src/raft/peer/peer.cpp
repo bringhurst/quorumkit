@@ -8,7 +8,7 @@
 #include "link.hpp"
 #include "membership.hpp"
 
-// A has just learned that B saved the sale. What can leave A now?
+// The front desk just confirmed a correction. What can the leader send now?
 // Collect the driver's updates and calls after each event. The host applies
 // the updates first, outside the native stack. See Raft, sections 5.3 and 7.
 namespace raft = quorumkit::raft;

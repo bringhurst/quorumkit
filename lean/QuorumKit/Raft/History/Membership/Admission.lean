@@ -1,10 +1,10 @@
 import QuorumKit.Raft.History.Read.MembershipRead
 
 /-!
-# Can Bo still add D?
+# Can Bob still add D?
 
-Bo read A, B and C. Ada added D and removed it again. The voters
-match Bo's list. Each joint or final entry moved the index forward.
+Bob read A, B and C. Alice added D and removed it again. The voters
+match Bob's list. Each joint or final entry moved the index forward.
 See Ongaro's thesis, §4.2.1 and §4.3.
 
 The owner checks the group and passes the latest index on disk. It runs
@@ -68,7 +68,7 @@ theorem change_joint {state next : ReplicaState} {committed index term expected 
   simp [change_ready, after]
 
 /-- Within one leader's log, an accepted plan rules out every voter
-change since the prefix Bo read. This includes a return to his original
+change since the prefix Bob read. This includes a return to his original
 list and a snapshot that covers both changes. -/
 theorem unchanged_since_read {base : Membership} {before later : List (Option Configuration)}
     {image cut : Nat} (readImage : image ≤ before.length) (currentImage : cut ≤ (before ++ later).length)

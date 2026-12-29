@@ -5,11 +5,13 @@ sidebar_label: Lease arithmetic
 
 # How long is 40 milliseconds?
 
-A minute is a long time to leave an election unattended. Let's shrink
-the [late reply problem](./fresh-reads.md) to milliseconds and ask the
-voters to make a promise. After hearing from the leader, each voter will
-wait 80 ms before helping to elect a replacement. The leader will trust
-that promise for just 40 ms.
+Alice wants to check the name in file 1042. The north office has a
+[reply from the ferry](./fresh-reads.md) that predates her call. Can
+it use that reply to answer her without another trip across the water?
+
+Ask every voter to make a promise. After hearing from the leader, each
+will wait 80 ms before helping to elect a replacement. The leader will
+trust that promise for just 40 ms.
 
 For now we'll cheat in the same convenient way as the simulator. Give
 everyone a single clock and watch one of the replies the leader needs
