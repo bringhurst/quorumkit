@@ -16,6 +16,7 @@ module.exports = {
       'classic',
       {
         docs: { sidebarPath: require.resolve('./sidebars.js') },
+        theme: { customCss: require.resolve('./src/bookmarks.css') },
         blog: false,
       },
     ],

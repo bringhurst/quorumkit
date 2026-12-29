@@ -44,9 +44,11 @@ with raft.Simulation(initial=0, commands=raft.INT64, apply=collect) as book:
     print("With Alice's receipt:", desk.read_at_least(alice.position))
 ```
 
-## Run the example {#run-the-shop}
+<span id="run-the-shop" />
 
-Follow the [Python setup](./python.md#run-the-shop). From the repository root:
+## Run the example
+
+Follow the [Python setup](./python.md#getting-started). From the repository root:
 
 ```sh
 build/registry/bin/python api/python/examples/fees.py
@@ -63,7 +65,9 @@ With Alice's receipt: 5
 All three voters run in one process. Edit [fees.py][example] and repeat
 the command to start again with empty disks.
 
-## Follow Alice's receipt {#follow-adas-receipt}
+<span id="follow-adas-receipt" />
+
+## Follow Alice's receipt
 
 The first desk to win an election gets Alice's $3. `submit(3)` waits
 for that voter to apply the payment. `alice.result` tells her what she

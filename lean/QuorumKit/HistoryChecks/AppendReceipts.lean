@@ -49,22 +49,22 @@ def checkIssue (issue : Issue) : Result :=
 
 def checkSeal (offset length : Nat) : Bool := decide (offset < length)
 
-/-- A short read leaves the sale unseen. A covering read must match. -/
+/-- A short read leaves the charge unseen. A covering read must match. -/
 def checkRead {Value : Type} [DecidableEq Value] (offset : Nat) (expected : Value)
     (records : List Value) : Option Bool :=
   records[offset]?.map (· == expected)
 
-structure Sale (Position Value : Type) where
-  order : Nat
+structure Charge (Position Value : Type) where
+  request : Nat
   position : Position
   value : Value
   deriving Repr, DecidableEq
 
 /-- Resolve the original positions through the committed lineage first. -/
 def conflict {Position Value : Type} [DecidableEq Position] [DecidableEq Value]
-    (sales : List (Sale Position Value)) : Option (Sale Position Value × Sale Position Value) :=
-  sales.findSome? fun first => sales.findSome? fun second =>
-    if (first.order = second.order ∨ first.position = second.position) ∧ first ≠ second then
+    (charges : List (Charge Position Value)) : Option (Charge Position Value × Charge Position Value) :=
+  charges.findSome? fun first => charges.findSome? fun second =>
+    if (first.request = second.request ∨ first.position = second.position) ∧ first ≠ second then
       some (first, second)
     else none
 

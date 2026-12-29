@@ -1,12 +1,12 @@
 /-!
-# What should Bo get after losing his receipt?
+# What should Bob get after losing his receipt?
 
-Bo bought the name Steve at offset 7. The shop moves his order to a
-new host. Bo retries with the same order number. He should get the
-same position back. Another charge would break the receipt contract.
+The fee for Bob's copy of Steve's file is at offset 7. The district
+moves to a new host. Bob retries with the same request number. He should
+get the same position back. Another charge would break the receipt contract.
 
 A lineage names one ordered history. Children can start new histories
-at a split. The old positions still name the sales in their parent.
+at a split. The old positions still name the charges in their parent.
 -/
 
 namespace QuorumKit.Specification
@@ -25,35 +25,35 @@ structure Position where
   deriving DecidableEq, Repr
 
 structure Receipt where
-  order : Nat
+  request : Nat
   position : Position
   deriving DecidableEq, Repr
 
-/-- `orders` gives the original request, including its key and value.
-`read` looks up a sale in the logical history. A reply may be lost,
-delayed or sent again. The shop issues the receipt once. -/
-structure ReceiptBook {α : Type} (orders : Nat → Option α)
+/-- `requests` gives the original request, including its key and value.
+`read` looks up a charge in the logical history. A reply may be lost,
+delayed or sent again. The book issues the receipt once. -/
+structure ReceiptBook {α : Type} (requests : Nat → Option α)
     (read : Position → Option (Nat × α)) (issued replies : List Receipt) : Prop where
-  once : (issued.map Receipt.order).Nodup
-  saved : ∀ ticket ∈ issued, ∃ sale,
-    orders ticket.order = some sale ∧ read ticket.position = some (ticket.order, sale)
+  once : (issued.map Receipt.request).Nodup
+  saved : ∀ ticket ∈ issued, ∃ charge,
+    requests ticket.request = some charge ∧ read ticket.position = some (ticket.request, charge)
   sent : ∀ reply ∈ replies, reply ∈ issued
 
 namespace ReceiptBook
 
-variable {α : Type} {orders : Nat → Option α} {read : Position → Option (Nat × α)}
+variable {α : Type} {requests : Nat → Option α} {read : Position → Option (Nat × α)}
   {issued replies : List Receipt}
 
-/-- Even a reply sent after the move must match the original sale. -/
-theorem lookup (book : ReceiptBook orders read issued replies) {ticket : Receipt}
-    (heard : ticket ∈ replies) {sale : α} (requested : orders ticket.order = some sale) :
-    read ticket.position = some (ticket.order, sale) := by
+/-- Even a reply sent after the move must match the original charge. -/
+theorem lookup (book : ReceiptBook requests read issued replies) {ticket : Receipt}
+    (heard : ticket ∈ replies) {charge : α} (requested : requests ticket.request = some charge) :
+    read ticket.position = some (ticket.request, charge) := by
   obtain ⟨original, call, saved⟩ := book.saved ticket (book.sent ticket heard)
   exact Option.some.inj (call.symm.trans requested) ▸ saved
 
 /-- Both replies point to the same entry in the issue list. -/
-theorem same_order (book : ReceiptBook orders read issued replies) {first second : Receipt}
-    (heard : first ∈ replies) (again : second ∈ replies) (same : first.order = second.order) :
+theorem same_request (book : ReceiptBook requests read issued replies) {first second : Receipt}
+    (heard : first ∈ replies) (again : second ∈ replies) (same : first.request = second.request) :
     first = second := by
   obtain ⟨original, found, rfl⟩ := List.mem_iff_getElem.mp (book.sent first heard)
   obtain ⟨retry, repeated, rfl⟩ := List.mem_iff_getElem.mp (book.sent second again)
@@ -64,9 +64,9 @@ theorem same_order (book : ReceiptBook orders read issued replies) {first second
   subst retry
   rfl
 
-/-- Lost replies can change how many times Bo hears from the shop. -/
-theorem retry (book : ReceiptBook orders read issued replies) {ticket : Receipt}
-    (found : ticket ∈ issued) : ReceiptBook orders read issued (ticket :: replies) := by
+/-- Lost replies can change how many times Bob hears from the offices. -/
+theorem retry (book : ReceiptBook requests read issued replies) {ticket : Receipt}
+    (found : ticket ∈ issued) : ReceiptBook requests read issued (ticket :: replies) := by
   refine ⟨book.once, book.saved, ?_⟩
   intro other heard
   rcases List.mem_cons.mp heard with rfl | old

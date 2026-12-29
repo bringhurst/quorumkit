@@ -121,7 +121,7 @@ class ClientTest {
   }
 
   @Test
-  void losingTheAssignedSlotNeverHandsAdaBosReceipt() throws Exception {
+  void losingTheAssignedSlotNeverGivesAliceBobsReceipt() throws Exception {
     var groupSpec = Paxos.majority("fees", 3);
     var network = new Network();
     try (var a = groupSpec.createClient(0, Journal.memory(), Till.machine(), network);
@@ -138,6 +138,8 @@ class ClientTest {
 
       // B and C saw none of A's accepts for slot 2. B can give that slot to Bob.
       assertEquals(new Receipt(BOB, 99), b.submit(BOB));
+
+      // The slot matches. The command does not. Alice still needs her own receipt.
       assertInstanceOf(IOException.class, charge.get().getCause());
       network.mute = -1;
       assertEquals(new Receipt(ALICE, 98), c.submit(ALICE));

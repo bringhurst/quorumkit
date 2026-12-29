@@ -94,7 +94,9 @@ recovered and replay the rest. Both proofs assume a store that publishes
 complete batches and finishes the save before the reply. A store that
 loses the last batch can still cause the same slot to go to two applicants.
 
-## Which votes made it to disk? {#which-orders-made-it-to-disk}
+<span id="which-orders-made-it-to-disk" />
+
+## Which votes made it to disk?
 
 B starts from generation 7 with Alice's receipt. Look at `kEight` and
 `kNine` in [the batch test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/batch.cpp).
@@ -182,7 +184,9 @@ both files and replay exactly the published bytes. A short segment or
 a damaged publication stops B. Only an empty directory can start a new
 voter. Keep the whole directory safe from rollback.
 
-## Can two names win slot one? {#can-two-people-buy-slot-one}
+<span id="can-two-people-buy-slot-one" />
+
+## Can two names win slot one?
 
 A sent Alice a receipt for Steve. B is the only other voter with a copy. B
 restarts and A goes home. C proposes Shirley for slot one. Which
@@ -249,7 +253,7 @@ takes up to 8 MiB. At cut zero the state is empty. A later cut can also
 have an empty state. The slot number tells those cases apart. A full log
 leaves the format name empty and the cut at zero.
 
-[Named voting sets](./shop.md#can-d-run-the-drawing) use `SetPaxosDisk2`
+[Named voting sets](./takeover.md#can-d-run-the-drawing) use `SetPaxosDisk2`
 and `SetPaxosBatch1`. After the group size, write both lists of masks
 in place of the two thresholds.
 
@@ -414,7 +418,9 @@ above every reported cut. The test rebuilds each saved receipt table
 from those choices. [Hide a deciding vote][broken] or give E a promise
 that omits the cut. Which check fails first?
 
-## Can Bob reuse slot one? {#can-bo-buy-slot-one}
+<span id="can-bo-buy-slot-one" />
+
+## Can Bob reuse slot one?
 
 [Recover Alice's fee after a checkpoint][compact]. A and B have erased their
 votes. C comes back with an empty till and asks B for a promise.
@@ -504,7 +510,7 @@ seven dollars in the fund and the three even tickets add another
 three. A fund with several applicants and changing prices needs to save
 [more details](../java/checkpoint.md).
 
-C missed three [windows](./shop.md#how-much-space-can-one-vote-cost) of
+C missed three [windows](./takeover.md#how-much-space-can-one-vote-cost) of
 65,536 slots. C starts a takeover and loses A halfway through the copy.
 B closes one more slot. Restart all five disks. C starts a new ballot,
 ignores A's old reply and copies B's till. C can now replay the last

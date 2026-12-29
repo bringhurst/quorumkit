@@ -1,18 +1,18 @@
 import QuorumKit.Sharding.Arc
 
 /-!
-# Where did Ada's seventh sale go?
+# Where did Alice's seventh charge go?
 
-Range 7 stops after seven sales. Give both children a link to that
+Range 7 stops after seven charges. Give both children a link to that
 closed history. Each child starts a new log at zero. After a merge,
-use the key to choose which child to read. A sale in one child has
+use the key to choose which child to read. A charge in one child has
 no position in the other child's log.
 -/
 
 namespace QuorumKit.Sharding
 
 /-- An end names an immutable log and its final record count. The data
-service keeps the records and the results of orders in that log. -/
+service keeps the records and the results of requests in that log. -/
 abbrev LogEnd := Nat × Nat
 
 inductive Past (size : Nat) where

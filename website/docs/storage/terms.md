@@ -30,7 +30,7 @@ fixes its final length. A **segment roll** starts the next segment. A
 segment starting at offset 40 with three records covers `[40,43)`.
 Its last record has segment index 2 and log offset 42.
 
-A **cumulative acknowledgment** (ACK) covers a prefix. The shop records
+A **cumulative acknowledgment** (ACK) covers a prefix. The writer records
 how many records each replica has saved in the segment. An ACK of 3
 covers all three. The writer waits for every assigned replica. Other
 replication policies can require a different set. State the policy and
@@ -49,9 +49,10 @@ reader which logs to follow through a split or merge.
 ## How does a retry find the same record?
 
 A **producer** appends a record. A **consumer** reads it. An
-**idempotency key** identifies one request across retries. The shop uses
-the order number. It saves the payload and the resulting position together
-so a [retry](stream.md) can recover the result after a lost reply. A
+**idempotency key** identifies one request across retries. In this book
+the request number is unique across all callers. The writer saves the
+payload and position together so a [retry](stream.md) can recover the
+result after a lost reply. A
 sequence number scoped to one stream can repeat on the next connection.
 
 Record the replica ACK, the commit, the saved result and delivery of the
@@ -60,5 +61,5 @@ steps succeed. A **consumer checkpoint** records where to resume. Here it
 holds the next offset to read for each partition.
 
 See [the seal example](seal.md) to crash one replica before a write reaches
-disk. [Storage evidence](evidence.md) lists the assumptions behind each
+disk. [Checks by claim](evidence.md) lists the assumptions behind each
 proof and the cases checked by replay.

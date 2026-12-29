@@ -1,4 +1,4 @@
-// Give each lesson one home. Link to it from the other paths through the shop.
+// Give each lesson one home. Link to it from the other guides.
 function section(label, items, id) {
   const category = { type: 'category', label, items }
 
@@ -58,7 +58,7 @@ const raft = section('Raft', [
 
 const paxos = section('Paxos', [
   section('Examples', [
-    'paxos/shop',
+    'paxos/takeover',
     'java/cashiers',
     'java/balance',
     'java/retry',
@@ -109,7 +109,7 @@ const together = section('Combining protocols', [
     'storage/decision',
     'storage/stores',
     'storage/exchange',
-    'storage/shop',
+    'storage/recordings',
     'storage/evidence',
   ], 'storage/receipts'),
   'java/checkout',

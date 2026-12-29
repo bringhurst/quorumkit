@@ -73,7 +73,9 @@ How many voters would have to lie then?
 Three matching votes settle the drawing. Alice can take those signed
 votes home and check them herself. The trouble today is that B has them.
 
-## What can the morning clerk do? {#what-can-the-next-cashier-do}
+<span id="what-can-the-next-cashier-do" />
+
+## What can the morning clerk do?
 
 Give the first ballot number 1. Ask A, C and D to promise to sit out
 ballot 1 from now on. Each sends back the page above. To clear Steve
@@ -118,7 +120,7 @@ The argument for one winner needs no clock. Getting a receipt takes
 more. An honest coordinator needs a turn long enough to collect the pages,
 get the approvals and deliver the votes before a higher ballot gets in
 the way. A receipt answers one question about one drawing. To record a fee for
-each copy, follow [the fee book](../paxos/shop.md).
+each copy, follow [the fee book](../paxos/takeover.md).
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/bpcon/Witness.lean
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean

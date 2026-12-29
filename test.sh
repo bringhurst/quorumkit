@@ -33,7 +33,7 @@ lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Seal.lean
 lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Returning.lean
 lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Stream.lean
 lake env lean -DwarningAsError=true --run lean/examples/sharding/Lookup.lean
-lake env lean -DwarningAsError=true --run lean/examples/sharding/Orders.lean
+lake env lean -DwarningAsError=true --run lean/examples/sharding/Districts.lean
 lake env lean -DwarningAsError=true --run lean/examples/sharding/Routes.lean
 lake env lean -DwarningAsError=true --run lean/examples/sharding/Transfer.lean
 lake env lean -DwarningAsError=true --run lean/examples/swim/Probe.lean
@@ -59,5 +59,5 @@ ctest --test-dir "${OUT}" --output-on-failure
 lake env lean -DwarningAsError=true --run lean/examples/history_checks/Register.lean \
   "${OUT}/register.case"
 
-# Run the same sale on the model journal and the native Raft driver.
-python3 -B tests/simulation/storage/shop.py model native
+# Move the same district on the model journal and the native Raft driver.
+python3 -B tests/simulation/storage/district.py model native

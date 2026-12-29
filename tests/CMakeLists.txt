@@ -331,9 +331,9 @@ add_test(NAME paxos_reduce COMMAND "${CMAKE_COMMAND}"
   "-Ddesk=$<TARGET_FILE:paxos_reduction_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/simulation/paxos/reduce.cmake")
 set_tests_properties(paxos_reduce PROPERTIES LABELS simulation TIMEOUT 60)
 
-add_executable(shop_metadata simulation/storage/metadata.cpp)
-target_link_libraries(shop_metadata PRIVATE QuorumKit::Raft quorumkit_test_support)
-target_compile_options(shop_metadata PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_executable(registry_metadata simulation/storage/metadata.cpp)
+target_link_libraries(registry_metadata PRIVATE QuorumKit::Raft quorumkit_test_support)
+target_compile_options(registry_metadata PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 
 add_executable(revision_simulation simulation/raft/revision_simulation.cpp)
 target_include_directories(revision_simulation PRIVATE ../api/cpp/examples/recipes)

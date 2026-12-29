@@ -30,7 +30,9 @@ usable number is `INT64_MAX`. Stop on exhaustion or conflicting bytes
 for one tag. Only count a reply after its server has saved the pair
 or a newer one.
 
-## Can a one-door register reply right away? {#can-a-one-door-shop-reply-right-away}
+<span id="can-a-one-door-shop-reply-right-away" />
+
+## Can a one-door register reply right away?
 
 Pull the plug just as A saves Steve. Does the next read find Gale
 or Steve? Run both cuts through the [C register][c-register].
@@ -54,7 +56,9 @@ image. In `Cut(false)` the disk still says Gale. In `Cut(true)` it says
 Steve. Neither caller took home a receipt. Follow [the proof][lookup]
 from `start_image` to `deliver_image` to see which bytes the host gets.
 
-## Can Bob finish an interrupted write in C? {#can-bo-finish-an-interrupted-write-in-c}
+<span id="can-bo-finish-an-interrupted-write-in-c" />
+
+## Can Bob finish an interrupted write in C?
 
 With B and C off, Alice has 100 milliseconds to post Steve at A.
 What will Bob read if A loses power before Alice gets a receipt?

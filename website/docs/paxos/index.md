@@ -90,7 +90,7 @@ Multi-Paxos gives each request a numbered slot in a log. A leader can
 reuse one prepare across many slots. Each slot needs its own votes.
 What should the printer do if the answer for slot 2 arrives first?
 
-- [C and C++: Lose a reply](./shop.md), then [cut the power](./power.md).
+- [C and C++: Lose a reply](./takeover.md), then [cut the power](./power.md).
 - [Java: Open two desks](../java/cashiers.md), [check the balance](../java/balance.md),
   [retry a charge](../java/retry.md) and [save the till](../java/checkpoint.md).
 

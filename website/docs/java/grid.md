@@ -95,7 +95,7 @@ happened in slot one.
 Try replacing AD with AB in `cords`. The constructor rejects it. DEF
 could take over without hearing from anyone who chose Steve.
 [Check all 64 outages](../paxos/grid.md)
-or [run the drawing in C++](../paxos/shop.md#can-d-run-the-drawing).
+or [run the drawing in C++](../paxos/takeover.md#can-d-run-the-drawing).
 
 <span id="give-each-peer-the-same-shop" />
 
@@ -109,7 +109,7 @@ both lists before using the message.
 
 `voters(0, 3)` gives you the mask `9`. Peer 63 uses the high bit of a
 `long`. Name 1 to 64 minimal sets for each phase. Java sorts them in
-unsigned order for the [native driver](../paxos/shop.md#can-d-run-the-drawing).
+unsigned order for the [native driver](../paxos/takeover.md#can-d-run-the-drawing).
 The driver saves the proposer's vote even when another pair chooses
 the correction. Keep its disk online. Progress also needs a stable proposer,
 packet delivery and access to any checkpoint it needs to copy.

@@ -1,10 +1,11 @@
 import QuorumKit.Sharding.Selection
 
 /-!
-# Which orders go to the new group?
+# Which district gets key zero?
 
-Group 11 joins 2, 5, 7 and 8. Try 80 keys with three ways to pick a
-group. With rendezvous, only 11 can take a key from an old group.
+Split the west district at zero. Key 14 stays on the high side.
+Does the key at the cut go with it? Then let group 11 join 2, 5, 7
+and 8. With rendezvous, only 11 can take a key from an old group.
 -/
 
 open QuorumKit.Sharding
@@ -19,6 +20,7 @@ private def splitWest : IO Unit := do
   let some book := RangeMap.check [⟨high, 9, 2⟩, ⟨low, 10, 2⟩, ⟨⟨4, 12⟩, 8, 1⟩]
     | throw (IO.userError "bad map")
 
+  -- Check a key inside the first half, the cut itself and the first key outside west.
   for key in [14, 0, 4] do
     showRow book.toCache key
 
@@ -32,6 +34,7 @@ private def owners (pick : Fin 80 → Option Nat) : IO (List Nat) := do
   return groups
 
 private def report (label : String) (groups old new : List Nat) : IO Unit := do
+  -- Both lists follow the same 80 keys. Equal loads can hide a change of owner.
   let moved := (old.zip new).countP fun (previous, current) => previous != current
   let counts := groups.map fun group => new.count group
   IO.println s!"{label}: moved {moved}, loads {counts}"

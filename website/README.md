@@ -44,7 +44,11 @@ Choose one home for the rest of the lesson:
 
 Keep published URLs and anchors working. The navigation bar follows the
 sidebar. Use an absolute `slug: /path` to keep a published route when
-moving a file. `npm run build` checks that every page has one home.
+moving a file. If a heading changes, keep its old ID in a `span`
+just above the new heading. A bookmark still opens the right paragraph.
+Link to the new heading from the other guides so the link a reader
+copies from the heading works there too. `npm run build` checks that
+every page has one home.
 
 ## The National Goose Registry
 

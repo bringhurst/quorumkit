@@ -59,7 +59,7 @@ theorem inherit_merge (joined : west.merge east name = some merged)
   · have outside : ¬ west.keys.contains key := fun left => apart ⟨left, right⟩
     exact .inr ⟨right, by simp [Inherits, past, Past.path, outside]⟩
 
-/-- New sales extend only the new log. The original offset still lies
+/-- New charges extend only the new log. The original offset still lies
 inside the same seal at the next handoff. -/
 theorem survives {key : Fin size} {path : List LogEnd} {log offset : Nat}
     (prior : Reachable path log offset) (inherited : Inherits path (source.past.path key)) :

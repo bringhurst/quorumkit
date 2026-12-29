@@ -64,10 +64,10 @@ authenticates senders and applies each command before sending replies.
 Keep each call ticket until its reply or timeout. Reopening A gives it
 a fresh set of tickets.
 
-To [lose Alice's write receipt](../abd/c.md#can-bo-finish-an-interrupted-write-in-c),
+To [lose Alice's write receipt](../abd/c.md#can-bob-finish-an-interrupted-write-in-c),
 link `QuorumKit::AbdSimulation` and include `<quorumkit/abd/simulation.h>`.
 
-To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
+To [try a Paxos ballot](../paxos/takeover.md), link `QuorumKit::Paxos`.
 To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.
 The rest of this page is for the day you're changing the library itself.

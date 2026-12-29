@@ -25,6 +25,20 @@ writer. The metadata voters elect their own leader. If no combination
 works, check the policy, inventory, space, host count or spread across
 failure domains reported by `select`.
 
+## Check an assignment from another allocator
+
+A contractor offers disks 10, 12 and 11. Look up each disk in the
+inventory the contractor used. The north office has 10 and 11. The
+front desk has 12. The ferry has a spare, 13. Would you accept 13, 11
+and 12 in that order?
+
+Run `lake build HistoryTests.Placement`. Find `policy.legal` in
+[the test](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Placement.lean).
+It takes the actual store records. The first list fails the host check.
+The second passes and puts the writer on the ferry. Check the policy,
+inventory and ID lookup before using this test. A later inventory
+could put the same disk number in a different machine.
+
 ## Give C a second ticket
 
 [Place 256 groups](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/placement/Stores.lean)
@@ -49,14 +63,23 @@ hosts rises from 7 to 61 writers for this input. The [safety proof](https://gith
 works for any score. It checks membership, space and spread. It makes
 no prediction about load.
 
+## How much moves when D joins?
+
+Suppose we started with just A, B and C. Each group needed all three
+hosts. Now add D and use the two rankings above. How many bytes does
+D need to fetch if each copy takes eight bytes?
+
+Read the last number in each `copies` list. D gets 180 copies with
+one ticket per store, or 1,440 bytes. Giving C a second ticket cuts
+D's share to 163 copies, or 1,304 bytes. These are the bytes of data
+that have to reach D. A change of writer alone can cost zero copies.
+
 Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run
 `uv run --locked pytest tests/simulation/storage/test_stores.py`. The
 [checker](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_stores.py)
 tries every triple on six disks. It checks 63 partial inventories and
 2,048 combinations of full disks and hosts under maintenance. It tries
-three policies and two rankings for each inventory. Read [the failure
-on A](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Placement.lean)
-to see what happens if we count store IDs alone.
+three policies and two rankings for each inventory.
 
 See [CRUSH](https://www.usenix.org/legacy/event/osdi06/tech/weil.html)
 for placement rules and [the ring](ring.md) for how the Registry assigns

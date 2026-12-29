@@ -1,0 +1,4 @@
+/* A published fragment can point to a span beside a renamed heading or link. */
+.markdown span[id] {
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 1rem);
+}

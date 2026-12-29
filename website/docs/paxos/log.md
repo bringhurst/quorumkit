@@ -119,7 +119,21 @@ which command ran. The voter saves Steve in slot 1. It marks slot 2
 and restarts. The new ballot is 2. The marker still belongs to ballot 1.
 Can the voter use it for a new read?
 
-Now suppose Alice's receipt already covered the slot on Bob's ticket.
+Try [the C++ test][tickets], `SameStep`. Start a fresh file and read
+it twice. The voter replays both markers on restart. Its next read gets
+slot 3 in ballot 2. Compare the second ticket with one the fee book
+could have issued:
+
+```text
+file  slot 2  ballot 1
+fees  slot 2  ballot 1
+```
+
+Compare just the numbers and the fee book can release a read of the
+name. That's why the driver includes the group in the ticket.
+
+Back at the fee book, suppose Alice's receipt already covered the slot
+on Bob's ticket.
 Agreement says the slot already held his marker. [Follow the marker][marker]
 through every takeover to its first owner. That owner must have saved it
 in the ticket slot. We checked the owner's disk when Bob asked. The slot
@@ -140,6 +154,7 @@ How much of this log can B [replace with a checkpoint](./checkpoint.md)?
 [marker]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Marker.lean
 [read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Read.lean
 [read-test]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/ReadMarker.lean
+[tickets]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/read.cpp
 [takeover]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Takeover.lean
 [driver-tests]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/driver_smoke.cpp
 [prefix]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean

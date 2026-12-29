@@ -32,7 +32,7 @@ the [protocol guides](../guides.md).
 | Keep every correction in order when a new leader takes over. | **Replicated logs.** [Raft, Multi-Paxos and Viewstamped Replication](./logs.md) |
 | Deliver each page before the corrections that depend on it. | **Primary-order atomic broadcast.** [Zab](./logs.md#the-printer) |
 | Charge the fee and reserve the berth together. | **Atomic commit.** [Two-phase commit and Paxos Commit](./logs.md#two-tills) |
-| Let unrelated edits proceed in different orders. | **Commutativity and dependencies.** [Generalized Paxos, EPaxos and relatives](./paxos.md#which-orders-conflict) |
+| Let unrelated edits proceed in different orders. | **Commutativity and dependencies.** [Generalized Paxos, EPaxos and relatives](./paxos.md#which-corrections-conflict) |
 | Collect corrections. Do we need comparable answers now or convergence later? | **Partial orders.** [Lattice agreement and CRDTs](./quorums.md#corrections) |
 | Agree even if a desk signs two winning tickets. | **Byzantine agreement.** [BPCon](../bpcon/index.md), [PBFT, HotStuff and other trust models](./faults.md) |
 | Notice when C stops answering. Decide who belongs. | **Failure detection and membership.** [SWIM, Lifeguard and Rapid](./membership.md) |

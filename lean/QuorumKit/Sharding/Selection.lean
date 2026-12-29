@@ -1,7 +1,7 @@
 import QuorumKit.Sharding.Map
 
 /-!
-# How many orders move when a fifth group joins?
+# How many keys move when a fifth group joins?
 
 Start with 80 tokens. Give each of four groups 20, then give each of
 five groups 16. Compare that move with choosing the highest score for

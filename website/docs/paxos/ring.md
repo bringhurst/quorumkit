@@ -136,7 +136,7 @@ A saved vote can outlive the call that tried to send it.
 Link `QuorumKit::RingPaxos` and include
 [`quorumkit/paxos/ring/unicast.hpp`][peer]. Start a new drawing with
 `Unicast::Create({"book", 0, 5}, store)` at A. Give the other peers
-numbers 1 through 4 and a store each. The [store contract](./shop.md)
+numbers 1 through 4 and a store each. The [store contract](./takeover.md)
 requires atomic publication and one writer per disk.
 
 1. Call `Propose({0, 1, 2, 3, 4}, "Steve")` at A. A saves the path

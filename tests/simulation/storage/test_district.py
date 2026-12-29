@@ -1,22 +1,22 @@
-"""Change one observation at a time and replay the shop without a voter."""
+"""Change one observation at a time and replay the district without a voter."""
 
 import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
+from district import HOSTS, SAVED, compare, metrics
 from replay import CHECKER, ROOT, recording, replay
-from shop import HOSTS, SAVED, compare, metrics
 
 
 def test_six_views():
     paths = [
         SAVED / host / f"{view}.case"
         for host in HOSTS
-        for view in ("customer", "operator")
+        for view in ("caller", "operator")
     ]
     for path, (header, checks) in zip(paths, replay(paths), strict=True):
-        assert header == f"shop2 {path.parent.name} {path.stem}"
+        assert header == f"registry2 {path.parent.name} {path.stem}"
         compare(path, SAVED / "model" / path.name)
         if path.stem == "operator":
             assert set(checks.values()) == {"pass"}, checks
@@ -50,22 +50,18 @@ def test_changed_fact():
         changed[changed.index(old)] = new
         return changed
 
-    bo = "reply 42 1 Shirley 7 1"
+    bob = "reply 42 1 Shirley 7 1"
     duplicate = tape.copy()
-    duplicate.insert(duplicate.index(bo), bo)
+    duplicate.insert(duplicate.index(bob), bob)
 
     initial = "raft a 1 1 put 7 row 12 4 segment 1 0 0 1 1,2,3"
     merged = "raft a 1 3 put 13 activate 52 segment 3 0 0 1 1,2,4"
-    split = (
-        "raft a 1 2 put 10 intent 51 0 7,8,10,11,12 12:4:7:1 12:0:11:2,0:4:12:2"
-    )
+    split = "raft a 1 2 put 10 intent 51 0 7,8,10,11,12 12:4:7:1 12:0:11:2,0:4:12:2"
     variants = {
         "duplicate": duplicate,
         "delayed": move("reply 41 14 Steve 7 0", "end"),
-        "conflict": replace(bo, "reply 42 1 Shirley 7 0"),
-        "stale": move(
-            "accept 41 14 7 1 90", "stale coordinator route batch refused"
-        ),
+        "conflict": replace(bob, "reply 42 1 Shirley 7 0"),
+        "stale": move("accept 41 14 7 1 90", "stale coordinator route batch refused"),
         "gap": replace("fence 7 1 1 2", "gap fence"),
         "early": move("issue 42 1 Shirley 7 1", "save 3 42 1 Shirley 7 1"),
         "sealed": move("issue 42 1 Shirley 7 1", "raft a 1 6 read 7"),
@@ -78,8 +74,8 @@ def test_changed_fact():
         "extent": replace(split, split.replace("0:4:12", "0:3:12")),
         "neighbor": replace(split, split.replace("7,8,10", "7,10")),
         "suffix": replace(
-            "read 2 13 43 14 Luna 13 0",
-            "read 2 13 43 14 Luna 13 0,42 1 Shirley 13 1",
+            "read 2 13 43 14 Glen 13 0",
+            "read 2 13 43 14 Glen 13 0,42 1 Shirley 13 1",
         ),
         "overlap": replace(split, split.replace("12:0:11", "12:1:11")),
         "children": replace(split, split.replace("11:2,0:4:12", "12:2,0:4:11")),
@@ -89,13 +85,13 @@ def test_changed_fact():
         "roster_change": replace(merged, merged.replace("1,2,4", "1,2,3")),
         "duplicate_disk": replace(merged, merged.replace("1,2,4", "1,2,2")),
         "admission": replace("accept 41 14 7 1 90", "accept 41 1 7 1 90"),
-        "disk": replace("save 3 42 1 Shirley 7 1", "save 3 42 1 Moon 7 1"),
-        "reuse": replace("call 43 14 Luna", "call 41 14 Luna"),
+        "disk": replace("save 3 42 1 Shirley 7 1", "save 3 42 1 Gale 7 1"),
+        "reuse": replace("call 43 14 Glen", "call 41 14 Glen"),
         "double": replace("reserve 4 62 busy", "reserve 4 62 granted"),
         "delete": replace("erase 7 2 3", "erase 7 1 3"),
         "wrong": replace(
             "read 2 7 41 14 Steve 7 0,42 1 Shirley 7 1",
-            "read 2 7 41 14 Steve 7 0,42 1 Moon 7 1",
+            "read 2 7 41 14 Steve 7 0,42 1 Gale 7 1",
         ),
     }
 
@@ -103,12 +99,8 @@ def test_changed_fact():
         paths = []
         for name, variant in variants.items():
             path = Path(work) / name
-            events = [
-                f"{tick} {entry}" for tick, entry in enumerate(variant, 1)
-            ]
-            path.write_text(
-                "\n".join([header, *events]) + "\n", encoding="utf-8"
-            )
+            events = [f"{tick} {entry}" for tick, entry in enumerate(variant, 1)]
+            path.write_text("\n".join([header, *events]) + "\n", encoding="utf-8")
             paths.append(path)
 
         # An unmarked loss also leaves a hole in the operator's tape.
@@ -131,7 +123,7 @@ def test_changed_fact():
     for legal in ("duplicate", "delayed"):
         assert set(checks[legal].values()) == {"pass"}, checks[legal]
 
-    assert checks["conflict"]["receipts"] == "fail ticks 42,93 order 42"
+    assert checks["conflict"]["receipts"] == "fail ticks 42,93 request 42"
     assert "stale" in checks["stale"]["ownership"]
     for incomplete in ("gap", "dropped"):
         assert checks[incomplete]["ownership"] == "missing link at 58"
@@ -143,18 +135,16 @@ def test_changed_fact():
     assert checks["missing"]["issue"] == "missing ACK at 42"
     assert checks["unseen"]["issue"] == "missing issue at 32"
     assert checks["sealed"]["issue"] == "fail tick 61 issue after seal"
-    assert checks["suffix"]["receipts"] == "fail ticks 160,161 order 42"
+    assert checks["suffix"]["receipts"] == "fail ticks 160,161 request 42"
     for name in ("early", "missing"):
         assert checks[name]["lists"] == "pass"
 
     assert checks["wrong"]["lists"] == "fail ticks 159,160 log 7 offset 1"
     assert checks["wrong"]["receipts"].startswith("fail")
     assert checks["lineage"]["lineage"] == "fail tick 136 key 1"
-    assert checks["reuse"]["receipts"] == "fail tick 147 order 41 reused"
-    assert checks["disk"]["journal"] == "fail tick 41 wrong sale on disk 3"
-    assert (
-        checks["roster"]["journal"] == "fail tick 74 incomplete prepare roster"
-    )
+    assert checks["reuse"]["receipts"] == "fail tick 147 request 41 reused"
+    assert checks["disk"]["journal"] == "fail tick 41 wrong charge on disk 3"
+    assert checks["roster"]["journal"] == "fail tick 74 incomplete prepare roster"
     for change, problem in {
         "extent": "47 changed extent",
         "neighbor": "47 missing participant",
@@ -175,8 +165,8 @@ def test_changed_fact():
 
 def test_unusable_tapes():
     for text in (
-        "shop1 model customer\n1 end",
-        "shop2 model operator\n1 pause 2",
+        "registry1 model caller\n1 end",
+        "registry2 model operator\n1 pause 2",
     ):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "bad.case"

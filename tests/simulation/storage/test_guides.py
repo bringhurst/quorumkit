@@ -27,15 +27,15 @@ class TestGuide:
             Path(__file__).resolve().parent,
         )
 
-    def test_shop(self):
-        native = ROOT / "tests/simulation/storage/shop/native"
+    def test_recordings(self):
+        native = ROOT / "tests/simulation/storage/recordings/native"
         self.check_output(
-            "shop.md",
+            "recordings.md",
             [
                 "python3",
                 "-B",
                 "tests/simulation/storage/replay.py",
-                native / "customer.case",
+                native / "caller.case",
                 native / "operator.case",
             ],
         )
@@ -43,7 +43,7 @@ class TestGuide:
     @pytest.mark.parametrize(
         ("page", "example"),
         [
-            ("ring.md", "sharding/Orders"),
+            ("ring.md", "sharding/Districts"),
             ("routes.md", "sharding/Routes"),
             ("transfer.md", "sharding/Transfer"),
             ("seal.md", "segmented-log/Seal"),

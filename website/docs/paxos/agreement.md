@@ -45,7 +45,7 @@ announcement, the same name for everyone and at most one announcement
 per learner. [Try announcing twice][twice]. A learner needs to remember
 what it already announced if that promise spans a restart.
 
-[BPCon uses the same contract](../protocols/bpcon.md#what-can-ada-announce).
+[BPCon uses the same contract](../protocols/bpcon.md#what-can-alice-announce).
 Which signatures must a learner check there?
 
 ## What if C forgets a vote?
@@ -142,7 +142,7 @@ announcing the result.
 Now A recovers Steve in ballot 5. C's reply for ballot 1 arrives
 after C has replaced its vote on disk. Only the new reply completes
 ballot 5.
-[Replay the sends](./shop.md#replay-a-failure) to check each packet
+[Replay the sends](./takeover.md#replay-a-failure) to check each packet
 against the saves and replies that preceded it.
 
 The model assumes honest peers, authentic messages, one owner per disk
@@ -155,7 +155,7 @@ applicant's retry after a crash.
 The proof needs no clock. It leaves progress open. Two impatient proposers
 can keep starting higher ballots before either collects enough votes.
 
-[Run the log in C++](./shop.md) and cut the power before a vote gets back.
+[Run the log in C++](./takeover.md) and cut the power before a vote gets back.
 For small examples of individual rules, read [the Lean tests][tests].
 For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 

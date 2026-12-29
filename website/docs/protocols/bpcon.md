@@ -133,7 +133,9 @@ Let D and A vote for Steve. B signs for Steve too. Hide all three
 votes from the applicants. B goes home and takes its notebook. Can the
 next coordinator settle the drawing with just A, C and D?
 
-### Can the Registry replace a lost receipt? {#can-the-shop-replace-a-lost-receipt}
+<span id="can-the-shop-replace-a-lost-receipt" />
+
+### Can the Registry replace a lost receipt?
 
 [Run the two ballots][drawing] with `lake build HistoryTests.BPCon`.
 Look at what the three voters report:
@@ -162,7 +164,7 @@ zero just before its first entry. Change the zero to a one and check
 the old signature. The bytes no longer match. The model checks the
 bytes and assumes the host authenticates the signature.
 
-A signed report uses the [same header as a vote](#could-bo-use-the-same-signatures-on-mars)
+A signed report uses the [same header as a vote](#could-bob-use-those-signatures-on-a-postcard)
 through the ballot number. Use kind 3 and the new prepare ballot.
 Then write these fields:
 
@@ -279,7 +281,9 @@ its signature. `Run.agreement` and `Run.validity` show that any two
 certificates the applicants can receive agree and name a proposal.
 `Learned.keep` protects an older receipt after later writes.
 
-### What can Alice announce? {#what-can-ada-announce}
+<span id="what-can-ada-announce" />
+
+### What can Alice announce?
 
 Let Alice announce Steve after checking the three votes from ABD. A
 second set of votes arrives from ACD. Bob can use it to learn Steve.
@@ -299,7 +303,9 @@ valid set of votes.
 [one]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Consensus.lean
 [learn]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Consensus.lean
 
-## Could Bob use those signatures on a postcard? {#could-bo-use-the-same-signatures-on-mars}
+<span id="could-bo-use-the-same-signatures-on-mars" />
+
+## Could Bob use those signatures on a postcard?
 
 The Registry picks a caption for a postcard. Bob asks for the winning
 name. Mallory sends three votes from the annual report instead. Bob
@@ -356,11 +362,13 @@ the coordinator can sign the whole thing alone. Start with the list
 Bob trusted when he entered. [Run the C verifier](../bpcon/receipt.md#check-a-receipt-offline)
 or [check both drawings in Java](../java/verify.md).
 
-### Which bytes can Alice throw away? {#which-bytes-can-ada-throw-away}
+<span id="which-bytes-can-ada-throw-away" />
+
+### Which bytes can Alice throw away?
 
 The proof talks about the name that passed the check. What happens if
 Alice reads it from a buffer the network has already filled again? [Try
-reusing the buffer in C++](../bpcon/receipt.md#which-bytes-can-ada-throw-away).
+reusing the buffer in C++](../bpcon/receipt.md#which-bytes-can-alice-throw-away).
 
 ## Where does the argument stop?
 
@@ -392,10 +400,12 @@ A signs a blank page, reboots and votes in a ballot it promised to
 skip. Which part of `View.permits` fails now? [Search for the first
 pair of conflicting receipts](../bpcon/replay.md) with one old disk.
 
-### What would the signatures tell Alice? {#what-would-the-signatures-tell-ada}
+<span id="what-would-the-signatures-tell-ada" />
+
+### What would the signatures tell Alice?
 
 The old disk still belongs to A. Its key still works. [Replay the
-two ballots with signed votes](../bpcon/replay.md#what-would-the-signatures-tell-ada)
+two ballots with signed votes](../bpcon/replay.md#what-would-the-signatures-tell-alice)
 and predict how many receipts will pass.
 
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean

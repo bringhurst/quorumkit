@@ -5,29 +5,28 @@ description: Follow key 14 through a split and count the keys that change groups
 
 # Who owns zero?
 
-Sharding divides a keyspace across groups. Bo needs two answers to
-route an order. Which range contains the key? Which replica group
-serves that range?
+Bob has two applications for the west district. The Registry has just
+divided it in half. The notice gives the new boundary as **zero**.
 
-The shop uses a ring. The caller maps an order number to a position
-on the ring, called a **token**. Each range runs clockwise from one
-boundary up to the next. The **range map** assigns each range to a
-**replica group**. The members of that group agree on updates.
-
-West has `[12,4)` on a ring of 16 keys. Draw the keys in order:
+Lay out sixteen keys in a ring. A key's position is its **token**.
+The west office serves `[12,4)`. Start at 12 and count clockwise.
+Stop just before 4.
 
 ```text
 12 13 14 15 | 0 1 2 3 | 4 5 6 7 8 9 10 11
     high        low          rest
 ```
 
-Cut west in half. Where does Bo send key 14? What if the key lands
-right on the cut? Run [the orders example](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/sharding/Orders.lean)
+One application goes to key 14. The other goes to zero. Can Bob
+still put them in the same envelope?
+
+The **range map** tells Bob which replica group serves each range.
+The voters in that group agree on updates. Run [the split](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/sharding/Districts.lean)
 from the repository root:
 
 ```sh
 lake build QuorumKit.Sharding.History
-lake env lean --run lean/examples/sharding/Orders.lean
+lake env lean --run lean/examples/sharding/Districts.lean
 ```
 
 ```text
@@ -43,6 +42,9 @@ arcs: moved 40, loads [16, 16, 16, 16, 16]
 modulo: moved 64, loads [16, 16, 16, 16, 16]
 rendezvous: moved 20, loads [9, 14, 19, 18, 20]
 ```
+
+Zero goes with the range that **starts** there. Send key 14 to group 9
+and zero to group 10. Key 4 was never in west. It stays with group 8.
 
 ## What does a shard name?
 
@@ -121,7 +123,7 @@ for overlap by testing each start against the other arc. `split_keys`
 shows that every key in the parent belongs to exactly one child.
 `halves` checks the widths. `rejoin` recovers the parent.
 
-[Bo's cache](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Map.lean)
+[Bob's cache](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Map.lean)
 can have gaps. `Cache.unique` and `Cache.lookup_iff` show that a hit
 names the only row covering the key in that cache. A committed map
 also needs a chain of ends back to the first token. Imagine a missing
@@ -139,7 +141,7 @@ on a 64-bit ring, including the largest key and zero.
 ## How much work moves?
 
 Moving one replica changes no key assignments. Try adding a group.
-The last part of the example gives one order to each of 80 keys.
+The last part of the example routes one request for each of 80 keys.
 Groups 2, 5, 7 and 8 start with 20 keys each under equal division.
 Group 11 joins.
 
@@ -153,5 +155,5 @@ quietest. These counts describe this one input.
 
 [The stability proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Selection.lean)
 needs the same score function on both sides of the join. Two old
-groups keep their relative rank. This tells the shop where to route
-work. The writer still needs [authority to save the sale](routes.md).
+groups keep their relative rank. Bob can now address his envelopes.
+[Can the old writer still accept one?](routes.md)

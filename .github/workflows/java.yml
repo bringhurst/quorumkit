@@ -51,7 +51,7 @@ jobs:
         run: |
           lake build QuorumKit.Sharding.History QuorumKit.Placement.History \
             QuorumKit.SegmentedLog.History QuorumKit.AtomicCommit.History QuorumKit.HistoryChecks.Proofs
-          python3 -B tests/simulation/storage/shop.py java
+          python3 -B tests/simulation/storage/district.py java
       - name: Exchange Zab packets with Apache ZooKeeper
         working-directory: api/java
         run: ./gradlew zookeeperInterop

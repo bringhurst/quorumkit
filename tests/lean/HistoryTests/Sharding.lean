@@ -1,9 +1,9 @@
 import QuorumKit.Sharding.History
 
 /-!
-# Which child should Bo ask?
+# Which child should Bob ask?
 
-A sale at 14 stays on the high side of the cut. Key zero goes to the
+A charge at 14 stays on the high side of the cut. Key zero goes to the
 second child. Check both lookups and try giving zero to both of them.
 -/
 

@@ -1,4 +1,5 @@
 ---
+slug: /paxos/shop
 sidebar_label: 'C and C++: Lose a reply'
 description: Crash a Multi-Paxos leader between a vote and its reply, then replay a whole schedule of failures.
 ---
@@ -41,7 +42,9 @@ Try removing the call to `b.Receive` just after `a.Submit`. Only A ever
 wrote Steve. C and B find an empty slot. `result.ready.at(0)` is now
 out of reach. Look for the first missing packet in `To`.
 
-## Can Bob trust the ferry office? {#can-bo-trust-cs-sign}
+<span id="can-bo-trust-cs-sign" />
+
+## Can Bob trust the ferry office?
 
 C has recovered Steve. Another leader could already have accepted a
 later correction. `BeginReadBarrier()` starts a vote in slot 2. Keep
@@ -79,7 +82,7 @@ writer per store.
 - Run every `Step.ready` in order, including results from `Prepare` and
   `Receive`. An empty string runs the application. A hole has neither
   a command nor a marker. A full log starts from the initial state on
-  restart. [A checkpoint group](./power.md#can-bo-buy-slot-one) restores
+  restart. [A checkpoint group](./power.md#can-bob-reuse-slot-one) restores
   the saved state first.
 - Send a batch and check `Step.more`. While it's true, call `Retry()`
   for the next batch. Java callers use `step.more()` and `peer.retry()`.
@@ -159,7 +162,9 @@ sizes match. Reopening such a disk fails.
 
 [grid-driver]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/grid.cpp
 
-## Does C need every correction again? {#does-c-need-every-order-again}
+<span id="does-c-need-every-order-again" />
+
+## Does C need every correction again?
 
 A has heard from B and C about 297 decisions. C missed slots 100, 101
 and 102. How many packets will A send? Run [the drawing][progress].

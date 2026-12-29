@@ -65,12 +65,28 @@ one writer sequence, honest reports, authenticated senders and durable
 saves. A failed save stops the disk until it recovers a complete image.
 No receipt can recover data after the loss of every intact copy.
 
+<span id="can-bo-read-past-the-seal" />
+
+## Can Bob read past the seal?
+
+Go back to the first run. Bob visits the north office with a question
+about offset 30. The disk there still has seven records. Which segment
+should the clerk open?
+
+Look at `saved.readSeal first.saved` in the example. The clerk gets
+six records, through offset 29. Even a disk with a seventh record must
+stop there. Offset 30 belongs to the next segment. In the other two
+runs it holds Bob's fee in the old one.
+
 The [directory](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Directory.lean)
 orders the seal and roll. On restart read its committed entry. A repeat
-cannot change the length or pick another successor. The
-[read proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Directory.lean)
-follows an acknowledged prefix to any verified replacement. A sealed
-read stops at the chosen length. `localTail` can show an old or pending
+cannot change the length or pick another successor. In the
+[read proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Directory.lean),
+`verified` checks the closed prefix and `contiguous` locates the next
+start. `acknowledged_read` follows every acknowledged record to a
+verified replacement.
+
+While the segment is open, `localTail` can show an old or pending
 charge. `freshTail` needs a host read barrier covering the current entry
 and writer count, plus a disk that has caught up.
 

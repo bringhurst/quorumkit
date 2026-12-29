@@ -13,7 +13,7 @@
 
 namespace registry {
 
-// How many customers came back for a receipt? A lost reply and a retry
+// How many calls did Alice make for one receipt? A lost reply and a retry
 // give us two calls. Only the till knows how many fees it took.
 enum class Call { kAbdRead, kAbdWrite, kPaxosRead, kPaxosSubmit, kRaftRead, kRaftSubmit };
 enum class Failure { kRefused, kTimeout, kInterrupted, kUnknown, kFailed };

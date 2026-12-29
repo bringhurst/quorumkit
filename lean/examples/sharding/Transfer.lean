@@ -34,6 +34,8 @@ private def replies (disk : Disk) (transaction : Transaction) : List Reply :=
 
 private def step (disk : Disk) (event : String) : Option Disk := do
   let book := disk.book
+
+  -- The coordinator loses its memory. The reservations, votes and decision survive.
   if event == "restart" then
     let table ← RangeMap.check book.table.rows
     return ⟨⟨table, book.version, book.tasks⟩, disk.votes, disk.decision⟩
@@ -55,6 +57,7 @@ private def step (disk : Disk) (event : String) : Option Disk := do
     let decision := transaction.decide disk.decision (replies disk transaction)
     return { disk with decision }
 
+  -- Publication changes the map. The new writers still have to wait for activation.
   let command ← match event with
     | "freeze" => some Command.freeze
     | "seal" => some (.seal [41, 42])
