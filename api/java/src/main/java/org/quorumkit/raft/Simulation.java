@@ -283,6 +283,13 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     return clock.now();
   }
 
+  /// {@return the number of queued requests and replies in this group, including any sent before a
+  /// crash that the network has yet to deliver or drop}
+  public long packetsInFlight() {
+    checkOpen();
+    return channel.inFlight();
+  }
+
   /// Inspect the seed, virtual times and packet routes to compare two runs.
   ///
   /// @return a copy of the trace in event order. Keep the workload too so you can repeat the client
