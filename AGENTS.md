@@ -268,7 +268,7 @@ proof connects its rules to the caller's contract.
   `History/Marker.lean` traces a read marker to its first owner.
   `History/Read.lean` uses that owner's empty slot to prove freshness.
   `Checkpoint.lean` closes a prefix. `History/Checkpoint.lean` compares
-  the remaining votes with a full disk and replays the orders between cuts.
+  the remaining votes with a full disk and replays the commands between cuts.
   `Recovery.lean` waits for the greatest reported cut. Pass the cuts
   in peer order to `Native.checkpointSource`. `offers.checkpoint_source`
   in `History/Recovery.lean` checks the row index. Run `paxos_compact`
@@ -813,7 +813,7 @@ Run commands from the repository root unless a command changes directory.
 - Save a schedule with `.lake/build/smoke-cmake/paxos_simulation 42 --record drawing.replay`.
   Run the same binary with `--replay drawing.replay --trace`. Each run starts
   with empty disks and checks every packet, disk image and event. Use only
-  synthetic orders. The file includes all the bytes. Follow the five
+  synthetic commands. The file includes all the bytes. Follow the five
   count policies and the grid in `tests/simulation/paxos/simulation.cpp`.
   `reference.hpp` reads both headers. `Oracle::Sent` checks each ballot
   packet against the saves before the network can drop it. Count remote

@@ -8,22 +8,22 @@
 namespace quorumkit::paxos::test {
 
 // Can the reducer leave just a submit and its premature receipt? Link
-// the same CLI to a broken till that prints before it saves the order.
-// Removing the order changes the failure, so that reduction must fail.
+// the same CLI to a broken desk that prints before it saves the command.
+// Removing the command changes the failure, so that reduction must fail.
 void Run(Journal& journal, uint64_t seed, std::ostream& trace) {
   Workload workload(journal, seed);
-  std::string order;
+  std::string command;
   while (workload.Tick()) {
     switch (workload.Action()) {
       case 0:
-        order = workload.Order();
-        journal.Expect("event submit " + Hex(order));
+        command = workload.Command();
+        journal.Expect("event submit " + Hex(command));
         break;
       case 1:
-        (void)workload.Order();
+        (void)workload.Command();
         journal.Expect("event print");
-        if (order.empty()) {
-          throw std::runtime_error("Missing order");
+        if (command.empty()) {
+          throw std::runtime_error("Missing command");
         }
         throw std::runtime_error("Printed before saving");
       default:

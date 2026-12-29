@@ -13,8 +13,8 @@ namespace quorumkit::paxos::test {
 namespace {
 
 // Does an empty order fill a hole? A and B have chosen the empty string
-// in slot 2. A's order for Shirley in slot 1 is still on its way to B.
-// Race that order against C's prepare. See Paxos Made Simple, section 3,
+// in slot 2. A's proposal for Shirley in slot 1 is still on its way to B.
+// Race that proposal against C's prepare. See Paxos Made Simple, section 3,
 // and History.Delivery.print for the rule at each printer.
 enum class Entry { kMissing, kShirley, kEmptyOrder, kNoOp };
 using Log = std::array<Entry, 2>;

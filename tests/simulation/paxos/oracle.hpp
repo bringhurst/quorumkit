@@ -112,7 +112,7 @@ class Oracle {
         Check(decisions_.contains(slot), "Checkpoint skipped an unchosen slot");
       }
       const auto [copy, first] = states_.try_emplace(next.copy.cut, next.state);
-      Check(first || copy->second == next.state, "Different tills at the same cut");
+      Check(first || copy->second == next.state, "Different checkpoints at the same cut");
     }
 
     for (const auto& [slot, vote] : old.accepted) {
@@ -176,7 +176,7 @@ class Oracle {
     const auto& chosen = decisions_.at(decision.slot);
     Check(chosen.command == decision.command, "Application learned the wrong value");
     if (chosen.origin == 0) {
-      Check(!decision.barrier, "Read finished on an order or hole");
+      Check(!decision.barrier, "Read finished on a command or hole");
     } else {
       Check(decision.barrier == ReadBarrier{group, decision.slot, chosen.origin}, "Wrong ticket finished a read");
     }

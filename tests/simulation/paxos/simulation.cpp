@@ -253,10 +253,10 @@ class Simulation {
   }
 
   void Submit(Peer peer) {
-    const auto order = workload_.Order();
-    oracle_.Offered(order);
+    const auto command = workload_.Command();
+    oracle_.Offered(command);
     Log(now_, " submit ", peer, " call=", ++calls_);
-    Act(peer, [&](Driver& driver) { return driver.Submit(order); });
+    Act(peer, [&](Driver& driver) { return driver.Submit(command); });
   }
 
   ReadBarrier Read(Peer peer) {

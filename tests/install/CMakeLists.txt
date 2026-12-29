@@ -118,10 +118,10 @@ foreach(name catch_up compact grid limits read rollback)
   add_test(NAME installed_paxos_${name} COMMAND installed_paxos_${name})
 endforeach()
 
-add_executable(installed_shop ../../api/cpp/examples/paxos/shop.cpp)
-target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
-add_test(NAME installed_shop COMMAND installed_shop)
-set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")
+add_executable(installed_takeover ../../api/cpp/examples/paxos/takeover.cpp)
+target_link_libraries(installed_takeover PRIVATE QuorumKit::Paxos)
+add_test(NAME installed_takeover COMMAND installed_takeover)
+set_tests_properties(installed_takeover PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bob reads: Steve")
 
 set(installed_tests vote correction_c correction_cpp installed_c installed_sharding_c installed_sharding_cpp
     installed_abd_c installed_abd_peer installed_abd installed_sign
@@ -129,7 +129,7 @@ set(installed_tests vote correction_c correction_cpp installed_c installed_shard
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
-    installed_paxos_rollback installed_shop installed_core installed_abd_simulation installed_raft_simulation)
+    installed_paxos_rollback installed_takeover installed_core installed_abd_simulation installed_raft_simulation)
 
 if(TEST_SWIM OR TARGET QuorumKit::SwimC)
   find_package(Threads REQUIRED)

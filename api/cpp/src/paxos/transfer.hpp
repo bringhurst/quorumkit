@@ -34,8 +34,8 @@ std::string EncodeTransfer(const Group& options, std::string_view format, const 
 std::optional<Transfer> DecodeTransfer(const Group& options, std::string_view format, Peer from,
                                        std::string_view packet);
 
-// A new ballot can name the same 8 MiB till. Compute its checksum once
-// when we install it. A pin keeps those exact bytes alive through a sale
+// A new ballot can name the same 8 MiB checkpoint. Compute its checksum once
+// when we install it. A pin keeps those exact bytes alive through a new command
 // and the next checkpoint.
 class Frozen {
  public:

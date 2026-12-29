@@ -3,29 +3,32 @@ sidebar_label: 'C and C++: Lose a reply'
 description: Crash a Multi-Paxos leader between a vote and its reply, then replay a whole schedule of failures.
 ---
 
-# Did the Moon change its name?
+# Who saved Steve?
 
-A takes Ada's dollar and writes *Steve* in slot 1. B writes it down too.
-Before B's reply gets back, A loses power. C never even saw the order.
+Alice has filed the correction for goose 1042. The north office A
+writes *Steve* in slot 1 and sends the name to the front desk B. The
+lights go out at A before B's reply gets back.
 
-Which name will C put on the sign?
+Alice has no receipt. The ferry office C has never heard of Steve.
+
+Bob asks at the ferry office. Which name will he get?
 
 [Install the SDK](../how-to/build-and-test.md#install-the-library), then
 run this from the repository root:
 
 ```sh
-cmake -S api/cpp/examples/paxos -B build/shop -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
-cmake --build build/shop
-./build/shop/shop
+cmake -S api/cpp/examples/paxos -B build/takeover -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
+cmake --build build/takeover
+./build/takeover/takeover
 ```
 
 ```text
 Receipts at A: 0
 Slot 1: Steve
-Bo reads: Steve
+Bob reads: Steve
 ```
 
-Open [shop.cpp][shop]. The three cashiers are peers 0, 1 and 2. The
+Open [takeover.cpp][source]. The three desks are peers 0, 1 and 2. The
 numbers in `{3, 2, 2}` mean three peers, two promises and two votes.
 A counts its own promise and vote. One reply from B completes each phase.
 
@@ -38,21 +41,21 @@ Try removing the call to `b.Receive` just after `a.Submit`. Only A ever
 wrote Steve. C and B find an empty slot. `result.ready.at(0)` is now
 out of reach. Look for the first missing packet in `To`.
 
-## Can Bo trust C's sign?
+## Can Bob trust the ferry office? {#can-bo-trust-cs-sign}
 
-Bo asks C for the name. A different cashier could have sold another
-name by now. `BeginReadBarrier()` starts a new vote in slot 2. Keep
+C has recovered Steve. Another leader could already have accepted a
+later correction. `BeginReadBarrier()` starts a vote in slot 2. Keep
 `started_read`, the ticket for this call. It names the group, slot and
 original ballot. In the example B votes and C applies the marker.
-The sign still says *Steve*.
+The file still says *Steve*.
 
-Apply each `ready` entry in order. Only a `barrier` equal to Bo's ticket
+Apply each `ready` entry in order. Only a `barrier` equal to Bob's ticket
 can answer him. Read the state after applying through that entry. A
 single voter can finish in the starting step. A new leader can also
 recover the marker and finish the read. [Try taking away the reply][reads].
 
-What if the new leader puts *Shirley* in slot 2? Bo's marker lost.
-Start a fresh read or tell Bo the deadline passed. A local answer can
+What if the new leader puts *Shirley* in slot 2? Bob's marker lost.
+Start a fresh read or tell Bob the deadline passed. A local answer can
 be stale. Discard the ticket on timeout or restart. `Retry()` repeats
 the same vote. A new `BeginReadBarrier()` spends another slot.
 
@@ -67,8 +70,9 @@ writer per store.
   `Phase::kLeader` after a prepare quorum and any checkpoint transfer.
   Keep one proposer active long enough to finish a ballot.
 - `Submit(command)` assigns `Step.submitted`. Match the slot and the
-  order number in `Step.ready` before sending a receipt. You can submit
-  another order while the first one is in flight.
+  command bytes in `Step.ready` before sending a receipt. Include a
+  request number to tell identical corrections apart. You can submit
+  another request while the first one is in flight.
 - Send each `Step.outgoing` packet to `packet.to`. At the destination,
   call `Receive(sender, packet.bytes)` with the authenticated sender.
   A host must trust peers to follow the protocol.
@@ -76,7 +80,7 @@ writer per store.
   `Receive`. An empty string runs the application. A hole has neither
   a command nor a marker. A full log starts from the initial state on
   restart. [A checkpoint group](./power.md#can-bo-buy-slot-one) restores
-  the saved till first.
+  the saved state first.
 - Send a batch and check `Step.more`. While it's true, call `Retry()`
   for the next batch. Java callers use `step.more()` and `peer.retry()`.
 - Call `Retry()` again when the host's timer expires. A leader repeats
@@ -154,7 +158,7 @@ sizes match. Reopening such a disk fails.
 
 [grid-driver]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/grid.cpp
 
-## Does C need every order again?
+## Does C need every correction again? {#does-c-need-every-order-again}
 
 A has heard from B and C about 297 decisions. C missed slots 100, 101
 and 102. How many packets will A send? Run [the drawing][progress].
@@ -167,19 +171,19 @@ cmake --build build/paxos --target paxos_progress
 
 A sends three packets, all to C. C can acknowledge slot 102 before it
 gets slot 101. That reply tells A which decision to repeat. It says
-nothing about a vote or whether C has applied the order. Only a saved
+nothing about a vote or whether C has applied the command. Only a saved
 vote counts toward the choice. Once A has enough votes, every other
 peer needs the decision, including the voters that answered.
 
 C now restarts. A has heard about every decision. C lost them all.
-Call `CatchUp` twice for the 300 orders. The first reply covers 256.
+Call `CatchUp` twice for the 300 corrections. The first reply covers 256.
 The next covers 44. A keeps the live decisions available until a
 checkpoint closes those slots or another ballot takes over.
 
 ## How much space can one vote cost?
 
 B reports a single vote at slot 65,536. What does C have to save?
-One order and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
+One command and 65,535 no-ops. Run `paxos_limits` from [the tests][limits].
 Watch C save one batch, send the first 256 slots and leave the rest
 for `Retry()`. The next pass starts at the first missing slot. A higher
 ballot cancels the pass. Keep draining the batches even on a network
@@ -198,7 +202,7 @@ with no loss. Here are the limits for a full log with count thresholds.
 | Recovery or retry batch | Up to 256 slots and 1 MiB of slot traffic, counting each destination. |
 
 A prepare can also send 63 requests. A full promise takes a packet
-of its own. A fresh order can send one accept and one decision to each
+of its own. A new proposal can send one accept and one decision to each
 other voter. Each missing slot costs a slot number and a 64-bit set of
 peers in a separate map. The driver keeps a cursor between batches.
 The host owns each returned batch and sets its queue limit.
@@ -213,7 +217,7 @@ carries up to 256 entries. A peer pins one vote table at its promise.
 Each accept or decision can take 259 extra bytes for the format name.
 A batch can take 255 extra bytes. Its header already counts the length.
 The same 1 MiB limit applies to slot traffic in a recovery or retry batch.
-Each copy of the till takes up to 8 MiB. Budget for the saved state, a
+Each copy of the state takes up to 8 MiB. Budget for the saved state, a
 pinned copy, a download and the state going to the application.
 
 For named sets, add up to `kMaxFamilyOverhead` (1,019 bytes) per
@@ -223,8 +227,8 @@ of the voting policy.
 
 Each voter has room for 65,536 slots above its own cut. At cut 10 it can
 vote through slot 65,546. A voter drops accepts and decisions beyond that
-window. Save the applied prefix on each voter to keep up with new orders.
-[A cashier who missed three windows](./power.md#how-long-can-c-stay-away)
+window. Save the applied prefix on each voter to keep up with new commands.
+[A voter that missed three windows](./power.md#how-long-can-c-stay-away)
 can start a takeover to fetch a checkpoint. The last absolute slot is
 `kLastSlot` (2⁶³ − 1). It fits in a Java `long`.
 
@@ -237,7 +241,7 @@ a peer running.
 
 A has spent its last ballot. B asks A for a promise. Keep A running.
 A can answer B even though it cannot start another ballot of its own.
-Likewise, a full log can still deliver the last order.
+Likewise, a full log can still deliver the last command.
 
 | Call refused | C++ | Java |
 | --- | --- | --- |
@@ -281,7 +285,7 @@ counts, from a single peer to five promises and one vote. Find
 for `cut after write`. The next event restarts a peer with a promise
 it may never have sent.
 
-Find `send 5` in the three-peer run. A sends `order1` to C. Look
+Find `send 5` in the three-peer run. A sends `file-1` to C. Look
 for `drop 5`. Who checks the contents of a packet that never arrives?
 
 The [simulator] records the bytes, then calls [`Oracle::Sent`][oracle]
@@ -298,14 +302,14 @@ Follow the checks alongside [the proof](./agreement.md#what-did-we-prove):
 | Decision | The value matches the proposal. The owner's vote and the replies that arrived cover an accept quorum. | `Delivery.hear_mask` |
 
 Only delivery puts a remote reply in the owner's table. A second
-copy adds no voter. After a takeover, which order must the new owner
+copy adds no voter. After a takeover, which command must the new owner
 propose in slot 1? Check the highest vote among the first distinct
 promises. Keep the old votes in the test even after the disks change.
 
 On the grid, try three promises from ABD. Who's missing? C could
 complete ABC. The checker waits until it sees an entire row. Now
-let ABC save the order. Three votes still leave every column one
-short. D's save completes AD. The order has won even if D loses power
+let ABC save the command. Three votes still leave every column one
+short. D's save completes AD. The command has won even if D loses power
 before answering. Run `paxos_oracle` to try both mistakes.
 
 The test checks every choice, including the ones no peer learned about.
@@ -313,15 +317,15 @@ Find a `read` event. Before the call the checker predicts a ticket from
 that peer's disk. It also remembers the longest prefix anyone has already
 applied. A marker that wins must come after that prefix, even if every
 reply goes missing. Each `marker` event must name the ticket that won.
-A hole and an empty order both fail this check.
+A hole and an empty command both fail this check.
 
 At `heal`, new failures stop. We let old packets finish, restart everyone,
-prepare one leader and check that the whole shop can take another order
+prepare one leader and check that all desks can take another correction
 and finish a fresh read.
 
-Open `drawing.replay`. Find `order 6f7264657231`. That's the first
-customer's request, `order1`, in hex. The next `batch` line predicts
-the bytes the driver will try to save. Change one digit in the order
+Open `drawing.replay`. Find `order 66696c652d31`. That's the first
+applicant's request, `file-1`, in hex. The next `batch` line predicts
+the bytes the driver will try to save. Change one digit in that line
 and replay the file. Which prediction fails first?
 
 Each seeded test records a [journal] and runs it again in memory.
@@ -333,14 +337,14 @@ column to inspect.
 
 The header names the revision at CMake configuration time. Keep the
 checkout with the file. On failure the test saves `paxos-SEED.replay`
-and prints the replay command. The journal contains synthetic orders
+and prints the replay command. The journal contains synthetic requests
 and the bytes of each base and batch. Use it only with test data.
 
 ## Which events do we need?
 
 A failure after 350 steps can come down to two messages. Try it with
-[a broken till][till] that prints before it saves. The first and last
-commands that run the till should fail with `Printed before saving`.
+[a faulty desk][desk] that prints before it saves. The first and last
+commands that run the desk should fail with `Printed before saving`.
 
 ```sh
 cmake --build build/paxos --target paxos_reduction_test
@@ -351,17 +355,17 @@ cmake --build build/paxos --target paxos_reduction_test
 
 Use `--minimize FILE` on the simulator when a driver check fails. It
 keeps the original file. The [reducer] removes groups of workload ticks,
-then single ticks. It tries empty orders too. Each attempt regenerates
+then single ticks. It tries empty commands too. Each attempt regenerates
 the outgoing packets and journal updates. Only a run that reaches the same
 failed check can replace the previous candidate. The result can still
 contain unnecessary events.
 
 [Here's what else matters for a replay](../explanation/testing-architecture.md#what-do-i-need-for-a-replay).
 
-[till]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/reduction_test.cpp
+[desk]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/reduction_test.cpp
 [reducer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/minimize.hpp
 
-[shop]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/paxos/shop.cpp
+[source]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/paxos/takeover.cpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/paxos/driver.hpp
 [progress]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/progress.cpp
 [limits]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/limits.cpp

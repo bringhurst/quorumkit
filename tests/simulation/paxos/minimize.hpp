@@ -39,7 +39,7 @@ class Script {
   template <class Try>
   void Reduce(Try try_script) {
     // Start with large chunks. Finish with single ticks and try stripping
-    // the contents of each order. This finds a smaller reproducer, with
+    // the contents of each command. This finds a smaller reproducer, with
     // no claim that it is the shortest possible execution.
     for (size_t width = ticks_; width != 0; width /= 2) {
       for (size_t first = 1; first <= ticks_; first += width) {

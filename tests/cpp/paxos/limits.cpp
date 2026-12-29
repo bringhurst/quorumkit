@@ -25,7 +25,7 @@ std::string Image(Ballot promise, uint32_t count, const std::string& votes) {
   Number(out, 10, 4);
   out += "PaxosDisk2";
   Number(out, 4, 4);
-  out += "moon";
+  out += "file";
   Number(out, 3);
   Number(out, 2);
   Number(out, 2);
@@ -43,7 +43,7 @@ std::string Image(Ballot promise, uint32_t count, const std::string& votes) {
   return out;
 }
 
-std::string Order(Slot slot, const std::string& bytes) {
+std::string Command(Slot slot, const std::string& bytes) {
   std::string out;
   Number(out, slot);
   Number(out, 1);
@@ -52,8 +52,8 @@ std::string Order(Slot slot, const std::string& bytes) {
   return out + bytes;
 }
 
-const Options kB{"moon", 1, {3, 2, 2}};
-const Options kC{"moon", 2, {3, 2, 2}};
+const Options kB{"file", 1, {3, 2, 2}};
+const Options kC{"file", 2, {3, 2, 2}};
 
 using test::Notebook;
 using test::Reject;
@@ -62,7 +62,7 @@ using test::To;
 void SparseTakeover() {
   const std::string name(kMaxCommandBytes, 's');
   Notebook second, third;
-  second.Seed(1, Image(1, 1, Order(kMaxSlots, name)));
+  second.Seed(1, Image(1, 1, Command(kMaxSlots, name)));
   auto b = Driver::Reopen(kB, second);
   {
     auto c = Driver::Create(kC, third);
@@ -83,7 +83,7 @@ void SparseTakeover() {
         }
 
         ++sent;
-        // Order follows the accept header. A no-op has no length or value.
+        // Command follows the accept header. A no-op has no length or value.
         const auto& body = packet.bytes;
         uint64_t slot = 0;
         for (size_t i = 59; i < 67; ++i) {
@@ -118,7 +118,7 @@ void SparseTakeover() {
 }
 
 void CheckLengths() {
-  const std::string vote = Order(2, "");
+  const std::string vote = Command(2, "");
   const auto valid = Image(1, 1, vote);
   auto bad = [](std::string_view bytes) {
     Notebook broken;
@@ -134,9 +134,9 @@ void CheckLengths() {
   bad(Image(0, 1, vote));
   bad(Image(1, UINT32_MAX, vote));
   bad(Image(1, 2, vote + vote));
-  bad(Image(1, 1, Order(0, "")));
-  bad(Image(1, 1, Order(kMaxSlots + 1, "")));
-  bad(Image(1, 1, Order(1, std::string(kMaxCommandBytes + 1, 'x'))));
+  bad(Image(1, 1, Command(0, "")));
+  bad(Image(1, 1, Command(kMaxSlots + 1, "")));
+  bad(Image(1, 1, Command(1, std::string(kMaxCommandBytes + 1, 'x'))));
 
   // A marker needs a positive origin no higher than the saved vote.
   auto marker = vote.substr(0, 16);
@@ -147,10 +147,10 @@ void CheckLengths() {
   marker.back() = 2;
   bad(Image(1, 1, marker));
 
-  // A packet can fit the promise limit and still contain a bad order.
+  // A packet can fit the promise limit and still contain a bad command.
   Notebook first, disk;
   auto b = Driver::Create(kB, disk);
-  auto a = Driver::Create({"moon", 0, {3, 2, 2}}, first);
+  auto a = Driver::Create({"file", 0, {3, 2, 2}}, first);
   const auto promise = b.Receive(0, To(a.Prepare(), 1));
   (void)a.Receive(1, To(promise, 0));
   auto invalid = To(a.Submit(""), 1);
@@ -203,16 +203,16 @@ void LastBallot() {
 
 void LastPeer() {
   // A single promise is enough to start. Every one of the 64 votes
-  // must arrive before the customer sees a receipt.
+  // must arrive before the caller sees a receipt.
   Notebook disk;
   const quorumkit_paxos_configuration quorum{64, 1, 64};
-  auto leader = Driver::Create({"shop", 0, quorum}, disk);
+  auto leader = Driver::Create({"file", 0, quorum}, disk);
   assert(leader.Prepare().outgoing.size() == 63);
-  const auto order = leader.Submit("Steve");
+  const auto proposal = leader.Submit("Steve");
   for (Peer peer = 1; peer < 64; ++peer) {
     Notebook other;
-    auto voter = Driver::Create({"shop", peer, quorum}, other);
-    const auto reply = voter.Receive(0, To(order, peer));
+    auto voter = Driver::Create({"file", peer, quorum}, other);
+    const auto reply = voter.Receive(0, To(proposal, peer));
     assert(leader.Receive(peer, To(reply, 0)).ready.size() == (peer == 63 ? 1 : 0));
     assert(leader.Receive(peer, To(reply, 0)).ready.empty());
   }
