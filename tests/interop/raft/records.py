@@ -1,7 +1,7 @@
 """Did the five callers save both voter lists at every change?
 
 Build the expected braft records from the test script alone. The first
-sale precedes all promotions. Every learner must copy it to see the next.
+edit precedes all promotions. Every learner must copy it to see the next.
 """
 
 import struct
@@ -60,7 +60,7 @@ def check_store(root: Path, local: str, entries: list[bytes]) -> int:
     assert (store / "identity.v1").read_bytes() == identity, local
 
     # A retiring voter can miss the last entries. It reported Shirley at
-    # index 11. Its disk must contain a complete prefix through that sale.
+    # index 11. Its disk must contain a complete prefix through that edit.
     segment = store / "log" / "log_inprogress_00000000000000000001"
     disk = segment.read_bytes()
     offset = 0

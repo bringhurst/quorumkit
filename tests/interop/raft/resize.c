@@ -11,10 +11,10 @@
 
 #include "quorumkit/raft/peer.h"
 
-struct Shop {
+struct Registry {
   quorumkit_raft_peer* peer;
   uint64_t term;
-  char sales[32];
+  char edits[32];
   size_t used;
   int count;
 };
@@ -25,35 +25,35 @@ static uint64_t Now(void) {
   return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static void Drain(struct Shop* shop, quorumkit_raft_peer_result status) {
+static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) {
   quorumkit_raft_effect effect;
   quorumkit_raft_peer_result result;
-  while ((result = quorumkit_raft_peer_next(shop->peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
+  while ((result = quorumkit_raft_peer_next(registry->peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
     assert(effect.kind == QUORUMKIT_RAFT_APPLY);
-    assert(effect.bytes.size && effect.bytes.size < sizeof(shop->sales) - shop->used);
+    assert(effect.bytes.size && effect.bytes.size < sizeof(registry->edits) - registry->used);
 
-    memcpy(shop->sales + shop->used, effect.bytes.data, effect.bytes.size);
-    shop->used += effect.bytes.size;
-    ++shop->count;
+    memcpy(registry->edits + registry->used, effect.bytes.data, effect.bytes.size);
+    registry->used += effect.bytes.size;
+    ++registry->count;
   }
 
   assert(result == QUORUMKIT_RAFT_PEER_EMPTY);
   assert(status == QUORUMKIT_RAFT_PEER_OK);
 }
 
-static void Step(struct Shop* shop) {
-  assert(quorumkit_raft_peer_wait(shop->peer, Now(), 50) == QUORUMKIT_RAFT_PEER_OK);
-  Drain(shop, quorumkit_raft_peer_step(shop->peer, Now()));
+static void Step(struct Registry* registry) {
+  assert(quorumkit_raft_peer_wait(registry->peer, Now(), 50) == QUORUMKIT_RAFT_PEER_OK);
+  Drain(registry, quorumkit_raft_peer_step(registry->peer, Now()));
 }
 
-static quorumkit_raft_membership Membership(struct Shop* shop) {
+static quorumkit_raft_membership Membership(struct Registry* registry) {
   quorumkit_raft_membership_read read;
-  Drain(shop, quorumkit_raft_peer_read_membership(shop->peer, Now(), shop->term, &read));
+  Drain(registry, quorumkit_raft_peer_read_membership(registry->peer, Now(), registry->term, &read));
 
   quorumkit_raft_membership view;
   quorumkit_raft_peer_result result;
-  while ((result = quorumkit_raft_peer_check_membership(shop->peer, read, &view)) == QUORUMKIT_RAFT_PEER_PENDING) {
-    Step(shop);
+  while ((result = quorumkit_raft_peer_check_membership(registry->peer, read, &view)) == QUORUMKIT_RAFT_PEER_PENDING) {
+    Step(registry);
   }
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
@@ -66,21 +66,22 @@ static quorumkit_raft_membership Membership(struct Shop* shop) {
   return view;
 }
 
-static void Change(struct Shop* shop, const char* names, bool add) {
+static void Change(struct Registry* registry, const char* names, bool add) {
   for (; *names; ++names) {
     const char voter[] = {*names, '\0'};
-    const quorumkit_raft_membership approved = Membership(shop);
+    const quorumkit_raft_membership approved = Membership(registry);
     quorumkit_raft_voter_change ticket;
     if (add) {
-      Drain(shop, quorumkit_raft_peer_add_voter(shop->peer, Now(), &approved, voter, &ticket));
+      Drain(registry, quorumkit_raft_peer_add_voter(registry->peer, Now(), &approved, voter, &ticket));
     } else {
-      Drain(shop, quorumkit_raft_peer_remove_voter(shop->peer, Now(), &approved, voter, &ticket));
+      Drain(registry, quorumkit_raft_peer_remove_voter(registry->peer, Now(), &approved, voter, &ticket));
     }
 
     quorumkit_raft_voter_receipt receipt;
     quorumkit_raft_peer_result result;
-    while ((result = quorumkit_raft_peer_check_change(shop->peer, ticket, &receipt)) == QUORUMKIT_RAFT_PEER_PENDING) {
-      Step(shop);
+    while ((result = quorumkit_raft_peer_check_change(registry->peer, ticket, &receipt)) ==
+           QUORUMKIT_RAFT_PEER_PENDING) {
+      Step(registry);
     }
 
     assert(result == QUORUMKIT_RAFT_PEER_OK);
@@ -88,10 +89,10 @@ static void Change(struct Shop* shop, const char* names, bool add) {
   }
 }
 
-static void Sell(struct Shop* shop, const char* name) {
-  const quorumkit_raft_bytes order = {(const uint8_t*)name, strlen(name)};
+static void Sell(struct Registry* registry, const char* name) {
+  const quorumkit_raft_bytes entry = {(const uint8_t*)name, strlen(name)};
   quorumkit_raft_log_position position;
-  Drain(shop, quorumkit_raft_peer_submit(shop->peer, Now(), shop->term, order, &position));
+  Drain(registry, quorumkit_raft_peer_submit(registry->peer, Now(), registry->term, entry, &position));
 }
 
 int main(int argc, char** argv) {
@@ -101,57 +102,57 @@ int main(int argc, char** argv) {
   const bool reopen = strcmp(argv[1], "reopen") == 0;
   const bool leader = strcmp(argv[2], "a") == 0;
 
-  struct Shop shop = {0};
+  struct Registry registry = {0};
   quorumkit_raft_peer_result result;
   if (reopen) {
-    result = quorumkit_raft_peer_reopen("registry", argv[2], argv[3], Now(), &shop.peer);
+    result = quorumkit_raft_peer_reopen("registry", argv[2], argv[3], Now(), &registry.peer);
   } else if (leader) {
     const char* voters[] = {"a"};
-    result = quorumkit_raft_peer_create("registry", argv[2], argv[3], voters, 1, Now(), &shop.peer);
+    result = quorumkit_raft_peer_create("registry", argv[2], argv[3], voters, 1, Now(), &registry.peer);
   } else {
-    result = quorumkit_raft_peer_join_as_learner("registry", argv[2], argv[3], Now(), &shop.peer);
+    result = quorumkit_raft_peer_join_as_learner("registry", argv[2], argv[3], Now(), &registry.peer);
   }
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
-  Drain(&shop, result);
-  assert(quorumkit_raft_peer_connect(shop.peer, argv[4], 500) == QUORUMKIT_RAFT_PEER_OK);
+  Drain(&registry, result);
+  assert(quorumkit_raft_peer_connect(registry.peer, argv[4], 500) == QUORUMKIT_RAFT_PEER_OK);
 
   if (leader) {
     quorumkit_raft_peer_view view;
     do {
-      Step(&shop);
-      assert(quorumkit_raft_peer_inspect(shop.peer, &view) == QUORUMKIT_RAFT_PEER_OK);
+      Step(&registry);
+      assert(quorumkit_raft_peer_inspect(registry.peer, &view) == QUORUMKIT_RAFT_PEER_OK);
     } while (!view.leader_ready);
 
-    shop.term = view.term;
+    registry.term = view.term;
     if (reopen) {
-      Membership(&shop);
-      Sell(&shop, "Gus");
+      Membership(&registry);
+      Sell(&registry, "Gus");
     } else {
-      Sell(&shop, "Steve");
-      Change(&shop, "bcde", true);
-      Sell(&shop, "Shirley");
+      Sell(&registry, "Steve");
+      Change(&registry, "bcde", true);
+      Sell(&registry, "Shirley");
     }
   }
 
-  while (shop.count < (reopen ? 3 : 2)) {
-    Step(&shop);
+  while (registry.count < (reopen ? 3 : 2)) {
+    Step(&registry);
   }
 
-  puts(shop.sales);
+  puts(registry.edits);
 
   if (!reopen) {
     while (access(leader ? argv[1] : argv[5], F_OK) == 0) {
-      Step(&shop);
+      Step(&registry);
     }
     assert(errno == ENOENT);
 
     if (leader) {
-      Change(&shop, "edcb", false);
-      Membership(&shop);
+      Change(&registry, "edcb", false);
+      Membership(&registry);
     }
   }
 
-  quorumkit_raft_peer_close(shop.peer);
+  quorumkit_raft_peer_close(registry.peer);
   return 0;
 }

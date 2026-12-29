@@ -4,9 +4,9 @@
 #include <cstdlib>
 #include <filesystem>
 
-// B saved the sale. Can an answer from C finish B's call? Only the
-// authenticated B can answer it. A lost answer leaves the order pending
-// until A has heard from a majority (Raft, section 5.3).
+// The front desk (B) saved the edit. Can the ferry (C) answer for it?
+// Check the sender before counting the reply. With the ferry offline,
+// the leader needs B's own answer to commit (Raft, section 5.3).
 
 namespace {
 
@@ -85,15 +85,15 @@ raft::TimeMs Elect(Endpoint& a, Endpoint& b) {
   return now;
 }
 
-void Orders(const fs::path& root) {
+void Corrections(const fs::path& root) {
   const raft::VoterConfiguration voters{{"a", "b", "c"}, {}};
-  Endpoint a({"moon", "a", voters}, {}, root / "a", true, true, 0);
-  Endpoint b({"moon", "b", voters}, {}, root / "b", true, true, 0);
+  Endpoint a({"registry", "a", voters}, {}, root / "a", true, true, 0);
+  Endpoint b({"registry", "b", voters}, {}, root / "b", true, true, 0);
   auto now = Elect(a, b);
 
-  const std::string sale("A\0B", 3);
+  const std::string edit("A\0B", 3);
   raft::LogPosition position;
-  assert(!a.driver().Submit(now, View(a).term, sale, position));
+  assert(!a.driver().Submit(now, View(a).term, edit, position));
   assert(a.TakeUpdates().empty());
 
   const auto append = ToB(a, now);
@@ -105,7 +105,7 @@ void Orders(const fs::path& root) {
   assert(!a.Complete(now, "b", append.id, saved));
   const auto changes = a.TakeUpdates();
   assert(changes.size() == 1 && changes.front().kind == Update::Kind::kCommand);
-  assert(Same(changes.front().position, position) && changes.front().data == sale);
+  assert(Same(changes.front().position, position) && changes.front().data == edit);
   assert(!a.Complete(now, "b", append.id, saved));
   assert(a.TakeUpdates().empty());
 
@@ -115,13 +115,13 @@ void Orders(const fs::path& root) {
   now = Tick(a);
   Exchange(a, b, now);
   const auto replay = b.TakeUpdates();
-  assert(replay.size() == 1 && replay.front().data == sale);
+  assert(replay.size() == 1 && replay.front().data == edit);
   assert(Same(replay.front().position, position));
   assert(!b.SaveSnapshot(now, "paid"));
 }
 
 void Reopen(const fs::path& path) {
-  Endpoint b({"moon", "b", {}}, {}, path, false, true, 0);
+  Endpoint b({"registry", "b", {}}, {}, path, false, true, 0);
   const auto recovered = b.TakeUpdates();
   assert(recovered.size() == 1 && recovered.front().kind == Update::Kind::kSnapshot);
   assert(recovered.front().data == "paid");
@@ -135,7 +135,7 @@ int main() {
   auto path = (fs::temp_directory_path() / "qk-peer.XXXXXX").string();
   assert(mkdtemp(path.data()));
 
-  Orders(path);
+  Corrections(path);
   Reopen(fs::path(path) / "b");
   fs::remove_all(path);
 }

@@ -23,7 +23,7 @@ const char kGroup[] = "night shift";
 const char kA[] = "New York";
 const char kB[] = "London";
 const char* const kVoters[] = {kA, kB, "no route"};
-const std::string kOrder("a\0\xff", 3);
+const std::string kEdit("a\0\xff", 3);
 
 template <class Error, class Call>
 void Refuses(Call call) {
@@ -34,14 +34,14 @@ void Refuses(Call call) {
   }
 }
 
-void Sale() {
-  AppliedData sale{};
-  auto apply = [&](AppliedData order) { sale = std::move(order); };
+void Correction() {
+  AppliedData applied{};
+  auto apply = [&](AppliedData edit) { applied = std::move(edit); };
   auto a = Peer::Create({kGroup, kA, "left", apply}, {std::begin(kVoters), std::end(kVoters)}, 0);
   Refuses<std::invalid_argument>([&] { a.Step(0ms); });
   Refuses<std::invalid_argument>([&] { a.Connect("a", 0ms); });
   Refuses<std::invalid_argument>([&] { a.Connect("a", 60001ms); });
-  Refuses<std::invalid_argument>([&] { a.Connect(kOrder, 1s); });
+  Refuses<std::invalid_argument>([&] { a.Connect(kEdit, 1s); });
   Refuses<std::runtime_error>([&] { a.Connect("b", 1s); });
 
   a.Connect("a", 1s);
@@ -75,17 +75,17 @@ void Sale() {
     assert(step() == QUORUMKIT_RAFT_PEER_EMPTY);
   }
 
-  const auto position = a.Propose(a.GetStatus().term, kOrder);
+  const auto position = a.Propose(a.GetStatus().term, kEdit);
   auto result = step();
   while (result == QUORUMKIT_RAFT_PEER_EMPTY) {
     result = step();
   }
   assert(result == QUORUMKIT_RAFT_PEER_OK);
 
-  assert(sale.data == kOrder && sale.position.term == position.term && sale.position.index == position.index);
+  assert(applied.data == kEdit && applied.position.term == position.term && applied.position.index == position.index);
   assert(update.kind == QUORUMKIT_RAFT_APPLY);
   assert(update.position.term == position.term && update.position.index == position.index);
-  assert(std::string_view(reinterpret_cast<const char*>(update.bytes.data), update.bytes.size) == kOrder);
+  assert(std::string_view(reinterpret_cast<const char*>(update.bytes.data), update.bytes.size) == kEdit);
   assert(quorumkit_raft_peer_wait(b, 10, 0) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_step(b, 10) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_next(b, &update) == QUORUMKIT_RAFT_PEER_EMPTY);
@@ -97,7 +97,7 @@ void Sale() {
   AppliedData copy{};
   auto update_copy = [&](AppliedData entry) { copy = std::move(entry); };
   auto recovered = Peer::Reopen({kGroup, kB, "right", update_copy, update_copy});
-  assert(copy.data == kOrder && copy.position.index == position.index);
+  assert(copy.data == kEdit && copy.position.index == position.index);
   recovered.Connect("b", 1s);
 
   const auto next = a.Propose(a.GetStatus().term, {});
@@ -106,15 +106,15 @@ void Sale() {
     recovered.Step(1ms);
   }
 
-  assert(sale.data.empty() && sale.position.index == next.index);
+  assert(applied.data.empty() && applied.position.index == next.index);
   assert(copy.data.empty() && copy.position.index == next.index);
 }
 
 // Both listeners know B's key from the start. Only a voter entry can
-// give B a vote. A needs B for the next order and for the joint removal.
+// give B a vote. A needs B for the next edit and for the joint removal.
 void Resize() {
-  AppliedData sale{}, copy{};
-  auto a = Peer::Create({kGroup, kA, "first", [&](AppliedData entry) { sale = std::move(entry); }}, {kA}, 0);
+  AppliedData applied{}, copy{};
+  auto a = Peer::Create({kGroup, kA, "first", [&](AppliedData entry) { applied = std::move(entry); }}, {kA}, 0);
   a.Connect("a", 1s);
   a.Step();
   const auto term = a.GetStatus().term;
@@ -133,12 +133,12 @@ void Resize() {
       step();
     }
 
-    const auto order = a.Propose(term, kOrder);
-    assert(sale.data.empty());
+    const auto edit = a.Propose(term, kEdit);
+    assert(applied.data.empty());
     while (copy.data.empty()) {
       step();
     }
-    assert(copy.data == kOrder && sale.data == kOrder && copy.position.index == order.index);
+    assert(copy.data == kEdit && applied.data == kEdit && copy.position.index == edit.index);
 
     const auto read = a.ReadMembership(term);
     while (!a.CheckMembership(read)) {
@@ -155,7 +155,7 @@ void Resize() {
   }
 
   const auto alone = a.Propose(term, "Shirley");
-  assert(sale.data == "Shirley" && sale.position.index == alone.index);
+  assert(applied.data == "Shirley" && applied.position.index == alone.index);
 }
 
 // Give A its own transport so we can see exactly which replies leave B.
@@ -211,9 +211,9 @@ void FailedApply() {
   exchange();  // Pre-vote.
   exchange();  // Vote.
   exchange();  // Opening entry.
-  const auto order = a.Propose(a.GetStatus().term, kOrder, now);
+  const auto edit = a.Propose(a.GetStatus().term, kEdit, now);
   exchange();
-  assert(a.GetStatus().applied == order.index && b.GetStatus().applied < order.index);
+  assert(a.GetStatus().applied == edit.index && b.GetStatus().applied < edit.index);
 
   now = a.GetStatus().deadline_ms;
   a.Tick(now);
@@ -228,7 +228,7 @@ void FailedApply() {
 }  // namespace
 
 int main() {
-  Sale();
+  Correction();
   Resize();
   FailedApply();
 }
