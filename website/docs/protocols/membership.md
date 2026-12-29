@@ -3,17 +3,17 @@ sidebar_label: SWIM and membership
 description: Follow a missed SWIM probe through suspicion, gossip and refutation. See which systems agree on a membership view and what a Raft voter change requires.
 ---
 
-# Has C left the shop?
+# Has C stopped?
 
-A asks C for a heartbeat. Nothing. A tries again. Nothing.
+The upstairs printer has missed two pings from the front desk.
+Bob is standing beside it, watching page 7 of the annual report
+come out for the seventeenth time.
 
-Bo is standing in front of C watching it print receipts.
+Before sending anyone upstairs, what can Alice try downstairs?
 
-Before sending somebody upstairs to restart C, what's the cheapest
-experiment we can try downstairs?
-
-**Ask B to try.** Maybe the broken part is the link between A and C.
-[Run the probe in Lean](../swim/index.md) and drop B's reply.
+[Ask the back desk to try](../swim/index.md). The front desk is A,
+the back desk is B and the printer is C. Drop B's reply. Who can tell
+whether C received a ping?
 
 ## Follow one SWIM probe
 
@@ -42,7 +42,7 @@ first?
 
 [Lifeguard][lifeguard] teaches a SWIM member to take its **own** health
 into account. It adjusts probe timing, gives suspicions time to gather
-independent confirmation and tries to tell a suspected member promptly.
+confirmation from other observers and warns the suspected member.
 C has a much better chance of refuting a rumor it actually hears.
 
 ## Four questions hiding in a membership list
@@ -67,8 +67,8 @@ A leader still needs the protocol's authority to serve a request.
 
 ### 2. Who will hear about it?
 
-These papers tackle different parts of getting a message across a large
-shop. You can study each without deciding what the message means.
+The front desk has a report. Which peer should get it next? What
+happens if that peer misses it?
 
 | Paper | Job |
 | --- | --- |
@@ -106,8 +106,8 @@ needs. Both must wait. A failure detector can prompt an operator to
 decides when a changed list can count. The [Paxos family](./paxos.md#who-remembers-the-old-voters)
 has other ways to carry decisions across that boundary.
 
-Even if all four answer our next ping, we still don't know if the last
-receipt has printed. [Can we turn off the shop?](./termination.md)
+All four answer the next ping. Bob takes the last page out of the
+tray. [Can he unplug the printer?](./termination.md)
 
 [swim]: https://www.cs.cornell.edu/projects/Quicksilver/public_pdfs/SWIM.pdf
 [lifeguard]: https://arxiv.org/abs/1707.00788

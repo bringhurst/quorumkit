@@ -1,19 +1,25 @@
 ---
 sidebar_label: Raft, Paxos, VR and Zab
-description: Compare what a new Raft leader, Multi-Paxos proposer, Viewstamped Replication primary or Zab primary must recover before taking orders.
+description: Compare when a new Raft leader, Multi-Paxos proposer, Viewstamped Replication primary or Zab primary must learn Alice's correction.
 ---
 
-# Who remembers order 7?
+# Who remembers entry 7?
 
-Order 7 changes the Moon's name to *Steve*. Order 8 sells the old name
-to Bo. We owe him *Steve* on his receipt.
+Alice has a receipt for the correction to file 1042. The north office
+and the front desk, A and B, both saved *Steve* at position 7. A
+committed the change and lost power after sending the receipt. The
+ferry office, C, still lists the inspector, Dave, as a goose. Its log
+ends at 6.
 
-C has the first six orders. A and B have both saved order 7. The shop
-acknowledges it, then A loses power. B and C can talk. Could we put C
-in charge?
+Bob now wants to put *Shirley* in the same box at position 8.
+His receipt must tell him which name he replaced. Can C take over?
+When does it have to learn about Steve?
 
-Here's a useful way to tell four closely related protocols apart. Look
-at **when C has to learn order 7**.
+Try the same crash under four protocols. Assume three honest replicas
+and a working link between B and C. You can run the [Raft election](../raft/first-vote.md)
+and a [Paxos takeover](../paxos/log.md) in QuorumKit. For Viewstamped
+Replication and Zab recovery, follow the papers. The runnable Zab
+example starts after synchronization.
 
 ## Four ways to take over
 
@@ -24,7 +30,7 @@ term in each log, then the last index if the terms tie. Here C's log is
 an older prefix of B's. B says no. C can't win with its own vote.
 
 B can win, repair C's log and commit an entry from its own term. Even
-if B missed the news that order 7 committed, committing that later entry
+if B missed the news that entry 7 committed, committing that later entry
 covers 7 too. Try [counting copies of an older entry](../raft/commit.md)
 to see why the term check matters.
 
@@ -33,11 +39,11 @@ to see why the term check matters.
 In [Multi-Paxos][multi], C can lead a higher ballot. It asks a quorum,
 here B and C, for promises and their accepted proposals. For **each
 slot** it must carry forward the value with the highest accepted ballot
-reported for that slot. B has the evidence for 7.
+reported for that slot. B reports its vote for Steve in slot 7.
 
 We can run several slots at once. Imagine C accepted 8 but never saw 7.
 C can learn that 8 was chosen and still have to wait before it can tell
-Bo what he bought. The program needs the whole prefix through 8. A new
+Bob that he replaced Steve. The program needs the prefix through 8. A new
 leader can fill a hole with a no-op only after establishing that it's
 free to choose there.
 
@@ -55,7 +61,7 @@ view, so B's log wins. C also takes the largest reported commit number.
 
 Read §4.3 before trying the paper's diskless design. A recovering replica
 must get back up to date before it participates again. Pulling the plug
-on every volatile copy at once would lose the shop.
+on every volatile copy at once would lose the log.
 
 ### Zab: before generating the next batch of changes
 
@@ -72,7 +78,7 @@ last acknowledgement. Why bother with a synchronization phase?
 
 Suppose A sends the printer two updates:
 
-1. Insert a page for Ada after page 6.
+1. Insert page 7 in the annual report.
 2. Put *Steve* at the top of page 7.
 
 A printer that receives only the second update ruins somebody else's
@@ -105,37 +111,39 @@ Now unplug the tail. Who appoints a new one? The paper gives that job
 to a master, itself replicated using Paxos. Two protocols can appear in
 one system at different levels.
 
-## Two tills
+## Can we charge for a berth we cannot reserve? {#two-tills}
 
-Bo wants a telescope with his receipt. The warehouse and the shop each
-have their own replicated log. Can two majorities put a telescope on
-the truck if the warehouse says it's out of stock?
+Bob needs an inspection berth and a receipt for the fee. The ferry
+and the accounts office keep separate replicated logs. Accounts can
+reach a majority. So can the ferry. The ferry has no berths left.
 
-**Atomic commit** requires every participant to be prepared before we
-commit. In classic two-phase commit a prepared participant can get stuck
-waiting to learn the coordinator's decision after a crash.
+**Atomic commit** requires every participant to be prepared before the
+transaction can commit. In classic two-phase commit, accounts can save
+its yes and then get stuck waiting for the coordinator's decision.
+[Stop the coordinator](../storage/decision.md) after it tells just one
+office. What can the other office learn from its own disk?
 
 [Gray and Lamport's Paxos Commit][commit] runs a consensus instance for
 each participant's outcome. All must choose *Prepared* for the transaction
-to commit. A quorum of acceptors can preserve the warehouse's answer.
-It can't turn a *No* from the warehouse into a *Yes*.
+to commit. A quorum can preserve the ferry's refusal. It cannot free a
+berth.
 
 [Spanner, §2.1][spanner] illustrates another arrangement: two-phase
 commit across groups that each use Paxos for replication.
 
 ## Where is the voter list?
 
-We've kept A, B and C in the shop all day. Replace C with D and look
-for the record of that change after a crash.
+The ferry is due in dry dock. Replace C with D. After a crash, where
+can the front desk find the new list?
 
 [Raft's joint consensus](../raft/changing-voters.md) puts the
 configuration in the log. [MongoRaftReconfig][mongo] keeps a separate
 versioned configuration. The word *logless* in that paper refers to
-membership. The orders still go in a log. In [the proof][mongo-proof],
+membership. The corrections still go in a log. In [the proof][mongo-proof],
 look for the link between the two kinds of state that prevents an old
 configuration from taking over again.
 
-## Follow the evidence into Lean
+## What survived the restart? {#follow-the-evidence-into-lean}
 
 In the QuorumKit model, look at [the messages and the history][model]
 side by side. The proof can look back at a record of who won an

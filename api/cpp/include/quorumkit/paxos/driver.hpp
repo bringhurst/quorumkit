@@ -80,7 +80,7 @@ struct Options {
 
 // ABC upstairs, DEF downstairs. Prepare with either floor and accept
 // with AD, BE or CF. Number the peers from bit zero and use
-// FamilyOptions{"moon", 0, 6, {7, 56}, {9, 18, 36}}. List 1 to 64
+// FamilyOptions{"book", 0, 6, {7, 56}, {9, 18, 36}}. List 1 to 64
 // minimal masks per phase in increasing order. Every prepare set must
 // meet every accept set. Keep this policy fixed for the whole log.
 // Create, run and destroy a named-set driver on the same thread.

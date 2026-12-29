@@ -7,7 +7,7 @@
 
 namespace quorumkit::paxos {
 
-// B's last vote is for Ada at slot 300. C has received 256 earlier
+// B's last vote is for Alice at slot 300. C has received 256 earlier
 // votes. Can C treat slot 300 as empty if B erases it during the copy?
 // Freeze one table at the promise. See Paxos Made Simple, section 2.2.
 struct PinnedVotes {

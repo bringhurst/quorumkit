@@ -5,12 +5,12 @@ description: Explore the Paxos variants by changing one rule about quorums, coll
 
 # How many ways can we change Paxos?
 
-Ada wants to name the Moon *Steve*. Bo wants to name Mars *Shirley*.
-The cashier is in London. They're both in Sydney.
+Alice needs to correct file 1042. Bob needs to correct file 1043.
+Both are at the ferry office in Sydney. The Registry runs the ballot
+in London. Each correction has to cross the world to get started.
 
-What would you change to save a trip to London? Move the cashier?
-Let Ada and Bo go straight to the voters? Give each planet its own
-cashier? All three ideas have papers.
+Would you move the coordinator? Let Alice and Bob go straight to the
+voters? Give each file its own coordinator? All three ideas have papers.
 
 Start with the [one-drawing example](./quorums.md#one-drawing). The
 papers below change different parts of that story. A ring describes
@@ -28,22 +28,21 @@ use all three.
   sites. A quiet site can skip its turn. A busy site wants to know how
   long it will wait for news of that skip.
 - [WPaxos][wpaxos] moves ownership of an object. Sydney can run Phase 1
-  to take over the Moon, then use nearby Phase 2 quorums until another
-  site takes it back. Mars can stay in London.
+  to take over file 1042, then use nearby Phase 2 quorums until another
+  site takes it back. File 1043 can stay in London.
 - [Flexible Paxos][flex] changes which sets of replies count. Try
   moving a prepare quorum and an accept quorum onto different continents.
   [Where must they still meet?](./quorums.md#try-it-without-counting)
 
-## What if both customers go first?
+## What if both applicants go first? {#what-if-both-customers-go-first}
 
 In [Fast Paxos][fast], a coordinator can open a fast round and let clients
-send their proposals directly to acceptors. Give both customers the
-**same** planet and the same slot this time. Some acceptors hear Steve
-first and others hear Shirley first.
+send their proposals directly to acceptors. Try a drawing for the **one**
+caption on the annual report. Some acceptors hear Steve first and
+others hear Shirley first.
 
 The next coordinator has a puzzle. Replies are missing. Could Steve
-already have won? Could the same evidence also be consistent with
-Shirley having won instead?
+already have won? Could the very same replies hide a win for Shirley?
 
 [Fast Flexible Paxos][fast-flex] pinpoints an extra requirement. In
 addition to the ordinary cross-phase intersections, a recovery quorum
@@ -63,24 +62,24 @@ If D and E both heard Steve first, A, D and E could have chosen Steve.
 If both heard Shirley first, B, D and E could have chosen Shirley.
 Every pair of these three sets intersects. Their **triple** intersection
 is empty. [Try four votes in Lean](../paxos/fast.md). Then let C
-vote for Steve. Can anyone still promise Shirley to Bo?
+vote for Steve. Can anyone still propose Shirley for Bob?
 
-## Which orders conflict?
+## Which corrections conflict? {#which-orders-conflict}
 
-Back to two planets. Renaming the Moon and renaming Mars can run in
-either order if each receipt just shows that planet's previous name.
+Go back to the two files. Alice and Bob can change the names in either
+order if each receipt gives the previous name on that file.
 
-Now put the day's running sales total on each receipt. Still independent?
+Now charge a dollar per correction. Start the counter at zero. Print
+the day's running total on each receipt. Swap the two requests again.
 
-| Order | Ada's receipt | Bo's receipt | Final total |
+| Order | Alice's receipt | Bob's receipt | Final total |
 | --- | ---: | ---: | ---: |
-| Ada, then Bo | $1 | $2 | $2 |
-| Bo, then Ada | $2 | $1 | $2 |
+| Alice, then Bob | $1 | $2 | $2 |
+| Bob, then Alice | $2 | $1 | $2 |
 
-The till balances either way. The customers can tell the difference.
-When we claim two commands commute, check the replies as well as the
-state. This is why the [Java transition](../java/first-order.md) has
-two outputs.
+The till balances either way. Alice can tell who went first. When you
+claim two commands commute, check the replies as well as the state.
+Look for both outputs in the [Java transition](../java/first-order.md).
 
 | Paper | What fixes the order? |
 | --- | --- |
@@ -128,12 +127,12 @@ Does the neuron still fire?
 
 A nearby idea, [CURP][curp], lets witnesses remember commuting requests
 while the primary arranges normal replication. What should a witness do
-when the second customer wants a running total?
+when Bob wants a running total?
 
 ## Who remembers the old voters?
 
 Suppose tomorrow's acceptors have no disks in common with today's.
-Someone has to tell tomorrow's cashier where to look for Ada's order.
+How does the next coordinator find Alice's correction?
 
 - [Stoppable Paxos][stop] can end one sequence of decisions with a stop
   command. Start the next configuration from the result of that sequence.
@@ -141,11 +140,11 @@ Someone has to tell tomorrow's cashier where to look for Ada's order.
   role in choosing the acceptors for a ballot. Compare versions I and II
   to see when state transfer must finish relative to activation.
 - [Matchmaker Paxos][match] asks matchmakers which configurations earlier
-  rounds used. The proposer can then seek the evidence it needs from old
-  acceptors. When can the matchmakers forget an old configuration?
+  rounds used. The proposer can then ask the old acceptors for their
+  votes. When can the matchmakers forget an old configuration?
 
 Compare all three with [Raft's two overlapping majorities](../raft/changing-voters.md).
-Changing the list of voters is itself a distributed protocol.
+If the ferry stops answering, [who can take it off the list?](./membership.md)
 
 [simple]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
 [parliament]: https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf
