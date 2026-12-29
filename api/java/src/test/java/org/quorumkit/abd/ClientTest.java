@@ -63,28 +63,28 @@ class ClientTest {
     var hours = Abd.singleWriter("hours", 1, 0);
     var disk = Store.inMemory();
     try (var other = hours.createClient(0, Store.inMemory(), "Open", NAMES, network);
-        var bo = sign.createClient(1, Store.inMemory(), "Moon", NAMES, network)) {
-      assertThrows(IllegalStateException.class, () -> bo.write("Shirley"));
+        var bob = sign.createClient(1, Store.inMemory(), "Gale", NAMES, network)) {
+      assertThrows(IllegalStateException.class, () -> bob.write("Shirley"));
       assertThrows(
-          IllegalStateException.class, () -> sign.reopenClient(0, disk, "Moon", NAMES, network));
-      try (var ada = sign.createClient(0, disk, "Moon", NAMES, network);
+          IllegalStateException.class, () -> sign.reopenClient(0, disk, "Gale", NAMES, network));
+      try (var alice = sign.createClient(0, disk, "Gale", NAMES, network);
           var callers = Executors.newVirtualThreadPerTaskExecutor()) {
         assertThrows(
             IllegalStateException.class,
-            () -> sign.createClient(0, Store.inMemory(), "Moon", NAMES, network));
+            () -> sign.createClient(0, Store.inMemory(), "Gale", NAMES, network));
         network.loseNext.set(true);
-        var sale = callers.submit(() -> ada.write("Steve")).get();
+        var update = callers.submit(() -> alice.write("Steve")).get();
         assertFalse(network.loseNext.get());
-        assertEquals(new Request(0, 1), sale.request());
-        assertEquals(sale.tag(), bo.readWithTag().tag());
+        assertEquals(new Request(0, 1), update.request());
+        assertEquals(update.tag(), bob.readWithTag().tag());
       }
 
       assertEquals(2, network.routes.size());
       assertEquals("Open", other.read());
-      try (var back = sign.reopenClient(0, disk, "Moon", NAMES, network)) {
+      try (var back = sign.reopenClient(0, disk, "Gale", NAMES, network)) {
         assertEquals("Steve", back.read());
         assertEquals(new Request(0, 3), back.write("Shirley").request());
-        assertEquals("Shirley", bo.read());
+        assertEquals("Shirley", bob.read());
       }
     }
     assertTrue(network.routes.isEmpty());
@@ -95,20 +95,20 @@ class ClientTest {
     var network = new Network();
     var sign = Abd.singleWriter("door", 2, 0);
     var disk = Store.inMemory();
-    try (var ada = sign.createClient(0, disk, "Moon", NAMES, network)) {
-      assertThrows(TimeoutException.class, () -> ada.write("Before", Duration.ZERO));
-      assertThrows(IllegalArgumentException.class, () -> ada.write("a".repeat(65537)));
+    try (var alice = sign.createClient(0, disk, "Gale", NAMES, network)) {
+      assertThrows(TimeoutException.class, () -> alice.write("Before", Duration.ZERO));
+      assertThrows(IllegalArgumentException.class, () -> alice.write("a".repeat(65537)));
       var lost =
           assertThrows(
-              WriteUnknownException.class, () -> ada.write("Steve", Duration.ofMillis(250)));
+              WriteUnknownException.class, () -> alice.write("Steve", Duration.ofMillis(250)));
       assertInstanceOf(TimeoutException.class, lost.getCause());
       assertEquals(0, network.sent.getCount());
-      assertThrows(RejectedExecutionException.class, () -> ada.write("Later"));
+      assertThrows(RejectedExecutionException.class, () -> alice.write("Later"));
       assertEquals(2, disk.load().orElseThrow().generation());
     }
 
-    try (var back = sign.reopenClient(0, disk, "Moon", NAMES, network);
-        var other = sign.createClient(1, Store.inMemory(), "Moon", NAMES, network)) {
+    try (var back = sign.reopenClient(0, disk, "Gale", NAMES, network);
+        var other = sign.createClient(1, Store.inMemory(), "Gale", NAMES, network)) {
       assertEquals("Steve", other.read());
       assertEquals(new Request(0, 2), back.write("Later").request());
     }
@@ -146,19 +146,19 @@ class ClientTest {
     var network = new Network();
     var sign = Abd.multiWriter("doors", 2);
     var slow = new SlowDisk();
-    try (var ada = sign.createClient(0, Store.inMemory(), "Moon", NAMES, network);
-        var bo = sign.createClient(1, slow, "Moon", NAMES, network);
+    try (var alice = sign.createClient(0, Store.inMemory(), "Gale", NAMES, network);
+        var bob = sign.createClient(1, slow, "Gale", NAMES, network);
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var sale = callers.submit(() -> ada.write("Steve"));
+      var update = callers.submit(() -> alice.write("Steve"));
       try {
         assertTrue(slow.saving.await(3, TimeUnit.SECONDS));
-        assertThrows(TimeoutException.class, () -> bo.write("Late", Duration.ofMillis(30)));
-        assertFalse(sale.isDone());
+        assertThrows(TimeoutException.class, () -> bob.write("Late", Duration.ofMillis(30)));
+        assertFalse(update.isDone());
       } finally {
         slow.resume.countDown();
       }
-      assertEquals(new Tag(1, 0), sale.get().tag());
-      var reading = bo.readWithTag();
+      assertEquals(new Tag(1, 0), update.get().tag());
+      var reading = bob.readWithTag();
       assertEquals("Steve", reading.value());
       assertEquals(new Request(1, 1), reading.request());
     }
@@ -170,25 +170,25 @@ class ClientTest {
     var sign = Abd.singleWriter("only", 1, 0);
     var disk = new SlowDisk();
     var caller = new CompletableFuture<Thread>();
-    try (var ada = sign.createClient(0, disk, "Moon", NAMES, network);
+    try (var alice = sign.createClient(0, disk, "Gale", NAMES, network);
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var sale =
+      var update =
           callers.submit(() -> {
             caller.complete(Thread.currentThread());
-            assertThrows(InterruptedWriteException.class, () -> ada.write("Steve"));
+            assertThrows(InterruptedWriteException.class, () -> alice.write("Steve"));
             return Thread.currentThread().isInterrupted();
           });
       try {
         assertTrue(disk.saving.await(3, TimeUnit.SECONDS));
         caller.get().interrupt();
-        assertTrue(sale.get());
-        assertThrows(RejectedExecutionException.class, ada::read);
+        assertTrue(update.get());
+        assertThrows(RejectedExecutionException.class, alice::read);
       } finally {
         disk.resume.countDown();
       }
     }
 
-    try (var back = sign.reopenClient(0, disk, "Moon", NAMES, network)) {
+    try (var back = sign.reopenClient(0, disk, "Gale", NAMES, network)) {
       assertEquals("Steve", back.read());
     }
   }
@@ -214,32 +214,33 @@ class ClientTest {
           }
         };
 
-    try (var ada = sign.createClient(0, failing, "Moon", NAMES, network)) {
-      var lost = assertThrows(WriteUnknownException.class, () -> ada.write("Steve"));
+    try (var alice = sign.createClient(0, failing, "Gale", NAMES, network)) {
+      var lost = assertThrows(WriteUnknownException.class, () -> alice.write("Steve"));
       assertEquals(
           "Lost disk reply", assertInstanceOf(IOException.class, lost.getCause()).getMessage());
-      assertThrows(IllegalStateException.class, ada::read);
+      assertThrows(IllegalStateException.class, alice::read);
     }
     assertTrue(network.routes.isEmpty());
-    try (var back = sign.reopenClient(0, disk, "Moon", NAMES, network)) {
+    try (var back = sign.reopenClient(0, disk, "Gale", NAMES, network)) {
       assertEquals("Steve", back.read());
     }
   }
 
   @Test
-  void closeWakesACustomerWaitingForASecondDoor() throws Exception {
+  void closeWakesACallerWaitingForASecondDoor() throws Exception {
     var network = new Network();
     var sign = Abd.singleWriter("two", 2, 0);
-    var ada = sign.createClient(0, Store.inMemory(), "Moon", NAMES, network);
+    var alice = sign.createClient(0, Store.inMemory(), "Gale", NAMES, network);
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var sale =
-          callers.submit(() -> assertThrows(WriteUnknownException.class, () -> ada.write("Steve")));
+      var update =
+          callers.submit(
+              () -> assertThrows(WriteUnknownException.class, () -> alice.write("Steve")));
       assertTrue(network.sent.await(3, TimeUnit.SECONDS));
-      ada.close();
-      assertInstanceOf(IOException.class, sale.get().getCause());
-      assertThrows(IllegalStateException.class, ada::read);
+      alice.close();
+      assertInstanceOf(IOException.class, update.get().getCause());
+      assertThrows(IllegalStateException.class, alice::read);
     } finally {
-      ada.close();
+      alice.close();
     }
     assertTrue(network.routes.isEmpty());
   }

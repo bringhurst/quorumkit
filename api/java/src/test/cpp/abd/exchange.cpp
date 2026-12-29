@@ -66,10 +66,10 @@ class Disk final : public abd::Store {
 };
 
 void Exchange(size_t turn) {
-  const std::array<std::string, 3> from_java{"", "星", std::string("\0\xff", 2)};
-  const std::array<std::string, 3> from_cpp{std::string("\xff\0A", 3), "", "月"};
+  const std::array<std::string, 3> from_java{"", "羽", std::string("\0\xff", 2)};
+  const std::array<std::string, 3> from_cpp{std::string("\xff\0A", 3), "", "鵝"};
   Disk disk;
-  auto peer = abd::Register::Reopen({"sign", 0, 1, 0, "Moon"}, disk);
+  auto peer = abd::Register::Reopen({"sign", 0, 1, 0, "Gale"}, disk);
 
   const auto read = peer.BeginRead();
   const auto& answer = std::get<abd::ReadResult>(read.completed.value());
@@ -88,12 +88,12 @@ void Exchange(size_t turn) {
 void Writers() {
   Disk first("first");
   Disk second("second");
-  auto a = abd::Register::Reopen({"doors", 0, 2, std::nullopt, "Moon"}, first);
-  auto b = abd::Register::Reopen({"doors", 1, 2, std::nullopt, "Moon"}, second);
+  auto a = abd::Register::Reopen({"doors", 0, 2, std::nullopt, "Gale"}, first);
+  auto b = abd::Register::Reopen({"doors", 1, 2, std::nullopt, "Gale"}, second);
   assert((a.GetStatus().local == abd::Tag{1, 1}));
   assert((b.GetStatus().local == abd::Tag{1, 1}));
 
-  const auto query = a.BeginWrite("月");
+  const auto query = a.BeginWrite("鵝");
   const auto report = b.Receive(0, query.outgoing.at(0).bytes);
   const auto copy = a.Receive(1, report.outgoing.at(0).bytes);
   const auto stale = a.Receive(1, Read("late-ack"));

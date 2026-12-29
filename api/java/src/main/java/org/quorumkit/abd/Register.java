@@ -11,12 +11,12 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.Codec;
 
-/// Can Bo go home after seeing Steve at just one door? Keep sending the packets in [Step#outgoing]
+/// Can Bob go home after seeing Steve at just one door? Keep sending the packets in [Step#outgoing]
 /// until [Step#read] has an answer. Each call runs on the platform thread that opened the register.
 /// Deliver packets from other peers even while a local call waits. Retry when the host timer fires.
 ///
 /// A save or decode failure closes the handle. Reopen from the latest durable image and treat the
-/// interrupted write as having an unknown outcome. A new write can replace another customer's name.
+/// interrupted write as having an unknown outcome. A new write can replace another caller's name.
 ///
 /// @param <T> type of the stored value
 @NullMarked

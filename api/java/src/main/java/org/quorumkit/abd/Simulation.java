@@ -10,7 +10,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.PacketSchedule;
 import org.quorumkit.machine.Codec;
 
-/// What happens if every packet from Ada gets lost? Isolate the writer and try a write. After a
+/// What happens if every packet from Alice gets lost? Isolate the writer and try a write. After a
 /// crash, reopen its disk. A neighbor that reads through that door can still find the new name.
 ///
 /// Each peer runs the native register on the opening platform thread. The network advances by

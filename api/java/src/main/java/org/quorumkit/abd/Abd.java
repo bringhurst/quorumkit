@@ -8,8 +8,8 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.transport.Transport;
 
-/// Who can paint the sign? Choose [#singleWriter] for one cashier or [#multiWriter] to let any
-/// cashier write. Each peer can read the sign and help copy the answer to a majority.
+/// Who can paint the sign? Choose [#singleWriter] for one registrar or [#multiWriter] to let any
+/// registrar write. Each peer can read the sign and help copy the answer to a majority.
 ///
 /// @param group unique register name
 /// @param size number of peers, from 1 through 64
