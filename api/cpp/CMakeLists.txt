@@ -154,6 +154,8 @@ add_library(quorumkit_raft_simulation SHARED
   src/raft/simulation/simulation.cpp
 )
 set_target_properties(quorumkit_raft_simulation PROPERTIES EXPORT_NAME RaftSimulation)
+target_compile_features(quorumkit_raft_simulation INTERFACE cxx_std_20)
+target_include_directories(quorumkit_raft_simulation INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 target_compile_options(quorumkit_raft_simulation PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(quorumkit_raft_simulation PRIVATE QuorumKit::Raft PUBLIC QuorumKit::RaftC)
 quorumkit_exports(quorumkit_raft_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/raft-simulation-abi.txt")
