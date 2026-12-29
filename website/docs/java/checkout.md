@@ -1,25 +1,29 @@
 ---
-sidebar_label: 'Java: ABD and a log at checkout'
+sidebar_label: 'Java: Print a certified copy'
 ---
 
-# Which name goes on Ada's receipt?
+# Which name goes on Alice's receipt?
 
-Ada sees *Steve* and takes ticket 7. The cashier writes down the order.
-Someone changes the sign to *Shirley* before the sale goes through.
-Which name did Ada buy?
+Alice takes ticket 7 for a certified copy of the inspection notice.
+The board says *Steve*. Before the front desk files her request, the
+board changes to *Shirley*.
 
-Decide that in the shop. Here Ada buys what she saw. A [ticket][checkout]
-keeps the first spelling. A [cashier][cashiers] takes the order. The
-[printer] gives Ada one copy, even if the caller asks twice. Which of
-those three jobs needs to know how many votes it takes to sell a name?
+The Registry prints the name it saw when it opened the [ticket][checkout].
+What if the printer gets the job twice? And what will it print for Bob
+when he turns up with another ticket 7?
 
-Save this as `CounterSale.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
-as before. The second JAR contains the shop's checkout and till.
+Start with an ABD board and two $100 funds. The north office keeps its
+fee book on Paxos. The south office uses Raft. Each group has one voter
+and runs in this JVM. The [cashiers] handle the protocol calls. Both
+offices share a [printer].
+
+Save this as `CertifiedCopy.java` in `api/java/`. Follow the
+[Java setup](./first-order.md#open-for-business) to build both JARs.
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar CounterSale.java
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar CertifiedCopy.java
 ```
 
 ```java
@@ -42,82 +46,86 @@ void main() throws Exception {
   var network = new RegistryNetwork();
   var printer = new ReceiptPrinter();
   var door = Abd.singleWriter("sign", 1, 0);
-  var club = Paxos.majority("club", 1);
+  var north = Paxos.majority("north", 1);
   var wait = Duration.ofSeconds(5);
 
   try (var sign =
           door.createClient(0, org.quorumkit.abd.Store.inMemory(), "Steve", Codec.utf8(), network);
-      var orders = club.createClient(0, Journal.memory(), Till.machine(), network);
-      var gifts = Raft.inMemory("gifts").open(Till.machine())) {
-    var checkout = new Checkout(sign::read, Cashiers.orders(orders), printer::printOnce);
-    var ada = new Ticket("club", "Ada", 7);
+      var fees = north.createClient(0, Journal.memory(), Till.machine(), network);
+      var south = Raft.inMemory("south").open(Till.machine())) {
+    var checkout = new Checkout(sign::read, Cashiers.fees(fees), printer::printOnce);
+    var alice = new Ticket("north", "Alice", 7);
     var deadline = Deadline.after(wait);
-    var saved = checkout.capture(ada, deadline);
+
+    // Change the board after capture. Filing must still use Steve.
+    var saved = checkout.capture(alice, deadline);
     sign.write("Shirley");
-    checkout.place(ada, deadline);
+    checkout.place(alice, deadline);
 
-    // A new caller finds the order Ada saved. The first reply went missing.
-    var copy = new Ticket("club", saved);
+    // Lose the first reply. A new caller knows only the group and the saved request.
+    var copy = new Ticket("north", saved);
     checkout.place(copy, Deadline.after(wait));
-    IO.println("Club slips: " + printer.tray().size());
-    IO.println("Club balance: $" + orders.readWithQuorum().balance());
+    IO.println("North tray entries: " + printer.tray().size());
+    IO.println("North balance: $" + fees.readWithQuorum().balance());
 
-    var giftShop = new Checkout(sign::read, Cashiers.orders(gifts), printer::printOnce);
-    var bo = new Ticket("gifts", "Bo", 7);
+    var second = new Checkout(sign::read, Cashiers.fees(south), printer::printOnce);
+    var bob = new Ticket("south", "Bob", 7);
     try {
-      giftShop.place(bo, Deadline.after(Duration.ZERO));
+      second.place(bob, Deadline.after(Duration.ZERO));
     } catch (TimeoutException expired) {
-      IO.println("Bo needs more time");
+      IO.println("Bob needs more time");
     }
-    giftShop.place(bo, Deadline.after(wait));
+
+    second.place(bob, Deadline.after(wait));
     for (var receipt : printer.tray()) {
-      IO.println(receipt.order().customer() + " bought " + receipt.order().name());
+      IO.println(receipt.request().applicant() + ": " + receipt.request().name());
     }
   }
 }
 ```
 
 ```text
-Club slips: 1
-Club balance: $99
-Bo needs more time
-Ada bought Steve
-Bo bought Shirley
+North tray entries: 1
+North balance: $99
+Bob needs more time
+Alice: Steve
+Bob: Shirley
 ```
 
 ## Where would you cut the power?
 
 Try each line with [the same tests][tests] at both cashiers. `place`
-calls `capture` for you on a new ticket. A shop that needs to survive a
-caller crash can call `capture` first and save the group and order on a
-durable ticket before any sale. Our example keeps them in memory.
+calls `capture` for you on a new ticket. To survive a caller crash, use `capture` first.
+Save the group and request on disk before filing. This example keeps
+them in memory.
 
-| The customer leaves… | What to do on return |
+| The caller leaves… | What to do on return |
 | --- | --- |
 | During the read | With no spelling on the ticket, read the sign again. |
-| After capture | Use the saved spelling, customer, number and group. |
-| After admission | A `SaleUnknownException` or `InterruptedSaleException` can leave a charge. Give the same order to the same book. |
+| After capture | Use the saved spelling, applicant, number and group. |
+| After admission | A `ChargeUnknownException` or `InterruptedChargeException` can leave a charge. Give the same request to the same book. |
 | During printing | Look at `ticket.result()`. A saved receipt lets `place` retry just the print. |
 
 One monotonic deadline covers an attempt. Every step gets the time left.
-The shop rounds down to whole milliseconds at the cashier. The interrupt
+The cashier rounds down to whole milliseconds. The interrupt
 flag stays set. Stop the attempt and let the caller decide when to retry.
 A slot assignment never reaches the printer. The [guide test][guide]
 asks `javac` to try that wiring.
 
-The printer keys a slip by group, customer and order number. Its tray
+The printer recognizes a job by group, applicant and request number. Its tray
 is the entire effect here. A real printer needs its own way to recognize
-an old request after a restart. Each till keeps [the original sale](./retry.md).
-Giving the club ticket to the gift shop fails before either book changes.
+an old request after a restart. Each till keeps [the original receipt](./retry.md).
+Try giving the north ticket to the south desk. It fails before either book changes.
 
-## What did we buy?
+## When must the spelling match? {#what-did-we-buy}
 
-The name was a snapshot. If the club pays only while the sign still says
-*Steve*, put the name, the check and the sale in one replicated transition.
+Alice paid for a copy of the notice she saw. Suppose the fund can pay
+only while the board still says *Steve*. Put the name, the check and
+the charge in one replicated transition.
 A second read would leave another gap before the charge. An atomic change
 across the sign, till and printer would need its own protocol.
 
-Try switching just the sign to `Cashiers.sign(replica)`. Give it a Raft
+Try switching just the board to `Cashiers.sign(replica)`. Give it a Raft
 replica whose state is the current name. The adapter takes a quorum read.
 The same checkout can still use either book.
 

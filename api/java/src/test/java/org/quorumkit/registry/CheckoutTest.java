@@ -25,60 +25,60 @@ import org.quorumkit.machine.StateMachine;
 import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.registry.Cashiers.InterruptedSaleException;
-import org.quorumkit.registry.Cashiers.SaleUnknownException;
+import org.quorumkit.registry.Cashiers.ChargeUnknownException;
+import org.quorumkit.registry.Cashiers.InterruptedChargeException;
 import org.quorumkit.registry.Checkout.Book;
 import org.quorumkit.registry.Checkout.Deadline;
 import org.quorumkit.registry.Checkout.Ticket;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
 import org.quorumkit.registry.Till.Refusal;
+import org.quorumkit.registry.Till.Request;
 import org.quorumkit.registry.Till.Result;
 
 @NullMarked
 @Timeout(20)
 class CheckoutTest {
   private static final Duration WAIT = Duration.ofSeconds(5);
-  private static final Order ADA = new Order("Ada", 7, "Steve");
-  private static final Receipt FIRST = new Receipt(ADA, 99);
+  private static final Request ALICE = new Request("Alice", 7, "Steve");
+  private static final Receipt FIRST = new Receipt(ALICE, 99);
 
   @Test
   void switchOneProviderAtATime() throws Exception {
     var network = new RegistryNetwork();
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+    var names = StateMachine.returningNewState("Gale", Codec.utf8(), (old, name) -> name);
     var printer = new ReceiptPrinter();
     try (var sign =
             Abd.singleWriter("sign", 1, 0)
                 .createClient(0, Store.inMemory(), "Steve", Codec.utf8(), network);
-        var orders =
-            Paxos.majority("orders", 1).createClient(0, Journal.memory(), Till.machine(), network);
-        var returns = Raft.inMemory("returns").open(Till.machine());
+        var fees =
+            Paxos.majority("fees", 1).createClient(0, Journal.memory(), Till.machine(), network);
+        var south = Raft.inMemory("south").open(Till.machine());
         var otherSign = Raft.inMemory("other").open(names)) {
-      var sales = new Checkout(sign::read, Cashiers.orders(orders), printer::printOnce);
-      var copies = new Checkout(sign::read, Cashiers.orders(returns), printer::printOnce);
-      var other =
-          new Checkout(Cashiers.sign(otherSign), Cashiers.orders(returns), printer::printOnce);
+      var north = new Checkout(sign::read, Cashiers.fees(fees), printer::printOnce);
+      var copies = new Checkout(sign::read, Cashiers.fees(south), printer::printOnce);
+      var other = new Checkout(Cashiers.sign(otherSign), Cashiers.fees(south), printer::printOnce);
 
-      var ticket = new Ticket("orders", "Ada", 7);
+      var ticket = new Ticket("fees", "Alice", 7);
       assertThrows(
           IllegalArgumentException.class, () -> copies.place(ticket, Deadline.after(WAIT)));
-      assertTrue(ticket.order().isEmpty());
-      var saved = sales.capture(ticket, Deadline.after(WAIT));
+      assertTrue(ticket.request().isEmpty());
+      // Both desks see the same board. Only the north office has captured Steve.
+      var saved = north.capture(ticket, Deadline.after(WAIT));
       sign.write("Shirley");
       var back = new Ticket(ticket.group(), saved);
-      assertEquals(FIRST, sales.place(back, Deadline.after(WAIT)));
+      assertEquals(FIRST, north.place(back, Deadline.after(WAIT)));
       assertEquals(
-          Refusal.NUMBER_IN_USE, sales.place(new Ticket("orders", "Ada", 7), Deadline.after(WAIT)));
+          Refusal.NUMBER_IN_USE, north.place(new Ticket("fees", "Alice", 7), Deadline.after(WAIT)));
 
-      var refund = new Ticket("returns", "Ada", 7);
-      var second = new Receipt(new Order("Ada", 7, "Shirley"), 99);
-      assertEquals(second, copies.place(refund, Deadline.after(WAIT)));
-      otherSign.submit("Star");
-      var third = new Receipt(new Order("Bo", 7, "Star"), 98);
-      assertEquals(third, other.place(new Ticket("returns", "Bo", 7), Deadline.after(WAIT)));
+      var secondTicket = new Ticket("south", "Alice", 7);
+      var second = new Receipt(new Request("Alice", 7, "Shirley"), 99);
+      assertEquals(second, copies.place(secondTicket, Deadline.after(WAIT)));
+      otherSign.submit("Glen");
+      var third = new Receipt(new Request("Bob", 7, "Glen"), 98);
+      assertEquals(third, other.place(new Ticket("south", "Bob", 7), Deadline.after(WAIT)));
       assertEquals(List.of(FIRST, second, third), printer.tray());
-      assertEquals(99, orders.readWithQuorum().balance());
-      assertEquals(98, returns.readWithQuorum().balance());
+      assertEquals(99, fees.readWithQuorum().balance());
+      assertEquals(98, south.readWithQuorum().balance());
     }
   }
 
@@ -86,7 +86,7 @@ class CheckoutTest {
   void chargeEachStepToOneClock() throws Exception {
     var now = new AtomicLong();
     var deadline = new Deadline(now::get, 100);
-    var ticket = new Ticket("orders", "Ada", 7);
+    var ticket = new Ticket("fees", "Alice", 7);
     var printer = new ReceiptPrinter();
     var checkout =
         new Checkout(
@@ -96,9 +96,9 @@ class CheckoutTest {
               return "Steve";
             },
             new Book(
-                "orders",
-                (order, time) -> {
-                  assertEquals(ADA, order);
+                "fees",
+                (request, time) -> {
+                  assertEquals(ALICE, request);
                   assertEquals(Duration.ofNanos(65), time);
                   now.addAndGet(65);
                   return FIRST;
@@ -115,9 +115,9 @@ class CheckoutTest {
   @Test
   void thePrinterCanLoseItsReply() throws Exception {
     var printer = new ReceiptPrinter();
-    var ticket = new Ticket("orders", "Ada", 7);
-    try (var orders = Raft.inMemory("orders").open(Till.machine())) {
-      var book = Cashiers.orders(orders);
+    var ticket = new Ticket("fees", "Alice", 7);
+    try (var fees = Raft.inMemory("fees").open(Till.machine())) {
+      var book = Cashiers.fees(fees);
       var jam =
           new Checkout(
               time -> "Steve",
@@ -128,41 +128,41 @@ class CheckoutTest {
               });
       assertThrows(IOException.class, () -> jam.place(ticket, Deadline.after(WAIT)));
       assertEquals(FIRST, ticket.result().orElseThrow());
-      long sold = orders.status().lastIndex();
+      long charged = fees.status().lastIndex();
 
       var checkout = new Checkout(time -> "Shirley", book, printer::printOnce);
       assertEquals(FIRST, checkout.place(ticket, Deadline.after(WAIT)));
-      assertEquals(sold, orders.status().lastIndex());
-      var restarted = new Ticket(ticket.group(), ticket.order().orElseThrow());
+      assertEquals(charged, fees.status().lastIndex());
+      var restarted = new Ticket(ticket.group(), ticket.request().orElseThrow());
       assertEquals(FIRST, checkout.place(restarted, Deadline.after(WAIT)));
       assertEquals(List.of(FIRST), printer.tray());
-      assertEquals(99, orders.readWithQuorum().balance());
+      assertEquals(99, fees.readWithQuorum().balance());
     }
   }
 
   @Test
   void refuseSomeoneElsesReceipt() {
     var printer = new ReceiptPrinter();
-    var book = new Book("orders", (order, time) -> FIRST);
+    var book = new Book("fees", (request, time) -> FIRST);
     var checkout = new Checkout(time -> "Steve", book, printer::printOnce);
-    var ticket = new Ticket("orders", "Bo", 7);
+    var ticket = new Ticket("fees", "Bob", 7);
     assertThrows(IOException.class, () -> checkout.place(ticket, Deadline.after(WAIT)));
     assertTrue(ticket.result().isEmpty());
     assertTrue(printer.tray().isEmpty());
   }
 
-  // Hold an admitted sale until the customer leaves. A second cashier has to find the receipt
-  // even if the shop has changed the sign in the meantime.
+  // Pause after admission and let the applicant leave. The next desk must find the same receipt
+  // even if the board has changed in the meantime.
   private static final class SlowTill {
     final CountDownLatch applying = new CountDownLatch(1);
     final CountDownLatch resume = new CountDownLatch(1);
 
-    StateMachine<Till, Order, Result> machine() {
+    StateMachine<Till, Request, Result> machine() {
       var till = Till.machine();
       return StateMachine.returningCustomResult(
           till.initialState(),
           till.commands(),
-          (state, order) -> {
+          (state, request) -> {
             applying.countDown();
             try {
               assertTrue(resume.await(5, TimeUnit.SECONDS));
@@ -170,7 +170,7 @@ class CheckoutTest {
               Thread.currentThread().interrupt();
               throw new AssertionError(interrupted);
             }
-            return till.apply(state, order);
+            return till.apply(state, request);
           });
     }
   }
@@ -182,32 +182,32 @@ class CheckoutTest {
 
   private static void bothCashiers(Trial trial) throws Exception {
     var first = new SlowTill();
-    try (var orders = Raft.inMemory("orders").open(first.machine())) {
-      trial.run(first, Cashiers.orders(orders));
+    try (var fees = Raft.inMemory("fees").open(first.machine())) {
+      trial.run(first, Cashiers.fees(fees));
     }
 
     var second = new SlowTill();
-    var shop = Paxos.majority("orders", 1);
-    try (var orders =
-        shop.createClient(0, Journal.memory(), second.machine(), new RegistryNetwork())) {
-      trial.run(second, Cashiers.orders(orders));
+    var groupSpec = Paxos.majority("fees", 1);
+    try (var fees =
+        groupSpec.createClient(0, Journal.memory(), second.machine(), new RegistryNetwork())) {
+      trial.run(second, Cashiers.fees(fees));
     }
   }
 
   @Test
   void timeoutOnEitherSideOfAdmission() throws Exception {
     bothCashiers((till, book) -> {
-      var ticket = new Ticket("orders", "Ada", 7);
+      var ticket = new Ticket("fees", "Alice", 7);
       var sign = new AtomicReference<>("Steve");
       var printer = new ReceiptPrinter();
       var checkout = new Checkout(time -> sign.get(), book, printer::printOnce);
       assertThrows(
           TimeoutException.class, () -> checkout.place(ticket, Deadline.after(Duration.ZERO)));
-      assertTrue(ticket.order().isEmpty());
+      assertTrue(ticket.request().isEmpty());
 
       try {
         var deadline = Deadline.after(Duration.ofMillis(250));
-        assertThrows(SaleUnknownException.class, () -> checkout.place(ticket, deadline));
+        assertThrows(ChargeUnknownException.class, () -> checkout.place(ticket, deadline));
         assertEquals(0, till.applying.getCount());
         assertTrue(ticket.result().isEmpty());
         assertTrue(printer.tray().isEmpty());
@@ -222,18 +222,18 @@ class CheckoutTest {
   }
 
   @Test
-  void leaveDuringApplicationAndKeepTheOriginalOrder() throws Exception {
+  void leaveDuringApplicationAndKeepTheOriginalRequest() throws Exception {
     bothCashiers((till, book) -> {
       var printer = new ReceiptPrinter();
       var checkout = new Checkout(time -> "Steve", book, printer::printOnce);
-      var ticket = new Ticket("orders", "Ada", 7);
+      var ticket = new Ticket("fees", "Alice", 7);
       var caller = new CompletableFuture<Thread>();
       try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-        var sale =
+        var charge =
             callers.submit(() -> {
               caller.complete(Thread.currentThread());
               assertThrowsExactly(
-                  InterruptedSaleException.class,
+                  InterruptedChargeException.class,
                   () -> checkout.place(ticket, Deadline.after(WAIT)));
               return Thread.currentThread().isInterrupted();
             });
@@ -241,15 +241,15 @@ class CheckoutTest {
         try {
           assertTrue(till.applying.await(3, TimeUnit.SECONDS));
           caller.get().interrupt();
-          assertTrue(sale.get());
+          assertTrue(charge.get());
           assertTrue(printer.tray().isEmpty());
         } finally {
           till.resume.countDown();
         }
       }
 
-      var saved = ticket.order().orElseThrow();
-      assertEquals(ADA, saved);
+      var saved = ticket.request().orElseThrow();
+      assertEquals(ALICE, saved);
       assertEquals(FIRST, checkout.place(new Ticket(ticket.group(), saved), Deadline.after(WAIT)));
       assertEquals(List.of(FIRST), printer.tray());
     });

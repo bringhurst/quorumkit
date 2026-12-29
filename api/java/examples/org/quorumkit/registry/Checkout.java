@@ -6,33 +6,33 @@ import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.NullMarked;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
+import org.quorumkit.registry.Till.Request;
 import org.quorumkit.registry.Till.Result;
 
-/// Ada reads Steve. The sign changes to Shirley while she waits for a receipt. What name should go
-/// on her retry? Keep the first spelling on her ticket. Give the sign, till and printer the time
-/// left on the same clock.
+/// Alice asks for a certified copy. The board changes from Steve to Shirley before the fee goes
+/// through. Which spelling reaches the printer? Capture the name once on her ticket and give each
+/// step the time left on the same clock.
 @NullMarked
-public record Checkout(Sign sign, Book orders, Printer printer) {
-  /// Read the name once when the customer opens a ticket.
+public record Checkout(Sign sign, Book fees, Printer printer) {
+  /// Read the name once when the applicant opens a ticket.
   @FunctionalInterface
   public interface Sign {
     String read(Duration time) throws InterruptedException, TimeoutException, IOException;
   }
 
-  /// Wait for the till to apply the order before returning its answer.
+  /// Wait for the till to apply the request before returning its answer.
   @FunctionalInterface
   public interface Submit {
-    Result submit(Order order, Duration time)
+    Result submit(Request request, Duration time)
         throws InterruptedException, TimeoutException, IOException;
   }
 
-  /// Bind the cashier to the group that owns this customer's order number.
+  /// Bind the cashier to the group that owns this applicant's request number.
   public record Book(String group, Submit cashier) {
-    Result submit(Order order, Duration time)
+    Result submit(Request request, Duration time)
         throws InterruptedException, TimeoutException, IOException {
-      return cashier.submit(order, time);
+      return cashier.submit(request, time);
     }
   }
 
@@ -54,7 +54,7 @@ public record Checkout(Sign sign, Book orders, Printer printer) {
 
     Duration remaining() throws InterruptedException, TimeoutException {
       if (Thread.currentThread().isInterrupted()) {
-        throw new InterruptedException("Customer left the line");
+        throw new InterruptedException("Caller stopped waiting");
       }
 
       long left = end - clock.getAsLong();
@@ -65,33 +65,33 @@ public record Checkout(Sign sign, Book orders, Printer printer) {
     }
   }
 
-  /// One customer owns this ticket and makes one attempt at a time. Save the group and captured
-  /// order before submitting if a different process may need to finish the sale.
+  /// One applicant owns this ticket and makes one attempt at a time. Save the group and captured
+  /// request before submitting if a different process may need to finish the request.
   @NullMarked
   public static final class Ticket {
     private final String group;
-    private final String customer;
+    private final String applicant;
     private final long number;
-    private Optional<Order> order = Optional.empty();
+    private Optional<Request> request = Optional.empty();
     private Optional<Result> result = Optional.empty();
 
-    public Ticket(String group, String customer, long number) {
+    public Ticket(String group, String applicant, long number) {
       this.group = group;
-      this.customer = customer;
+      this.applicant = applicant;
       this.number = number;
     }
 
-    public Ticket(String group, Order saved) {
-      this(group, saved.customer(), saved.number());
-      order = Optional.of(saved);
+    public Ticket(String group, Request saved) {
+      this(group, saved.applicant(), saved.number());
+      request = Optional.of(saved);
     }
 
     public String group() {
       return group;
     }
 
-    public Optional<Order> order() {
-      return order;
+    public Optional<Request> request() {
+      return request;
     }
 
     public Optional<Result> result() {
@@ -99,31 +99,32 @@ public record Checkout(Sign sign, Book orders, Printer printer) {
     }
   }
 
-  public Order capture(Ticket ticket, Deadline deadline)
+  public Request capture(Ticket ticket, Deadline deadline)
       throws InterruptedException, TimeoutException, IOException {
-    if (!orders.group().equals(ticket.group)) {
+    if (!fees.group().equals(ticket.group)) {
       throw new IllegalArgumentException("Ticket belongs to another till");
     }
 
-    if (ticket.order.isEmpty()) {
+    // A retry must never read a later spelling into an old request.
+    if (ticket.request.isEmpty()) {
       var name = sign.read(deadline.remaining());
-      ticket.order = Optional.of(new Order(ticket.customer, ticket.number, name));
+      ticket.request = Optional.of(new Request(ticket.applicant, ticket.number, name));
     }
-    return ticket.order.orElseThrow();
+    return ticket.request.orElseThrow();
   }
 
   public Result place(Ticket ticket, Deadline deadline)
       throws InterruptedException, TimeoutException, IOException {
-    var order = capture(ticket, deadline);
+    var request = capture(ticket, deadline);
     if (ticket.result.isEmpty()) {
-      var result = orders.submit(order, deadline.remaining());
-      if (result instanceof Receipt receipt && !receipt.order().equals(order)) {
-        throw new IOException("Receipt for a different order");
+      var result = fees.submit(request, deadline.remaining());
+      if (result instanceof Receipt receipt && !receipt.request().equals(request)) {
+        throw new IOException("Receipt for a different request");
       }
       ticket.result = Optional.of(result);
     }
 
-    // A jammed printer leaves the customer with a sale and a reason to retry just the print.
+    // If the printer jams, the ticket already has the receipt. Retry just the print.
     var answer = ticket.result.orElseThrow();
     if (answer instanceof Receipt receipt) {
       printer.printOnce(ticket.group, receipt, deadline.remaining());

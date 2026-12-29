@@ -17,15 +17,15 @@ import org.quorumkit.abd.WriteUnknownException;
 import org.quorumkit.paxos.LimitException;
 import org.quorumkit.raft.Operations;
 import org.quorumkit.raft.RejectedException;
-import org.quorumkit.registry.Cashiers.InterruptedSaleException;
-import org.quorumkit.registry.Cashiers.SaleUnknownException;
+import org.quorumkit.registry.Cashiers.ChargeUnknownException;
+import org.quorumkit.registry.Cashiers.InterruptedChargeException;
 import org.quorumkit.registry.Checkout.Book;
 import org.quorumkit.registry.Checkout.Sign;
-import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Till.Request;
 import org.quorumkit.registry.Till.Result;
 
-/// Ada asks twice for one receipt. How many orders did the shop take? Measure two calls here. The
-/// till knows how many dollars changed hands. A packet retry stays inside the same call.
+/// Alice tries twice for one certified copy. How many calls should appear on the chart? Count both
+/// attempts. Only the fee book knows how many times it charged the fund.
 @NullMarked
 final class CheckoutMetrics {
   @FunctionalInterface
@@ -67,32 +67,33 @@ final class CheckoutMetrics {
     return time -> measure("Raft", "Read", () -> sign.read(time));
   }
 
-  int balance(Operations<Till, Order, Result> peer, Duration time)
+  int balance(Operations<Till, Request, Result> peer, Duration time)
       throws InterruptedException, TimeoutException, IOException {
     return measure("Raft", "Read", () -> Cashiers.read(peer, time).balance());
   }
 
-  int balance(org.quorumkit.paxos.Client<Till, Order, Result> peer, Duration time)
+  int balance(org.quorumkit.paxos.Client<Till, Request, Result> peer, Duration time)
       throws InterruptedException, TimeoutException, IOException {
     return measure("Paxos", "Read", () -> peer.readWithQuorum(time).balance());
   }
 
   /// Use the same call boundary for a host that drives the two voters itself.
-  Book paxosOrders(Book book) {
-    return orders("Paxos", book);
+  Book paxosFees(Book book) {
+    return fees("Paxos", book);
   }
 
-  Book orders(org.quorumkit.paxos.Client<Till, Order, Result> peer) {
-    return paxosOrders(Cashiers.orders(peer));
+  Book fees(org.quorumkit.paxos.Client<Till, Request, Result> peer) {
+    return paxosFees(Cashiers.fees(peer));
   }
 
-  Book orders(Operations<Till, Order, Result> peer) {
-    return orders("Raft", Cashiers.orders(peer));
+  Book fees(Operations<Till, Request, Result> peer) {
+    return fees("Raft", Cashiers.fees(peer));
   }
 
-  private Book orders(String protocol, Book book) {
+  private Book fees(String protocol, Book book) {
     return new Book(
-        book.group(), (order, time) -> measure(protocol, "Submit", () -> book.submit(order, time)));
+        book.group(),
+        (request, time) -> measure(protocol, "Submit", () -> book.submit(request, time)));
   }
 
   private <T> T measure(String protocol, String operation, Call<T> call)
@@ -110,14 +111,14 @@ final class CheckoutMetrics {
     return answer;
   }
 
-  // A customer who left after admission may still owe a dollar. Classify that interruption
+  // An interruption after admission can leave the fund a dollar short. Classify that interruption
   // before looking at the general case. The caller gets the original exception and interrupt flag.
   private static String outcome(Exception failure) {
     return switch (failure) {
       case InterruptedWriteException ignored -> "Unknown";
       case WriteUnknownException ignored -> "Unknown";
-      case InterruptedSaleException ignored -> "Unknown";
-      case SaleUnknownException ignored -> "Unknown";
+      case InterruptedChargeException ignored -> "Unknown";
+      case ChargeUnknownException ignored -> "Unknown";
       case InterruptedException ignored -> "Interrupted";
       case TimeoutException ignored -> "Timeout";
       case RejectedExecutionException ignored -> "Refused";

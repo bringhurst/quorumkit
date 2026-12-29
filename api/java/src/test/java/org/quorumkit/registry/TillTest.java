@@ -16,24 +16,24 @@ import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
 import org.quorumkit.registry.Till.Refusal;
+import org.quorumkit.registry.Till.Request;
 
 @NullMarked
 class TillTest {
-  private static final Order ADA = new Order("Ada", 7, "Steve");
-  private static final Order BO = new Order("Bo", 7, "Shirley");
-  private static final Order CONFLICT = new Order("Ada", 7, "Shirley");
-  private static final Receipt ORIGINAL = new Receipt(ADA, 99);
+  private static final Request ALICE = new Request("Alice", 7, "Steve");
+  private static final Request BOB = new Request("Bob", 7, "Shirley");
+  private static final Request CONFLICT = new Request("Alice", 7, "Shirley");
+  private static final Receipt ORIGINAL = new Receipt(ALICE, 99);
 
   @Test
-  void repeatTheOrderInANewSlotAfterTakeover() throws IOException {
-    var drawing = Paxos.majority("drawing", 3);
+  void repeatTheRequestInANewSlotAfterTakeover() throws IOException {
+    var drawing = Paxos.majority("fees", 3);
     try (var group = new Simulation<>(drawing, 42, Till.machine())) {
       group.prepare(0);
       group.drain();
-      assertEquals(1, group.submit(0, ADA));
+      assertEquals(1, group.submit(0, ALICE));
       assertTrue(group.deliverNext());
       assertTrue(group.applied(0).isEmpty());
       group.crash(0);
@@ -41,12 +41,13 @@ class TillTest {
       group.prepare(2);
       group.drain();
       assertEquals(ORIGINAL, group.applied(2).getFirst().result());
-      assertEquals(2, group.submit(2, BO));
-      assertEquals(3, group.submit(2, ADA));
+      assertEquals(2, group.submit(2, BOB));
+      // A retry uses another slot. Its receipt still carries the balance from slot one.
+      assertEquals(3, group.submit(2, ALICE));
       assertEquals(4, group.submit(2, CONFLICT));
       group.drain();
       var receipts = group.applied(2);
-      assertEquals(new Receipt(BO, 98), receipts.get(1).result());
+      assertEquals(new Receipt(BOB, 98), receipts.get(1).result());
       assertEquals(ORIGINAL, receipts.get(2).result());
       assertEquals(Refusal.NUMBER_IN_USE, receipts.get(3).result());
 
@@ -59,16 +60,16 @@ class TillTest {
   }
 
   @Test
-  void theNextCashierCanFillTheAssignedSlotWithAnotherOrder() throws IOException {
-    try (var group = new Simulation<>(Paxos.majority("shop", 3), 42, Till.machine())) {
+  void theNextCashierCanFillTheAssignedSlotWithAnotherRequest() throws IOException {
+    try (var group = new Simulation<>(Paxos.majority("fees", 3), 42, Till.machine())) {
       group.prepare(0);
       group.drain();
       group.isolate(0);
-      assertEquals(1, group.submit(0, ADA));
+      assertEquals(1, group.submit(0, ALICE));
       group.drain();
       group.prepare(2);
       group.drain();
-      assertEquals(1, group.submit(2, BO));
+      assertEquals(1, group.submit(2, BOB));
       group.drain();
 
       group.healNetwork();
@@ -76,25 +77,25 @@ class TillTest {
       group.drain();
       var winner = group.applied(0).getFirst();
       assertEquals(1, winner.slot());
-      assertEquals(new Receipt(BO, 99), winner.result());
-      assertEquals(2, group.submit(2, ADA));
+      assertEquals(new Receipt(BOB, 99), winner.result());
+      assertEquals(2, group.submit(2, ALICE));
       group.drain();
-      assertEquals(new Receipt(ADA, 98), group.applied(0).getLast().result());
+      assertEquals(new Receipt(ALICE, 98), group.applied(0).getLast().result());
     }
   }
 
   @Test
-  void recoverAdasReceiptFromACheckpointAndBosSaleFromAVote() throws IOException {
-    var shop = Paxos.majority("club", 3).withCheckpoints("till/1");
-    try (var group = new Simulation<>(shop, 42, Till.machine())) {
+  void recoverAlicesReceiptFromACheckpointAndBobsFeeFromAVote() throws IOException {
+    var groupSpec = Paxos.majority("fees", 3).withCheckpoints("till/1");
+    try (var group = new Simulation<>(groupSpec, 42, Till.machine())) {
       group.crash(2);
       group.prepare(0);
       group.drain();
-      assertEquals(1, group.submit(0, ADA));
+      assertEquals(1, group.submit(0, ALICE));
       group.drain();
       assertEquals(1, group.saveCheckpoint(0));
       assertEquals(1, group.saveCheckpoint(1));
-      assertEquals(2, group.submit(0, BO));
+      assertEquals(2, group.submit(0, BOB));
       group.drain();
 
       group.restart(2);
@@ -103,7 +104,7 @@ class TillTest {
       assertEquals(1, group.status(2).cut());
       assertEquals(2, group.status(2).delivered());
       assertEquals(1, group.applied(2).size());
-      assertEquals(new Receipt(BO, 98), group.applied(2).getFirst().result());
+      assertEquals(new Receipt(BOB, 98), group.applied(2).getFirst().result());
 
       assertEquals(2, group.saveCheckpoint(2));
       group.crash(2);
@@ -112,7 +113,8 @@ class TillTest {
       assertEquals(98, group.readLocal(2).balance());
       group.prepare(2);
       group.drain();
-      assertEquals(3, group.submit(2, ADA));
+      // A retry uses another slot. Its receipt still carries the balance from slot one.
+      assertEquals(3, group.submit(2, ALICE));
       assertEquals(4, group.submit(2, CONFLICT));
       group.drain();
       assertEquals(ORIGINAL, group.applied(2).getFirst().result());
@@ -122,18 +124,18 @@ class TillTest {
   }
 
   @Test
-  void aRaftSnapshotRemembersTheBalanceOnAdasReceipt(@TempDir Path home)
+  void aRaftSnapshotRemembersTheBalanceOnAlicesReceipt(@TempDir Path home)
       throws InterruptedException {
-    var shop = Raft.group("drawing").localPeer("A").directory(home);
+    var groupSpec = Raft.group("fees").localPeer("A").directory(home);
     var wait = Duration.ofSeconds(5);
-    try (var peer = shop.bootstrap("A").open(Till.machine())) {
-      assertEquals(ORIGINAL, peer.awaitLeadership(wait).submit(ADA));
+    try (var peer = groupSpec.bootstrap("A").open(Till.machine())) {
+      assertEquals(ORIGINAL, peer.awaitLeadership(wait).submit(ALICE));
       peer.saveSnapshot();
-      assertEquals(new Receipt(BO, 98), peer.submit(BO));
+      assertEquals(new Receipt(BOB, 98), peer.submit(BOB));
     }
 
-    try (var peer = shop.open(Till.machine())) {
-      assertEquals(ORIGINAL, peer.awaitLeadership(wait).submit(ADA));
+    try (var peer = groupSpec.open(Till.machine())) {
+      assertEquals(ORIGINAL, peer.awaitLeadership(wait).submit(ALICE));
       assertEquals(Refusal.NUMBER_IN_USE, peer.submit(CONFLICT));
       assertEquals(98, peer.readWithQuorum().balance());
     }
@@ -144,22 +146,22 @@ class TillTest {
     var till = Till.machine();
     var snapshots = till.snapshots().orElseThrow();
     byte[] image;
-    try (var peer = Paxos.majority("club", 1).create(0, Journal.memory(), till)) {
+    try (var peer = Paxos.majority("fees", 1).create(0, Journal.memory(), till)) {
       peer.prepare();
       for (int i = 1; i <= 100; i++) {
-        var order = new Order("Ada", i, "星");
-        var sale = peer.submit(order).applied().getFirst();
-        assertEquals(new Receipt(order, 100 - i), sale.result());
+        var request = new Request("Alice", i, "鵝");
+        var charge = peer.submit(request).applied().getFirst();
+        assertEquals(new Receipt(request, 100 - i), charge.result());
       }
       image = snapshots.encode(peer.readLocal());
     }
 
     var back = snapshots.decode(image);
     assertArrayEquals(image, snapshots.encode(back));
-    var first = new Order("Ada", 1, "星");
+    var first = new Request("Alice", 1, "鵝");
     assertEquals(new Receipt(first, 99), till.apply(back, first).result());
-    assertEquals(Refusal.NUMBER_IN_USE, till.apply(back, ADA).result());
-    assertEquals(Refusal.OUT_OF_CREDIT, till.apply(back, BO).result());
+    assertEquals(Refusal.NUMBER_IN_USE, till.apply(back, ALICE).result());
+    assertEquals(Refusal.OUT_OF_CREDIT, till.apply(back, BOB).result());
     assertEquals(0, back.balance());
 
     image[image.length - 1] = 1;
@@ -167,15 +169,15 @@ class TillTest {
   }
 
   @Test
-  void checkTheStoredOrderBeforeApplyingIt() {
+  void checkTheStoredRequestBeforeApplyingIt() {
     var commands = Till.machine().commands();
-    var name = "星".repeat(85);
-    var order = new Order(name, Long.MAX_VALUE, name);
-    var bytes = commands.encode(order);
+    var name = "鵝".repeat(85);
+    var request = new Request(name, Long.MAX_VALUE, name);
+    var bytes = commands.encode(request);
     assertEquals(521, bytes.length);
-    assertEquals(order, commands.decode(bytes));
-    assertThrows(IllegalArgumentException.class, () -> new Order(name, 0, name));
-    assertThrows(IllegalArgumentException.class, () -> new Order(name, 1, name + "!"));
+    assertEquals(request, commands.decode(bytes));
+    assertThrows(IllegalArgumentException.class, () -> new Request(name, 0, name));
+    assertThrows(IllegalArgumentException.class, () -> new Request(name, 1, name + "!"));
     assertThrows(IllegalArgumentException.class, () -> commands.decode(Arrays.copyOf(bytes, 522)));
     bytes[bytes.length - 1] = -1;
     assertThrows(IllegalArgumentException.class, () -> commands.decode(bytes));

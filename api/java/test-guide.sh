@@ -100,7 +100,7 @@ PY
 }
 
 #######################################
-# Check that a slot assignment cannot stand in for an applied sale.
+# Check that a slot assignment cannot stand in for an applied charge.
 # Globals:
 #   WORK_DIR, JAR
 # Returns:
@@ -119,8 +119,8 @@ import org.quorumkit.registry.Checkout;
 import org.quorumkit.registry.Till;
 
 class Cashier {
-  Checkout.Submit sell(${peer}<Till, Till.Order, Till.Result> cashier) {
-    return (order, time) -> cashier.submit(order);
+  Checkout.Submit charge(${peer}<Till, Till.Request, Till.Result> cashier) {
+    return (request, time) -> cashier.submit(request);
   }
 }
 EOF
@@ -234,7 +234,7 @@ main() {
     check notebook Notebook "${WORK_DIR}/caption"
   fi
 
-  check checkout CounterSale
+  check checkout CertifiedCopy
   check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"
   check membership Voters

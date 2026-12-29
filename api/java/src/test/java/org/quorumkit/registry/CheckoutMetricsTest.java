@@ -36,17 +36,17 @@ import org.quorumkit.paxos.Paxos;
 import org.quorumkit.raft.Raft;
 import org.quorumkit.raft.RejectedException;
 import org.quorumkit.raft.Simulation;
-import org.quorumkit.registry.Cashiers.InterruptedSaleException;
-import org.quorumkit.registry.Cashiers.SaleUnknownException;
-import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Cashiers.ChargeUnknownException;
+import org.quorumkit.registry.Cashiers.InterruptedChargeException;
 import org.quorumkit.registry.Till.Receipt;
 import org.quorumkit.registry.Till.Refusal;
+import org.quorumkit.registry.Till.Request;
 
 @NullMarked
 @Timeout(20)
 class CheckoutMetricsTest {
   private static final Duration WAIT = Duration.ofSeconds(5);
-  private static final Order ADA = new Order("Ada", 7, "Steve");
+  private static final Request ALICE = new Request("Alice", 7, "Steve");
 
   // Predict a quarter second per call. A simulated election can take any number of ticks.
   private final AtomicLong now = new AtomicLong();
@@ -55,7 +55,7 @@ class CheckoutMetricsTest {
       OpenTelemetrySdk.builder()
           .setMeterProvider(SdkMeterProvider.builder().registerMetricReader(reader).build())
           .build();
-  private final CheckoutMetrics shop =
+  private final CheckoutMetrics metrics =
       new CheckoutMetrics(telemetry, () -> now.getAndAdd(250_000_000));
 
   @AfterEach
@@ -103,23 +103,23 @@ class CheckoutMetricsTest {
   @Test
   void aRetryAndARefusalAtTheTillBothReturnAnAnswer() throws Exception {
     var network = new RegistryNetwork();
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+    var names = StateMachine.returningNewState("Gale", Codec.utf8(), (old, name) -> name);
     try (var door =
             Abd.singleWriter("sign", 1, 0)
-                .createClient(0, Store.inMemory(), "Moon", Codec.utf8(), network);
+                .createClient(0, Store.inMemory(), "Gale", Codec.utf8(), network);
         var sign = Raft.inMemory("other").open(names);
-        var orders =
-            Paxos.majority("orders", 1).createClient(0, Journal.memory(), Till.machine(), network);
-        var gifts = Raft.inMemory("gifts").open(Till.machine())) {
-      assertEquals("Moon", shop.sign(sign).read(WAIT));
-      assertEquals(1, shop.write(door, "Steve", WAIT).request().sequence());
-      assertEquals("Steve", shop.sign(door).read(WAIT));
+        var fees =
+            Paxos.majority("fees", 1).createClient(0, Journal.memory(), Till.machine(), network);
+        var copies = Raft.inMemory("copies").open(Till.machine())) {
+      assertEquals("Gale", metrics.sign(sign).read(WAIT));
+      assertEquals(1, metrics.write(door, "Steve", WAIT).request().sequence());
+      assertEquals("Steve", metrics.sign(door).read(WAIT));
 
-      for (var book : List.of(shop.orders(orders), shop.orders(gifts))) {
-        assertEquals(new Receipt(ADA, 99), book.submit(ADA, WAIT));
-        assertEquals(new Receipt(ADA, 99), book.submit(ADA, WAIT));
-        assertEquals(Refusal.NUMBER_IN_USE, book.submit(new Order("Ada", 7, "Shirley"), WAIT));
-        assertThrows(TimeoutException.class, () -> book.submit(ADA, Duration.ZERO));
+      for (var book : List.of(metrics.fees(fees), metrics.fees(copies))) {
+        assertEquals(new Receipt(ALICE, 99), book.submit(ALICE, WAIT));
+        assertEquals(new Receipt(ALICE, 99), book.submit(ALICE, WAIT));
+        assertEquals(Refusal.NUMBER_IN_USE, book.submit(new Request("Alice", 7, "Shirley"), WAIT));
+        assertThrows(TimeoutException.class, () -> book.submit(ALICE, Duration.ZERO));
       }
     }
 
@@ -137,14 +137,15 @@ class CheckoutMetricsTest {
   @Test
   void onlyTheLeaderCanLoseAReceipt() throws Exception {
     try (var cluster =
-        Simulation.group("orders").voters("a", "b", "c").seed(42).open(Till.machine())) {
+        Simulation.group("fees").voters("a", "b", "c").seed(42).open(Till.machine())) {
       var leader = cluster.awaitLeader();
       var follower = cluster.peer(leader.localPeer().equals("a") ? "b" : "a");
-      assertThrows(RejectedException.class, () -> shop.orders(follower).submit(ADA, WAIT));
+      assertThrows(RejectedException.class, () -> metrics.fees(follower).submit(ALICE, WAIT));
 
       cluster.isolate(leader.localPeer());
       assertThrows(
-          SaleUnknownException.class, () -> shop.orders(leader).submit(ADA, Duration.ofMillis(20)));
+          ChargeUnknownException.class,
+          () -> metrics.fees(leader).submit(ALICE, Duration.ofMillis(20)));
     }
 
     check(Map.of(labels("Raft", "Submit", "Refused"), 1L, labels("Raft", "Submit", "Unknown"), 1L));
@@ -167,9 +168,9 @@ class CheckoutMetricsTest {
           }
         };
 
-    try (var door = group.createClient(0, failing, "Moon", Codec.utf8(), network)) {
-      assertThrows(WriteUnknownException.class, () -> shop.write(door, "Steve", WAIT));
-      assertThrows(IllegalStateException.class, () -> shop.sign(door).read(WAIT));
+    try (var door = group.createClient(0, failing, "Gale", Codec.utf8(), network)) {
+      assertThrows(WriteUnknownException.class, () -> metrics.write(door, "Steve", WAIT));
+      assertThrows(IllegalStateException.class, () -> metrics.sign(door).read(WAIT));
     }
   }
 
@@ -180,8 +181,8 @@ class CheckoutMetricsTest {
     var group = Abd.singleWriter("door", 1, 0);
     loseDiskReply(group, disk, network);
 
-    try (var back = group.reopenClient(0, disk, "Moon", Codec.utf8(), network)) {
-      assertEquals("Steve", shop.sign(back).read(WAIT));
+    try (var back = group.reopenClient(0, disk, "Gale", Codec.utf8(), network)) {
+      assertEquals("Steve", metrics.sign(back).read(WAIT));
     }
 
     check(
@@ -203,7 +204,7 @@ class CheckoutMetricsTest {
             caller.complete(Thread.currentThread());
             var time = start.join();
 
-            assertThrowsExactly(InterruptedException.class, () -> shop.sign(door).read(time));
+            assertThrowsExactly(InterruptedException.class, () -> metrics.sign(door).read(time));
             return Thread.currentThread().isInterrupted();
           });
 
@@ -217,7 +218,7 @@ class CheckoutMetricsTest {
   void leaveBeforeAdmission() throws Exception {
     try (var door =
         Abd.singleWriter("sign", 1, 0)
-            .createClient(0, Store.inMemory(), "Moon", Codec.utf8(), new RegistryNetwork())) {
+            .createClient(0, Store.inMemory(), "Gale", Codec.utf8(), new RegistryNetwork())) {
       interruptRead(door);
     }
 
@@ -231,33 +232,33 @@ class CheckoutMetricsTest {
     var group = Abd.singleWriter("sign", 1, 0);
     loseDiskReply(group, disk, network);
 
-    try (var back = group.reopenClient(0, disk, "Moon", Codec.utf8(), network)) {
+    try (var back = group.reopenClient(0, disk, "Gale", Codec.utf8(), network)) {
       interruptRead(back);
-      assertEquals("Steve", shop.sign(back).read(WAIT));
-      assertEquals(2, shop.write(back, "Shirley", WAIT).tag().counter());
+      assertEquals("Steve", metrics.sign(back).read(WAIT));
+      assertEquals(2, metrics.write(back, "Shirley", WAIT).tag().counter());
     }
 
-    var receipt = new Receipt(ADA, 99);
+    var receipt = new Receipt(ALICE, 99);
     try (var cluster =
-        Simulation.group("orders").voters("a", "b", "c").seed(42).open(Till.machine())) {
+        Simulation.group("fees").voters("a", "b", "c").seed(42).open(Till.machine())) {
       var leader = cluster.awaitLeader();
       var follower = cluster.peer(leader.localPeer().equals("a") ? "b" : "a");
-      assertThrows(RejectedException.class, () -> shop.orders(follower).submit(ADA, WAIT));
+      assertThrows(RejectedException.class, () -> metrics.fees(follower).submit(ALICE, WAIT));
 
-      // The first round trip needs at least two ticks. Let the order finish during the read.
-      var book = shop.orders(leader);
-      assertThrows(SaleUnknownException.class, () -> book.submit(ADA, Duration.ofMillis(1)));
-      assertEquals(99, shop.balance(leader, WAIT));
-      assertEquals(receipt, book.submit(ADA, WAIT));
+      // The first round trip needs at least two ticks. Let the request finish during the read.
+      var book = metrics.fees(leader);
+      assertThrows(ChargeUnknownException.class, () -> book.submit(ALICE, Duration.ofMillis(1)));
+      assertEquals(99, metrics.balance(leader, WAIT));
+      assertEquals(receipt, book.submit(ALICE, WAIT));
     }
 
-    try (var gifts =
-        Paxos.majority("gifts", 1).createClient(0, Journal.memory(), Till.machine(), network)) {
-      var book = shop.orders(gifts);
-      assertThrows(TimeoutException.class, () -> book.submit(ADA, Duration.ZERO));
-      assertEquals(receipt, book.submit(ADA, WAIT));
-      assertEquals(receipt, book.submit(ADA, WAIT));
-      assertEquals(99, shop.balance(gifts, WAIT));
+    try (var copies =
+        Paxos.majority("copies", 1).createClient(0, Journal.memory(), Till.machine(), network)) {
+      var book = metrics.fees(copies);
+      assertThrows(TimeoutException.class, () -> book.submit(ALICE, Duration.ZERO));
+      assertEquals(receipt, book.submit(ALICE, WAIT));
+      assertEquals(receipt, book.submit(ALICE, WAIT));
+      assertEquals(99, metrics.balance(copies, WAIT));
     }
 
     MetricReader.check(reader.collectAllMetrics(), "/calls.txt");
@@ -265,34 +266,34 @@ class CheckoutMetricsTest {
 
   @Test
   void finishingAfterAnInterruptionAddsNoSecondSample() throws Exception {
-    var applying = new CompletableFuture<Order>();
+    var applying = new CompletableFuture<Request>();
     var resume = new CompletableFuture<@Nullable Void>();
     var till = Till.machine();
     var slow =
         StateMachine.returningCustomResult(
             till.initialState(),
             till.commands(),
-            (state, order) -> {
-              applying.complete(order);
+            (state, request) -> {
+              applying.complete(request);
               resume.join();
-              return till.apply(state, order);
+              return till.apply(state, request);
             });
 
     var caller = new CompletableFuture<Thread>();
-    try (var orders =
-            Paxos.majority("orders", 1)
+    try (var fees =
+            Paxos.majority("fees", 1)
                 .createClient(0, Journal.memory(), slow, new RegistryNetwork());
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       var interrupted =
           callers.submit(() -> {
             caller.complete(Thread.currentThread());
             assertThrowsExactly(
-                InterruptedSaleException.class, () -> shop.orders(orders).submit(ADA, WAIT));
+                InterruptedChargeException.class, () -> metrics.fees(fees).submit(ALICE, WAIT));
             return Thread.currentThread().isInterrupted();
           });
 
       try {
-        assertEquals(ADA, applying.get());
+        assertEquals(ALICE, applying.get());
         caller.get().interrupt();
         assertTrue(interrupted.get());
         check(Map.of(labels("Paxos", "Submit", "Unknown"), 1L));
@@ -310,9 +311,9 @@ class CheckoutMetricsTest {
     for (int group = 0; group < 12; group++) {
       try (var door =
           Abd.singleWriter("sign" + group, 1, 0)
-              .createClient(0, Store.inMemory(), "Moon", Codec.utf8(), network)) {
+              .createClient(0, Store.inMemory(), "Gale", Codec.utf8(), network)) {
         for (int number = 0; number < 20; number++) {
-          shop.write(door, "Name" + number, WAIT);
+          metrics.write(door, "Name" + number, WAIT);
         }
       }
     }

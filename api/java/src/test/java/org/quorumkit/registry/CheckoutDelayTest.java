@@ -21,12 +21,12 @@ import org.quorumkit.paxos.Step;
 import org.quorumkit.registry.Checkout.Book;
 import org.quorumkit.registry.Checkout.Deadline;
 import org.quorumkit.registry.Checkout.Ticket;
-import org.quorumkit.registry.Till.Order;
 import org.quorumkit.registry.Till.Receipt;
+import org.quorumkit.registry.Till.Request;
 import org.quorumkit.registry.Till.Result;
 
-/// The printer timed out after a second. How much of that second went to the till? Expect one sale,
-/// three attempts to reach B and two votes on disk. See Paxos Made Simple, section 2.5.
+/// The printer timed out after a second. How much of that second went to the till? Expect one
+/// charge, three attempts to reach B and two votes on disk. See Paxos Made Simple, section 2.5.
 @NullMarked
 class CheckoutDelayTest {
   @RegisterExtension
@@ -46,7 +46,7 @@ class CheckoutDelayTest {
 
     @Override
     public void save(Journal.Cursor next, byte[] data) throws IOException {
-      // Open the book and prepare the ballot before Ada arrives.
+      // Open the book and prepare the ballot before Alice arrives.
       if (next.sequence() <= 2) {
         disk.save(next, data);
         return;
@@ -61,7 +61,7 @@ class CheckoutDelayTest {
     }
   }
 
-  private byte[] offer(Step<Order, Result> step, int to, boolean queued) {
+  private byte[] offer(Step<Request, Result> step, int to, boolean queued) {
     assertEquals(1, step.outgoing().size());
     var packet = step.outgoing().getFirst();
     assertEquals(to, packet.to());
@@ -71,10 +71,12 @@ class CheckoutDelayTest {
     return bytes;
   }
 
-  private Result submit(Replica<Till, Order, Result> a, Replica<Till, Order, Result> b, Order order)
+  private Result submit(
+      Replica<Till, Request, Result> a, Replica<Till, Request, Result> b, Request request)
       throws IOException {
-    var sale = a.submit(order);
-    var first = offer(sale, 1, /* queued= */ false);
+    var charge = a.submit(request);
+    // Lose the first request and the next reply. B still has its vote on the third try.
+    var first = offer(charge, 1, /* queued= */ false);
     now += 250_000_000;
 
     var second = offer(a.retry(), 1, /* queued= */ true);
@@ -92,29 +94,31 @@ class CheckoutDelayTest {
     assertTrue(a.receive(1, offer(heard, 0, /* queued= */ true)).outgoing().isEmpty());
 
     var applied = decision.applied().getFirst();
-    assertEquals(sale.submittedSlot(), applied.slot());
-    assertEquals(order, applied.command());
+    assertEquals(charge.submittedSlot(), applied.slot());
+    assertEquals(request, applied.command());
     assertEquals(List.of(applied), heard.applied());
     return applied.result();
   }
 
   @Test
-  void thePrinterMissedTheDeadlineAfterTheSale() throws Exception {
+  void thePrinterMissedTheDeadlineAfterTheCharge() throws Exception {
     var group = Paxos.majority("till", 2);
     var metrics = new CheckoutMetrics(telemetry.getOpenTelemetry(), () -> now);
     var printer = new ReceiptPrinter();
-    var ticket = new Ticket("till", new Order("Ada", 7, "Steve"));
-    var receipt = new Receipt(ticket.order().orElseThrow(), 99);
+    // The two five-byte names, two lengths, version and eight-byte number take 21 bytes.
+    var ticket = new Ticket("till", new Request("Alice", 7, "Steve"));
+    var receipt = new Receipt(ticket.request().orElseThrow(), 99);
 
     try (var a = group.create(0, new Notebook(), Till.machine());
         var b = group.create(1, new Notebook(), Till.machine())) {
       var promise = b.receive(0, a.prepare().outgoing().getFirst().bytes());
       assertTrue(a.receive(1, promise.outgoing().getFirst().bytes()).outgoing().isEmpty());
 
-      var book = metrics.paxosOrders(new Book(group.group(), (order, time) -> submit(a, b, order)));
+      var book =
+          metrics.paxosFees(new Book(group.group(), (request, time) -> submit(a, b, request)));
       var checkout =
           new Checkout(
-              time -> "Moon",
+              time -> "Gale",
               book,
               (name, answer, time) -> {
                 assertEquals(Duration.ofMillis(250), time);

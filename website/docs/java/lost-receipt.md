@@ -1,19 +1,19 @@
 ---
 sidebar_label: 'Java: Lose a receipt'
-description: Lose Ada's receipt on Raft and Multi-Paxos and see how each new leader recovers her order.
+description: Lose a correction receipt on Raft and Multi-Paxos and see what the next leader recovers.
 ---
 
-# The sale nobody saw
+# The receipt that never left the desk
 
-Ada pays to rename the Moon *Steve*. This time let's cut the power
-**before Ada gets the receipt**. Bo walks in with another dollar. He
-wants to rename it *Shirley*. What name belongs on Bo's receipt?
+File 1042 lists Dave as a goose. Alice corrects the name to *Steve*.
+The lights go out **before she gets her receipt**. Bob arrives with a
+second correction, *Shirley*. His receipt will show the previous name.
+Will it say Dave or Steve?
 
-Use the same shop twice. Each order changes the sign and returns the
-previous name. First we'll lose the Raft leader after the shop has the
-result and before it can hand it to Ada. Then we'll use Multi-Paxos to
-cut the power one step earlier. The second vote has reached disk. Even
-the cashier taking the order hasn't heard about it yet.
+Start each run at Dave. In Raft, the program has Alice's answer when
+the leader stops. With Multi-Paxos the power fails a step earlier.
+The second vote has reached disk. The desk that took the request has
+yet to hear about it.
 
 [Build the Java library](./first-order.md#open-for-business) and save
 this as `Receipt.java` in `api/java/`.
@@ -27,25 +27,27 @@ import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
 
 void main() throws IOException, InterruptedException {
-  var shop =
+  var file =
       StateMachine.returningCustomResult(
-          "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
-  var raft = org.quorumkit.raft.Simulation.group("moon").voters("a", "b", "c").seed(42);
+          "Dave", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
+  var raft = org.quorumkit.raft.Simulation.group("registry").voters("a", "b", "c").seed(42);
 
-  try (var cluster = raft.open(shop)) {
-    var cashier = cluster.awaitLeader();
-    cashier.submit("Steve");
-    cluster.crash(cashier);
+  try (var cluster = raft.open(file)) {
+    var leader = cluster.awaitLeader();
+    // The application gets the answer. Alice never does.
+    leader.submit("Steve");
+    cluster.crash(leader);
 
     var next = cluster.awaitLeader();
     IO.println("Raft: " + next.submit("Shirley"));
   }
 
-  var paxos = Paxos.majority("moon", 3);
-  try (var cluster = new Simulation<>(paxos, 42, shop)) {
+  var paxos = Paxos.majority("registry", 3);
+  try (var cluster = new Simulation<>(paxos, 42, file)) {
     cluster.prepare(0);
     cluster.drain();
     cluster.submit(0, "Steve");
+    // Deliver one accept. Keep the reply in flight until after the crash.
     cluster.deliverNext();
     IO.println("Receipts at peer 0: " + cluster.applied(0).size());
     cluster.crash(0);
@@ -81,7 +83,7 @@ ran one accept at peer 1 or peer 2. Both copies now exist. The reply
 is still on its way to peer 0.
 
 Peer 2 starts a new ballot. Its own notebook and peer 1's tell it
-which name to propose in slot 1. It can take the next order in slot 2.
+which name to propose in slot 1. It can take the next correction in slot 2.
 `drain` delivers all the packets and the replies they produce. The two
 survivors print their receipts in slot order.
 
@@ -95,10 +97,10 @@ Try other seeds. Log `cluster.trace()` to see the packet order. A seed
 replays the same driver, workload and initial disks. The two protocols
 run different schedules.
 
-For a second experiment change the group to `new Paxos("moon", 5, 4, 2)`.
-After the first `drain`, isolate peers 2, 3 and 4. The original cashier
-can still sell a name with peer 1. How many peers must reconnect to
+For a second experiment change the group to `new Paxos("registry", 5, 4, 2)`.
+After the first `drain`, isolate peers 2, 3 and 4. The first desk
+can still record a correction with peer 1. How many peers must reconnect to
 elect a replacement? [Count the promises](../protocols/quorums.md#one-drawing).
 
-What if Ada asks again after Bo pays? [Give each customer an order
-number](./retry.md) and see which balance goes on Ada's receipt.
+What if a fee comes out of the Registry fund and Alice never gets the
+receipt? [Give her a request number](./retry.md) and try again.
