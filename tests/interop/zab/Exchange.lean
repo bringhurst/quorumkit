@@ -11,7 +11,7 @@ reply twice before counting C. Give B the COMMIT from the fixture.
 open QuorumKit.Zab
 open System (FilePath)
 
-private def shop : Epoch := ⟨0x10203040, 1, [1, 2, 3]⟩
+private def press : Epoch := ⟨0x10203040, 1, [1, 2, 3]⟩
 
 private def readPacket (path : FilePath) : IO Packet := do
   let some packet := Packet.decode (← IO.FS.readBinFile path)
@@ -23,9 +23,9 @@ private def writePacket (path : FilePath) (packet : Packet) : IO Unit := do
   IO.FS.writeBinFile path data
 
 private def exchange (dir : FilePath) : IO Unit := do
-  let mut a : Leader shop ByteArray := {}
-  let mut b : Follower shop ByteArray := {}
-  let mut c : Follower shop ByteArray := {}
+  let mut a : Leader press ByteArray := {}
+  let mut b : Follower press ByteArray := {}
+  let mut c : Follower press ByteArray := {}
 
   for n in [1, 2] do
     let .proposal tx ← readPacket (dir / s!"proposal{n}")
@@ -61,7 +61,7 @@ private def exchange (dir : FilePath) : IO Unit := do
 
 -- Bit zero stands for voter 1. The top bit stands for a nonmember.
 private def votes (size : Nat) : IO ByteArray := do
-  let group : Epoch := { shop with voters := List.range' 1 size }
+  let group : Epoch := { press with voters := List.range' 1 size }
   let some (leader, tx) := ({} : Leader group String).propose "Steve"
     | throw (IO.userError "No proposal")
 

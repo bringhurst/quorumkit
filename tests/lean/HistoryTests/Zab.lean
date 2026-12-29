@@ -11,12 +11,12 @@ Then let B and C save the page before A finishes its own write.
 namespace HistoryTests.Zab
 open QuorumKit.Zab QuorumKit.Zab.History
 
-private def shop : Epoch := ⟨7, 1, [1, 2, 3]⟩
+private def press : Epoch := ⟨7, 1, [1, 2, 3]⟩
 private def page : Transaction String := ⟨⟨7, 1⟩, "Insert"⟩
 private def name : Transaction String := ⟨⟨7, 2⟩, "Steve"⟩
-private def both : Leader shop String := ⟨[page.value, name.value], 0⟩
-private def empty : Follower shop String := {}
-private def saved : Follower shop String := ⟨[page.value], 0⟩
+private def both : Leader press String := ⟨[page.value, name.value], 0⟩
+private def empty : Follower press String := {}
+private def saved : Follower press String := ⟨[page.value], 0⟩
 private def b : Ack := ⟨2, page.id⟩
 private def c : Ack := ⟨3, page.id⟩
 
@@ -45,23 +45,23 @@ private def c : Ack := ⟨3, page.id⟩
 #guard (both.commit [b, ⟨3, name.id⟩]).isNone
 #guard (both.commit [⟨2, name.id⟩, ⟨3, name.id⟩]).isNone
 #guard (both.commit [b, b, c]).isSome
-#guard (({} : Leader shop String).commit [b, c]).isNone
-#guard ((Leader.mk (e := shop) ["Insert"] 1).commit [⟨2, name.id⟩, ⟨3, name.id⟩]).isNone
+#guard (({} : Leader press String).commit [b, c]).isNone
+#guard ((Leader.mk (e := press) ["Insert"] 1).commit [⟨2, name.id⟩, ⟨3, name.id⟩]).isNone
 
 #guard (empty.deliver 1 page.id).isNone
 #guard (saved.deliver 3 page.id).isNone
 #guard (saved.deliver 1 ⟨6, 1⟩).isNone
-#guard ((Follower.mk (e := shop) ["Insert", "Steve"] 0).deliver 1 name.id).isNone
-#guard ((Follower.mk (e := shop) ["Insert", "Steve"] 1).deliver 1 page.id).isNone
+#guard ((Follower.mk (e := press) ["Insert", "Steve"] 0).deliver 1 name.id).isNone
+#guard ((Follower.mk (e := press) ["Insert", "Steve"] 1).deliver 1 page.id).isNone
 
-private def issued : World shop String := { leader := ⟨[page.value], 0⟩, proposals := [page] }
+private def issued : World press String := { leader := ⟨[page.value], 0⟩, proposals := [page] }
 private def atB := issued.save 2 saved b
 private def atC := atB.save 3 saved c
 private def committed := { atC with leader := ⟨[page.value], 1⟩, notices := [page.id] }
 private def done := committed.print 2 ⟨[page.value], 1⟩ page.value
 
 private theorem printed : Run done := by
-  have start : Run ({} : World shop String) := .start (by decide)
+  have start : Run ({} : World press String) := .start (by decide)
   have proposed : Run issued := .issue start page.value rfl
   have second : Run atB := .save proposed 2 page List.mem_cons_self rfl
   have third : Run atC := .save second 3 page List.mem_cons_self rfl
@@ -77,7 +77,7 @@ example : QuorumKit.Specification.PrefixAgreement [[], ["Insert"], []] :=
   ([1, 2, 3].map fun peer => ⟨peer, done.printed peer⟩)).isNone
 
 -- A has no copy. Both witnesses must come from the other two printers.
-example : ∃ voters : Peer → Bool, QuorumKit.Foundation.hasMajority shop.voters voters ∧
+example : ∃ voters : Peer → Bool, QuorumKit.Foundation.hasMajority press.voters voters ∧
     ∀ p, voters p → ["Insert"] <+: (done.copies p).saved :=
   printed.durable (by decide)
 

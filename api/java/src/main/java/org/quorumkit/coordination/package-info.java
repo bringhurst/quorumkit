@@ -7,12 +7,14 @@
 /// temporary nodes and remembers one unanswered mutation. Call [Session#resume()] to recover its
 /// reply. The host calls [Coordination.Service#expireIdleSessions] to reclaim abandoned tickets.
 ///
-/// ## Did the sign change while Ada was drawing?
+/// ## Did the sign change while Alice was drawing?
 ///
 /// A [Node] names a typed path. Reading it gives you a [Versioned] value. Its [Version] tells you
 /// when the node was created and when its value last changed. A [Watch] shows the current value and
-/// child paths together. Use [Transaction#checkVersion] to make a sale depend on the version you
-/// saw. For a running total, [Counter#addAndGet] returns the total after your addition.
+/// child paths together. Alice can use [Transaction#checkVersion] to approve the portrait only if
+/// the sign still has the version she saw when she started drawing.
+///
+/// For a running total, [Counter#addAndGet] returns the total after your addition.
 ///
 /// ## Who gets the printer?
 ///

@@ -9,19 +9,17 @@ import org.quorumkit.coordination.Tree.Edit;
 import org.quorumkit.coordination.Tree.Kind;
 import org.quorumkit.coordination.Tree.Result;
 
-/// Commit related changes in one log entry. A concurrent rename or a duplicate order leaves both
+/// Commit related changes in one log entry. A concurrent rename or a duplicate request leaves both
 /// paths untouched and returns false.
 ///
 /// ```
-/// var previousName = moonName.read();
+/// var name = alice.node("/name", Codec.utf8());
+/// var receipt = alice.node("/receipt-7", Codec.utf8());
+/// var before = name.read();
 ///
-/// // The receipt path is unique to Ada's order. Reusing it cancels both edits.
-/// boolean sold =
-///     shopSession
-///         .transaction()
-///         .set(moonName, previousName.version(), "Steve")
-///         .create(adaReceipt, "Steve")
-///         .commit();
+/// // If request 7 already has a receipt, creating it again fails both edits.
+/// boolean corrected =
+///     alice.transaction().set(name, before.version(), "Steve").create(receipt, "Steve").commit();
 /// ```
 @NullMarked
 public final class Transaction {

@@ -1,52 +1,56 @@
 ---
 sidebar_label: Fence a worker
+description: Give the printer a fencing token so it can refuse a job from a previous operator.
 ---
 
 # The printer that remembered the future
 
-The shop has a lucrative sideline printing lunar almanacs. Ada is about
-to send the printer a lovely picture of *Steve* when her laptop freezes.
-By the time the Moon is called *Shirley*, you've reassigned the print
-job to Bo. He sends 10,000 copies to press.
+The National Goose Registry orders 10,000 copies of its annual report.
+Alice sends the job to the press and her laptop freezes. By the time
+it wakes up, Bob has taken over and sent the same job.
 
-Ada's laptop wakes up. It has exactly one thing on its mind.
-
-How do you tell Ada she's fired if Ada isn't listening? Tell the printer.
-It's the one place both jobs have to go.
+You run the press. Two jobs have arrived, each signed by a registrar
+who held the lock. Which one can you refuse?
 
 ## Give the printer one integer
 
-Give the printer its own [versioned value](./versioned-value.md): the
-name of the worker allowed to use it. This counter tracks **assignments**.
-Renaming the Moon doesn't put anybody in charge of the printer.
+Keep the name of the operator in a [versioned value](./versioned-value.md).
+Each assignment gets a new revision. That revision is the **fencing
+token**. It counts changes of operator. The editors can change the
+cover as often as they like without giving anyone the keys to the press.
 
-1. Change the worker conditionally. The new revision is the fencing token.
-2. Have the printer install that positive token if it's at least the
-   largest one it has saved. Persist it across restarts. Wait for the
-   printer's confirmation before starting the worker.
-3. Send the token with every job. In **one transaction**, check that the
-   token equals the installed fence and accept the write.
+1. Change the operator conditionally and give the new revision to the
+   printer. The printer accepts a positive number at least as large as
+   the one it has saved. It remembers the largest number across restarts.
+2. Wait for the printer to confirm the save before the new operator
+   starts work. A vacant post needs a new revision too, so the last
+   operator loses access even if nobody takes over.
+3. Send the token with every job. The printer checks that the token
+   equals the saved number and accepts the job in **one transaction**.
 
-Say Ada held assignment 7 and Bo just got 8. Here's what the printer
-sees when Ada's laptop wakes up, even if it retries the installation:
+Suppose the printer has 7 on file for Alice. Bob gets 8. Cover the
+right column and decide which requests you would accept.
 
-```text
-install(8)     → ok
-write(7, ...)  → no
-install(7)     → nice try
-write(8, ...)  → ok
-```
+| Request at the printer | Answer |
+| --- | --- |
+| Bob installs 8. | Save 8. |
+| Alice sends a job with 7. | Refuse. |
+| Alice's laptop tries to install 7 again. | Refuse. |
+| Bob sends a job with 8. | Accept. |
 
-Move Ada's `write(7, ...)` up one line. Now it works! Until the fence
-reaches the printer, Ada can still write. That's why Bo waits for the
-confirmation, and why you must install a new revision even when you're
-clearing the assignment and nobody gets the job.
+One report, 10,000 copies. Now move Alice's job up one row.
 
-Authorize both assignment changes and fence installation. Anyone can guess
-what comes after 8. If the resource can't check and write atomically,
-this recipe won't work. It also won't unprint anything.
+When it arrives, the printer still has 7 on file. Both jobs go through.
+The Registry needs paper for 20,000 copies. If you also need to recognize
+a repeated job, give it a [stable request number](../java/checkout.md).
 
-See the [single-threaded example](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/recipes/revision.hpp),
-`revision_simulation`, and the [Lean proof](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/recipes/Revision.lean)
+The host must authorize both the assignment and the installation. Anyone
+can guess what comes after 8. The device must also be able to check the
+token and accept the write atomically.
+
+See the [single-threaded C++ example](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/recipes/revision.hpp),
+[the handoff in `revision_simulation`](./versioned-value.md#example)
+and the [Lean proof](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/recipes/Revision.lean)
 that a fence never goes backwards. Curator's [lock recipe](https://curator.apache.org/docs/recipes-shared-reentrant-lock/)
-describes the lost-connection problem.
+describes the lost connection. [Wake Alice's laptop in Java](../java/printer.md)
+to see which number it can still send.

@@ -56,7 +56,7 @@ public final class Session implements AutoCloseable {
   /// Describe a path. The first operation on the handle contacts the service.
   ///
   /// @param <T> type of the node's value
-  /// @param path absolute path such as `/orders/ada`. Only the root ends in a slash.
+  /// @param path absolute path such as `/receipts/alice`. Only the root ends in a slash.
   /// @param valueCodec format to use for all reads and writes through this handle
   /// @return a handle tied to this session, even if the path is missing
   /// @throws IllegalArgumentException if the path is relative, contains an empty component or

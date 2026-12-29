@@ -4,24 +4,27 @@ sidebar_label: 'Java: Watches and versions'
 
 # We've had two Steves
 
-Ada is drawing the cover of the lunar almanac. It says *Steve*, with a
-little portrait of the customer who bought the name.
+Alice has spent three days drawing Steve for the cover of the National
+Goose Registry's annual report. Before she sends the portrait to press,
+she checks the name on the board. It still says Steve.
 
-While she's drawing, Bo buys *Shirley*. Then somebody else buys *Steve*.
-Ada checks the spelling one last time. Perfect!
+Would you sign off on the cover?
 
-Whose portrait is on the cover?
+Bob would like to know which eye has the white patch. Steve in file
+1042 has it over his left eye. Steve in file 1046 has it over his right.
 
 ## Watch the sign
 
-The art department needs two things: a way to notice a sale and a way
-to say “approve this cover if the sale I saw is still the latest one.”
-QuorumKit has a state machine for jobs like this. It's a tree of small
-values, each with a path and a version.
+Here's what happened while Alice was drawing. Bob changed the name to
+Shirley. Then he changed it to Steve for the goose in file 1046.
 
-We'll put the name at `/name` and the approved artwork at `/cover`.
+The Registry keeps the name at `/name` in a tree of small values. Each
+path has a version. Alice can watch the name and ask the tree to create
+`/cover` only if the version she saw when she started drawing still holds.
+
 [Build the Java library](./first-order.md#open-for-business) and save
-this as `Cover.java` in `api/java/`.
+this as `Cover.java` in `api/java/`. Predict three answers. What name
+will Alice see? Will the transaction pass? Will `/cover` be empty?
 
 ```java
 import java.time.Duration;
@@ -38,28 +41,27 @@ void main() throws InterruptedException {
   try (var cluster = artDepartment.open(Tree.stateMachine())) {
     var service = Coordination.serve(cluster, sessionIdleTimeout);
 
-    try (var shopSession = Coordination.connect(service);
-        var artistSession = Coordination.connect(service)) {
-      // The cashier and the artist see the same sign through separate sessions.
-      var shopSign = shopSession.node("/name", Codec.utf8());
-      shopSign.create("Steve");
+    try (var bob = Coordination.connect(service);
+        var alice = Coordination.connect(service)) {
+      var board = bob.node("/name", Codec.utf8());
+      board.create("Steve");
 
-      var coverTitle = artistSession.node("/name", Codec.utf8());
-      var approvedCover = artistSession.node("/cover", Codec.utf8());
+      var coverTitle = alice.node("/name", Codec.utf8());
+      var approvedCover = alice.node("/cover", Codec.utf8());
 
       try (var titleChanges = coverTitle.watch()) {
         var nameAtSketch = titleChanges.next(watchTimeout).current().orElseThrow();
 
-        // Two customers arrive while Ada draws the first portrait.
-        shopSign.compareAndSet(nameAtSketch.version(), "Shirley");
-        shopSign.compareAndSet(shopSign.read().version(), "Steve");
+        // Both changes land between Alice's two looks at the board.
+        board.compareAndSet(nameAtSketch.version(), "Shirley");
+        board.compareAndSet(board.read().version(), "Steve");
 
         var nameAtProof = titleChanges.next(watchTimeout).current().orElseThrow();
         IO.println(nameAtProof.value());
 
-        // Approve the portrait only if it belongs to the original sale.
+        // Checking the version and accepting the cover must share one log entry.
         boolean approved =
-            artistSession
+            alice
                 .transaction()
                 .checkVersion(coverTitle, nameAtSketch.version())
                 .create(approvedCover, "portrait-1")
@@ -83,22 +85,24 @@ false
 true
 ```
 
-Where did Shirley go? The first `next` showed Ada the sign. By the time
-she looked again, both sales had gone through. A watch shows the value
-and child paths together at a tree revision. Each later `next` waits for
-a newer revision. Even an edit to another path can wake you up.
+Where did Shirley go? A watch shows the value and child paths together
+at a tree revision. After the first `next`, each call waits for a newer
+revision. Even an edit to another path can wake the caller. By the time
+Alice asks again, both edits have gone through and the board says Steve.
 
 ## Approve the drawing
 
-What if one more order comes in between `next` and `commit`? That's why
-the version check lives **inside** the transaction. The replicas check
-the version and create the cover in one log entry. The two Steves have
-different versions, so the check fails and `/cover` never gets created.
-Deleting and recreating `/name` would change its version too.
+The two Steves have different versions. That's enough for the tree to
+refuse the first portrait and leave `/cover` empty. Deleting and
+recreating `/name` would change its version too.
 
-Draw the new customer. In `checkVersion`, replace `nameAtSketch.version()`
-with `nameAtProof.version()`. Change the filename to `"portrait-2"` and
-run it again. Now the last two lines trade places.
+Why check the version **inside** the transaction? Give Bob one more
+edit between `next` and `commit`. A check on Alice's laptop would miss
+it. The replicas check the version and create the cover in one log entry.
+
+Try the portrait with the patch over the right eye. In `checkVersion`,
+use `nameAtProof.version()` and change the filename to `"portrait-2"`.
+Run it again. The last two lines trade places.
 
 ## What if the reply goes missing?
 
@@ -113,5 +117,5 @@ An expired session has lost that slot.
 loses a reply, takes a snapshot, kills the leader and recovers the path
 on its successor.
 
-We have one approved cover. We also have two people with their fingers
-on the [Print button](./printer.md).
+The Registry now has one approved cover and two people with their
+fingers on the [Print button](./printer.md).

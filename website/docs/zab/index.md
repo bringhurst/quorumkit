@@ -17,10 +17,13 @@ the primary for epoch 7. C goes offline.
 
 ## Can B print Steve yet?
 
-A asks the printers to insert page 7, then put *Steve* on it. A can send
-both edits before it hears back from B. Each edit has a transaction ID
-called a `zxid`. The first number names the epoch. The second counts up
-from one within that epoch.
+The National Goose Registry has approved [Steve's portrait](../java/cover.md)
+for the annual report. The printer at B has room for one more page.
+It receives two edits from A: insert page 7, then put Steve's name on it.
+
+A can send both edits before it hears back from B. Each edit has a
+transaction ID called a `zxid`. The first number names the epoch.
+The second counts up from one within that epoch.
 
 | `zxid` | Edit | Who saved it? |
 | --- | --- | --- |
@@ -28,8 +31,11 @@ from one within that epoch.
 | `(7, 2)` | Print Steve | A and B |
 
 A gets both replies for the page. For the name, A gets two copies of
-B's reply. Can A commit the name? Now give A its own reply and send
-B the second commit first. What comes out of the printer?
+B's reply. Can A commit the name?
+
+Now give A its own reply so both edits can commit. You have two commit
+messages to deliver to B. Hand over the one for Steve first. What comes
+out of the printer?
 
 Run [the example][printer] from the [checkout root](../how-to/build-and-test.md):
 
@@ -92,7 +98,7 @@ cd api/java
 
 [The Java fixture][apache] uses Apache ZooKeeper 3.10.0 to make two
 `setData` proposals for `/page/7`. The first clears the page. The second
-writes `Steve`, a zero byte and `月`. A third packet names the second
+writes `Steve`, a zero byte and `鵝` (goose). A third packet names the second
 edit on the outside and the first on the inside. [The Lean voter test][exchange]
 rejects that packet, simulates saves at B and C and delivers both edits.
 
@@ -116,7 +122,7 @@ cd api/java
 ```
 
 [The test][stock] starts one Apache ZooKeeper voter. A ZooKeeper client
-connects over loopback. It creates `/page` with *Moon*, writes the same
+connects over loopback. It creates `/page` with *Dave*, writes the same
 bytes for Steve as above, then writes *Shirley*. It reads back each
 version. Opening the session also takes a place in the log.
 
@@ -151,6 +157,10 @@ commit in order.
 [Choosing and synchronizing a new primary](../protocols/logs.md#the-printer)
 needs another argument. The proof covers no restarts, client reads or
 ZooKeeper connections.
+
+B has delivered both edits. The printer has gone quiet. Can another
+desk [get a reply](../swim/index.md)? Even if all three desks say
+they're done, [can we unplug the printer](../protocols/termination.md)?
 
 [printer]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/zab/Printer.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Zab/Broadcast.lean

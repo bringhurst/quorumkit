@@ -2,21 +2,23 @@
 sidebar_label: 'Java: Fenced locks'
 ---
 
-# Ada's laptop wakes up
+# Alice's laptop wakes up
 
-Ada gets the printer. Her laptop freezes just as she's about to click
-Print. We wait half a minute, give Bo the printer and go for coffee.
+Alice has the [approved portrait of Steve](./cover.md) on her screen.
+She clicks Print. The laptop freezes.
 
-A small fan starts up under Ada's desk.
+Half a minute later Bob takes over the press. He's about to print
+10,000 copies of the Registry's annual report when a small fan starts
+up under Alice's desk.
 
-Who knows that Ada has lost the printer? The service knows. Bo knows.
-Let's see what Ada can still send.
+How many copies should we order paper for?
 
 ## Give each worker a ticket
 
 [Build the Java library](./first-order.md#open-for-business) and save
-this as `Printer.java` in `api/java/`. Half a minute passes quickly on
-a simulated clock.
+this as `Printer.java` in `api/java/`. The simulation gives Alice the
+lock on `/printer` and lets her session expire. Once Bob has the lock,
+can Alice still read the number on her ticket?
 
 ```java
 import java.time.Duration;
@@ -25,25 +27,25 @@ import org.quorumkit.coordination.Tree;
 import org.quorumkit.raft.Simulation;
 
 void main() throws InterruptedException {
-  var printShop = Simulation.group("press").voters("a", "b", "c").seed(42);
+  var press = Simulation.group("press").voters("a", "b", "c").seed(42);
   var sessionIdleTimeout = Duration.ofSeconds(30);
   var acquisitionTimeout = Duration.ofSeconds(2);
 
-  try (var cluster = printShop.open(Tree.stateMachine())) {
+  try (var cluster = press.open(Tree.stateMachine())) {
     var service = Coordination.serve(cluster, sessionIdleTimeout);
 
-    try (var adaSession = Coordination.connect(service);
-        var adaTicket = adaSession.fencedLock("/printer").acquire(acquisitionTimeout)) {
-      // Ada's laptop freezes. The service sees no renewal between checks.
+    try (var alice = Coordination.connect(service);
+        var aliceTicket = alice.fencedLock("/printer").acquire(acquisitionTimeout)) {
+      // The service sees no renewal while Alice's laptop is frozen.
       service.expireIdleSessions(cluster.nowMillis());
       cluster.advanceTime(sessionIdleTimeout);
       service.expireIdleSessions(cluster.nowMillis());
 
-      try (var boSession = Coordination.connect(service);
-          var boTicket = boSession.fencedLock("/printer").acquire(acquisitionTimeout)) {
-        // Ada still has her old number when the laptop wakes up.
-        IO.println("Bo:  " + boTicket.fencingToken());
-        IO.println("Ada: " + adaTicket.fencingToken());
+      try (var bob = Coordination.connect(service);
+          var bobTicket = bob.fencedLock("/printer").acquire(acquisitionTimeout)) {
+        // The old ticket lives on Alice's laptop even after the session expires.
+        IO.println("Bob:   " + bobTicket.fencingToken());
+        IO.println("Alice: " + aliceTicket.fencingToken());
       }
     }
   }
@@ -56,28 +58,28 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 ```
 
 ```text
-Bo:  6
-Ada: 3
+Bob:   6
+Alice: 3
 ```
 
-Ada can still send 3! It's a number on her laptop. Nothing we do on
-three other computers is going to erase it.
+Alice can still send 3. Expiring her session on three other computers
+leaves that number on her laptop.
 
-The number is the tree revision that created the ticket. Closing Ada's
-session and opening Bo's took revisions 4 and 5. All we need from the
-numbers is that the next owner gets a bigger one.
+Each ticket carries the tree revision that created it. Closing Alice's
+session and opening Bob's took revisions 4 and 5, so Bob gets 6. That
+gives the printer a way to recognize work from a previous owner.
 
 ## Where does 6 go?
 
-At the printer. Before Bo starts work, have the printer save 6 and
-confirm that it did. Keep the largest number across restarts. Every
-print job carries a number. Check that it equals the saved number in
-the same transaction that accepts the job.
+Bob waits for the printer to save 6 and confirm the save before he
+starts work. The printer remembers the largest number across restarts.
+It checks each job against that number in the same transaction that
+accepts the job.
 
-Now Ada's 3 fails. Move her job to just before the printer saves 6.
-What happens? [Walk the two jobs through the printer](../recipes/fenced-work.md).
-Even calling `adaTicket.isLive()` just before clicking Print would leave time
-for Ada's laptop to freeze again.
+Once the printer has saved 6, Alice's 3 fails. What if her job arrived
+one instant earlier? [Walk both jobs through the printer](../recipes/fenced-work.md)
+before ordering the paper. Even a call to `aliceTicket.isLive()` just
+before clicking Print leaves time for the laptop to freeze again.
 
 ## Why two clocks on the wall?
 
@@ -86,7 +88,7 @@ queue and wait for the person ahead of us. Withdrawing the ticket after
 a timeout can take another trip to the service.
 
 The thirty seconds in `sessionIdleTimeout` are how long the service
-looks for signs of life. The first sweep notes Ada's last mutation.
+looks for signs of life. The first sweep notes Alice's last mutation.
 The second sees the same number a full interval later and proposes
 expiry. A renewal that gets in first saves her place. After a change of
 leader, everyone gets a fresh interval.
@@ -95,6 +97,7 @@ In a running service, call `expireIdleSessions` regularly with elapsed
 milliseconds from a monotonic clock. Call `renew()` before the idle
 interval runs out, even while waiting for a lock. Reads and watches
 don't renew a session.
+
 Closing the ticket normally lets the next worker through right away.
 Expiry handles the laptop that never comes back.
 
@@ -115,15 +118,16 @@ to lose a reply, pass `cluster::nowMillis` as the second argument to
 
 ## Who's at the head of the line?
 
-Try `boSession.election("/printer").campaign("Bo", acquisitionTimeout)`
-in place of Bo's lock acquisition. Now
-`boSession.election("/printer").leader()` can tell you his name.
+Try `bob.election("/printer").campaign("Bob", acquisitionTimeout)`
+in place of Bob's lock acquisition. Now
+`bob.election("/printer").leader()` can tell you his name.
 A lock runs the same election with an empty name. Both use
 `members` to register temporary children in creation order. Reserve a
 directory for each queue.
 
 This election picks the person who runs the press. The voters can elect
-a new Raft leader halfway through Bo's print run. He keeps his ticket.
+a new Raft leader halfway through Bob's print run. He keeps his ticket.
 
-What if [two printers list the same address](./printer-directory.md)?
-Drop a ping and see which ticket gets the warning.
+The press has accepted Bob's job. Can it [print Steve on page 7](../zab/index.md)
+before it inserts the page? If the press goes quiet, check [which
+printer missed the ping](./printer-directory.md).

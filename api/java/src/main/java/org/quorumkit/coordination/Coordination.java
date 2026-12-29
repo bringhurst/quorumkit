@@ -22,13 +22,14 @@ import org.quorumkit.raft.Simulation;
 /// var sessionIdleTimeout = Duration.ofSeconds(30);
 /// var service = Coordination.serve(cluster, sessionIdleTimeout);
 ///
-/// try (var shopSession = Coordination.connect(service)) {
-///   var moonName = shopSession.node("/name", Codec.utf8());
-///   moonName.create("Moon");
+/// try (var alice = Coordination.connect(service)) {
+///   var name = alice.node("/name", Codec.utf8());
+///   name.create("Dave");
 ///
-///   // A competing sale changes the version, even if the name changes back.
-///   var previousName = moonName.read();
-///   boolean sold = moonName.compareAndSet(previousName.version(), "Steve");
+///   // A second registrar may edit the file while Alice checks the spelling.
+///   // The version catches even an edit that puts Dave back on the sign.
+///   var before = name.read();
+///   boolean corrected = name.compareAndSet(before.version(), "Steve");
 /// }
 /// ```
 ///

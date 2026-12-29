@@ -20,21 +20,24 @@ import org.quorumkit.raft.Simulation;
 class CoordinationTest {
   private static final Duration TTL = Duration.ofSeconds(5);
   private static final Simulation.Plan PLAN =
-      Simulation.group("shop").voters("a", "b", "c").seed(42);
+      Simulation.group("press").voters("a", "b", "c").seed(42);
 
   @Test
   void transactionsCompareBothCreationAndChange() throws InterruptedException {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service);
+      try (var session = Coordination.connect(service);
           var other = Coordination.connect(service)) {
-        var name = shop.node("/name", Codec.utf8());
-        var receipt = shop.node("/receipt", Codec.utf8());
-        assertTrue(name.create("Moon"));
+        var name = session.node("/name", Codec.utf8());
+        var receipt = session.node("/receipt", Codec.utf8());
+        assertTrue(name.create("Dave"));
+
+        // A later attempt to reuse this receipt must leave the name alone.
         var first = name.read();
         assertTrue(
-            shop.transaction()
+            session
+                .transaction()
                 .set(name, first.version(), "Steve")
                 .create(receipt, "Steve")
                 .commit());
@@ -43,11 +46,17 @@ class CoordinationTest {
         assertEquals(first.version().creationRevision(), before.version().creationRevision());
         assertTrue(
             before.version().lastModifiedRevision() > first.version().lastModifiedRevision());
-        assertFalse(shop.transaction().checkVersion(name, first.version()).commit());
+        assertFalse(session.transaction().checkVersion(name, first.version()).commit());
 
         assertFalse(
-            shop.transaction().set(name, before.version(), "Sam").create(receipt, "Sam").commit());
+            session
+                .transaction()
+                .set(name, before.version(), "Sam")
+                .create(receipt, "Sam")
+                .commit());
         assertEquals(before, name.read());
+
+        // Put Steve back at the same path. The original creation version has expired.
         assertTrue(name.delete(before.version()));
         assertTrue(name.create("Steve"));
         assertFalse(name.compareAndSet(before.version(), "Sam"));
@@ -63,7 +72,7 @@ class CoordinationTest {
       var service = Coordination.serve(cluster, TTL);
       var drop = new AtomicBoolean();
 
-      try (var shop =
+      try (var session =
           Coordination.connect(
               (request, timeout) -> {
                 var reply = service.exchange(request, timeout);
@@ -74,25 +83,26 @@ class CoordinationTest {
                 return reply;
               },
               cluster::nowMillis)) {
-        var peers = shop.node("/peers", Codec.utf8());
+        var peers = session.node("/peers", Codec.utf8());
         assertTrue(peers.create(""));
         drop.set(true);
         assertThrows(
             IllegalStateException.class,
-            () -> peers.createChild("p-", "Ada", Node.Mode.EPHEMERAL_SEQUENTIAL));
-        assertEquals(Session.State.SUSPENDED, shop.state());
+            () -> peers.createChild("p-", "Alice", Node.Mode.EPHEMERAL_SEQUENTIAL));
+        assertEquals(Session.State.SUSPENDED, session.state());
 
+        // The next leader must return the path that the first leader already assigned.
         var first = cluster.awaitLeader();
         first.saveSnapshot();
         cluster.crash(first);
-        String path = shop.resume().orElseThrow();
+        String path = session.resume().orElseThrow();
         assertEquals(List.of(path), peers.childPaths());
-        assertEquals("Ada", shop.node(path, Codec.utf8()).read().value());
+        assertEquals("Alice", session.node(path, Codec.utf8()).read().value());
 
         var recovered = cluster.restart(first.localPeer());
         assertTrue(recovered.status().snapshotIndex() > 0);
-        assertEquals(1L, shop.counter("/count").addAndGet(1));
-        assertEquals(3L, shop.counter("/count").addAndGet(2));
+        assertEquals(1L, session.counter("/count").addAndGet(1));
+        assertEquals(3L, session.counter("/count").addAndGet(2));
       }
     }
   }
@@ -102,22 +112,23 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var ada = Coordination.connect(service);
-          var bo = Coordination.connect(service);
-          var first = ada.fencedLock("/printer").acquire(TTL)) {
+      try (var alice = Coordination.connect(service);
+          var bob = Coordination.connect(service);
+          var first = alice.fencedLock("/printer").acquire(TTL)) {
+        // Only Bob renews between sweeps, so the second sweep can expire Alice's lock.
         service.expireIdleSessions(0);
         assertThrows(
             RequestTimeoutException.class,
-            () -> bo.fencedLock("/printer").acquire(Duration.ofMillis(100)));
-        bo.renew();
+            () -> bob.fencedLock("/printer").acquire(Duration.ofMillis(100)));
+        bob.renew();
         service.expireIdleSessions(TTL.toMillis());
 
-        var election = bo.election("/printer");
-        try (var second = election.campaign("Bo", TTL)) {
-          assertEquals("Bo", election.leader().orElseThrow().value());
+        var election = bob.election("/printer");
+        try (var second = election.campaign("Bob", TTL)) {
+          assertEquals("Bob", election.leader().orElseThrow().value());
           assertTrue(second.fencingToken() > first.fencingToken());
           assertThrows(IllegalStateException.class, first::isLive);
-          assertEquals(Session.State.EXPIRED, ada.state());
+          assertEquals(Session.State.EXPIRED, alice.state());
           assertTrue(second.isLive());
         }
       }
@@ -129,21 +140,21 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var ada = Coordination.connect(service)) {
-        try (var first = ada.fencedLock("/printer").acquire(TTL)) {
+      try (var alice = Coordination.connect(service)) {
+        try (var first = alice.fencedLock("/printer").acquire(TTL)) {
           service.expireIdleSessions(cluster.nowMillis());
           cluster.advanceTime(TTL);
           service.expireIdleSessions(cluster.nowMillis());
 
-          try (var bo = Coordination.connect(service);
-              var second = bo.fencedLock("/printer").acquire(TTL)) {
+          try (var bob = Coordination.connect(service);
+              var second = bob.fencedLock("/printer").acquire(TTL)) {
             assertTrue(second.fencingToken() > first.fencingToken());
           }
 
-          assertEquals(Session.State.CONNECTED, ada.state());
+          assertEquals(Session.State.CONNECTED, alice.state());
         }
 
-        assertEquals(Session.State.EXPIRED, ada.state());
+        assertEquals(Session.State.EXPIRED, alice.state());
       }
     }
   }
@@ -163,14 +174,14 @@ class CoordinationTest {
             return reply;
           };
 
-      try (var shop = Coordination.connect(endpoint, cluster::nowMillis)) {
-        var members = shop.members("/workers", Codec.utf8());
-        var ticket = members.register("Ada");
+      try (var session = Coordination.connect(endpoint, cluster::nowMillis)) {
+        var members = session.members("/workers", Codec.utf8());
+        var ticket = members.register("Alice");
         drop.set(true);
-        assertThrows(IllegalStateException.class, shop::renew);
+        assertThrows(IllegalStateException.class, session::renew);
         assertThrows(IllegalStateException.class, ticket::close);
 
-        shop.resume();
+        session.resume();
         ticket.close();
         assertTrue(members.list().isEmpty());
       }
@@ -182,12 +193,12 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service);
-          var existing = shop.members("/workers", Codec.utf8()).register("Ada")) {
-        var missing = shop.members("/missing/workers", Codec.utf8());
-        assertThrows(IllegalStateException.class, () -> missing.register("Bo"));
+      try (var session = Coordination.connect(service);
+          var existing = session.members("/workers", Codec.utf8()).register("Alice")) {
+        var missing = session.members("/missing/workers", Codec.utf8());
+        assertThrows(IllegalStateException.class, () -> missing.register("Bob"));
 
-        assertEquals(Session.State.CONNECTED, shop.state());
+        assertEquals(Session.State.CONNECTED, session.state());
         assertTrue(existing.isLive());
       }
     }
@@ -211,21 +222,21 @@ class CoordinationTest {
                 replaced.set(true);
                 var ticket = other.node(workers.childPaths().getFirst(), Codec.utf8());
                 assertTrue(ticket.delete(ticket.read().version()));
-                assertTrue(ticket.create("Bo"));
+                assertTrue(ticket.create("Bob"));
               }
 
               return reply;
             };
 
-        try (var ada = Coordination.connect(delayed, cluster::nowMillis);
-            var old = ada.members("/workers", Codec.utf8()).register("Ada")) {
+        try (var alice = Coordination.connect(delayed, cluster::nowMillis);
+            var old = alice.members("/workers", Codec.utf8()).register("Alice")) {
           var current = other.node(old.path(), Codec.utf8()).read();
           assertTrue(current.version().creationRevision() > old.version().creationRevision());
           assertFalse(old.isLive());
         }
 
         assertEquals(
-            "Bo", other.node(workers.childPaths().getFirst(), Codec.utf8()).read().value());
+            "Bob", other.node(workers.childPaths().getFirst(), Codec.utf8()).read().value());
       }
     }
   }
@@ -235,14 +246,14 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service)) {
-        var ticket = shop.members("/workers", Codec.utf8()).register("Ada");
-        var worker = shop.node(ticket.path(), Codec.utf8());
+      try (var session = Coordination.connect(service)) {
+        var ticket = session.members("/workers", Codec.utf8()).register("Alice");
+        var worker = session.node(ticket.path(), Codec.utf8());
         var original = worker.read().version();
 
         try (ticket) {
           assertEquals(original, ticket.version());
-          assertTrue(worker.compareAndSet(original, "Ada"));
+          assertTrue(worker.compareAndSet(original, "Alice"));
           assertFalse(ticket.isLive());
         }
 
@@ -259,8 +270,8 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service)) {
-        var lock = shop.fencedLock("/printer");
+      try (var session = Coordination.connect(service)) {
+        var lock = session.fencedLock("/printer");
         long start = cluster.nowMillis();
         assertThrows(RequestTimeoutException.class, () -> lock.acquire(Duration.ofMillis(1)));
         assertEquals(start + 1, cluster.nowMillis());
@@ -291,15 +302,15 @@ class CoordinationTest {
             }
           };
 
-      try (var ada = Coordination.connect(service);
-          var first = ada.fencedLock("/printer").acquire(TTL);
-          var bo = Coordination.connect(endpoint, cluster::nowMillis)) {
-        var lock = bo.fencedLock("/printer");
+      try (var alice = Coordination.connect(service);
+          var first = alice.fencedLock("/printer").acquire(TTL);
+          var bob = Coordination.connect(endpoint, cluster::nowMillis)) {
+        var lock = bob.fencedLock("/printer");
         var failure =
             assertThrows(RequestTimeoutException.class, () -> lock.acquire(Duration.ofMillis(200)));
         assertEquals("Lost withdrawal", failure.getSuppressed()[0].getMessage());
-        assertEquals(Session.State.CLOSED, bo.state());
-        assertEquals(List.of(first.path()), ada.node("/printer", Codec.utf8()).childPaths());
+        assertEquals(Session.State.CLOSED, bob.state());
+        assertEquals(List.of(first.path()), alice.node("/printer", Codec.utf8()).childPaths());
       }
     }
   }
@@ -309,8 +320,8 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service);
-          var watch = shop.node("/name", Codec.utf8()).watch()) {
+      try (var session = Coordination.connect(service);
+          var watch = session.node("/name", Codec.utf8()).watch()) {
         cluster.crash(cluster.awaitLeader());
         long start = cluster.nowMillis();
         assertThrows(RequestTimeoutException.class, () -> watch.next(Duration.ofMillis(5)));
@@ -325,8 +336,8 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service);
-          var watch = shop.node("/name", Codec.utf8()).watch()) {
+      try (var session = Coordination.connect(service);
+          var watch = session.node("/name", Codec.utf8()).watch()) {
         watch.next(TTL);
         long start = cluster.nowMillis();
         assertThrows(RequestTimeoutException.class, () -> watch.next(Duration.ofMillis(100)));
@@ -340,12 +351,12 @@ class CoordinationTest {
     try (var cluster = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, TTL);
 
-      try (var shop = Coordination.connect(service);
-          var changes = shop.node("/printers", Codec.utf8()).watch()) {
+      try (var session = Coordination.connect(service);
+          var changes = session.node("/printers", Codec.utf8()).watch()) {
         var initial = changes.next(TTL);
         assertTrue(initial.current().isEmpty());
 
-        try (var registration = shop.members("/printers", Codec.utf8()).register("press-7")) {
+        try (var registration = session.members("/printers", Codec.utf8()).register("press-7")) {
           var live = changes.next(TTL);
           assertTrue(live.revision() > initial.revision());
           assertEquals(List.of(registration.path()), live.childPaths());

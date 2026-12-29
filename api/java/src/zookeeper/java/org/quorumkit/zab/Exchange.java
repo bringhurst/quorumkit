@@ -36,7 +36,7 @@ final class Exchange {
   private static Leader.Proposal proposal(int counter) {
     long zxid = ZxidUtils.makeZxid(EPOCH, counter);
     var header = new TxnHeader(42, counter, zxid, 1234, OpCode.setData);
-    var edit = new SetDataTxn("/page/7", (counter == 1 ? "" : "Steve\0月").getBytes(UTF_8), counter);
+    var edit = new SetDataTxn("/page/7", (counter == 1 ? "" : "Steve\0鵝").getBytes(UTF_8), counter);
     var request = new Request(42, counter, OpCode.setData, header, edit, zxid);
 
     return new Leader.PureRequestProposal(request);
