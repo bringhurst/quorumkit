@@ -1,6 +1,6 @@
 # Replay both hosts with the same deadlines, disk failure and link delays.
 # Read the two client observations in a new process after the host exits.
-function(replay mode reply first status expected)
+function(replay mode reply recovery first status expected)
   set(file "${CMAKE_CURRENT_BINARY_DIR}/acknowledge-${mode}.log")
   execute_process(COMMAND "${HOST}" "${mode}" OUTPUT_FILE "${file}"
     ERROR_VARIABLE trace COMMAND_ERROR_IS_FATAL ANY TIMEOUT 10)
@@ -8,8 +8,7 @@ function(replay mode reply first status expected)
   set(events "50 ms: north saved Steve, south queued Steve, archive packet delayed
 50 ms: ${reply}
 50 ms: south restarted without Steve
-115 ms: archive replied Shirley
-125 ms: north reopened with Shirley
+${recovery}
 ")
   if(NOT trace STREQUAL events)
     message(FATAL_ERROR "${mode} changed the schedule or the client reply:\n${trace}")
@@ -29,6 +28,18 @@ function(replay mode reply first status expected)
   endif()
 endfunction()
 
-replay(flush "Alice has no reply" "44617665" 0 "agree on [0,1)")
-replay(queue "north replied Steve" "44617665 5374657665" 1
+set(election "115 ms: archive replied Shirley
+125 ms: north reopened with Shirley")
+replay(flush "Alice has no reply" "${election}" "44617665" 0 "agree on [0,1)")
+replay(queue "north replied Steve" "${election}" "44617665 5374657665" 1
   "conflict at offset 1: reader 10 = 5374657665, reader 20 = 536869726c6579")
+
+set(change "135 ms: ferry joined, archive rejected the old approval
+135 ms: archive replied Shirley
+145 ms: north reopened with Shirley")
+replay(membership "Alice has no reply" "${change}" "44617665" 0 "agree on [0,1)")
+
+set(handoff "115 ms: archive transferred leadership to south
+115 ms: south replied Shirley
+135 ms: north reopened with Shirley")
+replay(transfer "Alice has no reply" "${handoff}" "44617665" 0 "agree on [0,1)")

@@ -51,7 +51,7 @@ struct Packet {
 
 class Registry {
  public:
-  void Run(bool early) {
+  void Run(std::string_view mode) {
     for (const auto& peer : voters_.peers) {
       Open(peer);
     }
@@ -65,13 +65,24 @@ class Registry {
     Until(
         [&] { return std::ranges::all_of(nodes_, [](const auto& pair) { return pair.second.names == Log{"Dave"}; }); });
 
-    auto delayed = PowerCut(early);
+    auto delayed = PowerCut(mode == "queue");
     const Log before = north.names;
     Until([&] { return archive.View().leader_ready; });
-    const auto replacement = Submit("c", "Shirley");
-    Until([&] { return archive.driver->AppliedIndex() >= replacement.index; });
-    Require(archive.names == Log{"Dave", "Shirley"}, "the archive applied the wrong prefix");
-    Trace("archive replied Shirley");
+
+    // The old leader stays isolated while the new one changes the group.
+    // Each variant still has to commit the replacement before replying.
+    if (mode == "membership") {
+      AddVoter();
+    } else if (mode == "transfer") {
+      Transfer();
+    }
+
+    const std::string leader = mode == "transfer" ? "b" : "c";
+    const auto& writer = nodes_.at(leader);
+    const auto replacement = Submit(leader, "Shirley");
+    Until([&] { return writer.driver->AppliedIndex() >= replacement.index; });
+    Require(writer.names == Log{"Dave", "Shirley"}, "the new leader applied the wrong prefix");
+    Trace(leader == "b" ? "south replied Shirley" : "archive replied Shirley");
 
     // Heal the link and reopen A on its disk. The delayed append from A
     // must fail at C. Its reply belongs to A's previous driver instance.
@@ -80,11 +91,13 @@ class Registry {
     const auto reply = Deliver(delayed);
     Require(!std::get<wire::AppendResponse>(reply).success, "archive accepted an old leader");
     Check(north.driver->Complete(now_, delayed.message.token, &reply));
-    Until([&] { return north.names == archive.names && nodes_.at("b").names == archive.names; });
+    Until([&] {
+      return std::ranges::all_of(nodes_, [&](const auto& pair) { return pair.second.names == writer.names; });
+    });
     Trace("north reopened with Shirley");
 
     registry::Record({7, 10, before});
-    registry::Record({7, 20, archive.names});
+    registry::Record({7, 20, writer.names});
   }
 
  private:
@@ -121,6 +134,61 @@ class Registry {
     return position;
   }
 
+  raft::MembershipView ReadVoters() {
+    auto& archive = nodes_.at("c");
+    raft::MembershipRead read;
+    Check(archive.driver->BeginMembershipRead(now_, archive.View().term, read));
+    Collect("c");
+
+    raft::MembershipView view;
+    Until([&] {
+      const auto error = archive.driver->CheckMembershipRead(read, view);
+      if (error == std::errc::resource_unavailable_try_again) {
+        return false;
+      }
+
+      Check(error);
+      return true;
+    });
+    return view;
+  }
+
+  void AddVoter() {
+    // The ferry computer starts outside the voter list. It must catch up
+    // before B, C and D can form the new majority without A.
+    Open("d");
+    auto& archive = nodes_.at("c");
+    const auto approval = ReadVoters();
+    const std::vector<std::string> with_ferry{"a", "b", "c", "d"};
+    Check(archive.driver->ChangeVoters(now_, approval, with_ferry));
+    Collect("c");
+    Until([&] { return !archive.View().changing_voters; });
+
+    const auto final = ReadVoters();
+    Require(final.voters.peers == with_ferry && final.voters.old_peers.empty() &&
+                final.configuration_index > approval.configuration_index && final.applied >= final.configuration_index,
+            "fourth voter missing from applied membership");
+    const auto last = archive.View().last_log.index;
+    const auto stale = archive.driver->ChangeVoters(now_, approval, {"b", "c", "d"});
+    Require(stale == std::errc::operation_not_permitted && archive.View().last_log.index == last,
+            "old approval changed the log");
+    Trace("ferry joined, archive rejected the old approval");
+  }
+
+  void Transfer() {
+    auto& archive = nodes_.at("c");
+    const auto term = archive.View().term;
+    Check(archive.driver->TransferLeadership(now_, term, "b"));
+    Collect("c");
+    Until([&] { return nodes_.at("b").View().leader_ready; });
+
+    // A caller still holding C's old term must go through the new leader.
+    raft::LogPosition position;
+    Require(archive.driver->Submit(now_, term, "Steve", position) == std::errc::operation_not_permitted,
+            "old leader accepted a late request");
+    Trace("archive transferred leadership to south");
+  }
+
   void Collect(const std::string& peer) {
     for (auto& request : nodes_.at(peer).driver->TakeRequests()) {
       network_.push_back({peer, std::move(request)});
@@ -133,6 +201,12 @@ class Registry {
     if (const auto* vote = std::get_if<wire::VoteRequest>(&request)) {
       wire::VoteResponse reply;
       Check(target.ReceiveVote(now_, *vote, token.kind == raft::RequestKind::kPreVote, reply));
+      return reply;
+    }
+
+    if (const auto* transfer = std::get_if<wire::TransferRequest>(&request)) {
+      wire::TransferResponse reply;
+      Check(target.ReceiveTransfer(now_, *transfer, reply));
       return reply;
     }
 
@@ -170,13 +244,15 @@ class Registry {
   void Until(Ready ready) {
     Drain();
     const auto end = now_ + 1000;
-    while (!ready()) {
+    for (size_t round = 0; !ready(); ++round) {
       auto next = end;
       for (const auto& [peer, node] : nodes_) {
         next = std::min(next, node.driver->NextDeadline().value());
       }
 
-      Require(now_ < next && next < end, "no progress before the virtual deadline");
+      // A joint configuration asks for an immediate tick to start its
+      // quorum timer. Limit rounds too, in case the clock never advances.
+      Require(now_ <= next && next < end && round < 512, "no progress before the virtual deadline");
       now_ = next;
       for (auto& [peer, node] : nodes_) {
         Check(node.driver->Tick(now_));
@@ -231,7 +307,7 @@ class Registry {
 
   const raft::VoterConfiguration voters_{{"a", "b", "c"}, {}};
   // Stagger the election timers so A leads first and C can succeed it.
-  const std::map<std::string, uint32_t> timeouts_{{"a", 40}, {"b", 90}, {"c", 65}};
+  const std::map<std::string, uint32_t> timeouts_{{"a", 40}, {"b", 90}, {"c", 65}, {"d", 120}};
   std::map<std::string, Voter> nodes_;
   std::deque<Packet> network_;
   raft::TimeMs now_ = 0;
@@ -240,14 +316,14 @@ class Registry {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string_view rule = argc == 2 ? argv[1] : "";
-  if (rule != "flush" && rule != "queue") {
-    std::cerr << "Usage: acknowledge flush|queue\n";
+  const std::string_view mode = argc == 2 ? argv[1] : "";
+  if (mode != "flush" && mode != "queue" && mode != "membership" && mode != "transfer") {
+    std::cerr << "Usage: acknowledge flush|queue|membership|transfer\n";
     return 1;
   }
 
   try {
-    Registry().Run(rule == "queue");
+    Registry().Run(mode);
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
