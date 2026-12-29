@@ -21,7 +21,7 @@ from quorumkit._voters import encode_name as _name
 
 
 class NotLeaderError(RuntimeError):
-    """This voter refused the call. Ask the shop for its current leader."""
+    """This voter refused the call. Find the current leader."""
 
 
 class BusyError(RuntimeError):
@@ -42,7 +42,7 @@ class ApplicationError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class LogPosition:
-    """Where the leader put an order. It may still lose this entry."""
+    """Where the leader put a command. It may still lose this entry."""
 
     term: int
     index: int

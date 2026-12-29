@@ -1,4 +1,4 @@
-"""Who can close a shop? The thread that opened it owns its native handle.
+"""Who can close a session? The thread that opened it owns its native handle.
 
 An application can call back into Python during a read. Keep the handle
 alive until the caller has copied the answer.

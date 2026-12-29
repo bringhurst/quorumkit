@@ -3,36 +3,37 @@
 #include <assert.h>
 #include <string.h>
 
-// A customer buys Steve and the leader dies. Will the next cashier
-// put Steve on Bo's receipt? Check each voter's application stream,
-// including the replay when the first cashier comes back.
+// Alice submits three bytes and the leader dies. Will the replacement
+// see all three before it applies Bob's change to Shirley? Check each
+// voter's application stream, including replay at the front desk.
 typedef quorumkit_raft_simulation Simulation;
 typedef quorumkit_raft_sim_peer Peer;
 typedef quorumkit_raft_sim_position Position;
 
 enum { kWait = 10000 };
-static const uint8_t kSteve[] = {'S', 0, 255};
+// A string copy would lose both the zero and the byte after it.
+static const uint8_t kBinary[] = {'S', 0, 255};
 static const uint8_t kShirley[] = "Shirley";
 
 typedef struct {
-  unsigned orders[3];
+  unsigned edits[3];
   Position first;
   Position second;
-} Shop;
+} Registry;
 
-static void Apply(Simulation* sim, Shop* shop) {
+static void Apply(Simulation* sim, Registry* registry) {
   quorumkit_raft_sim_command command;
   quorumkit_raft_sim_status status;
   while ((status = quorumkit_raft_sim_next(sim, &command)) == QUORUMKIT_RAFT_SIM_OK) {
     assert(command.peer.id < 3);
-    const unsigned orders = ++shop->orders[command.peer.id];
-    assert(orders <= 2);
+    const unsigned edits = ++registry->edits[command.peer.id];
+    assert(edits <= 2);
 
-    const Position sale = orders == 1 ? shop->first : shop->second;
-    assert(command.position.index == sale.index && command.position.term == sale.term);
-    assert(command.peer.group == sale.group && command.position.group == sale.group);
-    assert(command.size == (orders == 1 ? sizeof(kSteve) : sizeof(kShirley)));
-    assert(memcmp(command.data, orders == 1 ? kSteve : kShirley, command.size) == 0);
+    const Position position = edits == 1 ? registry->first : registry->second;
+    assert(command.position.index == position.index && command.position.term == position.term);
+    assert(command.peer.group == position.group && command.position.group == position.group);
+    assert(command.size == (edits == 1 ? sizeof(kBinary) : sizeof(kShirley)));
+    assert(memcmp(command.data, edits == 1 ? kBinary : kShirley, command.size) == 0);
   }
 
   assert(status == QUORUMKIT_RAFT_SIM_EMPTY);
@@ -41,62 +42,65 @@ static void Apply(Simulation* sim, Shop* shop) {
 static uint64_t Crash(uint64_t seed) {
   Simulation* sim;
   assert(quorumkit_raft_sim_open(3, seed, &sim) == QUORUMKIT_RAFT_SIM_OK);
-  Shop shop = {0};
+  Registry registry = {0};
 
   Peer first;
   assert(quorumkit_raft_sim_wait_for_leader(sim, 1, &first) == QUORUMKIT_RAFT_SIM_TIMED_OUT);
   assert(quorumkit_raft_sim_wait_for_leader(sim, kWait, &first) == QUORUMKIT_RAFT_SIM_OK);
-  assert(quorumkit_raft_sim_submit(sim, first, kSteve, sizeof(kSteve), kWait, &shop.first) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_submit(sim, first, kBinary, sizeof(kBinary), kWait, &registry.first) ==
+         QUORUMKIT_RAFT_SIM_OK);
   assert(quorumkit_raft_sim_crash(sim, first) == QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
-  Apply(sim, &shop);
-  assert(shop.orders[first.id] == 1);
+  Apply(sim, &registry);
+  assert(registry.edits[first.id] == 1);
 
   assert(quorumkit_raft_sim_crash(sim, first) == QUORUMKIT_RAFT_SIM_OK);
-  shop.orders[first.id] = 0;
+  // The disk survives. Count applications from zero again on replay.
+  registry.edits[first.id] = 0;
+
   Peer next;
   assert(quorumkit_raft_sim_wait_for_leader(sim, kWait, &next) == QUORUMKIT_RAFT_SIM_OK);
   assert(next.id != first.id);
-  Apply(sim, &shop);
+  Apply(sim, &registry);
 
   assert(quorumkit_raft_sim_read_with_quorum(sim, next, kWait) == QUORUMKIT_RAFT_SIM_OK);
-  Apply(sim, &shop);
-  assert(shop.orders[next.id] == 1);
-  assert(quorumkit_raft_sim_submit(sim, next, kShirley, sizeof(kShirley), kWait, &shop.second) ==
+  Apply(sim, &registry);
+  assert(registry.edits[next.id] == 1);
+  assert(quorumkit_raft_sim_submit(sim, next, kShirley, sizeof(kShirley), kWait, &registry.second) ==
          QUORUMKIT_RAFT_SIM_OK);
-  Apply(sim, &shop);
-  assert(shop.orders[next.id] == 2);
+  Apply(sim, &registry);
+  assert(registry.edits[next.id] == 2);
 
   Peer restarted;
   assert(quorumkit_raft_sim_restart(sim, first, &restarted) == QUORUMKIT_RAFT_SIM_OK);
   assert(restarted.id == first.id && restarted.generation != first.generation);
   assert(quorumkit_raft_sim_crash(sim, first) == QUORUMKIT_RAFT_SIM_INVALID);
   assert(quorumkit_raft_sim_restart(sim, first, &restarted) == QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_read_at_least(sim, restarted, shop.second, kWait) == QUORUMKIT_RAFT_SIM_OK);
-  Apply(sim, &shop);
-  assert(shop.orders[first.id] == 2);
-  assert(quorumkit_raft_sim_read_at_least(sim, restarted, shop.first, 1) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_read_at_least(sim, restarted, registry.second, kWait) == QUORUMKIT_RAFT_SIM_OK);
+  Apply(sim, &registry);
+  assert(registry.edits[first.id] == 2);
+  assert(quorumkit_raft_sim_read_at_least(sim, restarted, registry.first, 1) == QUORUMKIT_RAFT_SIM_OK);
 
-  Position wrong = shop.first;
+  Position wrong = registry.first;
   ++wrong.term;
   assert(quorumkit_raft_sim_read_at_least(sim, restarted, wrong, 1) == QUORUMKIT_RAFT_SIM_INVALID);
   quorumkit_raft_sim_close(sim);
   return 3 * first.id + next.id;
 }
 
-static void LateSale(void) {
+static void LateEdit(void) {
   Simulation* sim;
   assert(quorumkit_raft_sim_open(3, 42, &sim) == QUORUMKIT_RAFT_SIM_OK);
   Peer leader, other;
   assert(quorumkit_raft_sim_wait_for_leader(sim, kWait, &leader) == QUORUMKIT_RAFT_SIM_OK);
   assert(quorumkit_raft_sim_voter(sim, (leader.id + 1) % 3, &other) == QUORUMKIT_RAFT_SIM_OK);
 
-  Position sale = {0};
-  assert(quorumkit_raft_sim_submit(sim, other, NULL, 0, kWait, &sale) == QUORUMKIT_RAFT_SIM_NOT_LEADER);
-  assert(quorumkit_raft_sim_submit(sim, leader, NULL, 0, 1, &sale) == QUORUMKIT_RAFT_SIM_UNKNOWN);
-  assert(sale.index == 0);
+  Position position = {0};
+  assert(quorumkit_raft_sim_submit(sim, other, NULL, 0, kWait, &position) == QUORUMKIT_RAFT_SIM_NOT_LEADER);
+  assert(quorumkit_raft_sim_submit(sim, leader, NULL, 0, 1, &position) == QUORUMKIT_RAFT_SIM_UNKNOWN);
+  assert(position.index == 0);
 
   // The first reply takes at least two ticks. A later read can see the
-  // sale even though no receipt came back. This order has zero bytes.
+  // edit even though no receipt came back. A zero-byte command counts.
   assert(quorumkit_raft_sim_read_with_quorum(sim, leader, kWait) == QUORUMKIT_RAFT_SIM_OK);
   quorumkit_raft_sim_command command;
   unsigned applied = 0;
@@ -136,32 +140,33 @@ static void LostMajority(void) {
 }
 
 static void SeparateGroups(void) {
-  Simulation *shop, *returns;
-  assert(quorumkit_raft_sim_open(0, 0, &shop) == QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_open(65, 0, &shop) == QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_open(1, 0, &shop) == QUORUMKIT_RAFT_SIM_OK);
-  assert(quorumkit_raft_sim_open(1, 0, &returns) == QUORUMKIT_RAFT_SIM_OK);
+  Simulation *registry, *archive;
+  assert(quorumkit_raft_sim_open(0, 0, &registry) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_open(65, 0, &registry) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_open(1, 0, &registry) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_open(1, 0, &archive) == QUORUMKIT_RAFT_SIM_OK);
 
   Peer leader, other;
-  assert(quorumkit_raft_sim_wait_for_leader(shop, kWait, &leader) == QUORUMKIT_RAFT_SIM_OK);
-  assert(quorumkit_raft_sim_wait_for_leader(returns, kWait, &other) == QUORUMKIT_RAFT_SIM_OK);
-  assert(quorumkit_raft_sim_crash(shop, other) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_wait_for_leader(registry, kWait, &leader) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_wait_for_leader(archive, kWait, &other) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_crash(registry, other) == QUORUMKIT_RAFT_SIM_INVALID);
 
   uint8_t maximum[65536] = {42};
-  Position sale;
-  assert(quorumkit_raft_sim_submit(shop, leader, maximum, sizeof(maximum) + 1, 1, &sale) == QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_submit(shop, leader, maximum, sizeof(maximum), 1, &sale) == QUORUMKIT_RAFT_SIM_OK);
+  Position position;
+  assert(quorumkit_raft_sim_submit(registry, leader, maximum, sizeof(maximum) + 1, 1, &position) ==
+         QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_submit(registry, leader, maximum, sizeof(maximum), 1, &position) == QUORUMKIT_RAFT_SIM_OK);
   maximum[0] = 0;
 
   quorumkit_raft_sim_command command;
-  assert(quorumkit_raft_sim_next(shop, &command) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_next(registry, &command) == QUORUMKIT_RAFT_SIM_OK);
   assert(command.size == sizeof(maximum) && command.data[0] == 42);
-  assert(quorumkit_raft_sim_next(shop, &command) == QUORUMKIT_RAFT_SIM_EMPTY);
-  quorumkit_raft_sim_close(shop);
+  assert(quorumkit_raft_sim_next(registry, &command) == QUORUMKIT_RAFT_SIM_EMPTY);
+  quorumkit_raft_sim_close(registry);
 
-  assert(quorumkit_raft_sim_read_at_least(returns, other, sale, 1) == QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_read_with_quorum(returns, other, 1) == QUORUMKIT_RAFT_SIM_OK);
-  quorumkit_raft_sim_close(returns);
+  assert(quorumkit_raft_sim_read_at_least(archive, other, position, 1) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_read_with_quorum(archive, other, 1) == QUORUMKIT_RAFT_SIM_OK);
+  quorumkit_raft_sim_close(archive);
 }
 
 int main(void) {
@@ -170,7 +175,7 @@ int main(void) {
     assert(Crash(seed) == leaders);
   }
 
-  LateSale();
+  LateEdit();
   LostMajority();
   SeparateGroups();
 }

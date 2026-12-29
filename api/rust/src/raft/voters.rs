@@ -1,4 +1,4 @@
-//! Can the remaining voters still take orders when D joins?
+//! Can the remaining voters still commit edits when D joins?
 //! Use one number per name across both lists. See Raft §6.
 
 use super::{Error, NAME_BYTES, VOTER_COUNT};

@@ -1,7 +1,7 @@
-//! Ada pays $3. Can the cashier remember her sale after a crash?
+//! Alice pays $3 and the front desk loses power. Who remembers the fee?
 //!
-//! Open a [`Simulation`], wait for its leader and submit the sale. Ask
-//! the next leader for a quorum read. The $3 should still be in the till.
+//! Open a [`Simulation`], wait for its leader and submit the payment. Ask
+//! the next leader for a quorum read. The fee book should still show $3.
 //! See Ongaro's thesis, sections 3.6 and 6.4.
 //!
 //! Enable `raft-peer` to run a durable `Peer` with TLS or a custom transport.
@@ -10,13 +10,13 @@
 //! ```
 //! use quorumkit::raft::{Error, Simulation};
 //!
-//! let mut shop = Simulation::new(0, |total: &mut i64, price: i64| *total += price)?;
-//! let mut leader = shop.wait_for_leader()?;
-//! let ada = leader.submit(3)?;
+//! let mut simulation = Simulation::new(0, |total: &mut i64, fee: i64| *total += fee)?;
+//! let mut leader = simulation.wait_for_leader()?;
+//! let alice = leader.submit(3)?;
 //!
 //! let stopped = leader.crash()?;
-//! assert_eq!(*shop.wait_for_leader()?.read_with_quorum()?, 3);
-//! assert_eq!(*shop.restart(&stopped)?.read_at_least(ada.position)?, 3);
+//! assert_eq!(*simulation.wait_for_leader()?.read_with_quorum()?, 3);
+//! assert_eq!(*simulation.restart(&stopped)?.read_at_least(alice.position)?, 3);
 //! # Ok::<(), Error>(())
 //! ```
 
@@ -53,11 +53,11 @@ pub enum Error {
     NotLeader,
     /// A read or election ran out of virtual time.
     TimedOut,
-    /// The leader took the order. It may still commit. Check before retrying.
+    /// The leader took the command. It may still commit. Check before retrying.
     OutcomeUnknown,
-    /// The application could not decode a committed order. The group stopped.
+    /// The application could not decode a committed command. The group stopped.
     Decode,
-    /// A driver or the application failed. An order may have committed.
+    /// A driver or the application failed. A command may have committed.
     Stopped,
 }
 
@@ -69,8 +69,8 @@ impl fmt::Display for Error {
             Self::CommandTooLarge => "Raft command exceeds 65,536 bytes",
             Self::NotLeader => "this voter is not the leader",
             Self::TimedOut => "ran out of virtual time",
-            Self::OutcomeUnknown => "the order may still commit",
-            Self::Decode => "could not decode a committed order",
+            Self::OutcomeUnknown => "the command may still commit",
+            Self::Decode => "could not decode a committed command",
             Self::Stopped => "the Raft simulation has stopped",
         })
     }
@@ -78,7 +78,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// One committed order in a particular simulation.
+/// One committed command in a particular simulation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Position {
@@ -88,21 +88,21 @@ pub struct Position {
 }
 
 impl Position {
-    /// The term in which a leader appended this order.
+    /// The term in which a leader appended this command.
     pub fn term(self) -> u64 {
         self.term
     }
 
-    /// Log index, including entries that carry no order.
+    /// Log index, including entries that carry no command.
     pub fn index(self) -> u64 {
         self.index
     }
 }
 
-/// What the leader returned after applying a committed order.
+/// What the leader returned after applying a committed command.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Receipt<R> {
-    /// The result of this order at the leader.
+    /// The result of this command at the leader.
     pub result: R,
     /// Ask another voter to [`read_at_least`](Voter::read_at_least) this far.
     pub position: Position,
@@ -111,7 +111,7 @@ pub struct Receipt<R> {
 type Rule<S, C, R> = Box<dyn Fn(&mut S, C) -> R>;
 
 /// A fixed group of Raft voters with a virtual clock and in-memory disks.
-/// Each voter needs an independent clone of the initial state. The rule
+/// Give each voter its own copy of the initial state. The rule
 /// must give the same answer on replay. Keep I/O outside it. A panic during
 /// application stops the group. Dropping the simulation discards its disks.
 ///
@@ -119,8 +119,8 @@ type Rule<S, C, R> = Box<dyn Fn(&mut S, C) -> R>;
 ///
 /// ```compile_fail
 /// use quorumkit::raft::Simulation;
-/// let shop = Simulation::new(0, |sum: &mut i64, n: i64| *sum += n).unwrap();
-/// std::thread::spawn(move || drop(shop));
+/// let simulation = Simulation::new(0, |sum: &mut i64, n: i64| *sum += n).unwrap();
+/// std::thread::spawn(move || drop(simulation));
 /// ```
 pub struct Simulation<S, C, R> {
     group: Option<Group>,
@@ -188,7 +188,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
         Ok(Voter {
             peer,
             timeout_ms: self.timeout_ms,
-            shop: self,
+            simulation: self,
         })
     }
 
@@ -200,7 +200,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
     }
 
     // Take the group out first. If decoding fails or the rule panics, Drop
-    // closes it. A half-applied till must never serve the next customer.
+    // closes it. A voter that missed a command can no longer answer a read.
     fn run<T>(
         &mut self,
         call: impl FnOnce(&mut Group) -> Result<T, Error>,
@@ -209,7 +209,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
         let mut group = self.group.take().ok_or(Error::Stopped)?;
         let reply = call(&mut group);
 
-        // Even a timeout can deliver earlier orders to several voters.
+        // Even a timeout can deliver earlier commands to several voters.
         while let Some(entry) = group.next()? {
             let command = C::decode(entry.command).ok_or(Error::Decode)?;
             let state = &mut self.states[entry.peer.number as usize];
@@ -225,7 +225,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
     }
 }
 
-/// A stopped cashier. Give this to [`Simulation::restart`] in the same shop.
+/// A stopped voter. Call [`Simulation::restart`] in the same simulation.
 #[derive(Debug)]
 pub struct CrashedVoter(native::Peer);
 
@@ -234,13 +234,13 @@ pub struct CrashedVoter(native::Peer);
 ///
 /// ```compile_fail
 /// use quorumkit::raft::Simulation;
-/// let mut shop = Simulation::new(0, |sum: &mut i64, n: i64| *sum += n).unwrap();
-/// let mut leader = shop.wait_for_leader().unwrap();
+/// let mut simulation = Simulation::new(0, |sum: &mut i64, n: i64| *sum += n).unwrap();
+/// let mut leader = simulation.wait_for_leader().unwrap();
 /// let stopped = leader.crash().unwrap();
 /// leader.submit(3).unwrap();
 /// ```
 pub struct Voter<'a, S, C, R> {
-    shop: &'a mut Simulation<S, C, R>,
+    simulation: &'a mut Simulation<S, C, R>,
     peer: native::Peer,
     timeout_ms: u64,
 }
@@ -257,9 +257,9 @@ impl<S: Clone, C: Codec, R> Voter<'_, S, C, R> {
         Ok(())
     }
 
-    /// Wait for the leader to commit and apply the order. A follower
+    /// Wait for the leader to commit and apply the command. A follower
     /// returns [`Error::NotLeader`]. After [`Error::OutcomeUnknown`], check
-    /// the order before retrying. It may still commit.
+    /// the command before retrying. It may still commit.
     pub fn submit(&mut self, command: impl Into<C>) -> Result<Receipt<R>, Error> {
         let data = command.into().encode();
         if data.len() > 65_536 {
@@ -267,9 +267,11 @@ impl<S: Clone, C: Codec, R> Voter<'_, S, C, R> {
         }
 
         let mut receipt = None;
-        self.shop.run(
+        self.simulation.run(
             |group| group.submit(self.peer, &data, self.timeout_ms),
             |wanted, peer, position, result| {
+                // One call can apply several commands on several voters.
+                // Only this leader's result at this position goes on the receipt.
                 if peer == self.peer && position == *wanted {
                     receipt = Some(Receipt { result, position });
                 }
@@ -277,31 +279,31 @@ impl<S: Clone, C: Codec, R> Voter<'_, S, C, R> {
         )?;
 
         receipt.ok_or_else(|| {
-            self.shop.group = None;
+            self.simulation.group = None;
             Error::Stopped
         })
     }
 
     /// Ask a fresh majority to confirm leadership and read the current state.
     pub fn read_with_quorum(&mut self) -> Result<&S, Error> {
-        self.shop
+        self.simulation
             .advance(|group| group.read_with_quorum(self.peer, self.timeout_ms))?;
-        Ok(&self.shop.states[self.peer.number as usize])
+        Ok(&self.simulation.states[self.peer.number as usize])
     }
 
-    /// Wait for this voter to apply through the receipt. Later orders can
+    /// Wait for this voter to apply through the receipt. Later commands can
     /// appear too. This read makes no freshness check.
     pub fn read_at_least(&mut self, position: Position) -> Result<&S, Error> {
-        self.shop
+        self.simulation
             .advance(|group| group.read_at_least(self.peer, position, self.timeout_ms))?;
-        Ok(&self.shop.states[self.peer.number as usize])
+        Ok(&self.simulation.states[self.peer.number as usize])
     }
 
     /// Cut the power. Only the disk and messages in flight survive.
     pub fn crash(self) -> Result<CrashedVoter, Error> {
-        let initial = self.shop.initial.clone();
-        self.shop.advance(|group| group.crash(self.peer))?;
-        self.shop.states[self.peer.number as usize] = initial;
+        let initial = self.simulation.initial.clone();
+        self.simulation.advance(|group| group.crash(self.peer))?;
+        self.simulation.states[self.peer.number as usize] = initial;
         Ok(CrashedVoter(self.peer))
     }
 }

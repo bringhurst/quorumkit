@@ -42,14 +42,14 @@ target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 You can now [submit an order in C](../api/c.md) or
 [run a Raft election in C++](../tutorials/first-replica.md).
 To crash a leader from C, link `QuorumKit::RaftSimulation` and include
-`<quorumkit/raft/simulation.h>`. Follow [two sales](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
+`<quorumkit/raft/simulation.h>`. Follow [two edits](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
 through `Crash`. The virtual clock runs the same Raft drivers. Each voter
-has an in-memory disk that lasts until the group closes. `LateSale` gives
-the first order one millisecond. Does it show up on the next read?
-Try [the same sale in Python](../raft/python-replay.md) with an installed wheel.
+has an in-memory disk that lasts until the group closes. `LateEdit` gives
+the leader one millisecond. Does its edit show up on the next read?
 
-[Link a Rust application](../raft/rust.md) to the SDK and
-[replay both sales](../raft/rust-replay.md).
+Try the same deadline with [Alice's $3 fee in Python](../raft/python-replay.md).
+Then [link a Rust application](../raft/rust.md) to the SDK and
+[read through two receipts](../raft/rust-replay.md).
 
 To host a voter in C or C++, install `protoc` and the protobuf development
 library. Configure with `-DQUORUMKIT_BUILD_BRAFT_COMPAT=ON` and install
