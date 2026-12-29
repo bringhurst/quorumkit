@@ -1,6 +1,6 @@
 ---
 title: What is QuorumKit?
-description: QuorumKit is an experimental library for replicated state machines and atomic registers.
+description: Build a distributed service, check what an existing system did or try a new algorithm. Run protocol rules written in Lean and follow the proofs behind them.
 hide_table_of_contents: true
 ---
 
@@ -8,30 +8,40 @@ hide_table_of_contents: true
 
 # What is QuorumKit?
 
-QuorumKit is an experimental library for replicated state machines and
-atomic registers. It runs protocol rules written in Lean.
+QuorumKit is a toolkit for building distributed systems, checking how
+they behave and trying new algorithms.
 
-Your shop has three servers and one telescope. Ada and Bo both try to
-buy it. Ada's order reaches one server first. Bo's reaches another.
-Who gets the telescope?
-
-Give all three servers an identical list of orders. Now each can run
-the same little program. Sell the telescope to the first customer on
-the list. Tell the second one it's sold out.
-
-That's a *replicated state machine*. How do three computers agree on
-the list if one dies halfway through a sale?
+What can you promise a caller when a computer loses power halfway
+through a write? You can run that failure in a simulation, check the
+answers the caller got and follow the proof of what the protocol
+guarantees. The rules you run and the proofs about them are written in
+[Lean](https://lean-lang.org/).
 
 ## What can I try?
 
-[Run your first example](/docs/api) in C, C++, Java, Python or Rust.
-Then [follow a sale through a crash](/docs/raft) or [run a drawing
-for the telescope](/docs/paxos).
+**[Build a service](/docs/api).** Dave has asked the National Goose
+Registry to correct file 1042. He inspected the goose. The file lists
+him as the goose. When Alice changes the name to Steve, which name
+comes back on her receipt?
 
-## Why a majority?
+[**C**](/docs/api/c) · [**C++**](/docs/tutorials/first-replica) · [**Java**](/docs/java/first-order) · [**Python**](/docs/raft/python) · [**Rust**](/docs/raft/rust)
 
-Two of the three servers save Ada's order. One dies. Which server can
-help the next leader remember her? [Try the election](/docs/explanation/elections)
-or [explore the documentation](/docs/).
+**[Check an existing system](/docs/storage/shop).** A reply went missing
+just before the records moved. Replay the calls and replies to see if a
+retry got the same receipt. Then open the operator's log. What can you
+check now that you couldn't tell from the receipt alone?
+
+**[Try a new algorithm](/docs/storage/stores).** Four machines share 256
+groups of records. The program draws lots to decide where to put each
+copy. Give one machine a second ticket. How much more work does it get?
+Run both placement rules and count.
+
+## How do I choose a protocol? {#why-a-majority}
+
+You might need to share a name across three noticeboards, pick one
+winner in a drawing or apply a series of changes in the same order. [Compare the rules](/docs/protocols)
+to see when a majority is enough and what changes if a voter can lie.
+
+[Explore the guides](/docs/) · [Build QuorumKit](/docs/how-to/build-and-test) · [Source code](https://github.com/bringhurst/quorumkit)
 
 </div>

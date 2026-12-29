@@ -5,23 +5,25 @@ description: Choose a QuorumKit implementation by the result you need and the fa
 
 # Protocol guides
 
-Choose a protocol by what the replicas need to agree on and which
-failures you expect.
+The National Goose Registry can change the name on a noticeboard as
+often as it likes. It can award tomorrow's inspection berth only once.
+Which promise does your program need to make?
 
 - **[Raft](./raft/index.md)** orders commands in a replicated log.
   Use it for a service that needs to [change its voters](./raft/changing-voters.md).
-- **[Paxos](./paxos/index.md)** chooses one value or a sequence of values.
-  In a fixed group, you can [choose which voters must answer](./paxos/grid.md)
-  to take over or finish a write.
-- **[ABD](./abd/index.md)** lets readers and writers share one value.
-  Use it when each write replaces the whole value.
+- **[Paxos](./paxos/index.md)** picks one winner for the berth. A sequence
+  of such decisions gives you a log. In a fixed group, you can [choose
+  which voters must answer](./paxos/grid.md) to take over or finish a write.
+- **[ABD](./abd/index.md)** lets readers and writers share one value,
+  such as the name on the board. Each write replaces the whole value.
 - **[Zab](./zab/index.md)** delivers a primary's changes in order.
   Run the broadcast phase of one epoch in Lean.
 - **[BPCon](./bpcon/index.md)** gives the caller a signed receipt for
   one decision. With four voters, one can lie. The native examples need
   the [OpenSSL build](./how-to/build-and-test.md#check-a-signed-decision).
 - **[SWIM](./swim/index.md)** asks a neighbor to try a silent printer.
-  Run the probe in Lean and check when the observer reports a miss.
+  Check when the observer reports a miss. A missed reply alone gives
+  the observer no authority to remove a voter.
 
 ## What can I run?
 
@@ -30,19 +32,21 @@ peers, authenticated messages and the latest saved state after a restart.
 [Choose a language](./api/index.md) for setup. In each protocol guide,
 look under **Examples** for programs and **Proofs** for what Lean checks.
 
-[Fast Paxos](./paxos/fast.md) lets customers propose directly.
+[Fast Paxos](./paxos/fast.md) lets callers propose directly.
 [Ring Paxos](./paxos/ring.md) passes the proposal along a path. Both
 implementations run one drawing. The [comparison guide](./protocols/index.md)
 also covers designs you can study in the papers.
 
 ## Who owns the next append?
 
-[Route an order](./storage/ring.md), [seal the log](./storage/seal.md)
-and [follow the receipt through a split](./storage/shop.md). Replay the
-shop offline and check the [evidence for each claim](./storage/evidence.md).
+A district boundary moves while Bob waits for a receipt. [Find the
+right log](./storage/ring.md), [seal it](./storage/seal.md) and [follow
+the receipt through a split](./storage/shop.md). What does the operator
+need to [record for a replay](./storage/evidence.md)?
 
 ## Combining protocols
 
-[Run one state machine on Raft and Paxos](./java/two-tills.md). Then
-[add an ABD register at checkout](./recipes/combining-protocols.md).
-If the name on the sign changes during a sale, what goes on the receipt?
+[Run the same fee book on Raft and Paxos](./java/two-tills.md). Then
+[read the name from an ABD register](./recipes/combining-protocols.md).
+If the board changes while Alice pays for a certified copy, which name
+reaches the printer?
