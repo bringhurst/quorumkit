@@ -13,7 +13,7 @@ replay? Alice would like [her original receipt](./retry.md). Which
 balance will it show?
 
 Save this as `SavedTill.java` in `api/java/`. The examples JAR contains
-[Till][till]. Use the [Java build tools](./first-order.md#open-for-business).
+[Till][till]. Use the [Java build tools](./correction.md#getting-started).
 
 ```sh
 ./gradlew build
@@ -86,7 +86,9 @@ In the fund: $98
 Back at B: $98
 ```
 
-## Why does Alice's receipt still say $99? {#why-does-adas-receipt-still-say-99}
+<span id="why-does-adas-receipt-still-say-99" />
+
+## Why does Alice's receipt still say $99?
 
 The **cut** is the last slot included in the saved fee book. Each of the first two
 cashiers offers a checkpoint through slot 1. That copy includes

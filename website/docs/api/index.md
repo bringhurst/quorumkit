@@ -14,14 +14,17 @@ File 1042 at the National Goose Registry has two boxes:
 
 Dave did the inspection. He'd like you to start with the first box.
 
-Each guide uses Raft to change one string from *Dave* to *Steve*.
-Start with one voter to see where the old name goes. Then run three
-voters in separate processes. Only the leader proposes the correction.
-When can each voter print *Steve*?
+Give each voter just that box. It starts with the four bytes of `Dave`.
+Alice's command is the five bytes of `Steve` (`53 74 65 76 65` in hex).
+The file number and the inspector's box stay on the form.
+
+Start with one Raft voter to see where the old name goes. Then run
+three voters in separate processes. Only the leader proposes the
+correction. When can each voter print *Steve*?
 
 Choose a language for setup, code and expected output:
 
-[**C**](./c.md) · [**C++**](../tutorials/first-replica.md) · [**Java**](../java/first-order.md) · [**Python**](../raft/python.md) · [**Rust**](../raft/rust.md)
+[**C**](./c.md) · [**C++**](../tutorials/first-replica.md) · [**Java**](../java/correction.md) · [**Python**](../raft/python.md) · [**Rust**](../raft/rust.md)
 
 Start from [a QuorumKit checkout](https://github.com/bringhurst/quorumkit).
 Build the language package and native libraries from the same revision.

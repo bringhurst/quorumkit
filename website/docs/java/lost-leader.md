@@ -11,7 +11,7 @@ receipt, the lights go out.
 Bob has a second correction to file. Can the two remaining computers
 tell him which name he's about to replace?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Crash.java` in `api/java/`. Here `StateMachine.returningNewState`
 puts the **new** name on the receipt. `submitWithPosition` adds the
 entry's position in the log.
@@ -65,7 +65,9 @@ least one of them voted in the next election. Follow [the correction at
 index 7](../raft/commit.md) in a longer log to see why the winner had
 to keep Steve.
 
-## Can I have yesterday's name? {#can-i-have-yesterdays-moon}
+<span id="can-i-have-yesterdays-moon" />
+
+## Can I have yesterday's name?
 
 By the time the front desk can show Bob his change to Shirley, it has
 already applied Alice's correction. Her receipt asks it to wait for a

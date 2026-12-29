@@ -14,7 +14,7 @@ waits. Send requests to one desk at a time. The first starts a ballot.
 Later requests at the same desk can share that ballot.
 
 Save this as `Cashiers.java` in `api/java/`. Follow the
-[Java setup](./first-order.md#open-for-business). The examples JAR
+[Java setup](./correction.md#getting-started). The examples JAR
 contains the [till] and the [network] that connects both desks.
 
 ```sh
@@ -71,7 +71,9 @@ Alice's receipt: $99
 In the fund: $98
 ```
 
-## When did the request start? {#when-did-the-order-start}
+<span id="when-did-the-order-start" />
+
+## When did the request start?
 
 B needed both promises. A was gone. The deadline expired before B could
 submit Bob's request. Opening A's original store lets the pair work again.

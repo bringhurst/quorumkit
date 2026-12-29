@@ -14,7 +14,9 @@ Use [ABD](../abd/index.md) for the notice and [Raft](../raft/index.md)
 or [Paxos](../paxos/index.md) for the fee book. Each protocol answers
 one part of the question. The ticket ties the answers together.
 
-## Requests and receipts {#orders-and-receipts}
+<span id="orders-and-receipts" />
+
+## Requests and receipts
 
 Start with [one state machine on two logs](../java/two-tills.md).
 Give both tills the same rule for a fee. Then [lose a correction receipt](../java/lost-receipt.md)
@@ -38,7 +40,7 @@ spare disk?
 
 Give the whole checkout one second. [Measure each step](../java/telemetry.md)
 to find out how much time the printer got. The examples use the
-[Java setup](../java/first-order.md#open-for-business).
+[Java setup](../java/correction.md#getting-started).
 
 ## Coordination
 

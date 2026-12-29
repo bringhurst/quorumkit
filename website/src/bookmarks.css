@@ -1,4 +1,10 @@
 /* A published fragment can point to a span beside a renamed heading or link. */
 .markdown span[id] {
-  scroll-margin-top: calc(var(--ifm-navbar-height) + 1rem);
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 1.5rem);
+}
+
+/* A short question can sit halfway down a row if the answer wraps.
+   Keep both first lines in view when the browser jumps to the question. */
+.markdown td:has(span[id]) {
+  vertical-align: top;
 }

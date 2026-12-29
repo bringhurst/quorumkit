@@ -18,7 +18,7 @@ B has the second vote on both paths. Try losing the announcement from
 B. Then move the power cut one line earlier, before B votes.
 
 Save this as `Drawing.java` in `api/java/`. Use the
-[Java build tools](./first-order.md#open-for-business).
+[Java build tools](./correction.md#getting-started).
 
 ```sh
 ./gradlew build
@@ -79,7 +79,9 @@ Voters: [2, 1]
 C learns Steve
 ```
 
-## Why does A still see Gale? {#why-does-a-still-see-moon}
+<span id="why-does-a-still-see-moon" />
+
+## Why does A still see Gale?
 
 ```mermaid
 sequenceDiagram

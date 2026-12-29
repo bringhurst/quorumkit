@@ -16,7 +16,7 @@ Each door has its own [client]. While Bob waits on a virtual thread,
 the client's platform thread can still answer packets, save the sign
 and retry a missing request.
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Doors.java` in `api/java/`.
 
 ```java

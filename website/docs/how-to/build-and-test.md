@@ -166,7 +166,7 @@ and the current event. A full queue can refuse a send or drop a connection.
 Run `Congestion` in the same test to see the ninth call refused.
 
 In `api/java/`, run `./gradlew build -Ptransport=true` and `./test-guide.sh`
-to start [three Java voters](../java/first-order.md#three-voters-in-separate-processes).
+to start [three Java voters](../java/correction.md#three-voters-in-separate-processes).
 Use `org.quorumkit.raft.Transport.tls(keys, timeout)` for Raft. For an ABD
 or Paxos client, use `org.quorumkit.transport.Transport.tls(keys, timeout)`
 and name the peers `0`, `1` and so on in the roster. Give each group its
@@ -186,7 +186,7 @@ receiver stages even if the caller has gone away. A late reply expires.
 
 ## Check a Java change
 
-With the [Java build tools](../java/first-order.md#open-for-business), run
+With the [Java build tools](../java/correction.md#getting-started), run
 `cd api/java`, `./gradlew build` and `./test-guide.sh`. The build checks
 Javadoc, runs Error Prone, the Checker Framework, SpotBugs and Spotless,
 then runs tests against the standalone JAR. The guide runs the programs

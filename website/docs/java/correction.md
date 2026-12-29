@@ -1,4 +1,5 @@
 ---
+slug: /java/first-order
 sidebar_label: Java
 description: Run one Raft voter in memory, then start three JVMs and check what each one applied.
 ---
@@ -11,13 +12,13 @@ import StopVoters from '@site/src/components/StopVoters.mdx'
 Dave has written to the National Goose Registry about file 1042.
 He inspected the goose. The goose is Steve.
 
-Alice finds Dave's name in the wrong box and puts Steve on the sign.
-Now she needs to fill in the box marked “Previous name.” Can she get
-that from the same call?
+Alice finds Dave's name in the wrong box. She needs to put Steve on
+the sign and fill in the box marked “Previous name.” Can she do both
+with one call?
 
-<span id="getting-started" />
+<span id="open-for-business" />
 
-## Getting started {#open-for-business}
+## Getting started
 
 Use JDK 25, [Elan](https://github.com/leanprover/elan), CMake 3.24 or
 newer, Ninja, C and C++20 compilers, `protoc` and the protobuf development
@@ -37,9 +38,10 @@ cd api/java
 
 ## One voter on one machine
 
-The [state machine][machine] still has the old name when it applies
-the correction. Which argument to `Transition` sends that name back
-to Alice? Save this as `Correction.java`.
+The [state machine][machine] starts with `Dave`. The command contains
+just the five UTF-8 bytes of `Steve`. When the correction runs, the
+machine has both names. Which argument to `Transition` sends the old
+one back to Alice? Save this as `Correction.java`.
 
 ```java
 import org.quorumkit.machine.Codec;
@@ -106,13 +108,17 @@ void main(String[] args) throws Exception {
   var running = Path.of(args[3]);
   var wait = Duration.ofSeconds(10);
 
+  // Each directory starts empty. On restart the voter must use its saved log.
   try (var replica = group.bootstrap("a", "b", "c").open(names)) {
+    // A new leader opens its term with an entry that leaves the sign alone.
     replica.awaitAppliedAfter(0, wait);
 
     if (replica.status().leaderReady()) {
       replica.submit("Steve");
     }
 
+    // The correction could arrive between the two calls. Read the index
+    // first so we never wait for an entry beyond a correction we missed.
     long index = replica.status().appliedIndex();
     while (replica.readLocal().equals("Dave")) {
       replica.awaitAppliedAfter(index, wait);
@@ -121,6 +127,7 @@ void main(String[] args) throws Exception {
 
     IO.println(args[0] + ": " + replica.readLocal());
 
+    // A slower voter may still need this one to learn about the commit.
     while (Files.exists(running)) {
       Thread.sleep(Duration.ofMillis(50));
     }

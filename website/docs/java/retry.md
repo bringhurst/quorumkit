@@ -14,7 +14,7 @@ Alice files request 7 for Steve again. What balance belongs on her
 receipt? How much money is left in the fund?
 
 Write down both answers. Save this as `Copy.java` in `api/java/`.
-Use the [Java build tools](./first-order.md#open-for-business). The
+Use the [Java build tools](./correction.md#getting-started). The
 examples JAR contains the Registry's [Till][till].
 
 ```sh

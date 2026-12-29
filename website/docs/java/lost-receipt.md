@@ -15,7 +15,7 @@ the leader stops. With Multi-Paxos the power fails a step earlier.
 The second vote has reached disk. The desk that took the request has
 yet to hear about it.
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Receipt.java` in `api/java/`.
 
 ```java

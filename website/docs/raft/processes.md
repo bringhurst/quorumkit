@@ -11,7 +11,7 @@ Which part of that can B check before it opens the packet?
 
 Run three voters in [C](../api/c.md#three-voters-in-separate-processes),
 [C++](../tutorials/first-replica.md#three-voters-in-separate-processes),
-[Java](../java/first-order.md#three-voters-in-separate-processes),
+[Java](../java/correction.md#three-voters-in-separate-processes),
 [Python](./python.md#three-voters-in-separate-processes)
 or [Rust](./rust.md#three-voters-in-separate-processes).
 Each voter runs in its own process on one machine. Each owns a log, a

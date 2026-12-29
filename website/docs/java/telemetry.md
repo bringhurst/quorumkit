@@ -39,7 +39,9 @@ gives the units and outcomes for C++ and Java. Try [the same thirteen
 calls][thirteen] in both languages. Both readers check the same counts,
 labels and durations.
 
-## Follow a slow request {#follow-a-slow-order}
+<span id="follow-a-slow-order" />
+
+## Follow a slow request
 
 Give Alice a second to pay the fee and print the receipt. The transport
 drops the first offer to B and loses B's reply to the next one. How
@@ -85,7 +87,7 @@ The fee can still commit.
 
 ## Run the checks
 
-From `api/java/` with the [Java build tools](./first-order.md#open-for-business):
+From `api/java/` with the [Java build tools](./correction.md#getting-started):
 
 ```sh
 ./gradlew test --tests org.quorumkit.registry.CheckoutMetricsTest \

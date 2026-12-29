@@ -13,7 +13,7 @@ She approves the plan. Just then `inventory` loses contact with two
 voters. Mark the disks you expect to find empty when the work stops.
 
 Run the three groups in one JVM on a shared virtual clock. Save
-`Window.java` in `api/java/` and follow the [Java setup](./first-order.md#open-for-business).
+`Window.java` in `api/java/` and follow the [Java setup](./correction.md#getting-started).
 The second JAR contains [FleetRun][run].
 Give Alice a fresh directory for the plan and [move journals][journal].
 
@@ -188,7 +188,9 @@ The host owns every replica. Use a monotonic clock on a live host.
 Charge disk setup and probes to the time left. A slow callback can
 use up the next group's time.
 
-## What did Alice approve? {#what-did-ada-approve}
+<span id="what-did-ada-approve" />
+
+## What did Alice approve?
 
 Alice keeps a separate maintenance ticket. It names the plan `sunday`,
 its generation `7` and the SHA3-512 digest of [the file][saved]. Give
@@ -213,7 +215,9 @@ fourth voter could belong to another move. Check the receipts and
 [D's disk](./learner.md) before taking action. Never rerun the plan
 just because the operator's machine restarted.
 
-## Did Alice get the receipt? {#did-ada-get-the-receipt}
+<span id="did-ada-get-the-receipt" />
+
+## Did Alice get the receipt?
 
 Look in `work`. Each approved group gets one file, numbered from zero
 in plan order. `MoveJournal.start` creates the directory once. A second

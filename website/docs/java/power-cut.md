@@ -25,7 +25,7 @@ for `ledger` alongside A in the west and B in the north.
 
 ## Run the power cut
 
-Use the [Java build tools](./first-order.md#open-for-business) in
+Use the [Java build tools](./correction.md#getting-started) in
 `api/java/`. Run [the seven cases][cases] and look for the output of
 `onePowerCutStopsThreeVoters`:
 
@@ -77,7 +77,7 @@ readings over ten seconds old. SWIM's own suspicion timer runs for
 ## Who gave D a vote?
 
 Alice approves just `ledger`, with no room for another failure during
-the move. She [saves the plan and opens a journal](./window.md#what-did-ada-approve).
+the move. She [saves the plan and opens a journal](./window.md#what-did-alice-approve).
 The controller asks the leader to confirm the voters again and checks the
 latest readings before reserving D's disk.
 

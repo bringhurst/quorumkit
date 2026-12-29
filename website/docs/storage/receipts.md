@@ -26,7 +26,9 @@ python3 history.py retry.case
 2 charges, 2 receipts, 3 replies
 ```
 
-## Follow the request number {#follow-the-order-number}
+<span id="follow-the-order-number" />
+
+## Follow the request number
 
 The request number is an [idempotency key](terms.md). Bob uses the same
 number on each retry. The offset tells him where to read the result.

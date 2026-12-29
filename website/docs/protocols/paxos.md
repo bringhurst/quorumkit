@@ -83,7 +83,7 @@ the day's running total on each receipt. Swap the two requests again.
 
 The till balances either way. Alice can tell who went first. When you
 claim two commands commute, check the replies as well as the state.
-Look for both outputs in the [Java transition](../java/first-order.md).
+Look for both outputs in the [Java transition](../java/correction.md).
 
 | Paper | What fixes the order? |
 | --- | --- |

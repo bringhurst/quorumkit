@@ -22,7 +22,7 @@ receipts. Find the ferry in column C.
 Cross out C. The printer at the north office also needs repairs. Cross
 out `p` on A. Which rows still have two votes?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Groups.java` in `api/java/`. This simulation runs nine replicas
 in one JVM. Each has its own log and application state.
 While any one caller waits, the clock runs for all nine.

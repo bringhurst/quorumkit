@@ -11,7 +11,7 @@ back. Will Bob's receipt say two or five?
 
 Close the back desk. Can the front desk still take another dollar?
 
-[Build the Java library](./first-order.md#open-for-business) and save
+[Build the Java library](./correction.md#getting-started) and save
 this as `Tills.java` in `api/java/`.
 
 ```java

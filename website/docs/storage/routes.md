@@ -67,7 +67,9 @@ Try [skipping the generation check](https://github.com/bringhurst/quorumkit/blob
 The delayed command for key 0 now goes through. Its leader, term and
 key all match. Run `lake build HistoryTests.Routing` to check both rules.
 
-## Can we check the handoff on a quiet day? {#can-the-shop-check-the-handoff-on-a-quiet-day}
+<span id="can-the-shop-check-the-handoff-on-a-quiet-day" />
+
+## Can we check the handoff on a quiet day?
 
 Run `lake build HistoryTests.Ownership`. The [recording](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Ownership.lean)
 starts with group 7 serving keys 14 and 0. Each row names one key.

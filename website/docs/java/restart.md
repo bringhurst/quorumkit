@@ -9,7 +9,7 @@ said Steve. At 12:01 Bob changed the name to Shirley. At 12:02 the
 Registry shut down for lunch.
 
 You have the noon snapshot. Which name should you see when you reopen?
-Try it with one voter and a real directory. [Build the Java library](./first-order.md#open-for-business)
+Try it with one voter and a real directory. [Build the Java library](./correction.md#getting-started)
 and save this as `Lunch.java` in `api/java/`. Start with Dave in the
 file. Alice corrects the name to Steve just before noon.
 

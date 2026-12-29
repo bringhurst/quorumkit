@@ -12,7 +12,7 @@ Run two detectors in one JVM. The program sets the clock in milliseconds.
 It drops the first ping and delivers the second. Try it once with two
 report slots per packet and once with none.
 
-Follow the [Java setup](./first-order.md#open-for-business) for JDK 25.
+Follow the [Java setup](./correction.md#getting-started) for JDK 25.
 In `api/java/`, save this as `Probe.java`.
 
 ```java

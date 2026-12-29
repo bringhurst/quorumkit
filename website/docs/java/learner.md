@@ -16,7 +16,7 @@ Each call to [`bus.link`][routes] binds a group and a sender to one
 replica. The bus delivers the packet to the receiver registered under
 the destination in that group. All packets stay inside the JVM.
 
-Follow the [Java setup](./first-order.md#open-for-business). Save this
+Follow the [Java setup](./correction.md#getting-started). Save this
 as `Learner.java` in `api/java/`. The second JAR contains the bus and
 learner disk. Give each run a fresh directory for the four logs.
 
@@ -130,7 +130,9 @@ Shirley. Once D catches up, Raft can write the [joint and final lists](../raft/c
 D counts on the new side of the joint change. C still has its vote.
 [Removing C](./move.md) takes a fresh read and another change.
 
-## What if D loses the disk? {#what-if-the-shop-loses-the-disk}
+<span id="what-if-the-shop-loses-the-disk" />
+
+## What if D loses the disk?
 
 Give the host a trusted parent directory on a local filesystem that can
 sync files and directories. Keep the approval with the operator. The

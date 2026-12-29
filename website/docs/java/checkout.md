@@ -18,7 +18,7 @@ and runs in this JVM. The [cashiers] handle the protocol calls. Both
 offices share a [printer].
 
 Save this as `CertifiedCopy.java` in `api/java/`. Follow the
-[Java setup](./first-order.md#open-for-business) to build both JARs.
+[Java setup](./correction.md#getting-started) to build both JARs.
 
 ```sh
 ./gradlew build
@@ -117,7 +117,9 @@ is the entire effect here. A real printer needs its own way to recognize
 an old request after a restart. Each till keeps [the original receipt](./retry.md).
 Try giving the north ticket to the south desk. It fails before either book changes.
 
-## When must the spelling match? {#what-did-we-buy}
+<span id="what-did-we-buy" />
+
+## When must the spelling match?
 
 Alice paid for a copy of the notice she saw. Suppose the fund can pay
 only while the board still says *Steve*. Put the name, the check and

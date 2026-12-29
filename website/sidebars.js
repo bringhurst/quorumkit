@@ -126,7 +126,7 @@ module.exports = {
     section('Language APIs', [
       'api/c',
       'tutorials/first-replica',
-      'java/first-order',
+      'java/correction',
       'raft/python',
       'raft/rust',
     ], 'api/index'),

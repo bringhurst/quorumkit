@@ -14,7 +14,7 @@ another correction. Can she afford to lose one more machine?
 
 Run four simulated peers in one JVM. Give the operator a real directory
 for the plan and journal. Save `Review.java` in `api/java/` and follow
-the [Java setup](./first-order.md#open-for-business). The second JAR
+the [Java setup](./correction.md#getting-started). The second JAR
 contains [MoveReview][review].
 
 ```sh
@@ -103,7 +103,9 @@ PROMOTED
 Name on file: Steve
 ```
 
-## Can Alice still correct the ledger? {#can-the-shop-still-take-orders}
+<span id="can-the-shop-still-take-orders" />
+
+## Can Alice still correct the ledger?
 
 Yes. A, B and D can form a majority of four. All three have to answer.
 Alice asked the controller to tolerate one more failure. Losing C used up that
