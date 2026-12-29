@@ -29,7 +29,7 @@ import org.quorumkit.registry.ProbeLinks.Link;
 import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Step.Outcome;
 
-/// Four desks keep pinging C while its detector sleeps. Can C's voter still print Ada's receipt?
+/// Four desks keep pinging C while its detector sleeps. Can C's voter still print Alice's receipt?
 /// Compare the Raft deliveries, disk restart and receipt with a day without probes.
 @NullMarked
 @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
