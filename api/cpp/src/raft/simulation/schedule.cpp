@@ -63,7 +63,7 @@ void Schedule::Start(size_t peer) {
   std::error_code error;
   voter.driver = Driver::Open({.group_id = "simulation", .local_peer = names_[peer], .initial_voters = {names_, {}}},
                               {.seed = elections_(), .send_snapshots = false},
-                              std::make_unique<detail::VolatileStorage>(voter.disk), {}, now_, std::move(apply), error);
+                              std::make_unique<VolatileStorage>(voter.disk), {}, now_, std::move(apply), error);
   Check(error);
 }
 

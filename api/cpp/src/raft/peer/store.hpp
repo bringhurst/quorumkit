@@ -1,8 +1,8 @@
 #pragma once
 
 #include "bytes.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 #include "segment_storage.hpp"
-#include "volatile_storage.hpp"
 
 namespace quorumkit::raft::peer {
 
@@ -21,7 +21,7 @@ class Store {
  private:
   braft::FollowerOptions options_;
   std::vector<braft::detail::File> locks_;
-  detail::MemoryDisk memory_;
+  MemoryDisk memory_;
   std::string image_;
 };
 

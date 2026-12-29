@@ -7,7 +7,7 @@
 
 #include "../../simulation/network.hpp"
 #include "quorumkit/raft/driver.hpp"
-#include "volatile_storage.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 
 namespace quorumkit::raft::simulation {
 
@@ -15,7 +15,7 @@ namespace quorumkit::raft::simulation {
 // network across a crash. Driver::Complete checks the original token
 // before letting a reply reach a restarted peer.
 struct Voter {
-  detail::MemoryDisk disk;
+  MemoryDisk disk;
   std::unique_ptr<Driver> driver;
   uint64_t generation = 0;
 

@@ -3,11 +3,11 @@
 
 #include <functional>
 
-#include "volatile_storage.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 
 namespace quorumkit::raft::test {
 
-struct Disk : detail::MemoryDisk {
+struct Disk : MemoryDisk {
   bool fail_vote = false;
   bool fail_vote_sync = false;
   bool fail_suffix = false;
@@ -20,7 +20,7 @@ struct Disk : detail::MemoryDisk {
   std::optional<uint64_t> unreadable_kind{};
 };
 
-class MemoryStorage final : public detail::VolatileStorage {
+class MemoryStorage final : public VolatileStorage {
  public:
   explicit MemoryStorage(Disk& disk) : VolatileStorage(disk), disk_(disk) {}
 

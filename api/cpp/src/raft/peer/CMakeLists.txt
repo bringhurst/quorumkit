@@ -2,7 +2,7 @@
 add_library(quorumkit_raft_host STATIC EXCLUDE_FROM_ALL endpoint.cpp packets.cpp store.cpp)
 target_include_directories(quorumkit_raft_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(quorumkit_raft_host PUBLIC
-  QuorumKit::Raft quorumkit_volatile_storage quorumkit_record_io
+  QuorumKit::Raft quorumkit_record_io
   quorumkit_braft_packets quorumkit_braft_storage
 )
 target_compile_options(quorumkit_raft_host PRIVATE -Wall -Wextra -Werror)

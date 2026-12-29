@@ -1,20 +1,25 @@
-#ifndef QUORUMKIT_VOLATILE_STORAGE_HPP
-#define QUORUMKIT_VOLATILE_STORAGE_HPP
+#ifndef QUORUMKIT_RAFT_VOLATILE_STORAGE_HPP
+#define QUORUMKIT_RAFT_VOLATILE_STORAGE_HPP
 
 #include <algorithm>
 #include <cassert>
+#include <vector>
 
 #include "quorumkit/raft/storage.hpp"
 
-namespace quorumkit::raft::detail {
+namespace quorumkit::raft {
 
-// Keep the bytes separate so a simulator can reopen the same log after a crash.
+// What survives a simulated crash? Keep one disk per voter. Destroy the
+// driver and open another one on the same disk to recover the vote and log.
+// A process exit discards all the bytes. Use durable storage on a live host.
 struct MemoryDisk {
   TermVote term_vote{};
   uint64_t first = 1;
   std::vector<LogEntry> log;
 };
 
+// Give the driver exclusive use of the disk until it closes. Keep the disk
+// alive while the driver or an append job can still reach it.
 class VolatileStorage : public Storage {
  public:
   explicit VolatileStorage(MemoryDisk& disk) : disk_(disk) {}
@@ -89,6 +94,6 @@ class VolatileStorage : public Storage {
   MemoryDisk& disk_;
 };
 
-}  // namespace quorumkit::raft::detail
+}  // namespace quorumkit::raft
 
 #endif
