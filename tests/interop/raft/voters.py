@@ -1,4 +1,4 @@
-"""Run three local voters. Can each cashier read the new name?
+"""Run three local voters. Can each voter read the new name?
 
 Give each process a name, log directory, TLS directory and run file.
 The voters talk directly to one another. Keep all three running until

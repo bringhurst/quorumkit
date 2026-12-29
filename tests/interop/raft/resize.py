@@ -36,7 +36,7 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
 
 
 def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
-    sales: list[raft.Entry] = []
+    edits: list[raft.Entry] = []
     leader = local == "a"
     reopen = phase == "reopen"
 
@@ -44,7 +44,7 @@ def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
         "registry",
         local,
         log,
-        apply=sales.append,
+        apply=edits.append,
         bootstrap=[local] if leader and not reopen else None,
         join_as_learner=not leader,
     ) as peer:
@@ -62,10 +62,10 @@ def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
                 change(peer, term, "bcde", add=True)
                 peer.propose(term, b"Shirley")
 
-        while len(sales) < (3 if reopen else 2):
+        while len(edits) < (3 if reopen else 2):
             peer.step()
 
-        print("".join(sale.data.decode() for sale in sales), flush=True)
+        print("".join(edit.data.decode() for edit in edits), flush=True)
         if reopen:
             return
 

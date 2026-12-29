@@ -39,8 +39,8 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
 
         # A needs three votes for Shirley. Wait for all five applications
         # before allowing A to take the first voter out of the group.
-        sales = await reports(voters)
-        assert sales == dict.fromkeys(PEERS, "SteveShirley"), sales
+        edits = await reports(voters)
+        assert edits == dict.fromkeys(PEERS, "SteveShirley"), edits
         growing.unlink()
 
         assert await view(a, "10 11 abcde") == term

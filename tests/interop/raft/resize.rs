@@ -9,17 +9,17 @@ use std::{env, io};
 const WAIT: Duration = Duration::from_millis(50);
 
 #[derive(Default)]
-struct Sales(Vec<String>);
+struct Edits(Vec<String>);
 
-impl StateMachine for Sales {
-    fn apply(&mut self, order: Entry<'_>) -> io::Result<()> {
-        let name = std::str::from_utf8(order.data).map_err(io::Error::other)?;
+impl StateMachine for Edits {
+    fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
+        let name = std::str::from_utf8(entry.data).map_err(io::Error::other)?;
         self.0.push(name.to_owned());
         Ok(())
     }
 }
 
-fn membership(peer: &mut Peer<Sales>, term: u64) -> Result<Membership, PeerError> {
+fn membership(peer: &mut Peer<Edits>, term: u64) -> Result<Membership, PeerError> {
     let read = peer.read_membership(Instant::now(), term)?;
     loop {
         if let Some(view) = peer.check_membership(read)? {
@@ -44,7 +44,7 @@ enum Edit {
     Remove,
 }
 
-fn change(peer: &mut Peer<Sales>, term: u64, edit: Edit, names: &[&str]) -> Result<(), PeerError> {
+fn change(peer: &mut Peer<Edits>, term: u64, edit: Edit, names: &[&str]) -> Result<(), PeerError> {
     for name in names {
         let approved = membership(peer, term)?;
         let change = match edit {
@@ -73,14 +73,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let reopen = phase == "reopen";
     let leader = local == "a";
-    let sales = Sales::default();
+    let edits = Edits::default();
     let now = Instant::now();
     let mut peer = if reopen {
-        Peer::reopen("registry", local, log, sales, now)?
+        Peer::reopen("registry", local, log, edits, now)?
     } else if leader {
-        Peer::create("registry", local, log, &["a"], sales, now)?
+        Peer::create("registry", local, log, &["a"], edits, now)?
     } else {
-        Peer::join_as_learner("registry", local, log, sales, now)?
+        Peer::join_as_learner("registry", local, log, edits, now)?
     };
 
     peer.connect(keys, Duration::from_millis(500))?;

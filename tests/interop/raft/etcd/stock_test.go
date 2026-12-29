@@ -1,5 +1,5 @@
 // Can etcd recover Steve and Shirley from the log alone?
-// Save the database when it still says Moon. Only the Raft log we give
+// Save the database when it still says Dave. Only the Raft log we give
 // back to etcd can account for versions two and three.
 package etcd_test
 
@@ -26,7 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const key = "/moon/name"
+const key = "/registry/1042/name"
 
 func runMember(t *testing.T, dir string, run func(context.Context, *client.Client)) {
 	t.Helper()
@@ -204,13 +204,14 @@ func checkNames(t *testing.T, dir string, want []version) {
 
 func TestRaftLog(t *testing.T) {
 	dir := t.TempDir()
-	original := writeNames(t, dir, "Moon")
+	original := writeNames(t, dir, "Dave")
 
 	db, err := os.ReadFile(filepath.Join(dir, "member/snap/db"))
 	require.NoError(t, err)
 	metadata, before := readLog(t, dir)
 
-	updates := writeNames(t, dir, "Steve\x00月", "Shirley")
+	// Check the bytes past the zero when the client reads the second revision.
+	updates := writeNames(t, dir, "Steve\x00鵝", "Shirley")
 	current, after := readLog(t, dir)
 	require.Equal(t, metadata, current)
 
