@@ -25,9 +25,9 @@ Choose one home for the rest of the lesson:
 
 - [Protocol guides](docs/guides.md) cover implementations. Open each
   protocol and variant with its name, what it does and when to use it.
-  Explain the key rule in a few sentences. Then try one decision in the
-  shop. Put language walkthroughs under Examples and the argument behind
-  the decision under Proofs. Link back to the language page for setup.
+  Explain the rule and try one decision at the Registry. Put language
+  walkthroughs under Examples and the argument behind the decision under
+  Proofs. Link back to the language page for setup.
 - Keep a recipe with the protocol it uses. For example, put fencing under
   Raft and the Paxos retry under Paxos. Use [Combining protocols](docs/recipes/combining-protocols.md)
   for examples that use more than one protocol.
@@ -39,6 +39,36 @@ Choose one home for the rest of the lesson:
 Keep published URLs and anchors working. The navigation bar follows the
 sidebar. Use an absolute `slug: /path` to keep a published route when
 moving a file. `npm run build` checks that every page has one home.
+
+## The National Goose Registry
+
+Give the reader a small job with a clear result. Here's one for the
+first Raft program:
+
+> Dave has asked the National Goose Registry to correct file 1042.
+> He inspected the goose. His name belongs in the next box.
+>
+> Alice changes the name from Dave to Steve. Which name should she
+> put on the receipt under “Previous name”?
+
+The program changes one string. Show where it gets the old name and
+where it keeps the new one. Now lose the leader. Can the one computer
+that still lists Dave as a goose win the election?
+
+Keep these details straight when you pick up a case:
+
+- Alice runs the north office and Bob runs the south office. Each has a
+  client ID. Carol files applications. Dave inspects geese. A, B and C
+  are computers. A can lose power while Alice is still on the phone.
+- Goose 1042 is Steve. Goose 1043 is Shirley. Goose 1046 is also Steve.
+  A registration number identifies a file. A name can change.
+- For a dishonest signer, use Mallory. State which faults the protocol
+  allows. Give the reader the same information the caller has.
+
+Start each page with enough detail to follow it on its own. Treat the
+incident as routine. Let the reader make a decision, then show what the
+computer did. Read the passage aloud. When the result raises another
+question, use it to lead into the next step.
 
 ## Preview the benchmark charts
 

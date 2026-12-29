@@ -5,6 +5,11 @@ at one log position? Can a crash lose a write after a client gets a receipt?
 Give the smallest example that answers the question. Use synthetic data.
 A replay file can contain every byte the test wrote.
 
+For a guide, pick a case from the [National Goose Registry](https://github.com/bringhurst/quorumkit/blob/master/website/README.md#the-national-goose-registry).
+Give the reader a decision to make. If B has just voted for A, try
+cutting the power before B sends its reply. What will B tell C after
+it restarts?
+
 Show the commands a reader can run in a fresh shell. Name the tools,
 inputs and working directory. Show how to start and stop each process.
 Explain where a program gets its clock, network and storage. Keep the
@@ -55,11 +60,11 @@ a proof can stand on its own.
 ### Specification, proof or checker
 
 - [ ] State what the caller observes and what the host must guarantee.
-      See [the evidence for each storage rule](../storage/evidence.md).
+      See [what each storage check establishes](../storage/evidence.md).
 - [ ] Name the model and the steps the proof covers. Explain how the inputs
       map to real values and what still needs checking in the host.
 - [ ] Keep the checker independent of the algorithm. Prove what its answer
-      means. Test agreement, a violation and missing evidence where relevant.
+      means. Try a valid run, a violation and a trace with a missing record.
 - [ ] Include a small example that another project can run on its own data.
 
 ### Production library

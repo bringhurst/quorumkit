@@ -4,7 +4,7 @@ Start with [one vote](website/docs/raft/architecture-overview.md).
 Follow it from the host to Lean and back to disk. A grant can leave the
 machine only after the vote survives a crash.
 
-## Where should Bo's read pick a name?
+## Which copy should Bob read?
 
 Put the decision in executable Lean and prove what it returns. For
 example, `ABD.Native.select` picks the report to copy. The proof in
@@ -666,10 +666,12 @@ Keep disk checksums out of authentication decisions.
 ## Write for the next reader
 
 Use the direct style of the Linux kernel mailing list (LKML) in all prose.
-Use short sentences, concrete names and everyday words. Cut filler and
-explain unfamiliar terms. Avoid contrast constructions, em dashes and
-semicolons. Avoid words like “supplies”, “explicit”, “retained” and
-“bounded”. Describe the code as it runs today.
+Use concrete names and everyday words. Vary the sentence length so the
+reader can follow the thought in one pass. Cut filler and explain unfamiliar
+terms. Avoid contrast constructions, em dashes and semicolons. Avoid
+words like “supplies”, “explicit”, “retained” and “bounded”. Name the
+thing a reader can check, such as a saved vote or a signed receipt.
+Describe the code as it runs today.
 
 Keep the code simple. Give each function one job the reader can understand,
 test and maintain. Separate logical paragraphs of code with a blank line.
@@ -688,9 +690,11 @@ State the fault model, voter assumptions and clock assumptions. Keep safety
 and progress claims separate. Use the [proof guide](website/docs/raft/raft-proof-guide.md)
 to find related results.
 
-Continue the Moon shop story in the guides. Ask the reader what happens
-when a message arrives late or the power fails. Run the example and check
-the output. See [website/README.md](website/README.md) for navigation.
+Use the National Goose Registry for running examples. Treat each incident
+as routine work. Give the reader a result to predict. Delay a message or
+cut the power, then run the example and check the output. Explain which
+rule accounts for it. See the [website guide](website/README.md#the-national-goose-registry)
+for the recurring examples and [navigation](website/README.md).
 
 ## Examples
 
