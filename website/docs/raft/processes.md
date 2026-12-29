@@ -115,6 +115,31 @@ in [Python](./python.md#add-a-fourth-voter) or [Rust](./rust.md#give-b-a-vote).
 In Java, use `Raft.joinAsLearner()` for B and [read the voters](../java/membership.md)
 through `Leadership`. The replica threads drive Raft during the wait.
 
+## Who won the election?
+
+The front desk (A) is closing for the night. Ask the north office (B)
+to take over. B must have a vote. A waits for B to catch up before
+asking it to campaign. While the handoff is in progress, A refuses new
+charges.
+
+| Language | Start the handoff | Check the result |
+| --- | --- | --- |
+| C | `quorumkit_raft_peer_transfer` | Call `quorumkit_raft_peer_inspect` and `quorumkit_raft_peer_leadership` in the same turn. |
+| C++ | `TransferTo` | Read `GetStatus()`. |
+| Java | `Leadership.transferTo` | The call waits for A to hear from B in a later term. |
+| Python | `transfer_to` | Read `status`. |
+| Rust | `transfer_to` | Read `status()`. |
+
+Drive the embedded peer until the term increases and `known_leader`
+names B. The `transferring` flag can clear if the attempt times out.
+[Drop the request][handoffs] that asks B to campaign. A keeps sending
+heartbeats. The flag clears and A still leads in the original term.
+Check both the term and the name before taking A offline. Keep enough
+voters running for a majority. With just A and B, both have to stay up.
+
+If A wins again tomorrow, it must refuse a charge approved in its first
+term. Follow [two handoffs][handoffs] and the next proposal.
+
 ## Which entry removed B?
 
 The [five-process test][grow] keeps a board with the name of the next
@@ -151,6 +176,7 @@ For a repeatable power cut and restart,
 [lose the leader on a virtual clock](../java/lost-leader.md). To keep
 a directory between runs, [reopen a voter](../java/restart.md).
 
+[handoffs]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/peer.cpp
 [grow]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/grow.py
 [records]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/records.py
 [tls]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/link.cpp
