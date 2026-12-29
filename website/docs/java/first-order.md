@@ -38,8 +38,8 @@ cd api/java
 ## One voter on one machine
 
 The [state machine][machine] still has the old name when it applies
-the correction. Which argument to `Transition` puts that name on the
-receipt? Save this as `Correction.java`.
+the correction. Which argument to `Transition` sends that name back
+to Alice? Save this as `Correction.java`.
 
 ```java
 import org.quorumkit.machine.Codec;
@@ -73,10 +73,10 @@ Before: Dave
 After: Steve
 ```
 
-Alice gets Dave on her receipt because `submit` waits for the correction
-to commit and this replica to apply it. The first value in `Transition`
-becomes the state. The second goes back to Alice. When `readWithQuorum()`
-checks with a majority, it finds Steve.
+`submit` waits for the correction to commit and this replica to apply it.
+The first value in `Transition` becomes the state, Steve. The second goes
+back to Alice, so she can write Dave in the box. `readWithQuorum()` checks
+with a majority and returns Steve.
 
 One voter makes a majority here. It elects itself before `open` returns.
 Each run starts with a fresh log in memory. Try submitting *Shirley*
@@ -173,7 +173,7 @@ For separate hosts, [enroll each voter](../how-to/build-and-test.md#connect-two-
 under its Raft name. Keep its private key on that host. A listener
 failure can leave a new log on disk. Check the cause and reopen the log.
 
-## How many times do we print the receipt?
+## How many copies of the correction will we print? {#how-many-times-do-we-print-the-receipt}
 
 Put `printer.print(previousName)` inside the transition and all three
 voters can print it. Recovery can print another copy. Give each voter
@@ -181,8 +181,8 @@ the same rule and keep I/O at the desk. Put dates and request IDs in
 the command so every voter sees the same ones.
 
 Use `bootstrap` once per new directory. [Reopen an existing voter](./restart.md)
-with its saved log. If the leader loses power just after sending Alice
-her receipt, can the voter that still lists Dave as a goose [win the
+with its saved log. If the leader loses power just after replying to
+Alice, can the voter that still lists Dave as a goose [win the
 election](../raft/index.md)? [Try the crash in Java](./lost-leader.md).
 
 ## Use the library in your own application
@@ -194,7 +194,7 @@ under `org.quorumkit.internal`. Keep the native access flag and point
 [pack the JAR and native SDK together](../how-to/package.md#will-the-java-bridge-find-the-driver).
 
 - Run [the same state machine on Paxos](./two-tills.md) or [read and write one value with ABD](./doors.md).
-- [Check a signed BPCon receipt](./verify.md) with the optional OpenSSL build.
+- [Check a BPCon certificate](./verify.md) with the optional OpenSSL build.
 - [Check on a silent printer](./probe.md) with SWIM.
 - [Coordinate workers](./printer.md) with sessions and fencing tokens.
 - [Time a request](./telemetry.md) and count the packets it took.

@@ -25,7 +25,7 @@ Dave inspected the goose. His name belongs in the next box.
 
 Alice [corrects the name](../api/index.md) to Steve. The leader at the
 north office and the computer at the front desk save the change in
-term 8. The leader commits it, sends Alice a receipt and loses power.
+term 8. The leader commits it, replies to Alice and loses power.
 
 The only computer that still lists Dave as a goose starts an election.
 
@@ -60,9 +60,9 @@ Try reversing the write and the reply on paper. Let B answer before
 saving its vote. After a crash, what would stop B from voting twice in
 one term?
 
-## Follow one receipt
+## Follow one correction {#follow-one-receipt}
 
-Alice would like her receipt to survive the next hundred elections.
+Will Alice's correction survive the next hundred elections?
 Take [the bet at index 7](./raft-proof-guide.md) and try to commit a
 different name there. You can [delay a reply](./commit.md),
 [throw away part of a log](./snapshots.md) or even
@@ -93,7 +93,7 @@ printer to a new worker](../java/printer.md).
 | Can B vote twice after a restart? | [Recover a vote in C](./vote.md) |
 | When does A become leader? | [Run an election in C++](../tutorials/first-replica.md) |
 | How does a host ask for a decision? | [C and C++ transitions](../reference/transitions.md) |
-| How far should a restarted voter replay? | [Read through a receipt in Rust](./rust-replay.md) |
+| How far should a restarted voter replay? | [Wait for a log position in Rust](./rust-replay.md) |
 | Who orders disk writes and replies? | [The C++ driver](../reference/library.md) |
 | Can I run three voters in one process? | [Count fees in Python](./python-replay.md) or [lose the leader in Java](../java/lost-leader.md) |
 | How do three processes talk? | [Follow a request between voters](./processes.md) |
@@ -103,7 +103,7 @@ printer to a new worker](../java/printer.md).
 | Which voters could move off one host? | [Plan a drain across three groups](../java/placement.md) |
 | Which groups can still confirm their voters? | [Ask the leaders in Java](../java/fleet.md) |
 | Can a learner restart during a move? | [Open D's disk before and after promotion](../java/learner.md) |
-| When can the leader leave? | [Move a voter and check both receipts](../java/move.md) |
+| When can the leader leave? | [Move a voter and check both changes](../java/move.md) |
 | Can two groups move while the third has no quorum? | [Drain a host in Java](../java/window.md) |
 | Who votes after a crash during a move? | [Check the journal against a fresh read](../java/review.md) |
 | Can a stock braft peer join in? | [The braft adapter](/compat/braft/) |

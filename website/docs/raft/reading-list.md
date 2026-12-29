@@ -34,8 +34,8 @@ back to the papers.
 ## Can we do less waiting?
 
 The answer depends on who's waiting. A candidate waiting to try again,
-a leader waiting for a disk, and Alice waiting for her receipt have
-rather different ideas of what to speed up.
+a leader waiting for a disk and Alice waiting for a reply each need
+a different step to finish.
 
 - [Raft Refloated][refloated] experiments with election timing and backoff.
 - [PolarFS][polarfs] and [out-of-order Raft][out-of-order] let work pass
@@ -50,7 +50,7 @@ rather different ideas of what to speed up.
 
 Suppose a faster design passes every test you can think of. How do you
 get from a packet crossing the network to a guarantee about Alice's
-receipt? Follow [Verdi][verdi] and [Planning for Change][planning] on
+write? Follow [Verdi][verdi] and [Planning for Change][planning] on
 that trip to linearizability in Coq. Watch where membership and compaction
 enter the picture. For a comparison of reconfiguration schemes using
 histories of elections and commits, try [Adore][adore].

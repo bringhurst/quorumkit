@@ -231,10 +231,10 @@ to `Receive()` and `Complete()`. A reply leaves `Receive()` after the
 application catches up. Call `Tick()` by `GetStatus().deadline_ms`.
 
 `Propose` gives you a position. Wait for the matching term, index and
-command in `apply` before handing out a receipt. A voter can replay that
+command in `apply` before replying to Alice. A voter can replay that
 command after a restart. Keep the printer outside the callback.
 
-If the leader dies just after printing Alice's receipt, can the voter
+If the leader loses power just after it replies to Alice, can the voter
 that still lists Dave as a goose [win the election](../raft/index.md)?
 Follow [one request around the event loop](../reference/library.md) to
 see how B's vote reaches A.

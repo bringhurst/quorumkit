@@ -671,8 +671,9 @@ Use concrete names and everyday words. Vary the sentence length so the
 reader can follow the thought in one pass. Cut filler and explain unfamiliar
 terms. Avoid contrast constructions, em dashes and semicolons. Avoid
 words like “supplies”, “explicit”, “retained” and “bounded”. Name the
-thing a reader can check, such as a saved vote or a signed receipt.
-Describe the code as it runs today.
+thing a reader can check, such as a saved vote or a signed certificate.
+Describe the code as it runs today. Cut adjectives that add no information.
+For example, say how a reader rebuilds a disk from the delivery log.
 
 Keep the code simple. Give each function one job the reader can understand,
 test and maintain. Separate logical paragraphs of code with a blank line.
@@ -697,6 +698,11 @@ cut the power, then run the example and check the output. Explain which
 rule accounts for it. See the [website guide](website/README.md#the-national-goose-registry)
 for the recurring examples and [navigation](website/README.md).
 
+Give the computer a job. Show what the person waiting for it sees.
+For example, Alice shuts down the north office computer before it can
+send Bob a reply. Bob still needs to know whether his correction went
+through. Use a label like `A` when it helps the reader follow a trace.
+
 ## Examples
 
 Show the commands a reader can run in a fresh shell. Name the working
@@ -718,6 +724,11 @@ State whether an offset includes the record at that position. Name a
 model by the property or algorithm it covers. Keep application logic
 in examples and product-specific names in compatibility code. Use
 synthetic inputs for examples.
+
+Name what each side sends or saves. A replica acknowledges a write. The
+leader commits it. The service saves the result and replies to the client.
+A retry can recover the saved result if the reply gets lost. In Raft,
+identify the group and the log position (term and index) a caller needs.
 
 ## Inline comments
 

@@ -12,8 +12,8 @@ import StopVoters from '@site/src/components/StopVoters.mdx'
 The National Goose Registry lists Dave as goose 1042. Dave inspected
 the goose. His name belongs in the next box.
 
-Alice needs the old name for her receipt and the new one, Steve, for
-the sign. Can one call give her both?
+Alice changes the name from Dave to Steve. Can the same call tell
+her what to put in the box marked “Previous name”?
 
 ## Getting started {#run-the-shop}
 
@@ -39,7 +39,7 @@ The voter owns the `String` on the sign. When `mem::replace` moves
 Steve onto the sign, where does Dave go?
 
 ```rust
-//! Which name goes on Alice's receipt when she corrects file 1042?
+//! Which name did Alice replace on file 1042?
 
 use quorumkit::raft::{Error, Simulation};
 use std::mem;
@@ -48,8 +48,8 @@ fn main() -> Result<(), Error> {
     let mut registry = Simulation::seeded(1, 42, String::from("Dave"), mem::replace)?;
     let mut leader = registry.wait_for_leader()?;
 
-    let receipt = leader.submit("Steve")?;
-    println!("Before: {}", receipt.result);
+    let reply = leader.submit("Steve")?;
+    println!("Before: {}", reply.result);
     println!("After: {}", leader.read_with_quorum()?);
     Ok(())
 }
@@ -66,8 +66,8 @@ After: Steve
 
 One voter can elect itself and commit the correction. By the time
 `submit` returns, the leader has applied the change and moved the old
-name into `receipt.result`. Alice now owns Dave's name. The read
-borrows Steve's.
+name into `reply.result`. Alice can write Dave in the box. The read
+borrows the new name, Steve.
 
 ## Three voters in separate processes
 
@@ -179,11 +179,11 @@ first start. Call `connect` and keep stepping B as it catches up.
    `view.voters`. The view owns its names. Keep it with the approval.
 2. Start `let change = peer.add_voter(Instant::now(), "b", &view)?`.
    Keep stepping until `peer.check_change(change)?` gives you
-   `Some(receipt)`. Save `receipt.group` and `receipt.position`.
+   `Some(result)`. Save `result.group` and `result.position`.
    Both A and B now have to save the next change.
 3. To go back to one voter, get a new view. Call
    `peer.remove_voter(Instant::now(), "b", &view)?` and wait for
-   its receipt before stopping B.
+   A to confirm the removal before stopping B.
 
 `PeerError::StaleMembership` calls for a fresh read and approval.
 After `PeerError::OutcomeUnknown` or a timeout, the change can still
@@ -226,7 +226,8 @@ After removal: true
 ```
 
 Both changes need three votes on the four-voter list. Wait for the
-removal receipt before stopping B. A and D can then form a majority.
+leader to confirm C's removal before stopping B. A and D can then form
+a majority.
 
 `can_lose` runs the [Lean rule][margin] in the default SDK. Pass zero
 to check the names on hand. Each voter counts once per list. The check
@@ -261,7 +262,7 @@ On timeout, complete the call with its destination and an empty slice.
 [Follow one packet](./processes.md#follow-one-packet) from A to B.
 
 `propose` returns a log position. Match the term, index and bytes in
-`apply` before issuing a receipt. The command can still commit after a
+`apply` before replying to Alice. The command can still commit after a
 timeout. [Give it a number](../java/retry.md) before retrying.
 
 <span id="borrow-a-cashier" />
@@ -270,7 +271,7 @@ timeout. [Give it a number](../java/retry.md) before retrying.
 
 Can a voter that still lists Dave as a goose [win the next election](./index.md)?
 Try a failure at the fee counter. [Restart the front desk and read through
-Bob's receipt](./rust-replay.md) or [lose the receipt](./rust-replay.md#lose-a-receipt).
+Bob's payment](./rust-replay.md) or [lose the reply](./rust-replay.md#lose-a-receipt).
 For a single value, [restart an ABD writer](../abd/rust.md).
 To check on the printer, [ask a neighbor to try it](../swim/rust.md).
 

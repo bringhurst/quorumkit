@@ -18,7 +18,7 @@ Which promise does your program need to make?
   such as the name on the board. Each write replaces the whole value.
 - **[Zab](./zab/index.md)** delivers a primary's changes in order.
   Run the broadcast phase of one epoch in Lean.
-- **[BPCon](./bpcon/index.md)** gives the caller a signed receipt for
+- **[BPCon](./bpcon/index.md)** gives the caller a certificate for
   one decision. With four voters, one can lie. The native examples need
   the [OpenSSL build](./how-to/build-and-test.md#check-a-signed-decision).
 - **[SWIM](./swim/index.md)** asks a neighbor to try a silent printer.
@@ -39,9 +39,9 @@ also covers designs you can study in the papers.
 
 ## Who owns the next append?
 
-A district boundary moves while Bob waits for a receipt. [Find the
+A district boundary moves while Bob waits for a reply. [Find the
 right log](./storage/ring.md), [seal it](./storage/seal.md) and [follow
-the receipt through a split](./storage/shop.md). What does the operator
+the record through a split](./storage/shop.md). What does the operator
 need to [record for a replay](./storage/evidence.md)?
 
 ## Combining protocols

@@ -54,8 +54,8 @@ first Raft program:
 > Dave has asked the National Goose Registry to correct file 1042.
 > He inspected the goose. His name belongs in the next box.
 >
-> Alice changes the name from Dave to Steve. Which name should she
-> put on the receipt under “Previous name”?
+> Alice changes the name from Dave to Steve. Can the same call tell
+> her what to put in the box marked “Previous name”?
 
 The program changes one string. Show where it gets the old name and
 where it keeps the new one. Now lose the leader. Can the one computer

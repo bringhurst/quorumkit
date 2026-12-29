@@ -22,14 +22,14 @@ guarantees. The rules you run and the proofs about them are written in
 **[Build a service](/docs/api).** Dave has asked the National Goose
 Registry to correct file 1042. He inspected the goose. The file lists
 him as the goose. When Alice changes the name to Steve, which name
-comes back on her receipt?
+does the call return?
 
 [**C**](/docs/api/c) · [**C++**](/docs/tutorials/first-replica) · [**Java**](/docs/java/first-order) · [**Python**](/docs/raft/python) · [**Rust**](/docs/raft/rust)
 
 **[Check an existing system](/docs/storage/shop).** A reply went missing
-just before the records moved. Replay the calls and replies to see if a
-retry got the same receipt. Then open the operator's log. What can you
-check now that you couldn't tell from the receipt alone?
+just before the records moved. Replay the calls and replies. Did the
+retry return the original log position? Open the operator's log to see
+which replicas had saved the record before the move.
 
 **[Try a new algorithm](/docs/storage/stores).** Four machines share 256
 groups of records. The program draws lots to decide where to put each

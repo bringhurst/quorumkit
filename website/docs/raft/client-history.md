@@ -5,9 +5,8 @@ sidebar_label: Client histories
 
 # I wrote Steve. I read Shirley. Is Raft broken?
 
-Alice has a receipt from the National Goose Registry. It says her
-correction to Steve committed at index 7. She reads the name back
-and gets Shirley.
+The National Goose Registry tells Alice that her correction to Steve
+committed at index 7. She reads the name back and gets Shirley.
 
 Before you declare [the bet](./raft-proof-guide.md) lost, look at Bob's
 laptop. Here are all the calls that afternoon. Each pair of brackets
@@ -60,8 +59,8 @@ a barrier. That puts both writes and reads in the log.
    reads and writes that never committed.
 
 `Reached.linearizable` gives the [result for barrier reads][linearizability].
-A retry is a separate invocation here. [Receipts](../recipes/versioned-value.md)
-are an application rule.
+A retry is a separate invocation here. The application decides how to
+[save the result](../recipes/versioned-value.md) for a retry.
 
 ## What if the read didn't add an entry?
 
