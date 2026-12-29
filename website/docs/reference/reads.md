@@ -4,24 +4,26 @@ sidebar_label: Linearizable reads
 
 # The leader says it's the leader
 
-Back in our three-voter shop, A has just committed Ada's order. The
-Moon is called Steve. Unplug A's network cable and pause its event loop
-while B and C elect B. Bo pays B a dollar to rename the Moon Shirley.
-B and C commit the change.
+The National Goose Registry has two leaders on the phone. One says
+Steve is on the cover of the annual report. The other says Shirley.
+Both are reading the name straight off the screen.
 
-Now check `GetView` on A before its next tick and on B. Each points to
-itself. Two answers, zero liars. Imagine which name each would give the
-almanac.
+Here's how to get those answers. Let the north office (A) commit Steve
+for Alice. Pull its network cable and pause its event loop. While the
+screen is frozen, B and C elect B. Bob gets his change to Shirley
+committed through the new leader.
 
-The shop needs a rule for answering a read that starts **after** Bo got
-his receipt. Let's try three ways to make sure A can't answer Steve.
+Check `GetView` on each leader before the north office takes another
+tick. Each points to itself. Which one can answer a read that started
+**after** Bob got his receipt?
+
+Here are three ways to keep the old leader from answering Steve.
 In each case, once the check succeeds, **read the application on the
 driver thread before the next event**.
 
 ## Pay with a log entry
 
-The shop already knows how to agree on an order. What if we put the
-question in line with the orders? After the read arrives, call
+What if we put the question in line behind the edits? When it arrives, call
 `AppendReadBarrier`. It appends a no-op. Even if A writes one on its
 own disk, it can't get a majority to commit it.
 
@@ -36,7 +38,7 @@ replication and retry once catch-up ends.
 
 ## Pay with a round trip
 
-If astronomers check the name a thousand times a second, that's a lot
+If readers check the name a thousand times a second, that's a lot
 of blank lines in the log. With stable voters and the leader's opening
 no-op applied, try `BeginReadQuorum` instead. It queues ordinary
 replication requests. `CheckReadQuorum` waits for a fresh quorum and
@@ -63,7 +65,7 @@ change, leadership loss, or failure. Start fresh on retry or reopen.
 
 ## Who can vote now?
 
-A runs the Moon shop alone. B joins as a learner. Can the operator
+Start again with one voter, A. B joins as a learner. Can the operator
 count B's vote yet? Follow [the driver's test][promotion] through four
 log entries:
 
@@ -74,7 +76,7 @@ log entries:
 | 3 | Read barrier | Both majorities agreed. |
 | 4 | Final list | A is waiting for B's reply. |
 
-`GetView` shows the last list on disk at 4. To ask which list the shop
+`GetView` shows the last list on disk at 4. To ask which list the leader
 has applied, start a `MembershipRead` on the driver thread. Call
 `BeginMembershipRead(now, term, read)` once for this request.
 
@@ -107,7 +109,7 @@ approval even if another read shows the same voters.
 
 Could A ever use a reply it already has? Suppose the voters promise to
 wait before electing anyone else. If A can prove that enough of them
-are still waiting, then B couldn't possibly have taken Bo's dollar yet.
+are still waiting, B couldn't have won an election to take Bob's change.
 That's the idea behind a lease. Leave `leader_lease_ms` at zero unless
 you can enforce **all** of these:
 
@@ -134,6 +136,6 @@ applied log from an index (starting at 1) for the next data entry. A
 compacted index gives `result_out_of_range` and an empty range gives
 an empty result. On A it might find Steve. That tells us what was in
 the log at one point. For today's name we still need a read check.
-For the outcome of Ada's order we need [her receipt](../recipes/versioned-value.md).
+For the outcome of Alice's request we need [her receipt](../recipes/versioned-value.md).
 
 [promotion]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_reads_smoke.cpp

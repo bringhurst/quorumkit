@@ -5,18 +5,20 @@ sidebar_label: Changing voters
 
 # Replace all three computers. Find the shared voter.
 
-The Moon shop has outgrown its three computers. We'd like to copy the
-shop onto three new ones and retire the originals. Here's what happens
-if everyone just switches lists when they get the memo:
+The National Goose Registry is replacing all three computers on Friday.
+The circular names the old voters, the new voters and the precise
+instant at which each office must change lists:
+
+> On receipt of this circular.
 
 ```text
 old voters: A B C
 new voters:             X Y Z
 ```
 
-Delay the memo to A and B. They can elect A while X and Y elect X.
-Our lovely [election argument](./elections.md) depended on finding a
-voter who must have voted twice. Go ahead and find one. I'll wait.
+Leave two envelopes in the mail room. A and B can elect A while X and
+Y elect X. Our [election argument](./elections.md) depended on finding a
+voter who must have voted twice. Can you find one?
 
 ## Sneak a third configuration in the middle
 
@@ -62,23 +64,23 @@ the writes on that voter until the grant. The candidate's log comparison
 forces the missing prefix into the winner's starting log. So much for
 our counterexample.
 
-## Can Bo still add D?
+## Can Bob still add D? {#can-bo-still-add-d}
 
-Bo [reads the voters](../reference/reads.md#who-can-vote-now) and
-gets approval to add D. While he's away, Ada adds X and takes it out
-again. A leads the whole time.
+Try a smaller move. Bob [reads the voters](../reference/reads.md#who-can-vote-now)
+and gets approval to add D. While he's at lunch, Alice adds X and takes
+it out again. A leads the whole time. Does the approval still count?
 
-| What Bo sees | Term | Configuration index | Voters |
+| What Bob sees | Term | Configuration index | Voters |
 | --- | --- | --- | --- |
 | Before lunch | 7 | 19 | A B C |
 | After lunch | 7 | 23 | A B C |
 
-Each trip through the joint list took two entries. Bo's approval was
+Each trip through the joint list took two entries. Bob's approval was
 for 19. The leader refuses it at 23. Even a snapshot that covers the
-four entries leaves the index too high for Bo's request.
+four entries leaves the index too high for Bob's request.
 
 Follow `unchanged_since_read` in [Admission.lean][admission]. In one
-leader's log, any later voter entry has an index past the prefix Bo
+leader's log, any later voter entry has an index past the prefix Bob
 read. The owner checks the group and passes Lean the index from disk.
 `change_ready` checks the term, index and voter list. The owner reserves
 the change in that same event. `change_reserved` rules out a second
@@ -91,7 +93,7 @@ at the joint write.
 ## Can we afford another failure?
 
 C is down. We'd like to [move its vote to D](../java/placement.md).
-A and B have enough votes to commit a sale. What happens if B loses
+A and B can still commit a correction. What happens if B loses
 power just as D catches up?
 
 | Voters | Votes needed | Available with C down | Can we lose B too? |
@@ -101,7 +103,7 @@ power just as D catches up?
 | A B D | 2 | A B D | Yes |
 
 Adding D takes the first two rows through joint consensus. Removing C
-takes the last two. Check both rows at each change. If the shop needs
+takes the last two. Check both rows at each change. If the Registry needs
 to survive one more failure throughout the move, wait for C to come back.
 
 Try `quorumkit_raft_can_lose` in [C][c-check] or `ConfigurationView::CanLose`
@@ -124,7 +126,7 @@ survivors still need to communicate and cast their votes.
 Import `QuorumKit.Raft.History.Membership.ChangingVoters`. The namespace
 is `QuorumKit.Raft.History.Changing`.
 
-| File | Evidence to follow |
+| File | What to follow |
 | --- | --- |
 | [Ballots][ballots] | The voters on disk and the candidate's self vote |
 | [Model][changing-voters] | The events a replica can process and the grants they record |

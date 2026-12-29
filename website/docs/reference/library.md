@@ -9,7 +9,7 @@ an entire minute. Who won the election?
 
 Nobody. You haven't told any of them a minute went by.
 
-In the [one-voter shop](../tutorials/first-replica.md) we jumped straight
+With [one voter](../tutorials/first-replica.md) we jumped straight
 to A's first deadline and called `Tick`. Now A needs B's vote. Somebody
 has to deliver the question, bring back the answer, and notice if the
 answer never arrives. That's your event loop.
@@ -55,17 +55,17 @@ do: heartbeats, quorum checks, timeouts, and eventually another election.
 
 ## When can I tell the client?
 
-Once A is ready to lead, give `Submit` the term you expect and Ada's
-order. The order passes two landmarks on the way to her receipt.
+Alice wants to correct file 1042. Once the leader is ready, give
+`Submit` the term you expect and her command. Watch for two events:
 
 1. **Appended.** The entry is on A's disk. Use the `Appended` callback
    to register the pending call. Waiting for `Submit` to return can be
-   too late, as we saw in the one-voter shop.
+   too late. A single voter can commit and apply inside the call.
 2. **Applied.** Raft has committed the entry and your application has
-   processed it. Reply to Ada after the matching command applies locally.
+   processed it. Reply to Alice after the matching command applies locally.
 
 Until the entry commits, a new leader might replace the proposal.
-Even a failed call can leave a write behind. If Ada asks again, you'll need a
+Even a failed call can leave a write behind. If Alice asks again, use a
 [saved receipt](../recipes/versioned-value.md) to tell her what happened.
 
 Callbacks and ordinary storage calls run on the driver thread. Never
@@ -73,8 +73,8 @@ throw or call back into the driver from either one.
 
 ## Linearizable reads
 
-A receipt tells Ada what she bought. What if she wants to know the
-Moon's name **now**? `GetView` shows the local role, term, known leader,
+Alice's receipt tells her which name she replaced. What does the file
+say **now**? `GetView` shows the local role, term, known leader,
 voters, snapshot, commit, apply, and leader-side replication progress.
 A might have lost an election without hearing about it. Use a
 [read protocol](./reads.md) before answering her.
@@ -88,7 +88,7 @@ by default because [every voter's clock matters](./reads.md#leader-leases).
 ## Storage and recovery
 
 The promises behind both reads and writes have to survive a restart.
-To remember votes and orders, `Open` needs a [durable store
+To recover votes and commands, `Open` needs a [durable store
 and an application](./storage.md). `Startup::following_changed` tells
 the application who it's following before apply. An empty value clears
 the leader. The host handles failure and stop.

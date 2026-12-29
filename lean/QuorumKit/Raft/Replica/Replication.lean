@@ -1,11 +1,12 @@
 import QuorumKit.Raft.Replica.State
 
 /-!
-# Give the order a position
+# Where does the correction go?
 
-A leads in term 8 with six entries. Ada orders Steve. The new tip is
-index 7 in term 8. A still owes the host a write and its followers an
-append. What if the host can store only six entries? Follow `maxIndex`.
+A leads in term 8 with six entries. Alice files the correction to Steve.
+The new tip is index 7 in term 8. A still owes the host a write and its
+followers an append. What if the host can store only six entries?
+Follow `maxIndex`.
 
 See the [Raft paper](https://raft.github.io/raft.pdf), §5.3.
 -/

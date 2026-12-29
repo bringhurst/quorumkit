@@ -5,9 +5,12 @@ sidebar_label: Voters after a crash
 
 # Who votes when the disk says “maybe”?
 
-A is replacing A, B, C with X, Y, Z. It writes the joint entry, the
-sync fails, and A stops. When A comes back, does it need a vote from
-the new machines to win an election?
+The north office is replacing the Registry's three voters, A, B and C,
+with X, Y and Z. The leader (A) writes the joint list. The disk reports
+an error during sync and the leader stops.
+
+It's Monday morning. Which computers must be on for the north office
+to win an election?
 
 Open A's log. If the complete record survived, A needs a majority from
 each list. If it vanished, A can campaign with the old list alone.

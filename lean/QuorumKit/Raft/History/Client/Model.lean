@@ -253,8 +253,7 @@ theorem submission_source {voters} {machine : Machine α} {before after id peer}
   obtain ⟨operation, proposal, invoked, proposed, head, submitted, _, _, _⟩ := submit_step taken
   have raft := (Application.raft_step proposed).1
 
-  -- Inspect the replica that took the order. Its log just before the write tells us the
-  -- position of the new proposal.
+  -- The leader's log just before the write tells us where the new proposal goes.
   let cluster := before.app.cluster
   let node := cluster.nodes peer
   cases wrote : (before.app.cluster.nodes peer).propose voters operation.command with

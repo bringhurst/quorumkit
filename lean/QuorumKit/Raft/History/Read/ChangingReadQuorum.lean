@@ -81,7 +81,7 @@ structure ReadView (rules : Rules) (run : Run) (peer : Peer) (view : ReadQuorum.
   applied : view.applied ≤ (run.cluster.nodes peer).committed
 
 /-- A fresh round covers every commit at invocation. The reader can
-use that floor for an order or for the voter list. A learner still
+use that floor for the application or the voter list. A learner still
 catching up has no vote in this round. -/
 theorem checked_read_floor {rules : Rules} {invoked arrived : Run} {sample : AppliedRun}
     (atInvocation : Reached rules invoked)

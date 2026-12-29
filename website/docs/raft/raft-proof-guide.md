@@ -5,22 +5,22 @@ sidebar_label: Proofs
 
 # Bet me I can't break Raft
 
-Give me three computers, a power strip, and control of the network.
+Give me three computers, a power strip and control of the network.
 You get to insist that each computer follow Raft. I get to choose when
 the power goes out and which packets make it through.
 
-We'll play another round of [the Moon shop](../index.md). This time
-there are six entries in the log by the time Ada pays to name the Moon
-Steve. Here's the bet: once her order commits at index 7, you say nobody
-can ever commit a different order at index 7. I'll try to put Shirley
-there.
+The National Goose Registry has six entries in its log when Alice
+[corrects file 1042](./index.md). Entry 7 says Steve. Your bet is that
+once that entry commits, nobody can ever commit a different command at
+index 7. I'll try to put Shirley there.
 
-My cheapest move is to unplug the network and go on vacation. The shop
-will have a terrible month. How many conflicting orders will it commit?
+My cheapest move is to unplug the network and take a month off. Imagine
+the queue outside the Registry when I get back. How many conflicting
+entries have the voters committed?
 
 Zero. I've won a bet about **progress** that nobody offered me. To win
-our bet about **safety**, I have to get two groups of computers to agree
-on different things.
+our bet about **safety**, I have to produce two committed logs that
+disagree at the same position.
 
 ## Follow the protocol
 
@@ -54,10 +54,10 @@ If you're playing along in Lean, open [the model][cluster-model] and
 voters, stable identities, and crash faults. I can drop, duplicate, or
 reorder messages. This model skips pre-votes and denied vote replies.
 
-How will you catch me if I crash everybody and wait until the evidence
-is gone? The proof keeps a history. Imagine a security camera the
-replicas can't see. It can tell us who wrote entry 7 after everyone has
-forgotten. It can never help a replica decide how to vote.
+Suppose I crash every voter and wait for a new election to overwrite
+the last vote on each disk. How will you check the old election? The
+proof keeps a history. Think of a camera over the ballot box. We can
+rewind it to see who voted in term 8. The replicas never see the film.
 
 Run `lake build HistoryTests` to check the [examples][examples].
 Pick a file and move a crash one step earlier. Which check fails first?
@@ -69,7 +69,7 @@ Pick a file and move a crash one step earlier. Which check fails first?
 | `VoterRecovery.lean` | Lose the final voter list during a write. |
 | `JointCampaign.lean` | Restart a candidate during a joint election. |
 | `Handoff.lean` | Delay a reply until the new voters elect a leader. |
-| `HandoffRecovery.lean` | Install a snapshot and replay the remaining orders. |
+| `HandoffRecovery.lean` | Install a snapshot and replay the remaining commands. |
 
 ## Read the local rules
 

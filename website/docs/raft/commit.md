@@ -5,11 +5,13 @@ sidebar_label: Commit and leader completeness
 
 # The late majority
 
-A leads term 8 and writes Ada's order, Steve, at index 7. B writes it
-too and sends a successful reply. Put that reply in a drawer.
+The north office (A) leads the Registry in term 8. Alice corrects file
+1042 to Steve. The leader and the front desk (B) both save the change
+at index 7. Put the front desk's reply in a drawer.
 
-While it's in there, keep A out of the conversation. B and C elect B
-in term 9. A hasn't heard about the election.
+While it's in there, cut the line to the north office. The front desk
+and the ferry office (C) elect B in term 9. A hasn't heard about the
+election.
 
 Open the drawer. A counts B's reply and records a commit at 7. Raft
 says every later leader must have that entry. B won the election
@@ -31,7 +33,7 @@ end of that request when it accepted it. Even an empty heartbeat
 confirms through the previous index.
 
 That last detail makes the address on the envelope important. A yes to
-a heartbeat at 6 won't do for Ada's order at 7. The host pairs each
+a heartbeat at 6 won't do for Alice's correction at 7. The host pairs each
 reply with its request ticket. [AppendFlights][append-flights] follows
 that ticket through reordered replies and [DurableMatches][durable-matches]
 traces each positive match to a write. A new driver ignores old tickets.
@@ -53,7 +55,7 @@ This is [leader completeness][leader-completeness], Raft §5.4.3.
 In the [fixed voter model][agreement], `commit_prefixes_comparable`
 tells us that one committed log is a prefix of the other. Which one?
 For our bet it hardly matters. Both cover index 7. The [prefix rule][prefix]
-says the entries there have to match, right down to Ada's order.
+says the entries there have to match, right down to the bytes Alice sent.
 
 ## A trap in the arithmetic
 

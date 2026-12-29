@@ -4,8 +4,8 @@ sidebar_label: C ABI and C++ transitions
 
 # Bring your own driver
 
-The shop and the printer can both use the standard driver. Suppose
-instead you're writing a simulator. You'd like to ask B “Would you vote
+The Registry can run its file service and printer queue with the
+standard driver. Suppose you're writing a simulator. You'd like to ask B “Would you vote
 for A?” a million times, each time moving the crash a little closer to
 the disk write. It would be nice to decide exactly when the disk gets
 involved.
