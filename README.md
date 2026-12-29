@@ -1,7 +1,11 @@
 # QuorumKit
 
-QuorumKit provides distributed systems algorithms and executable
-specifications with machine-checked proofs. Use its algorithms to build
-a system. Use its specifications to check one you've already built.
+QuorumKit is a distributed systems toolkit for building reliable systems, verifying existing implementations and experimenting with new algorithms.
 
-[quorumkit.org](https://quorumkit.org/)
+- **Build distributed systems** with algorithms backed by formal proofs.
+- **Verify existing implementations** by checking traces from your app against executable specs.
+- **Experiment with new algorithms** by modifying existing designs, simulating their behavior and proving their properties.
+
+QuorumKit provides APIs for C, C++, Java, Python and Rust. Its specifications and proofs are written in [Lean](https://lean-lang.org).
+
+See [quorumkit.org](https://quorumkit.org/) for more information.
