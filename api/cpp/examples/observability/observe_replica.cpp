@@ -111,8 +111,8 @@ void CheckHighIndexes(const char* prediction) {
   view.snapshot.index = UINT64_MAX - 4;
 
   auto sample = Capture(view);
-  auto reader = std::make_shared<shop::Reader>();
-  shop::sdk::MeterProvider provider;
+  auto reader = std::make_shared<registry::Reader>();
+  registry::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
   auto meter = provider.GetMeter("org.quorumkit.registry");
   const auto gauges = Observe<Peer::kCounter>(*meter, sample);
@@ -161,15 +161,15 @@ std::array<Sample, 2> RunReplica(const std::string& group, raft::MemoryDisk& dis
 
 // Each group calls its only voter "a". Close the first chart during
 // the restart. The second chart should still follow its own election.
-void CheckGroups(Sample first, std::array<Sample, 2> gifts, Sample back, const char* both, const char* alone,
+void CheckGroups(Sample first, std::array<Sample, 2> prints, Sample back, const char* both, const char* alone,
                  const char* reopened) {
-  auto reader = std::make_shared<shop::Reader>();
-  shop::sdk::MeterProvider provider;
+  auto reader = std::make_shared<registry::Reader>();
+  registry::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
   auto meter = provider.GetMeter("org.quorumkit.registry");
 
   {
-    auto latest = gifts.front();
+    auto latest = prints.front();
     const auto printer = Observe<Peer::kPrinter>(*meter, latest);
 
     {
@@ -177,7 +177,7 @@ void CheckGroups(Sample first, std::array<Sample, 2> gifts, Sample back, const c
       reader->Check(both);
     }
 
-    latest = gifts.back();
+    latest = prints.back();
     reader->Check(alone);
 
     const auto counter = Observe<Peer::kCounter>(*meter, back);
@@ -252,13 +252,13 @@ int main(int argc, char** argv) {
 
     // Hand copies of the view to the telemetry worker. The replica never
     // calls the logger, metrics SDK, or trace exporter.
-    raft::MemoryDisk orders;
-    const auto samples = RunReplica("orders", orders);
+    raft::MemoryDisk fees;
+    const auto samples = RunReplica("fees", fees);
 
     if (argc == 4) {
-      raft::MemoryDisk gifts;
-      const auto other = RunReplica("gifts", gifts);
-      const auto back = RunReplica("orders", orders);
+      raft::MemoryDisk prints;
+      const auto other = RunReplica("prints", prints);
+      const auto back = RunReplica("fees", fees);
 
       std::async(std::launch::async, CheckGroups, samples.back(), other, back.back(), argv[1], argv[2], argv[3]).get();
       return 0;

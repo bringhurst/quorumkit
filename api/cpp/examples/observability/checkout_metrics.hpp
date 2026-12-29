@@ -11,10 +11,10 @@
 #include <utility>
 #include <variant>
 
-namespace shop {
+namespace registry {
 
 // How many customers came back for a receipt? A lost reply and a retry
-// give us two calls. Only the till knows how many orders it charged.
+// give us two calls. Only the till knows how many fees it took.
 enum class Call { kAbdRead, kAbdWrite, kPaxosRead, kPaxosSubmit, kRaftRead, kRaftSubmit };
 enum class Failure { kRefused, kTimeout, kInterrupted, kUnknown, kFailed };
 
@@ -103,4 +103,4 @@ class CheckoutMetrics {
   std::function<Clock::time_point()> now_;
 };
 
-}  // namespace shop
+}  // namespace registry

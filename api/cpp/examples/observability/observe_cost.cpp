@@ -24,19 +24,19 @@
 namespace {
 
 namespace paxos = quorumkit::paxos;
-using shop::CheckoutMetrics;
-using shop::HostSamples;
+using registry::CheckoutMetrics;
+using registry::HostSamples;
 using Clock = std::chrono::steady_clock;
 
-// How much does the chart cost Ada? Time one sale at a time. Each
-// sale needs four packets and two saves. Give both shops the same
-// orders in the same slots. Time the reporter on its own thread.
+// What does a chart cost Alice? Each fee takes four packets and two
+// saves. Give both runs the same requests in the same slots. Time the
+// reporter on its own thread.
 constexpr size_t kGroups = 100;
-constexpr size_t kOrders = 100;
+constexpr size_t kRequests = 100;
 
 void Check(bool ok) {
   if (!ok) {
-    throw std::runtime_error("Unexpected order or measurement");
+    throw std::runtime_error("Unexpected request or measurement");
   }
 }
 
@@ -49,7 +49,7 @@ struct Times {
   }
 
   void Print(std::string_view name) {
-    Check(ns.size() == kGroups * kOrders);
+    Check(ns.size() == kGroups * kRequests);
     std::ranges::sort(ns);
 
     std::cout << name << " n=" << ns.size() << " p50_ns=" << ns.at(ns.size() / 2 - 1)
@@ -77,13 +77,13 @@ class Notebook final : public paxos::Journal {
   paxos::MemoryJournal disk_;
 };
 
-// Each ticket costs a dollar. Match the order before issuing a receipt.
+// Each copy costs a dollar. Match the request before issuing a receipt.
 struct Till {
-  size_t sales = 0;
+  size_t charges = 0;
 
-  void Apply(const paxos::Step& step, const std::string& order) {
-    Check(step.ready.size() == 1 && step.ready.front().slot == sales + 1 && step.ready.front().command == order);
-    ++sales;
+  void Apply(const paxos::Step& step, const std::string& request) {
+    Check(step.ready.size() == 1 && step.ready.front().slot == charges + 1 && step.ready.front().command == request);
+    ++charges;
   }
 };
 
@@ -99,8 +99,8 @@ paxos::Step Deliver(paxos::Driver& peer, paxos::Peer sender, const paxos::Step& 
 }
 
 // Start the clock after preparation. Stop when both tills have applied
-// the order and A has heard back. There is no outstanding work at either peer.
-void Sell(const std::string& group, Times& times, const CheckoutMetrics* calls, std::vector<HostSamples>& batches) {
+// the request and A has heard back. There is no outstanding work at either peer.
+void Charge(const std::string& group, Times& times, const CheckoutMetrics* calls, std::vector<HostSamples>& batches) {
   Till counter, copy;
   Notebook first, second;
   auto a = paxos::Driver::Create({group, 0, {2, 2, 2}}, first);
@@ -109,23 +109,23 @@ void Sell(const std::string& group, Times& times, const CheckoutMetrics* calls, 
   const auto promise = Deliver(b, 0, a.Prepare(), nullptr);
   Check(Deliver(a, 1, promise, nullptr).outgoing.empty());
 
-  for (size_t slot = 1; slot <= kOrders; ++slot) {
-    const std::string order(64, static_cast<char>(slot));
+  for (size_t slot = 1; slot <= kRequests; ++slot) {
+    const std::string request(64, static_cast<char>(slot));
     HostSamples* samples = nullptr;
 
-    auto submit = [&]() -> shop::Answer<size_t> {
-      const auto sale = a.Submit(order);
-      Check(sale.submitted == slot);
+    auto submit = [&]() -> registry::Answer<size_t> {
+      const auto attempt = a.Submit(request);
+      Check(attempt.submitted == slot);
 
-      const auto vote = Deliver(b, 0, sale, samples);
+      const auto vote = Deliver(b, 0, attempt, samples);
       const auto decision = Deliver(a, 1, vote, samples);
-      counter.Apply(decision, order);
+      counter.Apply(decision, request);
 
       const auto heard = Deliver(b, 0, decision, samples);
-      copy.Apply(heard, order);
+      copy.Apply(heard, request);
       Check(Deliver(a, 1, heard, samples).outgoing.empty());
 
-      return counter.sales;
+      return counter.charges;
     };
 
     const auto start = Clock::now();
@@ -135,38 +135,38 @@ void Sell(const std::string& group, Times& times, const CheckoutMetrics* calls, 
       second.samples = samples;
     }
 
-    const auto answer = calls ? calls->Measure(shop::Call::kPaxosSubmit, submit) : submit();
+    const auto answer = calls ? calls->Measure(registry::Call::kPaxosSubmit, submit) : submit();
     times.Stop(start);
-    Check(std::get<size_t>(answer) == slot && copy.sales == slot);
+    Check(std::get<size_t>(answer) == slot && copy.charges == slot);
   }
 
-  Check(first.Load().value().cursor.sequence == kOrders + 2);
-  Check(second.Load().value().cursor.sequence == kOrders + 2);
+  Check(first.Load().value().cursor.sequence == kRequests + 2);
+  Check(second.Load().value().cursor.sequence == kRequests + 2);
 }
 
 void Measure() {
-  auto reader = std::make_shared<shop::Reader>();
-  shop::sdk::MeterProvider provider;
+  auto reader = std::make_shared<registry::Reader>();
+  registry::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
 
   auto meter = provider.GetMeter("org.quorumkit.registry");
   CheckoutMetrics calls(*meter);
-  shop::HostMetrics reporter(*meter);
+  registry::HostMetrics reporter(*meter);
 
   Times off, on, report;
   std::vector<HostSamples> batches;
-  batches.reserve(kGroups * kOrders);
+  batches.reserve(kGroups * kRequests);
 
   // Alternate which run goes first. Keep the group name length fixed
   // so every vote and every packet has the same cost in bytes.
   for (size_t i = 0; i < kGroups; ++i) {
     const auto group = "cost-" + std::to_string(100 + i);
     for (bool enabled : {i % 2 == 0, i % 2 != 0}) {
-      Sell(group, enabled ? on : off, enabled ? &calls : nullptr, batches);
+      Charge(group, enabled ? on : off, enabled ? &calls : nullptr, batches);
     }
   }
 
-  Check(batches.size() == kGroups * kOrders);
+  Check(batches.size() == kGroups * kRequests);
   std::async(std::launch::async, [&] {
     for (const auto& batch : batches) {
       const auto start = Clock::now();

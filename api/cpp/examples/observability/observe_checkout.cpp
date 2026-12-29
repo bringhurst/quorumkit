@@ -25,14 +25,14 @@ namespace {
 namespace abd = quorumkit::abd;
 namespace paxos = quorumkit::paxos;
 using namespace std::chrono_literals;
-using shop::Answer;
-using shop::Call;
-using shop::CheckoutMetrics;
-using shop::Failure;
+using registry::Answer;
+using registry::Call;
+using registry::CheckoutMetrics;
+using registry::Failure;
 
-// Ada loses two replies. Did the name change? Did the order go through?
+// Alice loses two replies. Did the name change? Did the fee go through?
 // Expect two Unknown calls even after we find both results. Each group
-// has just one ticket, so both attempts can use the same order bytes.
+// has just one ticket, so both attempts can use the same request bytes.
 void Check(bool ok) {
   if (!ok) {
     throw std::runtime_error("Unexpected checkout result");
@@ -45,7 +45,7 @@ struct Till {
   std::optional<std::string> sold;
   int balance = 100;
 
-  int Sell(std::string_view name) {
+  int Charge(std::string_view name) {
     if (!sold) {
       sold = name;
       --balance;
@@ -76,12 +76,12 @@ class DoorDisk final : public abd::Store {
   std::optional<abd::Image> saved_;
 };
 
-void Sign(const CheckoutMetrics& shop) {
+void Sign(const CheckoutMetrics& host) {
   DoorDisk disk;
-  const abd::Options options{"sign", 0, 1, 0, "Moon"};
+  const abd::Options options{"sign", 0, 1, 0, "Gale"};
 
   auto write = [&](abd::Register& door, const char* name) {
-    return shop.Measure(Call::kAbdWrite, [&]() -> Answer<abd::WriteReceipt> {
+    return host.Measure(Call::kAbdWrite, [&]() -> Answer<abd::WriteReceipt> {
       try {
         auto step = door.BeginWrite(name);
         return std::get<abd::WriteReceipt>(step.completed.value());
@@ -92,7 +92,7 @@ void Sign(const CheckoutMetrics& shop) {
   };
 
   auto read = [&](abd::Register& door, std::stop_token stop = {}) {
-    return shop.Measure(Call::kAbdRead, [&]() -> Answer<std::string> {
+    return host.Measure(Call::kAbdRead, [&]() -> Answer<std::string> {
       if (stop.stop_requested()) {
         return Failure::kInterrupted;
       }
@@ -122,7 +122,7 @@ void Sign(const CheckoutMetrics& shop) {
   Check(std::get<abd::WriteReceipt>(write(back, "Shirley")).tag.counter == 2);
 }
 
-void Orders(const CheckoutMetrics& shop) {
+void NorthOffice(const CheckoutMetrics& host) {
   using Group = std::unique_ptr<quorumkit_raft_simulation, decltype(&quorumkit_raft_sim_close)>;
   quorumkit_raft_simulation* group;
   Check(quorumkit_raft_sim_open(3, 42, &group) == QUORUMKIT_RAFT_SIM_OK);
@@ -133,22 +133,22 @@ void Orders(const CheckoutMetrics& shop) {
   Check(quorumkit_raft_sim_voter(group, (leader.id + 1) % 3, &other) == QUORUMKIT_RAFT_SIM_OK);
 
   std::array<Till, 3> tills;
-  const std::string order = "Steve";
+  const std::string request = "Steve";
 
-  auto apply = [&](quorumkit_raft_sim_position sale) {
+  auto apply = [&](quorumkit_raft_sim_position entry) {
     bool matched = false;
     quorumkit_raft_sim_command command;
     quorumkit_raft_sim_status status;
 
     while ((status = quorumkit_raft_sim_next(group, &command)) == QUORUMKIT_RAFT_SIM_OK) {
-      Check(command.size == order.size());
+      Check(command.size == request.size());
       const std::string_view name(reinterpret_cast<const char*>(command.data), command.size);
-      Check(name == order);
-      tills.at(command.peer.id).Sell(name);
+      Check(name == request);
+      tills.at(command.peer.id).Charge(name);
 
       const auto position = command.position;
-      if (command.peer.id == leader.id && position.group == sale.group && position.term == sale.term &&
-          position.index == sale.index) {
+      if (command.peer.id == leader.id && position.group == entry.group && position.term == entry.term &&
+          position.index == entry.index) {
         matched = true;
       }
     }
@@ -158,11 +158,11 @@ void Orders(const CheckoutMetrics& shop) {
   };
 
   auto submit = [&](quorumkit_raft_sim_peer peer, uint64_t wait) {
-    return shop.Measure(Call::kRaftSubmit, [&]() -> Answer<int> {
-      quorumkit_raft_sim_position sale{};
-      const auto status = quorumkit_raft_sim_submit(group, peer, reinterpret_cast<const uint8_t*>(order.data()),
-                                                    order.size(), wait, &sale);
-      const bool applied = apply(sale);
+    return host.Measure(Call::kRaftSubmit, [&]() -> Answer<int> {
+      quorumkit_raft_sim_position entry{};
+      const auto status = quorumkit_raft_sim_submit(group, peer, reinterpret_cast<const uint8_t*>(request.data()),
+                                                    request.size(), wait, &entry);
+      const bool applied = apply(entry);
 
       if (status == QUORUMKIT_RAFT_SIM_NOT_LEADER) {
         return Failure::kRefused;
@@ -180,8 +180,8 @@ void Orders(const CheckoutMetrics& shop) {
   Check(std::get<Failure>(submit(leader, 1)) == Failure::kUnknown);
   Check(tills.at(leader.id).balance == 100);
 
-  // A quorum read lets the late sale finish before Ada comes back.
-  auto answer = shop.Measure(Call::kRaftRead, [&]() -> Answer<int> {
+  // A quorum read lets the late charge finish before Alice comes back.
+  auto answer = host.Measure(Call::kRaftRead, [&]() -> Answer<int> {
     Check(quorumkit_raft_sim_read_with_quorum(group, leader, 5000) == QUORUMKIT_RAFT_SIM_OK);
     apply({});
     return tills.at(leader.id).balance;
@@ -190,22 +190,22 @@ void Orders(const CheckoutMetrics& shop) {
   Check(std::get<int>(submit(leader, 5000)) == 99);
 }
 
-void Gifts(const CheckoutMetrics& shop) {
+void SouthOffice(const CheckoutMetrics& host) {
   Till till;
   paxos::MemoryJournal disk;
-  auto peer = paxos::Driver::Create({"gifts", 0, {1, 1, 1}}, disk);
+  auto peer = paxos::Driver::Create({"south", 0, {1, 1, 1}}, disk);
   (void)peer.Prepare();
 
   auto submit = [&](std::chrono::milliseconds left) {
-    return shop.Measure(Call::kPaxosSubmit, [&]() -> Answer<int> {
+    return host.Measure(Call::kPaxosSubmit, [&]() -> Answer<int> {
       if (left <= 0ms) {
         return Failure::kTimeout;
       }
 
       const auto step = peer.Submit("Steve");
-      const auto& sale = step.ready.at(0);
-      Check(sale.slot == step.submitted && sale.command == "Steve");
-      return till.Sell(sale.command.value());
+      const auto& entry = step.ready.at(0);
+      Check(entry.slot == step.submitted && entry.command == "Steve");
+      return till.Charge(entry.command.value());
     });
   };
 
@@ -214,7 +214,7 @@ void Gifts(const CheckoutMetrics& shop) {
   Check(std::get<int>(submit(5s)) == 99);
 
   // A one-voter group applies the marker in this step.
-  auto answer = shop.Measure(Call::kPaxosRead, [&]() -> Answer<int> {
+  auto answer = host.Measure(Call::kPaxosRead, [&]() -> Answer<int> {
     const auto read = peer.BeginReadBarrier();
     Check(read.ready.at(0).barrier == read.started_read.value());
     return till.balance;
@@ -226,18 +226,18 @@ void Gifts(const CheckoutMetrics& shop) {
 
 int main(int argc, char** argv) {
   try {
-    auto reader = std::make_shared<shop::Reader>();
-    shop::sdk::MeterProvider provider;
+    auto reader = std::make_shared<registry::Reader>();
+    registry::sdk::MeterProvider provider;
     provider.AddMetricReader(reader);
     auto meter = provider.GetMeter("org.quorumkit.registry");
 
     // Charge a quarter second per call. The simulation has its own clock.
     CheckoutMetrics::Clock::time_point now;
-    CheckoutMetrics shop(*meter, [&] { return now += 250ms; });
+    CheckoutMetrics host(*meter, [&] { return now += 250ms; });
 
-    Sign(shop);
-    Orders(shop);
-    Gifts(shop);
+    Sign(host);
+    NorthOffice(host);
+    SouthOffice(host);
 
     if (argc == 2) {
       reader->Check(argv[1]);

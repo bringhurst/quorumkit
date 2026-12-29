@@ -142,13 +142,13 @@ final class RegistryTelemetry {
   }
 
   /// Trace one attempt in the caller's current context. Use a fixed name such as `registry.charge`.
-  /// Leave order contents, results and exception messages out of the trace.
+  /// Leave request contents, results and exception messages out of the trace.
   <T> T trace(String operation, Call<T> call) throws InterruptedException {
     var span = tracer.spanBuilder(operation).startSpan();
     try (var scope = span.makeCurrent()) {
       return call.run();
     } catch (InterruptedException | RuntimeException failure) {
-      // A failed wait can still leave a committed order. Pass the original exception to the caller.
+      // A failed wait can still leave a committed fee. Pass the original exception to the caller.
       span.setAttribute("error.type", failure.getClass().getName());
       span.setStatus(StatusCode.ERROR);
       throw failure;
