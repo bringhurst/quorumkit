@@ -493,9 +493,9 @@ proof connects its rules to the caller's contract.
   Call the application before releasing a reply. Use `tests/test_peer.py`
   to deliver B's old answer after A reopens. Run `test_grow_to_four_and_shrink_to_one`
   to see why two votes cannot remove D from a group of four.
-- `api/python/examples/voters.py` gives the C, C++, Java, Python and
-  Rust voters temporary keys and separate logs. Keep the launcher out
-  of the packet path. After printing the local sign, keep serving until
+- Show the three commands that start the voters in each language guide.
+  Use `tests/interop/raft/voters.py` only in tests. It gives each voter
+  a key and a separate log. After printing the local sign, keep serving until
   the run file goes away. Check the guides against a moved SDK with
   both braft and TLS. Pass the installed Java SDK and the `tests/install`
   build directory to `tests/interop/raft/test.sh` for all ten groups

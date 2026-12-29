@@ -33,7 +33,7 @@ export CARGO_TARGET_DIR="${work}/target"
 
 ../../tests/install/guide.sh rust "${work}"
 if [[ -f "${peer}" && -f "${library}/libquorumkit_transport.${suffix}" ]]; then
-  cp ../python/examples/voters.py "${work}"
+  cp ../../tests/interop/raft/voters.py "${work}"
 fi
 
 cargo fmt --check

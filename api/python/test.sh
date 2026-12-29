@@ -18,7 +18,7 @@ python="${work}/shop/bin/python"
 
 "${python}" -I -m pip wheel --no-deps --wheel-dir "${work}" .
 "${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
-cp examples/*.py tests/test_*.py "${work}"
+cp examples/*.py tests/test_*.py ../../tests/interop/raft/voters.py "${work}"
 
 ../../tests/install/guide.sh python "${work}"
 

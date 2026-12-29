@@ -63,7 +63,7 @@ check_processes() {
   [[ -s "${WORK_DIR}/expected" ]]
 
   echo 'Running three JVMs over TLS'
-  python3 -I -Werror ../python/examples/voters.py java --enable-native-access=ALL-UNNAMED \
+  python3 -I -Werror ../../tests/interop/raft/voters.py java --enable-native-access=ALL-UNNAMED \
     "-Djava.library.path=${LIBRARY}" -cp "${JAR}" "${source}" > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }

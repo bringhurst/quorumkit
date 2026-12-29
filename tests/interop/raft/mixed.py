@@ -34,7 +34,7 @@ async def main(sdk: Path, consumer: Path) -> None:
             async with asyncio.timeout(30):
                 names = await run(programs, root)
 
-            assert names == {peer: "Steve" for peer in PEERS}, names
+            assert names == {peer: f"{peer}: Steve" for peer in PEERS}, names
             for peer in PEERS:
                 assert (root / f"log-{peer}/quorumkit/identity.v1").is_file()
 

@@ -18,10 +18,10 @@ clock and a copy of the sign. They all go down if the machine loses power.
 
 ## Follow one packet
 
-The [launcher][launcher] makes a key and a certificate for each voter.
-It gives each process four arguments: a name (`a`, `b` or `c`), a log
-directory, a TLS directory and a run file. The voters talk directly
-over loopback. You can run a different language at each address.
+Each guide shows how to make three keys and start the voters. Give each
+process four arguments: a name (`a`, `b` or `c`), a log directory, a TLS
+directory and the `running` file. The voters talk directly over loopback.
+You can run a different language at each address.
 
 1. A opens a connection to B's address. Each checks the other's certificate
    against its roster. Both check the [TLS group][policy] before sending data.
@@ -32,8 +32,9 @@ over loopback. You can run a different language at each address.
 4. The reply travels back on the same connection. A checks the group, both
    names and the call number. A late answer to a finished call has no effect.
 
-The launcher can read all the temporary keys. Use these keys only for this
-run. On separate hosts, generate each key on its own host.
+The three processes run under one account with access to all three keys.
+Use these keys only for this run. On separate hosts, generate each key
+on its own host.
 
 ## Connect a voter over TLS
 
@@ -129,16 +130,14 @@ leader's opening entry at 20 and Ada's order at 21.
 
 A can commit with B's reply. B still needs to learn that the entry
 committed. C may need both the entry and the commit. Keep serving
-messages after reporting the local name. When the launcher has all three
-names, it removes the run file. The voters close their listeners and exit.
-The launcher checks each exit status and prints the names in voter order.
+messages after reporting the local name. Wait for `a: Steve`, `b: Steve`
+and `c: Steve` in any order. Remove `"$shop/running"` to stop the voters.
+The file controls shutdown. All Raft messages go over TLS.
 
-A failed process or a 30-second timeout ends the run. The launcher
-removes the temporary logs. For a repeatable power cut and restart,
+For a repeatable power cut and restart,
 [lose the leader on a virtual clock](../java/lost-leader.md). To keep
 a directory between runs, [reopen a voter](../java/restart.md).
 
-[launcher]: https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/voters.py
 [grow]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/grow.py
 [records]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/records.py
 [tls]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/link.cpp

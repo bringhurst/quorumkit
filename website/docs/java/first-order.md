@@ -3,6 +3,9 @@ sidebar_label: Java
 description: Run one Raft voter in memory, then start three JVMs and check what each one applied.
 ---
 
+import VoterKeys from '@site/src/components/VoterKeys.mdx'
+import StopVoters from '@site/src/components/StopVoters.mdx'
+
 # Java: Rename the Moon with Raft
 
 Ada pays to rename the Moon *Steve*. What name goes on her receipt?
@@ -111,7 +114,8 @@ void main(String[] args) throws Exception {
       index = replica.status().appliedIndex();
     }
 
-    IO.println(replica.readLocal());
+    IO.println(args[0] + ": " + replica.readLocal());
+
     while (Files.exists(running)) {
       Thread.sleep(Duration.ofMillis(50));
     }
@@ -120,12 +124,19 @@ void main(String[] args) throws Exception {
 ```
 
 Install Boost 1.83 or newer, OpenSSL 3.5 or newer with its command line
-tools and Python 3.11 or newer. Run this from `api/java/`:
+tools. Build the transport in `api/java/`. Keep the `moon` command from
+the first example in this shell.
 
 ```sh
 ./gradlew build -Ptransport=true
-python3 ../python/examples/voters.py java --enable-native-access=ALL-UNNAMED \
-  -Djava.library.path=build/native -cp build/libs/quorumkit-all.jar MoonPeer.java
+```
+
+<VoterKeys />
+
+```sh
+moon MoonPeer.java a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+moon MoonPeer.java b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+moon MoonPeer.java c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text
@@ -134,17 +145,13 @@ b: Steve
 c: Steve
 ```
 
-The [launcher](../raft/processes.md) passes the voter name, log directory,
-TLS directory and run file in that order. It creates temporary keys for
-this run. The JVMs talk directly to one another over TLS. They share
-one machine and lose power together.
-
 The first wait gives the group time to elect a leader and apply its
 opening entry. The leader submits *Steve*. Two voters can commit the
 sale. The third may hear about it on the next heartbeat. Each cashier
 checks its own sign with `readLocal()`. The replica keeps serving while
-the main thread waits. After all three reports, the launcher removes
-the run file. Each replica closes its listener on the way out.
+the main thread waits.
+
+<StopVoters />
 
 For separate hosts, [enroll each voter](../how-to/build-and-test.md#connect-two-peers-over-tls)
 under its Raft name. Keep its private key on that host. A listener

@@ -4,6 +4,8 @@ description: Run one Raft voter in a Python simulation and three voters in separ
 ---
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
+import VoterKeys from '@site/src/components/VoterKeys.mdx'
+import StopVoters from '@site/src/components/StopVoters.mdx'
 
 # Python: Rename the Moon with Raft
 
@@ -102,6 +104,10 @@ with raft.Peer(
 
     proposed = False
     while sign.name == "Moon":
+        # A failed start can leave this voter waiting for a majority.
+        if not Path(running).exists():
+            raise SystemExit("stopped before the rename")
+
         status = peer.status
         if status.leader_ready and not proposed:
             peer.propose(status.term, b"Steve")
@@ -109,18 +115,18 @@ with raft.Peer(
 
         peer.step()
 
-    print(sign.name, flush=True)
+    print(f"{local}: {sign.name}", flush=True)
+
     while Path(running).exists():
         peer.step(50)
 ```
 
-The [launcher](./processes.md) starts three processes on one machine.
-It gives each voter a name, log directory, TLS directory and run file.
-A power failure stops all three.
+<VoterKeys />
 
 ```sh
-build/shop/bin/python api/python/examples/voters.py \
-  build/shop/bin/python -I api/python/examples/peer.py
+build/shop/bin/python -I api/python/examples/peer.py a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+build/shop/bin/python -I api/python/examples/peer.py b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+build/shop/bin/python -I api/python/examples/peer.py c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text
@@ -132,8 +138,9 @@ c: Steve
 `peer.step()` waits for a message or a Raft timer. The leader needs
 a second voter to commit the change. Each `Peer` calls `sign.rename`
 when it learns the order committed. `step(50)` lets the voter check for
-shutdown every 50 ms. The launcher removes the run file when it has all
-three names. Leaving the `with` block closes the listener and log.
+shutdown every 50 ms. Leaving the `with` block closes the listener and log.
+
+<StopVoters />
 
 ## Add a fourth voter
 
