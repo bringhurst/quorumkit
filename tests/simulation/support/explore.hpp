@@ -10,7 +10,7 @@
 
 namespace quorumkit::simulation {
 
-// Which message first lets Charlie see an older name? Visit every state
+// Which message first lets Carol see an older name? Visit every state
 // one event away before taking a second step. A parent link then gives a
 // shortest path to the first bad state in this graph. Each edge costs one.
 struct Result {

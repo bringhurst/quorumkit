@@ -5,14 +5,17 @@ description: Try a Hilbert curve on a spiking neural network. When can a Multi-P
 
 # Hilbert-Paxos
 
-Hilbert-Paxos is a thought experiment. Give [Multi-Paxos](../paxos.md#who-goes-first)
+The Registry's research office has been asked to predict when a goose
+will leave the ferry. So far the office has one neuron.
+
+**Hilbert-Paxos is a thought experiment.** Give [Multi-Paxos](../paxos.md#who-goes-first)
 one slot per tick of a spiking neural network. Can a Hilbert curve keep
-similar inputs close together in storage?
+similar inputs close together in storage? Try the next two ticks on paper.
 
 ## Can we put spikes in Hilbert order?
 
 A spike arrives for tick 45. The inbox for tick 44 is empty. All three
-replicas would happily vote to record silence at 44. Should we let them?
+replicas are ready to vote for silence at 44. Should we let them?
 
 ## Give each axon an axis
 
@@ -128,5 +131,8 @@ in the table changes?
 
 None. We're still missing 41. Deliver it twice. Now the first gap for
 patch 13 is 43. Both sums come to 46, so we can finish tick 45.
-Check the replay against the run with one log. You should see one
-spike at 44 and a voltage of −1 after 45.
+Trace the two ticks again. You should get one spike at 44 and a voltage
+of −1 after 45, just as you did with one log.
+
+The empty inbox told us nothing about tick 41 at patch 13. Try the
+same question with [an empty tray at the printer](../termination.md).

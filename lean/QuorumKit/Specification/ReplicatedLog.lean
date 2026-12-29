@@ -1,8 +1,8 @@
 /-!
 # What can two readers see at the same position?
 
-One reader sees [Moon, Steve]. Another sees [Moon, Steve, Ada].
-The first list is a prefix of the second. Now try [Moon, Shirley].
+One reader sees [Dave, Steve]. Another sees [Dave, Steve, Shirley].
+The first list is a prefix of the second. Now try [Dave, Shirley].
 The readers disagree at the second position. Neither list can extend
 the other.
 

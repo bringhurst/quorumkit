@@ -2,7 +2,7 @@
 # Did two learners announce the same winner?
 
 Record the proposals for one drawing and what correct learners
-announced. Bo can hear the same news twice. If he announces twice,
+announced. Bob can hear the same news twice. If he announces twice,
 point to his learner ID. The host identifies correct learners.
 -/
 

@@ -1,8 +1,8 @@
 /-!
 # Did two readers see different sales?
 
-Ada brings seven records. Bo brings six. Stop comparing at the end
-of Bo's list. A short list can agree with every entry it covers.
+Alice brings seven records. Bob brings six. Stop comparing at the end
+of Bob's list. A short list can agree with every entry it covers.
 Ask the service for a read barrier before claiming freshness.
 -/
 
