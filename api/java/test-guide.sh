@@ -216,6 +216,7 @@ main() {
     fi
   fi
 
+  check ../storage/sharding Route
   check lost-leader Crash
   check two-tills Tills
   check sign Sign
