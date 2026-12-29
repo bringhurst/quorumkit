@@ -20,6 +20,13 @@ add_test(NAME election_replay COMMAND "${CMAKE_COMMAND}"
   "-DELECTION=$<TARGET_FILE:election>" "-DCHECKER=$<TARGET_FILE:quorumkit-check-log>"
   -P "${CMAKE_CURRENT_SOURCE_DIR}/check_election.cmake")
 
+add_executable(lost_reply ../api/cpp/examples/history/lost_reply.cpp)
+target_compile_options(lost_reply PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(lost_reply PRIVATE QuorumKit::History)
+add_test(NAME lost_reply_replay COMMAND "${CMAKE_COMMAND}"
+  "-DHOST=$<TARGET_FILE:lost_reply>" "-DCHECKER=$<TARGET_FILE:quorumkit-check-history>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/check_lost_reply.cmake")
+
 add_executable(history_c c/history/log.c)
 target_compile_features(history_c PRIVATE c_std_11)
 target_compile_options(history_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
