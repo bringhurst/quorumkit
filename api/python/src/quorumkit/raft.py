@@ -11,6 +11,7 @@ See Ongaro's thesis, sections 3.6 and 6.4.
 from __future__ import annotations
 
 import copy
+import ctypes
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Generic, Self, TypeVar
@@ -208,6 +209,16 @@ class Simulation(SimulationSession, Generic[S, C, R]):
             peer = _raft.Peer()
             self._run(_raft.wait_for_leader, _timeout(timeout_ms), peer)
             return Leader(self, peer)
+
+    @property
+    def packets_in_flight(self) -> int:
+        """Count queued requests and replies, even after the sender crashes."""
+        with self._call():
+            packets = ctypes.c_uint64()
+            if _raft.in_flight(self._handle, packets) != _raft.OK:
+                raise RuntimeError("Could not count packets in flight")
+
+            return packets.value
 
     def voter(self, number: int) -> Voter[S, C, R]:
         """Find a running voter by number, starting at zero."""

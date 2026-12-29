@@ -64,6 +64,10 @@ next_command = _lib.quorumkit_raft_sim_next
 next_command.argtypes = [Handle, ctypes.POINTER(Command)]
 next_command.restype = ctypes.c_int
 
+in_flight = _lib.quorumkit_raft_sim_in_flight
+in_flight.argtypes = [Handle, ctypes.POINTER(_word)]
+in_flight.restype = ctypes.c_int
+
 wait_for_leader = _lib.quorumkit_raft_sim_wait_for_leader
 wait_for_leader.argtypes = [Handle, _word, ctypes.POINTER(Peer)]
 wait_for_leader.restype = ctypes.c_int
