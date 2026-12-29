@@ -94,7 +94,7 @@ std::optional<CopyId> ReadCopy(Reader& in, Peer from, Ballot ballot) {
 }
 
 // A partial reply must name a later vote. That vote may be the only
-// evidence for a chosen order. Never treat a short page as the end.
+// record of a chosen command. Never treat a short page as the end.
 void ReadPromise(Reader& in, Message& message, Peer from, bool compact) {
   if (!compact) {
     if (message.kind == Kind::kVotePage) {
@@ -131,7 +131,7 @@ bool ValidGeneration(std::string_view format, uint64_t number, const Checkpoint&
 
 }  // namespace
 
-// B promised ballot six while the till was on its way. Store the till
+// B promised ballot six while a checkpoint was in flight. Install it
 // and B's latest promise in one record. A torn field stops recovery.
 std::string EncodeGeneration(const Group& options, std::string_view format, uint64_t number,
                              const Checkpoint& checkpoint, const Disk& disk) {

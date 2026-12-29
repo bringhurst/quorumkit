@@ -10,7 +10,7 @@
 namespace quorumkit::paxos {
 namespace {
 
-// A read of an empty till takes one request and one empty reply. All
+// A read of an empty checkpoint takes one request and one empty reply. All
 // other pages have a fixed size except the last. Check the offset before
 // subtracting it from the length.
 bool Valid(CopyId id) {

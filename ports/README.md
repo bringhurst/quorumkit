@@ -48,7 +48,7 @@ shared libraries together and keep the notices in
 ## Choose a feature
 
 The default package includes the C and C++ APIs for ABD, Paxos and Raft.
-Run [the Paxos shop](../api/cpp/examples/paxos/shop.cpp) with an in-memory
+Run [the Paxos takeover](../api/cpp/examples/paxos/takeover.cpp) with an in-memory
 journal. Give each [durable voter](../website/docs/paxos/power.md) its
 own directory.
 

@@ -10,7 +10,7 @@
 namespace quorumkit::paxos::test {
 
 // If we add a disk write to the driver, should the next client suddenly
-// pick a different till? Give the workload, network and disks separate
+// pick a different desk? Give the workload, network and disks separate
 // streams. Only the recorder constructs them. A replay reads each draw,
 // including the choice to leave the power on during a save.
 class Workload {
@@ -53,12 +53,13 @@ class Workload {
   bool Lose() { return Pick("loss", 6, network_) == 0; }
   uint64_t Cut() { return Pick("cut", 16, disk_); }
 
-  std::string Order() {
+  std::string Command() {
     if (!journal_.Recording()) {
       return journal_.TakeBytes("order ");
     }
 
-    auto command = "order" + std::to_string(++orders_);
+    // Give each request distinct bytes. The replay stores them under the order tag.
+    auto command = "file-" + std::to_string(++requests_);
     journal_.Expect("order " + Hex(command));
     return command;
   }
@@ -86,7 +87,7 @@ class Workload {
   Stream network_;
   Stream disk_;
   uint64_t tick_ = 0;
-  uint64_t orders_ = 0;
+  uint64_t requests_ = 0;
 };
 
 }  // namespace quorumkit::paxos::test

@@ -15,8 +15,8 @@
 
 namespace quorumkit::paxos {
 
-// Can the shop sell the next name before the first receipt arrives? Start
-// one ballot with Prepare(), then Submit() several orders. Replicas can
+// Can Alice file a second correction before the first reply arrives? Start
+// one ballot with Prepare(), then Submit() several commands. Replicas can
 // learn them in any order. Each Step releases a consecutive prefix.
 using Peer = uint64_t;
 using Slot = uint64_t;
@@ -119,7 +119,7 @@ struct Decision {
   std::optional<ReadBarrier> barrier = std::nullopt;
 };
 
-// All orders through cut have run. Include their receipts in state.
+// All commands through cut have run. Include their receipts in state.
 struct Checkpoint {
   Slot cut = 0;
   std::string state;

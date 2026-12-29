@@ -299,7 +299,7 @@ class Driver::State {
     return slot;
   }
 
-  // C can vote while the host copies its till. Use C's current disk
+  // C can vote while the host copies its checkpoint. Use C's current disk
   // at publication. Erase the old votes only after Save.
   void Install(Checkpoint copy) {
     log_.Install(copy, disk_);
@@ -355,7 +355,7 @@ class Driver::State {
     Send(step, peer, pages_->Read(ballot, 0).value());
   }
 
-  // A cashier who missed more than a window needs a newer checkpoint
+  // A voter that missed more than a window needs a newer checkpoint
   // before it can vote or hold a decision that far ahead.
   bool OpenSlot(Slot slot) const { return checkpoint_.Cut() < slot && slot <= LastOpenSlot(checkpoint_.Cut()); }
 
@@ -428,7 +428,7 @@ class Driver::State {
   }
 
   // A learner needs decisions. Sending the local votes here could
-  // turn an unchosen sale into a receipt. Stop at the first open slot.
+  // turn an unchosen command into a receipt. Stop at the first open slot.
   void Repair(Step& step, Peer learner, Slot first, Slot last) {
     if (first <= checkpoint_.Cut()) {
       // Share one pin across learners. Keep serving it through later
@@ -482,7 +482,7 @@ class Driver::State {
       return step;
     }
 
-    // Late decisions can advance our own till during the download. Only
+    // Late decisions can advance our local state during the download. Only
     // ask the host to restore a state ahead of its current position.
     download_.reset();
     if (copy->cut > checkpoint_.Cut()) {

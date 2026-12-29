@@ -24,7 +24,7 @@ Writer Begin(const Group& group, Revision revision, size_t count, Ballot ballot)
   }
 
   Writer out;
-  out.Count(0);  // Fill in the length once we know the size of each order.
+  out.Count(0);  // Fill in the length once we know the size of each command.
   Header(out, group, kVersion);
   out.Bytes(group.Format());
   out.Long(revision.base);

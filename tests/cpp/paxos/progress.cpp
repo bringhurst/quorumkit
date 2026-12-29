@@ -10,26 +10,26 @@ namespace {
 
 // C missed three consecutive decisions. A has heard back about every
 // other slot. Should the next retry depend on the price of the first
-// hundred sales? Account for every packet, including the destination.
+// hundred corrections? Account for every packet, including the destination.
 void Gap() {
-  const Options first{"moon", 0, {3, 2, 2}};
-  const Options last{"moon", 2, first.quorum};
+  const Options first{"file", 0, {3, 2, 2}};
+  const Options last{"file", 2, first.quorum};
   Notebook left, middle, right;
   auto a = Driver::Create(first, left);
-  auto b = Driver::Create({"moon", 1, first.quorum}, middle);
+  auto b = Driver::Create({"file", 1, first.quorum}, middle);
   const auto report = b.Receive(0, To(a.Prepare(), 1));
   (void)a.Receive(1, To(report, 0));
 
   {
     auto c = Driver::Create(last, right);
     for (Slot slot = 1; slot <= 300; ++slot) {
-      const auto order = a.Submit(std::to_string(slot));
-      const auto vote = b.Receive(0, To(order, 1));
-      const auto sale = a.Receive(1, To(vote, 0));
-      const auto received = b.Receive(0, To(sale, 1));
+      const auto proposal = a.Submit(std::to_string(slot));
+      const auto vote = b.Receive(0, To(proposal, 1));
+      const auto decision = a.Receive(1, To(vote, 0));
+      const auto received = b.Receive(0, To(decision, 1));
       (void)a.Receive(1, To(received, 0));
       if (slot < 100 || slot > 102) {
-        const auto reply = c.Receive(0, To(sale, 2));
+        const auto reply = c.Receive(0, To(decision, 2));
         (void)a.Receive(2, To(reply, 0));
       }
     }
@@ -40,8 +40,8 @@ void Gap() {
     for (size_t i = 0; i < 3; ++i) {
       const auto& packet = retry.outgoing.at(i);
       assert(packet.to == 2);
-      const auto sale = DecodeMessage(last, 0, packet.bytes).value();
-      assert(sale.kind == Kind::kDecision && sale.slot == 100 + i);
+      const auto decision = DecodeMessage(last, 0, packet.bytes).value();
+      assert(decision.kind == Kind::kDecision && decision.slot == 100 + i);
     }
 
     const auto firstReply = c.Receive(0, To(retry, 2));
@@ -77,28 +77,28 @@ void Gap() {
 // decision cannot take the place of a vote. Once C votes, even B needs
 // to hear that Steve won. A late vote cannot acknowledge the decision.
 void Evidence() {
-  const Options first{"moon", 0, {3, 1, 3}, "name/1"};
-  const Options second{"moon", 1, first.quorum, "name/1"};
-  const Options third{"moon", 2, first.quorum, "name/1"};
+  const Options first{"file", 0, {3, 1, 3}, "name/1"};
+  const Options second{"file", 1, first.quorum, "name/1"};
+  const Options third{"file", 2, first.quorum, "name/1"};
   Notebook left, middle, right;
   auto a = Driver::Create(first, left);
   auto b = Driver::Create(second, middle);
   auto c = Driver::Create(third, right);
   (void)a.Prepare();
-  const auto order = a.Submit("Steve");
-  const auto vote = b.Receive(0, To(order, 1));
+  const auto proposal = a.Submit("Steve");
+  const auto vote = b.Receive(0, To(proposal, 1));
   assert(a.Receive(1, To(vote, 0)).ready.empty());
   const auto early = EncodeMessage(third, {Kind::kReceived, 1, 1}, "name/1");
   assert(a.Receive(2, early).ready.empty());
   const auto retry = a.Retry();
-  assert(retry.outgoing.size() == 1 && To(retry, 2) == To(order, 2));
+  assert(retry.outgoing.size() == 1 && To(retry, 2) == To(proposal, 2));
 
   const auto other = c.Receive(0, To(retry, 2));
-  const auto sold = a.Receive(2, To(other, 0));
-  assert(sold.ready.at(0).command == "Steve");
+  const auto chosen = a.Receive(2, To(other, 0));
+  assert(chosen.ready.at(0).command == "Steve");
   (void)a.Receive(1, To(vote, 0));
   assert(a.Retry().outgoing.size() == 2);
-  const auto seen = b.Receive(0, To(sold, 1));
+  const auto seen = b.Receive(0, To(chosen, 1));
   assert(!DecodeMessage(third, 1, To(seen, 0), "name/1"));
   assert(a.Receive(2, To(seen, 0)).outgoing.empty());
   assert(a.Retry().outgoing.size() == 2);
@@ -122,11 +122,11 @@ void Evidence() {
 // format names. The byte limit should end each batch before the slot limit.
 void Budget() {
   const Options first{std::string(kMaxGroupBytes, 'g'), 0, {64, 1, 64}, std::string(kMaxFormatBytes, 'f')};
-  constexpr Slot kOrders = 31;
+  constexpr Slot kCommands = 31;
   Notebook disk;
   auto leader = Driver::Create(first, disk);
   (void)leader.Prepare();
-  for (Slot slot = 1; slot <= kOrders; ++slot) {
+  for (Slot slot = 1; slot <= kCommands; ++slot) {
     (void)leader.Submit(std::string(kMaxCommandBytes, 's'));
   }
 
@@ -158,7 +158,7 @@ void Budget() {
     }
     step = leader.Retry();
   }
-  assert(next == kOrders + 1);
+  assert(next == kCommands + 1);
 }
 
 }  // namespace

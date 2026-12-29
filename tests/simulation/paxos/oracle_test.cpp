@@ -15,7 +15,7 @@ namespace {
 
 // Can the driver and the checker make the same mistake? Spell out the
 // record for peer zero of group g. Both votes belong to ballot one.
-// Steve occupies slot one. An empty order occupies slot two.
+// Steve occupies slot one. An empty command occupies slot two.
 constexpr char kImage[] =
     "\0\0\0\012PaxosDisk2"
     "\0\0\0\1g"
@@ -57,10 +57,10 @@ void GoldenImage() {
   assert(disk.accepted.at(2).value.command == "");
 
   Notebook saved;
-  auto shop = Driver::Create(kOptions, saved);
-  (void)shop.Prepare();
-  (void)shop.Submit("Steve");
-  (void)shop.Submit("");
+  auto desk = Driver::Create(kOptions, saved);
+  (void)desk.Prepare();
+  (void)desk.Submit("Steve");
+  (void)desk.Submit("");
   const auto replayed = Reference::Recover(kOptions, *saved.image);
   assert(replayed.generation == disk.generation && replayed.promised == disk.promised);
   assert(replayed.accepted == disk.accepted);
@@ -111,7 +111,7 @@ void CountTheWrongPeers() {
   Reject("Wrong number of voting sets", [&] { Reference::Recover(fewer, *disk.image); });
 
   Oracle oracle;
-  oracle.Offered("Ada");
+  oracle.Offered("Alice");
   oracle.Saved(a, *disk.image);
   const auto prepare = leader.Prepare();
   oracle.Saved(a, *disk.image);
@@ -137,25 +137,25 @@ void CountTheWrongPeers() {
     }
   }
 
-  const auto order = leader.Submit("Ada");
+  const auto proposal = leader.Submit("Alice");
   Reject("Proposal before a prepare quorum", [&] { partial.Saved(a, *disk.image); });
   oracle.Saved(a, *disk.image);
 
   // A sees votes from B and C. No column has voted yet. Let D save
-  // its vote and hide the reply from the observer until A announces Ada.
+  // its vote and hide the reply from the observer until A announces Alice.
   for (Peer peer : {1, 2, 3}) {
     auto group = a;
     group.peer = peer;
     auto& book = books[peer];
     auto voter = Driver::Reopen(group, book);
-    const auto vote = voter.Receive(0, To(order, peer));
+    const auto vote = voter.Receive(0, To(proposal, peer));
     oracle.Saved(group, *book.image);
     oracle.Sent(group, vote.outgoing.at(0));
 
     const auto& bytes = To(vote, 0);
     const auto step = leader.Receive(peer, bytes);
     if (peer == 3) {
-      assert(oracle.Choice(1).command == "Ada");
+      assert(oracle.Choice(1).command == "Alice");
       Reject("Decision before enough replies", [&] { oracle.Sent(a, step.outgoing.at(0)); });
       oracle.Received(a, peer, bytes);
       oracle.Sent(a, step.outgoing.at(0));
@@ -163,7 +163,7 @@ void CountTheWrongPeers() {
     } else {
       assert(step.outgoing.empty() && step.ready.empty());
       oracle.Received(a, peer, bytes);
-      Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", {1, "Ada"}, 0); });
+      Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", {1, "Alice"}, 0); });
     }
   }
 }
@@ -171,9 +171,9 @@ void CountTheWrongPeers() {
 // The network may drop every packet. Check each one as it leaves the
 // driver. Hide one save or delivery from the observer, then restore it.
 void SendBeforeSaving() {
-  const Options a{"moon", 0, {4, 2, 3}};
-  const Options b{"moon", 1, a.quorum};
-  const Options c{"moon", 2, a.quorum};
+  const Options a{"file", 0, {4, 2, 3}};
+  const Options b{"file", 1, a.quorum};
+  const Options c{"file", 2, a.quorum};
   Notebook first, second, third;
   auto leader = Driver::Create(a, first);
   auto left = Driver::Create(b, second);
@@ -201,11 +201,11 @@ void SendBeforeSaving() {
   oracle.Sent(b, reply);
   Reject("Reply sent to the wrong owner", [&] { oracle.Sent(b, {2, reply.bytes}); });
 
-  // Sending a promise gives A no evidence until the reply arrives.
+  // A cannot count the promise until the reply arrives.
   assert(leader.Receive(1, reply.bytes).outgoing.empty());
   oracle.Offered("Steve");
-  const auto sale = leader.Submit("Steve");
-  const Packet accept{1, To(sale, 1)};
+  const auto submitted = leader.Submit("Steve");
+  const Packet accept{1, To(submitted, 1)};
   auto lost = oracle;
   Reject("Proposal before a prepare quorum", [&] { lost.Saved(a, *first.image); });
   oracle.Received(a, 1, reply.bytes);
@@ -223,8 +223,8 @@ void SendBeforeSaving() {
   oracle.Saved(b, *second.image);
   oracle.Sent(b, answer);
 
-  oracle.Sent(a, {2, To(sale, 2)});
-  const auto other = right.Receive(0, To(sale, 2));
+  oracle.Sent(a, {2, To(submitted, 2)});
+  const auto other = right.Receive(0, To(submitted, 2));
   oracle.Saved(c, *third.image);
   oracle.Sent(c, other.outgoing.at(0));
   assert(oracle.Choice(1).command == "Steve");
@@ -241,13 +241,13 @@ void SendBeforeSaving() {
   Reject("Decision before enough replies", [&] { oracle.Sent(a, decision); });
   oracle.Received(a, 2, To(other, 0));
   oracle.Sent(a, decision);
-  oracle.Delivered("moon", result.ready.at(0), 0);
+  oracle.Delivered("file", result.ready.at(0), 0);
 
   wrong = decision;
   wrong.bytes.back() = 'a';
   Reject("Decision changed the proposal", [&] { oracle.Sent(a, wrong); });
 
-  // The same order wins again in ballot five. Deliver C's old answer
+  // The same command wins again in ballot five. Deliver C's old answer
   // after C has replaced its vote. Only the new answer counts here.
   const auto next = leader.Prepare();
   oracle.Saved(a, *first.image);
@@ -278,12 +278,12 @@ void SendBeforeSaving() {
 
 void ReadTickets() {
   Notebook disk;
-  auto shop = Driver::Create(kOptions, disk);
+  auto desk = Driver::Create(kOptions, disk);
   Oracle oracle;
   oracle.Saved(kOptions, *disk.image);
-  (void)shop.Prepare();
+  (void)desk.Prepare();
   oracle.Saved(kOptions, *disk.image);
-  const auto marker = shop.BeginReadBarrier();
+  const auto marker = desk.BeginReadBarrier();
   Reject("Marker without a read", [&] { oracle.Saved(kOptions, disk.image.value()); });
 
   const auto ticket = oracle.Read(kOptions);
@@ -301,12 +301,12 @@ void ReadTickets() {
   Reject("Wrong ticket finished a read", [&] { oracle.Delivered("g", delivered, 0); });
 }
 
-// B knows that Ada won. Withhold B's vote from the observer, then
+// B knows that Alice won. Withhold B's vote from the observer, then
 // claim to have a checkpoint through slot one. Can the observer tell?
 void CloseWithoutAChoice() {
-  const Options a{"moon", 0, {3, 2, 2}, "till/1"};
-  const Options b{"moon", 1, a.quorum, "till/1"};
-  const Options c{"moon", 2, a.quorum, "till/1"};
+  const Options a{"file", 0, {3, 2, 2}, "till/1"};
+  const Options b{"file", 1, a.quorum, "till/1"};
+  const Options c{"file", 2, a.quorum, "till/1"};
   Oracle oracle;
   Notebook first, second, third;
   auto leader = Driver::Create(a, first);
@@ -323,19 +323,19 @@ void CloseWithoutAChoice() {
   oracle.Received(a, 1, To(reply, 0));
   (void)leader.Receive(1, To(reply, 0));
 
-  oracle.Offered("Ada");
-  const auto sale = leader.Submit("Ada");
+  oracle.Offered("Alice");
+  const auto submitted = leader.Submit("Alice");
   oracle.Saved(a, *first.image);
-  const auto receipt = voter.Receive(0, To(sale, 1));
+  const auto receipt = voter.Receive(0, To(submitted, 1));
   (void)leader.Receive(1, To(receipt, 0));
-  leader.SaveCheckpoint({1, "Ada"});
+  leader.SaveCheckpoint({1, "Alice"});
   Reject("Checkpoint skipped an unchosen slot", [&] { oracle.Saved(a, *first.image); });
   oracle.Saved(b, *second.image);
   oracle.Saved(a, *first.image);
   Reject("Disk skipped or repeated a generation", [&] { oracle.Saved(a, *first.image); });
 
   auto damaged = *first.image;
-  damaged.base[damaged.base.find("Ada")] = 'E';
+  damaged.base[damaged.base.find("Alice")] = 'E';
   Reject("Wrong generation checksum", [&] { Reference::Recover(a, damaged); });
   const auto takeover = next.Prepare();
   oracle.Saved(c, *third.image);
@@ -347,20 +347,20 @@ void CloseWithoutAChoice() {
   oracle.Received(c, 0, To(offer, 2));
 
   // Show C an empty promise in place of the genuine one. C tries to
-  // sell the same drawing. Its first vote already breaks the cut rule.
+  // reuse slot one. Its first vote already breaks the cut rule.
   Notebook blank;
   auto forgetful = Driver::Create(a, blank);
   const auto empty = forgetful.Receive(2, To(takeover, 0));
   (void)next.Receive(0, To(empty, 2));
-  oracle.Offered("Bo");
-  assert(next.Submit("Bo").submitted == 1);
+  oracle.Offered("Bob");
+  assert(next.Submit("Bob").submitted == 1);
   Reject("Proposal before installing the greatest cut", [&] { oracle.Saved(c, *third.image); });
 }
 
 void ForgetAChoice() {
   std::vector<Journal::Contents> writes;
   Notebook disk;
-  auto shop = Driver::Create(kOptions, disk);
+  auto desk = Driver::Create(kOptions, disk);
   Oracle oracle;
   oracle.Saved(kOptions, *disk.image);
 
@@ -369,20 +369,20 @@ void ForgetAChoice() {
     writes.push_back(*disk.image);
   };
 
-  (void)shop.Prepare();
-  const auto sale = shop.Submit("Steve");
-  (void)shop.Prepare();
+  (void)desk.Prepare();
+  const auto submitted = desk.Submit("Steve");
+  (void)desk.Prepare();
   assert(writes.size() == 4);
 
   oracle.Offered("Steve");
   oracle.Offered("Frank");
   oracle.Saved(kOptions, writes[0]);
-  Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", sale.ready.at(0), 0); });
+  Reject("Application ran before a quorum saved the command", [&] { oracle.Delivered("g", submitted.ready.at(0), 0); });
   oracle.Saved(kOptions, writes[1]);
-  oracle.Delivered("g", sale.ready.at(0), 0);
-  auto wrong_ticket = sale.ready.at(0);
+  oracle.Delivered("g", submitted.ready.at(0), 0);
+  auto wrong_ticket = submitted.ready.at(0);
   wrong_ticket.barrier = ReadBarrier{"g", 1, 1};
-  Reject("Read finished on an order or hole", [&] { oracle.Delivered("g", wrong_ticket, 0); });
+  Reject("Read finished on a command or hole", [&] { oracle.Delivered("g", wrong_ticket, 0); });
 
   auto missing = Reference::Recover(kOptions, writes[2]);
   missing.accepted.clear();

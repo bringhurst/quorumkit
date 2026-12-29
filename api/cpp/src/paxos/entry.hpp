@@ -5,8 +5,8 @@
 
 namespace quorumkit::paxos {
 
-// What did B save in the hole before Ada's sale? Keep the same tag
-// in packets and on disk. A zero-byte sale must reach the application.
+// What did B save in the hole before Alice's correction? Keep the same tag
+// in packets and on disk. A zero-byte command must reach the application.
 inline void WriteEntry(bytes::Writer& out, const Entry& entry) {
   if (const auto* command = std::get_if<std::string>(&entry)) {
     out.Byte(1);

@@ -296,7 +296,7 @@ class Reference : private Reader {
     Value value;
     if (tag == 1) {
       const auto bytes = Bytes();
-      Check(bytes.size() <= 1024, "Oversized order");
+      Check(bytes.size() <= 1024, "Oversized command");
       value.command.emplace(bytes);
     } else if (tag == 2) {
       value.origin = Integer(8);

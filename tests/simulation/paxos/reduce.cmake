@@ -1,8 +1,8 @@
-# Leave just the order and the receipt. Making the order empty would
+# Leave just the command and the receipt. Making the command empty would
 # trigger the wrong assertion. The receipt's own payload can disappear.
 set(file "${CMAKE_CURRENT_BINARY_DIR}/early.replay")
 function(expect_failure)
-  execute_process(COMMAND "${till}" ${ARGN} RESULT_VARIABLE result ERROR_VARIABLE problem)
+  execute_process(COMMAND "${desk}" ${ARGN} RESULT_VARIABLE result ERROR_VARIABLE problem)
   if(NOT result EQUAL 1 OR NOT problem MATCHES "Printed before saving")
     message(FATAL_ERROR "Expected a premature receipt, got ${result}: ${problem}")
   endif()
@@ -10,7 +10,7 @@ endfunction()
 
 expect_failure(42 --record "${file}")
 file(READ "${file}" original)
-execute_process(COMMAND "${till}" --minimize "${file}" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${desk}" --minimize "${file}" COMMAND_ERROR_IS_FATAL ANY)
 expect_failure(--replay "${file}.min.replay")
 file(READ "${file}" after)
 file(READ "${file}.min.replay" reduced)
