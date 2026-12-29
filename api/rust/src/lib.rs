@@ -5,6 +5,7 @@
 
 pub mod abd;
 mod bytes;
+pub mod history;
 pub mod raft;
 pub mod sharding;
 
