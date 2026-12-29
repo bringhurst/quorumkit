@@ -4,8 +4,9 @@ import QuorumKit.SegmentedLog.Directory
 /-!
 # Can the writer give Bob the seventh receipt?
 
-A and B have it. Let C be the only disk to answer the seal request.
-Change the order of one flush and a restart. Predict the next offset.
+The north office and the front desk have saved seven records. Only
+ferry disk C answers the seal request. Change the order of one flush
+and a restart. Can a reader still get seven records at the north office?
 -/
 
 open QuorumKit.SegmentedLog
@@ -26,6 +27,12 @@ private def roll (disk : Disk segment 3 Nat) : IO Unit := do
   -- The new coordinator gets just the directory entry from the voter.
   let .sealed records (some next) := saved.apply segment segment (.roll 2 [2, 3, 4])
     | throw (IO.userError "waiting for the seal")
+
+  -- The north office still has all seven records. The seal determines
+  -- which ones belong here and where the next writer starts.
+  unless saved.readSeal first.saved == some records && next.start == segment.start + records.length do
+    throw (IO.userError "read crossed the seal")
+
   let active := writer.issued.take heard.committed
   let conflict := QuorumKit.HistoryChecks.ReplicatedLog.check [⟨1, active⟩, ⟨3, records⟩]
   if conflict.isSome then throw (IO.userError "readers disagree")

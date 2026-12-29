@@ -21,6 +21,11 @@ private def pick (request : Policy) (pool : List Store) : Reason ⊕ List Nat :=
   | .ok stores => .inr (stores.map Store.id)
   | .error cause => .inl cause
 
+-- Check two assignments from the same inventory. Moving the third copy
+-- off the north office's second disk makes one power cut cost one copy.
+example : policy.legal [first, second, { first with id := 11 }] = false := by decide
+example : policy.legal [spare, { first with id := 11 }, second] = true := by decide
+
 example : pick policy disks = .inl .hosts := by decide
 example : pick policy (spare :: disks) = .inr [10, 12, 13] := by cbv
 example : pick { policy with zones := 3 } (spare :: disks) = .inl .domains := by cbv
