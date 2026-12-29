@@ -16,7 +16,7 @@ namespace quorumkit::paxos {
 namespace {
 
 // B has an 8 MiB checkpoint and eight later votes. A asks B to promise
-// ballot four. How many bytes of the till does that change? Count what
+// ballot four. How many bytes of the checkpoint does that change? Count what
 // B writes before it replies. See Paxos Made Simple, section 2.2.
 constexpr char kFormat[] = "name/1";
 
@@ -52,9 +52,9 @@ std::string Log::Image(const Group& voter, Ballot ballot, uint64_t generation) c
 
 // Use the same three voters in both policies. The named version lists
 // the three possible majorities: AB, AC and BC.
-Options Majority(Peer peer) { return {"moon", peer, {3, 2, 2}}; }
+Options Majority(Peer peer) { return {"file", peer, {3, 2, 2}}; }
 
-FamilyOptions Named(Peer peer) { return {"moon", peer, 3, {3, 5, 6}, {3, 5, 6}}; }
+FamilyOptions Named(Peer peer) { return {"file", peer, 3, {3, 5, 6}, {3, 5, 6}}; }
 
 using Clock = std::chrono::steady_clock;
 
@@ -89,7 +89,7 @@ struct Samples {
   }
 };
 
-// A promise for group "moon" takes 99 bytes. Each vote in the batch
+// A promise for group "file" takes 99 bytes. Each vote in the batch
 // shares that header and ballot. See PaxosBatch1 in batch.cpp.
 size_t PromiseBytes(const Group& voter) { return 99 + voter.overhead + voter.Format().size(); }
 
@@ -187,7 +187,7 @@ void Repeat(benchmark::State& state, Policy policy) {
 }
 
 // B takes over from A. C reports no votes. B must replace every local
-// vote from ballot one with a vote for the same order in ballot two.
+// vote from ballot one with a vote for the same command in ballot two.
 template <class Policy>
 void Replace(benchmark::State& state, Policy policy) {
   const Log log(state);
