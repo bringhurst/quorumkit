@@ -19,7 +19,7 @@ HOSTS = {
         "-Djava.library.path=api/java/build/native",
         "-cp",
         "api/java/build/libs/quorumkit-examples.jar:api/java/build/libs/quorumkit-all.jar",
-        "org.quorumkit.shop.Metadata",
+        "org.quorumkit.registry.Metadata",
     ],
 }
 
