@@ -46,6 +46,31 @@ void Boundaries() {
   assert(hit == rows[0]);
 }
 
+// The old writer's term can exceed every term the new group has seen.
+void Handoff() {
+  const Row rows[] = {{{0, 1042}, 5, 1}, {{1042, 1046}, 7, 2}, {{1046, 0}, 9, 2}};
+  const auto prior = Ring::Complete(rows);
+  const auto old = prior.Lookup(1042).value();
+  const auto delayed = old.AtTerm(90);
+  assert(old.Allows(1042, delayed, 90, false));
+  assert(!old.Allows(1042, delayed, 90, true));
+
+  const auto current = prior.Reassign(old, 9, 3);
+  const auto owner = current.Lookup(1042).value();
+  assert(owner == (Row{{1042, 1046}, 9, 3}));
+  assert(!owner.Allows(1042, delayed, 1, false));
+  assert(owner.Allows(1042, owner.AtTerm(1), 1, false));
+  assert(!owner.Allows(1046, owner.AtTerm(1), 1, false));
+  assert(prior.Lookup(1042) == old);
+  assert(current.Lookup(1046) == rows[2]);
+
+  try {
+    current.Reassign(old, 5, 4);
+    assert(false);
+  } catch (const std::invalid_argument&) {
+  }
+}
+
 void Subsets(unsigned count) {
   constexpr auto size = static_cast<unsigned __int128>(1) << 64;
   std::vector<Row> rows;
@@ -103,6 +128,8 @@ void Subsets(unsigned count) {
 
 int main() {
   Boundaries();
+  Handoff();
+
   for (unsigned count = 1; count <= 12; ++count) {
     Subsets(count);
   }

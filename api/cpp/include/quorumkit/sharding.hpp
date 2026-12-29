@@ -75,9 +75,19 @@ struct Range {
 
  private:
   friend class Ring;
+  friend struct Row;
 
   quorumkit_range Native() const { return {start, stop}; }
   static Range From(quorumkit_range r) { return {r.start, r.stop}; }
+};
+
+// A request carries the assignment epoch and the term of its target group.
+struct Route {
+  uint64_t group;
+  uint64_t generation;
+  uint64_t term;
+
+  bool operator==(const Route&) const = default;
 };
 
 struct Row {
@@ -86,6 +96,17 @@ struct Row {
   uint64_t generation;
 
   bool operator==(const Row&) const = default;
+  Route AtTerm(uint64_t term) const { return {group, generation, term}; }
+
+  // Check the key and route at the receiver, in the same step as the write.
+  bool Allows(uint64_t key, Route request, uint64_t term, bool retired) const {
+    return quorumkit_row_allows(Native(), term, retired, key, {request.group, request.generation, request.term});
+  }
+
+ private:
+  friend class Ring;
+
+  quorumkit_row Native() const { return {range.Native(), group, generation}; }
 };
 
 // Both constructors copy the rows and throw std::invalid_argument on
@@ -95,6 +116,15 @@ class Ring final {
   // A cache can have gaps. A complete map must have one row at every key.
   static Ring Cache(std::span<const Row> rows) { return Ring(rows, false); }
   static Ring Complete(std::span<const Row> rows) { return Ring(rows, true); }
+
+  // Copy this index with one new assignment. Reject a stale row or epoch.
+  // The host commits the map and fences the old writer before activating it.
+  Ring Reassign(Row expected, uint64_t group, uint64_t generation) const {
+    quorumkit_ring* handle;
+    const auto status = quorumkit_ring_reassign(ring_.get(), expected.Native(), group, generation, &handle);
+    Check(status, "Stale assignment or epoch");
+    return Ring(handle);
+  }
 
   std::optional<Row> Lookup(uint64_t key) const {
     const auto* hit = quorumkit_ring_lookup(ring_.get(), key);
@@ -121,22 +151,27 @@ class Ring final {
   }
 
  private:
+  explicit Ring(quorumkit_ring* handle) { ring_.reset(handle); }
+
   Ring(std::span<const Row> rows, bool complete) {
     std::vector<quorumkit_row> input;
     input.reserve(rows.size());
     for (const auto& row : rows) {
-      input.push_back({row.range.Native(), row.group, row.generation});
+      input.push_back(row.Native());
     }
 
     quorumkit_ring* handle;
-    switch (quorumkit_ring_create(input.data(), input.size(), complete, &handle)) {
-      case QUORUMKIT_RING_OK:
-        ring_.reset(handle);
-        break;
-      case QUORUMKIT_RING_NO_MEMORY:
-        throw std::bad_alloc();
-      default:
-        throw std::invalid_argument("Overlapping rows or a gap in a complete map");
+    const auto status = quorumkit_ring_create(input.data(), input.size(), complete, &handle);
+    Check(status, "Overlapping rows or a gap in a complete map");
+    ring_.reset(handle);
+  }
+
+  static void Check(quorumkit_ring_status status, const char* reason) {
+    if (status == QUORUMKIT_RING_NO_MEMORY) {
+      throw std::bad_alloc();
+    }
+    if (status != QUORUMKIT_RING_OK) {
+      throw std::invalid_argument(reason);
     }
   }
 
