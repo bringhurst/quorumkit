@@ -97,7 +97,7 @@ add_test(NAME installed_abd COMMAND installed_abd)
 add_executable(installed_sign ../../api/cpp/examples/abd/sign.cpp)
 target_link_libraries(installed_sign PRIVATE QuorumKit::Abd)
 add_test(NAME installed_sign COMMAND installed_sign)
-set_tests_properties(installed_sign PROPERTIES PASS_REGULAR_EXPRESSION "Receipts for Ada: 0[\r\n]+Bo: Steve[\r\n]+Charlie: Steve")
+set_tests_properties(installed_sign PROPERTIES PASS_REGULAR_EXPRESSION "Receipts for Alice: 0[\r\n]+Bob: Steve[\r\n]+Carol: Steve")
 
 add_executable(installed_paxos ../cpp/paxos/driver_smoke.cpp)
 target_link_libraries(installed_paxos PRIVATE QuorumKit::Paxos)

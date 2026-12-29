@@ -13,7 +13,7 @@
 
 namespace quorumkit::abd {
 
-// Can Bo read Steve after Ada loses power? Give each door a register
+// Can Bob read Steve after Alice loses power? Give each door a register
 // peer and its own disk. A read asks a majority, then copies the highest
 // pair to a majority before returning it. See ABD, section 4.
 using Peer = uint64_t;

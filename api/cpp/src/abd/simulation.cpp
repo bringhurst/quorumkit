@@ -11,9 +11,9 @@
 #include "../simulation/network.hpp"
 #include "quorumkit/abd/register.hpp"
 
-// A crashes with Steve on its disk. Who will finish the write? Let Bo
+// A crashes with Steve on its disk. Who will finish the write? Let Bob
 // read through A and B after A restarts. Only the register knows which
-// pair to copy and when Bo can take it home. See ABD, section 4.
+// pair to copy and when Bob can take it home. See ABD, section 4.
 namespace abd = quorumkit::abd;
 using abd::Peer;
 
