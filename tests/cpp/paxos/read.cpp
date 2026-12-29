@@ -55,7 +55,7 @@ void SameSlotDifferentReads() {
   OpenEmptyBallot(a, 0, b, 1);
   const auto old = a.BeginReadBarrier();
 
-  // B marks the same slot. A's first pair of packets never left the cluster.
+  // Lose both of A's requests. B can mark the same slot in its own ballot.
   OpenEmptyBallot(b, 1, c, 2);
   const auto read = b.BeginReadBarrier();
   assert(old.started_read->slot == read.started_read->slot);
@@ -115,10 +115,15 @@ void SameStep() {
     assert(first.ready.at(0).barrier == first.started_read);
     assert(second.ready.at(0).barrier == second.started_read);
     assert(second.started_read != first.started_read);
-    assert((second.started_read != ReadBarrier{"sun", 2, 1}));
+
+    // The fee book can use the same slot and ballot as the file. Its
+    // marker must never release a read of the name in file 1042.
+    assert((second.started_read == ReadBarrier{"file", 2, 1}));
+    assert((second.started_read != ReadBarrier{"fees", 2, 1}));
   }
 
   auto back = Driver::Reopen(options, disk);
+  // Recovery delivers both old markers. Only the next read gets a new ticket.
   const auto recovery = back.Prepare();
   assert(!recovery.started_read && recovery.ready.size() == 2);
   assert((recovery.ready.at(1).barrier == ReadBarrier{"file", 2, 1}));
