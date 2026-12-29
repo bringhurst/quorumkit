@@ -3,8 +3,8 @@ import QuorumKit.Foundation.Majority
 /-!
 # Can two out of five choose a winner?
 
-A and B accept Ada. If the next cashier asks C, D and E, nobody remembers
-her. Ask any four and at least one of A and B must answer. Only the two
+A and B give Alice the inspection berth. Ask C, D and E and nobody
+remembers her. Ask any four and at least one of A and B must answer. Only the two
 *different* phases need to overlap. See Howard, Malkhi and Spiegelman,
 [Flexible Paxos](https://arxiv.org/abs/1608.06696), §§3 and 4.2.
 -/

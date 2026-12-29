@@ -5,7 +5,7 @@ import QuorumKit.Specification.Consensus
 # Who first proposed the winning name?
 
 C recovers Steve from B's vote. B copied it from A. Did A hear it
-from a customer or from a still earlier voter? Follow the name until
+from an applicant or from an earlier voter? Follow the name until
 the owner had to use a fresh proposal. See *Paxos Made Simple*, §2.2.
 -/
 

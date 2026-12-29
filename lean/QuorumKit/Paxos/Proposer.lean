@@ -2,10 +2,10 @@ import QuorumKit.Paxos.Ballot
 import QuorumKit.Paxos.Quorum
 
 /-!
-# Can the new cashier sell Shirley?
+# Can the new proposer change the cover caption to Shirley?
 
-A reports Steve at ballot 5. B reports Moon at ballot 2. Even if B's
-answer arrives last, the cashier must propose Steve. A quorum might have
+A reports Steve at ballot 5. B reports Gale at ballot 2. Even if B's
+answer arrives last, the proposer must propose Steve. A quorum might have
 chosen Steve just before the power cut. See Lamport, *Paxos Made Simple*,
 §2.2, rule P2c. Ask this question separately for every slot.
 -/

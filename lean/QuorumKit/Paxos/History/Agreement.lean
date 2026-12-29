@@ -3,12 +3,12 @@ import QuorumKit.Paxos.History.Selection
 import QuorumKit.Paxos.Learner
 
 /-!
-# Can two cashiers choose different winners?
+# Can two ballots award the same berth to different applicants?
 
-The first cashier collected enough votes for Ada. A later cashier can
+Two desks voted for Alice. A later proposer can
 hear about a still higher vote in one of the prepare replies. Follow that
 vote back to the proposal that produced it. Each step lowers the ballot,
-so eventually we reach Ada. This is Lamport's P2b induction in
+so eventually we reach Alice. This is Lamport's P2b induction in
 [Paxos Made Simple](https://lamport.azurewebsites.net/pubs/paxos-simple.pdf), §2.2.
 -/
 
@@ -49,7 +49,7 @@ namespace Execution
 
 variable (run : Execution α) {s : Slot} {p q : Vote α}
 
-/-- The quorum may have voted even if the cashier never saw its replies. -/
+/-- The quorum may have voted even if the proposer never saw its replies. -/
 def Chosen (s : Slot) (p : Vote α) : Prop :=
   ∃ peers, run.config.acceptCount ≤ run.config.count peers ∧
     ∀ peer ∈ peers, (s, p) ∈ (run.logs peer).votes
@@ -95,11 +95,13 @@ include run
 from another peer, so its ballot can lie strictly between `p` and `q`. -/
 private theorem predecessor (sent : issued s q) (later : p.ballot < q.ballot) :
     ∃ v, issued s v ∧ p.ballot ≤ v.ballot ∧ v.ballot < q.ballot ∧ q.value = v.value := by
+  -- The common voter had to save its vote for p before promising the higher ballot.
   obtain ⟨replies, fresh, authentic, ⟨r, present, voted⟩, selected⟩ := run.overlap q sent later
   obtain ⟨image, sent, projection⟩ := authentic r present
   have report := (run.recorded r.peer).report sent
   obtain ⟨prior, found, lower⟩ := report.covers s p voted later
 
+  -- The selected reply can come from another voter. Trace that vote to its own disk.
   obtain ⟨best, member, v, highest, upper, value⟩ :=
     highest_value selected present (projection.symm.trans found)
   obtain ⟨disk, saved, atSlot⟩ := authentic best member
@@ -111,6 +113,7 @@ theorem preserves {q : Vote α} (sent : issued s q) (later : p.ballot ≤ q.ball
   by_cases equal : p.ballot = q.ballot
   · exact run.unique q sent equal
 
+  -- The reported ballot falls strictly below q but never below the winning ballot p.
   obtain ⟨v, prior, lower, upper, same⟩ := run.predecessor sent (UInt64.lt_of_le_of_ne later equal)
   exact (preserves prior lower).trans same.symm
 termination_by q.ballot.toNat

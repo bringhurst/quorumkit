@@ -4,12 +4,15 @@ sidebar_label: Agreement and origin
 
 # What if somebody reports a higher vote?
 
-Suppose Ada won [the drawing](./index.md) in ballot 1. B reports Ada
-at 1. D reports a vote from ballot 6. We're preparing ballot 8. Can
-the name beside 6 be Bo?
+Alice won the last inspection berth on the ferry in [ballot 1](./index.md).
+The front desk still has that page. Desk D has a later one. As the
+ferry office prepares ballot 8, B reports Alice at 1 and D reports a
+vote at 6.
+
+Cover the name beside 6. Could it be Bob?
 
 Start at [the agreement proof][agreement]. Look for `predecessor`.
-Every prepare quorum includes somebody who voted for Ada at 1. Their
+Every prepare quorum includes somebody who voted for Alice at 1. Their
 promise for 8 prevents them from voting at 1 afterward. Their notebook
 must already have a vote at least as recent as 1.
 
@@ -19,34 +22,36 @@ highest reported vote lies between 1 and 8, including 1 and excluding 8.
 
 So where did the proposal at 6 get its name? Ask the same question
 about its prepare. Each step takes us to a smaller ballot. We must end
-at 1, where the only proposal was Ada. That's the induction in `preserves`.
+at 1, where the only proposal was Alice. That's the induction in `preserves`.
 
 ## Who proposed Steve first?
 
-Suppose every cashier says, “I got Steve from an earlier vote.” Can
-they all be right? Start with the first ballot in which an owner
+Start a separate drawing for the annual report cover. Every proposer
+claims to have copied Steve. Can they all be right?
+
+Take the first ballot in which an owner
 issued Steve. If its prepare turned up a vote, the highest vote would
 have to say Steve. That vote came from an earlier ballot. We picked
 the first one, so every answer had to be empty for this slot.
 
 [`Execution.origin`][origin] shows that the first owner had to use
 Steve as a fresh proposal. In a log, the owner can propose a no-op
-to fill a hole. A shop that allows only customer names in a drawing
-must check that rule when it admits a fresh proposal.
+to fill a hole. The Registry checks that a name belongs in the drawing
+when it admits a fresh proposal.
 
-Now let Ada learn the name from ballot one and Bo from ballot three.
+Now let Alice learn the name from ballot one and Bob from ballot three.
 [The one-drawing contract][one] asks for a proposal behind each
 announcement, the same name for everyone and at most one announcement
 per learner. [Try announcing twice][twice]. A learner needs to remember
 what it already announced if that promise spans a restart.
 
 [BPCon uses the same contract](../protocols/bpcon.md#what-can-ada-announce).
-Which evidence does each cashier have to check?
+Which signatures must a learner check there?
 
 ## What if C forgets a vote?
 
-Give A one chance to sell *Steve* in ballot 1. Give B one chance to
-sell *Shirley* in ballot 2. Can both names get two votes? Try every
+Give A one chance to propose *Steve* in ballot 1. Give B one chance to
+propose *Shirley* in ballot 2. Can both names get two votes? Try every
 packet order in [the small model][ballots].
 
 ```sh
@@ -117,7 +122,7 @@ answers twice. Both replies set bit 1. The mask is `4 + 2 = 6`.
 [`learned_mask`][mask] shows that checking those bits gives the same
 answer as looking for each voter in the replies.
 
-How does C know which order B saved? B's reply names the ballot and
+How does C know which command B saved? B's reply names the ballot and
 slot. C looks up its own vote there. Both votes trace back to that
 one proposal. [`Delivery.hear_mask`][accepted] follows the replies
 from the saves to the learner's inbox. Run `lake build HistoryTests.Takeover`
@@ -138,19 +143,19 @@ Now A recovers Steve in ballot 5. C's reply for ballot 1 arrives
 after C has replaced its vote on disk. Only the new reply completes
 ballot 5.
 [Replay the sends](./shop.md#replay-a-failure) to check each packet
-against the evidence available at that point.
+against the saves and replies that preceded it.
 
 The model assumes honest peers, authentic messages, one owner per disk
-and recovery of a complete image. It allows delivery of any earlier
-saved evidence. The C++ tests compare particular runs. The host still
+and recovery of the latest complete image. A reply from an earlier
+save can arrive at any time. The C++ tests compare particular runs. The host still
 has to save before sending and authenticate the sender. Printing a slot
-once in a run leaves the application responsible for recognizing a
-customer's repeated order after a crash.
+once in a run leaves the application responsible for recognizing an
+applicant's retry after a crash.
 
-The proof needs no clock. It leaves progress open. Two impatient cashiers
+The proof needs no clock. It leaves progress open. Two impatient proposers
 can keep starting higher ballots before either collects enough votes.
 
-[Run the shop in C++](./shop.md) and cut the power before a vote gets back.
+[Run the log in C++](./shop.md) and cut the power before a vote gets back.
 For small examples of individual rules, read [the Lean tests][tests].
 For designs that change a rule, visit [the Paxos family](../protocols/paxos.md).
 

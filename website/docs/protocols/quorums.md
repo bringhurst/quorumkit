@@ -5,11 +5,9 @@ description: Choose two winners in a broken Paxos drawing, then try a grid, weig
 
 # Will two copies do?
 
-The shop has five computers, A through E. Ada has a dollar. She'd like
-to enter our drawing for a year of free Moon names.
-
-Bo would like to know why we need three computers to record a winner.
-What if we wait for two?
+The Registry can reach two of its five desks. Alice wants the last
+inspection berth on the ferry. Bob wants it too. Can two votes settle
+the drawing? What happens when a third desk tries to recover the result?
 
 ## One drawing
 
@@ -28,27 +26,27 @@ It must remember its promise and highest accepted proposal across any
 restart we allow.
 
 Try three replies to prepare and two to accept. Watch what happens when
-the cashier loses power before telling anyone the result.
+the proposer loses power before telling anyone the result.
 
 | Ballot | Prepare | Accept |
 | --- | --- | --- |
-| 1 | A, B, C report no votes | A, B accept Ada |
-| 2 | C, D, E report no votes | D, E accept Bo |
+| 1 | A, B, C report no votes | A, B accept Alice |
+| 2 | C, D, E report no votes | D, E accept Bob |
 
-C made two promises in increasing order. C never accepted Ada. Every
-computer followed our rules and **both customers won**.
+C made two promises in increasing order. C never accepted Alice. Every
+computer followed our rules and **both applicants won the same berth**.
 
 ### Change just one number
 
-Keep two acceptances. How many replies would the next cashier need to
+Keep two acceptances. How many replies would the next proposer need to
 prepare a ballot without missing A and B?
 
 Four. Even if we leave A out, we have to ask B. In this run B reports
-Ada, so the next cashier has to propose Ada too. With more ballots, the
+Alice, so the next proposer has to propose Alice too. With more ballots, the
 argument needs an extra step: prove that every intervening higher
 proposal also preserves a value already chosen. See [Paxos Made Simple,
 §2.2][classic]. [Run the drawing in Lean](../paxos/index.md) and
-follow the proof back to Ada's vote.
+follow the proof back to the votes for Alice.
 
 [Flexible Paxos][flexible] asks which pairs of quorums need to meet.
 Every later prepare quorum must intersect every earlier accept quorum.
@@ -57,7 +55,7 @@ Two accept quorums can be disjoint under the ballot rules above.
 | Five acceptors | Prepare | Accept |
 | --- | --- | --- |
 | Two majorities | 3 of 5 | 3 of 5 |
-| Pay more at takeover | 4 of 5 | 2 of 5 |
+| Ask four on takeover | 4 of 5 | 2 of 5 |
 | Our broken drawing | 3 of 5 | 2 of 5 |
 
 When any set of the given size works, the two counts have to add up to
@@ -84,26 +82,26 @@ computers fail. Put an entire column on one power strip and try again.
 
 ## One sign
 
-The drawing is over. Ada can now change the sign every morning. We've
-switched from a decision we must preserve forever to a **register** we
-expect her to overwrite.
+Alice posts the next goose due for inspection on three noticeboards.
+She changes the name after every inspection. We need a **register**
+that readers can treat as one board.
 
 In the single-writer [ABD algorithm][abd], named for Attiya, Bar-Noy and
-Dolev, Ada numbers her writes. A write stores a higher version with a
+Dolev, Alice numbers her writes. A write stores a higher version with a
 majority. A reader asks a majority for their versions and picks the
 highest. There's one more step. Can you find it?
 
-1. A, B and C all say *Moon* at version 1.
-2. Ada starts writing *Steve* at version 2. Only A has heard so far.
-3. Bo reads A and B. He sees *Steve* and tells the astronomers.
-4. The astronomers read B and C. They see *Moon*.
+1. A, B and C all say *Gale* at version 1.
+2. Alice starts writing *Steve* at version 2. Only A has heard so far.
+3. Bob reads A and B. He sees *Steve* and goes to find Steve.
+4. Carol reads B and C after Bob leaves. She sees *Gale*.
 
-Ada's write overlaps both reads. We could put her write before Bo's
-read to explain *Steve*. Where could we then put the astronomers' read?
-It started after Bo finished. [Linearizability][linear] asks for an
+Alice's write overlaps both reads. We could put her write before Bob's
+read to explain *Steve*. Where could we then put Carol's read?
+It started after Bob finished. [Linearizability][linear] asks for an
 order that explains the answers and respects that real-time constraint.
 
-**Bo writes back** the highest version he saw and waits for a majority
+**Bob writes back** the highest version he saw and waits for a majority
 before replying. Replicas keep the higher version. The next majority
 must include somebody with version 2 or later. The reader helped finish
 a write. Nobody elected a leader. [Run both versions in Lean](../abd/index.md)
@@ -124,9 +122,9 @@ Here are three more ways to keep a sign:
 
 ### Can we build the drawing out of signs?
 
-Give two cashiers as many atomic read/write registers as they want.
-Can they choose a winner even if either cashier stops at any instruction?
-Require each cashier who keeps taking steps to finish in a finite number
+Give two clerks as many atomic read/write registers as they want.
+Can they choose a winner even if either clerk stops at any instruction?
+Require each clerk who keeps taking steps to finish in a finite number
 of its own steps, regardless of what the other does. That's *wait-freedom*.
 
 [Herlihy's consensus hierarchy][hierarchy] gives a surprising answer in
@@ -138,8 +136,8 @@ as much as its name.
 
 ## Corrections
 
-Two astronomers are collecting typos. One finds a spelling mistake and
-the other finds a missing date. Must they agree on which typo came first?
+Carol and Dave check the annual report. Carol finds a spelling mistake
+and Dave finds a missing date. Must they agree on which typo came first?
 
 For a growing set, **union** will do. A [state-based CRDT][crdt] can
 merge copies in either order, even repeatedly. Once both copies have
@@ -157,8 +155,8 @@ can hold a write for an unreachable home replica. Before doing arithmetic
 on read and write counts, check that both operations drew their replies
 from the same set of machines.
 
-[Next, give every order a number.](./logs.md) What can a new cashier
-recover if order 8 reaches a computer before order 7?
+[Give every correction a number.](./logs.md) What can a new leader
+recover if correction 8 arrives before correction 7?
 
 [classic]: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
 [flexible]: https://arxiv.org/abs/1608.06696

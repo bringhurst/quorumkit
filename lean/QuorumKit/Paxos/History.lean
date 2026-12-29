@@ -17,11 +17,11 @@ import QuorumKit.Paxos.History.FamilyRecovery
 import QuorumKit.Paxos.History.Read
 
 /-!
-# What survives a change of cashier?
+# What survives a change of leader?
 
 Follow one disk through `Recorded.report`, then follow a vote through
 `Execution.preserves`. `Execution.agreement` settles a single drawing.
-`Execution.prefix_agreement` applies it across the shop's log.
+`Execution.prefix_agreement` applies it across the whole log.
 `Family.Run.agreement` uses the same induction with named sets.
 `select_command` explains how the host finds the command to propose.
 `next_ballot` checks that a fresh ballot belongs to the caller.
@@ -29,7 +29,7 @@ Follow one disk through `Recorded.report`, then follow a vote through
 `learned_mask` and `family_learned_mask` check the host's vote count.
 `Delivery.hear_mask` and `Family.Run.chosen_mask` recover the command from the owner's vote.
 `Reached.execution` builds the agreement premises from disk events.
-`Delivery.prefix_agreement` checks the order a learner can show to its customers.
+`Delivery.prefix_agreement` checks the order a learner can show to its callers.
 `Tagged.read_after` places every earlier receipt before a fresh read marker.
 `Published.resume` replays the chosen suffix between two checkpoints.
 `offers.intersect` locates a vote or the checkpoint covering its slot.

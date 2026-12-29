@@ -6,7 +6,7 @@ import QuorumKit.Paxos.History.Mask
 # Why can B leave the command out of its reply?
 
 B tells the owner it accepted slot two at ballot three. The owner has
-an empty order there. Could B have accepted a no-op? Trace both votes
+an empty command there. Could B have accepted a no-op? Trace both votes
 back to the owner's disk. See Lamport, *Paxos Made Simple*, §§2.2–2.3.
 -/
 
@@ -51,7 +51,7 @@ theorem Delivery.hear_mask {size prepares accepts : UInt64} {state : State α} {
   rw [← learned_mask small (recorded.nonzero issued) (by rwa [supporters_same]), supporters_same]
   exact enough
 
-/-- The same reply format also works when a column chooses the order. -/
+/-- The same reply format also works when a column chooses the command. -/
 theorem Family.Run.chosen_mask {owner : Ballot → Peer} {logs : Family.Disks α}
     (policy : Families.Checked) (run : Family.Run policy.group owner logs)
     (issued : Family.Issued owner logs s v) (members : voters ⊆ policy.group.peers)
