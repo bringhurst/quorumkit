@@ -342,7 +342,7 @@ class RegistryTelemetryTest {
       var endpoint = recorder.traceExchanges(service);
       var parent = Span.current();
 
-      boolean sold =
+      boolean created =
           recorder.trace(
               "registry.file",
               () -> {
@@ -350,7 +350,7 @@ class RegistryTelemetryTest {
                   return session.node("/name", Codec.utf8()).create("Steve");
                 }
               });
-      assertTrue(sold);
+      assertTrue(created);
       assertSame(parent, Span.current());
 
       // Opening the session, creating the node and closing the session each took one exchange.

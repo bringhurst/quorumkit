@@ -16,8 +16,8 @@ import org.jspecify.annotations.NullMarked;
 ///
 /// ```
 /// var link = new Tls(keys, Duration.ofSeconds(1));
-/// try (var route = link.bind("orders", "a", this::receive)) {
-///   byte[] receipt = link.send("orders", "a", "b", order).toCompletableFuture().get();
+/// try (var route = link.bind("fees", "a", this::receive)) {
+///   byte[] receipt = link.send("fees", "a", "b", request).toCompletableFuture().get();
 /// }
 /// ```
 ///

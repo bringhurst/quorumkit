@@ -106,15 +106,15 @@ class SpareSlotsTest {
       var slots = new SpareSlots(both, List.of(DISK, new Spare("permits", "d", "4")));
       var survey = both.inspect("c", WAIT);
       var plan = survey.drain("morning");
-      var order = plan.approve("ledger", "4", 1);
-      var another = other.inspect("c", WAIT).drain("afternoon").approve("permits", "4", 1);
+      var ledgerMove = plan.approve("ledger", "4", 1);
+      var permitMove = other.inspect("c", WAIT).drain("afternoon").approve("permits", "4", 1);
       assertThrows(IllegalArgumentException.class, () -> plan.approve("permits", "4", 1));
 
       var absent = new Conditions(Set.of("a", "b", "c"), List.of());
-      assertInstanceOf(Blocked.class, slots.reserve(order, () -> absent, WAIT));
-      assertInstanceOf(Held.class, slots.reserve(order, () -> HEALTHY, WAIT));
+      assertInstanceOf(Blocked.class, slots.reserve(ledgerMove, () -> absent, WAIT));
+      assertInstanceOf(Held.class, slots.reserve(ledgerMove, () -> HEALTHY, WAIT));
 
-      var full = assertInstanceOf(Blocked.class, slots.reserve(another, () -> HEALTHY, WAIT));
+      var full = assertInstanceOf(Blocked.class, slots.reserve(permitMove, () -> HEALTHY, WAIT));
       assertEquals("no space on d", full.reason());
 
       var competitor = survey.drain("later").approve("ledger", "4", 1);

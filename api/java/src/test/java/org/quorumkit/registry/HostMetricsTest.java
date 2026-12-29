@@ -221,19 +221,19 @@ class HostMetricsTest {
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporter = new HostMetrics(telemetry);
       var door = batch(Protocol.ABD);
-      var orders = batch(Protocol.PAXOS);
+      var fees = batch(Protocol.PAXOS);
       assertEquals(sign(null, 1), sign(door, 1));
-      assertEquals(till(null), till(orders));
+      assertEquals(till(null), till(fees));
 
       var nextDoor = batch(Protocol.ABD);
-      var nextOrders = batch(Protocol.PAXOS);
+      var nextFees = batch(Protocol.PAXOS);
       var exporting = new CompletableFuture<Boolean>();
       var resume = new CompletableFuture<Boolean>();
 
       var worker =
           workers.submit(() -> {
             reporter.record(door);
-            reporter.record(orders);
+            reporter.record(fees);
             var rows = reader.collectAllMetrics();
 
             exporting.complete(true);
@@ -241,7 +241,7 @@ class HostMetricsTest {
             MetricReader.check(rows, "/io.txt");
 
             reporter.record(nextDoor);
-            reporter.record(nextOrders);
+            reporter.record(nextFees);
             MetricReader.check(reader.collectAllMetrics(), "/stalled.txt");
             return true;
           });
@@ -250,7 +250,7 @@ class HostMetricsTest {
       try {
         exporting.get(5, TimeUnit.SECONDS);
         assertEquals(sign(null, 17), sign(nextDoor, 17));
-        assertEquals(till(null), till(nextOrders));
+        assertEquals(till(null), till(nextFees));
       } finally {
         resume.complete(true);
       }

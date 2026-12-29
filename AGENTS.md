@@ -557,7 +557,7 @@ proof connects its rules to the caller's contract.
   disk lease and save in `paxos.internal.DrawingHost` before handing a
   packet to the next voter. `paxos.ExchangeTest` reopens the
   terminal voter in C++ and passes its announcement back to Java.
-  `paxos.Service` prepares on demand. An order can leave the queue until
+  `paxos.Service` prepares on demand. A request can leave the queue until
   the owner admits it for a slot. Match the applied slot and command bytes
   before completing the call. Check the exact ticket for a fresh read.
   `paxos.Inbox` alternates slot and recovery traffic. Check the queue
