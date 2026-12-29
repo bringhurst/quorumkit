@@ -1,0 +1,77 @@
+// What can the Registry learn from two readings and no running voters?
+#include <assert.h>
+#include <stdint.h>
+
+#include "quorumkit/history.h"
+
+static void Prefix(void) {
+  const uint8_t name[] = {0, 255, 42};
+  const uint8_t changed[] = {0, 255, 43};
+  const quorumkit_log_record a[] = {{NULL, 0}, {name, sizeof(name)}};
+  const quorumkit_log_record b[] = {{NULL, 0}, {changed, sizeof(changed)}};
+  const quorumkit_log_reading alice = {.log = 7, .reader = 1, .records = {a, 2}};
+  quorumkit_log_reading bob = {.log = 7, .reader = 2, .records = {b, 1}};
+
+  uint64_t offset = UINT64_MAX;
+  assert(quorumkit_check_log(&alice, &bob, &offset) == QUORUMKIT_LOG_AGREE && offset == 1);
+  assert(quorumkit_check_log(&bob, &alice, &offset) == QUORUMKIT_LOG_AGREE && offset == 1);
+  assert(quorumkit_check_log(&alice, &alice, &offset) == QUORUMKIT_LOG_AGREE && offset == 2);
+
+  bob.records.count = 2;
+  assert(quorumkit_check_log(&alice, &bob, &offset) == QUORUMKIT_LOG_CONFLICT && offset == 1);
+
+  // The prior record belongs to Bob's observation. Alice's copy cannot
+  // establish what Bob saw before compaction.
+  bob.base = 1;
+  bob.records = (quorumkit_log_records){b + 1, 1};
+  assert(quorumkit_check_log(&alice, &bob, &offset) == QUORUMKIT_LOG_NEED_RIGHT && offset == 1);
+  assert(quorumkit_check_log(&bob, &alice, &offset) == QUORUMKIT_LOG_NEED_LEFT && offset == 1);
+  assert(quorumkit_check_log(&bob, &bob, &offset) == QUORUMKIT_LOG_NEED_LEFT && offset == 1);
+
+  bob.prior = (quorumkit_log_records){b, 1};
+  assert(quorumkit_check_log(&alice, &bob, &offset) == QUORUMKIT_LOG_CONFLICT && offset == 1);
+  bob.prior.data = b + 1;
+  assert(quorumkit_check_log(&alice, &bob, &offset) == QUORUMKIT_LOG_CONFLICT && offset == 0);
+  bob.base = UINT64_MAX;
+  assert(quorumkit_check_log(&alice, &bob, &offset) == QUORUMKIT_LOG_NEED_RIGHT && offset == UINT64_MAX);
+}
+
+static void Boundaries(void) {
+  const uint8_t text[] = {'a', 'b', 'c'};
+  const quorumkit_log_record first[] = {{text, 1}, {text + 1, 2}};
+  const quorumkit_log_record second[] = {{text, 2}, {text + 2, 1}};
+  const quorumkit_log_reading a = {.records = {first, 2}};
+  const quorumkit_log_reading b = {.records = {second, 2}};
+  const quorumkit_log_reading empty = {0};
+
+  uint64_t offset = 42;
+  assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_CONFLICT && offset == 0);
+  assert(quorumkit_check_log(&empty, &b, &offset) == QUORUMKIT_LOG_AGREE && offset == 0);
+}
+
+static void Invalid(void) {
+  const quorumkit_log_reading a = {.log = 7};
+  quorumkit_log_reading b = {.log = 8};
+  uint64_t offset = 43;
+  assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_INVALID);
+  assert(quorumkit_check_log(NULL, &a, &offset) == QUORUMKIT_LOG_INVALID);
+  assert(quorumkit_check_log(&a, &a, NULL) == QUORUMKIT_LOG_INVALID);
+
+  b.log = 7;
+  b.records.count = 1;
+  assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_INVALID);
+  quorumkit_log_record bad = {NULL, 1};
+  b.records.data = &bad;
+  assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_INVALID);
+  bad = (quorumkit_log_record){(const uint8_t*)"x", SIZE_MAX};
+  assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_INVALID);
+  b.records.count = SIZE_MAX;
+  assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_INVALID);
+  assert(offset == 43);
+}
+
+int main(void) {
+  Prefix();
+  Boundaries();
+  Invalid();
+}

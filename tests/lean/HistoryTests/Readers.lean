@@ -1,5 +1,5 @@
 import QuorumKit.HistoryChecks.Consensus
-import QuorumKit.HistoryChecks.ReplicatedLog
+import QuorumKit.HistoryChecks.Proofs.Native
 
 /-!
 # Can two readers catch a second winner?
@@ -24,6 +24,20 @@ private def tail : ReplicatedLog.Suffix String := ⟨10, 1, ["Steve"]⟩
 #guard ReplicatedLog.restore none tail == none
 #guard ReplicatedLog.restore (some []) tail == none
 #guard ReplicatedLog.restore (some bob.records) tail == some alice
+
+-- Bob starts at offset one. He needs the prior record even if Alice
+-- has a complete copy. His own trusted prefix can expose a conflict.
+#guard Native.coverage 7 0 0 7 1 0 == 2
+#guard Native.coverage 7 1 0 7 1 0 == 1
+#guard Native.coverage 7 0 0 8 1 0 == 3
+#guard Native.coverage 7 0 0 7 1 1 == 0
+
+private def emptyRecord := ByteArray.empty
+private def correction := ByteArray.mk #[0, 255, 42]
+
+#guard Native.difference #[emptyRecord, correction] #[emptyRecord] == none
+#guard Native.difference #[emptyRecord, correction] #[emptyRecord, .mk #[0, 255, 43]] == some 1
+#guard Native.difference #[correction] #[emptyRecord, correction] == some 0
 
 private def drawing := Consensus.check ["Steve", "Shirley"]
 

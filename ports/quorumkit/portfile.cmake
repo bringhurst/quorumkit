@@ -4,8 +4,8 @@ vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO bringhurst/quorumkit
-    REF fcf566beed439d7a5f1ab2a919ee16479471c529
-    SHA512 f41815f103a967b6cd16fa562c5099f377b42f622609c8a7dbdec8fbdd70b886c6cffd38e7d7db1d8105acb72fd07875a91af7228158300f40c8236844a45b79
+    REF 241732e4557911493562439bb08a4814d12c6520
+    SHA512 e5c1d55dfe4964590f21ce5b235c9c9f95da6ea7c6dcd1abac196335d2d8a60294d19cbb62ca3fbceb26bf29bae24d0a39e354bdc9446669f7c08f1c5f570cf6
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS feature_options
@@ -20,6 +20,10 @@ vcpkg_cmake_configure(
         -DBUILD_TESTING=OFF
         -DQUORUMKIT_INSTALL=ON
         ${feature_options}
+    # Set the final directory after vcpkg sets bin, so the checker can
+    # find the SDK libraries relative to its own location.
+    OPTIONS_RELEASE -DCMAKE_INSTALL_BINDIR:STRING=tools/${PORT}
+    OPTIONS_DEBUG -DCMAKE_INSTALL_BINDIR:STRING=tools/${PORT}
 )
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/QuorumKit)
@@ -31,6 +35,8 @@ vcpkg_install_copyright(FILE_LIST
     "${licenses}/Lean/LICENSE"
     "${licenses}/Lean/LICENSES"
 )
-file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/share/licenses"
+# Both configurations use the release tool and its sibling libraries.
+file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/tools"
+                    "${CURRENT_PACKAGES_DIR}/share/licenses"
                     "${CURRENT_PACKAGES_DIR}/debug/share"
                     "${CURRENT_PACKAGES_DIR}/debug/include")
