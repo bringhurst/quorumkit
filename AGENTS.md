@@ -557,7 +557,7 @@ proof connects its rules to the caller's contract.
 - `api/java/examples/org/quorumkit/registry/Checkout.java` borrows a sign, a book
   and a printer. Pass one deadline through all three. Keep protocol imports
   in `Cashiers.java` and check both providers in `CheckoutTest`.
-- `Placement.java` in the same shop plans a drain or repair from saved
+- `Placement.java` in the same package plans a drain or repair from saved
   host and group records. Keep probe reports out of Raft. Run `PlacementTest`
   to see who gets the last spare and which groups have to wait.
   `RaftFleet.java` asks each leader for the applied voters. Share one
@@ -585,7 +585,7 @@ proof connects its rules to the caller's contract.
   Run `MoveReviewTest` to lose the leader during each joint change.
   Leave the change to Raft. Never repeat a call on a missing receipt.
   Run `FleetRestartTest` to stop the controller between two groups
-  and on both sides of each write during the order book repair.
+  and on both sides of each write during the ledger repair.
   Check all three histories after the printer gets its quorum back.
 - `org.quorumkit.transport.Transport` routes opaque packets to numbered peers.
   Give every group a unique name. The transport authenticates the sender.

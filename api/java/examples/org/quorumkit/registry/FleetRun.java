@@ -15,7 +15,7 @@ import org.quorumkit.registry.SpareSlots.Conditions;
 import org.quorumkit.registry.VoterMove.StartLearner;
 
 /// Which groups moved off C? Visit the approved groups in plan order. A stall in inventory costs
-/// one share of the time. The order book and printer can still move. Each group keeps its receipts.
+/// one share of the time. The ledger and printer can still move. Each group keeps its receipts.
 @NullMarked
 public final class FleetRun {
   /// Keep the original advice even when the operator skips this group.

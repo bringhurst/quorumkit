@@ -24,7 +24,7 @@ final class PlacementCost {
     var voters = Map.of("a", "1", "b", "2", "c", "3");
 
     for (int i = 0; i < 10_000; i++) {
-      groups.add(new Group("orders-" + i, voters, Optional.of(new Version(i + 1, i))));
+      groups.add(new Group("ledger-" + i, voters, Optional.of(new Version(i + 1, i))));
     }
 
     return List.copyOf(groups);

@@ -12,7 +12,7 @@ import org.quorumkit.registry.Placement.Move;
 import org.quorumkit.registry.RaftFleet.Plan;
 import org.quorumkit.registry.RaftFleet.Step;
 
-/// Which voters did Ada approve? Keep her plan, the new peer ID and the number of extra failures
+/// Which voters did Alice approve? Keep her plan, the new peer ID and the number of extra failures
 /// she wants the group to survive. Both changes pass through the list with four voters.
 @NullMarked
 public record Approval(Plan plan, Step step, String learner, int losses) {

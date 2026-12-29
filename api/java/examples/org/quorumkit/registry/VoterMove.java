@@ -326,7 +326,8 @@ public final class VoterMove {
       return view;
     }
 
-    // The leadership handle checks the term. A sale can advance the applied index. A later change
+    // The leadership handle checks the term. A correction can advance the applied index. A later
+    // change
     // can restore the same names at a different configuration index.
     private static boolean matches(Membership view, CommitPosition receipt, List<String> voters) {
       return view.stable()

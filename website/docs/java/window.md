@@ -3,17 +3,19 @@ sidebar_label: 'Java: Drain a host'
 description: Move three Raft voters off one host. Cut the links in one group and check the other two receipts.
 ---
 
-# Can Ada switch off C now?
+# Can Alice switch off the ferry computer now?
 
-C needs a new fan. It has a vote in [three Raft groups](./groups.md).
-Ada has two free disks on D and one on F. She checks the plan and
-approves all three moves. Then `inventory` loses contact with two voters.
-Which disks will she use?
+It is Sunday. The dockyard wants the ferry. Alice has found a disk for
+each of its [three Raft voters](./groups.md). D has two slots at the
+east pier. F has one in the west.
+
+She approves the plan. Just then `inventory` loses contact with two
+voters. Mark the disks you expect to find empty when the work stops.
 
 Run the three groups in one JVM on a shared virtual clock. Save
 `Window.java` in `api/java/` and follow the [Java setup](./first-order.md#open-for-business).
 The second JAR contains [FleetRun][run].
-Give Ada a fresh directory for the plan and [move journals][journal].
+Give Alice a fresh directory for the plan and [move journals][journal].
 
 ```sh
 ./gradlew build
@@ -42,12 +44,12 @@ import org.quorumkit.registry.SpareSlots.Spare;
 
 void main(String[] args) throws Exception {
   var network = new SimulatedNetwork();
-  var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+  var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
   var total = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
   var wait = Duration.ofSeconds(6);
 
-  try (var orders =
-          Simulation.group("orders").voters("1", "2", "3").seed(42).openOn(network, names);
+  try (var ledger =
+          Simulation.group("ledger").voters("1", "2", "3").seed(42).openOn(network, names);
       var stock =
           Simulation.group("inventory").voters("1", "2", "3").seed(7).openOn(network, total);
       var receipts =
@@ -62,13 +64,13 @@ void main(String[] args) throws Exception {
             new Host("f", "west", 1));
     var routes =
         List.of(
-            new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), orders::awaitLeader),
+            new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), ledger::awaitLeader),
             new Route("inventory", Map.of("b", "1", "c", "2", "d", "3"), stock::awaitLeader),
             new Route("receipts", Map.of("a", "p", "c", "q", "e", "r"), receipts::awaitLeader));
     var fleet = new RaftFleet(hosts, routes, network::nowMillis);
     var spares =
         List.of(
-            new Spare("orders", "d", "4"),
+            new Spare("ledger", "d", "4"),
             new Spare("inventory", "f", "4"),
             new Spare("receipts", "d", "s"));
     var slots = new SpareSlots(fleet, spares);
@@ -79,7 +81,7 @@ void main(String[] args) throws Exception {
     var approved =
         List.of(
             plan.approve("inventory", "4", 1),
-            plan.approve("orders", "4", 1),
+            plan.approve("ledger", "4", 1),
             plan.approve("receipts", "s", 1));
 
     var file = Path.of(args[0], "sunday");
@@ -90,8 +92,10 @@ void main(String[] args) throws Exception {
     var run = MoveJournal.start(work, saved, slots);
     var ready = new Conditions(Set.of("a", "b", "c", "d", "e", "f"), List.of());
 
-    orders.awaitLeader().submit("Steve");
+    ledger.awaitLeader().submit("Steve");
     receipts.awaitLeader().submit(1L);
+
+    // The hosts stay up. Cut only the links that carry the blank form count.
     stock.isolate("1");
     stock.isolate("3");
 
@@ -101,7 +105,7 @@ void main(String[] args) throws Exception {
               var move = slot.approval();
               return switch (move.group()) {
                 case "inventory" -> stock.startLearner(move.learner());
-                case "orders" -> orders.startLearner(move.learner());
+                case "ledger" -> ledger.startLearner(move.learner());
                 case "receipts" -> receipts.startLearner(move.learner());
                 default -> throw new IllegalArgumentException(move.group());
               };
@@ -110,9 +114,10 @@ void main(String[] args) throws Exception {
             wait);
     report.explain().forEach(IO::println);
 
-    var sale = report.forGroup("orders").attempt().orElseThrow().removed().orElseThrow();
+    // Read past each removal using the receipt from that group.
+    var removal = report.forGroup("ledger").attempt().orElseThrow().removed().orElseThrow();
     var print = report.forGroup("receipts").attempt().orElseThrow().removed().orElseThrow();
-    IO.println("Last sale on D: " + orders.peer("4").readAtLeast(sale, wait));
+    IO.println("Name on D: " + ledger.peer("4").readAtLeast(removal, wait));
     IO.println("Print count on D: " + receipts.peer("s").readAtLeast(print, wait));
 
     stock.healNetwork();
@@ -122,8 +127,8 @@ void main(String[] args) throws Exception {
     IO.println("Inventory now: " + view.voters());
 
     var ticket = ApprovedPlan.open(file, key);
-    var history = MoveJournal.read(work, ticket, "orders");
-    IO.println("Order book removal at " + history.removed().orElseThrow().index());
+    var history = MoveJournal.read(work, ticket, "ledger");
+    IO.println("Ledger removal at " + history.removed().orElseThrow().index());
     IO.println(
         "Inventory stopped at " + MoveJournal.read(work, ticket, "inventory").last().stage());
   }
@@ -132,30 +137,30 @@ void main(String[] args) throws Exception {
 
 ```text
 inventory: add f in west, then remove c
-orders: add d in east, then remove c
+ledger: add d in east, then remove c
 receipts: add d in east, then remove c
 inventory: TIMED_OUT at RESERVE
-orders: DONE at CHECK_THREE
+ledger: DONE at CHECK_THREE
 receipts: DONE at CHECK_THREE
-Last sale on D: Steve
+Name on D: Steve
 Print count on D: 1
 Inventory at approval: [1, 2, 3]
 Inventory now: [1, 2, 3]
-Order book removal at 7
+Ledger removal at 7
 Inventory stopped at RESERVE
 ```
 
 ## Why is F still empty?
 
-Ada marked all six hosts available. Only the links inside `inventory`
+Alice marked all six hosts available. Only the links inside `inventory`
 fail. Its voters get two seconds to confirm their list.
 Nobody can reach a majority, so the [reservation book](./fleet.md)
 leaves F free. The other two groups split the time left. Each runs
 [its own move](./move.md) and checks both changes.
 
-D now has two new voters. Its peer `4` can read the sale. Its peer
-`s` can read the print count. Try passing `sale` to `s`. Check
-`sale.group()`. Why does `readAtLeast` refuse the receipt?
+D now has two new voters. Its peer `4` can read the correction. Its peer
+`s` can read the print count. Try passing `removal` to `s`. Check
+`removal.group()`. Why does `readAtLeast` refuse the receipt?
 
 ## What still runs on C?
 
@@ -166,49 +171,49 @@ role on C. If [C loses power](./power-cut.md), follow the probes and
 check which moves can still finish.
 
 Try a fresh run with the two `isolate` calls removed. All three moves
-can finish. To move just the order book, approve only `orders` and
+can finish. To move just the ledger, approve only `ledger` and
 end the program after `report.explain().forEach(IO::println)`. Which
 rows say `not approved`?
 
 Keep the report with `report.plan().id()`. Check each `attempt()`
 for its readings, completed steps and receipts. If `inventory` reports
-`UNKNOWN` at `ADD`, F can still gain a vote while `orders` moves.
+`UNKNOWN` at `ADD`, F can still gain a vote while `ledger` moves.
 Ask the `inventory` leader what committed. After interruption,
 `run.report()` includes the groups still waiting to start. Calling
 `apply` again returns the saved report.
 
-Use one operator and one book for this window. The shop keeps both
+Use one operator and one book for this window. The controller keeps both
 the report and reservations in memory. A restart needs operator review.
 The host owns every replica. Use a monotonic clock on a live host.
 Charge disk setup and probes to the time left. A slow callback can
 use up the next group's time.
 
-## What did Ada approve?
+## What did Alice approve? {#what-did-ada-approve}
 
-Ada keeps a separate maintenance ticket. It names the plan `sunday`,
+Alice keeps a separate maintenance ticket. It names the plan `sunday`,
 its generation `7` and the SHA3-512 digest of [the file][saved]. Give
 new work a fresh generation. Record the whole key on the ticket before
 starting the first move. This program keeps the key in a local variable.
 
 The file holds the inventory, probe reports, original voter lists,
 planned moves and reasons to wait. For each approval, it records the learner,
-failure margin and both voter lists Ada expects to see during the move.
+failure margin and both voter lists Alice expects to see during the move.
 The key, group and stage name one operation. Try changing the generation in the
 key before `open`. Which groups start a learner?
 
 Use a trusted directory on a filesystem that can sync files and
-folders. The shop writes a new file and syncs its directory before
+folders. The controller writes a new file and syncs its directory before
 returning the key. Check the ticket if the file is missing, damaged
 or already in use. The digest helps spot a file mix-up. The operator
 controls who can approve work.
 
-Reopening the plan tells us what Ada wanted. To learn what committed,
+Reopening the plan tells us what Alice wanted. To learn what committed,
 ask each leader for a fresh [membership read](./membership.md). A
 fourth voter could belong to another move. Check the receipts and
 [D's disk](./learner.md) before taking action. Never rerun the plan
 just because the operator's machine restarted.
 
-## Did Ada get the receipt?
+## Did Alice get the receipt? {#did-ada-get-the-receipt}
 
 Look in `work`. Each approved group gets one file, numbered from zero
 in plan order. `MoveJournal.start` creates the directory once. A second
@@ -216,18 +221,18 @@ start at the same path fails. Use one trusted path per ticket. Keep it
 on storage that preserves completed writes. Restoring an old copy can
 hide later calls.
 
-Every file starts at `RESERVE`. The shop syncs each new stage before
+Every file starts at `RESERVE`. The controller syncs each new stage before
 making its call. A successful voter change puts its term and index in
-the next record. Here Ada got the removal receipt for `orders` at entry
+the next record. Here Alice got the removal receipt for `ledger` at entry
 7. A fresh read can tell her who votes today.
 
-Suppose the last stage is `ADD`. Ada could have lost power just before
+Suppose the last stage is `ADD`. Alice could have lost power just before
 calling the leader or just after D got a vote. Leave D running. Read
 the membership and check the disk assignment. A missing record gives
 no permission to repeat a call. Leave damaged files for review.
 
 Now [cut power to C after adding D](./review.md). What can the new
-leader tell Ada about the last receipt?
+leader tell Alice about the last receipt?
 
 [run]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/FleetRun.java
 [journal]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/MoveJournal.java

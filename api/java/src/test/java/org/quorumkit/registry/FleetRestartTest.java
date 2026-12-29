@@ -38,7 +38,7 @@ import org.quorumkit.registry.VoterMove.Stage;
 @Timeout(20)
 final class FleetRestartTest {
   private static final Duration WAIT = Duration.ofSeconds(6);
-  private static final List<String> NAMES = List.of("inventory", "orders", "receipts");
+  private static final List<String> NAMES = List.of("inventory", "ledger", "receipts");
   private static final Map<String, String> PEERS = Map.of("a", "1", "b", "2", "c", "3");
   private static final List<String> ORIGINAL = List.of("1", "2", "3");
   private static final List<String> FOUR = List.of("1", "2", "3", "4");
@@ -52,7 +52,7 @@ final class FleetRestartTest {
 
   private final SimulatedNetwork network = new SimulatedNetwork();
   private final Simulation<Long, Long, Long> inventory = group(network, "inventory", 1);
-  private final Simulation<Long, Long, Long> orders = group(network, "orders", 42);
+  private final Simulation<Long, Long, Long> ledger = group(network, "ledger", 42);
   private final Simulation<Long, Long, Long> receipts = group(network, "receipts", 21);
 
   private static Simulation<Long, Long, Long> group(
@@ -64,7 +64,7 @@ final class FleetRestartTest {
   @AfterEach
   void close() {
     receipts.close();
-    orders.close();
+    ledger.close();
     inventory.close();
   }
 
@@ -73,7 +73,7 @@ final class FleetRestartTest {
         HOSTS,
         List.of(
             new Route("inventory", PEERS, inventory::awaitLeader),
-            new Route("orders", PEERS, orders::awaitLeader),
+            new Route("ledger", PEERS, ledger::awaitLeader),
             new Route("receipts", PEERS, printer)),
         network::nowMillis);
   }
@@ -88,12 +88,12 @@ final class FleetRestartTest {
     var move = slot.approval();
     return switch (move.group()) {
       case "inventory" -> inventory.startLearner(move.learner());
-      case "orders" -> orders.startLearner(move.learner());
+      case "ledger" -> ledger.startLearner(move.learner());
       default -> throw new AssertionError("The printer moved");
     };
   }
 
-  // A and B stopped hearing from C on the probe channel. C still leads the order book.
+  // A and B stopped hearing from C on the probe channel. C still leads the ledger.
   private Conditions probes(long observed) {
     var age = Duration.ofMillis(network.nowMillis() - observed);
     var silence = Duration.ofMinutes(1);
@@ -102,18 +102,18 @@ final class FleetRestartTest {
   }
 
   private ApprovedPlan.Key approve(Path home, long observed) throws Exception {
-    var shop = fleet(receipts::awaitLeader);
-    var plan = shop.inspect("c", WAIT).repair("lunch", probes(observed).reports());
+    var planner = fleet(receipts::awaitLeader);
+    var plan = planner.inspect("c", WAIT).repair("lunch", probes(observed).reports());
     var selected = NAMES.stream().map(name -> plan.approve(name, "4", 0)).toList();
     return ApprovedPlan.save(home.resolve("plan"), 7, plan, selected);
   }
 
-  private long openShop() throws InterruptedException {
+  private long openRegistry() throws InterruptedException {
     inventory.awaitLeader().submit(100L);
-    orders.awaitLeader().submit(200L);
+    ledger.awaitLeader().submit(200L);
     receipts.awaitLeader().submit(300L);
 
-    assertEquals("3", orders.awaitLeader().localPeer());
+    assertEquals("3", ledger.awaitLeader().localPeer());
     return network.nowMillis();
   }
 
@@ -140,7 +140,7 @@ final class FleetRestartTest {
   })
   void loseController(Stage next, Stage last, Finding expected, @TempDir Path home)
       throws Exception {
-    long observed = openShop();
+    long observed = openRegistry();
     var key = approve(home, observed);
     var saved = ApprovedPlan.open(home.resolve("plan"), key);
     var journal = MoveJournal.create(home.resolve("work"), saved);
@@ -148,7 +148,7 @@ final class FleetRestartTest {
     var stop = new AssertionError("controller stopped");
     VoterMove.Progress cut =
         (group, stage, receipt) -> {
-          if (group.equals("orders") && stage == next) {
+          if (group.equals("ledger") && stage == next) {
             if (last == next) {
               journal.enter(group, stage, receipt);
             }
@@ -174,9 +174,9 @@ final class FleetRestartTest {
         };
 
     if (next == Stage.START) {
-      assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+      assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
     } else if (next == Stage.ADD) {
-      assertTrue(orders.peer("4").status().voters().isEmpty());
+      assertTrue(ledger.peer("4").status().voters().isEmpty());
     }
 
     recover(home, key, last, expected, voters);
@@ -188,11 +188,11 @@ final class FleetRestartTest {
       throws Exception {
     var saved = ApprovedPlan.open(home.resolve("plan"), key);
     var stop = new AssertionError("controller stopped");
-    var shop =
+    var planner =
         fleet(time -> {
           throw stop;
         });
-    var run = MoveJournal.start(home.resolve("work"), saved, slots(shop));
+    var run = MoveJournal.start(home.resolve("work"), saved, slots(planner));
     assertSame(
         stop,
         assertThrows(AssertionError.class, () -> run.apply(start, () -> probes(observed), WAIT)));
@@ -200,25 +200,25 @@ final class FleetRestartTest {
 
   @Test
   void stopAfterConfirmingTheLastThreeVoters(@TempDir Path home) throws Exception {
-    long observed = openShop();
+    long observed = openRegistry();
     var key = approve(home, observed);
 
     stopAtPrinter(home, key, observed, this::start);
     recover(home, key, Stage.CHECK_THREE, Finding.REMOVED, FINAL);
   }
 
-  // Spend most of the order book's time opening D. These two deadlines leave the joint entry on
+  // Spend most of the ledger's time opening D. These two deadlines leave the joint entry on
   // the leader's disk before it applies. Lose the operator at the next group's first lookup.
   @ParameterizedTest(name = "lose both the leader and controller during {0}")
   @CsvSource({"ADD, 73, REVIEW_ADD", "REMOVE, 315, REVIEW_REMOVE"})
   void loseJointLeader(Stage stage, int millis, Finding expected, @TempDir Path home)
       throws Exception {
-    long observed = openShop();
+    long observed = openRegistry();
     var key = approve(home, observed);
 
     VoterMove.StartLearner slow =
         (slot, left) -> {
-          if (slot.approval().group().equals("orders")) {
+          if (slot.approval().group().equals("ledger")) {
             network.advanceTime(left.minusMillis(millis));
           }
 
@@ -226,35 +226,35 @@ final class FleetRestartTest {
         };
     stopAtPrinter(home, key, observed, slow);
 
-    var leader = orders.awaitLeader();
+    var leader = ledger.awaitLeader();
     var status = leader.status();
     assertEquals(stage == Stage.ADD ? ORIGINAL : FOUR, status.oldVoters());
     assertEquals(stage == Stage.ADD ? FOUR : FINAL, status.voters());
     assertTrue(status.configurationIndex() > status.appliedIndex());
 
-    orders.crash(leader);
-    orders.restart(leader.localPeer());
+    ledger.crash(leader);
+    ledger.restart(leader.localPeer());
 
     recover(home, key, stage, expected, status.voters());
-    assertTrue(orders.awaitLeader().status().term() > status.term());
+    assertTrue(ledger.awaitLeader().status().term() > status.term());
   }
 
   @Test
   void aReplyFromCStopsTheNextEdit(@TempDir Path home) throws Exception {
-    long observed = openShop();
+    long observed = openRegistry();
     var key = approve(home, observed);
     var saved = ApprovedPlan.open(home.resolve("plan"), key);
     var run = MoveJournal.start(home.resolve("work"), saved, slots(fleet(receipts::awaitLeader)));
 
     var reply = new Report("a", "c", Duration.ZERO, Duration.ZERO);
     var back = new Conditions(Set.of("a", "b", "c", "d"), List.of(reply));
-    var c = orders.peer("3");
+    var c = ledger.peer("3");
     var report =
         run.apply(
             this::start, () -> c.status().voters().contains("4") ? back : probes(observed), WAIT);
 
     assertEquals(
-        VoterMove.Outcome.BLOCKED, report.forGroup("orders").attempt().orElseThrow().outcome());
+        VoterMove.Outcome.BLOCKED, report.forGroup("ledger").attempt().orElseThrow().outcome());
     assertEquals(
         VoterMove.Outcome.BLOCKED, report.forGroup("receipts").attempt().orElseThrow().outcome());
 
@@ -299,12 +299,12 @@ final class FleetRestartTest {
           .ifPresent(copy -> assertEquals(saved.operation(name, Stage.REMOVE), copy.operation()));
     }
 
-    var sale = orders.awaitLeader().submitWithPosition(1L);
-    assertEquals(201L, sale.result());
+    var update = ledger.awaitLeader().submitWithPosition(1L);
+    assertEquals(201L, update.result());
     assertEquals(101L, inventory.awaitLeader().submit(1L));
     assertThrows(
         IllegalArgumentException.class,
-        () -> inventory.peer("4").readAtLeast(sale.position(), WAIT));
+        () -> inventory.peer("4").readAtLeast(update.position(), WAIT));
 
     receipts.healNetwork();
     assertEquals(301L, receipts.awaitLeader().submit(1L));
@@ -317,7 +317,7 @@ final class FleetRestartTest {
         rows.stream().map(MoveReview::progress).toList(),
         again.stream().map(MoveReview::progress).toList());
     assertEquals(ORIGINAL, again.getLast().current().orElseThrow().voters());
-    assertFalse(orders.awaitLeader().status().changingVoters());
+    assertFalse(ledger.awaitLeader().status().changingVoters());
     assertThrows(IllegalArgumentException.class, () -> receipts.peer("4"));
   }
 }

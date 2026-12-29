@@ -58,35 +58,35 @@ final class VoterMoveTest {
               new Report("a", "c", Duration.ZERO, Duration.ofMinutes(1)),
               new Report("b", "c", Duration.ZERO, Duration.ofMinutes(1))));
 
-  private final Simulation<Long, Long, Long> orders =
-      Simulation.group("orders")
+  private final Simulation<Long, Long, Long> ledger =
+      Simulation.group("ledger")
           .voters("1", "2", "3")
           .seed(1)
           .open(StateMachine.returningNewState(0L, Codec.int64(), Long::sum));
   private final Route route =
-      new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), orders::awaitLeader);
-  private final RaftFleet fleet = new RaftFleet(HOSTS, List.of(route), orders::nowMillis);
-  private final SpareSlots slots = new SpareSlots(fleet, List.of(new Spare("orders", "d", "4")));
+      new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), ledger::awaitLeader);
+  private final RaftFleet fleet = new RaftFleet(HOSTS, List.of(route), ledger::nowMillis);
+  private final SpareSlots slots = new SpareSlots(fleet, List.of(new Spare("ledger", "d", "4")));
 
   @AfterEach
   void close() {
-    orders.close();
+    ledger.close();
   }
 
   private Approval drain() throws InterruptedException {
-    return fleet.inspect("c", WAIT).drain("sunday").approve("orders", "4", 1);
+    return fleet.inspect("c", WAIT).drain("sunday").approve("ledger", "4", 1);
   }
 
   private Replica<?, ?, ?> start(Held held, Duration left) {
     assertTrue(left.isPositive());
     assertTrue(left.compareTo(WAIT) < 0);
-    return orders.startLearner(held.approval().learner());
+    return ledger.startLearner(held.approval().learner());
   }
 
   @Test
   void giveDTheLogAndBothReceipts() throws InterruptedException {
     var plan = drain();
-    assertEquals(7L, orders.awaitLeader().submit(7L));
+    assertEquals(7L, ledger.awaitLeader().submit(7L));
     var move = new VoterMove(slots, plan);
     var done = move.apply(this::start, () -> READY, WAIT);
 
@@ -108,26 +108,26 @@ final class VoterMoveTest {
     assertEquals(plan.after(), done.views().getLast().voters());
     assertEquals(4, done.added().orElseThrow().index());
     assertEquals(6, done.removed().orElseThrow().index());
-    assertEquals(7L, orders.peer("4").readAtLeast(done.removed().orElseThrow(), WAIT));
-    assertEquals(8L, orders.awaitLeader().submit(1L));
+    assertEquals(7L, ledger.peer("4").readAtLeast(done.removed().orElseThrow(), WAIT));
+    assertEquals(8L, ledger.awaitLeader().submit(1L));
     assertThrows(UnsupportedOperationException.class, done.views()::clear);
     assertThrows(UnsupportedOperationException.class, done.conditions()::clear);
 
-    long now = orders.nowMillis();
+    long now = ledger.nowMillis();
     assertSame(done, move.apply(this::start, () -> OUTAGE, WAIT));
-    assertEquals(now, orders.nowMillis());
+    assertEquals(now, ledger.nowMillis());
   }
 
   @Test
-  void handTheBookToDBeforeRemovingTheLeader() throws InterruptedException {
-    orders.awaitLeader().requireLeadership().transferTo("3", WAIT);
+  void handTheLedgerToDBeforeRemovingTheLeader() throws InterruptedException {
+    ledger.awaitLeader().requireLeadership().transferTo("3", WAIT);
 
     var plan = drain();
-    assertEquals("3", orders.awaitLeader().localPeer());
+    assertEquals("3", ledger.awaitLeader().localPeer());
     var done = new VoterMove(slots, plan).apply(this::start, () -> READY, WAIT);
 
     assertEquals(Outcome.DONE, done.outcome());
-    assertEquals("4", orders.awaitLeader().localPeer());
+    assertEquals("4", ledger.awaitLeader().localPeer());
     assertEquals(List.of(Stage.values()), done.completed());
     assertEquals(4, done.views().size());
     var before = done.views().get(1);
@@ -142,27 +142,27 @@ final class VoterMoveTest {
 
   @Test
   void bothSurvivorsCanReplaceAnOfflineVoter() throws InterruptedException {
-    orders.crash(orders.peer("3"));
+    ledger.crash(ledger.peer("3"));
     var plan = fleet.inspect("c", WAIT).repair("lunch", OUTAGE.reports());
-    var strict = new VoterMove(slots, plan.approve("orders", "4", 1));
+    var strict = new VoterMove(slots, plan.approve("ledger", "4", 1));
     var blocked = strict.apply(this::start, () -> OUTAGE, WAIT);
     assertEquals(Stage.RESERVE, blocked.stage());
     assertTrue(blocked.completed().isEmpty());
-    assertEquals(plan.forGroup("orders").membership().orElseThrow(), blocked.views().getFirst());
+    assertEquals(plan.forGroup("ledger").membership().orElseThrow(), blocked.views().getFirst());
     assertEquals(Outcome.BLOCKED, blocked.outcome());
-    assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+    assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
 
-    var repair = new VoterMove(slots, plan.approve("orders", "4", 0));
+    var repair = new VoterMove(slots, plan.approve("ledger", "4", 0));
     var done = repair.apply(this::start, () -> OUTAGE, WAIT);
     assertEquals(Outcome.DONE, done.outcome());
     assertEquals(List.of("1", "2", "4"), done.views().getLast().voters());
-    assertEquals(1L, orders.awaitLeader().submit(1L));
+    assertEquals(1L, ledger.awaitLeader().submit(1L));
   }
 
   @Test
   void aProbeReplyDuringStartupStopsTheRepair() throws InterruptedException {
-    orders.crash(orders.peer("3"));
-    var plan = fleet.inspect("c", WAIT).repair("lunch", OUTAGE.reports()).approve("orders", "4", 0);
+    ledger.crash(ledger.peer("3"));
+    var plan = fleet.inspect("c", WAIT).repair("lunch", OUTAGE.reports()).approve("ledger", "4", 0);
     var calls = new AtomicInteger();
     var done =
         new VoterMove(slots, plan)
@@ -172,7 +172,7 @@ final class VoterMoveTest {
     assertEquals(Stage.ADD, done.stage());
     assertEquals(List.of(OUTAGE, READY), done.conditions());
     assertTrue(done.added().isEmpty());
-    assertTrue(orders.peer("4").status().voters().isEmpty());
+    assertTrue(ledger.peer("4").status().voters().isEmpty());
   }
 
   @Test
@@ -189,30 +189,30 @@ final class VoterMoveTest {
     assertTrue(done.added().isPresent());
     assertTrue(done.removed().isEmpty());
     assertEquals(
-        plan.during(), orders.awaitLeader().requireLeadership().readMembership(WAIT).voters());
+        plan.during(), ledger.awaitLeader().requireLeadership().readMembership(WAIT).voters());
   }
 
   @Test
   void checkPolicyAgainOnTheNewLeader() throws InterruptedException {
-    orders.awaitLeader().requireLeadership().transferTo("3", WAIT);
+    ledger.awaitLeader().requireLeadership().transferTo("3", WAIT);
     var plan = drain();
     var done =
         new VoterMove(slots, plan)
             .apply(
                 this::start,
-                () -> orders.awaitLeader().localPeer().equals("4") ? OUTAGE : READY,
+                () -> ledger.awaitLeader().localPeer().equals("4") ? OUTAGE : READY,
                 WAIT);
 
     assertEquals(Outcome.BLOCKED, done.outcome());
     assertEquals(Stage.REMOVE, done.stage());
-    assertEquals("4", orders.awaitLeader().localPeer());
+    assertEquals("4", ledger.awaitLeader().localPeer());
     assertEquals(List.of(READY, READY, READY, OUTAGE), done.conditions());
-    assertEquals(plan.during(), orders.awaitLeader().status().voters());
+    assertEquals(plan.during(), ledger.awaitLeader().status().voters());
   }
 
   private void changeAndRestore() throws InterruptedException {
-    var leader = orders.awaitLeader().requireLeadership();
-    orders.startLearner("5");
+    var leader = ledger.awaitLeader().requireLeadership();
+    ledger.startLearner("5");
     leader.addVoter("5", WAIT);
     leader.removeVoter("5", WAIT);
   }
@@ -234,7 +234,7 @@ final class VoterMoveTest {
     assertEquals(Outcome.BLOCKED, done.outcome());
     assertEquals(Stage.ADD, done.stage());
     assertTrue(done.added().isEmpty());
-    var current = orders.awaitLeader().requireLeadership().readMembership(WAIT);
+    var current = ledger.awaitLeader().requireLeadership().readMembership(WAIT);
     assertEquals(plan.original().voters(), current.voters());
     assertEquals(plan.original().term(), current.term());
     assertTrue(current.configurationIndex() > plan.original().configurationIndex());
@@ -262,14 +262,14 @@ final class VoterMoveTest {
     assertEquals(Outcome.BLOCKED, done.outcome());
     assertEquals(Stage.REMOVE, done.stage());
     assertTrue(done.removed().isEmpty());
-    var current = orders.awaitLeader().requireLeadership().readMembership(WAIT);
+    var current = ledger.awaitLeader().requireLeadership().readMembership(WAIT);
     assertEquals(plan.during(), current.voters());
     assertEquals(done.added().orElseThrow().index() + 4, current.configurationIndex());
   }
 
   @Test
   void checkTheAdditionReceiptAgainAfterHandoff() throws InterruptedException {
-    orders.awaitLeader().requireLeadership().transferTo("3", WAIT);
+    ledger.awaitLeader().requireLeadership().transferTo("3", WAIT);
     var plan = drain();
     var race = afterPromotion(() -> assertDoesNotThrow(this::changeAndRestore));
     var done = new VoterMove(slots, plan).apply(this::start, race, WAIT);
@@ -293,8 +293,8 @@ final class VoterMoveTest {
                 this::start,
                 () -> {
                   if (count.incrementAndGet() == 2) {
-                    orders.crash(orders.peer("4"));
-                    orders.restart("4");
+                    ledger.crash(ledger.peer("4"));
+                    ledger.restart("4");
                   }
 
                   return READY;
@@ -305,9 +305,9 @@ final class VoterMoveTest {
     assertEquals(Outcome.FAILED, done.outcome());
     assertTrue(done.removed().isEmpty());
     var receipt = done.added().orElseThrow();
-    assertEquals(0L, orders.peer("4").readAtLeast(receipt, WAIT));
+    assertEquals(0L, ledger.peer("4").readAtLeast(receipt, WAIT));
     assertEquals(
-        plan.during(), orders.awaitLeader().requireLeadership().readMembership(WAIT).voters());
+        plan.during(), ledger.awaitLeader().requireLeadership().readMembership(WAIT).voters());
   }
 
   @Test
@@ -335,60 +335,60 @@ final class VoterMoveTest {
   @Test
   void theLearnerMustUseTheApprovedId() throws InterruptedException {
     var move = new VoterMove(slots, drain());
-    var done = move.apply((held, left) -> orders.startLearner("5"), () -> READY, WAIT);
+    var done = move.apply((held, left) -> ledger.startLearner("5"), () -> READY, WAIT);
 
     assertEquals(Outcome.BLOCKED, done.outcome());
     assertEquals(Stage.START, done.stage());
-    assertTrue(orders.peer("5").status().voters().isEmpty());
-    assertFalse(orders.awaitLeader().status().changingVoters());
+    assertTrue(ledger.peer("5").status().voters().isEmpty());
+    assertFalse(ledger.awaitLeader().status().changingVoters());
   }
 
   @Test
   void aDifferentGroupAlsoHasAnEmptyPeerFour() throws InterruptedException {
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
-    try (var other = Simulation.group("returns").voters("1").open(names)) {
+    var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
+    try (var other = Simulation.group("permits").voters("1").open(names)) {
       var move = new VoterMove(slots, drain());
       var done = move.apply((held, left) -> other.startLearner("4"), () -> READY, WAIT);
 
       assertEquals(Outcome.BLOCKED, done.outcome());
       assertEquals(Stage.START, done.stage());
-      assertFalse(orders.awaitLeader().status().changingVoters());
+      assertFalse(ledger.awaitLeader().status().changingVoters());
       assertEquals("Steve", other.awaitLeader().submit("Steve"));
     }
   }
 
   @Test
   void theSameGroupNameAndPeerIdCanHideAnOldDisk() throws InterruptedException {
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
-    try (var old = Simulation.group("orders").voters("4").open(names)) {
+    var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
+    try (var old = Simulation.group("ledger").voters("4").open(names)) {
       var move = new VoterMove(slots, drain());
       var done = move.apply((held, left) -> old.peer("4"), () -> READY, WAIT);
 
       assertEquals(Outcome.BLOCKED, done.outcome());
       assertEquals(Stage.START, done.stage());
-      assertFalse(orders.awaitLeader().status().changingVoters());
+      assertFalse(ledger.awaitLeader().status().changingVoters());
     }
   }
 
   @Test
   void chargeStartupToTheOriginalDeadline() throws InterruptedException {
     var move = new VoterMove(slots, drain());
-    long now = orders.nowMillis();
+    long now = ledger.nowMillis();
     var done =
         move.apply(
             (held, left) -> {
               var d = start(held, left);
-              orders.advanceTime(left);
+              ledger.advanceTime(left);
               return d;
             },
             () -> READY,
             WAIT);
 
     assertEquals(Outcome.TIMED_OUT, done.outcome());
-    assertEquals(WAIT.toMillis(), orders.nowMillis() - now);
+    assertEquals(WAIT.toMillis(), ledger.nowMillis() - now);
     assertTrue(done.added().isEmpty());
-    assertTrue(orders.peer("4").status().voters().isEmpty());
-    assertFalse(orders.awaitLeader().status().changingVoters());
+    assertTrue(ledger.peer("4").status().voters().isEmpty());
+    assertFalse(ledger.awaitLeader().status().changingVoters());
   }
 
   @Test
@@ -399,7 +399,7 @@ final class VoterMoveTest {
         move.apply(
             (held, left) -> {
               var d = start(held, left);
-              orders.advanceTime(left.minusMillis(1));
+              ledger.advanceTime(left.minusMillis(1));
               return d;
             },
             () -> READY,
@@ -409,37 +409,37 @@ final class VoterMoveTest {
     assertEquals(Stage.ADD, done.stage());
     assertEquals(List.of(Stage.RESERVE, Stage.START), done.completed());
     assertTrue(done.added().isEmpty());
-    assertTrue(orders.awaitLeader().status().changingVoters());
-    orders.advanceTime(Duration.ofSeconds(1));
+    assertTrue(ledger.awaitLeader().status().changingVoters());
+    ledger.advanceTime(Duration.ofSeconds(1));
     assertSame(done, move.apply(this::start, () -> READY, WAIT));
     assertEquals(
-        plan.during(), orders.awaitLeader().requireLeadership().readMembership(WAIT).voters());
+        plan.during(), ledger.awaitLeader().requireLeadership().readMembership(WAIT).voters());
   }
 
   private void leaveOneMillisecond(Approval plan, Stage expected) throws InterruptedException {
-    long end = orders.nowMillis() + WAIT.toMillis();
+    long end = ledger.nowMillis() + WAIT.toMillis();
     var slow =
-        afterPromotion(() -> orders.advanceTime(Duration.ofMillis(end - orders.nowMillis() - 1)));
+        afterPromotion(() -> ledger.advanceTime(Duration.ofMillis(end - ledger.nowMillis() - 1)));
     var done = new VoterMove(slots, plan).apply(this::start, slow, WAIT);
 
-    assertEquals(end, orders.nowMillis());
+    assertEquals(end, ledger.nowMillis());
     assertEquals(Outcome.UNKNOWN, done.outcome());
     assertEquals(expected, done.stage());
     assertTrue(done.added().isPresent());
     assertTrue(done.removed().isEmpty());
 
-    orders.advanceTime(Duration.ofSeconds(1));
+    ledger.advanceTime(Duration.ofSeconds(1));
   }
 
   @Test
   void aHandoffCanFinishAfterTheDeadline() throws InterruptedException {
-    orders.awaitLeader().requireLeadership().transferTo("3", WAIT);
+    ledger.awaitLeader().requireLeadership().transferTo("3", WAIT);
     var plan = drain();
     leaveOneMillisecond(plan, Stage.TRANSFER);
 
-    assertEquals("4", orders.awaitLeader().localPeer());
+    assertEquals("4", ledger.awaitLeader().localPeer());
     assertEquals(
-        plan.during(), orders.awaitLeader().requireLeadership().readMembership(WAIT).voters());
+        plan.during(), ledger.awaitLeader().requireLeadership().readMembership(WAIT).voters());
   }
 
   // D can win with A and B. Keep C from hearing that D won until we stop C.
@@ -459,19 +459,19 @@ final class VoterMoveTest {
   @Timeout(30)
   void theOldLeaderStopsBeforeItSeesTheNewOne(@TempDir Path home) throws Exception {
     var bus = new LocalRoutes();
-    var group = Raft.group("orders");
+    var group = Raft.group("ledger");
     var sum = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
     var first =
-        group.localPeer("1").directory(home.resolve("a")).transport(bus.link("orders", "1"));
+        group.localPeer("1").directory(home.resolve("a")).transport(bus.link("ledger", "1"));
     var second =
-        group.localPeer("2").directory(home.resolve("b")).transport(bus.link("orders", "2"));
+        group.localPeer("2").directory(home.resolve("b")).transport(bus.link("ledger", "2"));
     var third =
-        group.localPeer("3").directory(home.resolve("c")).transport(bus.link("orders", "3"));
+        group.localPeer("3").directory(home.resolve("c")).transport(bus.link("ledger", "3"));
     var fourth =
         group
             .localPeer("4")
             .directory(home.resolve("d"))
-            .transport(new NoContactWithC(bus.link("orders", "4")));
+            .transport(new NoContactWithC(bus.link("ledger", "4")));
 
     try (var a = first.joinAsLearner().open(sum);
         var b = second.joinAsLearner().open(sum);
@@ -484,10 +484,10 @@ final class VoterMoveTest {
         leader.addVoter("2", WAIT);
         assertEquals(7L, leader.submit(7L));
 
-        var live = new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), time -> c);
-        var shop = new RaftFleet(HOSTS, List.of(live), () -> System.nanoTime() / 1_000_000);
-        var book = new SpareSlots(shop, List.of(new Spare("orders", "d", "4")));
-        var plan = shop.inspect("c", WAIT).drain("sunday").approve("orders", "4", 1);
+        var live = new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), time -> c);
+        var planner = new RaftFleet(HOSTS, List.of(live), () -> System.nanoTime() / 1_000_000);
+        var book = new SpareSlots(planner, List.of(new Spare("ledger", "d", "4")));
+        var plan = planner.inspect("c", WAIT).drain("sunday").approve("ledger", "4", 1);
         var move = new VoterMove(book, plan);
         result = callers.submit(() -> move.apply((slot, left) -> d, () -> READY, WAIT));
         d.awaitLeadership(WAIT);
@@ -502,9 +502,9 @@ final class VoterMoveTest {
       var four = next.readMembership(WAIT);
       assertEquals(done.approval().during(), four.voters());
       assertEquals(done.added().orElseThrow().index(), four.configurationIndex());
-      var sale = next.submitWithPosition(2L);
-      assertEquals(9L, a.readAtLeast(sale.position(), WAIT));
-      assertEquals(9L, b.readAtLeast(sale.position(), WAIT));
+      var update = next.submitWithPosition(2L);
+      assertEquals(9L, a.readAtLeast(update.position(), WAIT));
+      assertEquals(9L, b.readAtLeast(update.position(), WAIT));
     }
   }
 
@@ -514,7 +514,7 @@ final class VoterMoveTest {
     leaveOneMillisecond(plan, Stage.REMOVE);
 
     assertEquals(
-        plan.after(), orders.awaitLeader().requireLeadership().readMembership(WAIT).voters());
+        plan.after(), ledger.awaitLeader().requireLeadership().readMembership(WAIT).voters());
   }
 
   @Test
@@ -532,7 +532,7 @@ final class VoterMoveTest {
     assertEquals(Outcome.INTERRUPTED, stopped.outcome());
     assertTrue(stopped.added().isPresent());
     assertTrue(stopped.removed().isEmpty());
-    assertEquals(plan.during(), orders.awaitLeader().status().voters());
+    assertEquals(plan.during(), ledger.awaitLeader().status().voters());
   }
 
   @Test
@@ -552,6 +552,6 @@ final class VoterMoveTest {
 
     var retry = new VoterMove(slots, plan).apply(this::start, () -> READY, WAIT);
     assertEquals(Outcome.BLOCKED, retry.outcome());
-    assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+    assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
   }
 }

@@ -14,7 +14,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.registry.RaftFleet.Plan;
 import org.quorumkit.registry.VoterMove.Stage;
 
-/// Did Ada approve D or E? Save the plan before starting a learner. Keep the key with the
+/// Did Alice approve D or E? Save the plan before starting a learner. Keep the key with the
 /// operator's ticket, separate from the file. The ticket identifies the work. Only the group's
 /// leader can admit a change. Opening the ticket makes no call to a group.
 @NullMarked

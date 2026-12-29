@@ -1,26 +1,31 @@
 ---
 sidebar_label: 'Java: Share a network'
-description: Run three Raft groups on one virtual clock. Cut power to a shared host and check which groups can still take orders.
+description: Cut power to the ferry office and count the votes left in three Raft groups on one clock.
 ---
 
-# C loses power. Can we still sell Steve?
+# Can Alice correct the ledger while the ferry is in dry dock?
 
-The Moon shop runs three Raft groups. Each has three voters. Look at
-which voters share a machine:
+The ferry goes into dry dock on Sunday. That takes the ferry office
+with it. Alice wants to know what she can do on Monday if the Registry
+still lists Dave as a goose.
+
+Three Raft groups use the computer on board. The ledger holds the
+name in file 1042. Inventory counts blank forms. The printers count
+receipts. Find the ferry in column C.
 
 | Group | A | B | C | D | E |
 | --- | --- | --- | --- | --- | --- |
-| `orders` | 1 | 2 | 3 | | |
+| `ledger` | 1 | 2 | 3 | | |
 | `inventory` | | 1 | 2 | 3 | |
 | `receipts` | p | | q | | r |
 
-C loses power while A's printer is in the repair shop. Cross out C's
-column and the printer at `p`. Which rows still have two votes?
+Cross out C. The printer at the north office also needs repairs. Cross
+out `p` on A. Which rows still have two votes?
 
 [Build the Java library](./first-order.md#open-for-business) and save
 this as `Groups.java` in `api/java/`. This simulation runs nine replicas
 in one JVM. Each has its own log and application state.
-Every call that waits runs the clock for the whole shop.
+While any one caller waits, the clock runs for all nine.
 
 ```java
 import java.time.Duration;
@@ -31,20 +36,21 @@ import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
 
 void main() throws InterruptedException {
-  var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+  var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
   var total = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
   var network = new SimulatedNetwork();
   var wait = Duration.ofSeconds(3);
 
-  try (var orders =
-          Simulation.group("orders").voters("1", "2", "3").seed(42).openOn(network, names);
+  try (var ledger =
+          Simulation.group("ledger").voters("1", "2", "3").seed(42).openOn(network, names);
       var stock =
           Simulation.group("inventory").voters("1", "2", "3").seed(7).openOn(network, total);
       var receipts =
           Simulation.group("receipts").voters("p", "q", "r").seed(21).openOn(network, total)) {
     receipts.crash(receipts.peer("p"));
 
-    orders.crash(orders.peer("3"));
+    // Pull one plug on the ferry. Each group loses a different voter.
+    ledger.crash(ledger.peer("3"));
     stock.crash(stock.peer("2"));
     receipts.crash(receipts.peer("q"));
 
@@ -54,12 +60,13 @@ void main() throws InterruptedException {
       IO.println("No printer after " + network.nowMillis() + " ms");
     }
 
-    var sale = orders.awaitLeader().submitWithPosition("Steve");
-    IO.println("Sold: " + sale.result());
-    IO.println("Books on hand: " + stock.awaitLeader().submit(12L));
+    var correction = ledger.awaitLeader().submitWithPosition("Steve");
+    IO.println("Corrected: " + correction.result());
+    IO.println("Blank forms: " + stock.awaitLeader().submit(12L));
 
-    var back = orders.restart("3");
-    IO.println("C caught up: " + back.readAtLeast(sale.position(), wait));
+    // Bring the ledger back first. A receipt still needs another printer.
+    var back = ledger.restart("3");
+    IO.println("C caught up: " + back.readAtLeast(correction.position(), wait));
     receipts.restart("q");
     IO.println("Printed: " + receipts.awaitLeader().readWithQuorum());
   }
@@ -73,8 +80,8 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 
 ```text
 No printer after 3000 ms
-Sold: Steve
-Books on hand: 12
+Corrected: Steve
+Blank forms: 12
 C caught up: Steve
 Printed: 0
 ```
@@ -82,18 +89,18 @@ Printed: 0
 ## Where did the three seconds go?
 
 The other groups held elections while we waited for a printer. The
-network routes a packet to a group and a peer ID. Voter `1` in `orders`
-can vote for Steve. Voter `1` in `inventory` counts books.
+network routes a packet to a group and a peer ID. Voter `1` in `ledger`
+saves the correction. Voter `1` in `inventory` counts blank forms.
 
-On restart, `orders` voter `3` reopens its disk and catches up to the
-sale. The last line comes from `receipts`. Printing needs a [separate
+On restart, `ledger` voter `3` reopens its disk and catches up to the
+correction. The last line comes from `receipts`. Printing needs a [separate
 operation](./checkout.md). We never asked for one.
 
 Try restarting `stock` voter `2` in place of printer `q`. The last call
-times out. For a one-way outage, `orders.cut("1", "2")` drops requests
-and replies going from `1` to `2` in `orders`. `orders.healNetwork()`
+times out. For a one-way outage, `ledger.cut("1", "2")` drops requests
+and replies going from `1` to `2` in `ledger`. `ledger.healNetwork()`
 restores links in that group. Packets already on the wire can reach a
 restarted peer. Closing the group discards its disks and pending traffic.
 
-How would you move these voters before taking C down for maintenance?
+How would you move these voters before the ferry leaves?
 [Check the spare hosts](./placement.md) one group at a time.

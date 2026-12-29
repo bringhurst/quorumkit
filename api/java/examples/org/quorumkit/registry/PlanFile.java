@@ -30,7 +30,7 @@ import org.quorumkit.registry.RaftFleet.Step;
 @NullMarked
 final class PlanFile {
   static final int LIMIT = 8 * 1024 * 1024;
-  private static final String FORMAT = "MoonShop.Plan1";
+  private static final String FORMAT = "Registry.Plan1";
 
   private PlanFile() {}
 

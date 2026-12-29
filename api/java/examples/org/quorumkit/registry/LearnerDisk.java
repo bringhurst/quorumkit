@@ -72,7 +72,7 @@ public final class LearnerDisk<S, C, R> {
   }
 
   // Compare the whole assignment on restart. Sort the host names so the map's iteration order
-  // cannot change the label. Ordinary orders can advance the applied index during a move.
+  // cannot change the label. Other corrections can advance the applied index during a move.
   private byte[] label(Approval approval) throws IOException {
     var move = approval.move();
     if (!spare.equals(new Spare(approval.group(), move.add().name(), approval.learner()))) {
@@ -81,7 +81,7 @@ public final class LearnerDisk<S, C, R> {
 
     var bytes = new ByteArrayOutputStream();
     try (var out = new DataOutputStream(bytes)) {
-      out.writeUTF("MoonShop.Learner1");
+      out.writeUTF("Registry.Learner1");
       out.writeUTF(approval.plan().id());
       out.writeUTF(approval.plan().purpose().name());
       out.writeUTF(spare.group());

@@ -138,30 +138,30 @@ EOF
 }
 
 #######################################
-# Only the order book can take a name. Inventory takes a count.
+# Only the ledger takes a name. Inventory counts blank forms.
 # Globals:
 #   WORK_DIR, JAR
 # Returns:
-#   Fails if the compiler accepts a name in inventory or refuses it in orders.
+#   Fails if the compiler accepts a name in inventory or refuses it in the ledger.
 #######################################
 check_group_type() {
-  local source="${WORK_DIR}/Sale.java"
+  local source="${WORK_DIR}/CorrectionType.java"
   local diagnostic="${WORK_DIR}/group-diagnostic"
   local group
 
-  for group in orders inventory; do
+  for group in ledger inventory; do
     cat > "${source}" <<EOF
 import org.quorumkit.raft.Replica;
 
-class Sale {
-  void sell(Replica<String, String, String> orders, Replica<Long, Long, Long> inventory)
+class CorrectionType {
+  void correct(Replica<String, String, String> ledger, Replica<Long, Long, Long> inventory)
       throws InterruptedException {
     ${group}.submit("Steve");
   }
 }
 EOF
 
-    if [[ "${group}" == orders ]]; then
+    if [[ "${group}" == ledger ]]; then
       javac -proc:none -cp "${JAR}" "${source}"
     elif javac -proc:none -XDrawDiagnostics -Xdiags:compact -cp "${JAR}" "${source}" \
         2> "${diagnostic}"; then

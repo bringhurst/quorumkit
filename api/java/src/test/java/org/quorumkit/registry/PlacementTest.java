@@ -28,8 +28,9 @@ class PlacementTest {
   private static final Host D = new Host("d", "east", 1);
   private static final Host E = new Host("e", "north", 1);
   private static final List<Host> HOSTS = List.of(A, B, C, D, E);
-  private static final Map<String, String> ORDERS = Map.of("a", "1", "b", "2", "c", "3");
-  private static final Group BOOK = new Group("orders", ORDERS, Optional.of(new Version(7, 19)));
+  private static final Map<String, String> LEDGER_VOTERS = Map.of("a", "1", "b", "2", "c", "3");
+  private static final Group BOOK =
+      new Group("ledger", LEDGER_VOTERS, Optional.of(new Version(7, 19)));
   private static final Duration MINUTE = Duration.ofMinutes(1);
   private static final Report LOST = new Report("a", "c", Duration.ZERO, MINUTE);
   private static final Report ALSO_LOST = new Report("b", "c", Duration.ofSeconds(2), MINUTE);
@@ -90,24 +91,24 @@ class PlacementTest {
   void shareCapacityInNameOrderWithoutSpendingItTwice() {
     var f = new Host("f", "east", 1);
     var hosts = List.of(A, B, C, D, E, f);
-    var gifts = new Group("gifts", ORDERS, BOOK.confirmed());
-    var sales = new Group("sales", ORDERS, BOOK.confirmed());
-    var groups = List.of(BOOK, sales, gifts);
+    var forms = new Group("forms", LEDGER_VOTERS, BOOK.confirmed());
+    var visits = new Group("visits", LEDGER_VOTERS, BOOK.confirmed());
+    var groups = List.of(BOOK, visits, forms);
     var placement = new Placement(hosts, groups);
 
     var plan = placement.drain("c");
     assertEquals(
         List.of(
-            new Move(gifts, "c", D),
+            new Move(forms, "c", D),
             new Move(BOOK, "c", f),
-            new Wait(sales, "no spare in a third zone")),
+            new Wait(visits, "no spare in a third zone")),
         plan);
     assertEquals(plan, new Placement(hosts.reversed(), groups.reversed()).drain("c"));
     assertEquals(plan, placement.drain("c"));
 
     var down = new Report("a", "d", Duration.ZERO, Duration.ofSeconds(1));
     var repair = placement.repair("c", List.of(LOST, ALSO_LOST, down));
-    assertEquals(new Move(gifts, "c", f), repair.getFirst());
+    assertEquals(new Move(forms, "c", f), repair.getFirst());
     assertInstanceOf(Wait.class, repair.get(1));
   }
 
@@ -115,21 +116,21 @@ class PlacementTest {
   void waitForTheOtherVotersAndForAnyEarlierMove() {
     var fourth =
         new Group("inventory", Map.of("a", "1", "b", "2", "c", "3", "e", "4"), BOOK.confirmed());
-    var shop = new Placement(HOSTS, List.of(BOOK, fourth));
+    var planner = new Placement(HOSTS, List.of(BOOK, fourth));
     var lostB = new Report("a", "b", Duration.ZERO, Duration.ofSeconds(1));
 
     assertEquals(
         List.of(
             new Wait(fourth, "expected three voters"),
             new Wait(BOOK, "another voter missed a probe")),
-        shop.repair("c", List.of(LOST, ALSO_LOST, lostB)));
+        planner.repair("c", List.of(LOST, ALSO_LOST, lostB)));
   }
 
   @Test
   void noRoomForThreeZones() {
     var west = new Host("w", "west", 5);
-    var shop = new Placement(List.of(A, B, C, west), List.of(BOOK));
-    assertInstanceOf(Wait.class, shop.drain("c").getFirst());
+    var planner = new Placement(List.of(A, B, C, west), List.of(BOOK));
+    assertInstanceOf(Wait.class, planner.drain("c").getFirst());
 
     var shared = new Group("other", Map.of("a", "x", "c", "y", "w", "z"), BOOK.confirmed());
     var twoWest = new Placement(List.of(A, B, C, D, west), List.of(shared));
@@ -138,16 +139,16 @@ class PlacementTest {
 
   @Test
   void keepTheExactVotersTermAndIndexThatLedToTheMove() {
-    var voters = new HashMap<>(ORDERS);
+    var voters = new HashMap<>(LEDGER_VOTERS);
     var hosts = new ArrayList<>(HOSTS);
-    var groups = new ArrayList<>(List.of(new Group("orders", voters, BOOK.confirmed())));
-    var shop = new Placement(hosts, groups);
+    var groups = new ArrayList<>(List.of(new Group("ledger", voters, BOOK.confirmed())));
+    var planner = new Placement(hosts, groups);
 
     voters.clear();
     hosts.clear();
     groups.clear();
 
-    var move = assertInstanceOf(Move.class, shop.drain("c").getFirst());
+    var move = assertInstanceOf(Move.class, planner.drain("c").getFirst());
     assertEquals(BOOK, move.group());
     assertThrows(UnsupportedOperationException.class, move.group().voters()::clear);
   }
@@ -158,7 +159,7 @@ class PlacementTest {
     assertThrows(IllegalArgumentException.class, () -> new Placement(HOSTS, List.of(BOOK, BOOK)));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new Group("orders", Map.of("a", "1", "b", "1", "c", "3"), BOOK.confirmed()));
+        () -> new Group("ledger", Map.of("a", "1", "b", "1", "c", "3"), BOOK.confirmed()));
     assertThrows(IllegalArgumentException.class, () -> new Host("a", "west", -1));
     assertThrows(IllegalArgumentException.class, () -> new Version(0, 0));
     assertThrows(IllegalArgumentException.class, () -> new Version(1, -1));
@@ -177,8 +178,8 @@ class PlacementTest {
     assertEquals(10_000, groups.size());
 
     var spare = new Host("d", "east", groups.size());
-    var shop = new Placement(List.of(A, B, C, spare), groups);
-    var plan = shop.drain("c");
+    var planner = new Placement(List.of(A, B, C, spare), groups);
+    var plan = planner.drain("c");
     assertEquals(groups.size(), plan.size());
 
     var byName = new HashMap<String, Group>();
