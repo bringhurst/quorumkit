@@ -39,7 +39,7 @@ Which call tells A to take Dave's name down?
 
 #include "quorumkit/raft/simulation.h"
 
-// Which name belongs on the receipt after Alice corrects file 1042?
+// Which name did Alice replace on file 1042?
 static int Rename(quorumkit_raft_simulation* registry) {
   quorumkit_raft_sim_peer leader;
   if (quorumkit_raft_sim_wait_for_leader(registry, 10000, &leader) != QUORUMKIT_RAFT_SIM_OK) {

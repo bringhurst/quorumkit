@@ -12,9 +12,8 @@ import StopVoters from '@site/src/components/StopVoters.mdx'
 Dave has asked the National Goose Registry to correct file 1042.
 He inspected the goose. His name belongs in the next box.
 
-Alice changes the name from Dave to Steve. Her receipt has a space
-for the previous name. Can she fill it in from the same call that
-makes the change?
+Alice changes the name from Dave to Steve. Can the same call tell
+her what to put in the box marked “Previous name”?
 
 ## Getting started {#run-the-shop}
 
@@ -44,7 +43,7 @@ The whole file here is a string. When the voter calls `rename`, it has
 both names in hand. Which one will `submit` return?
 
 ```python
-"""Which name goes on Alice's receipt when she corrects file 1042?"""
+"""Which name did Alice replace on file 1042?"""
 
 from quorumkit import raft
 
@@ -73,10 +72,10 @@ After: Steve
 
 One vote wins the election here. Once the leader commits the correction,
 it applies `rename`. The `result` goes back to Alice, who can now write
-Dave on the receipt. The next read gets the new `state`, Steve.
+Dave in the box. The next read gets the new `state`, Steve.
 
-Try submitting *Shirley* just before the read. What will the second
-receipt say?
+Try submitting *Shirley* just before the read. Which name does the
+second call return?
 
 ## Three voters in separate processes
 
@@ -166,7 +165,7 @@ connect it and keep calling `step`.
    `peer.check_change(change)` returns a `VoterReceipt`. Save its
    `group` and `position`. The index names the final voter entry.
 3. To remove D, get a new view and pass it to `peer.remove_voter("d", view)`.
-   Keep D running until you have the removal receipt.
+   Keep D running until the leader confirms the removal.
 
 A new read replaces the old ticket. You can keep the view across reads.
 After `StaleMembershipError`, check the plan against a fresh view. After
@@ -207,7 +206,8 @@ After removal: True
 ```
 
 Both changes need three votes on the four-voter list. Wait for the
-removal receipt before stopping B. A and D can then form a majority.
+leader to confirm C's removal before stopping B. A and D can then form
+a majority.
 
 `can_lose` runs the [Lean rule][margin] in the default SDK. Pass zero
 to check the names on hand. Each voter counts once per list. The check
@@ -215,8 +215,8 @@ assumes the survivors can communicate and vote. It contacts no peers.
 
 ## Host a voter
 
-`propose` returns a log position. To issue a receipt, match its term,
-index and command bytes in `apply`. A proposal can still commit after
+`propose` returns a log position. Before replying to Alice, match the
+term, index and command bytes in `apply`. A proposal can still commit after
 you lose contact with the leader. Give each request a [number](../java/retry.md)
 that stays the same on a retry.
 

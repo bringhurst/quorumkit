@@ -1,4 +1,4 @@
-"""Which name goes on Alice's receipt when she corrects file 1042?"""
+"""Which name did Alice replace on file 1042?"""
 
 from quorumkit import raft
 

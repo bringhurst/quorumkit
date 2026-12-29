@@ -91,11 +91,12 @@ On A, use the term from `GetStatus()` once `leader_ready` is true:
 2. Call `AddVoter("b", approved)`. A checks the group, term, configuration
    index and voters in the same event that reserves the change. B catches
    up before A writes the [joint list](./changing-voters.md).
-3. Keep stepping both voters. `CheckChange(change)` returns a receipt
-   once A applies the final list. Save its group, term and index before
-   starting another change. A now needs B to commit a correction.
+3. Keep stepping both voters. Once A applies the final list,
+   `CheckChange(change)` returns its group and log position. Save the
+   group, term and index before starting another change. A now needs B
+   to commit a correction.
 4. Get a fresh approval and call `RemoveVoter("b", approved)`. Keep B
-   running until A returns the receipt. The joint entry needs both votes.
+   running until A confirms the removal. The joint entry needs both votes.
    Now A can commit the next correction on its own.
 
 In C use `quorumkit_raft_peer_read_membership`, `check_membership`,
@@ -105,7 +106,7 @@ another read. `PENDING` means the owner needs to keep driving Raft.
 
 `Busy` means earlier work has to finish. `StaleMembership` calls for a
 new read and approval. A timeout leaves the change running. After a
-timeout, a lost receipt or `OutcomeUnknown`, check the current leader's
+timeout, a lost reply or `OutcomeUnknown`, check the current leader's
 membership before deciding what to do. A later leader can finish a joint
 change. A learner can also time out before the joint entry reaches disk.
 
@@ -123,7 +124,7 @@ By the time Shirley is due, A needs three votes to put her name up.
 
 Once all five boards show Shirley, A removes E, D, C and B in that order.
 The joint entry at index 18 still needs B's vote. A can commit the final
-entry at 19 on its own. Which index should appear on the receipt?
+entry at 19 on its own. Which index should `CheckChange` return?
 
 Look for 19. To check that A can work alone, the test stops all five
 voters and reopens A's log in a different language. The [log check][records]
