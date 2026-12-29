@@ -11,8 +11,8 @@ from quorumkit import raft
 class Sign:
     name: str = "Dave"
 
-    def rename(self, order: raft.Entry) -> None:
-        self.name = order.data.decode()
+    def rename(self, entry: raft.Entry) -> None:
+        self.name = entry.data.decode()
 
 
 local, directory, keys, running = sys.argv[1:]
@@ -38,5 +38,6 @@ with raft.Peer(
 
     print(f"{local}: {sign.name}", flush=True)
 
+    # The other offices may still need this voter to learn the commit.
     while Path(running).exists():
         peer.step(50)

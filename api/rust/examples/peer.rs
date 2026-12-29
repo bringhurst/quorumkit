@@ -11,8 +11,9 @@ struct Sign {
 }
 
 impl StateMachine for Sign {
-    fn apply(&mut self, order: Entry<'_>) -> io::Result<()> {
-        self.name = String::from_utf8(order.data.to_vec()).map_err(io::Error::other)?;
+    fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
+        // The driver lends us the bytes only for this call.
+        self.name = String::from_utf8(entry.data.to_vec()).map_err(io::Error::other)?;
         Ok(())
     }
 }
@@ -50,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("{local}: {}", peer.state()?.name);
 
+    // The other offices may still need this voter to learn the commit.
     while running.try_exists()? {
         peer.step(Duration::from_millis(50))?;
     }

@@ -1,3 +1,4 @@
+// Can the ferry office get a second vote from the front desk in term 8?
 #include <stdio.h>
 
 #include "quorumkit/raft.h"
@@ -13,6 +14,7 @@ int main(void) {
 
   quorumkit_raft_vote_request request = {.term = 8, .candidate = 1, .last_log = tip};
   const quorumkit_raft_vote_result first = quorumkit_raft_request_vote(b, request);
+  // This copy stands in for the disk write that must finish before a grant leaves.
   const quorumkit_raft_hard_state saved = first.hard_state;
   printf("A in term 8: %s\n", first.granted ? "yes" : "no");
   quorumkit_raft_replica_destroy(b);

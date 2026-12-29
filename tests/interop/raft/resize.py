@@ -1,4 +1,4 @@
-"""Can A keep selling after the other four voters go home?"""
+"""Can A post the next inspection after the other four voters go home?"""
 
 import sys
 from pathlib import Path
