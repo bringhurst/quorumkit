@@ -1,4 +1,4 @@
-import QuorumKit.Placement.Selection
+import QuorumKit.Placement.Check
 
 /-!
 # Which three of six disks can hold the log?
@@ -26,6 +26,18 @@ private def showPick (policy : Policy) (pool : List Store) (score : Store → Na
   | .ok stores => String.intercalate "," (stores.map fun store => toString store.id)
   | .error _ => "-"
 
+private def accepted (policy : Policy) (pool : List Store) : String := Id.run do
+  let mut answers := []
+
+  -- Try all twenty triples, including IDs missing from this inventory.
+  for a in List.range 6 do
+    for b in List.range a do
+      for c in List.range b do
+        if let .ok stores := check policy pool [c, b, a] then
+          answers := String.intercalate "," (stores.map fun store => toString store.id) :: answers
+
+  return if answers.isEmpty then "-" else String.intercalate ":" answers
+
 def main : IO Unit := do
   let mut cases := (List.range 63).map (·, 0, 0)
   for full in List.range 64 do
@@ -38,4 +50,6 @@ def main : IO Unit := do
     for (racks, zones) in [(1, 1), (3, 2), (3, 3)] do
       let policy : Policy := ⟨3, racks, zones, 8⟩
       let run := fun weighted => showPick policy pool (rank draw weighted)
-      IO.println s!"{present} {full} {down} {racks} {zones} {run false} {run true}"
+      let nearby := showPick policy pool fun store =>
+        rank draw true store + if store.id < 3 then 2^64 else 0
+      IO.println s!"{present} {full} {down} {racks} {zones} {run false} {run true} {nearby} {accepted policy pool}"

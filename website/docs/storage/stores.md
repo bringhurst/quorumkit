@@ -32,20 +32,50 @@ inventory the contractor used. The north office has 10 and 11. The
 front desk has 12. The ferry has a spare, 13. Would you accept 13, 11
 and 12 in that order?
 
-Run `lake build HistoryTests.Placement`. Find `policy.legal` in
-[the test](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Placement.lean).
-It takes the actual store records. The first list fails the host check.
-The second passes and puts the writer on the ferry. Check the policy,
-inventory and ID lookup before using this test. A later inventory
-could put the same disk number in a different machine.
+Save the policy, the inventory and the ordered store IDs at the time of
+selection. Run [the checker](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/Check.lean)
+on that recording. A later inventory can put the same ID on a new host.
 
-## Give C a second ticket
+```lean
+import QuorumKit.Placement.Check
+
+open QuorumKit.Placement
+
+def inventory : List Store := [
+  ⟨10, ⟨1, 1, 1, false⟩, 8, 1⟩, ⟨11, ⟨1, 1, 1, false⟩, 8, 1⟩,
+  ⟨12, ⟨2, 2, 1, false⟩, 8, 1⟩, ⟨13, ⟨3, 1, 2, false⟩, 8, 1⟩]
+
+def policy : Policy := ⟨3, 2, 1, 8⟩
+
+-- Give both north office disks the highest score.
+def score (store : Store) : Nat := if store.host.id = 1 then 10 else 1
+
+#eval (select policy inventory score).map (List.map Store.id)
+#eval check policy inventory [10, 12, 11]
+#eval (check policy inventory [13, 11, 12]).map (List.map Store.id)
+```
+
+Save this as `Check.lean`. Run `lake build QuorumKit.Placement.History`
+and `lake env lean Check.lean`. The selector picks 10, 12 and 13. It
+skips 11 because host 1 already has a copy. The checker names both
+disks on host 1 in the first recording. It accepts the second recording
+with 13 as the writer. Run `lake build HistoryTests.Placement` to compare
+both answers with `policy.legal` on the actual store records.
+[The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Check.lean)
+covers every legal assignment, including ones the selector would rank last.
+
+<span id="give-c-a-second-ticket" />
+
+## How much moves when D joins?
 
 [Place 256 groups](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/placement/Stores.lean)
-on four hosts in four zones. Start each draw with seed 41, the group,
-the store and a ticket number. The random order uses one ticket per
-store. Weighted rendezvous takes the highest score among a store's
-tickets. Give C two tickets. Who gets the most writers?
+on A, B and C. Each group has eight bytes per copy. Add D, then take A
+out of service. Count the bytes copied to new stores at each step.
+
+Start each draw with seed 41, the group, the store and a ticket number.
+The random order uses one ticket per store. Weighted rendezvous gives C
+two tickets and takes its higher score. The local rule gives each existing
+copy a bonus of `2^32`. Every draw fits in 32 bits. Who gets a copy on D?
 
 ```sh
 lake build QuorumKit.Placement.History
@@ -53,33 +83,37 @@ lake env lean --run lean/examples/placement/Stores.lean
 ```
 
 ```text
-random: writers [65, 67, 60, 64], copies [194, 197, 197, 180]
-weighted: writers [44, 56, 105, 51], copies [183, 187, 235, 163]
+random, add D: writers [65, 67, 60, 64], copies [194, 197, 197, 180], moved 1440 bytes
+random, lose A: writers [0, 98, 72, 86], copies [0, 256, 256, 256], moved 1552 bytes
+weighted, add D: writers [44, 56, 105, 51], copies [183, 187, 235, 163], moved 1304 bytes
+weighted, lose A: writers [0, 70, 122, 64], copies [0, 256, 256, 256], moved 1464 bytes
+local, add D: writers [54, 70, 132, 0], copies [256, 256, 256, 0], moved 0 bytes
+local, lose A: writers [0, 92, 164, 0], copies [0, 256, 256, 256], moved 2048 bytes
 ```
 
-Count each placement against the same starting inventory. C wins 105
-writers with two tickets. The gap between the busiest and quietest
-hosts rises from 7 to 61 writers for this input. The [safety proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Selection.lean)
+Read each list in host order, A through D. D gets 180 copies with
+one ticket per store, or 1,440 bytes. Giving C a second ticket cuts
+D's share to 163 copies, or 1,304 bytes. A change of writer alone can
+cost zero copies.
+
+The local rule leaves D idle until A fails. All 256 groups then need
+a new copy. Try changing the bonus
+and run the same workload again. Each group sees the same free space.
+The host has to reserve space before using an assignment.
+
+The [safety proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Selection.lean)
 works for any score. It checks membership, space and spread. It makes
 no prediction about load.
-
-## How much moves when D joins?
-
-Suppose we started with just A, B and C. Each group needed all three
-hosts. Now add D and use the two rankings above. How many bytes does
-D need to fetch if each copy takes eight bytes?
-
-Read the last number in each `copies` list. D gets 180 copies with
-one ticket per store, or 1,440 bytes. Giving C a second ticket cuts
-D's share to 163 copies, or 1,304 bytes. These are the bytes of data
-that have to reach D. A change of writer alone can cost zero copies.
 
 Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run
 `uv run --locked pytest tests/simulation/storage/test_stores.py`. The
 [checker](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_stores.py)
 tries every triple on six disks. It checks 63 partial inventories and
 2,048 combinations of full disks and hosts under maintenance. It tries
-three policies and two rankings for each inventory.
+three policies and three rankings for each inventory. The triples that
+Lean accepts must match the set Python found by enumeration.
+[Disks 10 and 11](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Placement.lean)
+share one power cord. Pull it and two copies go offline.
 
 See [CRUSH](https://www.usenix.org/legacy/event/osdi06/tech/weil.html)
 for placement rules and [the ring](ring.md) for how the Registry assigns
@@ -102,7 +136,7 @@ three survives the loss of that zone. The group of four loses two votes.
 at each membership save. Reopen the journal on a fresh planner. Read the
 slot and a quorum-confirmed group view. Raft can finish a joint change
 before the planner returns. Check the operation and exact final view.
-Save the receipt for one or both entries before starting the next change.
+Save the log position of each entry before starting the next change.
 A change of term or an unexpected index needs a new review. Replaying
 the voter names alone misses an intervening change.
 

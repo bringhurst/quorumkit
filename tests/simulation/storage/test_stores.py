@@ -46,14 +46,20 @@ def test_inventory() -> None:
     differences = 0
 
     for line in run("Stores.lean", []):
-        *inputs, random, weighted = line.split()
+        *inputs, random, weighted, nearby, accepted = line.split()
         case = Case(*map(int, inputs))
         assert case in missing
         missing.remove(case)
 
         possible = case.placements()
+        checked = {
+            tuple(map(int, answer.split(",")))
+            for answer in accepted.split(":")
+            if answer != "-"
+        }
+        assert checked == possible, line
 
-        for answer in (random, weighted):
+        for answer in (random, weighted, nearby):
             if answer == "-":
                 assert not possible, line
             else:
