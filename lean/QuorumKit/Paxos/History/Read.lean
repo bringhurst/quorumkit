@@ -1,18 +1,18 @@
 import QuorumKit.Paxos.History.Marker
 
 /-!
-# How much of the till must a fresh read see?
+# How much of the fee book must a fresh read see?
 
-Ada takes her receipt home before Bo asks for the balance. A proposes
-Bo's marker. A can lose the ballot before hearing another vote. Could
-another leader choose the marker ahead of Ada's order? Compare Ada's
-applied prefix with the slot of the marker.
+Alice has a receipt when Bob asks for the balance. The front desk
+proposes a marker for Bob and loses the ballot. Can a new leader put
+that marker before Alice's fee? Compare the prefix on her receipt with
+the slot where the first leader saved the marker.
 -/
 
 namespace QuorumKit.Paxos.History
 
-/-- Zero or more saves and changes of volatile state. Each observation
-at the start still has its evidence at the end. -/
+/-- Zero or more saves and changes of volatile state. Every vote behind an
+earlier observation stays in the history. -/
 inductive Later {α : Type} [DecidableEq α] (group : Configuration) (start : State α) : State α → Prop where
   | same : Later group start start
   | step {before after} (prior : Later group start before) (event : Step group before after) :
@@ -52,7 +52,7 @@ theorem Tagged.unseen (run : Tagged group start)
 
 /-- The first prefix ends before the marker. It can be the prefix behind
 any completed write or earlier read. The second prefix is the one the
-reader actually applied. It can include more orders in the same step. -/
+reader actually applied. It can include more commands in the same step. -/
 theorem Tagged.read_after (run : Tagged group start)
     (unused : (start.logs (State.owner group b)).disk.accepted (i + 1) = none)
     (old : Delivery group start earlier first) (events : Later group start finish)

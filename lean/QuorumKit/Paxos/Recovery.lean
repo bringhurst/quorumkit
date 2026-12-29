@@ -5,7 +5,7 @@ import QuorumKit.Paxos.Proposer
 # Can C use the empty slot in B's reply?
 
 B reports a checkpoint through slot 7. C has reached slot 5. Try to
-propose Bo in slot 8. First C needs the missing two orders in its till.
+propose Bob in slot 8. First C needs a copy of the book through slot 7.
 Then it can use the usual highest vote rule above the cut. See *Paxos
 Made Moderately Complex*, §4.2 and *Paxos Made Simple*, §2.2.
 -/

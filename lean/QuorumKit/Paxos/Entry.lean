@@ -1,10 +1,10 @@
 import QuorumKit.Paxos.Ballot
 
 /-!
-# Does an empty order finish a read?
+# Does an empty command finish a read?
 
-The shop fills a hole, sells the empty name and takes a fresh reading.
-All three steps occupy slots. Only the sale changes the till. Only the
+Fill a hole, clear the name field and ask for a fresh reading.
+All three steps take slots. Only the command clears the field. Only the
 last step lets the reader go home. See Paxos Made Simple, §3 on holes.
 -/
 

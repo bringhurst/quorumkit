@@ -20,9 +20,9 @@ using quorumkit::paxos::test::To;
 
 void LostDecision() {
   Notebook first, second, third;
-  const Options a{"moon", 0, {3, 2, 2}};
-  auto b = Driver::Create({"moon", 1, a.quorum}, second);
-  auto c = Driver::Create({"moon", 2, a.quorum}, third);
+  const Options a{"file", 0, {3, 2, 2}};
+  auto b = Driver::Create({"file", 1, a.quorum}, second);
+  auto c = Driver::Create({"file", 2, a.quorum}, third);
   Step late;
   {
     auto leader = Driver::Create(a, first);
@@ -31,9 +31,9 @@ void LostDecision() {
     assert(leader.Receive(1, To(promise, 0)).outgoing.empty());
     assert(leader.GetStatus().phase == Phase::kLeader);
 
-    const auto sale = leader.Submit("Steve");
-    assert(sale.submitted == 1 && sale.ready.empty());
-    late = b.Receive(0, To(sale, 1));
+    const auto result = leader.Submit("Steve");
+    assert(result.submitted == 1 && result.ready.empty());
+    late = b.Receive(0, To(result, 1));
     // Two disks have Steve. Nobody has heard that Steve won.
   }
 
@@ -57,17 +57,17 @@ void LostDecision() {
 
 void HoleBeforeAChosenSlot() {
   Notebook first, second, third;
-  auto a = Driver::Create({"moon", 0, {3, 2, 2}}, first);
-  auto b = Driver::Create({"moon", 1, {3, 2, 2}}, second);
-  auto c = Driver::Create({"moon", 2, {3, 2, 2}}, third);
+  auto a = Driver::Create({"file", 0, {3, 2, 2}}, first);
+  auto b = Driver::Create({"file", 1, {3, 2, 2}}, second);
+  auto c = Driver::Create({"file", 2, {3, 2, 2}}, third);
 
   const auto promise = b.Receive(0, To(a.Prepare(), 1));
   assert(a.Receive(1, To(promise, 0)).outgoing.empty());
   const auto lost = a.Submit("Shirley");
-  const auto sale = a.Submit("");
-  const auto ack = b.Receive(0, To(sale, 1));
+  const auto result = a.Submit("");
+  const auto ack = b.Receive(0, To(result, 1));
   const auto decision = a.Receive(1, To(ack, 0));
-  assert(sale.submitted == 2 && decision.ready.empty());
+  assert(result.submitted == 2 && decision.ready.empty());
   assert(c.Receive(0, To(decision, 2)).ready.empty());
 
   // C and B report a hole at 1 and an empty string at 2. Recover both.
@@ -91,9 +91,9 @@ void HoleBeforeAChosenSlot() {
 // vote. In both runs B has heard about slot 2 before it loses power.
 void RestartBehindAHole(bool save_shirley) {
   Notebook first, second, third;
-  const Options middle{"moon", 1, {3, 2, 2}};
-  auto a = Driver::Create({"moon", 0, middle.quorum}, first);
-  auto c = Driver::Create({"moon", 2, middle.quorum}, third);
+  const Options middle{"file", 1, {3, 2, 2}};
+  auto a = Driver::Create({"file", 0, middle.quorum}, first);
+  auto c = Driver::Create({"file", 2, middle.quorum}, third);
   Step shirley, takeover;
   {
     auto b = Driver::Create(middle, second);
@@ -150,9 +150,9 @@ void RestartBehindAHole(bool save_shirley) {
 // alone for Shirley. When A tries again, which replies count at ballot 4?
 void LatePromise() {
   Notebook first, second, third;
-  const Options a{"moon", 0, {3, 2, 2}};
-  const Options b{"moon", 1, a.quorum};
-  auto c = Driver::Create({"moon", 2, a.quorum}, third);
+  const Options a{"file", 0, {3, 2, 2}};
+  const Options b{"file", 1, a.quorum};
+  auto c = Driver::Create({"file", 2, a.quorum}, third);
   Step stale;
   {
     auto leader = Driver::Create(a, first);
@@ -194,14 +194,14 @@ void LatePromise() {
   assert(recovered.ready.size() == 1 && recovered.ready[0].command == "Steve");
 }
 
-// Two promises open a ballot. Three matching votes choose the order.
+// Two promises open a ballot. Three matching votes choose the command.
 // What if B's answer to the first ballot arrives during the fifth?
 void LateAcceptance() {
   Notebook first, second, third, fourth;
-  const Options owner{"moon", 0, {4, 2, 3}};
-  auto b = Driver::Create({"moon", 1, owner.quorum}, second);
-  auto c = Driver::Create({"moon", 2, owner.quorum}, third);
-  auto d = Driver::Create({"moon", 3, owner.quorum}, fourth);
+  const Options owner{"file", 0, {4, 2, 3}};
+  auto b = Driver::Create({"file", 1, owner.quorum}, second);
+  auto c = Driver::Create({"file", 2, owner.quorum}, third);
+  auto d = Driver::Create({"file", 3, owner.quorum}, fourth);
 
   Step late;
   {
@@ -228,17 +228,17 @@ void LateAcceptance() {
   assert(a.Receive(1, To(late, 0)).ready.empty());
 
   const auto last = c.Receive(0, To(takeover, 2));
-  const auto sale = a.Receive(2, To(last, 0));
-  assert(sale.ready.size() == 1 && sale.ready[0].command == "Steve");
+  const auto result = a.Receive(2, To(last, 0));
+  assert(result.ready.size() == 1 && result.ready[0].command == "Steve");
 }
 
 void FlexibleQuorums() {
   Notebook first, second, third, fourth;
   const quorumkit_paxos_configuration quorum{5, 4, 2};
-  auto a = Driver::Create({"moon", 0, quorum}, first);
-  auto b = Driver::Create({"moon", 1, quorum}, second);
-  auto c = Driver::Create({"moon", 2, quorum}, third);
-  auto d = Driver::Create({"moon", 3, quorum}, fourth);
+  auto a = Driver::Create({"file", 0, quorum}, first);
+  auto b = Driver::Create({"file", 1, quorum}, second);
+  auto c = Driver::Create({"file", 2, quorum}, third);
+  auto d = Driver::Create({"file", 3, quorum}, fourth);
 
   const auto prepare = a.Prepare();
   const auto promise = b.Receive(0, To(prepare, 1));
@@ -249,7 +249,7 @@ void FlexibleQuorums() {
   assert(a.Receive(3, To(d.Receive(0, To(prepare, 3)), 0)).outgoing.empty());
 
   // C, D and E can now go offline. A and B can still choose new commands.
-  for (const auto* name : {"Ada", "Bo"}) {
+  for (const auto* name : {"Alice", "Bob"}) {
     const auto accept = a.Submit(name);
     const auto ack = b.Receive(0, To(accept, 1));
     const auto chosen = a.Receive(1, To(ack, 0));
@@ -259,7 +259,7 @@ void FlexibleQuorums() {
 
 void FailedWrite(bool after) {
   Notebook disk;
-  const Options options{"moon", 0, {1, 1, 1}};
+  const Options options{"file", 0, {1, 1, 1}};
   {
     auto a = Driver::Create(options, disk);
     assert(a.Prepare().outgoing.empty());
@@ -290,7 +290,7 @@ void FailedWrite(bool after) {
 
 void CheckIdentity() {
   Notebook first, second;
-  const Options options{"moon", 0, {3, 2, 2}};
+  const Options options{"file", 0, {3, 2, 2}};
   Reject<std::runtime_error>([&] { (void)Driver::Reopen(options, first); });
   {
     auto a = Driver::Create(options, first);
@@ -300,7 +300,7 @@ void CheckIdentity() {
   Reject<std::logic_error>([&] { (void)Driver::Create(options, first); });
 
   auto a = Driver::Reopen(options, first);
-  auto b = Driver::Create({"moon", 1, options.quorum}, second);
+  auto b = Driver::Create({"file", 1, options.quorum}, second);
   const auto initial = second.image;
   const auto prepare = a.Prepare();
   const auto& packet = To(prepare, 1);
@@ -312,7 +312,7 @@ void CheckIdentity() {
   assert(second.image == initial);
 
   for (const Options& other :
-       {Options{"moon", 1, options.quorum}, Options{"sun", 0, options.quorum}, Options{"moon", 0, {3, 3, 1}}}) {
+       {Options{"file", 1, options.quorum}, Options{"fees", 0, options.quorum}, Options{"file", 0, {3, 3, 1}}}) {
     Notebook copy;
     copy.image = first.image;
     Reject<std::runtime_error>([&] { (void)Driver::Reopen(other, copy); });

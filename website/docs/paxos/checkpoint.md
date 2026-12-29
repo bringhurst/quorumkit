@@ -4,23 +4,26 @@ sidebar_label: Checkpoints and recovery
 
 # When can B erase a vote?
 
-A and B choose Ada in [slot 1](./log.md). B writes Ada's receipt in the till and
-saves the till. Now erase B's vote. C wakes up, asks B for a promise
-and sees no vote in slot 1. Can C sell the telescope to Bo?
+Alice pays for a certified copy. The north office A and the front desk
+B record her fee in [slot 1](./log.md). B saves the fee book and erases
+the vote. When the ferry office C reopens, B reports no vote in slot 1.
+
+Bob is waiting to pay. Can C give him slot 1?
 
 Open [the checkpoint rule][checkpoint]. B saves one more number with
-the till. The **cut** is the last slot the till has applied. B reports
-the cut with its promise and refuses every accept through that slot.
-C needs a copy of the till through slot 1 before it can take new orders.
+the book. The **cut** is the last slot the book has applied. B reports
+that number with its promise and refuses every accept through the cut.
+C needs the book through slot 1 before it can take Bob's fee.
 
-Run `lake build HistoryTests.Takeover`. Look at the [last few checks][takeover].
-The till after slot 1 looks empty. The no-op took a slot. The empty order
-in slot 2 gets a receipt. Try installing the first checkpoint after the
-second. Which receipt survives?
+Run `lake build HistoryTests.Takeover`. The [last few checks][takeover]
+use the previous page's two corrections. The list of receipts after
+slot 1 is empty. The no-op took a slot. The empty command in slot 2
+earns a receipt. Try installing the first checkpoint after the second.
+Which receipt survives?
 
 In [the proof][checkpoint-proof], `Published` ties the saved state to a
 learner's consecutive prefix. `same_cut` says two copies at one cut give
-the same state. `resume` identifies the chosen orders to run between cuts.
+the same state. `resume` identifies the chosen commands to run between cuts.
 This assumes one group, one application format and deterministic replay,
 including the receipt table.
 
@@ -37,7 +40,7 @@ snapshot.
 
 ## What if the promise beats the checkpoint?
 
-Try five peers. Let A, B and C vote for Ada. E takes over with replies
+Try five peers. Let A, B and C vote for Alice. E takes over with replies
 from C, D and E. Predict C's answer if the checkpoint finishes just
 before C saves its promise. Now reverse those two saves.
 
@@ -46,56 +49,64 @@ lake build HistoryTests.Recovery
 ```
 
 1. **Checkpoint first.** C reports the cut. E must catch up through
-   that slot before proposing anything. C can send the till separately.
+   that slot before proposing anything. C can send the book separately.
 2. **Promise first.** C reports a vote. Even if the packet spends a week
    in the network, E sees the vote as it stood at the promise.
 
 [Change the counts][recovery-test] to four promises and two votes,
 then five promises and one vote. B and A take C's place. In each run,
-`unsafeChoice` ignores the cut and proposes Bo in Ada's slot.
+`unsafeChoice` ignores the cut and proposes Bob in Alice's slot.
 
 Look at `intersect` in [the recovery proof][recovery-proof]. The common
-voter reports a checkpoint covering Ada's order or a vote at least as
-recent as Ada's. A checkpoint through that slot already includes Ada's
-order. For each higher slot, `selection` shows that E sees exactly the
+voter reports a checkpoint covering Alice's fee or a vote at least as
+recent as the one that chose it. A checkpoint through that slot already
+includes her fee. For each higher slot, `selection` shows that E sees exactly the
 votes it would have used with full notebooks.
 
 [The takeover rule][recovery] checks E's own cut and promise too.
-A higher promise ends E's turn, even if the last piece of the till
+A higher promise ends E's turn, even if the last page of the book
 arrives a moment later. E needs a reachable source for the greatest
 cut it still lacks. If a source goes away, try another copy or start a
-higher ballot. Leave new orders waiting until recovery succeeds.
+higher ballot. Leave new requests waiting until recovery succeeds.
 
 ## Which copy should C fetch?
 
-A and B choose Ada in slot 1 and Bo in slot 2. C takes over with all
-three promises. B answers first. Its checkpoint covers both sales.
-A answers last. Its checkpoint covers Ada. Which peer does C ask?
+A and B record Alice's fee in slot 1 and Bob's in slot 2. C takes over with all
+three promises. B answers first. Its checkpoint covers both fees.
+A answers last. Its checkpoint covers Alice. Which peer does C ask?
 
-Run `paxos_compact` and follow [FetchGreatest][compact-test]. C lists
+From the repository root, run [FetchGreatest][compact-test]:
+
+```sh
+cmake -S tests -B build/drawing
+cmake --build build/drawing --target paxos_compact
+./build/drawing/paxos_compact
+```
+
+C lists
 the cuts in peer order: `[1, 2, 0]`. [Lean][native] picks row 1, so C
-asks B for the till. Give A both receipts too. The cuts are now
+asks B for the book. Give A both receipts too. The cuts are now
 `[2, 2, 0]`. C asks A. Either copy works by `same_cut`.
 
 The [proof][recovery-proof] of `offers.checkpoint_source` shows why
 C can use the first row with the greatest cut. The result is a row
 index. In a quorum of B and C, row 0 belongs to B.
 
-Try `CatchUpDuringPrepare` in the same test. This time C saves Ada's
+Try `CatchUpDuringPrepare` in the same test. This time C saves Alice's
 receipt while it waits for B's promise. C now has every receipt B
 offers. `quorumkit_paxos_checkpoint_source` returns the row count.
 C can skip the download.
 
 ## What if every voter erases the vote?
 
-Run `lake build HistoryTests.Compaction`. In [this drawing][erased],
-all five voters choose Ada. B sends its next promise just before saving
-the till. Everybody else saves the till first. B restarts. How many
+Run `lake build HistoryTests.Compaction`. In [this run][erased],
+all five voters choose Alice. B sends its next promise just before saving
+the book. Everybody else saves the book first. B restarts. How many
 copies of the vote can A find in its new prepare quorum?
 
-Look at `frozen`. B's promise still carries Ada's vote. All five disks
+Look at `frozen`. B's promise still carries Alice's vote. All five disks
 have erased it. A's own checkpoint closes slot 1. A can offer slot 2
-to Bo. The last check recovers Ada's receipt from the proof of what
+to Bob. The last check recovers Alice's receipt from the proof of what
 happened in slot 1. Run the same story with three, four and five promises.
 
 [The compact model][compact-events] keeps a second notebook for the
