@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -100,6 +101,32 @@ inline Verdict CheckLog(Reading left, Reading right) {
       throw std::invalid_argument("Expected two readings of the same log");
     default:
       throw std::runtime_error("Could not start the Lean runtime");
+  }
+}
+
+enum class Finding { Pass = 0, Conflict = 1, Incomplete = 2, Invalid = 3 };
+
+struct HistoryReport {
+  Finding finding;
+  std::string message;
+};
+
+// Borrow the numbered recording for this call. The report keeps its own
+// diagnostic so the host can reuse the input buffer on the next call.
+inline HistoryReport CheckHistory(std::string_view input) {
+  char message[256];
+  const auto* data = reinterpret_cast<const uint8_t*>(input.data());
+  switch (quorumkit_check_history(data, input.size(), message, sizeof(message))) {
+    case QUORUMKIT_HISTORY_OK:
+      return {Finding::Pass, message};
+    case QUORUMKIT_HISTORY_CONFLICT:
+      return {Finding::Conflict, message};
+    case QUORUMKIT_HISTORY_INCOMPLETE:
+      return {Finding::Incomplete, message};
+    case QUORUMKIT_HISTORY_INVALID:
+      return {Finding::Invalid, message};
+    default:
+      throw std::runtime_error(message);
   }
 }
 

@@ -10,6 +10,9 @@ add_subdirectory(../tools tools)
 add_test(NAME check_log COMMAND "${CMAKE_COMMAND}"
   "-DCHECKER=$<TARGET_FILE:quorumkit-check-log>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_log.cmake")
 
+add_test(NAME check_history COMMAND "${CMAKE_COMMAND}"
+  "-DCHECKER=$<TARGET_FILE:quorumkit-check-history>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_history.cmake")
+
 add_executable(election ../api/cpp/examples/history/election.cpp)
 target_compile_options(election PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(election PRIVATE QuorumKit::History)
