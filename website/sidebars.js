@@ -134,6 +134,7 @@ module.exports = {
       'explanation/testing-architecture',
       'benchmarks',
       'how-to/package',
+      'how-to/contribute',
     ], 'how-to/build-and-test'),
     section('Compare protocols', [
       'protocols/quorums',
