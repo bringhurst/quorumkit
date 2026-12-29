@@ -15,7 +15,7 @@ typedef quorumkit_transport_event Event;
 static const char a[] = "New York";
 static const char b[] = "London";
 static const char group[] = "night shift";
-static const uint8_t order[] = {0xff, 0, 1};
+static const uint8_t payload[] = {0xff, 0, 1};
 
 static Transport* Open(const char* name, const char* local, const char* path, uint32_t timeout) {
   Transport* result = NULL;
@@ -72,14 +72,14 @@ static void RoundTrip(const char* left, const char* right) {
 
   uint64_t number = 17;
   assert(quorumkit_transport_send(caller, a, NULL, 0, &number) == QUORUMKIT_TRANSPORT_INVALID);
-  assert(quorumkit_transport_send(caller, "c", order, 1, &number) == QUORUMKIT_TRANSPORT_INVALID);
+  assert(quorumkit_transport_send(caller, "c", payload, 1, &number) == QUORUMKIT_TRANSPORT_INVALID);
   assert(quorumkit_transport_send(caller, b, NULL, 1, &number) == QUORUMKIT_TRANSPORT_INVALID);
-  assert(quorumkit_transport_send(caller, b, order, SIZE_MAX, &number) == QUORUMKIT_TRANSPORT_INVALID);
+  assert(quorumkit_transport_send(caller, b, payload, SIZE_MAX, &number) == QUORUMKIT_TRANSPORT_INVALID);
   assert(number == 17);
 
   for (int round = 0; round < 5; ++round) {
-    uint8_t copy[sizeof(order)];
-    memcpy(copy, order, sizeof(order));
+    uint8_t copy[sizeof(payload)];
+    memcpy(copy, payload, sizeof(payload));
     const uint64_t first = Send(caller, copy, sizeof(copy));
     memset(copy, 0, sizeof(copy));
     const uint64_t second = Send(caller, NULL, 0);
@@ -87,13 +87,13 @@ static void RoundTrip(const char* left, const char* right) {
 
     Event x = Next(server, caller, QUORUMKIT_TRANSPORT_REQUEST);
     if (x.size) {
-      assert(x.size == sizeof(order) && !memcmp(x.data, order, x.size));
+      assert(x.size == sizeof(payload) && !memcmp(x.data, payload, x.size));
     }
 
     Event y = Next(server, caller, QUORUMKIT_TRANSPORT_REQUEST);
-    assert(x.number != y.number && x.size + y.size == sizeof(order));
+    assert(x.number != y.number && x.size + y.size == sizeof(payload));
     if (y.size) {
-      assert(!memcmp(y.data, order, y.size));
+      assert(!memcmp(y.data, payload, y.size));
     }
 
     assert(quorumkit_transport_reply(caller, x.number, NULL, 0) == QUORUMKIT_TRANSPORT_EXPIRED);
@@ -103,12 +103,12 @@ static void RoundTrip(const char* left, const char* right) {
     const uint64_t expected = y.size ? first : second;
     event = Next(caller, server, QUORUMKIT_TRANSPORT_REPLY);
     assert(event.number == expected && event.size == y.size);
-    assert(!event.size || !memcmp(event.data, order, event.size));
+    assert(!event.size || !memcmp(event.data, payload, event.size));
 
-    assert(quorumkit_transport_reply(server, x.number, order, x.size) == QUORUMKIT_TRANSPORT_OK);
+    assert(quorumkit_transport_reply(server, x.number, payload, x.size) == QUORUMKIT_TRANSPORT_OK);
     event = Next(caller, server, QUORUMKIT_TRANSPORT_REPLY);
     assert(event.number != expected && event.number == (x.size ? first : second));
-    assert(event.size == x.size && (!event.size || !memcmp(event.data, order, event.size)));
+    assert(event.size == x.size && (!event.size || !memcmp(event.data, payload, event.size)));
   }
 
   quorumkit_transport_close(server);
@@ -136,20 +136,20 @@ static void Cancel(const char* left, const char* right) {
   assert(quorumkit_transport_cancel(caller, first) == QUORUMKIT_TRANSPORT_OK);
   assert(quorumkit_transport_cancel(caller, first) == QUORUMKIT_TRANSPORT_EXPIRED);
 
-  const uint64_t second = Send(caller, order, sizeof(order));
+  const uint64_t second = Send(caller, payload, sizeof(payload));
   Event request = Next(server, caller, QUORUMKIT_TRANSPORT_REQUEST);
-  assert(request.size == sizeof(order));
+  assert(request.size == sizeof(payload));
   assert(quorumkit_transport_cancel(caller, request.number) == QUORUMKIT_TRANSPORT_EXPIRED);
   assert(quorumkit_transport_cancel(server, request.number) == QUORUMKIT_TRANSPORT_OK);
   assert(quorumkit_transport_reply(server, request.number, NULL, 0) == QUORUMKIT_TRANSPORT_EXPIRED);
   assert(Next(caller, server, QUORUMKIT_TRANSPORT_LOST).number == second);
 
-  const uint64_t third = Send(caller, order, sizeof(order));
+  const uint64_t third = Send(caller, payload, sizeof(payload));
   request = Next(server, caller, QUORUMKIT_TRANSPORT_REQUEST);
   assert(quorumkit_transport_cancel(caller, third) == QUORUMKIT_TRANSPORT_OK);
   assert(quorumkit_transport_reply(server, request.number, NULL, 0) == QUORUMKIT_TRANSPORT_OK);
 
-  const uint64_t last = Send(caller, order, sizeof(order));
+  const uint64_t last = Send(caller, payload, sizeof(payload));
   request = Next(server, caller, QUORUMKIT_TRANSPORT_REQUEST);
   assert(quorumkit_transport_reply(server, request.number, NULL, 0) == QUORUMKIT_TRANSPORT_OK);
   assert(Next(caller, server, QUORUMKIT_TRANSPORT_REPLY).number == last);
@@ -164,7 +164,7 @@ static void Congestion(const char* left, const char* right) {
   Transport* stalled = Open(group, b, right, 2000);
   uint64_t calls[8];
   for (int i = 0; i < 8; ++i) {
-    calls[i] = Send(caller, order, sizeof(order));
+    calls[i] = Send(caller, payload, sizeof(payload));
   }
 
   uint64_t number = 9;
@@ -203,14 +203,14 @@ static void Limit(const char* left) {
 static void WrongRoute(const char* left, const char* right) {
   Transport* caller = Open(group, a, left, 2000);
   Transport* server = Open("other shift", b, right, 2000);
-  Send(caller, order, sizeof(order));
+  Send(caller, payload, sizeof(payload));
   Next(caller, server, QUORUMKIT_TRANSPORT_LOST);
   quorumkit_transport_close(server);
 
   // A knows C's key too. Connecting to C on B's port must fail before
-  // the transport writes the order.
+  // the transport writes the payload.
   Transport* wrong = Open(group, b, "c", 2000);
-  Send(caller, order, sizeof(order));
+  Send(caller, payload, sizeof(payload));
   Next(caller, wrong, QUORUMKIT_TRANSPORT_AUTH);
   quorumkit_transport_close(wrong);
   quorumkit_transport_close(caller);
@@ -225,8 +225,8 @@ static void Serve(const char* directory) {
   Event event;
   for (int count = 0; count < 2; ++count) {
     event = Next(server, NULL, QUORUMKIT_TRANSPORT_REQUEST);
-    assert(event.size == sizeof(order) && !memcmp(event.data, order, event.size));
-    assert(quorumkit_transport_reply(server, event.number, order, sizeof(order)) == QUORUMKIT_TRANSPORT_OK);
+    assert(event.size == sizeof(payload) && !memcmp(event.data, payload, event.size));
+    assert(quorumkit_transport_reply(server, event.number, payload, sizeof(payload)) == QUORUMKIT_TRANSPORT_OK);
   }
 
   assert(quorumkit_transport_next(server, 300, &event) == QUORUMKIT_TRANSPORT_IDLE);

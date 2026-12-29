@@ -5,14 +5,18 @@ description: Run the Raft voting rule in C. Restart a voter with its saved term 
 
 # C: Does a vote survive a restart?
 
-All three computers at the Registry have the same log. In term 8, B
-votes for A and loses power. By the time it restarts, C wants its vote
-in the same term. What will B tell C? Will that answer change in term 9?
+The front desk votes for the north office and loses power. When the
+lights come back on, the ferry office wants a vote too. It's still
+term 8. What should the front desk say? What if the ferry tries again
+in term 9?
 
-The [C API][header] lets you run one Raft decision at a time. Here
-`saved` plays the part of B's disk. A is candidate 1 and C is candidate 3.
+Use the [C API][header] to play the front desk (B). All three logs
+end at entry 6 from term 7. Nobody has filed Dave's correction yet.
+The north office (A) is candidate 1 and the ferry office (C) is
+candidate 3. `saved` plays the part of B's disk.
 
 ```c
+// Can the ferry office get a second vote from the front desk in term 8?
 #include <stdio.h>
 
 #include "quorumkit/raft.h"
@@ -28,6 +32,7 @@ int main(void) {
 
   quorumkit_raft_vote_request request = {.term = 8, .candidate = 1, .last_log = tip};
   const quorumkit_raft_vote_result first = quorumkit_raft_request_vote(b, request);
+  // This copy stands in for the disk write that must finish before a grant leaves.
   const quorumkit_raft_hard_state saved = first.hard_state;
   printf("A in term 8: %s\n", first.granted ? "yes" : "no");
   quorumkit_raft_replica_destroy(b);
@@ -71,8 +76,10 @@ of term 8. In term 9 B has a fresh vote.
 
 Change `saved` to `initial` in the second call to `quorumkit_raft_replica_create`.
 Rebuild and run again. Now both candidates get B's vote in term 8.
-[Run the same requests in Lean](./first-vote.md) to see the rule
-behind each answer.
+Each can count its own vote too. That's two majorities of two.
+
+[Run the requests in Lean](./first-vote.md). This time try the term 9
+request again after B saves the correction at index 7. Can C still win?
 
 ## Use the rule in your own program
 

@@ -110,6 +110,7 @@ others over TLS. `Step` reads the clock on both sides of the wait so
 that the voter can account for time spent waiting for a message.
 
 ```c
+// When does this voter put Steve on the sign for file 1042?
 #include "quorumkit/raft/peer.h"
 
 #include <stdbool.h>
@@ -140,6 +141,7 @@ static bool Drain(quorumkit_raft_peer* peer, char sign[32]) {
       return false;
     }
 
+    // The next call to peer_next can reuse these bytes.
     memcpy(sign, effect.bytes.data, effect.bytes.size);
     sign[effect.bytes.size] = '\0';
   }
@@ -173,8 +175,9 @@ static int Run(quorumkit_raft_peer* peer, const char* local, const char* keys, c
 
     if (status.leader_ready && !proposal.index) {
       const uint8_t name[] = "Steve";
-      const quorumkit_raft_bytes order = {name, sizeof(name) - 1};
-      const quorumkit_raft_peer_result result = quorumkit_raft_peer_submit(peer, Now(), status.term, order, &proposal);
+      const quorumkit_raft_bytes correction = {name, sizeof(name) - 1};
+      const quorumkit_raft_peer_result result =
+          quorumkit_raft_peer_submit(peer, Now(), status.term, correction, &proposal);
 
       if (!Drain(peer, sign) || result != QUORUMKIT_RAFT_PEER_OK) {
         return 1;
@@ -190,6 +193,7 @@ static int Run(quorumkit_raft_peer* peer, const char* local, const char* keys, c
     return 1;
   }
 
+  // The other offices may still need this voter to learn the commit.
   while (access(running, F_OK) == 0) {
     if (!Step(peer, sign)) {
       return 1;

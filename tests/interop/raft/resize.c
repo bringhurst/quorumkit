@@ -89,7 +89,7 @@ static void Change(struct Registry* registry, const char* names, bool add) {
   }
 }
 
-static void Sell(struct Registry* registry, const char* name) {
+static void Post(struct Registry* registry, const char* name) {
   const quorumkit_raft_bytes entry = {(const uint8_t*)name, strlen(name)};
   quorumkit_raft_log_position position;
   Drain(registry, quorumkit_raft_peer_submit(registry->peer, Now(), registry->term, entry, &position));
@@ -127,11 +127,11 @@ int main(int argc, char** argv) {
     registry.term = view.term;
     if (reopen) {
       Membership(&registry);
-      Sell(&registry, "Gus");
+      Post(&registry, "Gus");
     } else {
-      Sell(&registry, "Steve");
+      Post(&registry, "Steve");
       Change(&registry, "bcde", true);
-      Sell(&registry, "Shirley");
+      Post(&registry, "Shirley");
     }
   }
 

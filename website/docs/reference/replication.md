@@ -4,12 +4,13 @@ sidebar_label: Replication and voters
 
 # The second reply came first
 
-A is helping C catch up. Let's try a short log where A still has all
-20 entries. To save a round trip, A sends entries 1–10 and 11–20
-without waiting for the first reply. C accepts both batches in order.
-The network delivers the second reply first.
+The ferry has been out of range for 20 entries. The north office (A)
+still has them all. To save a round trip, A sends entries 1–10 and
+11–20 without waiting for the first reply. The ferry office (C) saves
+both batches in order.
 
-What should A remember about C when the other reply finally arrives?
+The reply for entry 20 reaches the north office first. A moment later
+the ferry confirms entry 10. How far has it caught up?
 
 ```text
 after reply 2:  max( 0, 20) = 20
@@ -56,9 +57,9 @@ Raft timers use the driver's event clock.
 
 ## Add a voter
 
-C already had a vote while it caught up. What if we want a fourth
-machine, D, to earn one? D starts as a **learner**. It receives entries
-while A, B, and C still make the decisions.
+The ferry already had a vote while it caught up. What if we want a
+fourth machine, D, to earn one? D starts as a **learner**. It receives entries
+while A, B and C still make the decisions.
 
 [Read the applied voters](./reads.md#who-can-vote-now). Save the
 `MembershipView` with the proposed list. For this change, `expected`
