@@ -4,17 +4,19 @@ sidebar_label: Bootstrap and removal
 
 # The first and last writes on a disk
 
-Suppose you've decided to [start a new group after quorum loss](./handoff.md#recover-after-quorum-loss).
-You've fenced the old group and picked a checkpoint. You still have two
-very different jobs for the afternoon: give the new voters the same past
-and make sure an old voter can never wake up and claim to be one of them.
+The Registry has [lost its quorum](./handoff.md#recover-after-quorum-loss).
+Alice fences the old group. The checkpoint she can recover lists the
+red and green bands. Dave remembers filing blue.
+
+Keep the old disks for reconciliation. Every voter in the new group
+must start with the same checkpoint. What if one starts with just red?
 
 ## Start an empty replica
 
 Give the new group its own ID and call `braft::bootstrap` **before**
 starting it. Each voter needs the same voter list, checkpoint index,
-and application state. That's how we avoid one replica starting at red
-while the others remember green.
+and application state. A common index cannot make two different lists
+of colors agree.
 
 Create and sync separate directories first. The log and snapshot stores
 must be empty. A lone `log_meta` at index 1 counts as empty. Local URIs
@@ -68,3 +70,7 @@ That curious `_0` key belonged to bootstrap. For merged or mixed
 metadata use the stopped replica's existing URI and **real row key**
 `group_id + "_" + decimal peer index`. Stop all stock processes sharing
 the DB. Only that row goes away. Other QuorumKit rows can stay open.
+
+[Check the new group](./handoff.md#recover-after-quorum-loss) before
+routing clients to it. Reconcile Dave's report against the recovered
+register before treating blue as missing.

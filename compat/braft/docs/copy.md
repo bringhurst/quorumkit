@@ -4,13 +4,13 @@ sidebar_label: Copy a snapshot
 
 # This URL expires when you close a file
 
-A `remote://` URI names a live reader. Email the URI to a friend, close
-the reader, and you've sent them a souvenir.
+Alice sends the front desk a `remote://` URI for the band register
+and closes the reader. Can the front desk start the copy tomorrow?
 
-Why does the reader have to stick around? Suppose the first half of
-our snapshot arrives, then the sender captures a newer one. The receiver
-still needs the second half of the **old** image. The reader pins that
-image for as long as the copy needs it.
+No. The URI names a live reader. Keep it open through the last byte.
+Suppose the front desk gets half the file before Dave adds blue and
+the north office saves a new image. The reader pins the version that
+ends with green. The second half must come from that same image.
 
 ## Make a local image available
 
@@ -63,8 +63,10 @@ byte accounting. Slots still apply. Registered stores receive
 Use `set_snapshot_throttle` for standalone copies. Each takes the byte
 policy at start. You limit parallelism.
 
-The quickest byte is the one you already have. To reuse regular files
-with matching names and content checksums, set
+To reuse regular files with matching names and content checksums, set
 `NodeOptions::filter_before_copy_remote` or `set_filter_before_copy_remote`.
 Otherwise the receiver fetches them. Linked files share bytes, so copy
 before writing.
+
+[Send just one file](./files.md). Does opening a directory give the
+front desk a reader ID?

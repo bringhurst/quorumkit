@@ -4,22 +4,22 @@ sidebar_label: Node callbacks and status
 
 # Who calls `done()`?
 
-Try the [handoff rehearsal](./handoff.md) with the Node shim. Red came
-back from the snapshot and green came back from the log. Now a client
-asks the replacement to add blue. Your state machine gets the committed
-task and calls `done()` to get the closure. Then it fails to apply blue.
-Has the client heard the good news yet?
+Dave asks the north office to add a blue leg band to the register.
+In the [handoff rehearsal](./handoff.md), red came from the snapshot
+and green from the log. Now the Node shim hands the state machine a
+committed entry for blue. The application calls `done()` to fetch the
+completion callback, then fails to apply the entry.
 
-No. Fetching the closure didn't run it. That distinction matters when
-you call `set_error_and_rollback(1)`. Leave the failed entry's completion
-to the node, even if you fetched it. Failed apply stops the replica.
-Running the closure yourself could give the client two answers.
+Has Dave received a reply?
+
+No. Fetching the callback leaves it pending. Call `set_error_and_rollback(1)`
+and leave the failed entry's completion to the Node. Failed apply stops
+the replica. Running the callback yourself could give Dave two answers.
 
 ## Put the calls in order
 
-Rewind to startup and follow the callbacks through a successful run.
-Where can we prepare the application for red? When is it safe to tell
-the client about blue?
+Try again from startup. When can you prepare the application for red?
+When can you tell Dave about blue?
 
 1. Call `quorumkit::braft::AttachNodeServices()` from
    `quorumkit/braft/node_services.hpp` before starting the server.
@@ -34,15 +34,15 @@ the client about blue?
    Leave `authorize_cli` empty to keep the CLI off. Use
    `NodeOptions::disable_cli` to exclude one node on a shared listener.
 2. To rebuild application files, implement `quorumkit::braft::NodeStartup`
-  from `quorumkit/braft/node_startup.hpp`. `PrepareApplication` runs with
-  the store locked, before snapshot load or apply. An error stops open.
+   from `quorumkit/braft/node_startup.hpp`. `PrepareApplication` runs with
+   the store locked, before snapshot load or apply. An error stops open.
 3. `on_start_following` precedes entries from the new leader. `StateMachine`
-  and `Iterator` present one committed data entry per apply call. With
+   and `Iterator` present one committed data entry per apply call. With
   `braft/util.h`, `braft::AsyncClosureGuard` can complete a successful
-  apply on a brpc bthread. Keep blocking node calls out of callbacks.
+   apply on a brpc bthread. Keep blocking node calls out of callbacks.
 4. `on_stop_following` runs on leader loss, term change, or shutdown.
-  `on_shutdown` runs before unlocking. The `Node::shutdown` closure runs after.
-  Close nodes before destroying the server.
+   `on_shutdown` runs before unlocking. The `Node::shutdown` closure runs after.
+   Close nodes before destroying the server.
 
 ## Can one voter restart before the first snapshot?
 

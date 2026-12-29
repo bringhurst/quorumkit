@@ -4,13 +4,12 @@ sidebar_label: File helpers
 
 # A reader with no readers
 
-After [copying a snapshot](./copy.md) you decide to serve a single
-file the same way. You open a `braft::LocalDirReader`. Which network
-port is it on?
+Alice wants the front desk to fetch one file from the north office.
+She opens a `braft::LocalDirReader`. Which network port is it on?
 
-None. You opened a directory. The snapshot service took care of
-publishing a reader ID for you. To do that yourself with the
-[shim](./shim.md), follow one file from the directory to the receiver.
+None. She opened a directory. When she [copied a snapshot](./copy.md),
+the snapshot service registered the reader for her. Follow one file
+through the [shim](./shim.md) to see which calls she needs this time.
 
 ## Read a file
 
@@ -60,3 +59,6 @@ difference from an unframed snapshot manifest on the wire.
 Serialize saves to the same path. A synced POSIX save syncs the file
 and parent directory. Custom adaptors own durability through sync and
 rename.
+
+[Start a new group from a checkpoint](./bootstrap.md). Which metadata
+row does the first write use?
