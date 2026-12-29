@@ -1,9 +1,11 @@
 # QuorumKit APIs
 
-The National Goose Registry lists Dave as a goose. [Correct his file
-with Raft](https://quorumkit.org/docs/api) on one voter, then run three
-voters in separate processes. Each guide includes the code, build
-instructions and expected output.
+Dave inspected the goose in file 1042. The National Goose Registry
+put him in the wrong box. [Correct the name](https://quorumkit.org/docs/api)
+from Dave to Steve. Where does the program get the previous name?
+
+Run one voter, then start three in separate processes. Each guide
+includes the code, build instructions and expected output.
 
 | Guide | Source |
 | --- | --- |
