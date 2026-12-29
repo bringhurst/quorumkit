@@ -3,11 +3,14 @@ sidebar_label: 'Java: Review a move'
 description: Lose a Raft leader after a promotion. Reopen the journal and ask the new leader who votes.
 ---
 
-# Why does the order book have four voters?
+# Why does the ledger have four voters?
 
-Ada wants to replace C with D. C loses power after D gets a vote.
-When Ada reopens the [maintenance ticket](./window.md), she sees a
-receipt for adding D. Did C leave the group?
+The east pier has a vote. The ferry has gone dark. Alice reopens her
+[maintenance ticket](./window.md) and finds the receipt for adding D.
+She has no receipt for removing C.
+
+The ledger already says Steve. Count the votes Alice would need for
+another correction. Can she afford to lose one more machine?
 
 Run four simulated peers in one JVM. Give the operator a real directory
 for the plan and journal. Save `Review.java` in `api/java/` and follow
@@ -51,23 +54,24 @@ void main(String[] args) throws Exception {
   var ready = new Conditions(Set.of("a", "b", "c", "d"), List.of());
   var outage = new Conditions(Set.of("a", "b", "d"), List.of());
   var wait = Duration.ofSeconds(6);
-  var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+  var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
 
-  try (var orders = Simulation.group("orders").voters("1", "2", "3").seed(42).open(names)) {
-    var route = new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), orders::awaitLeader);
-    var fleet = new RaftFleet(hosts, List.of(route), orders::nowMillis);
-    var slots = new SpareSlots(fleet, List.of(new Spare("orders", "d", "4")));
+  try (var ledger = Simulation.group("ledger").voters("1", "2", "3").seed(42).open(names)) {
+    var route = new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), ledger::awaitLeader);
+    var fleet = new RaftFleet(hosts, List.of(route), ledger::nowMillis);
+    var slots = new SpareSlots(fleet, List.of(new Spare("ledger", "d", "4")));
     var plan = fleet.inspect("c", wait).drain("sunday");
-    var key = ApprovedPlan.save(file, 7, plan, List.of(plan.approve("orders", "4", 1)));
+    var key = ApprovedPlan.save(file, 7, plan, List.of(plan.approve("ledger", "4", 1)));
 
-    var c = orders.peer("3");
+    var c = ledger.peer("3");
     c.submit("Steve");
     var run = MoveJournal.start(work, ApprovedPlan.open(file, key), slots);
     run.apply(
-        (slot, left) -> orders.startLearner(slot.approval().learner()),
+        (slot, left) -> ledger.startLearner(slot.approval().learner()),
         () -> {
+          // Use the local list to time the outage. Only a fresh read can settle who votes.
           if (c.status().voters().contains("4")) {
-            orders.crash(c);
+            ledger.crash(c);
             return outage;
           }
 
@@ -75,8 +79,9 @@ void main(String[] args) throws Exception {
         },
         wait);
 
+    // Read the journal with a new controller. Keep the original ticket.
     var saved = ApprovedPlan.open(file, key);
-    var fresh = new RaftFleet(hosts, List.of(route), orders::nowMillis);
+    var fresh = new RaftFleet(hosts, List.of(route), ledger::nowMillis);
     var row = MoveReview.inspect(fresh, work, saved, wait).getFirst();
     var history = row.progress().orElseThrow();
     var view = row.current().orElseThrow();
@@ -85,7 +90,7 @@ void main(String[] args) throws Exception {
     IO.println("Added D at " + history.added().orElseThrow().index());
     IO.println("Voters at " + view.configurationIndex() + ": " + view.voters());
     IO.println(row.finding());
-    IO.println("Last sale: " + orders.awaitLeader().readWithQuorum());
+    IO.println("Name on file: " + ledger.awaitLeader().readWithQuorum());
   }
 }
 ```
@@ -95,19 +100,19 @@ Last stage: TRANSFER
 Added D at 4
 Voters at 4: [1, 2, 3, 4]
 PROMOTED
-Last sale: Steve
+Name on file: Steve
 ```
 
-## Can the shop still take orders?
+## Can Alice still correct the ledger? {#can-the-shop-still-take-orders}
 
 Yes. A, B and D can form a majority of four. All three have to answer.
-Ada asked the shop to tolerate one more failure. Losing C used up that
-margin, so the shop stopped before asking C to hand off leadership.
-`TRANSFER` tells us which step the shop entered. The journal records
+Alice asked the controller to tolerate one more failure. Losing C used up that
+margin, so it stopped before asking C to hand off leadership.
+`TRANSFER` tells us which step the controller entered. The journal records
 that step before the call.
 
 The simulation uses C's local status to choose when to cut power. To
-find out who votes, Ada asks the new leader for a [quorum read](./membership.md).
+find out who votes, Alice asks the new leader for a [quorum read](./membership.md).
 The term has changed. The configuration index still matches the receipt
 at entry 4. C still has a vote.
 
@@ -115,19 +120,19 @@ at entry 4. C still has a vote.
 
 Run again in a fresh directory. Give `run.apply` just
 `Duration.ofMillis(90)`. Replace the `Added D` line with
-`IO.println(history.added())` and the `Last sale` line with
+`IO.println(history.added())` and the `Name on file` line with
 `IO.println(view.oldVoters())`.
 
 This time `inspect` reports `CHANGING`. Raft needs both
 [majorities](../raft/changing-voters.md). Compare `view.oldVoters()`
-with `view.voters()`. Call `orders.advanceTime(Duration.ofSeconds(1))`
+with `view.voters()`. Call `ledger.advanceTime(Duration.ofSeconds(1))`
 and run `inspect` again. Now it reports `REVIEW_ADD`. The journal
 still ends at `ADD`.
 
 `inspect` gives one answer per approved group, in plan order. It shares
 one deadline across journal reads, leader lookup and quorum checks.
 
-| Finding | What did Ada learn? |
+| Finding | What did Alice learn? |
 | --- | --- |
 | `ORIGINAL` | The original voters and configuration index still match. Check if the learner started. |
 | `PROMOTED` | The four voters match the addition receipt. Keep D running. |
@@ -136,14 +141,14 @@ one deadline across journal reads, leader lookup and quorum checks.
 | `REVIEW_ADD`, `REVIEW_REMOVE` | The last call lacks a receipt. It may still commit. |
 | `REVIEW_VOTERS` | The read disagrees with the ticket or the receipts. Check for another edit or a snapshot. |
 | `REVIEW_JOURNAL`, `REVIEW_INVENTORY` | Check the ticket, files, peer assignments and zones before contacting the group. |
-| `UNAVAILABLE` | Ada has no fresh answer. Check the route, quorum and time left. |
+| `UNAVAILABLE` | Alice has no fresh answer. Check the route, quorum and time left. |
 
 A snapshot can cover a voter entry and move the configuration index.
 A new leader can still have that entry in its log. The same names can
 also come back after two more edits. Check the history when the index
 differs.
 
-Stop the old controller before opening the journal. Use the ticket Ada
+Stop the old controller before opening the journal. Use the ticket Alice
 saved separately and the original host assignments. Each group name
 must still identify the same history. Check [D's disk](./learner.md)
 and the other groups before approving any further work. The review

@@ -51,13 +51,13 @@ final class MoveReviewTest {
           new Host("d", "east", 3));
 
   private final SimulatedNetwork network = new SimulatedNetwork();
-  private final Simulation<Long, Long, Long> orders =
-      Simulation.group("orders").voters("1", "2", "3").seed(42).openOn(network, TOTAL);
-  private final Route route = new Route("orders", PEERS, orders::awaitLeader);
+  private final Simulation<Long, Long, Long> ledger =
+      Simulation.group("ledger").voters("1", "2", "3").seed(42).openOn(network, TOTAL);
+  private final Route route = new Route("ledger", PEERS, ledger::awaitLeader);
 
   @AfterEach
   void close() {
-    orders.close();
+    ledger.close();
   }
 
   private RaftFleet fleet(Route... routes) {
@@ -71,8 +71,8 @@ final class MoveReviewTest {
   }
 
   private Window prepare(Path home, Route... routes) throws Exception {
-    var shop = fleet(routes);
-    var plan = shop.inspect("c", WAIT).drain("sunday");
+    var planner = fleet(routes);
+    var plan = planner.inspect("c", WAIT).drain("sunday");
     var approvals =
         plan.steps().stream()
             .map(step -> plan.approve(step.advice().group().name(), "4", 1))
@@ -82,7 +82,8 @@ final class MoveReviewTest {
     var file = home.resolve("plan");
     var key = ApprovedPlan.save(file, 7, plan, approvals);
     var work = home.resolve("work");
-    var run = MoveJournal.start(work, ApprovedPlan.open(file, key), new SpareSlots(shop, spares));
+    var run =
+        MoveJournal.start(work, ApprovedPlan.open(file, key), new SpareSlots(planner, spares));
     return new Window(file, key, work, run);
   }
 
@@ -97,21 +98,21 @@ final class MoveReviewTest {
   }
 
   private VoterMove.Report run(Window window, Duration time) throws InterruptedException {
-    var result = window.run().apply((held, left) -> orders.startLearner("4"), () -> READY, time);
-    return result.forGroup("orders").attempt().orElseThrow();
+    var result = window.run().apply((held, left) -> ledger.startLearner("4"), () -> READY, time);
+    return result.forGroup("ledger").attempt().orElseThrow();
   }
 
   @Test
   void openingTheFilesDoesNotStartTheLearner(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
-    orders.awaitLeader().submit(7L);
+    ledger.awaitLeader().submit(7L);
     var row = inspect(window);
     assertEquals(Finding.ORIGINAL, row.finding());
     assertEquals(Stage.RESERVE, row.progress().orElseThrow().last().stage());
 
     assertTrue(
         row.current().orElseThrow().appliedIndex() > row.approval().original().appliedIndex());
-    assertThrows(IllegalArgumentException.class, () -> orders.peer("4"));
+    assertThrows(IllegalArgumentException.class, () -> ledger.peer("4"));
   }
 
   @Test
@@ -123,16 +124,16 @@ final class MoveReviewTest {
         window
             .run()
             .apply(
-                (held, left) -> orders.startLearner("4"),
+                (held, left) -> ledger.startLearner("4"),
                 () -> calls.incrementAndGet() == 3 ? paused : READY,
                 WAIT);
-    var attempt = result.forGroup("orders").attempt().orElseThrow();
+    var attempt = result.forGroup("ledger").attempt().orElseThrow();
     assertEquals(Stage.TRANSFER, attempt.stage());
     assertEquals(Outcome.BLOCKED, attempt.outcome());
     var receipt = attempt.added().orElseThrow();
 
-    orders.crash(orders.peer("3"));
-    var next = orders.awaitLeader();
+    ledger.crash(ledger.peer("3"));
+    var next = ledger.awaitLeader();
     assertEquals(7L, next.submit(7L));
 
     var file = window.work().resolve("0");
@@ -156,15 +157,15 @@ final class MoveReviewTest {
   @Test
   void theFourthVoterCanBelongToSomeoneElse(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
-    var leader = orders.awaitLeader().requireLeadership();
-    orders.startLearner("5");
+    var leader = ledger.awaitLeader().requireLeadership();
+    ledger.startLearner("5");
     leader.addVoter("5", WAIT);
     var other = inspect(window);
     assertEquals(Finding.REVIEW_VOTERS, other.finding());
     assertEquals(List.of("1", "2", "3", "5"), other.current().orElseThrow().voters());
 
     leader.removeVoter("5", WAIT);
-    orders.startLearner("4");
+    ledger.startLearner("4");
     leader.addVoter("4", WAIT);
     var same = inspect(window);
     assertEquals(same.approval().during(), same.current().orElseThrow().voters());
@@ -179,8 +180,8 @@ final class MoveReviewTest {
     assertEquals(Outcome.DONE, done.outcome());
     assertEquals(Finding.REMOVED, inspect(window).finding());
 
-    var leader = orders.awaitLeader().requireLeadership();
-    orders.startLearner("5");
+    var leader = ledger.awaitLeader().requireLeadership();
+    ledger.startLearner("5");
     leader.addVoter("5", WAIT);
     assertEquals(Finding.REVIEW_VOTERS, inspect(window).finding());
     leader.removeVoter("5", WAIT);
@@ -196,7 +197,7 @@ final class MoveReviewTest {
   void aSnapshotCanCoverTheReceipt(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
     var done = run(window, WAIT);
-    var leader = orders.awaitLeader();
+    var leader = ledger.awaitLeader();
     leader.submit(7L);
     leader.saveSnapshot();
 
@@ -208,13 +209,13 @@ final class MoveReviewTest {
 
   @Test
   void onlyTheOldLeaderTookASnapshot(@TempDir Path home) throws Exception {
-    var c = orders.awaitLeader();
+    var c = ledger.awaitLeader();
     c.submit(7L);
     c.saveSnapshot();
     var window = prepare(home, route);
     assertEquals(Finding.ORIGINAL, inspect(window).finding());
 
-    orders.crash(c);
+    ledger.crash(c);
     var row = inspect(window);
     var before = row.approval().original();
     var after = row.current().orElseThrow();
@@ -235,7 +236,7 @@ final class MoveReviewTest {
     assertEquals(result.approval().during(), view.target().orElseThrow());
     assertEquals(result.approval().original().voters(), view.voters());
 
-    orders.crash(orders.peer("3"));
+    ledger.crash(ledger.peer("3"));
     var row = inspect(window);
     assertEquals(Finding.REVIEW_ADD, row.finding());
     assertTrue(row.current().orElseThrow().stable());
@@ -247,10 +248,10 @@ final class MoveReviewTest {
     var window = prepare(home, route);
     var result = run(window, Duration.ofMillis(15));
     assertEquals(Outcome.UNKNOWN, result.outcome());
-    orders.crash(orders.peer("3"));
+    ledger.crash(ledger.peer("3"));
 
-    var next = orders.awaitLeader().requireLeadership();
-    orders.startLearner("5");
+    var next = ledger.awaitLeader().requireLeadership();
+    ledger.startLearner("5");
     assertThrows(OutcomeUnknownException.class, () -> next.addVoter("5", Duration.ofMillis(1)));
 
     var row = inspect(window);
@@ -280,7 +281,7 @@ final class MoveReviewTest {
     var different = List.of("1", "2", "5");
     var other =
         new Membership(
-            "orders",
+            "ledger",
             view.term(),
             view.appliedIndex(),
             view.configurationIndex(),
@@ -296,7 +297,7 @@ final class MoveReviewTest {
     assertEquals(joint.progress(), row.progress());
     assertEquals(after, row.current().orElseThrow().voters());
     assertTrue(row.current().orElseThrow().stable());
-    assertEquals(7L, orders.awaitLeader().submit(7L));
+    assertEquals(7L, ledger.awaitLeader().submit(7L));
   }
 
   @Test
@@ -310,8 +311,8 @@ final class MoveReviewTest {
   }
 
   @Test
-  void anAdditionMustFollowTheLastSale(@TempDir Path home) throws Exception {
-    var leader = orders.awaitLeader();
+  void anAdditionMustFollowTheLastEntry(@TempDir Path home) throws Exception {
+    var leader = ledger.awaitLeader();
     leader.submit(7L);
     var window = prepare(home, route);
     assertEquals(Stage.ADD, run(window, Duration.ofMillis(15)).stage());
@@ -319,23 +320,24 @@ final class MoveReviewTest {
     var move = row.approval();
     var history = row.progress().orElseThrow();
     var original = move.original();
-    long sale = original.appliedIndex();
+    long applied = original.appliedIndex();
     long term = original.term();
 
     var tooEarly =
-        new Membership("orders", term, sale - 1, 0, original.voters(), List.of(), Optional.empty());
+        new Membership(
+            "ledger", term, applied - 1, 0, original.voters(), List.of(), Optional.empty());
     var joint =
         new Membership(
-            "orders",
+            "ledger",
             term,
-            sale + 2,
-            sale,
+            applied + 2,
+            applied,
             move.during(),
             original.voters(),
             Optional.of(move.during()));
     var four =
         new Membership(
-            "orders", term, sale + 2, sale + 1, move.during(), List.of(), Optional.empty());
+            "ledger", term, applied + 2, applied + 1, move.during(), List.of(), Optional.empty());
     for (var view : List.of(tooEarly, joint, four)) {
       assertEquals(Finding.REVIEW_VOTERS, MoveReview.compare(move, history, view));
     }
@@ -355,7 +357,7 @@ final class MoveReviewTest {
 
     var oldTerm =
         new Membership(
-            "orders",
+            "ledger",
             added.term(),
             first,
             added.index(),
@@ -364,7 +366,7 @@ final class MoveReviewTest {
             Optional.empty());
     var joint =
         new Membership(
-            "orders",
+            "ledger",
             term,
             first + 2,
             first,
@@ -373,7 +375,7 @@ final class MoveReviewTest {
             Optional.of(move.after()));
     var three =
         new Membership(
-            "orders", term, first + 2, first + 1, move.after(), List.of(), Optional.empty());
+            "ledger", term, first + 2, first + 1, move.after(), List.of(), Optional.empty());
     for (var view : List.of(oldTerm, joint, three)) {
       assertEquals(Finding.REVIEW_VOTERS, MoveReview.compare(move, history, view));
     }
@@ -383,14 +385,14 @@ final class MoveReviewTest {
     var window = prepare(home, route);
     var result = run(window, Duration.ofMillis(millis));
     assertEquals(Outcome.UNKNOWN, result.outcome());
-    var leader = orders.awaitLeader();
+    var leader = ledger.awaitLeader();
     var status = leader.status();
     assertFalse(status.oldVoters().isEmpty());
     assertTrue(status.configurationIndex() > status.appliedIndex());
 
     var id = leader.localPeer();
-    orders.crash(leader);
-    orders.restart(id);
+    ledger.crash(leader);
+    ledger.restart(id);
     var row = inspect(window);
     var current = row.current().orElseThrow();
     assertEquals(expected, row.finding());
@@ -398,7 +400,7 @@ final class MoveReviewTest {
     assertTrue(current.stable());
     assertTrue(current.term() > status.term());
     assertEquals(result.stage(), row.progress().orElseThrow().last().stage());
-    assertEquals(7L, orders.awaitLeader().submit(7L));
+    assertEquals(7L, ledger.awaitLeader().submit(7L));
   }
 
   @Test
@@ -421,7 +423,7 @@ final class MoveReviewTest {
       var stock = new Route("inventory", PEERS, inventory::awaitLeader);
       var printer = new Route("receipts", PEERS, receipts::awaitLeader);
       var window = prepare(home, route, stock, printer);
-      var groups = Map.of("orders", orders, "inventory", inventory, "receipts", receipts);
+      var groups = Map.of("ledger", ledger, "inventory", inventory, "receipts", receipts);
       var result =
           window
               .run()
@@ -453,7 +455,7 @@ final class MoveReviewTest {
       assertEquals(receipt.group(), copy.operation().group());
       assertEquals(receipt.index(), copy.index());
       assertEquals(7L, receipts.awaitLeader().submit(7L));
-      assertEquals(9L, orders.awaitLeader().submit(9L));
+      assertEquals(9L, ledger.awaitLeader().submit(9L));
     }
   }
 
@@ -464,21 +466,21 @@ final class MoveReviewTest {
     var other = home.resolve("later");
     var key = ApprovedPlan.save(other, 8, saved.plan(), saved.approvals());
     var later = ApprovedPlan.open(other, key);
-    var before = orders.trace();
+    var before = ledger.trace();
     var rows = MoveReview.inspect(fleet(route), window.work(), later, WAIT);
     assertEquals(Finding.REVIEW_JOURNAL, rows.getFirst().finding());
     assertEquals(key, rows.getFirst().ticket());
-    assertEquals(before, orders.trace());
+    assertEquals(before, ledger.trace());
   }
 
   @Test
   void aChangedAssignmentNeedsReview(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
-    var changed = new Route("orders", Map.of("a", "2", "b", "1", "c", "3"), orders::awaitLeader);
-    var before = orders.trace();
+    var changed = new Route("ledger", Map.of("a", "2", "b", "1", "c", "3"), ledger::awaitLeader);
+    var before = ledger.trace();
     var row = MoveReview.inspect(fleet(changed), window.work(), window.reopen(), WAIT).getFirst();
     assertEquals(Finding.REVIEW_INVENTORY, row.finding());
-    assertEquals(before, orders.trace());
+    assertEquals(before, ledger.trace());
     assertTrue(row.current().isEmpty());
     assertTrue(row.progress().isPresent());
   }
@@ -513,15 +515,15 @@ final class MoveReviewTest {
   void aLeaderFromAnotherGroupCannotConfirmTheReceipt(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
     try (var receipts = Simulation.group("receipts").voters("1", "2", "3").openOn(network, TOTAL)) {
-      var wrong = new Route("orders", PEERS, receipts::awaitLeader);
+      var wrong = new Route("ledger", PEERS, receipts::awaitLeader);
       var row = MoveReview.inspect(fleet(wrong), window.work(), window.reopen(), WAIT).getFirst();
       assertEquals(Finding.UNAVAILABLE, row.finding());
       assertTrue(row.current().isEmpty());
     }
 
-    var old = orders.awaitLeader();
-    var closed = new Route("orders", PEERS, time -> old);
-    orders.crash(old);
+    var old = ledger.awaitLeader();
+    var closed = new Route("ledger", PEERS, time -> old);
+    ledger.crash(old);
     var stale = MoveReview.inspect(fleet(closed), window.work(), window.reopen(), WAIT).getFirst();
     assertEquals(Finding.UNAVAILABLE, stale.finding());
     assertEquals(Finding.ORIGINAL, inspect(window).finding());
@@ -530,10 +532,10 @@ final class MoveReviewTest {
   @Test
   void leaderDiscoveryCanUseUpTheDeadline(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
-    var leader = orders.awaitLeader();
+    var leader = ledger.awaitLeader();
     var slow =
         new Route(
-            "orders",
+            "ledger",
             PEERS,
             time -> {
               network.advanceTime(time);
@@ -550,7 +552,7 @@ final class MoveReviewTest {
 
   @Test
   void theSameIndexCanNameAnotherEntry(@TempDir Path home) throws Exception {
-    var first = orders.awaitLeader();
+    var first = ledger.awaitLeader();
     first.requireLeadership().transferTo("2", WAIT);
     var window = prepare(home, route);
     var row = inspect(window);
@@ -562,24 +564,24 @@ final class MoveReviewTest {
     var voters = original.voters();
     assertTrue(term > 1);
 
-    var earlier = new Membership("orders", term - 1, index, 0, voters, List.of(), Optional.empty());
+    var earlier = new Membership("ledger", term - 1, index, 0, voters, List.of(), Optional.empty());
     var other = new Membership("inventory", term, index, 0, voters, List.of(), Optional.empty());
     var stranger =
         new Membership(
-            "orders", term, index, 0, List.of("1", "2", "5"), List.of(), Optional.empty());
+            "ledger", term, index, 0, List.of("1", "2", "5"), List.of(), Optional.empty());
     var pending =
-        new Membership("orders", term, index, 0, voters, List.of(), Optional.of(move.during()));
+        new Membership("ledger", term, index, 0, voters, List.of(), Optional.of(move.during()));
     for (var view : List.of(earlier, other, stranger, pending)) {
       assertEquals(Finding.REVIEW_VOTERS, MoveReview.compare(move, history, view));
     }
 
     var reversed =
-        new Membership("orders", term, index, 0, voters.reversed(), List.of(), Optional.empty());
+        new Membership("ledger", term, index, 0, voters.reversed(), List.of(), Optional.empty());
     assertEquals(Finding.ORIGINAL, MoveReview.compare(move, history, reversed));
   }
 
   @Test
-  void saveTheLastMillisecondForOrders(@TempDir Path home) throws Exception {
+  void saveTheLastMillisecondForTheLedger(@TempDir Path home) throws Exception {
     try (var inventory =
         Simulation.group("inventory").voters("1", "2", "3").openOn(network, TOTAL)) {
       var stock = new Route("inventory", PEERS, inventory::awaitLeader);
@@ -590,7 +592,7 @@ final class MoveReviewTest {
       assertEquals("inventory", rows.getFirst().approval().group());
       assertEquals(Finding.UNAVAILABLE, rows.getFirst().finding());
       assertTrue(rows.getFirst().progress().isEmpty());
-      assertEquals("orders", rows.getLast().progress().orElseThrow().last().group());
+      assertEquals("ledger", rows.getLast().progress().orElseThrow().last().group());
     }
   }
 
@@ -598,7 +600,7 @@ final class MoveReviewTest {
   void interruptionStopsBeforeLeaderDiscovery(@TempDir Path home) throws Exception {
     var window = prepare(home, route);
     var saved = window.reopen();
-    var before = orders.trace();
+    var before = ledger.trace();
     try {
       Thread.currentThread().interrupt();
       assertThrows(
@@ -608,7 +610,7 @@ final class MoveReviewTest {
       assertTrue(Thread.interrupted());
     }
 
-    assertEquals(before, orders.trace());
+    assertEquals(before, ledger.trace());
     assertEquals(Finding.ORIGINAL, inspect(window).finding());
   }
 }

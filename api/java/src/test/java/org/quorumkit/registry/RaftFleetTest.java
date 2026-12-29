@@ -43,7 +43,7 @@ class RaftFleetTest {
           new Host("c", "east", 1),
           D,
           new Host("e", "north", 1));
-  private static final Map<String, String> ORDERS = Map.of("a", "1", "b", "2", "c", "3");
+  private static final Map<String, String> LEDGER_VOTERS = Map.of("a", "1", "b", "2", "c", "3");
   private static final StateMachine<Long, Long, Long> TOTAL =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
   private static final Duration WAIT = Duration.ofSeconds(6);
@@ -51,21 +51,21 @@ class RaftFleetTest {
   @Test
   void twoOfTheThreeGroupsCanAnswer() throws InterruptedException {
     var network = new SimulatedNetwork();
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
-    try (var orders =
-            Simulation.group("orders").voters("1", "2", "3").seed(42).openOn(network, names);
+    var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
+    try (var ledger =
+            Simulation.group("ledger").voters("1", "2", "3").seed(42).openOn(network, names);
         var stock =
             Simulation.group("inventory").voters("1", "2", "3").seed(7).openOn(network, TOTAL);
         var receipts =
             Simulation.group("receipts").voters("p", "q", "r").seed(21).openOn(network, TOTAL)) {
-      orders.crash(orders.peer("3"));
+      ledger.crash(ledger.peer("3"));
       stock.crash(stock.peer("2"));
       receipts.crash(receipts.peer("q"));
       receipts.crash(receipts.peer("p"));
 
       var routes =
           List.of(
-              new Route("orders", ORDERS, orders::awaitLeader),
+              new Route("ledger", LEDGER_VOTERS, ledger::awaitLeader),
               new Route("inventory", Map.of("b", "1", "c", "2", "d", "3"), stock::awaitLeader),
               new Route("receipts", Map.of("a", "p", "c", "q", "e", "r"), receipts::awaitLeader));
       var fleet = new RaftFleet(HOSTS, routes, network::nowMillis);
@@ -77,20 +77,20 @@ class RaftFleetTest {
       assertEquals(
           List.of(
               "inventory: wait, no spare in a third zone",
-              "orders: add d in east, then remove c",
+              "ledger: add d in east, then remove c",
               "receipts: wait, no quorum-confirmed membership"),
           drain.explain());
 
-      var sale = drain.forGroup("orders");
-      var move = assertInstanceOf(Move.class, sale.advice());
+      var row = drain.forGroup("ledger");
+      var move = assertInstanceOf(Move.class, row.advice());
       assertEquals(D, move.add());
-      assertEquals(ORDERS, move.group().voters());
+      assertEquals(LEDGER_VOTERS, move.group().voters());
       assertThrows(
           IllegalArgumentException.class,
           () -> new Step(move, drain.forGroup("inventory").membership()));
 
-      var approval = sale.membership().orElseThrow();
-      assertEquals("orders", approval.group());
+      var approval = row.membership().orElseThrow();
+      assertEquals("ledger", approval.group());
       assertEquals(approval.term(), move.group().confirmed().orElseThrow().term());
       assertEquals(
           approval.configurationIndex(),
@@ -107,19 +107,19 @@ class RaftFleetTest {
       probes.add(new Report("e", "c", Duration.ZERO, Duration.ZERO));
       assertEquals(2, repair.reports().size());
       assertEquals(drain.steps(), repair.steps());
-      assertInstanceOf(Wait.class, survey.repair("heard-c", probes).forGroup("orders").advice());
+      assertInstanceOf(Wait.class, survey.repair("heard-c", probes).forGroup("ledger").advice());
       assertThrows(UnsupportedOperationException.class, repair.steps()::clear);
       assertThrows(UnsupportedOperationException.class, repair.reports()::clear);
-      assertThrows(IllegalArgumentException.class, () -> drain.forGroup("returns"));
+      assertThrows(IllegalArgumentException.class, () -> drain.forGroup("permits"));
       assertEquals(WAIT.toMillis(), network.nowMillis());
 
       // A plan starts no learner. Use the saved read to make a later manual edit.
-      var leader = orders.awaitLeader().requireLeadership();
+      var leader = ledger.awaitLeader().requireLeadership();
       assertEquals(approval, leader.readMembership(WAIT));
       assertEquals("Steve", leader.submit("Steve"));
       assertEquals(2L, stock.awaitLeader().submit(2L));
 
-      orders.startLearner("4");
+      ledger.startLearner("4");
       leader.addVoterIfCurrent("4", approval, WAIT);
       assertEquals(3, approval.voters().size());
       assertThrows(RejectedException.class, () -> leader.removeVoterIfCurrent("3", approval, WAIT));
@@ -133,13 +133,13 @@ class RaftFleetTest {
   @Test
   void splitOneDeadlineBetweenGroupsAndChargeDiscoveryToTheRead() throws InterruptedException {
     var network = new SimulatedNetwork();
-    try (var orders = Simulation.group("orders").voters("1", "2", "3").openOn(network, TOTAL)) {
-      var leader = orders.awaitLeader();
-      orders.isolate(leader.localPeer());
+    try (var ledger = Simulation.group("ledger").voters("1", "2", "3").openOn(network, TOTAL)) {
+      var leader = ledger.awaitLeader();
+      ledger.isolate(leader.localPeer());
       var stalled =
           new Route(
               "inventory",
-              ORDERS,
+              LEDGER_VOTERS,
               time -> {
                 assertEquals(Duration.ofMillis(50), time);
                 network.advanceTime(time);
@@ -147,8 +147,8 @@ class RaftFleetTest {
               });
       var slow =
           new Route(
-              "orders",
-              ORDERS,
+              "ledger",
+              LEDGER_VOTERS,
               time -> {
                 network.advanceTime(Duration.ofMillis(35));
                 return leader;
@@ -166,19 +166,19 @@ class RaftFleetTest {
   @Test
   void anEarlierStallLeavesTimeForTheNextGroup() throws InterruptedException {
     var network = new SimulatedNetwork();
-    try (var orders = Simulation.group("orders").voters("1", "2", "3").openOn(network, TOTAL);
+    try (var ledger = Simulation.group("ledger").voters("1", "2", "3").openOn(network, TOTAL);
         var stock = Simulation.group("inventory").voters("1", "2", "3").openOn(network, TOTAL)) {
       stock.isolate("1");
       stock.isolate("2");
       var routes =
           List.of(
-              new Route("orders", ORDERS, orders::awaitLeader),
-              new Route("inventory", ORDERS, stock::awaitLeader));
+              new Route("ledger", LEDGER_VOTERS, ledger::awaitLeader),
+              new Route("inventory", LEDGER_VOTERS, stock::awaitLeader));
       var fleet = new RaftFleet(HOSTS, routes, network::nowMillis);
 
       var plan = fleet.inspect("c", WAIT).drain("lunch");
       assertTrue(plan.forGroup("inventory").membership().isEmpty());
-      assertInstanceOf(Move.class, plan.forGroup("orders").advice());
+      assertInstanceOf(Move.class, plan.forGroup("ledger").advice());
       assertTrue(network.nowMillis() > 3000 && network.nowMillis() < 3100);
     }
   }
@@ -186,54 +186,54 @@ class RaftFleetTest {
   @Test
   void aLocalRouteCannotStandInForTheGroupOrItsVoters() throws InterruptedException {
     var network = new SimulatedNetwork();
-    try (var orders = Simulation.group("orders").voters("1", "2", "3").openOn(network, TOTAL)) {
-      var stale = new Route("orders", Map.of("a", "1", "b", "2", "c", "4"), orders::awaitLeader);
-      var wrong = new Route("inventory", ORDERS, orders::awaitLeader);
+    try (var ledger = Simulation.group("ledger").voters("1", "2", "3").openOn(network, TOTAL)) {
+      var stale = new Route("ledger", Map.of("a", "1", "b", "2", "c", "4"), ledger::awaitLeader);
+      var wrong = new Route("inventory", LEDGER_VOTERS, ledger::awaitLeader);
       var fleet = new RaftFleet(HOSTS, List.of(stale, wrong), network::nowMillis);
       var plan = fleet.inspect("c", WAIT).drain("lunch");
       var stock = plan.forGroup("inventory");
       assertTrue(stock.membership().isEmpty());
       assertInstanceOf(Wait.class, stock.advice());
 
-      var sale = plan.forGroup("orders");
-      assertEquals(List.of("1", "2", "3"), sale.membership().orElseThrow().voters());
+      var row = plan.forGroup("ledger");
+      assertEquals(List.of("1", "2", "3"), row.membership().orElseThrow().voters());
       assertEquals(
-          "voters differ from inventory", assertInstanceOf(Wait.class, sale.advice()).reason());
-      assertTrue(sale.advice().group().confirmed().isEmpty());
+          "voters differ from inventory", assertInstanceOf(Wait.class, row.advice()).reason());
+      assertTrue(row.advice().group().confirmed().isEmpty());
     }
   }
 
   @Test
   void aLearnerCanCatchUpWhileTheOperatorWaits() throws InterruptedException {
     var network = new SimulatedNetwork();
-    try (var orders = Simulation.group("orders").voters("1", "2", "3").openOn(network, TOTAL)) {
-      var leader = orders.awaitLeader().requireLeadership();
-      var route = new Route("orders", ORDERS, orders::awaitLeader);
+    try (var ledger = Simulation.group("ledger").voters("1", "2", "3").openOn(network, TOTAL)) {
+      var leader = ledger.awaitLeader().requireLeadership();
+      var route = new Route("ledger", LEDGER_VOTERS, ledger::awaitLeader);
       var fleet = new RaftFleet(HOSTS, List.of(route), network::nowMillis);
-      var first = fleet.inspect("c", WAIT).drain("morning").forGroup("orders");
+      var first = fleet.inspect("c", WAIT).drain("morning").forGroup("ledger");
       var move = assertInstanceOf(Move.class, first.advice());
       assertThrows(IllegalArgumentException.class, () -> new Step(move, Optional.empty()));
-      var missing = new Move(new Group("orders", ORDERS, Optional.empty()), "c", D);
+      var missing = new Move(new Group("ledger", LEDGER_VOTERS, Optional.empty()), "c", D);
       assertThrows(IllegalArgumentException.class, () -> new Step(missing, Optional.empty()));
 
-      orders.startLearner("4");
-      orders.isolate("4");
+      ledger.startLearner("4");
+      ledger.isolate("4");
       assertThrows(OutcomeUnknownException.class, () -> leader.addVoter("4", Duration.ofMillis(1)));
-      var busy = fleet.inspect("c", WAIT).drain("lunch").forGroup("orders");
+      var busy = fleet.inspect("c", WAIT).drain("lunch").forGroup("ledger");
       assertEquals(
           "voter change in progress", assertInstanceOf(Wait.class, busy.advice()).reason());
       assertFalse(busy.membership().orElseThrow().stable());
       assertThrows(IllegalArgumentException.class, () -> new Step(move, busy.membership()));
 
-      orders.healNetwork();
+      ledger.healNetwork();
       network.advanceTime(Duration.ofSeconds(2));
-      var later = fleet.inspect("c", WAIT).drain("evening").forGroup("orders");
+      var later = fleet.inspect("c", WAIT).drain("evening").forGroup("ledger");
       assertInstanceOf(Wait.class, later.advice());
       assertTrue(later.membership().orElseThrow().stable());
       assertThrows(IllegalArgumentException.class, () -> new Step(move, later.membership()));
 
       leader.removeVoter("4", WAIT);
-      var back = fleet.inspect("c", WAIT).drain("closing").forGroup("orders");
+      var back = fleet.inspect("c", WAIT).drain("closing").forGroup("ledger");
       assertInstanceOf(Move.class, back.advice());
       assertEquals(
           first.membership().orElseThrow().voters(), back.membership().orElseThrow().voters());
@@ -246,13 +246,13 @@ class RaftFleetTest {
     var calls = new AtomicInteger();
     var route =
         new Route(
-            "orders",
-            ORDERS,
+            "ledger",
+            LEDGER_VOTERS,
             time -> {
               calls.incrementAndGet();
               throw new InterruptedException("Operator canceled");
             });
-    var second = new Route("sales", ORDERS, route.leader());
+    var second = new Route("visits", LEDGER_VOTERS, route.leader());
     var fleet = new RaftFleet(HOSTS, List.of(route, second), () -> 0);
     assertThrows(
         IllegalArgumentException.class, () -> new RaftFleet(HOSTS, List.of(route, route), () -> 0));

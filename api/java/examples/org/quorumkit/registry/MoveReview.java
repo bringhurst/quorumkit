@@ -165,7 +165,7 @@ public record MoveReview(
     return at(view, original.voters(), original.configurationIndex(), Finding.ORIGINAL);
   }
 
-  // A sale or an election can advance the log. A change away and back or a later snapshot can
+  // A correction or an election can advance the log. A change away and back or a later snapshot can
   // put the same names at another configuration index. Ask the operator to check that history.
   private static Finding at(Membership view, List<String> voters, long index, Finding match) {
     return view.configurationIndex() == index && same(view.voters(), voters)

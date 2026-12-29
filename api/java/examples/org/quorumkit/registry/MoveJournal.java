@@ -22,7 +22,7 @@ import org.quorumkit.raft.CommitPosition;
 import org.quorumkit.registry.ApprovedPlan.Operation;
 import org.quorumkit.registry.VoterMove.Stage;
 
-/// Did Ada hear back from the leader? Write each stage before making its call. The first record
+/// Did Alice hear back from the leader? Write each stage before making its call. The first record
 /// after a voter change includes the receipt. A crash can leave ADD as the last record even after D
 /// gets a vote. Read the group again before deciding what to do.
 @NullMarked
@@ -54,7 +54,7 @@ public final class MoveJournal {
 
     // The ticket digest covers the generation and the ordered list of approvals. Keep group
     // names out of file paths. Every checksum covers the entire prefix back to this header.
-    var header = "MoonShop.Move1 " + key.digest() + " " + row + "\n";
+    var header = "Registry.Move1 " + key.digest() + " " + row + "\n";
     prefix = header.getBytes(StandardCharsets.US_ASCII);
     append(Stage.RESERVE, 0, 0);
   }

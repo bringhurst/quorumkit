@@ -31,14 +31,14 @@ import org.quorumkit.registry.SpareSlots.Conditions;
 import org.quorumkit.registry.SpareSlots.Held;
 import org.quorumkit.registry.SpareSlots.Spare;
 
-/// D restarts twice. Which move owns its disk? Does it still have all nine orders?
+/// D restarts twice. Which move owns its disk? Has it counted all nine forms?
 @NullMarked
 @Timeout(30)
 class LearnerDiskTest {
   private static final StateMachine<Long, Long, Long> TOTAL =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
   private static final Duration WAIT = Duration.ofSeconds(8);
-  private static final Spare SPARE = new Spare("orders", "d", "4");
+  private static final Spare SPARE = new Spare("ledger", "d", "4");
   private static final List<Host> HOSTS =
       List.of(
           new Host("a", "west", 0),
@@ -48,7 +48,7 @@ class LearnerDiskTest {
   private static final Map<String, String> PEERS = Map.of("a", "1", "b", "2", "c", "3");
 
   private static Held hold(RaftFleet fleet, String plan) throws InterruptedException {
-    var approval = fleet.inspect("c", WAIT).drain(plan).approve("orders", "4", 1);
+    var approval = fleet.inspect("c", WAIT).drain(plan).approve("ledger", "4", 1);
     var slots = new SpareSlots(fleet, List.of(SPARE));
     var ready = new Conditions(Set.of("a", "b", "c", "d"), List.of());
 
@@ -58,14 +58,14 @@ class LearnerDiskTest {
   @Test
   void restartBeforeAndAfterPromotion(@TempDir Path home) throws Exception {
     var bus = new LocalRoutes();
-    var group = Raft.group("orders");
+    var group = Raft.group("ledger");
     var first =
-        group.localPeer("1").directory(home.resolve("a")).transport(bus.link("orders", "1"));
+        group.localPeer("1").directory(home.resolve("a")).transport(bus.link("ledger", "1"));
     var second =
-        group.localPeer("2").directory(home.resolve("b")).transport(bus.link("orders", "2"));
+        group.localPeer("2").directory(home.resolve("b")).transport(bus.link("ledger", "2"));
     var third =
-        group.localPeer("3").directory(home.resolve("c")).transport(bus.link("orders", "3"));
-    var disk = new LearnerDisk<>(SPARE, home.resolve("d"), bus.link("orders", "4"), TOTAL);
+        group.localPeer("3").directory(home.resolve("c")).transport(bus.link("ledger", "3"));
+    var disk = new LearnerDisk<>(SPARE, home.resolve("d"), bus.link("ledger", "4"), TOTAL);
 
     try (var a = first.bootstrap("1").open(TOTAL);
         var b = second.joinAsLearner().open(TOTAL);
@@ -75,9 +75,9 @@ class LearnerDiskTest {
       leader.addVoter("3", WAIT);
       assertEquals(7L, leader.submit(7L));
       a.saveSnapshot();
-      var sale = leader.submitWithPosition(2L);
+      var update = leader.submitWithPosition(2L);
 
-      var route = new Route("orders", PEERS, time -> a);
+      var route = new Route("ledger", PEERS, time -> a);
       var fleet = new RaftFleet(HOSTS, List.of(route), () -> System.nanoTime() / 1_000_000);
       var held = hold(fleet, "sunday");
       var approval = held.approval();
@@ -98,7 +98,7 @@ class LearnerDiskTest {
         var four = leader.readMembership(WAIT);
         assertTrue(four.stable());
         assertEquals(approval.during(), four.voters());
-        assertEquals(9L, d.readAtLeast(sale.position(), WAIT));
+        assertEquals(9L, d.readAtLeast(update.position(), WAIT));
         assertTrue(d.status().snapshotIndex() > 0);
       }
 
@@ -116,16 +116,16 @@ class LearnerDiskTest {
   void theStoreSurvivesAFailedBind(@TempDir Path home) throws Exception {
     var bus = new LocalRoutes();
     var slot = home.resolve("d");
-    var disk = new LearnerDisk<>(SPARE, slot, bus.link("orders", "4"), TOTAL);
+    var disk = new LearnerDisk<>(SPARE, slot, bus.link("ledger", "4"), TOTAL);
 
-    try (var simulation = Simulation.group("orders").voters("1", "2", "3").open(TOTAL)) {
-      var route = new Route("orders", PEERS, simulation::awaitLeader);
+    try (var simulation = Simulation.group("ledger").voters("1", "2", "3").open(TOTAL)) {
+      var route = new Route("ledger", PEERS, simulation::awaitLeader);
       var fleet = new RaftFleet(HOSTS, List.of(route), simulation::nowMillis);
       var held = hold(fleet, "sunday");
-      var other = bus.link("orders", "4");
+      var other = bus.link("ledger", "4");
 
       try (var busy =
-          other.bind("orders", "4", (from, bytes) -> CompletableFuture.completedFuture(bytes))) {
+          other.bind("ledger", "4", (from, bytes) -> CompletableFuture.completedFuture(bytes))) {
         var failure = assertThrows(CompletionException.class, () -> disk.create(held));
         assertInstanceOf(IllegalStateException.class, failure.getCause());
       }
@@ -141,15 +141,15 @@ class LearnerDiskTest {
   void aMissingOrDamagedStoreNeedsTheOperator(@TempDir Path home) throws Exception {
     var slot = home.resolve("d");
     var bus = new LocalRoutes();
-    var disk = new LearnerDisk<>(SPARE, slot, bus.link("orders", "4"), TOTAL);
+    var disk = new LearnerDisk<>(SPARE, slot, bus.link("ledger", "4"), TOTAL);
 
-    try (var simulation = Simulation.group("orders").voters("1", "2", "3").open(TOTAL)) {
-      var route = new Route("orders", PEERS, simulation::awaitLeader);
+    try (var simulation = Simulation.group("ledger").voters("1", "2", "3").open(TOTAL)) {
+      var route = new Route("ledger", PEERS, simulation::awaitLeader);
       var fleet = new RaftFleet(HOSTS, List.of(route), simulation::nowMillis);
       var held = hold(fleet, "sunday");
       var approval = held.approval();
-      var wrong = new Spare("orders", "e", "4");
-      var other = new LearnerDisk<>(wrong, slot, bus.link("orders", "4"), TOTAL);
+      var wrong = new Spare("ledger", "e", "4");
+      var other = new LearnerDisk<>(wrong, slot, bus.link("ledger", "4"), TOTAL);
       assertThrows(IllegalArgumentException.class, () -> other.create(held));
 
       try (var d = disk.create(held)) {
@@ -160,7 +160,7 @@ class LearnerDiskTest {
       var original = Files.readAllBytes(label);
       var later = hold(fleet, "monday");
       assertThrows(IOException.class, () -> disk.reopen(later.approval()));
-      var changed = approval.plan().approve("orders", "4", 0);
+      var changed = approval.plan().approve("ledger", "4", 0);
       assertThrows(IOException.class, () -> disk.reopen(changed));
       assertArrayEquals(original, Files.readAllBytes(label));
 
@@ -178,7 +178,7 @@ class LearnerDiskTest {
       assertInstanceOf(IllegalStateException.class, missing.getCause());
       assertThrows(IOException.class, () -> disk.create(held));
 
-      var otherGroup = Raft.group("returns").localPeer("4").directory(slot);
+      var otherGroup = Raft.group("permits").localPeer("4").directory(slot);
       try (var returns = otherGroup.bootstrap("4").open(TOTAL)) {
         assertEquals(5L, returns.awaitLeadership(WAIT).submit(5L));
       }
@@ -196,41 +196,41 @@ class LearnerDiskTest {
   @Test
   void aLateCloseCannotUnbindTheReplacement() {
     var network = new LocalRoutes();
-    var a = network.link("orders", "1");
-    var b = network.link("orders", "2");
+    var a = network.link("ledger", "1");
+    var b = network.link("ledger", "2");
     Transport.Receiver echo = (from, bytes) -> CompletableFuture.completedFuture(bytes);
-    var old = a.bind("orders", "1", echo);
+    var old = a.bind("ledger", "1", echo);
     old.close();
 
     var request = new byte[] {3};
-    try (var first = a.bind("orders", "1", echo);
-        var second = b.bind("orders", "2", echo)) {
+    try (var first = a.bind("ledger", "1", echo);
+        var second = b.bind("ledger", "2", echo)) {
       old.close();
-      assertArrayEquals(request, b.send("orders", "2", "1", request).toCompletableFuture().join());
+      assertArrayEquals(request, b.send("ledger", "2", "1", request).toCompletableFuture().join());
 
-      var unbound = network.link("orders", "1");
+      var unbound = network.link("ledger", "1");
       assertThrows(
           CompletionException.class,
-          () -> unbound.send("orders", "1", "2", request).toCompletableFuture().join());
+          () -> unbound.send("ledger", "1", "2", request).toCompletableFuture().join());
     }
   }
 
   @Test
   void theLauncherChoosesTheSenderAndGroup() {
     var network = new LocalRoutes();
-    var a = network.link("orders", "1");
-    var b = network.link("orders", "2");
-    var other = network.link("returns", "2");
+    var a = network.link("ledger", "1");
+    var b = network.link("ledger", "2");
+    var other = network.link("permits", "2");
     var request = new byte[] {7};
     assertThrows(
         IllegalArgumentException.class,
-        () -> a.bind("orders", "2", (from, bytes) -> CompletableFuture.completedFuture(bytes)));
+        () -> a.bind("ledger", "2", (from, bytes) -> CompletableFuture.completedFuture(bytes)));
 
     try (var sender =
-            a.bind("orders", "1", (from, bytes) -> CompletableFuture.completedFuture(bytes));
+            a.bind("ledger", "1", (from, bytes) -> CompletableFuture.completedFuture(bytes));
         var receiver =
             b.bind(
-                "orders",
+                "ledger",
                 "2",
                 (from, bytes) -> {
                   assertEquals("1", from);
@@ -238,27 +238,27 @@ class LearnerDiskTest {
                 });
         var third =
             other.bind(
-                "returns",
+                "permits",
                 "2",
                 (from, bytes) -> {
                   throw new AssertionError("Packet crossed groups");
                 })) {
-      var duplicate = network.link("orders", "2");
+      var duplicate = network.link("ledger", "2");
       assertThrows(
           IllegalStateException.class,
           () ->
               duplicate.bind(
-                  "orders", "2", (from, bytes) -> CompletableFuture.completedFuture(bytes)));
-      assertThrows(IllegalArgumentException.class, () -> a.send("orders", "2", "2", request));
-      assertThrows(IllegalArgumentException.class, () -> a.send("returns", "1", "2", request));
-      assertArrayEquals(request, a.send("orders", "1", "2", request).toCompletableFuture().join());
+                  "ledger", "2", (from, bytes) -> CompletableFuture.completedFuture(bytes)));
+      assertThrows(IllegalArgumentException.class, () -> a.send("ledger", "2", "2", request));
+      assertThrows(IllegalArgumentException.class, () -> a.send("permits", "1", "2", request));
+      assertArrayEquals(request, a.send("ledger", "1", "2", request).toCompletableFuture().join());
     }
 
     try (var sender =
-        a.bind("orders", "1", (from, bytes) -> CompletableFuture.completedFuture(bytes))) {
+        a.bind("ledger", "1", (from, bytes) -> CompletableFuture.completedFuture(bytes))) {
       assertThrows(
           CompletionException.class,
-          () -> a.send("orders", "1", "2", request).toCompletableFuture().join());
+          () -> a.send("ledger", "1", "2", request).toCompletableFuture().join());
     }
   }
 }

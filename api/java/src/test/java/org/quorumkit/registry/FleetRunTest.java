@@ -49,26 +49,26 @@ final class FleetRunTest {
           new Host("f", "west", 1));
   private static final List<Spare> SPARES =
       List.of(
-          new Spare("orders", "d", "4"),
+          new Spare("ledger", "d", "4"),
           new Spare("inventory", "f", "4"),
           new Spare("receipts", "d", "s"));
   private static final StateMachine<Long, Long, Long> TOTAL =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
 
   private final SimulatedNetwork network = new SimulatedNetwork();
-  private final Simulation<String, String, String> orders =
-      Simulation.group("orders")
+  private final Simulation<String, String, String> ledger =
+      Simulation.group("ledger")
           .voters("1", "2", "3")
           .seed(42)
           .openOn(
-              network, StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name));
+              network, StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name));
   private final Simulation<Long, Long, Long> stock =
       Simulation.group("inventory").voters("1", "2", "3").seed(7).openOn(network, TOTAL);
   private final Simulation<Long, Long, Long> receipts =
       Simulation.group("receipts").voters("p", "q", "r").seed(21).openOn(network, TOTAL);
   private final List<Route> routes =
       List.of(
-          new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), orders::awaitLeader),
+          new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), ledger::awaitLeader),
           new Route("inventory", Map.of("b", "1", "c", "2", "d", "3"), stock::awaitLeader),
           new Route("receipts", Map.of("a", "p", "c", "q", "e", "r"), receipts::awaitLeader));
   private final RaftFleet fleet = new RaftFleet(HOSTS, routes, network::nowMillis);
@@ -79,7 +79,7 @@ final class FleetRunTest {
   void close() {
     receipts.close();
     stock.close();
-    orders.close();
+    ledger.close();
   }
 
   private Replica<?, ?, ?> start(Held slot, Duration left) {
@@ -89,7 +89,7 @@ final class FleetRunTest {
 
     return switch (move.group()) {
       case "inventory" -> stock.startLearner(move.learner());
-      case "orders" -> orders.startLearner(move.learner());
+      case "ledger" -> ledger.startLearner(move.learner());
       case "receipts" -> receipts.startLearner(move.learner());
       default -> throw new AssertionError(move.group());
     };
@@ -106,61 +106,62 @@ final class FleetRunTest {
         plan,
         List.of(
             plan.approve("receipts", "s", 1),
-            plan.approve("orders", "4", 1),
+            plan.approve("ledger", "4", 1),
             plan.approve("inventory", "4", 1)));
   }
 
   @Test
   void eachReceiptBelongsToOneGroup() throws InterruptedException {
     var run = all();
-    assertEquals("Steve", orders.awaitLeader().submit("Steve"));
+    assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
     assertEquals(7L, stock.awaitLeader().submit(7L));
     assertEquals(1L, receipts.awaitLeader().submit(1L));
 
     var report = run.apply(this::start, () -> READY, WAIT);
 
     assertEquals("sunday", report.plan().id());
-    assertEquals(List.of("inventory", "orders", "receipts"), started);
+    assertEquals(List.of("inventory", "ledger", "receipts"), started);
     assertEquals(
         List.of(
             "inventory: DONE at CHECK_THREE",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: DONE at CHECK_THREE"),
         report.explain());
 
-    var sale = report.forGroup("orders").attempt().orElseThrow().removed().orElseThrow();
+    var ledgerMove = report.forGroup("ledger").attempt().orElseThrow().removed().orElseThrow();
     var count = report.forGroup("inventory").attempt().orElseThrow().removed().orElseThrow();
     var printed = report.forGroup("receipts").attempt().orElseThrow().removed().orElseThrow();
 
-    assertEquals("Steve", orders.peer("4").readAtLeast(sale, WAIT));
+    assertEquals("Steve", ledger.peer("4").readAtLeast(ledgerMove, WAIT));
     assertEquals(7L, stock.peer("4").readAtLeast(count, WAIT));
     assertEquals(1L, receipts.peer("s").readAtLeast(printed, WAIT));
-    assertThrows(IllegalArgumentException.class, () -> stock.peer("4").readAtLeast(sale, WAIT));
+    assertThrows(
+        IllegalArgumentException.class, () -> stock.peer("4").readAtLeast(ledgerMove, WAIT));
     assertThrows(IllegalArgumentException.class, () -> receipts.peer("s").readAtLeast(count, WAIT));
-    assertThrows(IllegalArgumentException.class, () -> report.forGroup("returns"));
+    assertThrows(IllegalArgumentException.class, () -> report.forGroup("permits"));
     assertThrows(UnsupportedOperationException.class, report.groups()::clear);
 
-    orders.crash(orders.peer("3"));
+    ledger.crash(ledger.peer("3"));
     stock.crash(stock.peer("2"));
     receipts.crash(receipts.peer("q"));
-    assertEquals("Shirley", orders.awaitLeader().submit("Shirley"));
+    assertEquals("Shirley", ledger.awaitLeader().submit("Shirley"));
     assertEquals(9L, stock.awaitLeader().submit(2L));
     assertEquals(2L, receipts.awaitLeader().submit(1L));
   }
 
   @Test
-  void takeOrdersWhileMovingThePrinters() throws InterruptedException {
+  void fileCorrectionsWhileMovingThePrinters() throws InterruptedException {
     var run = all();
     var report =
         run.apply(
             (held, left) -> {
               var learner = start(held, left);
               switch (held.approval().group()) {
-                case "inventory" -> assertEquals("Steve", orders.awaitLeader().submit("Steve"));
-                case "orders" -> assertEquals(7L, stock.awaitLeader().submit(7L));
+                case "inventory" -> assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
+                case "ledger" -> assertEquals(7L, stock.awaitLeader().submit(7L));
                 case "receipts" -> {
                   assertEquals(7L, stock.awaitLeader().readWithQuorum());
-                  assertEquals("Shirley", orders.awaitLeader().submit("Shirley"));
+                  assertEquals("Shirley", ledger.awaitLeader().submit("Shirley"));
                 }
                 default -> throw new AssertionError(held.approval());
               }
@@ -174,7 +175,7 @@ final class FleetRunTest {
       assertEquals(Outcome.DONE, group.attempt().orElseThrow().outcome());
     }
 
-    assertEquals("Shirley", orders.awaitLeader().readWithQuorum());
+    assertEquals("Shirley", ledger.awaitLeader().readWithQuorum());
     assertEquals(7L, stock.awaitLeader().readWithQuorum());
     assertEquals(0L, receipts.awaitLeader().readWithQuorum());
   }
@@ -188,24 +189,24 @@ final class FleetRunTest {
     long before = network.nowMillis();
     var report = run.apply(this::start, () -> READY, WAIT);
 
-    assertEquals(List.of("orders", "receipts"), started);
+    assertEquals(List.of("ledger", "receipts"), started);
     assertEquals(
         List.of(
             "inventory: TIMED_OUT at RESERVE",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: DONE at CHECK_THREE"),
         report.explain());
 
     long elapsed = network.nowMillis() - before;
     assertTrue(elapsed >= 2000 && elapsed < 3000);
     assertEquals(List.of("1", "2", "3"), stock.peer("2").status().voters());
-    assertEquals("Steve", orders.awaitLeader().submit("Steve"));
+    assertEquals("Steve", ledger.awaitLeader().submit("Steve"));
   }
 
   @Test
   void onlyApprovedGroupsShareTheTime() throws InterruptedException {
     var plan = sunday();
-    var selected = List.of(plan.approve("orders", "4", 1), plan.approve("inventory", "4", 1));
+    var selected = List.of(plan.approve("ledger", "4", 1), plan.approve("inventory", "4", 1));
     var clock = new AtomicLong();
     var calls = new ArrayList<String>();
 
@@ -226,11 +227,11 @@ final class FleetRunTest {
     var run = new FleetRun(new SpareSlots(timed, SPARES), plan, selected);
     var report = run.apply(this::start, () -> READY, Duration.ofMillis(101));
 
-    assertEquals(List.of("inventory at 52", "orders at 102"), calls);
+    assertEquals(List.of("inventory at 52", "ledger at 102"), calls);
     assertEquals(
         List.of(
             "inventory: TIMED_OUT at RESERVE",
-            "orders: TIMED_OUT at RESERVE",
+            "ledger: TIMED_OUT at RESERVE",
             "receipts: not approved"),
         report.explain());
     assertTrue(started.isEmpty());
@@ -253,7 +254,7 @@ final class FleetRunTest {
     assertEquals(
         List.of(
             "inventory: TIMED_OUT at ADD",
-            "orders: TIMED_OUT at RESERVE",
+            "ledger: TIMED_OUT at RESERVE",
             "receipts: TIMED_OUT at RESERVE"),
         report.explain());
     assertTrue(stock.peer("4").status().voters().isEmpty());
@@ -281,13 +282,13 @@ final class FleetRunTest {
     assertEquals(
         List.of(
             "inventory: DONE at CHECK_THREE",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: UNKNOWN at ADD"),
         report.explain());
 
     network.advanceTime(WAIT);
     assertEquals(List.of("1", "3", "4"), stock.awaitLeader().status().voters());
-    assertEquals(List.of("1", "2", "4"), orders.awaitLeader().status().voters());
+    assertEquals(List.of("1", "2", "4"), ledger.awaitLeader().status().voters());
     assertEquals(
         List.of("p", "q", "r", "s"),
         receipts.awaitLeader().requireLeadership().readMembership(WAIT).voters());
@@ -300,16 +301,16 @@ final class FleetRunTest {
     receipts.crash(receipts.peer("q"));
 
     var plan = sunday();
-    var approved = new ArrayList<>(List.of(plan.approve("orders", "4", 1)));
+    var approved = new ArrayList<>(List.of(plan.approve("ledger", "4", 1)));
     var run = new FleetRun(slots, plan, approved);
     approved.clear();
     var report = run.apply(this::start, () -> READY, WAIT);
 
-    assertEquals(List.of("orders"), started);
+    assertEquals(List.of("ledger"), started);
     assertEquals(
         List.of(
             "inventory: not approved",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: wait, no quorum-confirmed membership"),
         report.explain());
     assertEquals(plan.forGroup("receipts"), report.forGroup("receipts").step());
@@ -320,7 +321,7 @@ final class FleetRunTest {
 
   @Test
   void aReplyFromCStopsTheNextRepair() throws InterruptedException {
-    orders.crash(orders.peer("3"));
+    ledger.crash(ledger.peer("3"));
     stock.crash(stock.peer("2"));
     receipts.crash(receipts.peer("q"));
 
@@ -332,16 +333,16 @@ final class FleetRunTest {
     var plan = fleet.inspect("c", WAIT).repair("lunch", reports);
     var run =
         new FleetRun(
-            slots, plan, List.of(plan.approve("orders", "4", 0), plan.approve("receipts", "s", 0)));
+            slots, plan, List.of(plan.approve("ledger", "4", 0), plan.approve("receipts", "s", 0)));
 
-    var ordersLeader = orders.awaitLeader();
+    var ledgerLeader = ledger.awaitLeader();
     var report =
         run.apply(
-            this::start, () -> ordersLeader.status().voters().contains("3") ? outage : READY, WAIT);
+            this::start, () -> ledgerLeader.status().voters().contains("3") ? outage : READY, WAIT);
 
-    assertEquals(List.of("orders"), started);
-    var sale = report.forGroup("orders").attempt().orElseThrow();
-    assertEquals(Outcome.DONE, sale.outcome());
+    assertEquals(List.of("ledger"), started);
+    var ledgerMove = report.forGroup("ledger").attempt().orElseThrow();
+    assertEquals(Outcome.DONE, ledgerMove.outcome());
 
     var printer = report.forGroup("receipts").attempt().orElseThrow();
     assertEquals(Outcome.BLOCKED, printer.outcome());
@@ -374,11 +375,11 @@ final class FleetRunTest {
             () -> READY,
             WAIT);
 
-    assertEquals(List.of("orders", "receipts"), started);
+    assertEquals(List.of("ledger", "receipts"), started);
     assertEquals(
         List.of(
             "inventory: FAILED at START, java.io.IOException: disk full",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: DONE at CHECK_THREE"),
         report.explain());
     assertEquals(4L, stock.awaitLeader().submit(4L));
@@ -404,7 +405,7 @@ final class FleetRunTest {
     assertEquals(
         List.of(
             "inventory: UNKNOWN at ADD",
-            "orders: DONE at CHECK_THREE",
+            "ledger: DONE at CHECK_THREE",
             "receipts: DONE at CHECK_THREE"),
         report.explain());
     var pending = report.forGroup("inventory").attempt().orElseThrow();
@@ -427,7 +428,7 @@ final class FleetRunTest {
               run.apply(
                   (held, left) -> {
                     var learner = start(held, left);
-                    if (held.approval().group().equals("orders")) {
+                    if (held.approval().group().equals("ledger")) {
                       throw new InterruptedException("operator stopped");
                     }
 
@@ -443,27 +444,27 @@ final class FleetRunTest {
     assertEquals(
         List.of(
             "inventory: DONE at CHECK_THREE",
-            "orders: INTERRUPTED at START",
+            "ledger: INTERRUPTED at START",
             "receipts: not started"),
         report.explain());
     assertTrue(report.forGroup("inventory").attempt().orElseThrow().removed().isPresent());
     assertTrue(report.forGroup("receipts").approval().isPresent());
     assertTrue(report.forGroup("receipts").attempt().isEmpty());
-    assertEquals(List.of("inventory", "orders"), started);
-    assertTrue(orders.peer("4").status().voters().isEmpty());
+    assertEquals(List.of("inventory", "ledger"), started);
+    assertTrue(ledger.peer("4").status().voters().isEmpty());
     assertEquals(1L, receipts.awaitLeader().submit(1L));
 
     long now = network.nowMillis();
     assertSame(report, run.apply(this::start, () -> READY, Duration.ZERO));
     assertEquals(now, network.nowMillis());
-    assertEquals(List.of("inventory", "orders"), started);
+    assertEquals(List.of("inventory", "ledger"), started);
   }
 
   @Test
   void checkAllApprovalsBeforeTouchingTheFirstGroup() throws InterruptedException {
     var survey = fleet.inspect("c", WAIT);
     var plan = survey.drain("sunday");
-    var sale = plan.approve("orders", "4", 1);
+    var ledgerMove = plan.approve("ledger", "4", 1);
     var other =
         survey.repair(
             "sunday",
@@ -474,9 +475,11 @@ final class FleetRunTest {
     long now = network.nowMillis();
 
     assertThrows(
-        IllegalArgumentException.class, () -> new FleetRun(slots, plan, List.of(sale, sale)));
+        IllegalArgumentException.class,
+        () -> new FleetRun(slots, plan, List.of(ledgerMove, ledgerMove)));
     assertThrows(
-        IllegalArgumentException.class, () -> new FleetRun(slots, plan, List.of(sale, printer)));
+        IllegalArgumentException.class,
+        () -> new FleetRun(slots, plan, List.of(ledgerMove, printer)));
     assertEquals(now, network.nowMillis());
     assertTrue(started.isEmpty());
   }

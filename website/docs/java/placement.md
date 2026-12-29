@@ -3,14 +3,15 @@ sidebar_label: 'Java: Plan a host drain'
 description: Plan a Raft voter move across three groups. Replay a lost probe and a conflicting report with the same inventory.
 ---
 
-# Can we unplug C?
+# The ferry office needs three disks. Who gets the first one?
 
-C hosts [three Raft voters](./groups.md). The shop wants to replace
-its power supply. D has room for one more disk. Which voter could go there?
+Alice has until Sunday to move [three Raft voters](./groups.md) off the
+ferry. The east pier has one free disk on D. The ferry computer C sits
+in the same zone. Which voter could move to D today?
 
 | Group | Hosts | What the operator knows |
 | --- | --- | --- |
-| `orders` | A, B, C | Term 7, configuration at index 19 |
+| `ledger` | A, B, C | Term 7, configuration at index 19 |
 | `inventory` | B, C, D | Term 8, configuration at index 4 |
 | `receipts` | A, C, E | Only a local copy of the voter list |
 
@@ -21,8 +22,8 @@ are in the north. Try placing each group on paper first.
 ## Ask for maintenance
 
 Save this as `Drain.java` in `api/java/`. Use [JDK 25](./first-order.md#open-for-business).
-The [planner] belongs to the shop examples. It runs on saved inputs
-and opens no connections or disks.
+The [planner] reads the host list and voter lists below. You can run
+it with every cable unplugged.
 
 ```sh
 ./gradlew examplesJar
@@ -50,14 +51,15 @@ void main() {
           new Host("e", "north", 1));
 
   // Each group maps a host name to its own voter ID.
-  var orders =
-      new Group("orders", Map.of("a", "1", "b", "2", "c", "3"), Optional.of(new Version(7, 19)));
+  var ledger =
+      new Group("ledger", Map.of("a", "1", "b", "2", "c", "3"), Optional.of(new Version(7, 19)));
   var stock =
       new Group("inventory", Map.of("b", "1", "c", "2", "d", "3"), Optional.of(new Version(8, 4)));
   var receipts = new Group("receipts", Map.of("a", "p", "c", "q", "e", "r"), Optional.empty());
-  var shop = new Placement(hosts, List.of(orders, stock, receipts));
+  var planner = new Placement(hosts, List.of(ledger, stock, receipts));
 
-  var drain = shop.drain("c");
+  // Plan the work while C can still vote. No voter moves during this call.
+  var drain = planner.drain("c");
   drain.forEach(step -> IO.println(step.explain()));
 
   // Replay a minute of silence, then add a report from E.
@@ -66,25 +68,25 @@ void main() {
   var b = new Report("b", "c", Duration.ofSeconds(2), minute);
   var e = new Report("e", "c", Duration.ZERO, Duration.ZERO);
 
-  IO.println("Same moves after a minute: " + shop.repair("c", List.of(a, b)).equals(drain));
+  IO.println("Same moves after a minute: " + planner.repair("c", List.of(a, b)).equals(drain));
   IO.println("E heard C:");
-  shop.repair("c", List.of(a, b, e)).forEach(step -> IO.println(step.explain()));
+  planner.repair("c", List.of(a, b, e)).forEach(step -> IO.println(step.explain()));
 }
 ```
 
 ```text
 inventory: wait, no spare in a third zone
-orders: add d in east, then remove c
+ledger: add d in east, then remove c
 receipts: wait, no quorum-confirmed membership
 Same moves after a minute: true
 E heard C:
 inventory: wait, check the probe reports
-orders: wait, check the probe reports
+ledger: wait, check the probe reports
 receipts: wait, no quorum-confirmed membership
 ```
 
 D already votes in `inventory`. Removing C would leave the north and
-east zones. Only a free disk in a third zone would help. In `orders`,
+east zones. Only a free disk in a third zone would help. In `ledger`,
 D can take C's place in the east. The planner tries groups in name
 order and picks the first eligible host by name. It counts each free
 slot once per plan. A second plan starts from the same inventory.
@@ -99,21 +101,21 @@ the group and changed it back.
 ## What if A loses contact with C?
 
 The second caller asks for a repair. A and B each report a minute
-without a reply. B took its last reading two seconds ago. The shop
+without a reply. B took its last reading two seconds ago. Alice
 needs two different observers and ignores readings older than ten
 seconds. One recent reply from E puts the repair on hold. Try making
 E's report eleven seconds old. Which move comes back?
 
-Those times belong to the shop. [Raft's election clock](../raft/elections.md)
+The planner sets those times. [Raft's election clock](../raft/elections.md)
 keeps running. Every group still counts its own votes. A missed probe
 also takes a spare out of consideration. If another voter misses a
-probe, the shop defers work on that group.
+probe, the planner defers work on that group.
 
 ## Can we unplug C now?
 
 Leave C running. These are suggestions. A real move needs approval,
 space for a new learner and a [membership change](../raft/changing-voters.md)
-for each step. In `orders`, D must catch up before it can vote.
+for each step. In `ledger`, D must catch up before it can vote.
 The four-voter group needs three votes. If C goes offline, A, B and D
 must all cooperate. [Check both majorities](../raft/changing-voters.md#can-we-afford-another-failure)
 during each joint change.

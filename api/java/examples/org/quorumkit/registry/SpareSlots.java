@@ -15,7 +15,7 @@ import org.quorumkit.registry.Placement.Report;
 import org.quorumkit.registry.RaftFleet.Plan;
 import org.quorumkit.registry.RaftFleet.Purpose;
 
-/// Two plans show a free disk on D. Who gets it? The shop keeps one book for the whole maintenance
+/// Two plans show a free disk on D. Who gets it? Alice keeps one book for the whole maintenance
 /// window. Each move claims one slot and one peer ID in its group. Keep the book through retries. A
 /// process restart loses these reservations.
 @NullMarked

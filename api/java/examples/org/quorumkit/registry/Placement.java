@@ -12,9 +12,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.NullMarked;
 
-/// Can D take C's place at all three tills? Try each group against the same inventory. The shop
-/// wants three voters in three zones. Only Raft can change a voter list. See Ongaro's dissertation,
-/// section 4.2.1, on catching up the new server.
+/// Can one disk take all three voters off the ferry? Try each group against the same list. The
+/// planner wants three voters in three zones. Only Raft can change a voter list. See Ongaro's
+/// dissertation, section 4.2.1, on catching up the new server.
 @NullMarked
 public final class Placement {
   static final Duration MAX_AGE = Duration.ofSeconds(10);

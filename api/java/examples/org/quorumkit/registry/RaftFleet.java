@@ -22,8 +22,8 @@ import org.quorumkit.registry.Placement.Report;
 import org.quorumkit.registry.Placement.Version;
 import org.quorumkit.registry.Placement.Wait;
 
-/// Can C leave the shop? Ask each group that runs there. Give the printers a share of the time even
-/// if the order book has lost its leader. Save each group's answer with its proposed move.
+/// Can the ferry leave? Ask each group on C. Give the printers a share of the time even if the
+/// ledger has lost its leader. Save each group's answer with its proposed move.
 @NullMarked
 public final class RaftFleet {
   /// Borrow the replica that looks like the leader. Only its quorum read can confirm the voters.

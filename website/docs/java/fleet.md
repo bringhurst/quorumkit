@@ -5,12 +5,14 @@ description: Ask three Raft groups which voters they have applied. Plan a repair
 
 # Which groups can still confirm their voters?
 
-C went dark a minute ago. A and B both tried to reach it. We have
-[room on D](./placement.md) for one more voter. Which group could use it?
+The lights on the ferry go out a week early. The north office and the
+front desk have spent a minute trying to reach C. Alice has
+[one spare disk](./placement.md) on D at the east pier.
 
-Give each group a way to find its leader. Ask that leader to confirm
-its voters with a quorum. Try to predict the three answers from the
-[map of the shop](./groups.md). A's printer is still out for repairs.
+Can she start a repair and still afford to lose another voter? Give
+each leader a chance to confirm its voters. Try to predict the three
+answers from the [host map](./groups.md). The north office printer
+is still out for repairs.
 
 Save `Survey.java` in `api/java/`. Build with [JDK 25](./first-order.md#open-for-business).
 The second JAR contains the [fleet planner][fleet].
@@ -50,28 +52,29 @@ void main() throws InterruptedException {
           new Host("d", "east", 1),
           new Host("e", "north", 1));
   var network = new SimulatedNetwork();
-  var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+  var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
   var total = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
 
-  try (var orders =
-          Simulation.group("orders").voters("1", "2", "3").seed(42).openOn(network, names);
+  try (var ledger =
+          Simulation.group("ledger").voters("1", "2", "3").seed(42).openOn(network, names);
       var stock =
           Simulation.group("inventory").voters("1", "2", "3").seed(7).openOn(network, total);
       var receipts =
           Simulation.group("receipts").voters("p", "q", "r").seed(21).openOn(network, total)) {
     receipts.crash(receipts.peer("p"));
 
-    orders.crash(orders.peer("3"));
+    // A single outage on the ferry takes out a voter in each group.
+    ledger.crash(ledger.peer("3"));
     stock.crash(stock.peer("2"));
     receipts.crash(receipts.peer("q"));
 
     var routes =
         List.of(
-            new Route("orders", Map.of("a", "1", "b", "2", "c", "3"), orders::awaitLeader),
+            new Route("ledger", Map.of("a", "1", "b", "2", "c", "3"), ledger::awaitLeader),
             new Route("inventory", Map.of("b", "1", "c", "2", "d", "3"), stock::awaitLeader),
             new Route("receipts", Map.of("a", "p", "c", "q", "e", "r"), receipts::awaitLeader));
     var fleet = new RaftFleet(hosts, routes, network::nowMillis);
-    var slots = new SpareSlots(fleet, List.of(new Spare("orders", "d", "4")));
+    var slots = new SpareSlots(fleet, List.of(new Spare("ledger", "d", "4")));
     var wait = Duration.ofSeconds(6);
     var survey = fleet.inspect("c", wait);
 
@@ -81,15 +84,15 @@ void main() throws InterruptedException {
     var plan = survey.repair("lunch", List.of(a, b));
     plan.explain().forEach(IO::println);
 
-    var repair = plan.approve("orders", "4", 1);
-    var ordersAtLunch = repair.original();
-    IO.println("Voters at lunch: " + ordersAtLunch.voters());
+    var repair = plan.approve("ledger", "4", 1);
+    var ledgerAtLunch = repair.original();
+    IO.println("Voters at lunch: " + ledgerAtLunch.voters());
 
     // Suppose D catches up as voter 4. C is still offline.
     var four = repair.during();
     var finalList = repair.after();
     var up = Set.of("1", "2", "4");
-    var adding = Voters.joint(ordersAtLunch.voters(), four);
+    var adding = Voters.joint(ledgerAtLunch.voters(), four);
     var removing = Voters.joint(four, finalList);
 
     IO.println("Can we lose one more voter?");
@@ -102,17 +105,19 @@ void main() throws InterruptedException {
       IO.println("Wait: " + blocked.reason());
     }
 
-    var sale = orders.awaitLeader().submitWithPosition("Steve");
-    IO.println("Sold: " + sale.result());
+    var correction = ledger.awaitLeader().submitWithPosition("Steve");
+    IO.println("Corrected: " + correction.result());
 
+    // A fresh reply from C would change the advice. Use the same membership reads.
     var e = new Report("e", "c", Duration.ZERO, Duration.ZERO);
     var replay = survey.repair("heard-c", List.of(a, b, e));
-    IO.println(replay.forGroup("orders").advice().explain());
+    IO.println(replay.forGroup("ledger").advice().explain());
 
-    var back = orders.restart("3");
-    IO.println("C caught up: " + back.readAtLeast(sale.position(), wait));
+    // Try the planned Sunday shutdown with all three ledger voters available.
+    var back = ledger.restart("3");
+    IO.println("C caught up: " + back.readAtLeast(correction.position(), wait));
     var sunday = fleet.inspect("c", wait).drain("sunday");
-    var drain = sunday.approve("orders", "4", 1);
+    var drain = sunday.approve("ledger", "4", 1);
     var ready = new Conditions(Set.of("a", "b", "c", "d"), List.of());
     if (slots.reserve(drain, () -> ready, wait) instanceof Held held) {
       IO.println("Disk on D reserved for " + held.approval().group());
@@ -123,7 +128,7 @@ void main() throws InterruptedException {
 
 ```text
 inventory: wait, no spare in a third zone
-orders: add d in east, then remove c
+ledger: add d in east, then remove c
 receipts: wait, no quorum-confirmed membership
 Voters at lunch: [1, 2, 3]
 Can we lose one more voter?
@@ -131,17 +136,17 @@ Adding D: false
 Removing C: false
 Afterwards: true
 Wait: not enough votes during the move
-Sold: Steve
-orders: wait, check the probe reports
+Corrected: Steve
+ledger: wait, check the probe reports
 C caught up: Steve
-Disk on D reserved for orders
+Disk on D reserved for ledger
 ```
 
 ## How much time did the printers get?
 
 `inspect` shares six seconds among the three groups in name order.
 `inventory` gets two seconds to find a leader and read the voters. If it
-finishes in one second, `orders` gets half of the five seconds left.
+finishes in one second, `ledger` gets half of the five seconds left.
 `receipts` can use the rest. All nine replicas run in one JVM. The
 [network clock](./groups.md) runs the other groups during each wait.
 
@@ -152,12 +157,12 @@ spare on D?
 
 ## What if B loses power too?
 
-Give [Voters][voters] the peer IDs for `orders`. D runs voter `3` in
-`inventory`. In `orders` that ID belongs to C. Try `4` for D.
+Give [Voters][voters] the peer IDs for `ledger`. D runs voter `3` in
+`inventory`. In `ledger` that ID belongs to C. Try `4` for D.
 
 Both joint changes include the four-voter list. It needs three votes.
 With C down, losing B would leave only A and D. The final list needs
-two votes. If the shop needs to survive one more failure throughout
+two votes. If Alice needs to survive one more failure throughout
 the move, wait for C. Try adding `"3"` to `up` to check that prediction.
 
 `canLose` calls the [same Lean rule](../raft/changing-voters.md#can-we-afford-another-failure)
@@ -166,7 +171,7 @@ needs its own disk and time to catch up.
 
 ## What can we use again?
 
-The shop owns the map from hosts to voters. Each group confirms its
+Alice keeps the map from hosts to voters. Each group confirms its
 own voter IDs. If the IDs differ from the map or the group is changing
 voters, the operator gets a reason to wait. The survey keeps each
 [applied list](./membership.md) it could read.
@@ -176,14 +181,13 @@ repair. Both plans use the same readings without sending a packet.
 
 ## Who gets the disk on D?
 
-The operator gives the shop one [reservation book][slots] for the
-maintenance window. `Spare("orders", "d", "4")` lets that group use
+Alice keeps one [reservation book][slots] for the whole window. `Spare("ledger", "d", "4")` lets that group use
 peer `4` on D. `approve` picks one move and asks to survive one extra
 failure. `reserve` asks the leader again, checks the latest observations
 and tries both joint changes. Pass host names in `Conditions`. The
-[approval][approval] looks up each host's voter ID in `orders`.
+[approval][approval] looks up each host's voter ID in `ledger`.
 
-At lunch the shop has to wait. On Sunday C is back. Try reserving the
+At lunch Alice has to wait. On Sunday C is back. Try reserving the
 Sunday move twice. Both calls get the same slot. Change the plan ID
 on the second call. The first reservation still holds.
 
