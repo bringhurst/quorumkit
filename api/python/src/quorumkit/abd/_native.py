@@ -1,4 +1,4 @@
-"""Can Bo keep the name after the next call?
+"""Can Bob keep the name after the next call?
 
 The simulator borrows the write bytes for one call. Copy a read before
 using the handle again. See quorumkit/abd/simulation.h.

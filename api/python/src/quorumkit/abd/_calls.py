@@ -1,4 +1,4 @@
-"""Which tag does Bo take home? Keep the reply with its request number."""
+"""Which tag does Bob take home? Keep the reply with its request number."""
 
 from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
