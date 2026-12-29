@@ -64,7 +64,9 @@ the writes on that voter until the grant. The candidate's log comparison
 forces the missing prefix into the winner's starting log. So much for
 our counterexample.
 
-## Can Bob still add D? {#can-bo-still-add-d}
+<span id="can-bo-still-add-d" />
+
+## Can Bob still add D?
 
 Try a smaller move. Bob [reads the voters](../reference/reads.md#who-can-vote-now)
 and gets approval to add D. While he's at lunch, Alice adds X and takes

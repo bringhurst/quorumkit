@@ -112,7 +112,7 @@ offline. Carol can finish the write. In [the power cut][reserve],
 Bob stops just after saving the counter. Find the next number he uses.
 Why does Carol need number three on her very first write?
 
-[Trace both writes](./history.md#what-if-bo-can-write-too) through the proof.
+[Trace both writes](./history.md#what-if-bob-can-write-too) through the proof.
 
 [sign]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/abd/sign.cpp
 [register]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/abd/register.hpp

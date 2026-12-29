@@ -14,7 +14,9 @@ are the front and back desks. D handles the mail. Stop printer C at
 time zero. Try each starting order with room for gossip and with no room.
 Which time would you expect to change?
 
-## Replay four detectors {#replay-the-shop}
+<span id="replay-the-shop" />
+
+## Replay four detectors
 
 From the [checkout root](../how-to/build-and-test.md), with Python 3.11
 or newer, run:

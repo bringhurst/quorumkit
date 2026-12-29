@@ -73,7 +73,7 @@ moves the index, read again and get a new approval.
 
 | Result | What to do |
 | --- | --- |
-| `operation_not_permitted` | Find the leader and start over. Check for a [stale approval](../raft/changing-voters.md#can-bo-still-add-d). |
+| `operation_not_permitted` | Find the leader and start over. Check for a [stale approval](../raft/changing-voters.md#can-bob-still-add-d). |
 | `operation_in_progress` | Wait for outstanding entries, a transfer or a voter change to finish. Read again. |
 | `invalid_argument` | Fix an empty target list, a duplicate or a bad voter ID. |
 | Success | Drive replication. If the lists already match, the driver skips the change. |

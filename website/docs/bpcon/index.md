@@ -73,7 +73,9 @@ How many voters would have to lie then?
 Three matching votes settle the drawing. Alice can take those signed
 votes home and check them herself. The trouble today is that B has them.
 
-## What can the morning clerk do? {#what-can-the-next-cashier-do}
+<span id="what-can-the-next-cashier-do" />
+
+## What can the morning clerk do?
 
 Give the first ballot number 1. Ask A, C and D to promise to sit out
 ballot 1 from now on. Each sends back the page above. To clear Steve

@@ -45,7 +45,7 @@ announcement, the same name for everyone and at most one announcement
 per learner. [Try announcing twice][twice]. A learner needs to remember
 what it already announced if that promise spans a restart.
 
-[BPCon uses the same contract](../protocols/bpcon.md#what-can-ada-announce).
+[BPCon uses the same contract](../protocols/bpcon.md#what-can-alice-announce).
 Which signatures must a learner check there?
 
 ## What if C forgets a vote?

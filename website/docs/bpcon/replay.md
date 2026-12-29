@@ -50,7 +50,9 @@ checks for competing choices even when no applicant has seen a vote.
 It visits 55,972 states, 213,280 transitions and 1,844 terminal states.
 The greatest depth is 16. There are zero cutoffs.
 
-## How soon can Bob win too? {#how-soon-can-bo-win-too}
+<span id="how-soon-can-bo-win-too" />
+
+## How soon can Bob win too?
 
 Break one rule at a time. Keep going until both applicants have receipts:
 
@@ -70,7 +72,9 @@ the same effect on disk. Keep one such proof. Repeated deliveries that
 change nothing need no step. There are no queues, timers, retries or
 other crashes. The search checks safety in this small model.
 
-## What would the signatures tell Alice? {#what-would-the-signatures-tell-ada}
+<span id="what-would-the-signatures-tell-ada" />
+
+## What would the signatures tell Alice?
 
 Play the [same two schedules][replay] on the [C voters](./receipt.md).
 Install the OpenSSL development package, version 3.5 or later. Use the

@@ -72,7 +72,9 @@ A search that stops early leaves the question open. A gap in collection
 can hide a write. The caller must check collection and decoding before
 drawing a conclusion about the register.
 
-## What if Bob can write too? {#what-if-bo-can-write-too}
+<span id="what-if-bo-can-write-too" />
+
+## What if Bob can write too?
 
 Both writers ask the doors for the largest tag. Both see zero. Alice
 writes *Steve* with `(1, 0)`. Bob writes *Shirley* with `(1, 1)`. Let
@@ -116,7 +118,9 @@ back in the first step. [The proof][start] checks that even this step
 has a fresh request number in the next generation. The host must save
 that generation before handing over the answer.
 
-## Can Bob save a trip? {#can-bo-save-a-trip}
+<span id="can-bo-save-a-trip" />
+
+## Can Bob save a trip?
 
 A and B both show *Steve* at `(7, 0)`. In a group with three doors,
 what would Bob learn by sending the same pair back to A and B?

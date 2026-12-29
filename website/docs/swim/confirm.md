@@ -50,7 +50,7 @@ starts a new incarnation and clears the old names and alarm.
 
 ## Pause A
 
-[Record and replay four detectors](./delays.md#replay-the-shop). Find the
+[Record and replay four detectors](./delays.md#replay-four-detectors). Find the
 `+confirm` schedules. The probes use the original 3 ms direct wait and
 10 ms period. Leave [probe pacing](./pace.md) off to measure the effect
 of the suspicion rule alone.

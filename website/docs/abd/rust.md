@@ -51,7 +51,7 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-Follow the [Rust setup](../raft/rust.md#run-the-shop). From the checkout
+Follow the [Rust setup](../raft/rust.md#getting-started). From the checkout
 root, run [doors.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/doors.rs):
 
 ```sh
@@ -85,7 +85,9 @@ to check the packaged crate in a separate project. Look for `Bob: Steve`.
 The first call to `Group::select` returns `Ok(None)`. The second names
 peer 2. Try passing B's reply twice. Why does it return `Err(Error::Invalid)`?
 
-## What if Alice wants her receipt? {#what-if-ada-wants-her-receipt}
+<span id="what-if-ada-wants-her-receipt" />
+
+## What if Alice wants her receipt?
 
 Leave door zero online. Match `Err(Error::WriteUnknown(call))` and
 restart door one. Use `call.wait(&mut boards)?` to wait for the original
@@ -100,7 +102,9 @@ at that door invalidates the old call number.
 | `Err(Error::Busy)` | The door refused the second call. Finish the first one. |
 | `Err(Error::NotWriter)` | Take the write to Alice. |
 
-## What if Bob has paint too? {#what-if-bo-has-paint-too}
+<span id="what-if-bo-has-paint-too" />
+
+## What if Bob has paint too?
 
 Open the simulation with `Writers::All`. Start `boards.begin_write(0, "Steve")?`
 and `boards.begin_write(1, "Shirley")?` before waiting on either. Call
@@ -113,12 +117,14 @@ The clock counts virtual milliseconds. The default wait is ten seconds.
 
 Keep the simulation on its opening thread. Dropping it discards its disks.
 A live host must authenticate senders and keep each door's latest
-[complete disk image](./c.md#can-a-one-door-shop-reply-right-away).
+[complete disk image](./c.md#can-a-one-door-register-reply-right-away).
 
-## Can Bob reopen a disk that reported a failed write? {#can-bo-reopen-a-disk-that-reported-a-failed-write}
+<span id="can-bo-reopen-a-disk-that-reported-a-failed-write" />
+
+## Can Bob reopen a disk that reported a failed write?
 
 Try [reopen.rs](https://github.com/bringhurst/quorumkit/blob/master/api/rust/examples/reopen.rs)
-with the [Rust setup](../raft/rust.md#run-the-shop) and
+with the [Rust setup](../raft/rust.md#getting-started) and
 `cargo run --manifest-path api/rust/Cargo.toml --example reopen`.
 This register has one door. Its disk saves Steve, then reports an error.
 Does Alice get a receipt?
@@ -143,4 +149,4 @@ to the call's `started` field. Use `retry` to resend the same request.
 Run the Cargo command with `--example sign` to drive a read yourself.
 Bob picks Steve, then B reports a later name. Before looking at the
 output, decide whether `Group::acknowledged` can count that reply.
-[Check the rule](./history.md#what-if-bo-can-write-too).
+[Check the rule](./history.md#what-if-bob-can-write-too).
