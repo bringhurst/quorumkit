@@ -194,9 +194,9 @@ public final class Tree {
     return new Reply(result, revision, path, Optional.empty(), List.of());
   }
 
-  /// Did Ada's sale commit before the reply went missing? A repeated sequence number gets the saved
-  /// receipt. A new request applies its edits to a private copy. Save the receipt even on a
-  /// conflict so a retry cannot change a failed comparison into a sale.
+  /// Did Alice's correction commit before the reply went missing? A repeated sequence number gets
+  /// the saved reply. Each new request works on a private copy. Save a failed comparison too, so a
+  /// retry still gets the original refusal if the name changes again.
   private Transition<Tree, Reply> apply(Command command) {
     long revision = Math.incrementExact(image.revision);
     long id = command.session;

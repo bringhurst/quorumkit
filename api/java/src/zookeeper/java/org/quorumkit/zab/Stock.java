@@ -38,7 +38,9 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 final class Stock {
   private static final String PAGE = "/page";
-  private static final List<String> NAMES = List.of("Moon", "Steve\0月", "Shirley");
+
+  // A decoder that stops at the zero would lose the last three bytes of the second version.
+  private static final List<String> NAMES = List.of("Dave", "Steve\0鵝", "Shirley");
   private static final List<Integer> TYPES =
       List.of(OpCode.createSession, OpCode.create, OpCode.setData, OpCode.setData);
 

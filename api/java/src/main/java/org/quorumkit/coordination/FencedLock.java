@@ -14,7 +14,7 @@ import org.jspecify.annotations.NullMarked;
 ///   // Wait for the printer to save the token before sending it any pages.
 ///   long token = printerTicket.fencingToken();
 ///   printer.installFence(token);
-///   printer.print(token, almanacCover);
+///   printer.print(token, reportCover);
 /// }
 /// ```
 @NullMarked

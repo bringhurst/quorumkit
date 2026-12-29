@@ -1,3 +1,6 @@
+// Can the old operator still print after the handoff? Lose Alice's reply,
+// elect a new leader and let Bob take the press before Alice tries again.
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -53,13 +56,13 @@ class Cluster {
 
   void Run() {
     const auto first = WaitForLeader();
-    const Update claim{.client = 4, .sequence = 1, .expected = 0, .value = "first owner"};
+    const Update claim{.client = 4, .sequence = 1, .expected = 0, .value = "Alice"};
     const auto initial = Submit(first, claim);
     assert(initial && initial->changed && initial->current.number == 1);
 
     FencedResource sink;
     assert(sink.Install(initial->current.number));
-    assert(sink.Write(initial->current.number, "first action"));
+    assert(sink.Write(initial->current.number, "proof"));
     Save(first);
 
     // Lose the reply after the original leader applied the request. The
@@ -68,22 +71,25 @@ class Cluster {
     const auto next = WaitForLeader();
     assert(next != first);
     auto conflict = claim;
-    conflict.value = "different owner";
+    conflict.value = "Carol";
     assert(!Submit(next, conflict));
     conflict = claim;
     conflict.expected = initial->current.number;
     assert(!Submit(next, conflict));
     assert(Submit(next, claim) == initial);
 
-    const Update handoff{.client = 8, .sequence = 1, .expected = 1, .value = "next owner"};
+    const Update handoff{.client = 8, .sequence = 1, .expected = 1, .value = "Bob"};
     const auto current = Submit(next, handoff);
     assert(current && current->changed && current->current.number == 2);
+
+    // The press can refuse Alice as soon as it learns Bob's number.
     assert(sink.Install(current->current.number));
     assert(!sink.Install(initial->current.number));
-    assert(!sink.Write(initial->current.number, "late action"));
-    assert(sink.Write(current->current.number, "next action"));
-    assert(sink.Value() == "next action");
+    assert(!sink.Write(initial->current.number, "Alice's cover"));
+    assert(sink.Write(current->current.number, "Bob's cover"));
+    assert(sink.Value() == "Bob's cover");
 
+    // The snapshot still names Alice. Replay must catch up through the handoff.
     Open(first);
     assert(nodes_[first].cell.Current() == initial->current);
     Wait([&] { return nodes_[first].cell.Current() == current->current; });
@@ -99,7 +105,9 @@ class Cluster {
     const auto released = Submit(next, release);
     assert(released && released->changed && released->current.number == 3 && released->current.value.empty());
     assert(sink.Install(released->current.number));
-    assert(!sink.Write(current->current.number, "action after release"));
+    assert(!sink.Write(current->current.number, "Bob's late copy"));
+
+    // Even a refusal gets a receipt. Retrying after the release must return it.
     assert(Submit(next, rejected) == denied);
     assert(!Submit(next, claim));
     Wait([&] {

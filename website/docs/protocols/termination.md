@@ -1,37 +1,37 @@
 ---
 sidebar_label: Termination detection
-description: Try to shut down a print shop with a job in flight. Compare Dijkstra's colored token, Safra's counters, Dijkstra–Scholten signals, credit and distributed snapshots.
+description: Try to shut down the Registry press with a job in flight. Compare Dijkstra's colored token, Safra's counters, Dijkstra–Scholten signals, credit and distributed snapshots.
 ---
 
 # Can we unplug the printer?
 
-We've locked the front door. Nobody can place another order tonight.
-Three computers are finishing the almanac. Any one of them can send a
-job to either of the others.
+It's closing time at the National Goose Registry. The editor has stopped
+accepting changes to the annual report. Three computers are finishing
+the cover, and each can send work to either of the others.
 
-I ask A, B and C in turn whether they're busy. All three say no.
-I reach for the power switch. Bo stops me.
+You're responsible for turning off the printer. You ask A, B and C in
+turn whether they're busy. All three say no.
 
-Can you arrange for all three answers to be true while somebody is
-still working?
+Bob has one question before you touch the switch. Could all three
+answers be true and someone still be working?
 
 ## The moving job
 
-| Time | What I see | What I miss |
+| Time | What you see | What you miss |
 | --- | --- | --- |
-| 9:00 | A is idle. | C is drawing the cover. |
-| 9:01 | B is idle. | C sends the finished drawing to B for lettering. |
-| 9:02 | C is idle. | B is picking a font. |
+| 17:00 | A is idle. | C is drawing the cover. |
+| 17:01 | B is idle. | C sends the finished drawing to B for lettering. |
+| 17:02 | C is idle. | B is picking a font. |
 
-At 9:01 I asked B just **before** C handed it the drawing. Even if we
-can pass a drawing instantly, I've managed to miss it.
+At 17:01 you asked B just **before** C handed it the drawing. Even if
+the handoff takes no time at all, the job can slip past your checks.
 
 **Termination detection** asks when we can safely announce a fact about
 the whole computation. Every worker must be passive and no work can be
 in flight. A passive worker can wake only on receipt of work. Probes
 and replies used by the detector don't count as work.
 
-Under these rules, once the job is done it stays done. If Ada can
+Under these rules, once the job is done it stays done. If Alice can
 email us another correction at midnight, we need a rule for closing
 submissions first.
 
@@ -84,7 +84,7 @@ sent and subtract one for each received.
 
 At any one instant the sum counts messages in flight. A tour samples
 those counters at **different** instants. That's the very mistake we
-made at 9:01.
+made at 17:01.
 
 Safra keeps a color as well. In this version **receiving** work turns
 a worker black. A starts each tour white with a white token carrying
@@ -102,7 +102,7 @@ the second, the tour still counts the outstanding send from C.
 
 ## Three other ways to find the last job
 
-| Where does the evidence live? | What do we wait for? |
+| Who keeps track of the work? | What do we wait for? |
 | --- | --- |
 | **On the work paths.** [Dijkstra–Scholten][ds] starts with one outside request that spreads through the workers. | Each work message incurs a signal owed in the reverse direction. A worker keeps a return path to its parent while it still has obligations. Follow the last signal back to the initiator. |
 | **In the budget.** [Huang's credit scheme][credit] starts with a fixed weight. | Split credit when sending work. Passive workers return credit to the controller. If every active worker and outstanding job needs positive credit, recovering the entire budget accounts for them all. |
@@ -128,6 +128,13 @@ asks how to recover legitimate behavior from an arbitrary initial state.
 [Ring Paxos](./paxos.md#where-do-the-packets-go) routes agreement
 traffic. The colored ring above detects the end of a computation. All
 three drawings fit on the same napkin.
+
+Try the Registry's closing procedure once more with the last two
+entries from the mail room:
+
+> 17:06. All three clerks reported empty trays.
+>
+> 17:07. The post arrived.
 
 [dfg]: https://www.cs.utexas.edu/~EWD/ewd08xx/EWD840.PDF
 [safra]: https://www.cs.utexas.edu/~EWD/ewd09xx/EWD998.PDF
