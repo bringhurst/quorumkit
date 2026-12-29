@@ -1,15 +1,15 @@
 """Change one observation at a time and replay the shop without a voter."""
 
 import subprocess
-import tempfile
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
-from replay import CHECKER, ROOT, recording, replay
+from replay import CHECKER, ROOT, Event, copies, recording, replay, report
 from shop import HOSTS, SAVED, compare, metrics
 
 
-def test_six_views():
+def test_six_views() -> None:
     paths = [
         SAVED / host / f"{view}.case"
         for host in HOSTS
@@ -19,20 +19,35 @@ def test_six_views():
         assert header == f"shop2 {path.parent.name} {path.stem}"
         compare(path, SAVED / "model" / path.name)
         if path.stem == "operator":
-            assert set(checks.values()) == {"pass"}, checks
+            assert set(asdict(checks).values()) == {"pass"}, checks
             assert (
                 metrics(path) == "reply ticks [10, 2, 10], resume 99 ticks, "
                 "18 disk saves, 31 repair bytes"
             )
             continue
 
-        assert checks.pop("receipts") == "pass"
-        assert checks.pop("lists") == "pass"
-        for claim, result in checks.items():
-            assert result.startswith("missing"), claim
+        assert checks.receipts == "pass"
+        assert checks.lists == "pass"
+        for claim, result in asdict(checks).items():
+            if claim not in ("receipts", "lists"):
+                assert result.startswith("missing"), claim
 
 
-def test_changed_fact():
+def test_inventory_must_follow_the_last_change() -> None:
+    _, events = recording(SAVED / "model/operator.case")
+
+    # Report disk 1 in revision 1, before the retirement in revision 2.
+    # It still holds the same bytes when the delete arrives.
+    retire, inventory = events[96:98]
+    assert retire.fields[5:] == ["retire", "7", "3", "2"]
+    assert inventory.fields[:3] == ["7", "2", "1"]
+    events[96] = Event(97, "inventory", ["7", "1", *inventory.fields[2:]])
+    events[97] = replace(retire, tick=98)
+
+    assert report(copies, events) == "missing tick 101 inventory 1"
+
+
+def test_changed_fact(tmp_path: Path) -> None:
     header, *lines = (
         (SAVED / "model/operator.case").read_text(encoding="utf-8").splitlines()
     )
@@ -99,62 +114,49 @@ def test_changed_fact():
         ),
     }
 
-    with tempfile.TemporaryDirectory() as work:
-        paths = []
-        for name, variant in variants.items():
-            path = Path(work) / name
-            events = [
-                f"{tick} {entry}" for tick, entry in enumerate(variant, 1)
-            ]
-            path.write_text(
-                "\n".join([header, *events]) + "\n", encoding="utf-8"
-            )
-            paths.append(path)
+    paths = []
+    for name, variant in variants.items():
+        path = tmp_path / name
+        events = [f"{tick} {entry}" for tick, entry in enumerate(variant, 1)]
+        path.write_text("\n".join([header, *events]) + "\n", encoding="utf-8")
+        paths.append(path)
 
-        # An unmarked loss also leaves a hole in the operator's tape.
-        dropped = Path(work) / "dropped"
-        dropped.write_text(
-            "\n".join(
-                [
-                    header,
-                    *[line for line in lines if not line.startswith("58 ")],
-                ]
-            ),
-            encoding="utf-8",
-        )
-        paths.append(dropped)
-        checks = {
-            path.name: result
-            for path, (_, result) in zip(paths, replay(paths), strict=True)
-        }
+    # An unmarked loss also leaves a hole in the operator's tape.
+    dropped = tmp_path / "dropped"
+    remaining = [line for line in lines if not line.startswith("58 ")]
+    dropped.write_text("\n".join([header, *remaining]), encoding="utf-8")
+    paths.append(dropped)
 
+    checks = {
+        path.name: result
+        for path, (_, result) in zip(paths, replay(paths), strict=True)
+    }
     for legal in ("duplicate", "delayed"):
-        assert set(checks[legal].values()) == {"pass"}, checks[legal]
+        assert set(asdict(checks[legal]).values()) == {"pass"}, checks[legal]
 
-    assert checks["conflict"]["receipts"] == "fail ticks 42,93 order 42"
-    assert "stale" in checks["stale"]["ownership"]
+    assert checks["conflict"].receipts == "fail ticks 42,93 order 42"
+    assert "stale" in checks["stale"].ownership
     for incomplete in ("gap", "dropped"):
-        assert checks[incomplete]["ownership"] == "missing link at 58"
+        assert checks[incomplete].ownership == "missing link at 58"
 
-    for claim in ("journal", "spares", "copies"):
-        assert checks["dropped"][claim] == "missing source event at 58"
+    gap = checks["dropped"]
+    for result in (gap.journal, gap.spares, gap.copies):
+        assert result == "missing source event at 58"
 
-    assert checks["early"]["issue"] == "fail tick 39 disk 3 length 1"
-    assert checks["missing"]["issue"] == "missing ACK at 42"
-    assert checks["unseen"]["issue"] == "missing issue at 32"
-    assert checks["sealed"]["issue"] == "fail tick 61 issue after seal"
-    assert checks["suffix"]["receipts"] == "fail ticks 160,161 order 42"
+    assert checks["early"].issue == "fail tick 39 disk 3 length 1"
+    assert checks["missing"].issue == "missing ACK at 42"
+    assert checks["unseen"].issue == "missing issue at 32"
+    assert checks["sealed"].issue == "fail tick 61 issue after seal"
+    assert checks["suffix"].receipts == "fail ticks 160,161 order 42"
     for name in ("early", "missing"):
-        assert checks[name]["lists"] == "pass"
+        assert checks[name].lists == "pass"
 
-    assert checks["wrong"]["lists"] == "fail ticks 159,160 log 7 offset 1"
-    assert checks["wrong"]["receipts"].startswith("fail")
-    assert checks["lineage"]["lineage"] == "fail tick 136 key 1"
-    assert checks["reuse"]["receipts"] == "fail tick 147 order 41 reused"
-    assert checks["disk"]["journal"] == "fail tick 41 wrong sale on disk 3"
-    assert (
-        checks["roster"]["journal"] == "fail tick 74 incomplete prepare roster"
-    )
+    assert checks["wrong"].lists == "fail ticks 159,160 log 7 offset 1"
+    assert checks["wrong"].receipts.startswith("fail")
+    assert checks["lineage"].lineage == "fail tick 136 key 1"
+    assert checks["reuse"].receipts == "fail tick 147 order 41 reused"
+    assert checks["disk"].journal == "fail tick 41 wrong sale on disk 3"
+    assert checks["roster"].journal == "fail tick 74 incomplete prepare roster"
     for change, problem in {
         "extent": "47 changed extent",
         "neighbor": "47 missing participant",
@@ -167,35 +169,34 @@ def test_changed_fact():
         "duplicate_disk": "134 invalid assignment for log 13",
         "admission": "30 wrong owner for 41",
     }.items():
-        assert checks[change]["journal"] == f"fail tick {problem}"
+        assert checks[change].journal == f"fail tick {problem}"
 
-    assert checks["double"]["spares"] == "fail tick 89 expected busy for 62"
-    assert checks["delete"]["copies"] == "fail tick 101 stale delete"
+    assert checks["double"].spares == "fail tick 89 expected busy for 62"
+    assert checks["delete"].copies == "fail tick 101 stale delete"
 
 
-def test_unusable_tapes():
-    for text in (
-        "shop1 model customer\n1 end",
-        "shop2 model operator\n1 pause 2",
-    ):
-        with tempfile.TemporaryDirectory() as work:
-            path = Path(work) / "bad.case"
-            path.write_text(text, encoding="utf-8")
-            with pytest.raises(ValueError):
-                recording(path)
-            result = subprocess.run(
-                [
-                    "lake",
-                    "env",
-                    "lean",
-                    "-DwarningAsError=true",
-                    "--run",
-                    CHECKER,
-                    path,
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert result.returncode != 0
+@pytest.mark.parametrize(
+    "text", ["shop1 model customer\n1 end", "shop2 model operator\n1 pause 2"]
+)
+def test_unusable_tapes(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "bad.case"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        recording(path)
+
+    result = subprocess.run(
+        [
+            "lake",
+            "env",
+            "lean",
+            "-DwarningAsError=true",
+            "--run",
+            CHECKER,
+            path,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0

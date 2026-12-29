@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from replay import ROOT, recording, replay
@@ -30,7 +31,9 @@ def compare(path, reference):
             fields = event.fields[2:] if event.kind == "raft" else event.fields
             yield event.tick, event.kind, fields
 
-    for got, expected in zip(observations(path), observations(reference), strict=True):
+    for got, expected in zip(
+        observations(path), observations(reference), strict=True
+    ):
         if got != expected:
             raise ValueError(f"{path}: expected {expected}, got {got}")
 
@@ -87,9 +90,14 @@ def run(host):
         compare(path, SAVED / "model" / path.name)
 
     for scope, results in replay([customer, operator]):
-        for claim, result in results.items():
-            visible = scope.endswith("operator") or claim in ("lists", "receipts")
-            if not (result == "pass" if visible else result.startswith("missing")):
+        for claim, result in asdict(results).items():
+            visible = scope.endswith("operator") or claim in (
+                "lists",
+                "receipts",
+            )
+            if not (
+                result == "pass" if visible else result.startswith("missing")
+            ):
                 raise ValueError(f"{scope}: {claim}: {result}")
     print(f"{host}: {metrics(operator)}", flush=True)
 
