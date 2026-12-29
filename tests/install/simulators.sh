@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build four callers from the installed headers. The Linux package job
+# Build callers from the installed headers. The Linux package job
 # mounts only the SDK and the test sources in a fresh container.
 set -euo pipefail
 
@@ -27,3 +27,6 @@ for protocol in raft abd; do
   "./${protocol}_cpp"
   echo "${protocol}: C and C++ completed"
 done
+
+cc -std=c11 "${flags[@]}" "${tests}/c/raft/timeline.c" "${libs[@]}" -lquorumkit_raft_simulation -o timeline
+./timeline

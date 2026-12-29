@@ -49,6 +49,13 @@ target_link_libraries(raft_simulation PRIVATE QuorumKit::RaftSimulation)
 add_test(NAME raft_simulation COMMAND raft_simulation)
 set_tests_properties(raft_simulation PROPERTIES LABELS simulation TIMEOUT 60)
 
+add_executable(raft_timeline c/raft/timeline.c)
+set_target_properties(raft_timeline PROPERTIES C_STANDARD 11)
+target_compile_options(raft_timeline PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(raft_timeline PRIVATE QuorumKit::RaftSimulation)
+add_test(NAME raft_timeline COMMAND raft_timeline)
+set_tests_properties(raft_timeline PROPERTIES LABELS simulation TIMEOUT 30)
+
 add_executable(raft_simulation_cpp cpp/raft/simulation.cpp)
 target_compile_options(raft_simulation_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(raft_simulation_cpp PRIVATE QuorumKit::RaftSimulation Threads::Threads)
