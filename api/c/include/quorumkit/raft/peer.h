@@ -80,6 +80,12 @@ typedef struct {
   quorumkit_raft_peer_names target;
 } quorumkit_raft_membership;
 
+// A read belongs to one open peer. Numbering starts at one on each open.
+typedef struct {
+  uint64_t instance;
+  uint64_t number;
+} quorumkit_raft_quorum_read;
+
 typedef struct {
   uint64_t instance;
   uint64_t number;
@@ -128,6 +134,17 @@ quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer
 quorumkit_raft_peer_result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, uint64_t now_ms);
 quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
                                                       quorumkit_raft_bytes command, quorumkit_raft_log_position* out);
+
+// Start after the caller asks to read. Only replies to new probes count.
+// A successful start replaces the previous application read on this peer.
+// Drain the event. Keep driving the peer while check_read returns PENDING.
+quorumkit_raft_peer_result quorumkit_raft_peer_begin_read(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
+                                                         quorumkit_raft_quorum_read* read);
+
+// OK consumes this read. Read the applied state before the next event.
+// Start over if the term or voter list changed (NOT_LEADER), or if the
+// leader is handing off (BUSY). A replaced or spent ticket is INVALID.
+quorumkit_raft_peer_result quorumkit_raft_peer_check_read(quorumkit_raft_peer* peer, quorumkit_raft_quorum_read read);
 
 // Ask the leader for a fresh view. Drain the event and drive the peer
 // while check_membership returns PENDING. Checking again returns the

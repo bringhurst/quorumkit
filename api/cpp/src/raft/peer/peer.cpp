@@ -1,6 +1,7 @@
 #include "quorumkit/raft/peer.h"
 
 #include <algorithm>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -45,6 +46,8 @@ struct quorumkit_raft_peer {
   const uint64_t instance = quorumkit::NewInstance();
   Endpoint endpoint;
   raft::peer::Membership membership;
+  std::optional<raft::ReadQuorum> read;
+  uint64_t reads = 0;
   raft::ReplicaView view;
   uint64_t now;
   uint64_t deadline;
@@ -282,6 +285,67 @@ Result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now, uint6
     *out = {position.term, position.index};
   }
   return result;
+}
+
+Result quorumkit_raft_peer_begin_read(quorumkit_raft_peer* peer, uint64_t now, uint64_t term,
+                                       quorumkit_raft_quorum_read* out) {
+  if (!out) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  raft::ReadQuorum read;
+  const auto result = Run(peer, now, [&] {
+    if (!peer->view.leader_ready) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+    if (peer->reads == UINT64_MAX) {
+      return std::make_error_code(std::errc::value_too_large);
+    }
+
+    return peer->endpoint.driver().BeginReadQuorum(now, term, read);
+  });
+
+  // A refusal leaves the earlier reader's round intact.
+  if (result == QUORUMKIT_RAFT_PEER_OK) {
+    peer->read = std::move(read);
+    *out = {peer->instance, ++peer->reads};
+  }
+  return result;
+}
+
+Result quorumkit_raft_peer_check_read(quorumkit_raft_peer* peer, quorumkit_raft_quorum_read read) {
+  // The driver advances its applied index when it queues an update.
+  // Ready also waits for the host to finish applying those updates.
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (read.instance != peer->instance || read.number != peer->reads || !peer->read) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  try {
+    const auto error = peer->endpoint.driver().CheckReadQuorum(*peer->read);
+    if (error == std::errc::resource_unavailable_try_again) {
+      return QUORUMKIT_RAFT_PEER_PENDING;
+    }
+
+    // A later caller needs its own quorum, even in the same term.
+    peer->read.reset();
+    if (!error) {
+      return QUORUMKIT_RAFT_PEER_OK;
+    }
+    if (error == std::errc::operation_not_permitted) {
+      return QUORUMKIT_RAFT_PEER_NOT_LEADER;
+    }
+    if (error == std::errc::operation_in_progress) {
+      return QUORUMKIT_RAFT_PEER_BUSY;
+    }
+  } catch (...) {
+    // Treat a driver failure like a failed event. No reply can leave.
+  }
+
+  peer->stopped = true;
+  return QUORUMKIT_RAFT_PEER_STOPPED;
 }
 
 Result quorumkit_raft_peer_read_membership(quorumkit_raft_peer* peer, uint64_t now, uint64_t term,
