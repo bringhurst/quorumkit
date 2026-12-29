@@ -58,10 +58,10 @@ so compare times across rows using the numbers.
   and BC. [How many times does B write the checkpoint?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-if-b-takes-over-with-the-same-votes)
   The raw results give the time and bytes to reopen B separately.
 - **PaxosMissing** times a complete retry pass. C missed the given
-  number of decisions in the middle of the log. [Which slots does A send?](./paxos/shop.md#does-c-need-every-order-again)
+  number of decisions in the middle of the log. [Which slots does A send?](./paxos/takeover.md#does-c-need-every-correction-again)
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
   the new leader has saved the recovered votes and can send accepts.
-  [Each log](./paxos/shop.md) has three peers and 64-byte commands.
+  [Each log](./paxos/takeover.md) has three peers and 64-byte commands.
   The raw results count bytes in packets and journal updates.
 - **PaxosWindow** repeats those four calls with eight open slots. The
   two numbers give the [cut](./paxos/power.md) and state size in bytes.

@@ -120,7 +120,7 @@ The argument for one winner needs no clock. Getting a receipt takes
 more. An honest coordinator needs a turn long enough to collect the pages,
 get the approvals and deliver the votes before a higher ballot gets in
 the way. A receipt answers one question about one drawing. To record a fee for
-each copy, follow [the fee book](../paxos/shop.md).
+each copy, follow [the fee book](../paxos/takeover.md).
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/bpcon/Witness.lean
 [ballots]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean

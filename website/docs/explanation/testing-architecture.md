@@ -54,7 +54,7 @@ two runs differ.
 
 ## Can a test find a choice nobody learned?
 
-[Run a Paxos takeover](../paxos/shop.md#replay-a-failure). The test reads
+[Run a Paxos takeover](../paxos/takeover.md#replay-a-failure). The test reads
 each saved image and keeps a list of every vote, including the votes a
 later ballot replaces. If A and B saved Steve, lost replies can hide that
 choice from every registrar. The test still knows who won. It checks the
