@@ -55,6 +55,8 @@ class OfflineTest(unittest.TestCase):
         duplicate = tape.copy()
         duplicate.insert(duplicate.index(bo), bo)
 
+        initial = "raft a 1 1 put 7 row 12 4 segment 1 0 0 1 1,2,3"
+        merged = "raft a 1 3 put 13 activate 52 segment 3 0 0 1 1,2,4"
         split = "raft a 1 2 put 10 intent 51 0 7,8,10,11,12 12:4:7:1 12:0:11:2,0:4:12:2"
         variants = {
             "duplicate": duplicate,
@@ -81,6 +83,10 @@ class OfflineTest(unittest.TestCase):
             "overlap": replace(split, split.replace("12:0:11", "12:1:11")),
             "children": replace(split, split.replace("11:2,0:4:12", "12:2,0:4:11")),
             "grant": replace("grant 0 7 1 90", "grant 0 8 1 90"),
+            "origin": replace(initial, initial.replace("0 0 1", "0 7 1")),
+            "writer": replace(initial, initial.replace("0 0 1", "0 0 2")),
+            "roster_change": replace(merged, merged.replace("1,2,4", "1,2,3")),
+            "duplicate_disk": replace(merged, merged.replace("1,2,4", "1,2,2")),
             "admission": replace("accept 41 14 7 1 90", "accept 41 1 7 1 90"),
             "disk": replace("save 3 42 1 Shirley 7 1", "save 3 42 1 Moon 7 1"),
             "reuse": replace("call 43 14 Luna", "call 41 14 Luna"),
@@ -147,6 +153,10 @@ class OfflineTest(unittest.TestCase):
             "overlap": "47 duplicate owner for key 0",
             "children": "78 wrong successor for key 0",
             "grant": "5 wrong grant for key 0",
+            "origin": "1 wrong origin for log 7",
+            "writer": "21 changed segment 7",
+            "roster_change": "146 changed segment 13",
+            "duplicate_disk": "134 invalid assignment for log 13",
             "admission": "30 wrong owner for 41",
         }.items():
             self.assertEqual(checks[change]["journal"], f"fail tick {problem}")

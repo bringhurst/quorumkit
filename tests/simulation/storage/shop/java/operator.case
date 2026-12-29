@@ -1,8 +1,8 @@
 shop2 java operator
-1 raft a 1 1 put 7 row 12 4 1
-2 raft a 1 1 put 8 row 4 6 1
-3 raft a 1 1 put 9 row 6 8 1
-4 raft a 1 1 put 10 row 8 12 1
+1 raft a 1 1 put 7 row 12 4 segment 1 0 0 1 1,2,3
+2 raft a 1 1 put 8 row 4 6 segment 1 0 0 1 1,2,3
+3 raft a 1 1 put 9 row 6 8 segment 1 0 0 1 1,2,3
+4 raft a 1 1 put 10 row 8 12 segment 1 0 0 1 1,2,3
 5 grant 0 7 1 90
 6 grant 1 7 1 90
 7 grant 2 7 1 90
@@ -19,7 +19,7 @@ shop2 java operator
 18 grant 13 7 1 90
 19 grant 14 7 1 90
 20 grant 15 7 1 90
-21 segment 7 1 1 1,2,3
+21 segment 7 1 0 0 1 1,2,3
 22 call 41 14 Steve
 23 accept 41 14 7 1 90
 24 save 1 41 14 Steve 7 0
@@ -74,8 +74,8 @@ shop2 java operator
 73 raft a 1 2 put 12 prepare 51
 74 raft a 1 4 put 10 commit 51
 75 map 51 1
-76 raft a 1 3 put 11 activate 51 2
-77 raft a 1 3 put 12 activate 51 2
+76 raft a 1 3 put 11 activate 51 segment 2 0 0 1 1,2,3
+77 raft a 1 3 put 12 activate 51 segment 2 0 0 1 1,2,3
 78 activate 51 0 12 2 1 7:2
 79 activate 51 1 12 2 1 7:2
 80 activate 51 2 12 2 1 7:2
@@ -111,13 +111,13 @@ shop2 java operator
 110 retire 52 13 11 2 1
 111 retire 52 14 11 2 1
 112 retire 52 15 11 2 1
-113 segment 11 2 1 1,2,3
+113 segment 11 2 0 0 1 1,2,3
 114 raft a 1 5 put 11 stop
 115 fence 11 2 1 0
 116 fence 11 2 2 0
 117 raft a 1 6 put 11 seal 0
 118 seal 11 0 1,2
-119 segment 12 2 1 1,2,3
+119 segment 12 2 0 0 1 1,2,3
 120 raft a 1 5 put 12 stop
 121 fence 12 2 1 0
 122 fence 12 2 2 0
@@ -132,7 +132,7 @@ shop2 java operator
 131 raft a 1 2 put 13 prepare 52
 132 raft a 1 10 put 10 commit 52
 133 map 52 2
-134 raft a 1 3 put 13 activate 52 3
+134 raft a 1 3 put 13 activate 52 segment 3 0 0 1 1,2,4
 135 activate 52 0 13 3 1 7:2,12:0
 136 activate 52 1 13 3 1 7:2,12:0
 137 activate 52 2 13 3 1 7:2,12:0
@@ -144,7 +144,7 @@ shop2 java operator
 143 raft a 1 3 snapshot 13
 144 raft a 1 3 heal 8
 145 resume 2
-146 segment 13 3 1 1,2,4
+146 segment 13 3 0 0 1 1,2,4
 147 call 43 14 Luna
 148 accept 43 14 13 3 1
 149 save 1 43 14 Luna 13 0

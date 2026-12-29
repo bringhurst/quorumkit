@@ -63,9 +63,11 @@ private def decode (fields : List String) (operator : Bool) : Option Fact := do
   | _ => guard operator
 
   match fields with
-  | ["segment", log, generation, source, copies] =>
-    guard source.toNat?.isSome
-    return .segment ⟨← log.toNat?, ← generation.toNat?⟩ (← (copies.splitOn ",").mapM String.toNat?)
+  | ["segment", log, generation, "0", "0", source, copies] =>
+    -- Each shop log has one segment. The first record starts at zero.
+    let active ← (copies.splitOn ",").mapM String.toNat?
+    guard (active.contains (← source.toNat?))
+    return .segment ⟨← log.toNat?, ← generation.toNat?⟩ active
   | ["ack", log, generation, copy, length] =>
     return .ack ⟨⟨← log.toNat?, ← generation.toNat?⟩, ← copy.toNat?, ← length.toNat?⟩
   | "issue" :: sale => return .issue (← purchase sale)
