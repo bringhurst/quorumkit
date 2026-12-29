@@ -12,7 +12,7 @@
 namespace quorumkit::paxos::fast {
 
 // What if B hears Shirley first and the other four hear Steve? Give
-// each voter the two orders in its own order of arrival. Recover with
+// each voter the two proposals in its own order of arrival. Recover with
 // three promises. See Fast Paxos, sections 3.1 to 3.3 and Figure 2.
 struct Group {
   std::string name;  // Unique to this drawing, membership and voting policy.
@@ -38,7 +38,7 @@ struct Step {
 // One thread drives one peer in a fixed group of 1 to 64 honest voters.
 // Give it exclusive use of the store until close. Discard the handle on
 // a failed save. Reopen the latest complete image with an empty learner.
-// Match the decision with the order before issuing a receipt. Keep the
+// Match the decision with the request before issuing a receipt. Keep the
 // receipt across restarts so learning the same decision again is safe.
 class Drawing {
  public:
@@ -53,10 +53,10 @@ class Drawing {
   [[nodiscard]] Status GetStatus() const;
 
   // Prepare an odd round. If recovery forces a command, send it to
-  // the voters. Otherwise invite the customers to propose directly.
+  // the voters. Otherwise invite the applicants to propose directly.
   [[nodiscard]] Step OpenFast();
 
-  // Deliver a customer's proposal at this voter for this drawing.
+  // Deliver an applicant's proposal at this voter for this drawing.
   // Route it to each voter separately. Drop it until the authenticated
   // invitation arrives. The first saved command wins here in this round.
   [[nodiscard]] Step Propose(Ballot round, std::string_view command);

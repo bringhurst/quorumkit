@@ -13,13 +13,13 @@ namespace {
 
 // What if A asks for all five fast votes after reopening the drawing?
 // Check the whole policy on both disks and packets. A valid
-// checksum cannot tell us which shop saved the vote.
+// checksum cannot tell us which desks saved the vote.
 using Notebook = test::DrawingStore;
 using test::Reject;
 
-const Group kA{"moon", 0, {5, 3, 3, 4}};
-const Group kB{"moon", 1, {5, 3, 3, 4}};
-const Group kOther{"moon", 0, {5, 3, 3, 5}};
+const Group kA{"book", 0, {5, 3, 3, 4}};
+const Group kB{"book", 1, {5, 3, 3, 4}};
+const Group kOther{"book", 0, {5, 3, 3, 5}};
 const Vote kSteve{1, std::string("Steve\0", 6)};
 
 void Images() {
@@ -44,10 +44,10 @@ void Images() {
   Reject<std::logic_error>([&] { (void)Drawing::Create(kA, disk); });
   Reject<std::runtime_error>([&] { (void)Drawing::Reopen(kOther, disk); });
   Reject<std::runtime_error>([&] { (void)Drawing::Reopen(kB, disk); });
-  Reject<std::runtime_error>([&] { (void)Drawing::Reopen({"mars", 0, kA.quorum}, disk); });
+  Reject<std::runtime_error>([&] { (void)Drawing::Reopen({"card", 0, kA.quorum}, disk); });
   test::Notebook foreign;
   foreign.Seed(1, *disk.image);
-  Reject<std::runtime_error>([&] { (void)Driver::Reopen({"moon", 0, {5, 3, 3}}, foreign); });
+  Reject<std::runtime_error>([&] { (void)Driver::Reopen({"book", 0, {5, 3, 3}}, foreign); });
 
   const auto a = Drawing::Reopen(kA, disk);
   Reject<std::logic_error>([&] { (void)Drawing::Reopen(kA, disk); });
@@ -60,7 +60,7 @@ void Packets() {
   Notebook disk;
   MemoryJournal direct;
   auto b = Drawing::Create(kB, disk);
-  auto owner = Driver::Create({"moon", 0, {5, 3, 3}}, direct);
+  auto owner = Driver::Create({"book", 0, {5, 3, 3}}, direct);
   assert(b.Receive(0, test::To(owner.Prepare(), 1)).outgoing.empty());
 
   const auto before = disk.image;
@@ -83,7 +83,7 @@ void Packets() {
   drop(std::string(kMaxRecordBytes + 1, 'x'));
   drop(EncodeMessage(kOther, message));
   drop(EncodeMessage(kB, message));
-  drop(EncodeMessage({"mars", 0, kA.quorum}, message));
+  drop(EncodeMessage({"card", 0, kA.quorum}, message));
   drop(EncodeMessage(kA, {Kind::kAccept, 3, {3, "Shirley"}}));
   drop(EncodeMessage(kA, {Kind::kOpen, 2}));
   drop(EncodeMessage(kA, {Kind::kPrepare, 0}));
@@ -107,8 +107,8 @@ void Packets() {
 void Limits() {
   Notebook disk;
   Reject<std::invalid_argument>([&] { (void)Drawing::Create({"", 0, kA.quorum}, disk); });
-  Reject<std::invalid_argument>([&] { (void)Drawing::Create({"moon", 5, kA.quorum}, disk); });
-  Reject<std::invalid_argument>([&] { (void)Drawing::Create({"moon", 0, {5, 3, 3, 3}}, disk); });
+  Reject<std::invalid_argument>([&] { (void)Drawing::Create({"book", 5, kA.quorum}, disk); });
+  Reject<std::invalid_argument>([&] { (void)Drawing::Create({"book", 0, {5, 3, 3, 3}}, disk); });
   Reject<std::invalid_argument>([&] { (void)Drawing::Create({std::string(256, 'a'), 0, kA.quorum}, disk); });
   auto a = Drawing::Create(kA, disk);
   const std::string tooBig(kMaxCommandBytes + 1, 's');
@@ -131,7 +131,7 @@ void Limits() {
   assert(prepare.outgoing.size() == 63);
   assert(peer.GetStatus().promised == UINT64_MAX);
   const auto saved = full.image;
-  Reject<BallotsExhausted>([&] { (void)peer.Recover("Bo"); });
+  Reject<BallotsExhausted>([&] { (void)peer.Recover("Glen"); });
   Reject<BallotsExhausted>([&] { (void)peer.Retry(); });
   assert(peer.GetStatus().accepted == longVote.round && full.image == saved);
 

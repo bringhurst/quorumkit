@@ -7,7 +7,7 @@ import QuorumKit.Paxos.Proposer
 
 A voted for Steve. B voted for Shirley. C promised without voting.
 D and E have yet to answer. If three votes could win a fast round,
-either customer might already own the name. Try four votes. What
+either caption could already have won. Try four votes. What
 changes if C reports Steve too?
 
 See Lamport, *Fast Paxos*, §3.1, Observation 4, and Howard, Charapko
@@ -18,7 +18,7 @@ namespace QuorumKit.Paxos.Fast
 
 /-- Keep the same prepare rule in every round of this drawing. Only
 one coordinator can propose in a classic round. In a fast round it
-can let customers send competing names straight to the voters. -/
+can let applicants send competing names straight to the voters. -/
 structure Quorums where
   classic : Configuration
   fastCount : Nat
@@ -31,7 +31,7 @@ def valid (q : Quorums) : Bool :=
 
 variable {α : Type} [DecidableEq α]
 
-/-- A missing voter could have backed either customer. An answer of
+/-- A missing voter could have backed either applicant. An answer of
 `none` rules out a vote. Check the whole vote, including its round.
 Use this test at the highest round in the prepare replies. -/
 def possible (q : Quorums) (answered : List Peer) (report : Peer → Option (Vote α))
@@ -112,7 +112,7 @@ def Quorums.recover (q : Quorums) (round : Ballot) (replies : List (Promise α))
     | some best => q.pick replies best
   else none
 
-/-- Count matching saves in one round. Two customers may have votes
+/-- Count matching saves in one round. Two applicants may have votes
 in a fast round. Each needs a full fast quorum to claim the drawing. -/
 def Quorums.learned (q : Quorums) (vote : Vote α) (replies : List (Peer × Vote α)) : Bool :=
   q.valid && vote.ballot != 0 &&
@@ -148,7 +148,7 @@ def Quorums.invite (q : Quorums) (coordinator : Peer) (round : Ballot)
       | none => if kind round == .fast then some .free else none
 
 /-- Authenticate the invitation from `sender` for this round. With
-`free` the value comes straight from a customer. Save the returned
+`free` the value comes straight from an applicant. Save the returned
 disk before reporting the vote. A repeat must name the same value. -/
 def Quorums.cast (q : Quorums) (peer sender : Peer) (disk : Acceptor α)
     (invitation : Permission α) (vote : Vote α) : Option (Acceptor α) :=

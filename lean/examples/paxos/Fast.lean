@@ -3,7 +3,7 @@ import QuorumKit.Paxos.Fast
 /-!
 # A voted Steve and B voted Shirley. Ask C.
 
-D and E are missing. Could they have completed the sale? Change the
+D and E are missing. Could they have chosen the caption? Change the
 winning count, then change C's report. Predict which name can win.
 -/
 

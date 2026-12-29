@@ -2,7 +2,7 @@ import QuorumKit.Paxos.History.Agreement
 import QuorumKit.Paxos.History.Fast.Quorum
 
 /-!
-# When can the new cashier pick a fresh name?
+# When can the new coordinator pick a fresh name?
 
 Suppose ACDE chose Steve. Ask ABC. B reports Shirley and the others
 report Steve. We must find Steve even if B's answer came first. What

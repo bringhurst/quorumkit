@@ -10,7 +10,7 @@ namespace quorumkit::paxos::fast::java {
 namespace {
 
 // Did E's vote reach disk? Return the new image before the packets
-// and the decision. DrawingHost publishes it before running the till.
+// and the decision. DrawingHost publishes it before applying the decision.
 class Bridge final : public quorumkit::java::Handle {
  public:
   const std::string& Call(int op, uint64_t argument, std::string_view request) override {

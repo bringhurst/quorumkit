@@ -24,7 +24,7 @@ class ExchangeTest {
     var group = Paxos.majority("drawing", 1);
     var votes = Files.createDirectory(directory.resolve("votes"));
     var disk = Journal.directory(votes);
-    var machine = StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
+    var machine = StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name);
 
     try (var peer = group.create(0, disk, machine)) {
       peer.prepare();
@@ -44,7 +44,7 @@ class ExchangeTest {
       assertEquals(
           List.of("Steve", ""),
           peer.prepare().applied().stream().map(Step.Applied::command).toList());
-      assertEquals(3, peer.submit("星").submittedSlot());
+      assertEquals(3, peer.submit("羽").submittedSlot());
       exchange(directory, "locked");
     }
 
@@ -52,21 +52,21 @@ class ExchangeTest {
     try (var peer = group.reopen(0, disk, machine)) {
       assertEquals(4, peer.status().promised());
       var names = peer.prepare().applied().stream().map(Step.Applied::command).toList();
-      assertEquals(List.of("Steve", "", "星", "Shirley"), names);
+      assertEquals(List.of("Steve", "", "羽", "Shirley"), names);
       assertEquals(5, peer.status().ballot());
     }
   }
 
   @Test
   void handTheCheckpointAndSuffixToTheNextOwner(@TempDir Path home) throws Exception {
-    var group = Paxos.majority("club", 1).withCheckpoints("names/1");
+    var group = Paxos.majority("file", 1).withCheckpoints("names/1");
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
         StateMachine.returningNewState("", Codec.utf8(), String::concat)
             .snapshotsWith(Codec.utf8());
     try (var peer = group.create(0, disk, names)) {
       peer.prepare();
-      peer.submit("星\0");
+      peer.submit("羽\0");
       assertEquals(1, peer.saveCheckpoint());
       peer.beginReadBarrier();
       peer.submit("Steve");
@@ -76,18 +76,18 @@ class ExchangeTest {
     try (var peer = group.reopen(0, disk, names)) {
       assertEquals(2, peer.status().promised());
       assertEquals(3, peer.status().cut());
-      assertEquals("星\0Steve", peer.readLocal());
+      assertEquals("羽\0Steve", peer.readLocal());
       assertEquals(
-          List.of(new Step.Applied<>(4, "Moon", "星\0SteveMoon")), peer.prepare().applied());
+          List.of(new Step.Applied<>(4, "Gale", "羽\0SteveGale")), peer.prepare().applied());
       assertEquals(5, peer.submit("").submittedSlot());
     }
   }
 
   @Test
   void theFourthMatchingVoteComesFromCpp(@TempDir Path home) throws Exception {
-    var group = new FastPaxos("月", 5, 3, 3, 4);
+    var group = new FastPaxos("鵝", 5, 3, 3, 4);
     var disk = Store.file(home.resolve("votes"));
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
+    var names = StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name);
     try (var a = group.create(0, Store.memory(), names);
         var b = group.create(1, Store.memory(), names);
         var c = group.create(2, Store.memory(), names);
@@ -98,11 +98,11 @@ class ExchangeTest {
       b.receive(0, to(invite, 1));
       c.receive(0, to(invite, 2));
       d.receive(0, to(invite, 3));
-      a.propose(1, "星\0");
+      a.propose(1, "羽\0");
       a.receive(1, to(b.propose(1, "Shirley"), 0));
-      a.receive(2, to(c.propose(1, "星\0"), 0));
-      a.receive(3, to(d.propose(1, "星\0"), 0));
-      assertEquals("Moon", a.readLocal());
+      a.receive(2, to(c.propose(1, "羽\0"), 0));
+      a.receive(3, to(d.propose(1, "羽\0"), 0));
+      assertEquals("Gale", a.readLocal());
 
       var last = to(invite, 4);
       try (var e = group.create(4, disk, names)) {
@@ -111,7 +111,7 @@ class ExchangeTest {
       }
       exchange(home, "fast");
       var reply = Files.readAllBytes(home.resolve("notice"));
-      assertEquals("星\0", a.receive(4, reply).applied().getFirst().command());
+      assertEquals("羽\0", a.receive(4, reply).applied().getFirst().command());
 
       try (var e = group.reopen(4, disk, names)) {
         assertEquals(1, e.status().accepted());
@@ -123,7 +123,7 @@ class ExchangeTest {
 
   @Test
   void completeTheColumnInCpp(@TempDir Path directory) throws Exception {
-    var grid = new VotingSets("月", 6, List.of(56L, 7L), List.of(36L, 9L, 18L));
+    var grid = new VotingSets("鵝", 6, List.of(56L, 7L), List.of(36L, 9L, 18L));
     completeColumn(Files.createDirectory(directory.resolve("full")), grid);
     completeColumn(
         Files.createDirectory(directory.resolve("compact")), grid.withCheckpoints("names/1"));
@@ -133,7 +133,7 @@ class ExchangeTest {
     boolean compact = group.checkpointFormat().isPresent();
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
-        StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name)
+        StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name)
             .snapshotsWith(Codec.utf8());
     try (var a = group.create(0, Journal.memory(), names);
         var b = group.create(1, Journal.memory(), names);
@@ -141,7 +141,7 @@ class ExchangeTest {
       var prepare = b.prepare();
       b.receive(0, to(a.receive(1, to(prepare, 0)), 1));
       b.receive(2, to(c.receive(1, to(prepare, 2)), 1));
-      var request = to(b.submit("星\0"), 4);
+      var request = to(b.submit("羽\0"), 4);
       try (var e = group.create(4, disk, names)) {
         assertEquals(0, e.status().promised());
         Files.write(home.resolve("vote"), request);
@@ -152,10 +152,10 @@ class ExchangeTest {
       try (var e = group.reopen(4, disk, names)) {
         assertEquals(2, e.status().promised());
         assertArrayEquals(vote, to(e.receive(1, request), 1));
-        var sale = b.receive(4, vote);
-        assertEquals("星\0", sale.applied().getFirst().command());
-        e.receive(1, to(sale, 4));
-        assertEquals("星\0", e.readLocal());
+        var decision = b.receive(4, vote);
+        assertEquals("羽\0", decision.applied().getFirst().command());
+        e.receive(1, to(decision, 4));
+        assertEquals("羽\0", e.readLocal());
         if (compact) {
           assertEquals(1, e.saveCheckpoint());
         }
@@ -164,23 +164,23 @@ class ExchangeTest {
 
     try (var e = group.reopen(4, disk, names)) {
       assertEquals(2, e.status().promised());
-      assertEquals(compact ? "星\0" : "Moon", e.readLocal());
+      assertEquals(compact ? "羽\0" : "Gale", e.readLocal());
     }
   }
 
-  // A read marker advances the cut without changing the till. Both copies have the same checksum.
+  // A read marker advances the cut without changing the ledger. Both copies have the same checksum.
   // Can a late page for slot one complete a transfer through slot two? See CopyId in records.hpp.
   @Test
   void loseTheSourceWithTheLastPageInFlight(@TempDir Path home) throws Exception {
-    var group = Paxos.majority("moon", 3).withCheckpoints("names/1");
+    var group = Paxos.majority("book", 3).withCheckpoints("names/1");
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
-    var till =
-        StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name.repeat(65537))
+    var ledger =
+        StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name.repeat(65537))
             .snapshotsWith(Codec.utf8());
-    try (var c = group.create(2, Journal.memory(), till)) {
+    try (var c = group.create(2, Journal.memory(), ledger)) {
       byte[] late;
-      try (var a = group.create(0, Journal.memory(), till);
-          var b = group.create(1, disk, till)) {
+      try (var a = group.create(0, Journal.memory(), ledger);
+          var b = group.create(1, disk, ledger)) {
         a.receive(1, to(b.receive(0, to(a.prepare(), 1)), 0));
         var vote = b.receive(0, to(a.submit("x"), 1));
         b.receive(0, to(a.receive(1, to(vote, 0)), 1));
@@ -196,12 +196,12 @@ class ExchangeTest {
       }
 
       exchange(home, "lost-page");
-      try (var b = group.reopen(1, disk, till)) {
+      try (var b = group.reopen(1, disk, ledger)) {
         assertEquals(5, b.status().promised());
         var fetch = lastPageRequest(b, c);
         assertTrue(c.receive(1, late).outgoing().isEmpty());
         assertEquals(Status.Phase.PREPARING, c.status().phase());
-        assertEquals("Moon", c.readLocal());
+        assertEquals("Gale", c.readLocal());
         assertArrayEquals(fetch, to(c.retry(), 1));
 
         c.receive(1, to(b.receive(2, fetch), 2));
@@ -230,14 +230,14 @@ class ExchangeTest {
 
   @Test
   void reopenTheTerminalVoterOnEachSideOfItsSave(@TempDir Path home) throws Exception {
-    var ring = new Unicast("moon", 3);
+    var ring = new Unicast("book", 3);
     var disk = Store.file(home.resolve("votes"));
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
+    var names = StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name);
     try (var a = ring.create(0, Store.memory(), names);
         var c = ring.create(2, Store.memory(), names)) {
       byte[] vote;
       try (var b = ring.create(1, disk, names)) {
-        var prepare = a.propose(List.of(0, 1, 2), "星\0");
+        var prepare = a.propose(List.of(0, 1, 2), "羽\0");
         var promise = b.receive(0, prepare.outgoing().getFirst().bytes());
         vote = a.receive(1, promise.outgoing().getFirst().bytes()).outgoing().getFirst().bytes();
         Files.write(home.resolve("vote"), vote);
@@ -254,7 +254,7 @@ class ExchangeTest {
         assertArrayEquals(notice, again.outgoing().getFirst().bytes());
         var relay = c.receive(1, notice);
         var won = a.receive(2, relay.outgoing().getFirst().bytes());
-        assertEquals("星\0", won.applied().getFirst().command());
+        assertEquals("羽\0", won.applied().getFirst().command());
       }
     }
   }

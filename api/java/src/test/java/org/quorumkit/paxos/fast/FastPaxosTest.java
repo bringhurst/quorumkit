@@ -23,10 +23,10 @@ import org.quorumkit.paxos.ring.Unicast;
 
 @NullMarked
 class FastPaxosTest {
-  private static final FastPaxos MOON = new FastPaxos("moon", 5, 3, 3, 4);
+  private static final FastPaxos COVER = new FastPaxos("book", 5, 3, 3, 4);
   private static final StateMachine<String, String, String> NAMES =
       StateMachine.returningCustomResult(
-          "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
+          "Gale", Codec.utf8(), (before, name) -> new Transition<>(name, before));
 
   private static byte[] to(Step<String, String> step, int peer) {
     return step.outgoing().stream().filter(p -> p.to() == peer).findFirst().orElseThrow().bytes();
@@ -47,11 +47,11 @@ class FastPaxosTest {
 
   @Test
   void bLearnsTheNameItVotedAgainst() throws IOException {
-    try (var a = MOON.create(0, Store.memory(), NAMES);
-        var b = MOON.create(1, Store.memory(), NAMES);
-        var c = MOON.create(2, Store.memory(), NAMES);
-        var d = MOON.create(3, Store.memory(), NAMES);
-        var e = MOON.create(4, Store.memory(), NAMES)) {
+    try (var a = COVER.create(0, Store.memory(), NAMES);
+        var b = COVER.create(1, Store.memory(), NAMES);
+        var c = COVER.create(2, Store.memory(), NAMES);
+        var d = COVER.create(3, Store.memory(), NAMES);
+        var e = COVER.create(4, Store.memory(), NAMES)) {
       var invite = prepare(a, b, c, a.openFast());
       assertEquals(1, a.status().open());
       assertTrue(e.propose(1, "Steve").outgoing().isEmpty());
@@ -72,11 +72,11 @@ class FastPaxosTest {
       var third = to(d.propose(1, "Steve"), 1);
       b.receive(3, third);
       assertTrue(b.receive(3, third).applied().isEmpty());
-      assertEquals("Moon", b.readLocal());
+      assertEquals("Gale", b.readLocal());
 
       var last = to(e.propose(1, "Steve"), 1);
       var result = b.receive(4, last);
-      assertEquals(List.of(new Step.Applied<>(1, "Steve", "Moon")), result.applied());
+      assertEquals(List.of(new Step.Applied<>(1, "Steve", "Gale")), result.applied());
       assertEquals("Steve", b.readLocal());
       assertTrue(b.status().delivered());
       assertTrue(b.receive(4, last).applied().isEmpty());
@@ -85,9 +85,9 @@ class FastPaxosTest {
 
   @Test
   void cNeverVotedSoTheClassicRoundCanChooseAnEmptyCommand() throws IOException {
-    try (var a = MOON.create(0, Store.memory(), NAMES);
-        var b = MOON.create(1, Store.memory(), NAMES);
-        var c = MOON.create(2, Store.memory(), NAMES)) {
+    try (var a = COVER.create(0, Store.memory(), NAMES);
+        var b = COVER.create(1, Store.memory(), NAMES);
+        var c = COVER.create(2, Store.memory(), NAMES)) {
       var first = a.openFast();
       var late = b.receive(0, to(first, 1));
       var retry = a.retry();
@@ -140,14 +140,14 @@ class FastPaxosTest {
   }
 
   @Test
-  void javaMustSaveBeforeCallingTheTill() throws IOException {
-    var group = new FastPaxos("moon", 1, 1, 1, 1);
+  void javaMustSaveBeforeApplyingTheDecision() throws IOException {
+    var group = new FastPaxos("book", 1, 1, 1, 1);
     for (boolean published : List.of(false, true)) {
       var disk = new Cut(published);
       var applications = new AtomicInteger();
       var machine =
           StateMachine.returningNewState(
-              "Moon",
+              "Gale",
               Codec.utf8(),
               (before, name) -> {
                 applications.incrementAndGet();
@@ -163,8 +163,8 @@ class FastPaxosTest {
       try (var a = group.reopen(0, disk, machine)) {
         assertEquals(0, a.status().open());
         assertEquals(published ? 1 : 0, a.status().accepted());
-        var sale = a.recover("Shirley");
-        assertEquals(published ? "Steve" : "Shirley", sale.applied().getFirst().result());
+        var decision = a.recover("Shirley");
+        assertEquals(published ? "Steve" : "Shirley", decision.applied().getFirst().result());
         assertEquals(1, applications.get());
       }
     }
@@ -172,21 +172,21 @@ class FastPaxosTest {
 
   @Test
   void rejectUnsafeCountsBeforeOpeningADisk() throws Exception {
-    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("moon", 5, 3, 3, 3));
-    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("moon", 5, 3, 2, 4));
+    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("book", 5, 3, 3, 3));
+    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("book", 5, 3, 2, 4));
     assertThrows(
-        IllegalArgumentException.class, () -> new FastPaxos("moon", 5, 3, 3, Integer.MAX_VALUE));
-    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("月".repeat(86), 5, 3, 3, 4));
-    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("moon", 65, 65, 1, 64));
-    assertThrows(IllegalArgumentException.class, () -> MOON.create(5, Store.memory(), NAMES));
+        IllegalArgumentException.class, () -> new FastPaxos("book", 5, 3, 3, Integer.MAX_VALUE));
+    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("鵝".repeat(86), 5, 3, 3, 4));
+    assertThrows(IllegalArgumentException.class, () -> new FastPaxos("book", 65, 65, 1, 64));
+    assertThrows(IllegalArgumentException.class, () -> COVER.create(5, Store.memory(), NAMES));
 
     var disk = Store.memory();
-    var group = new FastPaxos("月".repeat(85), 64, 64, 1, 33);
+    var group = new FastPaxos("鵝".repeat(85), 64, 64, 1, 33);
     try (var a = group.create(63, disk, NAMES);
         var worker = Executors.newVirtualThreadPerTaskExecutor()) {
       worker.submit(() -> assertThrows(IllegalStateException.class, a::openFast)).get();
       assertThrows(
-          IllegalStateException.class, () -> new Unicast("moon", 5).reopen(0, disk, NAMES));
+          IllegalStateException.class, () -> new Unicast("book", 5).reopen(0, disk, NAMES));
       assertThrows(IllegalStateException.class, () -> group.create(63, disk, NAMES));
       assertThrows(IllegalArgumentException.class, () -> a.propose(127, "x".repeat(1025)));
       assertThrows(IllegalArgumentException.class, () -> a.recover("x".repeat(1025)));

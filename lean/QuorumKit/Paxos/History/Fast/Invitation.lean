@@ -5,7 +5,7 @@ import QuorumKit.Paxos.History.Fast.Steps
 
 A can bring a new name to a classic round. A prepare can force A to
 carry an older name instead. Trace that name to the reply that carried
-it. A fast invitation can also leave the choice to the customer.
+it. A fast invitation can also leave the choice to the applicant.
 -/
 
 namespace QuorumKit.Paxos.History.Fast
@@ -38,7 +38,7 @@ private theorem origin {value : α} (fixed : q.recover b replies = some (.only v
       · cases fixed
 
 /-- Sending an invitation can only narrow the permission from prepare.
-A fixed name comes from the fresh order or that prepare. -/
+A fixed name comes from the fresh proposal or that prepare. -/
 private theorem restricted (selected : q.invite (q.owner b) b replies fresh = some m) :
     ∃ rule, q.recover b replies = some rule ∧
       (∀ name, m.allows name = true → rule.allows name = true) ∧
@@ -70,7 +70,7 @@ theorem Issued.keep {next : World α} (before : Issued q proposed w b m)
   exact ⟨disk, promises _ old, vote⟩
 
 theorem issued (recorded : ∀ p, Recorded (w.logs p))
-    (orders : ∀ p v, (1, v) ∈ (w.logs p).votes → proposed v.value)
+    (proposals : ∀ p v, (1, v) ∈ (w.logs p).votes → proposed v.value)
     (started : ∃ image, (b, image) ∈ (w.logs (q.owner b)).promises)
     (sent : ∀ r ∈ replies, Reported w.logs 1 b r)
     (input : ∀ name, fresh = some name → proposed name)
@@ -78,12 +78,12 @@ theorem issued (recorded : ∀ p, Recorded (w.logs p))
   obtain ⟨rule, recover, narrow, fast, source⟩ := restricted selected
   refine ⟨started, ⟨replies, rule, sent, recover, narrow⟩, fast, ?_⟩
   intro name fixed
-  rcases source name fixed with order | earlier
-  · exact input name order
+  rcases source name fixed with fresh | earlier
+  · exact input name fresh
   subst rule
 
   obtain ⟨r, present, v, chosen, rfl⟩ := origin recover
   obtain ⟨disk, saved, vote⟩ := sent r present
-  exact orders r.peer v (((recorded r.peer).report saved).origin 1 v (vote.trans chosen)).1
+  exact proposals r.peer v (((recorded r.peer).report saved).origin 1 v (vote.trans chosen)).1
 
 end QuorumKit.Paxos.History.Fast

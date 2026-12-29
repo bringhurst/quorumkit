@@ -3,8 +3,8 @@ import QuorumKit.Paxos.History.Fast
 /-!
 # Can a restart reopen the same round?
 
-A sends an invitation and loses power. B hears from Ada first. C hears
-from Bo first. A restarts and hears another promise. Can it send a new
+A sends an invitation and loses power. B hears from Alice first. C hears
+from Bob first. A restarts and hears another promise. Can it send a new
 invitation for the old round? Look for a pending prepare on A.
 
 See Lamport, *Fast Paxos*, §§3.1–3.3. Recovery uses a new classic
@@ -48,8 +48,8 @@ end World
 
 variable {α : Type} [DecidableEq α]
 
-/-- `proposed` names the customer's possible inputs. A direct vote
-needs a customer's proposal and a genuine invitation for that round.
+/-- `proposed` names the applicant's possible inputs. A direct vote
+needs an applicant's proposal and a genuine invitation for that round.
 A coordinator can send once while waiting. A restart clears that right. -/
 inductive Run (q : Quorums) (proposed : α → Prop) : World α → Prop where
   | start (valid : q.valid = true) : Run q proposed {}

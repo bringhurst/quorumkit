@@ -8,7 +8,7 @@
 namespace quorumkit::paxos::fast {
 namespace {
 
-// Can a promise from last week's drawing help us sell this one?
+// Can a promise from last week's drawing count in this one?
 // Check the drawing, all three quorum sizes and the sender before
 // counting a reply. Keep the round number so a vote keeps its kind.
 using bytes::InvalidPacket;

@@ -17,7 +17,7 @@
 namespace {
 namespace paxos = quorumkit::paxos;
 
-// Which promise should a C++ owner make after Java closes the shop?
+// Which promise should a C++ owner make after Java closes the ledger?
 // Take every second turn. Check the whole log before adding a new name.
 // This fixture covers clean handoffs. It never cuts power during a write.
 class Disk final : public paxos::Store {
@@ -38,20 +38,20 @@ class Disk final : public paxos::Store {
 };
 
 // Java closes slot one with a name ending in a zero byte. Restore that
-// prefix and replay a marker and one more order. Leave Java the next cut.
+// prefix and replay a marker and another correction. Leave Java the next cut.
 void Checkpoint() {
   paxos::DirectoryJournal disk("votes");
-  auto peer = paxos::Driver::Reopen({"club", 0, {1, 1, 1}, "names/1"}, disk);
+  auto peer = paxos::Driver::Reopen({"file", 0, {1, 1, 1}, "names/1"}, disk);
   const auto saved = peer.GetCheckpoint().value();
-  assert(saved.cut == 1 && saved.state == std::string("星") + '\0');
+  assert(saved.cut == 1 && saved.state == std::string("羽") + '\0');
 
   const auto replay = peer.Prepare();
-  const paxos::ReadBarrier ticket{"club", 2, 1};
+  const paxos::ReadBarrier ticket{"file", 2, 1};
   assert(replay.ready.size() == 2 && replay.ready[0].barrier == ticket);
   const auto& next = replay.ready[1];
   assert(next.slot == 3 && next.command == "Steve");
   peer.SaveCheckpoint({3, saved.state + next.command.value()});
-  assert(peer.Submit("Moon").submitted == 4);
+  assert(peer.Submit("Gale").submitted == 4);
 }
 
 std::string Vote() {
@@ -71,11 +71,11 @@ void Reply(const std::string& bytes) {
 // after a restart. Hand the last matching vote back to A.
 void Fast() {
   Disk disk;
-  auto e = paxos::fast::Drawing::Reopen({"月", 4, {5, 3, 3, 4}}, disk);
+  auto e = paxos::fast::Drawing::Reopen({"鵝", 4, {5, 3, 3, 4}}, disk);
   assert(e.GetStatus().open == 0);
   assert(e.Receive(0, Vote()).outgoing.empty());
   assert(e.GetStatus().open == 1);
-  const auto reply = e.Propose(1, std::string("星") + '\0');
+  const auto reply = e.Propose(1, std::string("羽") + '\0');
   assert(e.GetStatus().accepted == 1 && reply.outgoing.at(0).to == 0);
   Reply(reply.outgoing.front().bytes);
 }
@@ -83,7 +83,7 @@ void Fast() {
 // B prepared with ABC in Java. E can complete column BE in C++.
 void Grid(bool checkpoint) {
   paxos::DirectoryJournal disk("votes");
-  paxos::FamilyOptions options{"月", 4, 6, {7, 56}, {9, 18, 36}};
+  paxos::FamilyOptions options{"鵝", 4, 6, {7, 56}, {9, 18, 36}};
   if (checkpoint) {
     options.checkpoint_format = "names/1";
   }
@@ -99,7 +99,7 @@ void Grid(bool checkpoint) {
 // two. Restart loses the old pin. C needs a new promise to fetch a page.
 void LostPage() {
   paxos::DirectoryJournal disk("votes");
-  auto b = paxos::Driver::Reopen({"moon", 1, {3, 2, 2}, "names/1"}, disk);
+  auto b = paxos::Driver::Reopen({"book", 1, {3, 2, 2}, "names/1"}, disk);
   const auto copy = b.GetCheckpoint().value();
   assert(copy.cut == 2 && copy.state == std::string(65537, 'x'));
   assert(b.GetStatus().promised == 3);
@@ -113,17 +113,17 @@ void LostPage() {
 // vote in C++ and leave the announcement for C to relay in Java.
 void Ring() {
   Disk disk;
-  auto b = paxos::ring::Unicast::Reopen({"moon", 1, 3}, disk);
+  auto b = paxos::ring::Unicast::Reopen({"book", 1, 3}, disk);
   assert(b.GetStatus().pinned.ballot == 1 && b.GetStatus().accepted == 0);
   const auto won = b.Receive(0, Vote());
-  assert(won.ready.at(0).command == std::string("星") + '\0');
+  assert(won.ready.at(0).command == std::string("羽") + '\0');
   assert(won.outgoing.at(0).to == 2);
 
   Reply(won.outgoing.front().bytes);
 }
 
 void Exchange(std::size_t turn) {
-  const std::array<std::string, 4> names{"Steve", "", "星", "Shirley"};
+  const std::array<std::string, 4> names{"Steve", "", "羽", "Shirley"};
   paxos::DirectoryJournal disk("votes");
   auto peer = paxos::Driver::Reopen({"drawing", 0, {1, 1, 1}}, disk);
   assert(peer.GetStatus().promised == turn);
@@ -136,10 +136,10 @@ void Exchange(std::size_t turn) {
     assert(replay.ready[i].command == names.at(i));
   }
 
-  const auto sale = peer.Submit(names.at(turn));
-  assert(sale.ready.size() == 1);
-  assert(sale.ready.front().slot == turn + 1);
-  assert(sale.ready.front().command == names.at(turn));
+  const auto decision = peer.Submit(names.at(turn));
+  assert(decision.ready.size() == 1);
+  assert(decision.ready.front().slot == turn + 1);
+  assert(decision.ready.front().command == names.at(turn));
 }
 
 }  // namespace

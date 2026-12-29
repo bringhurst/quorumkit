@@ -18,21 +18,22 @@ namespace {
 
 // Did E's save matter if nobody heard about it? Reopen every voter
 // before recovering. Read each saved image and the votes on the wire
-// without the driver's codecs. Compare the two sales even after the
+// without the driver's codecs. Compare both decisions even after the
 // second round has overwritten the first. See Fast Paxos, Figure 2.
-using Orders = std::array<std::string, 5>;
+using Captions = std::array<std::string, 5>;
 using Three = std::array<Peer, 3>;
 constexpr std::string_view kSteve = "Steve";
 constexpr std::string_view kShirley = "Shirley";
-constexpr std::array kOrders{kSteve, kShirley};
+constexpr std::array kCaptions{kSteve, kShirley};
 
 // A's first vote. The last eight bytes hold Adler-32 over the preceding
-// 51 bytes. Compute it independently with Python's zlib.adler32.
+// 51 bytes. Check it with Python's zlib.adler32.
 constexpr char kImage[] =
     "\0\0\0\x09"
     "FastDisk1"
-    "\0\0\0\x04moon\x05\x03\x03\x04\0"
-    "\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\5Steve\0\0\0\0\xcf\xef\x07\x2e";
+    "\0\0\0\x04"
+    "book\x05\x03\x03\x04\0"
+    "\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\5Steve\0\0\0\0\xce\x1c\x07\x20";
 
 Reader Open(std::string_view bytes, std::string_view version, Peer peer) {
   Check(bytes.size() >= 8, "Missing checksum");
@@ -40,16 +41,16 @@ Reader Open(std::string_view bytes, std::string_view version, Peer peer) {
   Check(Reader(bytes.substr(body.size())).Integer(8) == Reader::Checksum(body), "Bad checksum");
 
   Reader in(body);
-  Check(in.Bytes() == version && in.Bytes() == "moon", "Wrong drawing");
+  Check(in.Bytes() == version && in.Bytes() == "book", "Wrong drawing");
   Check(in.Integer(4) == 0x05030304 && in.Integer(1) == peer, "Wrong policy or voter");
   return in;
 }
 
-// Only Steve and Shirley are orders here. Use an empty string for a missing vote.
+// Only Steve and Shirley are captions here. Use an empty string for a missing vote.
 struct History {
   std::array<Ballot, 5> promises{};
-  Orders fast;
-  Orders classic;
+  Captions fast;
+  Captions classic;
   Ballot recovery = 0;
   std::string proposal;
 
@@ -105,31 +106,31 @@ struct History {
 
   void Receipt(std::string_view name) const {
     Check(!name.empty() && std::count(classic.begin(), classic.end(), name) >= 3, "Receipt before three saves");
-    for (auto order : kOrders) {
-      Check(std::count(fast.begin(), fast.end(), order) < 4 || order == name, "Double sale");
+    for (auto caption : kCaptions) {
+      Check(std::count(fast.begin(), fast.end(), caption) < 4 || caption == name, "Two captions chosen");
     }
   }
 };
 
 // Complete the three reports with every pair of possible votes. A
 // unanimous highest round also fixes a name when it cannot have won.
-std::string Predict(const Orders& fast, Three heard, std::string_view fresh) {
+std::string Predict(const Captions& fast, Three heard, std::string_view fresh) {
   const auto& a = fast[heard[0]];
   const auto& b = fast[heard[1]];
   const auto& c = fast[heard[2]];
-  for (auto order : kOrders) {
+  for (auto caption : kCaptions) {
     const std::array<std::string_view, 3> reports{a, b, c};
     const auto blank = std::count(reports.begin(), reports.end(), "");
-    const auto same = std::count(reports.begin(), reports.end(), order);
+    const auto same = std::count(reports.begin(), reports.end(), caption);
     if (same > 0 && same + blank == 3) {
-      return std::string(order);
+      return std::string(caption);
     }
 
     for (auto x : {kSteve, kShirley, std::string_view{}}) {
       for (auto y : {kSteve, kShirley, std::string_view{}}) {
         const std::array<std::string_view, 5> votes{a, b, c, x, y};
-        if (std::count(votes.begin(), votes.end(), order) >= 4) {
-          return std::string(order);
+        if (std::count(votes.begin(), votes.end(), caption) >= 4) {
+          return std::string(caption);
         }
       }
     }
@@ -137,20 +138,20 @@ std::string Predict(const Orders& fast, Three heard, std::string_view fresh) {
   return std::string(fresh);
 }
 
-struct Shop {
+struct Desks {
   History history;
   std::array<DrawingStore, 5> disks;
   std::array<std::optional<fast::Drawing>, 5> peers;
 
-  static fast::Group Moon(Peer peer) { return {"moon", peer, {5, 3, 3, 4}}; }
+  static fast::Group Cover(Peer peer) { return {"book", peer, {5, 3, 3, 4}}; }
 
-  Shop() {
+  Desks() {
     for (Peer peer = 0; peer < 5; ++peer) {
       disks[peer].publish = [this, peer](std::string bytes) {
         history.Save(peer, bytes);
         disks[peer].image = std::move(bytes);
       };
-      peers[peer].emplace(fast::Drawing::Create(Moon(peer), disks[peer]));
+      peers[peer].emplace(fast::Drawing::Create(Cover(peer), disks[peer]));
     }
   }
 
@@ -179,28 +180,28 @@ struct Shop {
     return Send(right, second, owner);
   }
 
-  void Race(const Orders& orders) {
+  void Race(const Captions& captions) {
     const auto invite = Prepare({0, 1, 2}, peers[0]->OpenFast());
     for (Peer peer = 0; peer < 5; ++peer) {
       if (peer != 0) {
         Send(0, invite, peer);
       }
-      if (!orders[peer].empty()) {
-        const auto saved = Observe(peer, peers[peer]->Propose(1, orders[peer]));
+      if (!captions[peer].empty()) {
+        const auto saved = Observe(peer, peers[peer]->Propose(1, captions[peer]));
         Check(saved.outgoing.size() == 4 && saved.ready.empty(), "Unexpected direct reply");
       }
-      if (peer == 0 && orders[0] == kSteve) {
+      if (peer == 0 && captions[0] == kSteve) {
         Check(*disks[0].image == std::string_view(kImage, sizeof kImage - 1), "Wrong disk bytes");
       }
       peers[peer].reset();
     }
-    Check(orders == history.fast, "Lost direct proposal");
+    Check(captions == history.fast, "Lost direct proposal");
   }
 
   void Recover(Three heard, std::string_view fresh) {
     const auto [owner, left, right] = heard;
     for (Peer peer : heard) {
-      peers[peer].emplace(fast::Drawing::Reopen(Moon(peer), disks[peer]));
+      peers[peer].emplace(fast::Drawing::Reopen(Cover(peer), disks[peer]));
     }
     history.recovery = 2 * (owner + 1);
     history.proposal = Predict(history.fast, heard, fresh);
@@ -211,12 +212,12 @@ struct Shop {
     assert(Send(left, a, owner).ready.empty());
     assert(Send(left, a, owner).ready.empty());
     const auto learned = Send(right, b, owner);
-    Check(learned.ready.size() == 1 && learned.ready.front().command == history.proposal, "Missing sale");
+    Check(learned.ready.size() == 1 && learned.ready.front().command == history.proposal, "Missing decision");
     assert(Send(right, b, owner).ready.empty());
   }
 };
 
-// Give the observer a broken cashier's answers. Keep a legal response
+// Give the observer a faulty test driver’s answers. Keep a legal response
 // beside each failure. Test a forgotten vote with a real old image.
 template <class Action>
 void RejectHistory(std::string_view expected, Action action) {
@@ -230,49 +231,49 @@ void RejectHistory(std::string_view expected, Action action) {
 }
 
 void Controls() {
-  Shop shop;
-  const auto invitation = shop.Prepare({0, 1, 2}, shop.peers[0]->OpenFast());
-  const auto old = *shop.disks[0].image;
-  const auto before = shop.history;
-  const auto sale = shop.Observe(0, shop.peers[0]->Propose(1, kSteve));
-  RejectHistory("Reply before save", [&] { before.PacketFrom(0, sale.outgoing.at(0)); });
-  RejectHistory("Missing saved vote", [&] { shop.history.Save(0, old); });
+  Desks desks;
+  const auto invitation = desks.Prepare({0, 1, 2}, desks.peers[0]->OpenFast());
+  const auto old = *desks.disks[0].image;
+  const auto before = desks.history;
+  const auto vote = desks.Observe(0, desks.peers[0]->Propose(1, kSteve));
+  RejectHistory("Reply before save", [&] { before.PacketFrom(0, vote.outgoing.at(0)); });
+  RejectHistory("Missing saved vote", [&] { desks.history.Save(0, old); });
 
   for (Peer peer : {1, 2, 3, 4}) {
-    shop.Send(0, invitation, peer);
-    shop.Observe(peer, shop.peers[peer]->Propose(1, peer == 4 ? kShirley : kSteve));
+    desks.Send(0, invitation, peer);
+    desks.Observe(peer, desks.peers[peer]->Propose(1, peer == 4 ? kShirley : kSteve));
   }
-  auto& history = shop.history;
+  auto& history = desks.history;
   history.classic = {"Steve", "Steve", "", "", ""};
   RejectHistory("Receipt before three saves", [&] { history.Receipt(kSteve); });
   history.classic[2] = kSteve;
   history.Receipt(kSteve);
   history.classic = {"Shirley", "Shirley", "Shirley", "", ""};
-  RejectHistory("Double sale", [&] { history.Receipt(kShirley); });
+  RejectHistory("Two captions chosen", [&] { history.Receipt(kShirley); });
 }
 
 void Replay() {
   int recoveries = 0;
   int hidden = 0;
   for (int image = 0; image < 243; ++image) {
-    Orders orders;
+    Captions captions;
     int remaining = image;
-    for (auto& name : orders) {
+    for (auto& name : captions) {
       const int choice = remaining % 3;
       remaining /= 3;
       if (choice != 0) {
-        name = kOrders[choice - 1];
+        name = kCaptions[choice - 1];
       }
     }
     for (Peer a = 0; a < 5; ++a) {
       for (Peer b = a + 1; b < 5; ++b) {
         for (Peer c = b + 1; c < 5; ++c) {
-          for (auto fresh : kOrders) {
-            Shop shop;
-            shop.Race(orders);
-            shop.Recover({a, b, c}, fresh);
+          for (auto fresh : kCaptions) {
+            Desks desks;
+            desks.Race(captions);
+            desks.Recover({a, b, c}, fresh);
             ++recoveries;
-            if (std::count(orders.begin(), orders.end(), shop.history.proposal) >= 4) {
+            if (std::count(captions.begin(), captions.end(), desks.history.proposal) >= 4) {
               ++hidden;
             }
           }
@@ -281,7 +282,7 @@ void Replay() {
     }
   }
   assert(recoveries == 4860 && hidden == 440);
-  std::cout << "recoveries=" << recoveries << " hidden sales=" << hidden << '\n';
+  std::cout << "recoveries=" << recoveries << " hidden decisions=" << hidden << '\n';
 }
 
 }  // namespace
