@@ -11,10 +11,13 @@ import static org.quorumkit.raft.ReplicaTest.WAIT;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 
@@ -176,6 +179,59 @@ class SimulatedNetworkTest {
 
     fresh.leave();
     other.leave();
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {42, 0, 1, -42, Long.MIN_VALUE, Long.MAX_VALUE})
+  void replayTheJavaPacketClock(long seed) {
+    // Use the generator from the original Java host. Every round trip draws twice.
+    var delays = new SplittableRandom(seed).split();
+    var network = new SimulatedNetwork();
+    var fees = network.join("fees", seed);
+    var arrivals = new ArrayList<Long>();
+    try (var office =
+        fees.bind(
+            "fees",
+            "south",
+            (peer, packet) -> {
+              arrivals.add(network.nowMillis());
+              return CompletableFuture.completedFuture(packet);
+            })) {
+      for (int i = 0; i < 128; i++) {
+        long arrival = network.nowMillis() + delays.nextInt(1, 15);
+        long reply = arrival + delays.nextInt(1, 15);
+        var result = fees.send("fees", "north", "south", new byte[] {3}).toCompletableFuture();
+
+        network.advanceTime(Duration.ofMillis(reply - network.nowMillis() - 1));
+        assertEquals(arrival, arrivals.get(i));
+        assertFalse(result.isDone());
+        network.advanceTime(Duration.ofMillis(1));
+        assertEquals(3, result.resultNow()[0]);
+      }
+    } finally {
+      fees.leave();
+    }
+  }
+
+  @Test
+  void cancellingAnOldTimerCannotRemoveTheFirstTimerOnANewClock() {
+    var network = new SimulatedNetwork();
+    var old = network.join("fees", 42);
+    var seen = new ArrayList<Long>();
+    var cancel = network.clock.schedule(12, () -> seen.add(0L));
+    network.advanceTime(Duration.ofMillis(10));
+    old.leave();
+
+    // Closing the last group cleared the queue. The new group reuses ticket one at 10 ms.
+    var next = network.join("fees", 42);
+    try {
+      network.clock.schedule(12, () -> seen.add(network.nowMillis()));
+      cancel.run();
+      network.advanceTime(Duration.ofMillis(2));
+      assertEquals(List.of(12L), seen);
+    } finally {
+      next.leave();
+    }
   }
 
   @Test
