@@ -3,9 +3,9 @@ import QuorumKit.HistoryChecks.Ownership
 import QuorumKit.HistoryChecks.ReplicatedLog
 
 /-!
-# What could a customer check without seeing the disks?
+# What could a caller check without seeing the disks?
 
-Read one recording in source order. Keep replies, committed lists and
+Read one recording in source sequence. Keep replies, committed lists and
 operator evidence separate. No model, voter or clock enters this replay.
 A lost reply has a call on the tape. A gap in the tape means that the
 operator cannot vouch for every step of the handoff.
@@ -16,15 +16,15 @@ open AppendReceipts Ownership
 
 namespace Replay
 
-abbrev Purchase := Sale (Nat × Nat) (Nat × String)
+abbrev Fee := Charge (Nat × Nat) (Nat × String)
 
 inductive Fact where
-  | call (order key : Nat) (name : String)
-  | reply (sale : Purchase)
-  | read (reader log : Nat) (records : List Purchase)
+  | call (request key : Nat) (name : String)
+  | reply (charge : Fee)
+  | read (reader log : Nat) (records : List Fee)
   | segment (stream : Stream) (copies : List Nat)
   | ack (message : Ack)
-  | issue (sale : Purchase)
+  | issue (charge : Fee)
   | fence (stream : Stream) (copy length : Nat)
   | closed (log length : Nat) (responders : List Nat)
   | grant (key : Nat) (writer : Writer)
@@ -40,9 +40,9 @@ structure Note where
   tick : Nat
   fact : Fact
 
-private def purchase (fields : List String) : Option Purchase := do
-  let [order, key, name, log, offset] := fields | none
-  return ⟨← order.toNat?, (← log.toNat?, ← offset.toNat?), (← key.toNat?, name)⟩
+private def decodeFee (fields : List String) : Option Fee := do
+  let [request, key, name, log, offset] := fields | none
+  return ⟨← request.toNat?, (← log.toNat?, ← offset.toNat?), (← key.toNat?, name)⟩
 
 private def writer (group generation term : String) : Option Writer := do
   return ⟨← group.toNat?, ← generation.toNat?, ← term.toNat?⟩
@@ -53,32 +53,32 @@ private def tip (text : String) : Option (Nat × Nat) := do
 
 private def decode (fields : List String) (operator : Bool) : Option Fact := do
   match fields with
-  | ["call", order, key, name] => return .call (← order.toNat?) (← key.toNat?) name
-  | "reply" :: sale => return .reply (← purchase sale)
+  | ["call", request, key, name] => return .call (← request.toNat?) (← key.toNat?) name
+  | "reply" :: charge => return .reply (← decodeFee charge)
   | "read" :: reader :: log :: records =>
     let entries := (String.intercalate " " records).splitOn ","
-    let sales ← entries.mapM fun entry => purchase (entry.splitOn " ")
-    return .read (← reader.toNat?) (← log.toNat?) sales
+    let charges ← entries.mapM fun entry => decodeFee (entry.splitOn " ")
+    return .read (← reader.toNat?) (← log.toNat?) charges
   | ["end"] => return .done
   | _ => guard operator
 
   match fields with
   | ["segment", log, generation, "0", "0", source, copies] =>
-    -- Each shop log has one segment. The first record starts at zero.
+    -- Each district log has one segment. The first record starts at zero.
     let active ← (copies.splitOn ",").mapM String.toNat?
     guard (active.contains (← source.toNat?))
     return .segment ⟨← log.toNat?, ← generation.toNat?⟩ active
   | ["ack", log, generation, copy, length] =>
     return .ack ⟨⟨← log.toNat?, ← generation.toNat?⟩, ← copy.toNat?, ← length.toNat?⟩
-  | "issue" :: sale => return .issue (← purchase sale)
+  | "issue" :: charge => return .issue (← decodeFee charge)
   | ["fence", log, generation, copy, length] =>
     return .fence ⟨← log.toNat?, ← generation.toNat?⟩ (← copy.toNat?) (← length.toNat?)
   | ["seal", log, length, copies] =>
     return .closed (← log.toNat?) (← length.toNat?) (← (copies.splitOn ",").mapM String.toNat?)
   | ["grant", key, group, generation, term] =>
     return .grant (← key.toNat?) (← writer group generation term)
-  | ["accept", order, key, group, generation, term] =>
-    guard order.toNat?.isSome
+  | ["accept", request, key, group, generation, term] =>
+    guard request.toNat?.isSome
     return .accept (← key.toNat?) (← writer group generation term)
   | ["retire", operation, key, group, generation, term] =>
     return .retire (← operation.toNat?) (← key.toNat?) (← writer group generation term)
@@ -89,8 +89,8 @@ private def decode (fields : List String) (operator : Bool) : Option Fact := do
   | ["gap", scope] =>
     guard (["ack", "grant", "fence", "source"].contains scope)
     return .gap scope
-  | "save" :: copy :: sale =>
-    guard (copy.toNat?.isSome && (purchase sale).isSome)
+  | "save" :: copy :: charge =>
+    guard (copy.toNat?.isSome && (decodeFee charge).isSome)
     return .other
   | "raft" :: _ :: term :: size :: verb :: group :: record =>
     guard (term.toNat?.isSome && size.toNat?.isSome && group.toNat?.isSome)
@@ -118,46 +118,46 @@ private def lists (notes : List Note) : String := Id.run do
   return if compared then "pass" else "missing second reader"
 
 /-- Report the most recent conflicting observation with the new one. -/
-private def priorConflict (seen : List (Nat × Purchase)) (sale : Purchase) : Option Nat :=
+private def priorConflict (seen : List (Nat × Fee)) (charge : Fee) : Option Nat :=
   seen.findSome? fun (tick, prior) =>
-    if (conflict [prior, sale]).isSome then some tick else none
+    if (conflict [prior, charge]).isSome then some tick else none
 
 private def receipts (notes : List Note) : String := Id.run do
-  let mut sales : List (Nat × Purchase) := []
+  let mut charges : List (Nat × Fee) := []
   let mut reads := []
   let mut calls : List (Nat × Nat × String) := []
-  let mut observed : List (Nat × Purchase) := []
+  let mut observed : List (Nat × Fee) := []
   for note in notes do
     match note.fact with
     | .call number key name =>
       if calls.any (fun prior => prior.1 == number && prior.2 != (key, name)) then
-        return s!"fail tick {note.tick} order {number} reused"
+        return s!"fail tick {note.tick} request {number} reused"
       calls := (number, key, name) :: calls
     | .read _ log records =>
-      -- Every list starts at zero. An extra order beyond the last
-      -- receipt can also contradict a sale on another log.
-      for (sale, offset) in records.zipIdx do
-        if sale.position != (log, offset) then
+      -- Every list starts at zero. An extra record beyond the last
+      -- receipt can also contradict a charge on another log.
+      for (charge, offset) in records.zipIdx do
+        if charge.position != (log, offset) then
           return s!"fail tick {note.tick} log {log} offset {offset}"
-        if let some tick := priorConflict observed sale then
-          return s!"fail ticks {tick},{note.tick} order {sale.order}"
-        observed := (note.tick, sale) :: observed
+        if let some tick := priorConflict observed charge then
+          return s!"fail ticks {tick},{note.tick} request {charge.request}"
+        observed := (note.tick, charge) :: observed
       reads := (note.tick, log, records) :: reads
-    | .reply sale | .issue sale =>
-      unless calls.contains (sale.order, sale.value) do return s!"missing call at {note.tick}"
-      if let some tick := priorConflict observed sale then
-        return s!"fail ticks {tick},{note.tick} order {sale.order}"
-      observed := (note.tick, sale) :: observed
-      sales := (note.tick, sale) :: sales
+    | .reply charge | .issue charge =>
+      unless calls.contains (charge.request, charge.value) do return s!"missing call at {note.tick}"
+      if let some tick := priorConflict observed charge then
+        return s!"fail ticks {tick},{note.tick} request {charge.request}"
+      observed := (note.tick, charge) :: observed
+      charges := (note.tick, charge) :: charges
     | _ => pure ()
 
-  if sales.isEmpty then return "missing receipt"
-  for (tick, sale) in sales.reverse do
-    let (log, offset) := sale.position
+  if charges.isEmpty then return "missing receipt"
+  for (tick, charge) in charges.reverse do
+    let (log, offset) := charge.position
     let mut covered := false
     for (readTick, origin, records) in reads.reverse do
       if origin != log then continue
-      match checkRead offset sale records with
+      match checkRead offset charge records with
       | some false => return s!"fail ticks {tick},{readTick} log {log} offset {offset}"
       | some true => covered := true
       | none => pure ()
@@ -167,7 +167,7 @@ private def receipts (notes : List Note) : String := Id.run do
 private def issues (notes : List Note) (operator : Bool) : String := Id.run do
   let mut received := []
   let mut streams : List (Stream × List Nat) := []
-  let mut issued : List (Nat × Purchase) := []
+  let mut issued : List (Nat × Fee) := []
   let mut sealed : List Nat := []
   let mut gap := false
   for note in notes do
@@ -175,23 +175,23 @@ private def issues (notes : List Note) (operator : Bool) : String := Id.run do
     | .segment stream copies => streams := (stream, copies) :: streams
     | .ack message => received := message :: received
     | .gap "ack" | .gap "source" => gap := true
-    | .reply sale =>
-      if operator && !issued.any (fun entry => entry.2.order == sale.order) then
+    | .reply charge =>
+      if operator && !issued.any (fun entry => entry.2.request == charge.request) then
         return s!"missing issue at {note.tick}"
-    | .issue sale =>
-      let (log, offset) := sale.position
+    | .issue charge =>
+      let (log, offset) := charge.position
       if sealed.contains log then return s!"fail tick {note.tick} issue after seal"
       let some (stream, copies) := streams.find? (fun pair => pair.1.segment == log)
         | return s!"missing segment at {note.tick}"
       match checkIssue ⟨stream, copies, offset, received, gap⟩ with
-      | .pass => issued := (note.tick, sale) :: issued
+      | .pass => issued := (note.tick, charge) :: issued
       | .missing => return s!"missing ACK at {note.tick}"
       | .malformed => return s!"malformed active set at {note.tick}"
       | .behind copy length => return s!"fail tick {note.tick} disk {copy} length {length}"
     | .closed log length _ =>
       sealed := log :: sealed
-      for (tick, sale) in issued do
-        if sale.position.1 == log && !checkSeal sale.position.2 length then
+      for (tick, charge) in issued do
+        if charge.position.1 == log && !checkSeal charge.position.2 length then
           return s!"fail ticks {tick},{note.tick} short seal"
     | _ => pure ()
   return if issued.isEmpty then "missing issues" else "pass"
@@ -261,11 +261,11 @@ private def lineage (notes : List Note) : String := Id.run do
   let mut ends : List (Nat × Nat) := []
   let mut owners : List (Nat × Nat) := []
   let mut paths : List (Nat × List (Nat × Nat)) := []
-  let mut sales : List Purchase := []
+  let mut charges : List Fee := []
   for note in notes do
     match note.fact with
     | .grant key owner => owners := (key, owner.group) :: owners
-    | .issue sale => sales := sale :: sales
+    | .issue charge => charges := charge :: charges
     | .gap "source" | .gap "grant" => return s!"missing path at {note.tick}"
     | .closed log length _ => ends := (log, length) :: ends
     | .activate _ key next installed =>
@@ -274,9 +274,9 @@ private def lineage (notes : List Note) : String := Id.run do
       let expected := (paths.lookup key).getD [] ++ [(source, length)]
       if checkPath (some expected) (some installed) != some true then
         return s!"fail tick {note.tick} key {key}"
-      for sale in sales do
-        if sale.value.1 == key && !checkPosition installed sale.position.1 sale.position.2 then
-          return s!"fail tick {note.tick} order {sale.order}"
+      for charge in charges do
+        if charge.value.1 == key && !checkPosition installed charge.position.1 charge.position.2 then
+          return s!"fail tick {note.tick} request {charge.request}"
       owners := (key, next.group) :: owners
       paths := (key, installed) :: paths
     | _ => pure ()
@@ -285,8 +285,8 @@ private def lineage (notes : List Note) : String := Id.run do
 private def replay (file : String) : IO Unit := do
   let header :: lines := (← IO.FS.readFile file).trimAsciiEnd.toString.splitOn "\n"
     | throw (IO.userError "empty recording")
-  let ["shop2", host, view] := header.splitOn " " | throw (IO.userError "unknown format")
-  unless ["model", "native", "java"].contains host && ["customer", "operator"].contains view do
+  let ["registry2", host, view] := header.splitOn " " | throw (IO.userError "unknown format")
+  unless ["model", "native", "java"].contains host && ["caller", "operator"].contains view do
     throw (IO.userError "unknown source")
 
   let operator := view == "operator"
@@ -297,7 +297,7 @@ private def replay (file : String) : IO Unit := do
     let time :: fields := line.splitOn " " | throw (IO.userError "bad line")
     let some tick := time.toNat? | throw (IO.userError line)
     let some fact := decode fields operator | throw (IO.userError line)
-    if tick ≤ last || ended then throw (IO.userError "bad order")
+    if tick ≤ last || ended then throw (IO.userError "events out of sequence")
     if operator && tick > last + 1 then notes := ⟨last + 1, .gap "source"⟩ :: notes
     ended := match fact with | .done => true | _ => false
     notes := ⟨tick, fact⟩ :: notes
@@ -315,5 +315,5 @@ private def replay (file : String) : IO Unit := do
 end Replay
 
 def main (files : List String) : IO Unit := do
-  if files.isEmpty then throw (IO.userError "expected shop recording")
+  if files.isEmpty then throw (IO.userError "expected Registry recording")
   for file in files do Replay.replay file

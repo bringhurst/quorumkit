@@ -1,27 +1,27 @@
 import QuorumKit.AtomicCommit.TwoPhase
 import QuorumKit.Placement.Repair
 import QuorumKit.SegmentedLog.Inventory
-import QuorumKit.SegmentedLog.Orders
+import QuorumKit.SegmentedLog.Requests
 import QuorumKit.SegmentedLog.Stream
 import QuorumKit.Sharding.Lineage
 import QuorumKit.Sharding.Transfer
 
 /-!
-# Where does Bo find the sale after the writer moves?
+# Where can Bob read his receipt after the district moves?
 
-Run one shop with three choices of metadata service. The default model
-orders updates in memory. The native and Java hosts append the same
+Run one district with three metadata services. The default model
+sequences updates in memory. The native and Java hosts append the same
 updates through Raft. All three use the same simulated data disks.
-Each event on the customer tape also appears on the operator tape.
+Each event on the caller tape also appears on the operator tape.
 -/
 
 open QuorumKit.SegmentedLog QuorumKit.Sharding QuorumKit.AtomicCommit
 open QuorumKit.Placement
 
-namespace Shop
+namespace District
 
 -- One metadata journal per group. A read returns the applied journal
--- after a quorum check. A comma separates sales and a bar separates updates.
+-- after a quorum check. A comma separates charges and a bar separates updates.
 abbrev Exchange := String → IO String
 
 private def model : IO Exchange := do
@@ -49,14 +49,14 @@ private def model : IO Exchange := do
 structure Tape where
   exchange : Exchange
   operator : IO.FS.Handle
-  customer : IO.FS.Handle
+  caller : IO.FS.Handle
   clock : IO.Ref Nat
 
 private def Tape.note (tape : Tape) (event : String) (publicEvent := false) : IO Unit := do
   let tick ← tape.clock.modifyGet fun tick => (tick + 1, tick + 1)
   let line := s!"{tick} {event}"
   tape.operator.putStrLn line
-  if publicEvent then tape.customer.putStrLn line
+  if publicEvent then tape.caller.putStrLn line
 
 private def Tape.request (tape : Tape) (verb : String) (group : Nat) (entry := "") :
     IO (String × List String) := do
@@ -78,19 +78,19 @@ private def requireSome (value : Option α) (reason : String) : IO α := do
   let some result := value | throw (IO.userError reason)
   return result
 
--- Log IDs are unique across the shop. Each range here has one segment.
-abbrev Order := Sale (Nat × String)
+-- Log IDs are unique across districts. Each range here has one segment.
+abbrev Fee := Charge (Nat × String)
 
-private def encode (sale : Order) : String :=
-  s!"{sale.order} {sale.value.1} {sale.value.2} {sale.position.lineage} {sale.position.offset}"
+private def encode (charge : Fee) : String :=
+  s!"{charge.request} {charge.value.1} {charge.value.2} {charge.position.lineage} {charge.position.offset}"
 
-private def decode (fields : String) : Option Order := do
-  let [order, key, name, log, offset] := fields.splitOn " " | none
-  return ⟨← order.toNat?, (← key.toNat?, name), ⟨← log.toNat?, 0, ← offset.toNat?⟩⟩
+private def decode (fields : String) : Option Fee := do
+  let [request, key, name, log, offset] := fields.splitOn " " | none
+  return ⟨← request.toNat?, (← key.toNat?, name), ⟨← log.toNat?, 0, ← offset.toNat?⟩⟩
 
-private def image (sales : List Order) := String.intercalate "," (sales.map encode)
+private def image (charges : List Fee) := String.intercalate "," (charges.map encode)
 
-private def restore (journal : List String) : IO (List Order) := do
+private def restore (journal : List String) : IO (List Fee) := do
   let some saved := journal.reverse.find? (·.startsWith "image ")
     | throw (IO.userError "missing state")
   let fields := (saved.drop 6).toString.splitOn ","
@@ -152,13 +152,13 @@ private def offer (tape : Tape) (book : Directory 16) (number : Nat) (key : Fin 
   tape.note s!"accept {number} {key.val} {route gate.route}"
 
 private structure Tail (segment : Segment) where
-  writer : Writer segment Order := {}
-  saved : Nat → List Order := fun _ => []
+  writer : Writer segment Fee := {}
+  saved : Nat → List Fee := fun _ => []
 
 /-- The writer hears from each disk only after its flush. The result
-book and the sale enter the committed image in the same update. -/
+book and the charge enter the committed image in the same update. -/
 private def append (tape : Tape) (book : Directory 16) (segment : Segment) (tail : Tail segment)
-    (number : Nat) (key : Fin 16) (name : String) (lose := false) (prior : List Order := []) :
+    (number : Nat) (key : Fin 16) (name : String) (lose := false) (prior : List Fee := []) :
     IO (Tail segment) := do
   let gate ← authority book key
   unless gate.row.group == segment.lineage && gate.row.generation == segment.generation do
@@ -166,37 +166,37 @@ private def append (tape : Tape) (book : Directory 16) (segment : Segment) (tail
   offer tape book number key name
 
   let position := segment.address tail.writer.issued.length
-  let sale : Order := ⟨number, (key.val, name), position⟩
-  discard <| requireSome (record (prior ++ tail.writer.issued) sale) "duplicate order"
-  let (sent, frame) ← requireSome (tail.writer.append segment.writer sale) "append"
+  let charge : Fee := ⟨number, (key.val, name), position⟩
+  discard <| requireSome (record (prior ++ tail.writer.issued) charge) "duplicate request"
+  let (sent, frame) ← requireSome (tail.writer.append segment.writer charge) "append"
   let mut writer := sent
   let mut saved := tail.saved
 
   for copy in segment.copies do
-    let disk : Disk segment copy Order := { saved := saved copy }
+    let disk : Disk segment copy Fee := { saved := saved copy }
     let staged ← requireSome (disk.stage segment.writer frame) "gap"
     let flushed := staged.flush
     let before := saved
     saved := fun peer => if peer == copy then flushed.saved else before peer
-    tape.note s!"save {copy} {encode sale}"
+    tape.note s!"save {copy} {encode charge}"
 
     writer := writer.hear flushed.ack
     tape.note s!"ack {segment.lineage} {segment.generation} {copy} {flushed.ack.count}"
 
   unless position.offset < writer.committed do throw (IO.userError "behind")
-  tape.commit segment.lineage s!"issue {encode sale}"
-  tape.note s!"issue {encode sale}"
-  if lose then tape.note s!"lost {number}" else tape.note s!"reply {encode sale}" true
+  tape.commit segment.lineage s!"issue {encode charge}"
+  tape.note s!"issue {encode charge}"
+  if lose then tape.note s!"lost {number}" else tape.note s!"reply {encode charge}" true
   return ⟨writer, saved⟩
 
 private def closeTail (tape : Tape) (segment : Segment) (tail : Tail segment)
-    (responders : List Nat) : IO (Entry Order) := do
-  let intent := (Entry.active : Entry Order).apply segment segment .stop
+    (responders : List Nat) : IO (Entry Fee) := do
+  let intent := (Entry.active : Entry Fee).apply segment segment .stop
   tape.commit segment.lineage "stop"
   let mut reports := []
 
   for copy in responders do
-    let disk : Disk segment copy Order := { saved := tail.saved copy }
+    let disk : Disk segment copy Fee := { saved := tail.saved copy }
     let (closed, report) ← requireSome (disk.freeze segment) "fence"
     unless closed.recover.fenced do throw (IO.userError "lost fence")
     tape.note s!"fence {segment.lineage} {segment.generation} {copy} {report.records.length}"
@@ -241,8 +241,8 @@ private def recoverEdit (table : RangeMap 16) (entry : String) :
 
 /-- Read the new leader's seal and the directory group's intent. The
 first coordinator's pending changes are gone. -/
-private def reopen (tape : Tape) (table : RangeMap 16) (disk : List Order) :
-    IO (Entry Order × Directory 16 × Edit 16) := do
+private def reopen (tape : Tape) (table : RangeMap 16) (disk : List Fee) :
+    IO (Entry Fee × Directory 16 × Edit 16) := do
   let (prior, before) ← tape.request "read" 7
   let (next, journal) ← tape.request "crash" 7
   unless journal == before do throw (IO.userError "journal changed during election")
@@ -254,8 +254,8 @@ private def reopen (tape : Tape) (table : RangeMap 16) (disk : List Order) :
   let length ← requireSome count.toNat? "bad length"
   let records := disk.take length
   unless records.length == length &&
-      records.all (fun sale => journal.contains s!"issue {encode sale}") do
-    throw (IO.userError "missing sale")
+      records.all (fun charge => journal.contains s!"issue {encode charge}") do
+    throw (IO.userError "missing charge")
 
   let (_, directory) ← tape.request "read" 10
   let intent ← requireSome directory.getLast? "lost intent"
@@ -286,17 +286,17 @@ private def freeze (tape : Tape) (book : Directory 16) (edit : Edit 16) : IO (Di
 private def path (range : Range 16) (key : Fin 16) :=
   String.intercalate "," ((range.past.path key).map fun tip => s!"{tip.1}:{tip.2}")
 
-/-- A target stores the frozen order results before preparing. Group 10
-orders map commits. Every group keeps its own transaction vote. -/
+/-- A target stores the frozen request results before preparing. Group 10
+sequences map commits. Every group keeps its own transaction vote. -/
 private def handoff (tape : Tape) (book : Directory 16) (edit : Edit 16)
-    (ranges : List (Range 16)) (sales : List Order) : IO (Directory 16) := do
+    (ranges : List (Range 16)) (charges : List Fee) : IO (Directory 16) := do
   let operation := edit.operation
-  let bytes := (image sales).toUTF8.data.toList
+  let bytes := (image charges).toUTF8.data.toList
   let frozen ← requireSome (book.apply operation (.seal bytes)) "seal image"
   for target in edit.targets do
-    tape.commit target.group s!"image {image sales}"
+    tape.commit target.group s!"image {image charges}"
     let (_, journal) ← tape.request "read" target.group
-    unless (← restore journal) == sales do throw (IO.userError "bad copy")
+    unless (← restore journal) == charges do throw (IO.userError "bad copy")
 
   let verified ← requireSome (frozen.apply operation (.verify bytes)) "verify"
   let task ← requireSome (verified.lookup operation) "reservation"
@@ -324,7 +324,7 @@ private def handoff (tape : Tape) (book : Directory 16) (edit : Edit 16)
     tape.note s!"activate {operation} {key.val} {route gate.route} {path range key}"
   return active
 
-private def replayOld (tape : Tape) (book : Directory 16) (entry : Entry Order) : IO Unit := do
+private def replayOld (tape : Tape) (book : Directory 16) (entry : Entry Fee) : IO Unit := do
   let old := parent.route 90
   let left ← authority book 14
   let right ← authority book 1
@@ -355,8 +355,8 @@ private def compete (tape : Tape) : IO Slot := do
   tape.note "reserve 4 62 busy"
   return held
 
-private def repair (tape : Tape) (entry : Entry Order) (saved : Nat → List Order)
-    (extra : List Order) (slot : Slot) : IO (List Order) := do
+private def repair (tape : Tape) (entry : Entry Fee) (saved : Nat → List Fee)
+    (extra : List Fee) (slot : Slot) : IO (List Fee) := do
   let owner ← requireSome slot.owner "missing reservation"
   unless owner.operation == 61 && owner.spare == store 4 && owner.original.group == 7 do
     throw (IO.userError "wrong reservation")
@@ -369,7 +369,7 @@ private def repair (tape : Tape) (entry : Entry Order) (saved : Nat → List Ord
   let data ← requireSome (archive.fetch source) "source"
 
   -- D returns credit only after both records have reached disk.
-  let payloads := data.map fun sale => (encode sale).toUTF8.data.toList
+  let payloads := data.map fun charge => (encode charge).toUTF8.data.toList
   let feed := Stream.Feed.mk ⟨owner.operation, 1⟩ payloads
   let credit := Stream.Window.mk data.length (feed.bytes data.length)
   let mut stream : Stream.Flow := { edge := credit }
@@ -392,7 +392,7 @@ private def repair (tape : Tape) (entry : Entry Order) (saved : Nat → List Ord
   tape.note "erase 7 2 3"
   return data
 
-private def readList (tape : Tape) (reader log : Nat) (records : List Order) : IO Unit := do
+private def readList (tape : Tape) (reader log : Nat) (records : List Fee) : IO Unit := do
   tape.note s!"read {reader} {log} {image records}" true
 
 private def run (tape : Tape) : IO Unit := do
@@ -406,12 +406,16 @@ private def run (tape : Tape) : IO Unit := do
     tape.note s!"grant {key.val} {route gate.route}"
 
   tape.observe original
-  let ada ← append tape book original {} 41 14 "Steve"
-  let both ← append tape book original ada 42 1 "Shirley" true
+  -- Bob will get no reply from the first writer. The original two positions
+  -- must still work after both the split and the merge.
+  let alice ← append tape book original {} 41 14 "Steve"
+  let both ← append tape book original alice 42 1 "Shirley" true
 
   -- Only C sees the next frame. A and B will close the log at two.
-  let extra : Order := ⟨99, (1, "Moon"), original.address 2⟩
-  let disk : Disk original 3 Order := { saved := both.saved 3 }
+
+  -- Only disk 3 has this next record. The other two can seal without it.
+  let extra : Fee := ⟨99, (1, "Gale"), original.address 2⟩
+  let disk : Disk original 3 Fee := { saved := both.saved 3 }
   let (_, frame) ← requireSome (both.writer.append 1 extra) "pending append"
   let staged ← requireSome (disk.stage 1 frame) "extra record"
   tape.note "suffix 7 3 99"
@@ -438,13 +442,14 @@ private def run (tape : Tape) : IO Unit := do
   tape.note "call 42 1 Shirley" true
   let eastGate ← authority children 1
   let (_, transferred) ← tape.request "read" eastGate.row.group
-  let orders ← restore transferred
-  let .receipt result := retry orders (some 42) (1, "Shirley") | throw (IO.userError "retry")
-  let sale ← requireSome (orders.find? (·.position == result)) "sale"
-  tape.note s!"reply {encode sale}" true
+  -- Find the original position before allocating a slot on the new log.
+  let requests ← restore transferred
+  let .receipt result := retry requests (some 42) (1, "Shirley") | throw (IO.userError "retry")
+  let charge ← requireSome (requests.find? (·.position == result)) "charge"
+  tape.note s!"reply {encode charge}" true
   let spare ← repair tape entry both.saved staged.flush.saved slot
 
-  -- Neither child has a sale in its own log. Each still has a tail to
+  -- Neither child has a charge in its own log. Each still has a tail to
   -- seal. Follow the correct branch on each key when the ranges rejoin.
   let merge : Edit 16 := ⟨52, 1, [west, east], [joined]⟩
   let waiting ← freeze tape children merge
@@ -454,13 +459,13 @@ private def run (tape : Tape) : IO Unit := do
     discard <| closeTail tape segment {} [1, 2]
 
   let merged ← requireSome (left.merge right 13) "merge"
-  let active ← handoff tape waiting merge [merged] orders
+  let active ← handoff tape waiting merge [merged] requests
 
   let (_, snapshot) ← tape.request "snapshot" 13
   let recovered ← restore snapshot
   let reopened := restoreSegment joined merge.operation snapshot
   let finalSegment ← requireSome reopened "missing segment header"
-  unless recovered == orders && finalSegment == firstSegment joined do
+  unless recovered == requests && finalSegment == firstSegment joined do
     throw (IO.userError "incomplete snapshot")
 
   discard <| tape.request "heal" 8
@@ -468,14 +473,14 @@ private def run (tape : Tape) : IO Unit := do
   tape.note "resume 2"
 
   tape.observe finalSegment
-  let current ← append tape active finalSegment {} 43 14 "Luna" false recovered
+  let current ← append tape active finalSegment {} 43 14 "Glen" false recovered
 
   let (_, confirmed) ← tape.request "read" 13
-  let issues := current.writer.issued.map (fun sale => s!"issue {encode sale}")
+  let issues := current.writer.issued.map (fun charge => s!"issue {encode charge}")
   unless confirmed == snapshot ++ issues do
     throw (IO.userError "stale tail")
 
-  let latest : Disk finalSegment 4 Order := { saved := current.saved 4 }
+  let latest : Disk finalSegment 4 Fee := { saved := current.saved 4 }
   let fresh ← requireSome (latest.freshTail finalSegment .active current.writer) "stale"
   readList tape 1 7 (← requireSome (entry.readSeal (both.saved 1)) "old log")
   readList tape 2 7 (← requireSome (entry.readSeal spare) "repaired log")
@@ -485,21 +490,21 @@ private def recordRun (label directory : String) (exchange : Exchange) : IO Unit
   let root : System.FilePath := directory
   IO.FS.createDirAll root
   let operator ← IO.FS.Handle.mk (root / "operator.case") .write
-  let customer ← IO.FS.Handle.mk (root / "customer.case") .write
-  operator.putStrLn s!"shop2 {label} operator"
-  customer.putStrLn s!"shop2 {label} customer"
-  let tape := Tape.mk exchange operator customer (← IO.mkRef 0)
+  let caller ← IO.FS.Handle.mk (root / "caller.case") .write
+  operator.putStrLn s!"registry2 {label} operator"
+  caller.putStrLn s!"registry2 {label} caller"
+  let tape := Tape.mk exchange operator caller (← IO.mkRef 0)
   run tape
   tape.note "end" true
   operator.flush
-  customer.flush
+  caller.flush
   IO.println s!"{label}: {← tape.clock.get} events"
 
-end Shop
+end District
 
 def main (args : List String) : IO Unit := do
   match args with
-  | ["model", directory] => Shop.recordRun "model" directory (← Shop.model)
+  | ["model", directory] => District.recordRun "model" directory (← District.model)
   | label :: directory :: command :: arguments =>
     unless ["native", "java"].contains label do throw (IO.userError "unknown host")
     let child ← IO.Process.spawn {
@@ -510,7 +515,7 @@ def main (args : List String) : IO Unit := do
       return (← child.stdout.getLine).trimAsciiEnd.toString
 
     try
-      Shop.recordRun label directory request
+      District.recordRun label directory request
     finally
       child.stdin.putStrLn "end"
       child.stdin.flush

@@ -140,8 +140,8 @@ proof connects its rules to the caller's contract.
   `BPCon/History/Consensus.lean`. Each proof checks its own evidence.
   `HistoryTests.Consensus` rejects a second announcement, two winners
   and a name nobody proposed.
-- [Follow Bo's order](website/docs/storage/receipts.md) through a move.
-  `Specification/Storage.lean` names a sale by lineage and offset.
+- [Follow Bob's fee](website/docs/storage/receipts.md) through a move.
+  `Specification/Storage.lean` names a charge by lineage and offset.
   Keep `tests/simulation/storage/history.py` independent of the rules.
   `Sharding/Arc.lean` gives a cut to the second child. Check both ends
   in `HistoryTests.Sharding` and [split at zero](website/docs/storage/ring.md).

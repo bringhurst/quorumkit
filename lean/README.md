@@ -1,7 +1,8 @@
 # Where does a Lean definition go?
 
-A and B saved Steve at position 7. Bo saw Steve there in the committed
-log. Can Ada see Shirley at the same position after a new election?
+The north office and the front desk saved Steve at position 7. Bob
+saw Steve there in the committed log. Can Alice see Shirley at the
+same position after a new election?
 
 | Question | Module | Inputs |
 | --- | --- | --- |
@@ -23,7 +24,7 @@ which fields to put on disk.
 
 ## Specification: what can a caller observe?
 
-Line up Bo's list and Ada's. `PrefixAgreement` says one must be a
+Line up Bob's list and Alice's. `PrefixAgreement` says one must be a
 prefix of the other. `entries_agree` then rules out two names at
 position 7. The readers need only their lists to spot a violation.
 
@@ -32,9 +33,9 @@ and announcements. For [a register](QuorumKit/Specification/AtomicRegister.lean)
 use calls and replies. Keep vote counts, record formats and recovery
 steps out of the contract.
 
-For [storage](QuorumKit/Specification/Storage.lean), follow one order
+For [storage](QuorumKit/Specification/Storage.lean), follow one request
 through a change of owner. A retry can return the original receipt.
-The position on it names the same sale after the move.
+The position on it names the same charge after the move.
 
 ## What does a group own?
 
@@ -67,11 +68,11 @@ compare the announcements to correct learners with the proposals. Each
 `check_iff` proves both answers against the corresponding specification.
 Run `lake build HistoryTests.Readers` for examples without a protocol.
 
-[Run one shop](examples/storage/Shop.lean) with the model directory,
-C++ Raft groups or the Java simulator. [Replay its saved observations](examples/history_checks/Shop.lean)
-without a live group. `AppendReceipts` checks issue, seal, read and
-lineage evidence. `Ownership` checks all grants and accepted writes,
-including a move with no orders. Both proof paths use the contracts
+[Move a district](examples/storage/District.lean) with the model directory,
+C++ Raft groups or the Java simulator. [Replay its saved observations](examples/history_checks/Recordings.lean)
+without a live group. `AppendReceipts` checks each receipt against the
+saves, seal, reads and path through the logs. `Ownership` checks all
+grants and accepted writes, including a move with no requests. Both proof paths use the contracts
 in [Specification](QuorumKit/Specification/).
 
 Checker rules can import `Foundation` and other checker rules. Checker

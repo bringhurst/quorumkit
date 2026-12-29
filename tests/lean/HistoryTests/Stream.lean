@@ -54,11 +54,11 @@ example : openStream 1 false [source.id] ⟨43, 7⟩ = .error .missing := by rfl
 example : openStream 2 true [source.id] source.id = .error .duplicate := by rfl
 
 -- A reconnect with the same number and different bytes is a conflict.
-private def order : Sale Nat := ⟨42, 15, ⟨1, 3, 1⟩⟩
-#guard retry [order] none 15 == .unknown
-#guard retry [order] (some 42) 12 == .conflict
-#guard retry [order] (some 42) 15 == .receipt order.position
-#guard (record [order] { order with position.segment := 4 }).isNone
-#guard (record [order] { order with order := 43 }).isNone
+private def fee : Charge Nat := ⟨42, 15, ⟨1, 3, 1⟩⟩
+#guard retry [fee] none 15 == .unknown
+#guard retry [fee] (some 42) 12 == .conflict
+#guard retry [fee] (some 42) 15 == .receipt fee.position
+#guard (record [fee] { fee with position.segment := 4 }).isNone
+#guard (record [fee] { fee with request := 43 }).isNone
 
 end HistoryTests.Stream
