@@ -90,7 +90,15 @@ pub struct Request {
     pub ticket: Ticket,
 }
 
-/// One quorum read on the peer that issued it.
+/// One application read. Only the peer that started it can finish it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C)]
+pub struct QuorumRead {
+    instance: u64,
+    number: u64,
+}
+
+/// One membership read on the peer that issued it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(C)]
 pub struct MembershipRead {
@@ -377,7 +385,7 @@ impl<M: StateMachine> Peer<M> {
     }
 
     /// Propose up to 64 MiB in the observed term. Wait for application
-    /// before issuing a receipt. A proposal may commit after a timeout.
+    /// before replying. A proposal may commit after a timeout.
     pub fn propose(
         &mut self,
         now: Instant,
@@ -387,7 +395,21 @@ impl<M: StateMachine> Peer<M> {
         self.run(now, |handle, ms| handle.propose(ms, term, command))
     }
 
-    /// Ask a quorum who can vote. This replaces the previous read.
+    /// Ask for a fresh quorum after the caller requests a read. A successful
+    /// start replaces the previous application read and leaves membership
+    /// reads alone.
+    pub fn begin_read(&mut self, now: Instant, term: u64) -> Result<QuorumRead, PeerError> {
+        self.run(now, |handle, ms| handle.begin_read(ms, term))
+    }
+
+    /// Keep driving the peer on `None`. Success consumes the ticket and
+    /// borrows the applied state so the next event must wait for the reader.
+    pub fn check_read(&mut self, read: QuorumRead) -> Result<Option<&M>, PeerError> {
+        let ready = self.with_handle(|handle| handle.check_read(read))?;
+        Ok(ready.then_some(&self.state))
+    }
+
+    /// Ask a quorum who can vote. This replaces the previous membership read.
     pub fn read_membership(
         &mut self,
         now: Instant,
