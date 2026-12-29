@@ -57,7 +57,11 @@ static void SameNames(void) {
   bool isolated;
   assert(quorumkit_raft_timeline_isolated(clock, fees, "south", &isolated) == QUORUMKIT_RAFT_SIM_OK && isolated);
   assert(quorumkit_raft_timeline_isolated(clock, copies, "south", &isolated) == QUORUMKIT_RAFT_SIM_OK && !isolated);
+  // Only the payment belongs to this group. A cut decides its fate at delivery.
+  uint64_t packets;
+  assert(quorumkit_raft_timeline_in_flight(clock, fees, &packets) == QUORUMKIT_RAFT_SIM_OK && packets == 1);
   Expect(clock, 110, payment, true);
+  assert(quorumkit_raft_timeline_in_flight(clock, fees, &packets) == QUORUMKIT_RAFT_SIM_OK && packets == 0);
   Expect(clock, 110, timer, false);
 
   // Post overdue work while another event is ready. Time cannot go back.

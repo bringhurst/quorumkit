@@ -56,6 +56,11 @@ quorumkit_raft_sim_status quorumkit_raft_timeline_schedule(quorumkit_raft_timeli
 quorumkit_raft_sim_status quorumkit_raft_timeline_send(quorumkit_raft_timeline* clock, uint64_t group, const char* from,
                                                        const char* to, uint64_t* ticket);
 
+// Count packets queued in just this group, including any that a link
+// failure will drop on delivery. Timers and canceled packets do not count.
+quorumkit_raft_sim_status quorumkit_raft_timeline_in_flight(quorumkit_raft_timeline* clock, uint64_t group,
+                                                            uint64_t* packets);
+
 // Remove a pending timer or packet. EMPTY means the ticket is no longer queued.
 quorumkit_raft_sim_status quorumkit_raft_timeline_cancel(quorumkit_raft_timeline* clock, uint64_t ticket);
 
