@@ -30,7 +30,7 @@ import org.quorumkit.swim.Swim;
 final class ProbeLogTest {
   private static final Link AC = new Link(A, C);
   private static final Link BC = new Link(B, C);
-  private static final Swim SHOP = new Swim(3, 10, 90_000, 3, 4);
+  private static final Swim SETTINGS = new Swim(3, 10, 90_000, 3, 4);
   private static final Map<Long, String> HOSTS = Map.of(31L, "a", 12L, "b", 47L, "c");
 
   private final ProbeClock clock = new ProbeClock(new SimulatedNetwork());
@@ -46,7 +46,7 @@ final class ProbeLogTest {
 
   @Test
   void bNeedsItsOwnMiss() {
-    try (var probes = open(SHOP)) {
+    try (var probes = open(SETTINGS)) {
       assertTrue(log.snapshot(0).isEmpty());
       probes.cut(Set.of(AC, BC));
       probes.probe(A, C);
@@ -70,7 +70,7 @@ final class ProbeLogTest {
 
   @Test
   void aLateTimerCannotMakeARecentMiss() {
-    try (var probes = open(SHOP)) {
+    try (var probes = open(SETTINGS)) {
       probes.cut(Set.of(AC));
       probes.probe(A, C);
       probes.pause(A, 60_010);
@@ -125,7 +125,7 @@ final class ProbeLogTest {
 
   @Test
   void aRefutationBeatsTheMissStillOnItsWay() {
-    try (var probes = open(SHOP)) {
+    try (var probes = open(SETTINGS)) {
       probes.cut(Set.of(AC));
       probes.probe(A, C);
       clock.advance(10);
@@ -149,7 +149,7 @@ final class ProbeLogTest {
 
   @Test
   void onlyAHasHeardTheRefutation() {
-    try (var probes = open(SHOP)) {
+    try (var probes = open(SETTINGS)) {
       probes.cut(Set.of(AC, BC));
       probes.probe(A, C);
       probes.probe(B, C);
@@ -189,7 +189,7 @@ final class ProbeLogTest {
     next.put(47L, "c");
     next.put(12L, "b");
 
-    try (var probes = new ProbeNetwork(clock, List.of(A, B, C), SHOP, current::observe)) {
+    try (var probes = new ProbeNetwork(clock, List.of(A, B, C), SETTINGS, current::observe)) {
       probes.cut(Set.of(AC, new Link(B, A)));
       probes.probe(A, C);
       probes.probe(B, A);

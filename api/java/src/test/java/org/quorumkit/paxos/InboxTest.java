@@ -32,20 +32,20 @@ class InboxTest {
 
   @Test
   void oneVoterCanFillOnlyItsShareOfEachQueue() throws IOException {
-    var shop = Paxos.majority("月", 64);
+    var policy = Paxos.majority("鵝", 64);
     var now = new AtomicLong(100);
-    var inbox = new Inbox(shop, now::get);
-    try (var peer = shop.create(63, Journal.memory(), TILL)) {
+    var inbox = new Inbox(policy, now::get);
+    try (var peer = policy.create(63, Journal.memory(), TILL)) {
       var prepare = peer.prepare().outgoing().getFirst().bytes();
-      var order = new byte[] {1, 2};
+      var packet = new byte[] {1, 2};
       for (int i = 0; i < 512; i++) {
-        assertTrue(inbox.offer(63, order));
+        assertTrue(inbox.offer(63, packet));
       }
-      assertFalse(inbox.offer(63, order));
+      assertFalse(inbox.offer(63, packet));
       now.set(115);
-      assertFalse(inbox.offer(63, order));
-      assertTrue(inbox.offer(1, order));
-      order[0] = 0;
+      assertFalse(inbox.offer(63, packet));
+      assertTrue(inbox.offer(1, packet));
+      packet[0] = 0;
 
       assertTrue(inbox.offer(63, prepare));
       assertTrue(inbox.offer(63, prepare));
@@ -66,7 +66,7 @@ class InboxTest {
       assertArrayEquals(new byte[] {1, 2}, next(inbox).bytes);
       assertArrayEquals(prepare, next(inbox).bytes);
       assertEquals(Duration.ofNanos(35), inbox.status().slots().lastResume().orElseThrow());
-      assertTrue(inbox.offer(63, order));
+      assertTrue(inbox.offer(63, packet));
       assertTrue(inbox.offer(63, prepare));
 
       inbox.clear();
@@ -79,25 +79,25 @@ class InboxTest {
 
   @Test
   void bothQueuesStopAtTheirByteLimits() throws IOException {
-    var shop = Paxos.majority("moon", 64);
-    var inbox = new Inbox(shop, System::nanoTime);
+    var policy = Paxos.majority("file", 64);
+    var inbox = new Inbox(policy, System::nanoTime);
     // Pad packets to fill the queues. The driver will reject the padding on delivery.
-    var order = new byte[1024 * 1024];
-    Arrays.fill(order, (byte) 2);
+    var packet = new byte[1024 * 1024];
+    Arrays.fill(packet, (byte) 2);
     for (int i = 0; i < 16; i++) {
-      assertTrue(inbox.offer(1, order));
+      assertTrue(inbox.offer(1, packet));
     }
     assertFalse(inbox.offer(2, new byte[] {1}));
 
-    try (var a = shop.create(0, Journal.memory(), TILL)) {
+    try (var a = policy.create(0, Journal.memory(), TILL)) {
       var prepare = a.prepare().outgoing().getFirst().bytes();
-      var recovery = Arrays.copyOf(prepare, shop.packetLimit() / 63);
+      var recovery = Arrays.copyOf(prepare, policy.packetLimit() / 63);
       for (int sender = 1; sender <= 63; sender++) {
         assertTrue(inbox.offer(sender, recovery));
       }
       assertFalse(inbox.offer(1, recovery));
       assertEquals(63 * recovery.length, inbox.status().recovery().peakBytes());
-      assertEquals(16 * order.length, inbox.status().slots().peakBytes());
+      assertEquals(16 * packet.length, inbox.status().slots().peakBytes());
       assertEquals(1, inbox.status().recovery().refused());
       assertEquals(1, inbox.status().slots().refused());
     }
@@ -105,7 +105,7 @@ class InboxTest {
 
   @Test
   void aWindowOfRepliesFitsFromEveryOtherVoter() {
-    var inbox = new Inbox(Paxos.majority("moon", 64), System::nanoTime);
+    var inbox = new Inbox(Paxos.majority("file", 64), System::nanoTime);
     for (int sender = 1; sender <= 63; sender++) {
       for (int i = 0; i < 256; i++) {
         assertTrue(inbox.offer(sender, new byte[0]));
@@ -119,15 +119,15 @@ class InboxTest {
 
   @Test
   void followOneCheckpointThroughBothQueues() throws IOException {
-    followCheckpoint(Paxos.majority("月", 2));
-    followCheckpoint(new VotingSets("月", 2, List.of(3L), List.of(3L)));
+    followCheckpoint(Paxos.majority("鵝", 2));
+    followCheckpoint(new VotingSets("鵝", 2, List.of(3L), List.of(3L)));
   }
 
   private static void followCheckpoint(PaxosGroup group) throws IOException {
-    var shop = group.withCheckpoints("売上/1");
-    var inbox = new Inbox(shop, System::nanoTime);
-    try (var a = shop.create(0, Journal.memory(), TILL);
-        var b = shop.create(1, Journal.memory(), TILL)) {
+    var policy = group.withCheckpoints("名簿/1");
+    var inbox = new Inbox(policy, System::nanoTime);
+    try (var a = policy.create(0, Journal.memory(), TILL);
+        var b = policy.create(1, Journal.memory(), TILL)) {
       var promise = b.receive(0, deliver(inbox, 0, a.prepare(), InboxStatus::recovery));
       a.receive(1, deliver(inbox, 1, promise, InboxStatus::recovery));
 

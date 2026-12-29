@@ -14,8 +14,9 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.StateMachine;
 
-/// Can the next leader tell whether the shop sold Steve? A promise names the saved till and every
-/// vote above it. The leader recovers the till and fills gaps before assigning new orders.
+/// Can the ferry office recover Steve after a crash? A promise reports the checkpoint cut and every
+/// vote above it. A new leader catches up to the greatest cut and fills the gaps before assigning
+/// new slots.
 ///
 /// One platform thread owns this peer. Each call finishes its writes and applies any newly learned
 /// prefix before returning packets to the host. Keep callbacks out of the replica until the call
@@ -144,7 +145,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
     return status.cut();
   }
 
-  /// Start a fresh ballot. Wait for [Status.Phase#LEADER] before submitting an order.
+  /// Start a fresh ballot. Wait for [Status.Phase#LEADER] before submitting a command.
   ///
   /// @return packets and any results recovered in this step
   /// @throws LimitException if no higher local ballot remains
@@ -155,9 +156,9 @@ public final class Replica<S, C, R> implements AutoCloseable {
 
   /// Assign the next slot. A receipt requires a matching command in [Step#applied].
   ///
-  /// @param command order to replicate
+  /// @param command value to replicate
   /// @return the assigned slot, outgoing packets and any newly applied commands
-  /// @throws IllegalArgumentException if the order exceeds [Paxos#MAX_COMMAND_BYTES]
+  /// @throws IllegalArgumentException if the command exceeds [Paxos#MAX_COMMAND_BYTES]
   /// @throws LimitException if the live window is full or the leader has used [Long#MAX_VALUE]
   /// @throws IllegalStateException if this peer has no prepared ballot
   /// @throws IOException if the local vote could not be saved
@@ -179,7 +180,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   }
 
   /// Start a fresh read on a prepared leader. Save [Step#startedRead] and handle every packet and
-  /// applied order. A single voter can apply the marker in this step. A later leader can also
+  /// applied command. A single voter can apply the marker in this step. A later leader can also
   /// recover it. Use [#readThrough] to check the exact ticket before answering the caller.
   ///
   /// @return the new ticket and the results of this step
@@ -195,7 +196,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   }
 
   /// Capture the current state once this learner has applied the exact marker. The result covers
-  /// every order completed before the ticket was issued. Start a new barrier after each new read
+  /// every command completed before the ticket was issued. Start a new barrier after each new read
   /// request. A ticket from a previous request can give a stale answer.
   ///
   /// @param ticket marker issued for the pending read
@@ -216,7 +217,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   ///
   /// @param sender authenticated source peer number
   /// @param packet bytes from [Step.Packet#bytes]
-  /// @return outgoing replies and any orders now ready in slot order
+  /// @return outgoing replies and any commands now ready in slot order
   /// @throws IOException if the reply required a write that failed
   public Step<C, R> receive(int sender, byte[] packet) throws IOException {
     checkOpen();
@@ -266,7 +267,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
     checkOpen();
     running = true;
     try {
-      // A codec or size check can reject an order before the driver sees it.
+      // A codec or size check can reject a command before the driver sees it.
       var bytes = request.get();
       return admitted(operation, sender, bytes);
     } finally {
@@ -287,8 +288,8 @@ public final class Replica<S, C, R> implements AutoCloseable {
     };
   }
 
-  // A takeover can save a promise and reissue old orders in one step. Finish both writes before
-  // restoring the till, applying orders or handing packets to the caller.
+  // A takeover can save a promise and reissue old commands in one step. Finish both writes before
+  // restoring state, applying commands or handing packets to the caller.
   private static void publish(Journal store, ByteBuffer reply) throws IOException {
     int count = reply.getInt();
     if (count == 0) {
@@ -339,7 +340,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
         long position = reply.getLong();
         switch (reply.get()) {
           case 0 -> {
-            /* A hole has no effect on the till. */
+            /* A hole has no effect on the application state. */
           }
           case 1 -> {
             C command = machine.commands().decode(bytes(reply));
@@ -365,7 +366,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   }
 
   // A transferred checkpoint can unlock decisions waiting behind the gap.
-  // Restore the till before handing the first of those orders to the machine.
+  // Restore the checkpoint before handing the first of those commands to the machine.
   private void restore(ByteBuffer reply) {
     if (group.checkpointFormat().isPresent() && reply.get() != 0) {
       state = machine.snapshots().orElseThrow().decode(bytes(reply));

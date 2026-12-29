@@ -152,7 +152,7 @@ class VerifierTest {
 
   @Test
   void fullCommandAndUnsignedNumbers() throws Exception {
-    var drawing = new Drawing("月".repeat(85), -1, BOOK.voters(), Long.MIN_VALUE);
+    var drawing = new Drawing("鵝".repeat(85), -1, BOOK.voters(), Long.MIN_VALUE);
     var name = "s".repeat(1024);
     var receipt = new Certificate(signed(drawing, 2, -1, name.getBytes(UTF_8), 0, 2, 3));
     var decision = NAMES.verify(drawing, receipt);

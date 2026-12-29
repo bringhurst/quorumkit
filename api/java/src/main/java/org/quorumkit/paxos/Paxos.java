@@ -3,8 +3,8 @@ package org.quorumkit.paxos;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
-/// How many replies does the cashier need? With five peers, four promises let a leader choose each
-/// order with two votes. Every set of four includes someone from any pair of voters. See
+/// How many replies does the leader need? With five peers, four promises let a leader choose each
+/// command with two votes. Every set of four includes someone from any pair of voters. See
 /// [VotingSets] for groups that need particular voters to answer.
 ///
 /// @param group unique name for this fixed group and log
@@ -16,7 +16,7 @@ import org.jspecify.annotations.NullMarked;
 public record Paxos(
     String group, int size, int prepareCount, int acceptCount, Optional<String> checkpointFormat)
     implements PaxosGroup {
-  /// Maximum encoded size of one order in bytes.
+  /// Maximum encoded size of one command in bytes.
   public static final int MAX_COMMAND_BYTES = 1024;
 
   /// Maximum encoded size of the application state and all its receipts in bytes.

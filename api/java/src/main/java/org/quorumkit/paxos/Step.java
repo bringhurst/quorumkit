@@ -65,14 +65,14 @@ public record Step<C, R>(
     this(submittedSlot, outgoing, applied, /* more= */ false);
   }
 
-  /// One order and its receipt. A slot assignment can survive in a caller's memory after another
-  /// leader chooses a different command. Match the order number too.
+  /// One command and its receipt. A slot assignment can survive in a caller's memory after another
+  /// leader chooses a different command. Match the request number too.
   ///
   /// @param <C> command type
   /// @param <R> receipt type
   /// @param slot position in the chosen log
-  /// @param command order chosen in that slot
-  /// @param result application result for that order
+  /// @param command value chosen in that slot
+  /// @param result application result for that command
   public record Applied<C, R>(long slot, C command, R result) {}
 
   /// One message for the host to deliver.

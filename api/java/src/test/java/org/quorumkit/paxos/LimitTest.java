@@ -18,16 +18,16 @@ import org.quorumkit.registry.RegistryNetwork;
 @NullMarked
 class LimitTest {
   private static final StateMachine<String, String, String> NAMES =
-      StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name);
+      StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name);
 
-  // Start one ballot or slot from exhaustion. Write the base independently of the driver.
+  // Start one ballot or slot from exhaustion. Build the base without the driver.
   private static Journal.Storage base(long promise, long cut, boolean lastVote) throws IOException {
     var record = ByteBuffer.allocate(160);
-    record.putInt(10).put("PaxosDisk2".getBytes(UTF_8)).putInt(4).put("moon".getBytes(UTF_8));
+    record.putInt(10).put("PaxosDisk2".getBytes(UTF_8)).putInt(4).put("file".getBytes(UTF_8));
     record.putLong(1).putLong(1).putLong(1).putLong(0);
 
     var format = (cut == 0 ? "" : "name/1").getBytes(UTF_8);
-    var state = (cut == 0 ? "" : "Ada").getBytes(UTF_8);
+    var state = (cut == 0 ? "" : "Alice").getBytes(UTF_8);
     record.putInt(format.length).put(format).putLong(1).putLong(promise).putLong(cut);
     record.putInt(state.length).put(state).putInt(lastVote ? 1 : 0);
     if (lastVote) {
@@ -45,7 +45,7 @@ class LimitTest {
   }
 
   @Test
-  void aManagedRefusalLeavesTheCashierOpen() throws IOException {
+  void aManagedRefusalLeavesTheVoterOpen() throws IOException {
     var network = new RegistryNetwork();
 
     for (var limit : Limit.values()) {
@@ -54,7 +54,7 @@ class LimitTest {
               ? base(-1L, 0, /* lastVote= */ false)
               : base(1, 0, /* lastVote= */ true);
 
-      try (var peer = Paxos.majority("moon", 1).reopenClient(0, disk, NAMES, network)) {
+      try (var peer = Paxos.majority("file", 1).reopenClient(0, disk, NAMES, network)) {
         assertEquals(limit, assertThrows(LimitException.class, () -> peer.submit("Steve")).limit());
         assertEquals(limit, assertThrows(LimitException.class, peer::readWithQuorum).limit());
       }
@@ -62,10 +62,10 @@ class LimitTest {
   }
 
   @Test
-  void spendTheLastBallotAndKeepSelling() throws IOException {
+  void spendTheLastBallotAndKeepVoting() throws IOException {
     var disk = base(-2L, 0, /* lastVote= */ false);
 
-    try (var peer = Paxos.majority("moon", 1).reopen(0, disk, NAMES)) {
+    try (var peer = Paxos.majority("file", 1).reopen(0, disk, NAMES)) {
       peer.prepare();
       assertEquals("18446744073709551615", Long.toUnsignedString(peer.status().ballot()));
       var before = disk.load().orElseThrow();
@@ -77,34 +77,34 @@ class LimitTest {
 
   @Test
   void theLastSlotFitsOnAReadTicket() throws IOException {
-    var shop = Paxos.majority("moon", 1).withCheckpoints("name/1");
+    var group = Paxos.majority("file", 1).withCheckpoints("name/1");
     var names = NAMES.snapshotsWith(Codec.utf8());
     var disk = base(4, Long.MAX_VALUE - 2, /* lastVote= */ false);
-    try (var peer = shop.reopen(0, disk, names)) {
-      assertEquals("Ada", peer.readLocal());
+    try (var peer = group.reopen(0, disk, names)) {
+      assertEquals("Alice", peer.readLocal());
       peer.prepare();
-      assertEquals(Long.MAX_VALUE - 1, peer.submit("Bo").submittedSlot());
+      assertEquals(Long.MAX_VALUE - 1, peer.submit("Bob").submittedSlot());
       var ticket = peer.beginReadBarrier().startedRead().orElseThrow();
       assertEquals(Long.MAX_VALUE, ticket.slot());
-      assertEquals("Bo", peer.readThrough(ticket).orElseThrow().state());
+      assertEquals("Bob", peer.readThrough(ticket).orElseThrow().state());
       assertEquals(Long.MAX_VALUE, peer.saveCheckpoint());
     }
 
-    try (var back = shop.reopen(0, disk, names)) {
+    try (var back = group.reopen(0, disk, names)) {
       back.prepare();
       assertEquals(Limit.SLOTS, assertThrows(LimitException.class, back::beginReadBarrier).limit());
       assertEquals(Long.MAX_VALUE, back.status().cut());
-      assertEquals("Bo", back.readLocal());
+      assertEquals("Bob", back.readLocal());
     }
     var outside = base(4, Long.MIN_VALUE, /* lastVote= */ false);
-    assertThrows(IllegalStateException.class, () -> shop.reopen(0, outside, names));
+    assertThrows(IllegalStateException.class, () -> group.reopen(0, outside, names));
   }
 
   @Test
-  void aFullLogCanStillServeTheLastOrder() throws IOException {
+  void aFullLogCanStillServeTheLastCommand() throws IOException {
     var disk = base(1, 0, /* lastVote= */ true);
 
-    try (var peer = Paxos.majority("moon", 1).reopen(0, disk, NAMES)) {
+    try (var peer = Paxos.majority("file", 1).reopen(0, disk, NAMES)) {
       assertEquals(65536, peer.prepare().applied().getFirst().slot());
       var before = disk.load().orElseThrow();
       var refused = assertThrows(LimitException.class, () -> peer.submit("Steve"));

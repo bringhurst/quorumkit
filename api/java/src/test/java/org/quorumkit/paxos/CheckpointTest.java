@@ -20,7 +20,7 @@ import org.quorumkit.machine.StateMachine;
 // new owner run? Replaying both would put seventeen dollars in the drawer.
 @NullMarked
 class CheckpointTest {
-  private static final Paxos SHOP = Paxos.majority("club", 1).withCheckpoints("sum/1");
+  private static final Paxos FEES = Paxos.majority("fees", 1).withCheckpoints("sum/1");
   private static final StateMachine<Long, Long, Long> SUM =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
   private static final StateMachine<Long, Long, Long> TILL = SUM.snapshotsWith(Codec.int64());
@@ -29,7 +29,7 @@ class CheckpointTest {
   void replayOnlyTheVotesAboveTheCut(@TempDir Path home) throws IOException {
     var disk = Journal.directory(home);
     var head = home.resolve("current");
-    try (var a = SHOP.create(0, disk, TILL)) {
+    try (var a = FEES.create(0, disk, TILL)) {
       assertEquals(0, a.saveCheckpoint());
       a.prepare();
       a.submit(7L);
@@ -43,7 +43,7 @@ class CheckpointTest {
       assertEquals(3, a.submit(3L).submittedSlot());
     }
 
-    try (var back = SHOP.reopen(0, disk, TILL)) {
+    try (var back = FEES.reopen(0, disk, TILL)) {
       assertEquals(7L, back.readLocal());
       assertEquals(2, back.status().cut());
       assertEquals(2, back.status().delivered());
@@ -55,58 +55,58 @@ class CheckpointTest {
 
   @Test
   void aRestartedFollowerCanAskForTheTillAndThenTheSuffix() throws IOException {
-    var club = Paxos.majority("club", 3).withCheckpoints("sum/1");
-    try (var shop = new Simulation<>(club, 42, TILL)) {
-      shop.prepare(0);
-      shop.drain();
-      shop.submit(0, 7L);
-      shop.drain();
-      var read = shop.beginReadBarrier(0);
-      shop.drain();
-      assertEquals(2, shop.saveCheckpoint(0));
-      shop.submit(0, 3L);
-      shop.drain();
-      assertEquals(10L, shop.readLocal(2));
+    var fees = Paxos.majority("fees", 3).withCheckpoints("sum/1");
+    try (var desks = new Simulation<>(fees, 42, TILL)) {
+      desks.prepare(0);
+      desks.drain();
+      desks.submit(0, 7L);
+      desks.drain();
+      var read = desks.beginReadBarrier(0);
+      desks.drain();
+      assertEquals(2, desks.saveCheckpoint(0));
+      desks.submit(0, 3L);
+      desks.drain();
+      assertEquals(10L, desks.readLocal(2));
 
-      shop.crash(2);
-      shop.restart(2);
-      assertEquals(0L, shop.readLocal(2));
-      long promise = shop.status(2).promised();
-      shop.catchUp(2, 0);
-      assertTrue(shop.deliverNext()); // C asks for slot one.
-      assertTrue(shop.deliverNext()); // A offers its checkpoint.
-      assertTrue(shop.deliverNext()); // C asks for the first page.
-      shop.dropNext();
-      assertEquals(0, shop.status(2).cut());
+      desks.crash(2);
+      desks.restart(2);
+      assertEquals(0L, desks.readLocal(2));
+      long promise = desks.status(2).promised();
+      desks.catchUp(2, 0);
+      assertTrue(desks.deliverNext()); // C asks for slot one.
+      assertTrue(desks.deliverNext()); // A offers its checkpoint.
+      assertTrue(desks.deliverNext()); // C asks for the first page.
+      desks.dropNext();
+      assertEquals(0, desks.status(2).cut());
 
-      shop.retry(2);
-      shop.drain();
-      assertEquals(7L, shop.readLocal(2));
-      assertTrue(shop.applied(2).isEmpty());
-      assertTrue(shop.readThrough(2, read).isEmpty());
-      assertEquals(new Status(Status.Phase.FOLLOWER, 0, promise, 2, 2), shop.status(2));
+      desks.retry(2);
+      desks.drain();
+      assertEquals(7L, desks.readLocal(2));
+      assertTrue(desks.applied(2).isEmpty());
+      assertTrue(desks.readThrough(2, read).isEmpty());
+      assertEquals(new Status(Status.Phase.FOLLOWER, 0, promise, 2, 2), desks.status(2));
 
-      shop.catchUp(2, 0);
-      shop.duplicateNext();
-      shop.drain();
-      assertEquals(List.of(new Step.Applied<>(3, 3L, 10L)), shop.applied(2));
-      assertEquals(10L, shop.readLocal(2));
-      assertEquals(4, shop.submit(0, 1L));
+      desks.catchUp(2, 0);
+      desks.duplicateNext();
+      desks.drain();
+      assertEquals(List.of(new Step.Applied<>(3, 3L, 10L)), desks.applied(2));
+      assertEquals(10L, desks.readLocal(2));
+      assertEquals(4, desks.submit(0, 1L));
     }
   }
 
   @Test
   void rejectTheWrongFormatBeforeRunningTheMachine() throws IOException {
     var disk = Journal.memory();
-    var full = Paxos.majority("club", 1);
-    for (var name : List.of(" ", "星".repeat(86))) {
+    var full = Paxos.majority("fees", 1);
+    for (var name : List.of(" ", "羽".repeat(86))) {
       assertThrows(
-          IllegalArgumentException.class, () -> new Paxos("club", 1, 1, 1, Optional.of(name)));
+          IllegalArgumentException.class, () -> new Paxos("fees", 1, 1, 1, Optional.of(name)));
     }
-    assertThrows(IllegalArgumentException.class, () -> SHOP.create(0, disk, SUM));
+    assertThrows(IllegalArgumentException.class, () -> FEES.create(0, disk, SUM));
     assertTrue(disk.load().isEmpty());
 
-    try (var a = SHOP.create(0, disk, TILL)) {
+    try (var a = FEES.create(0, disk, TILL)) {
       a.prepare();
       a.submit(7L);
       a.saveCheckpoint();
@@ -122,7 +122,7 @@ class CheckpointTest {
   @Test
   void failedDecodingReleasesTheStore() throws IOException {
     var disk = Journal.memory();
-    try (var a = SHOP.create(0, disk, TILL)) {
+    try (var a = FEES.create(0, disk, TILL)) {
       a.prepare();
       a.submit(7L);
       a.saveCheckpoint();
@@ -135,8 +135,8 @@ class CheckpointTest {
                 bytes -> {
                   throw new IllegalArgumentException("Cannot restore the till");
                 }));
-    assertThrows(IllegalArgumentException.class, () -> SHOP.reopen(0, disk, broken));
-    try (var a = SHOP.reopen(0, disk, TILL)) {
+    assertThrows(IllegalArgumentException.class, () -> FEES.reopen(0, disk, broken));
+    try (var a = FEES.reopen(0, disk, TILL)) {
       assertEquals(7L, a.readLocal());
     }
   }
@@ -147,7 +147,7 @@ class CheckpointTest {
     var large =
         SUM.snapshotsWith(
             Codec.of(state -> new byte[Paxos.MAX_STATE_BYTES + 1], Codec.int64()::decode));
-    try (var a = SHOP.create(0, disk, large)) {
+    try (var a = FEES.create(0, disk, large)) {
       a.prepare();
       a.submit(7L);
       var before = disk.load().orElseThrow();
@@ -182,7 +182,7 @@ class CheckpointTest {
             }
           };
 
-      try (var a = SHOP.create(0, failing, TILL)) {
+      try (var a = FEES.create(0, failing, TILL)) {
         a.prepare();
         a.submit(7L);
         failing.unplug = true;
@@ -190,7 +190,7 @@ class CheckpointTest {
         assertThrows(StoppedException.class, a::readLocal);
       }
 
-      try (var back = SHOP.reopen(0, disk, TILL)) {
+      try (var back = FEES.reopen(0, disk, TILL)) {
         assertEquals(published ? 1 : 0, back.status().cut());
         assertEquals(published ? 0 : 1, back.prepare().applied().size());
         assertEquals(7L, back.readLocal());

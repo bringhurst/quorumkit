@@ -2,7 +2,7 @@ package org.quorumkit.paxos;
 
 import org.jspecify.annotations.NullMarked;
 
-/// The peer has applied the requested marker and possibly more orders in the same prefix.
+/// The peer has applied the requested marker and possibly more commands in the same prefix.
 ///
 /// @param <S> application state
 /// @param barrier ticket that won its slot

@@ -6,8 +6,8 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.transport.Transport;
 
-/// Can two cashiers settle an order? [Paxos] counts the replies. [VotingSets] checks who answered.
-/// Both policies run the same log. Give every voter the same fixed policy and group name.
+/// Can two desks decide a slot? [Paxos] counts the replies. [VotingSets] checks who answered. Both
+/// policies run the same log. Give every voter the same fixed policy and group name.
 @NullMarked
 public sealed interface PaxosGroup permits Paxos, VotingSets {
   /// {@return the unique name for this fixed group and log}
@@ -56,8 +56,8 @@ public sealed interface PaxosGroup permits Paxos, VotingSets {
     return Service.start(this, peer, machine, transport, rule -> create(peer, store, rule));
   }
 
-  /// Restart a managed peer with its original disk. A takeover can recover a sale whose receipt was
-  /// lost before the restart.
+  /// Restart a managed peer with its original disk. A takeover can recover a command whose receipt
+  /// was lost before the restart.
   ///
   /// @param <S> application state
   /// @param <C> command type

@@ -54,74 +54,74 @@ class ReadTest {
 
   @Test
   void aStaleLeaderCanAssignAReadSlotItAlreadyLost() throws IOException {
-    try (var shop = new Simulation<>(Paxos.majority("till", 3), 42, TOTAL)) {
-      shop.prepare(0);
-      shop.drain();
-      shop.isolate(0);
-      shop.prepare(2);
-      shop.drain();
-      assertEquals(1, shop.submit(2, 5L));
-      shop.drain();
+    try (var desks = new Simulation<>(Paxos.majority("till", 3), 42, TOTAL)) {
+      desks.prepare(0);
+      desks.drain();
+      desks.isolate(0);
+      desks.prepare(2);
+      desks.drain();
+      assertEquals(1, desks.submit(2, 5L));
+      desks.drain();
 
-      assertEquals(0L, shop.readLocal(0));
-      var lost = shop.beginReadBarrier(0);
+      assertEquals(0L, desks.readLocal(0));
+      var lost = desks.beginReadBarrier(0);
       assertEquals(1, lost.slot());
-      shop.drain();
-      assertTrue(shop.readThrough(0, lost).isEmpty());
-      shop.healNetwork();
-      shop.retry(2);
-      shop.drain();
-      assertEquals(5L, shop.readLocal(0));
-      assertTrue(shop.readThrough(0, lost).isEmpty());
-      assertThrows(IllegalStateException.class, () -> shop.beginReadBarrier(0));
+      desks.drain();
+      assertTrue(desks.readThrough(0, lost).isEmpty());
+      desks.healNetwork();
+      desks.retry(2);
+      desks.drain();
+      assertEquals(5L, desks.readLocal(0));
+      assertTrue(desks.readThrough(0, lost).isEmpty());
+      assertThrows(IllegalStateException.class, () -> desks.beginReadBarrier(0));
 
-      var fresh = shop.beginReadBarrier(2);
-      shop.drain();
-      assertEquals(5L, shop.readThrough(2, fresh).orElseThrow().state());
+      var fresh = desks.beginReadBarrier(2);
+      desks.drain();
+      assertEquals(5L, desks.readThrough(2, fresh).orElseThrow().state());
     }
   }
 
   @Test
   void losingTheSlotToAnotherReadCannotFinishTheFirst() throws IOException {
-    try (var shop = new Simulation<>(Paxos.majority("till", 3), 21, TOTAL)) {
-      shop.prepare(0);
-      shop.drain();
-      var lost = shop.beginReadBarrier(0);
-      shop.dropNext();
-      shop.dropNext();
-      shop.prepare(1);
-      shop.isolate(0);
-      shop.drain();
-      var other = shop.beginReadBarrier(1);
+    try (var desks = new Simulation<>(Paxos.majority("till", 3), 21, TOTAL)) {
+      desks.prepare(0);
+      desks.drain();
+      var lost = desks.beginReadBarrier(0);
+      desks.dropNext();
+      desks.dropNext();
+      desks.prepare(1);
+      desks.isolate(0);
+      desks.drain();
+      var other = desks.beginReadBarrier(1);
       assertEquals(lost.slot(), other.slot());
       assertNotEquals(lost, other);
-      shop.duplicateNext();
-      shop.drain();
-      shop.healNetwork();
-      shop.retry(1);
-      shop.drain();
-      assertTrue(shop.readThrough(0, lost).isEmpty());
-      assertEquals(0L, shop.readThrough(0, other).orElseThrow().state());
+      desks.duplicateNext();
+      desks.drain();
+      desks.healNetwork();
+      desks.retry(1);
+      desks.drain();
+      assertTrue(desks.readThrough(0, lost).isEmpty());
+      assertEquals(0L, desks.readThrough(0, other).orElseThrow().state());
     }
   }
 
   @Test
   void aHigherBallotCanFinishAnEarlierRead() throws IOException {
     for (var group : List.of(Paxos.majority("till", 3), new Paxos("till", 5, 4, 2))) {
-      try (var shop = new Simulation<>(group, 7, TOTAL)) {
-        shop.prepare(0);
-        shop.drain();
-        shop.submit(0, 7L);
-        shop.drain();
-        var read = shop.beginReadBarrier(0);
-        assertTrue(shop.deliverNext());
-        assertTrue(shop.readThrough(0, read).isEmpty());
-        shop.crash(0);
+      try (var desks = new Simulation<>(group, 7, TOTAL)) {
+        desks.prepare(0);
+        desks.drain();
+        desks.submit(0, 7L);
+        desks.drain();
+        var read = desks.beginReadBarrier(0);
+        assertTrue(desks.deliverNext());
+        assertTrue(desks.readThrough(0, read).isEmpty());
+        desks.crash(0);
 
-        shop.prepare(2);
-        shop.drain();
-        assertEquals(new ReadResult<>(read, 2, 7L), shop.readThrough(2, read).orElseThrow());
-        assertEquals(1, shop.applied(2).size());
+        desks.prepare(2);
+        desks.drain();
+        assertEquals(new ReadResult<>(read, 2, 7L), desks.readThrough(2, read).orElseThrow());
+        assertEquals(1, desks.applied(2).size());
       }
     }
   }

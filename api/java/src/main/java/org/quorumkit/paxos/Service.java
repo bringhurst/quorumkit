@@ -16,9 +16,9 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.transport.Transport;
 
-/// Can Ada cancel while a cashier is taking over? A prepare can recover earlier orders. Ada's
+/// Can Alice cancel while the ferry office takes over? A prepare can recover old commands. Her
 /// command first enters the log at submit. Take the same lock for admission and withdrawal, then
-/// let go before the first disk write. A slow disk must leave Ada free to stop waiting.
+/// let go before the first disk write. A slow disk must leave Alice free to stop waiting.
 @NullMarked
 final class Service<S, R> {
   private static final long RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
@@ -32,7 +32,7 @@ final class Service<S, R> {
   record Answer<S, R>(S state, Optional<R> result) {}
 
   private static final class Call<S, R> {
-    final Optional<byte[]> order;
+    final Optional<byte[]> command;
     final long deadline;
     final CompletableFuture<Answer<S, R>> reply = new CompletableFuture<>();
     boolean admitted;
@@ -44,8 +44,8 @@ final class Service<S, R> {
     long slot;
     Optional<ReadBarrier> ticket = Optional.empty();
 
-    Call(Optional<byte[]> order, long deadline) {
-      this.order = order;
+    Call(Optional<byte[]> command, long deadline) {
+      this.command = command;
       this.deadline = deadline;
     }
   }
@@ -85,7 +85,7 @@ final class Service<S, R> {
       throw new IllegalArgumentException("Peer outside the Paxos group");
     }
 
-    // Keep the original bytes to match an applied order, even if the decoder reuses its input.
+    // Keep the original bytes to match an applied command, even if the decoder reuses its input.
     var rule =
         StateMachine.returningCustomResult(
             machine.initialState(),
@@ -269,8 +269,8 @@ final class Service<S, R> {
   private void issue(Replica<S, byte[], R> replica, Call<S, R> call) throws IOException {
     Step<byte[], R> step;
     try {
-      if (call.order.isPresent()) {
-        step = replica.submit(call.order.orElseThrow());
+      if (call.command.isPresent()) {
+        step = replica.submit(call.command.orElseThrow());
         call.slot = step.submittedSlot();
       } else {
         step = replica.beginReadBarrier();
@@ -319,21 +319,21 @@ final class Service<S, R> {
 
     for (var applied : step.applied()) {
       if (applied.slot() == call.slot
-          && Arrays.equals(applied.command(), call.order.orElseThrow())) {
+          && Arrays.equals(applied.command(), call.command.orElseThrow())) {
         finish(call, new Answer<>(replica.readLocal(), Optional.of(applied.result())));
         return;
       }
     }
   }
 
-  Answer<S, R> call(Optional<byte[]> order, long deadline)
+  Answer<S, R> call(Optional<byte[]> command, long deadline)
       throws IOException, TimeoutException, InterruptedException {
     checkBlocking();
     if (Thread.currentThread().isInterrupted()) {
       throw new InterruptedException("Interrupted before admission");
     }
 
-    var call = new Call<S, R>(order, deadline);
+    var call = new Call<S, R>(command, deadline);
     enqueue(call);
 
     try {
@@ -393,7 +393,7 @@ final class Service<S, R> {
     if (pending == call) {
       pending = null;
     }
-    return call.admitted && call.order.isPresent();
+    return call.admitted && call.command.isPresent();
   }
 
   private synchronized void finish(Call<S, R> call, Answer<S, R> answer) {

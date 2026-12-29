@@ -11,9 +11,9 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.PacketSchedule;
 import org.quorumkit.machine.StateMachine;
 
-/// Can a new cashier recover an order before anyone gets a receipt? Prepare peer 0, drain the
-/// network and submit an order. Deliver one accept in a group of three, then crash peer 0. Two
-/// disks have the order. Ask the next leader to find it.
+/// Can a new leader recover a command before anyone gets a receipt? Prepare peer 0, drain the
+/// network and submit a command. Deliver one accept in a group of three, then crash peer 0. Two
+/// disks have the command. Ask the next leader to find it.
 ///
 /// One platform thread runs the real peers. The seed determines virtual packet delays. Your calls
 /// determine elections, retries, partitions and crashes. Keep the workload, driver version and
@@ -70,10 +70,10 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     record(peer, replica.prepare());
   }
 
-  /// Submit without delivering any packets. Match the order to a result in [#applied].
+  /// Submit without delivering any packets. Match the command to a result in [#applied].
   ///
   /// @param peer prepared leader
-  /// @param command order to replicate
+  /// @param command value to replicate
   /// @return assigned slot
   /// @throws IOException if the leader cannot save its vote
   public long submit(int peer, C command) throws IOException {
@@ -255,7 +255,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     return active(peer).status();
   }
 
-  /// Read the sign at one shop. It may be stale.
+  /// Read the local state at one peer. It may be stale.
   ///
   /// @param peer running peer to inspect
   /// @return local application state
@@ -266,7 +266,7 @@ public final class Simulation<S, C, R> implements AutoCloseable {
   /// Find the receipts a peer can print.
   ///
   /// @param peer peer to inspect
-  /// @return orders and results applied since its last start
+  /// @return commands and results applied since its last start
   public List<Step.Applied<C, R>> applied(int peer) {
     checkOpen();
     return List.copyOf(receipts.get(peer));

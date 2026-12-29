@@ -1,14 +1,14 @@
-/// Can the shop recover a sale after losing the receipt? Give each peer its own [Journal]. Run one
+/// Can Bob recover a fee after losing his receipt? Give each peer its own [Journal]. Run one
 /// drawing in slot 1 or use the prepared ballot for a whole log.
 ///
 /// Start with [Paxos#majority] or name the peers who must answer with [VotingSets]. Open a [Client]
-/// with [PaxosGroup#createClient] at each peer. Send orders to one cashier with [Client#submit].
-/// Ask for the balance with [Client#readWithQuorum].
+/// with [PaxosGroup#createClient] at each peer. Send commands to one peer with [Client#submit]. Ask
+/// for the balance with [Client#readWithQuorum].
 ///
 /// To drive the steps yourself, call [Replica#prepare] on one peer. Deliver the packets in each
 /// [Step] to [Replica#receive] on their destinations. Once the proposer becomes a leader, it can
-/// [submit orders][Replica#submit]. A customer can collect a receipt when the matching order
-/// appears in [Step#applied]. Use unique order numbers to recognize retries.
+/// [submit commands][Replica#submit]. An applicant can collect a receipt when the matching command
+/// appears in [Step#applied]. Match the applicant and request number on a retry.
 ///
 /// The host chooses when to retry, who should try to lead and how to authenticate packets. Peers
 /// can crash and messages can arrive late or twice. Keep membership fixed and give each disk one
