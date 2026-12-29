@@ -23,6 +23,15 @@ example : (Arc.mk (0 : Fin 16) 0).halve = some (⟨0, 8⟩, ⟨8, 0⟩) := by de
 private def page : Cache 16 := ⟨[west], by decide⟩
 private def book : RangeMap 16 := ⟨⟨[high, low, rest], by decide⟩, by decide⟩
 
+private def gap : Index 16 := ⟨⟨[low, ⟨⟨8, 12⟩, 5, 1⟩], by decide⟩, by decide⟩
+private def ring : Index 16 := ⟨book.toCache, by decide⟩
+
+example : gap.lookup 7 = none := by decide
+example : gap.overlaps ⟨10, 0⟩ = [⟨⟨8, 12⟩, 5, 1⟩] := by decide
+example : ring.lookup 15 = some high := by decide
+example : ring.overlaps ⟨10, 14⟩ = [high, rest] := by decide
+example : (Arc.mk (⟨2^64 - 1, by decide⟩ : Fin (2^64)) 1).within ⟨0, 0⟩ := by decide
+
 example : page.lookup 4 = none := by decide
 example : page.lookup 14 = some west := by decide
 example : book.lookup 14 = some high := by decide
