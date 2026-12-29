@@ -1,5 +1,6 @@
 """Race adjacent edits, then count writers on every key after each save."""
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 import pytest
@@ -24,7 +25,7 @@ class Race:
     repeated: bool = False
 
 
-def choices(state):
+def choices(state: Race) -> Iterator[tuple[str, Race]]:
     if not state.restart:
         yield "restart", replace(state, restart=True)
 
@@ -46,7 +47,24 @@ def choices(state):
         yield "activate", replace(state, repeated=True)
 
 
-def owners(events):
+@dataclass(frozen=True)
+class Grant:
+    group: int
+    generation: int
+    serving: bool
+
+
+@dataclass(frozen=True)
+class View:
+    version: int
+    operation: int
+    intents: int
+    prepares: int
+    decided: bool
+    grants: list[Grant]
+
+
+def owners(events: Sequence[str]) -> Iterator[Grant]:
     winner = next((event for event in events if event in IDS), "")
     published = "publish" in events
     paused = "freeze" in events and "activate" not in events
@@ -62,17 +80,20 @@ def owners(events):
             original = 8 if key < 6 else 9
         else:
             # Neither edit moves a key in [8, 12).
-            yield 10, 1, True
+            yield Grant(10, 1, True)
             continue
 
         group, generation = (
             (target, 2) if changed and published else (original, 1)
         )
-        yield group, generation, not (paused and changed)
+        yield Grant(group, generation, not (paused and changed))
 
 
-def observe(line):
-    version, operation, jobs, prepares, decided, *rows = line.split()
+def observe(line: str) -> View:
+    version, operation, intents, prepares, decided, *rows = line.split()
+    if decided not in ("true", "false"):
+        raise ValueError(f"bad decision {decided}")
+
     mapped = {}
     for row in rows:
         start, end, group, generation = map(int, row[:-1].split(":"))
@@ -83,44 +104,45 @@ def observe(line):
             key = (start + offset) % 16
             if key in mapped:
                 raise ValueError(f"overlap at key {key}")
-            mapped[key] = group, generation, row[-1] == "+"
 
-    return (
+            mapped[key] = Grant(group, generation, row[-1] == "+")
+
+    return View(
         int(version),
         int(operation),
-        int(jobs),
+        int(intents),
         int(prepares),
-        decided,
+        decided == "true",
         [mapped[key] for key in range(16)],
     )
 
 
-def test_each_save():
+def test_each_save() -> None:
     search = explore(Race(), choices)
     print(f"neighbors: {search.summary()}")
     requests = [" ".join(("current", *events)) for events in search.paths]
     answers = run(MODEL, requests, "--replay")
     for events, line in zip(search.paths, answers, strict=True):
         operation = next((IDS[event] for event in events if event in IDS), 0)
-        expected = (
-            int("publish" in events),
-            operation,
-            int(bool(operation)),
-            events.count("prepare"),
-            str("decide" in events).lower(),
-            list(owners(events)),
+        expected = View(
+            version=int("publish" in events),
+            operation=operation,
+            intents=int(bool(operation)),
+            prepares=events.count("prepare"),
+            decided="decide" in events,
+            grants=list(owners(events)),
         )
         assert observe(line) == expected, events
 
 
-def test_serving_on_intent():
+def test_serving_on_intent() -> None:
     initial, both = run(MODEL, ["early", "early split"], "--replay")
-    assert observe(initial)[-1] == list(owners(()))
+    assert observe(initial).grants == list(owners(()))
     with pytest.raises(ValueError, match="overlap at key 12"):
         observe(both)
 
 
-def test_missing_prepare():
+def test_missing_prepare() -> None:
     events = [
         "split",
         "freeze",
@@ -131,4 +153,6 @@ def test_missing_prepare():
         "publish",
     ]
     [answer] = run(MODEL, [" ".join(["current", *events])], "--replay")
-    assert observe(answer) == (0, 41, 1, 4, "false", list(owners(events[:-2])))
+    assert observe(answer) == View(
+        0, 41, 1, 4, False, list(owners(events[:-2]))
+    )

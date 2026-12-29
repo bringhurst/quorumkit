@@ -8,7 +8,7 @@ from history import check
 TRACE = Path(__file__).with_name("retry.case").read_text().splitlines()
 
 
-def test_retry_after_move():
+def test_retry_after_move() -> None:
     book = check(TRACE)
     assert book.owners == {14: ("east", 2)}
     assert book.orders == {1: (14, b"Steve"), 2: (14, b"Bo")}
@@ -17,7 +17,7 @@ def test_retry_after_move():
     assert book.replies == 3
 
 
-def test_each_prefix_is_safe():
+def test_each_prefix_is_safe() -> None:
     for end in range(1, len(TRACE) + 1):
         check(TRACE[:end])
 
@@ -44,13 +44,13 @@ def test_each_prefix_is_safe():
         (12, "8 route 14 west 1", "unknown event"),
     ],
 )
-def test_first_bad_event(end, event, reason):
+def test_first_bad_event(end: int, event: str, reason: str) -> None:
     message = f"^line {end + 1}: {reason}:"
     with pytest.raises(ValueError, match=message):
         check([*TRACE[:end], event, "broken"])
 
 
-def test_header():
+def test_header() -> None:
     for header in ("", "shop0 16", "shop1 0", "shop1 -1", "shop1 16 extra"):
         with pytest.raises(ValueError):
             check([header])

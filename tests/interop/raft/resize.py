@@ -38,6 +38,7 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
 def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
     edits: list[raft.Entry] = []
     leader = local == "a"
+    term = None
     reopen = phase == "reopen"
 
     with raft.Peer(
@@ -73,7 +74,7 @@ def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
         while Path(phase if leader else running).exists():
             peer.step(50)
 
-        if leader:
+        if term is not None:
             change(peer, term, "edcb", add=False)
             membership(peer, term)
 

@@ -54,13 +54,13 @@ def test_changed_fact(tmp_path: Path) -> None:
     tape = [line.split(" ", 1)[1] for line in lines]
 
     # Keep the recorder's sequence contiguous when changing a delivery.
-    def move(event, before):
+    def move(event: str, before: str) -> list[str]:
         changed = tape.copy()
         changed.remove(event)
         changed.insert(changed.index(before), event)
         return changed
 
-    def replace(old, new):
+    def replace(old: str, new: str) -> list[str]:
         changed = tape.copy()
         changed[changed.index(old)] = new
         return changed

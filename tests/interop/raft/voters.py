@@ -9,12 +9,13 @@ import asyncio
 import socket
 import subprocess
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import ExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 PEERS = ("a", "b", "c")
+Processes = dict[str, asyncio.subprocess.Process]
 
 
 def enroll(root: Path, peers: tuple[str, ...] = PEERS) -> None:
@@ -77,11 +78,11 @@ async def report(peer: str, voter: asyncio.subprocess.Process) -> str:
 @asynccontextmanager
 async def launch(
     programs: dict[str, list[str]], root: Path
-) -> AsyncIterator[dict[str, asyncio.subprocess.Process]]:
+) -> AsyncGenerator[Processes, None]:
     """Keep the voters running until the caller has checked their reports."""
     running = root / "running"
     running.touch()
-    voters: dict[str, asyncio.subprocess.Process] = {}
+    voters: Processes = {}
     try:
         for peer, command in programs.items():
             voters[peer] = await asyncio.create_subprocess_exec(
@@ -116,9 +117,7 @@ async def launch(
             await voter.wait()
 
 
-async def reports(
-    voters: dict[str, asyncio.subprocess.Process],
-) -> dict[str, str]:
+async def reports(voters: Processes) -> dict[str, str]:
     async with asyncio.TaskGroup() as group:
         names = {
             peer: group.create_task(report(peer, voter))

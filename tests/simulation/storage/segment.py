@@ -6,7 +6,8 @@ every prefix. Give only C's report to the metadata service.
 """
 
 import argparse
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from search import compare, explore, run
@@ -23,11 +24,17 @@ class Schedule:
     reported: bool = False
 
 
-def choices(state, early):
+def choices(state: Schedule, early: bool) -> Iterator[tuple[str, Schedule]]:
     done = state.done
 
-    def take(event, **changes):
-        return event, replace(state, done=done | {event}, **changes)
+    def take(
+        event: str,
+        *,
+        queued: bool = state.queued,
+        durable: bool = state.durable,
+        reported: bool = state.reported,
+    ) -> tuple[str, Schedule]:
+        return event, Schedule(done | {event}, queued, durable, reported)
 
     for disk in "AB":
         if disk not in done:
@@ -62,7 +69,7 @@ def choices(state, early):
         yield take("roll")
 
 
-def observations(rule, paths):
+def observations(rule: str, paths: Iterable[tuple[str, ...]]) -> list[str]:
     requests = [" ".join((rule, *path)) for path in paths]
     answers = run("Segment.lean", requests)
     return [
@@ -70,7 +77,7 @@ def observations(rule, paths):
     ]
 
 
-def check(row):
+def check(row: str) -> str:
     """Rebuild each disk from deliveries. Compare the receipt with the seal."""
     key, fields = row.split(" | ")
     rule, *path = key.split()
@@ -129,7 +136,7 @@ def check(row):
     return "ok"
 
 
-def search(rule):
+def search(rule: str) -> list[str]:
     graph = explore(Schedule(), lambda state: choices(state, rule == "early"))
     rows = observations(rule, graph.paths)
     failures = [row for row in rows if check(row) != "ok"]
@@ -144,7 +151,7 @@ def search(rule):
     return rows
 
 
-def replay(lines):
+def replay(lines: list[str]) -> list[str]:
     if len(lines) < 2 or lines[0] != HEADER:
         raise ValueError("wrong initial disks")
 
@@ -171,7 +178,7 @@ def replay(lines):
     return failures
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--record", type=Path)

@@ -7,6 +7,7 @@ keys between consecutive endpoints covers every change of owner.
 
 import itertools
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -14,7 +15,7 @@ WIDE = 2**64
 EDGES = [0, 1, 2, 2**63 - 1, 2**63, WIDE - 2, WIDE - 1]
 
 
-def walk(keys, start, end):
+def walk(keys: list[int], start: int, end: int) -> set[int]:
     index = keys.index(start)
     turn = keys[index:] + keys[:index]
     if end == start:
@@ -23,12 +24,14 @@ def walk(keys, start, end):
     return set(turn[: turn.index(end)])
 
 
-def halves(start, cut, end):
+def halves(start: int, cut: int, end: int) -> str:
     return f"{start}:{cut}:{cut}:{end}"
 
 
 class TestArc:
-    def check_ring(self, lines, size, keys):
+    def check_ring(
+        self, lines: Iterator[str], size: int, keys: list[int]
+    ) -> None:
         arcs = list(itertools.product(keys, repeat=2))
         sets = {arc: walk(keys, *arc) for arc in arcs}
 
@@ -62,7 +65,7 @@ class TestArc:
                 bits = int(bool(shared)) + 2 * subset + 4 * adjacent
                 assert flags == str(bits), (size, start, end, other)
 
-    def test_all_endpoints(self):
+    def test_all_endpoints(self) -> None:
         program = Path(__file__).with_name("Arcs.lean").resolve()
         run = subprocess.run(
             [
@@ -85,7 +88,7 @@ class TestArc:
         self.check_ring(lines, WIDE, EDGES)
         assert next(lines, None) is None
 
-    def test_closed_end(self):
+    def test_closed_end(self) -> None:
         keys = [0, 1]
         first = walk(keys, 0, 1)
         second = walk(keys, 1, 0)

@@ -7,15 +7,19 @@ random choices or time limits enter the search.
 
 import subprocess
 from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
+State = TypeVar("State")
+Route = tuple[str, ...]
 ROOT = Path(__file__).resolve().parents[3]
 
 
 @dataclass(frozen=True)
 class Search:
-    paths: list[tuple[str, ...]]
+    paths: list[Route]
     states: int
     depth: int
     terminals: int
@@ -27,8 +31,10 @@ class Search:
         )
 
 
-def explore(start, choices):
-    paths: list[tuple[str, ...]] = [()]
+def explore(
+    start: State, choices: Callable[[State], Iterable[tuple[str, State]]]
+) -> Search:
+    paths: list[Route] = [()]
     queue = deque([(start, paths[0])])
     seen = {start}
     depth = terminals = 0
@@ -50,7 +56,7 @@ def explore(start, choices):
     return Search(paths, len(seen), depth, terminals)
 
 
-def run(model, requests, *args):
+def run(model: str | Path, requests: Iterable[str], *args: str) -> list[str]:
     program = Path(__file__).resolve().parent / model
     answers = subprocess.check_output(
         [
@@ -69,7 +75,7 @@ def run(model, requests, *args):
     return answers.splitlines()
 
 
-def compare(expected, replay):
+def compare(expected: Iterable[str], replay: Iterable[str]) -> None:
     for line, (left, right) in enumerate(zip(expected, replay, strict=True), 1):
         if left != right:
             raise ValueError(f"line {line}: expected {left!r}, got {right!r}")
