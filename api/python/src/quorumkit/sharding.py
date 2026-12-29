@@ -222,12 +222,47 @@ class Ring:
                 uint64(generation),
                 result._handle,
             )
+        return result._changed(status, "Stale assignment or epoch")
+
+    def split(self, expected: Row, left: Row, right: Row) -> Ring:
+        """Replace one assignment with two equal halves at later epochs.
+
+        Commit the map and fence the old writer before serving either half.
+        """
+        return self._reshape(expected, left, right, merge=False)
+
+    def merge(self, left: Row, right: Row, parent: Row) -> Ring:
+        """Replace two equal halves with one row at a later epoch.
+
+        Commit the map and fence both writers before serving the parent.
+        """
+        return self._reshape(left, right, parent, merge=True)
+
+    def _reshape(self, a: Row, b: Row, c: Row, *, merge: bool) -> Ring:
+        if not all(isinstance(row, Row) for row in (a, b, c)):
+            raise TypeError("Expected three rows")
+
+        change = native.merge_rows if merge else native.split_row
+        result = Ring.__new__(Ring)
+        result._prepare()
+        with self._lock:
+            status = change(
+                self._open(),
+                a._native(),
+                b._native(),
+                c._native(),
+                result._handle,
+            )
+
+        return result._changed(status, "Stale assignment or invalid halves")
+
+    def _changed(self, status: int, reason: str) -> Ring:
         if status == native.NO_MEMORY:
             raise MemoryError("Could not copy the ring")
         if status:
-            raise ValueError("Stale assignment or epoch")
+            raise ValueError(reason)
 
-        return result
+        return self
 
     def lookup(self, key: int) -> Row | None:
         """Return the owner, or None for a gap in the cache."""

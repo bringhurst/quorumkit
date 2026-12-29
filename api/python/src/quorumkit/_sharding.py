@@ -78,6 +78,12 @@ reassign.argtypes = [
 ]
 reassign.restype = c.c_int
 
+split_row = library.quorumkit_ring_split
+merge_rows = library.quorumkit_ring_merge
+for edit in (split_row, merge_rows):
+    edit.argtypes = [c.c_void_p, Row, Row, Row, c.POINTER(c.c_void_p)]
+    edit.restype = c.c_int
+
 destroy = library.quorumkit_ring_destroy
 destroy.argtypes = [c.c_void_p]
 destroy.restype = None
