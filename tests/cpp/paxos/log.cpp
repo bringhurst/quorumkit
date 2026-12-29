@@ -12,7 +12,7 @@ namespace {
 
 using test::Reject;
 
-// Does B's promise grow with the till? Change the number of votes,
+// Does B's promise grow with the fee book? Change the number of votes,
 // the cut and the state size independently. Count only the new bytes.
 void Growth(const Group& group, Slot live, const Checkpoint& copy, size_t promise_bytes) {
   MemoryJournal store;
@@ -23,7 +23,7 @@ void Growth(const Group& group, Slot live, const Checkpoint& copy, size_t promis
 
   Disk disk{1, {}};
   for (Slot i = 1; i <= live; ++i) {
-    disk.accepted.emplace_hint(disk.accepted.end(), copy.cut + i, Vote{1, "Ada"});
+    disk.accepted.emplace_hint(disk.accepted.end(), copy.cut + i, Vote{1, "Alice"});
   }
   log.Install(copy, disk);
   const auto base = store.Load()->base;
@@ -110,15 +110,15 @@ void Damage() {
 }
 
 void Sizes() {
-  const Group full(Options{"moon", 1, {3, 2, 2}});
-  const Group compact(Options{"moon", 1, {3, 2, 2}, "till/1"});
-  const Group named(FamilyOptions{"moon", 1, 3, {3, 5, 6}, {3, 5, 6}, "till/1"});
+  const Group full(Options{"fees", 1, {3, 2, 2}});
+  const Group compact(Options{"fees", 1, {3, 2, 2}, "till/1"});
+  const Group named(FamilyOptions{"fees", 1, 3, {3, 5, 6}, {3, 5, 6}, "till/1"});
 
   for (auto live : {Slot{0}, Slot{8}, kMaxSlots - 1}) {
     Growth(full, live, {}, 99);
     Growth(compact, live, {8, ""}, 105);
     Growth(compact, live, {1024, std::string(kMaxStateBytes, 't')}, 105);
-    Growth(named, live, {1024, "Ada"}, 148);
+    Growth(named, live, {1024, "Alice"}, 148);
   }
 }
 

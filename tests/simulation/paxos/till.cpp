@@ -16,12 +16,12 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// E has been offline since the first drawing. B can send the till
-// through slot two. Will E give Ada the same receipt if it only runs
-// the later orders? Run the same schedule with a full log and a compact
+// E has been offline since the first request. B can send the till
+// through slot two. Will E give Alice the same receipt if it only runs
+// the later requests? Run the same schedule with a full log and a compact
 // one. Compare every choice and receipt. See Paxos Made Live, §5.5.
 struct Receipt {
-  std::string order;
+  std::string request;
   Slot first;
 
   bool operator==(const Receipt&) const = default;
@@ -38,7 +38,7 @@ struct Till {
     std::ostringstream out;
     out << applied << ' ' << refused << ' ' << receipts.size();
     for (const auto& [id, receipt] : receipts) {
-      out << ' ' << std::quoted(id) << ' ' << std::quoted(receipt.order) << ' ' << receipt.first;
+      out << ' ' << std::quoted(id) << ' ' << std::quoted(receipt.request) << ' ' << receipt.first;
     }
     return out.str();
   }
@@ -49,10 +49,10 @@ struct Till {
     size_t count;
     Check((in >> till.applied >> till.refused >> count) && till.applied == copy.cut, "Wrong till position");
     for (size_t i = 0; i < count; ++i) {
-      std::string id, order;
+      std::string id, request;
       Slot first;
-      Check((in >> std::quoted(id) >> std::quoted(order) >> first) && first <= copy.cut, "Missing receipt");
-      Check(till.receipts.emplace(id, Receipt{order, first}).second, "Duplicate receipt");
+      Check((in >> std::quoted(id) >> std::quoted(request) >> first) && first <= copy.cut, "Missing receipt");
+      Check(till.receipts.emplace(id, Receipt{request, first}).second, "Duplicate receipt");
     }
     Check(in.eof(), "Trailing data in till");
     return till;
@@ -67,7 +67,7 @@ struct Till {
 
     const auto id = command->substr(0, command->find(':'));
     const auto [saved, fresh] = receipts.try_emplace(id, *command, slot);
-    if (!fresh && saved->second.order != *command) {
+    if (!fresh && saved->second.request != *command) {
       ++refused;
     }
   }
@@ -129,9 +129,9 @@ struct Result {
 
 enum class Log { kFull, kCompact };
 
-class Shop {
+class Offices {
  public:
-  Shop(quorumkit_paxos_configuration quorum, Log log) : quorum_(quorum), log_(log) {
+  Offices(quorumkit_paxos_configuration quorum, Log log) : quorum_(quorum), log_(log) {
     for (Peer peer = 0; peer < quorum_.size; ++peer) {
       auto& door = doors_[peer];
       door.disk.publish = [this, peer](Journal::Update update) {
@@ -145,20 +145,21 @@ class Shop {
   }
 
   Result Run() {
-    // B's checkpoint includes a read. C's earlier copy ends at the sale.
+    // B's checkpoint includes a read. C's earlier copy ends at the fee.
     Drain(0, doors_[0].driver->Prepare());
     doors_[4].driver.reset();
-    Order("Ada/1:Steve");
+    File("Alice/1:Steve");
     Save(2);
     Mark(0);
     Save(1);
     assert(doors_[2].checkpoint.applied == 1 && doors_[1].checkpoint.applied == 2);
 
     // Only A sees slot three. With five promises, E must ask A too.
-    Order("Charlie/1:Moon", true);
-    Order("Ada/1:Steve");
-    Order("Ada/1:Shirley");
-    Order("Bo/1:");
+    File("Carol/1:Gale", true);
+    // The same number earns the original receipt only if the spelling matches.
+    File("Alice/1:Steve");
+    File("Alice/1:Shirley");
+    File("Bob/1:");
     Mark(0);
     assert(doors_[4].till.applied == 0);
 
@@ -200,7 +201,7 @@ class Shop {
   };
 
   Options Group(Peer peer) const {
-    Options group{"moon", peer, quorum_};
+    Options group{"fees", peer, quorum_};
     if (log_ == Log::kCompact) {
       group.checkpoint_format = "till/1";
     }
@@ -230,7 +231,7 @@ class Shop {
     Check(Till::Restore({disk.copy.cut, disk.state}) == expected, "Checkpoint changed a receipt");
   }
 
-  void Order(const std::string& command, bool lose = false) {
+  void File(const std::string& command, bool lose = false) {
     oracle_.Offered(command);
     Drain(0, doors_[0].driver->Submit(command), lose);
   }
@@ -256,7 +257,7 @@ class Shop {
         till = Till::Restore(*step.restored);
       }
       for (const auto& decision : step.ready) {
-        oracle_.Delivered("moon", decision, till.applied);
+        oracle_.Delivered("fees", decision, till.applied);
         till.Apply(decision.slot, decision.command);
         if (sender == 4) {
           delivered_.push_back(decision);
@@ -281,7 +282,7 @@ class Shop {
       oracle_.Sent(Group(4), packet);
     }
 
-    promises_.push_back({"moon", "till/1", e.checkpoint, Reference::Recover(Group(4), *e.disk.image)});
+    promises_.push_back({"fees", "till/1", e.checkpoint, Reference::Recover(Group(4), *e.disk.image)});
 
     for (Peer peer : {1, 2, 3, 0}) {
       auto& voter = doors_[peer];
@@ -291,7 +292,7 @@ class Shop {
 
       const auto& bytes = To(reply, 4);
       const auto report = oracle_.Received(Group(4), peer, bytes).value();
-      promises_.push_back({"moon", "till/1", voter.checkpoint, report.disk});
+      promises_.push_back({"fees", "till/1", voter.checkpoint, report.disk});
 
       auto step = e.driver->Receive(peer, bytes);
       if (promises_.size() == quorum_.prepare_count) {
@@ -304,7 +305,7 @@ class Shop {
 
   void RejectWrongCopy() const {
     auto mixed = promises_;
-    mixed[1].group = "sun";
+    mixed[1].group = "file";
     assert(!Recover(mixed));
 
     mixed = promises_;
@@ -341,19 +342,19 @@ class Shop {
     }
 
     assert(till == doors_[4].till);
-    assert(till.receipts.at("Ada/1").first == 1 && till.refused == 1);
-    assert(till.receipts.at("Bo/1").first == 6);
-    assert(till.receipts.contains("Charlie/1") == (quorum_.prepare_count == 5));
+    assert(till.receipts.at("Alice/1").first == 1 && till.refused == 1);
+    assert(till.receipts.at("Bob/1").first == 6);
+    assert(till.receipts.contains("Carol/1") == (quorum_.prepare_count == 5));
 
     std::cout << (log_ == Log::kCompact ? "compact " : "full ") << quorum_.prepare_count << '/' << quorum_.accept_count
               << " cut=" << disk.copy.cut << " replay=" << delivered_.size() << " receipts=" << till.receipts.size()
               << '\n';
 
-    oracle_.Offered("Eve/1:Mars");
-    auto sale = doors_[4].driver->Submit("Eve/1:Mars");
-    assert(sale.submitted == till.applied + 1);
-    Drain(4, std::move(sale));
-    assert(doors_[4].till.receipts.at("Eve/1").first == 8);
+    oracle_.Offered("Alice/2:Glen");
+    auto nextFee = doors_[4].driver->Submit("Alice/2:Glen");
+    assert(nextFee.submitted == till.applied + 1);
+    Drain(4, std::move(nextFee));
+    assert(doors_[4].till.receipts.at("Alice/2").first == 8);
   }
 
   const quorumkit_paxos_configuration quorum_;
@@ -369,11 +370,11 @@ class Shop {
 
 int main() {
   using quorumkit::paxos::test::Log;
-  using quorumkit::paxos::test::Shop;
+  using quorumkit::paxos::test::Offices;
 
   for (auto group : {quorumkit_paxos_configuration{5, 3, 3}, {5, 4, 2}, {5, 5, 1}}) {
-    const auto full = Shop(group, Log::kFull).Run();
-    const auto compact = Shop(group, Log::kCompact).Run();
+    const auto full = Offices(group, Log::kFull).Run();
+    const auto compact = Offices(group, Log::kCompact).Run();
     assert(full == compact);
   }
 }

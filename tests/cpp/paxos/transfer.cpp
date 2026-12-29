@@ -12,11 +12,11 @@
 namespace quorumkit::paxos {
 namespace {
 
-// B sends Ada's receipts to C at ballot three. Replace B's disk and
+// B sends Alice's receipts to C at ballot three. Replace B's disk and
 // lose a reply while C waits for the second page. Can C still finish
 // with exactly the bytes B offered in its promise?
-const Options kB{"moon", 1, {3, 2, 2}};
-const Options kC{"moon", 2, kB.quorum};
+const Options kB{"fees", 1, {3, 2, 2}};
+const Options kC{"fees", 2, kB.quorum};
 
 Chunk RoundTrip(const Pinned& source, Fetch request) {
   const auto wire = EncodeTransfer(kC, "till/1", request);
@@ -27,7 +27,7 @@ Chunk RoundTrip(const Pinned& source, Fetch request) {
 }
 
 void PromisedCopy() {
-  const Pinned till(1, 3, 21, Frozen({1, "Ada"}));
+  const Pinned till(1, 3, 21, Frozen({1, "Alice"}));
   Message offer{Kind::kPromise, 3};
   const auto first = EncodeMessage(kB, offer, "till/1");
   assert(!DecodeMessage(kC, 1, first, "till/1").value().copy);
@@ -47,7 +47,7 @@ void PromisedCopy() {
   assert(promise.copy == till.Id());
   assert(std::get<Marker>(promise.votes.at(2).entry).origin == 1);
   Download copy(promise.copy.value());
-  assert(copy.Receive(RoundTrip(till, copy.Next().value())).value().state == "Ada");
+  assert(copy.Receive(RoundTrip(till, copy.Next().value())).value().state == "Alice");
 
   auto reject = [&] { assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer, "till/1"), "till/1")); };
   offer.copy->generation = 0;
@@ -73,7 +73,7 @@ void VotePages() {
   const std::string format(kMaxFormatBytes, 'f');
   const Options b{std::string(kMaxGroupBytes, 'g'), 1, kB.quorum, format};
   const Options c{b.group, 2, kB.quorum, format};
-  const Pinned state(1, 3, 7, Frozen({1, "Ada"}));
+  const Pinned state(1, 3, 7, Frozen({1, "Alice"}));
   PinnedVotes pin{3, {}, state.Id()};
   for (Slot slot = 2; slot <= 257; ++slot) {
     pin.votes.emplace(slot, Vote{1, std::string(kMaxCommandBytes, 's')});
@@ -177,7 +177,7 @@ void LearnerRequests() {
 
   Message offer{Kind::kOffer, 2};
   assert(!DecodeMessage(kC, 1, EncodeMessage(kB, offer, "till/1"), "till/1"));
-  const Pinned till(1, 2, 5, Frozen({kLastSlot, "Ada"}));
+  const Pinned till(1, 2, 5, Frozen({kLastSlot, "Alice"}));
   offer.copy = till.Id();
   const auto packet = EncodeMessage(kB, offer, "till/1");
   assert(DecodeMessage(kC, 1, packet, "till/1").value().copy == till.Id());
@@ -237,7 +237,7 @@ void ChangeBallot() {
 }
 
 void Damage() {
-  const Pinned source(1, 3, 21, Frozen({1, "Ada"}));
+  const Pinned source(1, 3, 21, Frozen({1, "Alice"}));
   Download copy(source.Id());
   const auto first = copy.Next().value();
   auto bytes = EncodeTransfer(kB, "till/1", source.Read(first).value());
@@ -247,18 +247,18 @@ void Damage() {
   assert(!DecodeTransfer(kC, "till/1", 1, bytes + "x"));
   assert(!DecodeTransfer(kC, "till/1", 0, bytes));
   assert(!DecodeTransfer(kC, "till/2", 1, bytes));
-  assert(!DecodeTransfer(Options{"sun", 2, kC.quorum}, "till/1", 1, bytes));
-  assert(!DecodeTransfer(Options{"moon", 0, kC.quorum}, "till/1", 1, bytes));
-  assert(!DecodeTransfer(Options{"moon", 2, {3, 3, 1}}, "till/1", 1, bytes));
-  assert(!DecodeTransfer(kC, "till/1", 1, EncodeTransfer(kB, "till/1", Chunk{first, "Ad"})));
+  assert(!DecodeTransfer(Options{"file", 2, kC.quorum}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(Options{"fees", 0, kC.quorum}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(Options{"fees", 2, {3, 3, 1}}, "till/1", 1, bytes));
+  assert(!DecodeTransfer(kC, "till/1", 1, EncodeTransfer(kB, "till/1", Chunk{first, "Alic"})));
 
   bytes.back() ^= 1;
   auto damaged = DecodeTransfer(kC, "till/1", 1, bytes);
   assert(!copy.Receive(std::get<Chunk>(damaged.value())));
   assert(copy.Next() == first);
-  assert(copy.Receive(RoundTrip(source, first)).value().state == "Ada");
+  assert(copy.Receive(RoundTrip(source, first)).value().state == "Alice");
 
-  for (uint32_t offset : {1u, 3u, kChunkBytes, UINT32_MAX}) {
+  for (uint32_t offset : {1u, 5u, kChunkBytes, UINT32_MAX}) {
     assert(!source.Read({first.copy, offset}));
     auto wire = EncodeTransfer(kC, "till/1", first);
     for (int i = 0; i < 4; ++i) {

@@ -9,7 +9,7 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// A and B chose Ada in slot one. B starts a checkpoint. A's accept
+// A and B chose Alice in slot one. B starts a checkpoint. A's accept
 // for Steve in slot two reaches B as it syncs the file. Which image
 // should B publish? Try C's prepare on either side of every save.
 // See Paxos Made Live, section 5.5, and Paxos Made Moderately Complex,
@@ -17,11 +17,11 @@ namespace {
 enum class Fault { kNone, kIgnoreCut, kStalePromise, kStaleSuffix, kRetireFirst };
 enum class Stage { kStart, kWritten, kSynced, kRenamed, kPublished, kDone };
 enum class Takeover { kPrepare, kReply, kFetch, kSave, kAccept, kDone };
-enum class Winner { kEmpty, kAda, kBo };
+enum class Winner { kEmpty, kAlice, kBob };
 
 struct Image {
   int promise = 1;
-  Winner first = Winner::kAda;
+  Winner first = Winner::kAlice;
   bool receipt = false;
   bool steve = false;
 
@@ -70,18 +70,18 @@ class Model {
     if (state.saved_steve && !state.disk.steve) {
       return "lost a suffix vote";
     }
-    if (state.disk.first != Winner::kAda && !state.disk.receipt) {
-      return "lost Ada's order";
+    if (state.disk.first != Winner::kAlice && !state.disk.receipt) {
+      return "lost Alice's fee";
     }
     if (state.published && !state.disk.receipt) {
       return "cut moved backwards";
     }
-    if (state.chosen == Winner::kBo) {
-      return "sold Ada's slot twice";
+    if (state.chosen == Winner::kBob) {
+      return "reused Alice's slot";
     }
     if (state.takeover == Takeover::kDone) {
-      if (!state.installed && state.chosen != Winner::kAda) {
-        return "skipped Ada";
+      if (!state.installed && state.chosen != Winner::kAlice) {
+        return "skipped Alice";
       }
       if (state.saved_steve && !state.adopted) {
         return "skipped Steve";
@@ -209,12 +209,12 @@ class Model {
         assert(state.disk.receipt);
         state.installed = true;
         state.takeover = Takeover::kSave;
-        emit("C installs Ada's receipt", std::move(state));
+        emit("C installs Alice's receipt", std::move(state));
         return;
 
       case Takeover::kSave:
         if (!state.installed) {
-          state.proposal = state.reply->first == Winner::kEmpty ? Winner::kBo : state.reply->first;
+          state.proposal = state.reply->first == Winner::kEmpty ? Winner::kBob : state.reply->first;
         }
         state.adopted = state.reply->steve;
         state.takeover = Takeover::kAccept;
@@ -255,7 +255,7 @@ int main() {
   using quorumkit::paxos::test::Run;
 
   Run(Fault::kNone, "");
-  Run(Fault::kIgnoreCut, "sold Ada's slot twice");
+  Run(Fault::kIgnoreCut, "reused Alice's slot");
   Run(Fault::kStalePromise, "forgot a promise");
   Run(Fault::kStaleSuffix, "lost a suffix vote");
   Run(Fault::kRetireFirst, "no generation after restart");

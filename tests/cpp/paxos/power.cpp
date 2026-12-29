@@ -31,7 +31,7 @@ using quorumkit::test::Fault;
 using quorumkit::test::watch;
 namespace fs = std::filesystem;
 
-const Options kShop{"moon", 0, {1, 1, 1}, "till/1"};
+const Options kFees{"fees", 0, {1, 1, 1}, "till/1"};
 constexpr int kPowerOff = 37;
 
 enum class Task { kCreate, kOpen, kVote, kTakeover, kCheckpoint };
@@ -109,7 +109,7 @@ void Write(const fs::path& home, Task task) {
   DirectoryJournal disk(home);
   std::optional<Driver> b;
   if (task != Task::kCreate && task != Task::kOpen) {
-    b.emplace(Driver::Create(kShop, disk));
+    b.emplace(Driver::Create(kFees, disk));
     (void)b->Prepare();
     (void)b->Submit("Steve");
     (void)b->BeginReadBarrier();
@@ -117,7 +117,7 @@ void Write(const fs::path& home, Task task) {
 
     if (task == Task::kTakeover) {
       b.reset();
-      b.emplace(Driver::Reopen(kShop, disk));
+      b.emplace(Driver::Reopen(kFees, disk));
     }
 
     // Unpublished debris from an earlier attempt can survive a crash.
@@ -129,19 +129,19 @@ void Write(const fs::path& home, Task task) {
   try {
     switch (task) {
       case Task::kCreate:
-        b.emplace(Driver::Create(kShop, disk));
+        b.emplace(Driver::Create(kFees, disk));
         break;
       case Task::kOpen:
-        b.emplace(Driver::Reopen(kShop, disk));
+        b.emplace(Driver::Reopen(kFees, disk));
         break;
       case Task::kVote:
-        assert(b->Submit("Bo").ready.at(0).slot == 4);
+        assert(b->Submit("Bob").ready.at(0).slot == 4);
         break;
       case Task::kTakeover:
         assert(b->Prepare().ready.size() == 3);
         break;
       case Task::kCheckpoint:
-        b->SaveCheckpoint({1, "Ada"});
+        b->SaveCheckpoint({1, "Alice"});
         break;
     }
     assert(trial.cut == Cut::kInterrupt || trial.cut == Cut::kShort);
@@ -162,12 +162,12 @@ void Write(const fs::path& home, Task task) {
 void Check(const fs::path& home, Task task, size_t publications) {
   DirectoryJournal disk(home);
   if (task == Task::kCreate && !publications) {
-    Reject<std::runtime_error>([&] { (void)Driver::Reopen(kShop, disk); });
+    Reject<std::runtime_error>([&] { (void)Driver::Reopen(kFees, disk); });
     return;
   }
 
-  const auto saved = Reference::Recover(kShop, disk.Load().value());
-  auto b = Driver::Reopen(kShop, disk);
+  const auto saved = Reference::Recover(kFees, disk.Load().value());
+  auto b = Driver::Reopen(kFees, disk);
   if (task == Task::kCreate || task == Task::kOpen) {
     assert(saved.generation == 1 && !saved.promised && saved.accepted.empty());
     assert(b.GetStatus().promised == 0);
@@ -175,20 +175,20 @@ void Check(const fs::path& home, Task task, size_t publications) {
   }
 
   const bool installed = task == Task::kCheckpoint && publications == 1;
-  const bool sold = task == Task::kVote && publications == 1;
+  const bool voted = task == Task::kVote && publications == 1;
   const bool prepared = task == Task::kTakeover && publications > 0;
   const Ballot ballot = publications == 2 ? 2 : 1;
   assert(saved.generation == 5 + publications);
   assert(saved.promised == (prepared ? 2 : 1));
   assert(saved.copy.cut == (installed ? 1 : 0));
-  assert(saved.state == (installed ? "Ada" : ""));
+  assert(saved.state == (installed ? "Alice" : ""));
 
   Votes expected{{2, {ballot, {std::nullopt, 1}}}, {3, {ballot, {""}}}};
   if (!installed) {
     expected[1] = {ballot, {"Steve"}};
   }
-  if (sold) {
-    expected[4] = {ballot, {"Bo"}};
+  if (voted) {
+    expected[4] = {ballot, {"Bob"}};
   }
   assert(saved.accepted == expected);
 
@@ -196,10 +196,10 @@ void Check(const fs::path& home, Task task, size_t publications) {
   const auto replay = b.Prepare();
   assert(b.GetStatus().ballot == saved.promised + 1);
   assert(replay.ready.size() == expected.size());
-  for (const auto& order : replay.ready) {
-    const auto& wanted = expected.at(order.slot).value;
-    assert(order.command == wanted.command);
-    assert((order.barrier ? order.barrier->ballot : 0) == wanted.origin);
+  for (const auto& entry : replay.ready) {
+    const auto& wanted = expected.at(entry.slot).value;
+    assert(entry.command == wanted.command);
+    assert((entry.barrier ? entry.barrier->ballot : 0) == wanted.origin);
   }
 }
 
@@ -223,7 +223,7 @@ void Run(char* program, Task task, size_t index, Cut cut) {
   assert(mkdtemp(home.data()));
   if (task == Task::kOpen) {
     DirectoryJournal disk(home);
-    (void)Driver::Create(kShop, disk);
+    (void)Driver::Create(kFees, disk);
   }
 
   trial = {Calls(task), index, cut};
