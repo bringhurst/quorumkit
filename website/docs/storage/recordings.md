@@ -12,7 +12,9 @@ That one no longer exists either.
 
 The receipt says **log 7, offset 1**. Where would you look for the fee?
 
-## Start with the caller's copy {#start-with-the-customers-copy}
+<span id="start-with-the-customers-copy" />
+
+## Start with the caller's copy
 
 This is a longer run than [the two replies for request 2](receipts.md).
 Alice files request 41 for *Steve* at key 14. Bob files request 42 for
@@ -23,8 +25,8 @@ Bob gets his receipt. Then the districts merge.
 [Read the eleven observations](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/recordings/native/caller.case).
 After the header each line starts with a tick. Each receipt gives the
 request number, key, name, log and zero-based offset. Compare the two
-reads of log 7.
-Can you tell whether the old writer stopped before the new one began?
+reads of log 7. Can you tell whether the old writer stopped before
+the new one began?
 
 Run this from the repository root with Lean and Python 3.11 or newer.
 The [reader](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/history_checks/Recordings.lean)
@@ -70,12 +72,15 @@ participants. Check both neighbors and every retirement and activation.
 The entry that grants a range also names its active segment. At tick
 134 group 13 saves `segment 3 0 0 1 1,2,4`. Read that as generation 3,
 segment zero, starting offset zero, writer 1 and disks 1, 2 and 4. The
-recorder restores that assignment from the snapshot. Replace disk 4 with 3
-in the journal and replay reports the mismatch at tick 146.
+recorder restores that assignment from the snapshot. Replace disk 4
+with 3 in the journal. Replay reports the mismatch at tick 146.
+
 The Lean checks cover lists, receipts, issue, grants and inherited paths.
 The host must justify the starting state, identities, decoding and order.
 
-## Run all three services {#run-the-shop}
+<span id="run-the-shop" />
+
+## Run all three services
 
 ```sh
 ./test.sh
@@ -150,4 +155,5 @@ split intent. The first activation now sends key zero to the wrong child.
 Record a known hole as `gap fence`, `gap grant` or `gap ack`. Preserve
 source sequence numbers. Use a new recording after a change of starting
 state. Never sort clocks from different hosts to manufacture this order.
-See [the evidence table](evidence.md) for the scope of each result.
+[Which checks need the original disk records?](evidence.md) Try each
+claim with Bob's copy first.

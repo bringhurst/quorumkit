@@ -1,11 +1,12 @@
 import QuorumKit.Specification.Storage
 
 /-!
-# Who could have taken the next order?
+# Who can accept the next write?
 
-Check the grants even on a quiet day. During a transfer the old group
-may have stopped and the successor may still be waiting. Any accepted
-write needs a grant for that key at the time of admission.
+Check the grants even on a quiet day. The old group might have stopped
+while its successor is still waiting. A key can have no writer during
+that gap. Any group that accepts a write needs the grant for that key
+at the time of admission.
 -/
 
 namespace QuorumKit.Specification

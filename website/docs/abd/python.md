@@ -55,7 +55,9 @@ Bob: Steve
 Carol: Steve
 ```
 
-## Where did Carol get Steve? {#where-did-charlie-get-steve}
+<span id="where-did-charlie-get-steve" />
+
+## Where did Carol get Steve?
 
 `writer=0` gives Alice the paint. Her door saves Steve before sending
 anything. A receipt needs a second door. When neither side door answers,

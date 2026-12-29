@@ -21,6 +21,16 @@ for (const [folder, tree] of [['../docs/', docsSidebar], ['../../compat/braft/do
   })
 }
 
+test('a bookmark still opens the example after its file moves', () => {
+  const paths = routes(fileURLToPath(new URL('../docs/', import.meta.url)))
+
+  // The correction, the takeover and the two recordings each have a
+  // published address. A file rename must leave those links working.
+  assert.equal(paths.get('java/correction'), '/java/first-order')
+  assert.equal(paths.get('paxos/takeover'), '/paxos/shop')
+  assert.equal(paths.get('storage/recordings'), '/storage/shop')
+})
+
 test('protocol guides open on an overview and keep recipes with their subject', () => {
   const paths = routes(fileURLToPath(new URL('../docs/', import.meta.url)))
   const guides = docsSidebar.find(item => item.link?.id === 'guides')

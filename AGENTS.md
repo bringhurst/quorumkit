@@ -57,7 +57,7 @@ proof connects its rules to the caller's contract.
   about them. Count list positions here. Check voter IDs and duplicates in Raft.
 - `Foundation/Overlap.lean` counts the honest witnesses on two receipts.
   `tests/simulation/byzantine/` models a signer who can lie. Keep its
-  evidence and recovery rules separate from the crash protocols.
+  signed reports and recovery rules separate from the crash protocols.
   Run `byzantine_drawing` to race two BPCon ballots with one liar.
   Check the shortest runs with two winners after counting one page twice and
   forgetting a promise. `CheckReports` tries every story B can tell.
@@ -137,7 +137,7 @@ proof connects its rules to the caller's contract.
   Describe the answers using just the calls, proposals or delivered lists.
   `Specification/Consensus.lean` asks what two learners can announce
   for one drawing. Compare `Paxos/History/Consensus.lean` with
-  `BPCon/History/Consensus.lean`. Each proof checks its own evidence.
+  `BPCon/History/Consensus.lean`. Which votes can each learner count?
   `HistoryTests.Consensus` rejects a second announcement, two winners
   and a name nobody proposed.
 - [Follow Bob's fee](website/docs/storage/receipts.md) through a move.
@@ -236,10 +236,10 @@ proof connects its rules to the caller's contract.
   whole value. Run `HistoryTests.SignRecords` to cut each record at
   every byte and change the writer policy before opening B's disk.
   `ABD/Copies.lean` tries finishing a read from matching query replies.
-  `ABD/History/Copies.lean` checks the same disk evidence on that path.
+  `ABD/History/Copies.lean` finds the disk and time behind each reply.
 - `lean/QuorumKit/Paxos/` holds the ballot, acceptor, proposer, learner and
-  quorum rules. One drawing and a log use the same slot rule. Follow the
-  evidence from a saved promise to a chosen value in `Paxos/History/`.
+  quorum rules. One drawing and a log use the same slot rule. Follow a
+  saved promise through the votes that choose a value in `Paxos/History/`.
   `Ballot.next` picks the first number above the highest ballot seen.
   Include the saved promise after a restart. Follow `next_promise` in
   `History/Ballot.lean` into `Step.promise`. Ring uses the same sequence.
