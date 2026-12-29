@@ -6,12 +6,12 @@ import BenchmarkHistory from '@site/src/components/BenchmarkHistory'
 
 # Native benchmark history
 
-Ask a follower, “Have you heard from enough voters to stay leader?”
-It can say **no** without looking at a single name. It's a follower.
+Ask the front desk, “Have you heard from enough voters to stay leader?”
+The desk is a follower. It can say **no** without looking at a single name.
 So why does handing it 16,384 names take longer than handing it none?
 
 Compare `ContactArray / 0` with `ContactArray / 16384` below. Before
-Lean can give that wonderfully cheap answer, the C binding has to build
+Lean can answer, the C binding has to build
 an array with every name in it. The difference gives you an idea of
 what the trip across the language boundary costs.
 
@@ -31,8 +31,7 @@ so compare times across rows using the numbers.
   none of it. How long does the leader take to [find the halfway mark](./raft/commit.md)?
 - **FollowerCatchUp** gives one voter an empty log and the leader a pile
   of 64-byte commands. Both drivers run in memory, with a virtual clock.
-  A real disk and network will have opinions of their own.
-
+  These times exclude disk syncs and network delays.
 - **AbdRead** and **AbdWrite** give the last of five [doors](./abd/index.md)
   a turn alone or behind four writers. **AbdSingleWrite** gives one door
   the only paintbrush. **AbdTimeout** loses all three attempts. Time the
@@ -42,29 +41,29 @@ so compare times across rows using the numbers.
   The C call takes one [prepare reply](./protocols/quorums.md#one-drawing)
   per peer. The host keeps the commands.
 - **PaxosFast** and **PaxosClassic** race two names for one drawing.
-  With [direct proposals](./paxos/fast.md), Ada can win in two hops.
-  Let Bo enter one drawing in 32. [What happens to the slowest orders?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-often-does-a-fast-round-save-a-trip)
+  With [direct proposals](./paxos/fast.md), Alice can win in two hops.
+  Let Bob enter one drawing in 32. [What happens to the slowest drawings?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-often-does-a-fast-round-save-a-trip)
   The chart times the work through the last delivery. The raw results
   also give the median and 99th percentile in virtual ticks.
 - **PaxosRetry** asks a leader to retry with one missing reply.
   **PaxosIdle** makes the same call at a follower. **PaxosDuplicate**
   gives that follower the last accept again. How much does it write?
 - **PaxosPromise**, **PaxosVote** and **PaxosMarker** time one new
-  promise, order or read marker at B. The three numbers give the live
+  promise, vote or read marker at B. The three numbers give the live
   votes, checkpoint slot and checkpoint bytes. **PaxosNamedPromise**
   and **PaxosNamedVote** list the same majorities by name. Give B an
   8 MiB checkpoint. [How much does one promise write?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-much-does-one-promise-write)
 - **PaxosRepeat** sends the last accept again. **PaxosReplace** lets B
   take over with the same votes on disk. The named cases list AB, AC
-  and BC. [How many times does B write the checkpoint?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-if-b-takes-over-with-the-same-orders)
+  and BC. [How many times does B write the checkpoint?](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-if-b-takes-over-with-the-same-votes)
   The raw results give the time and bytes to reopen B separately.
 - **PaxosMissing** times a complete retry pass. C missed the given
   number of decisions in the middle of the log. [Which slots does A send?](./paxos/shop.md#does-c-need-every-order-again)
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
   the new leader has saved the recovered votes and can send accepts.
-  [Each log](./paxos/shop.md) has three peers and 64-byte orders.
+  [Each log](./paxos/shop.md) has three peers and 64-byte commands.
   The raw results count bytes in packets and journal updates.
-- **PaxosWindow** repeats those four calls with eight live orders. The
+- **PaxosWindow** repeats those four calls with eight open slots. The
   two numbers give the [cut](./paxos/power.md) and state size in bytes.
   **PaxosPublish** times a checkpoint with one later vote on disk.
   [Try adding one byte](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-did-the-checkpoint-save)
@@ -77,14 +76,14 @@ A rerun replaces the earlier measurement for that commit.
 
 ## What does B pay for a file sync?
 
-A 64-byte order with a checkpoint adds 182 bytes to B's journal and
+A 64-byte command with a checkpoint adds 182 bytes to B's journal and
 67 bytes to publish the new end. The directory owner syncs two files
 and one directory. Drop the reply. How many syncs does the retry need?
 
 [Run the disk cases](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-much-does-b-write-to-the-directory)
 or open `disk.txt` in the artifact below. Look for `repeat`. Both sync
 counts fall to zero. Try `rotate` to fill the segment and make B write
-the till again. Each case times setup, the call and restart separately.
+the checkpoint again. Each case times setup, the call and restart separately.
 The charts above use in-memory stores.
 
 Shared runners vary. Before blaming a change, [run the benchmark locally](https://github.com/bringhurst/quorumkit/tree/master/benchmarks)
