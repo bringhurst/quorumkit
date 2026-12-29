@@ -1,9 +1,11 @@
 # Install QuorumKit with vcpkg
 
-Want `find_package(QuorumKit)` to work on a machine where nobody has
-installed the SDK? Give vcpkg this directory as an **overlay**. It finds
-the `quorumkit` recipe here, downloads the source, and checks its SHA-512
-digest before building.
+Bob needs to build the south office voter on a machine with no SDK.
+How will `find_package(QuorumKit)` find the driver?
+
+Give vcpkg this directory as an **overlay**. It finds the `quorumkit`
+recipe here, downloads the source and checks its SHA-512 digest before
+building.
 
 ## In your application
 
@@ -52,7 +54,7 @@ Run [the Paxos takeover](../api/cpp/examples/paxos/takeover.cpp) with an in-memo
 journal. Give each [durable voter](../website/docs/paxos/power.md) its
 own directory.
 
-To crash a leader and replay the orders, link the
+To crash a leader and replay [two corrections](../tests/c/raft/simulation.c), link the
 [Raft simulator](../api/c/include/quorumkit/raft/simulation.h) with
 `QuorumKit::RaftSimulation`. To read the sign after a writer loses its
 receipt, link the [ABD simulator](../api/c/include/quorumkit/abd/simulation.h)

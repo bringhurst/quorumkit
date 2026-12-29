@@ -1,4 +1,4 @@
-"""Check the shop's repair decisions at the time of admission.
+"""Check the source's repair decisions at the time of admission.
 
 Start with empty sources. Stream numbers belong to one source and one
 recording generation. A disconnect closes all streams on that connection.

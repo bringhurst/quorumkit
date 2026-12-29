@@ -1,15 +1,18 @@
 ---
 sidebar_label: Lose the last ACK
-description: Carry Bo's receipt across a reconnect and slow down a repair.
+description: Carry Bob's receipt across a reconnect and slow down a repair.
 ---
 
-# Can Bo retry on a new connection?
+# Can Bob retry on a new connection?
 
-Bo loses the reply. Close segment 7 and open a new connection. Bo can
-present order 42 again. The shop saved the order and its original position
-with the sale. [Read the result](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Orders.lean)
-from the latest complete snapshot. Reuse of the number for a different
-payload is a conflict. A stream sequence alone leaves Bo's outcome unknown.
+Take one request, number 42, for a copy of Steve's file. The writer
+saves the fee at offset 0 in segment 7. Bob loses the reply and the
+connection. Close the segment. When Bob reconnects, the new stream
+starts counting from one again. How will the writer know he paid?
+
+[Look up request 42](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Requests.lean)
+in the latest complete snapshot. The same bytes earn the original
+receipt. Different bytes yield a conflict. Try omitting the number.
 
 ```sh
 lake build QuorumKit.SegmentedLog.History HistoryTests.Stream
@@ -17,8 +20,8 @@ lake env lean --run lean/examples/segmented-log/Stream.lean
 ```
 
 ```text
-order 42: segment 7, offset 0, sales 1
-new connection without an order ID: unknown
+request 42: segment 7, offset 0, charges 1
+new connection without a request ID: unknown
 fixed: 16 ticks, 72 bytes, peak backlog 2
 adaptive: 12 ticks, 72 bytes, peak backlog 4
 ```
@@ -60,5 +63,8 @@ retry. A busy source can still have the requested data.
 [Change the version on stream 11](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_streams.py).
 The peak stays at two. The second admission now breaks the policy.
 Record each request with its answer at the source. Start empty and
-mark a lost event with `gap`. The observer checks just this shop's
-admission policy for one recording generation.
+mark a lost event with `gap`. The observer checks the source's admission
+policy for one recording generation.
+
+[Move the whole district](recordings.md). Can Bob still read his
+receipt when a second group takes over his key?

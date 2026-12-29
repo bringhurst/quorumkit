@@ -1,11 +1,13 @@
 # How much does “no” cost?
 
-Ask a follower if it has a leader quorum. No. Ask again with 16,384
-peer IDs. Still no. Why did the second answer take so long?
+The Registry asks the front desk if it has heard from enough voters
+to stay leader. The desk is a follower. It can say no without looking
+at the list. Give it 16,384 peer IDs. Why does the same answer now
+take so long?
 
 The follower didn't even have a ballot to search. To find the missing
 time, follow the question on its way *to* the follower. The C binding
-built a Lean array, boxed every ID, and cleaned up after the call.
+built a Lean array, boxed every ID and cleaned up after the call.
 We can put a price on that work by timing the two questions side by side.
 
 ## Try it
@@ -40,9 +42,9 @@ isolation and then a whole conversation with a follower.
 
 ## What does the line at the sign cost?
 
-Five doors show *Moon*. E wants to read the sign or write a 64-byte
-name. Give E the shop to itself. Now let four other writers line up
-first. Does E send more packets?
+Five boards list *Gale* for inspection. The last door, E, wants to
+read the notice or post a 64-byte name. Give E the only call. Now let
+four other writers line up first. Does E send more packets?
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks --benchmark_filter=Abd
@@ -64,7 +66,7 @@ The other cases let every peer write.
 | Isolated write | 1 | 12 | 888 | 1 | 117 | | 1 |
 
 The wait doubles. The packet count stays the same. All queries reach
-the doors before any new name does. E sees Moon on a read. On a write,
+the doors before any new name does. E sees Gale on a read. On a write,
 E wins the tie at counter one. The sole writer saves its request number
 with the new tag and name. A writer that queries first pays for a
 separate save. Even a read spends a durable request number.
@@ -83,15 +85,17 @@ sync time and network latency depend on the host.
 
 `PaxosSelect` asks every acceptor for a promise. The first peer reports
 its vote at ballot 5, the next at 4 and so on. Which peer has the command
-the new cashier needs? Peer zero. Try 3, 5 and 64 replies. Each iteration
+the new leader needs? Peer zero. Try 3, 5 and 64 replies. Each iteration
 times the C call that checks the replies and selects one source for a
 single slot. The host already has the command bytes.
 
 ## How often does a fast round save a trip?
 
-Ada wants *Steve*. Bo wants *Shirley*. Suppose B hears Bo first and
-the other four hear Ada first. Can Ada still win in two hops? Unplug E
-and try again. [Run both drawings](paxos_drawing.cpp):
+Alice proposes *Steve* for the cover. Bob proposes *Shirley*. The
+benchmark gives each caption 64 bytes, all `A` for Alice or all `B`
+for Bob. Suppose the front desk, B, hears Bob first and the other
+four hear Alice first. Can Steve still win in two hops? Unplug E and
+try again. [Run both drawings](paxos_drawing.cpp):
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks \
@@ -102,25 +106,25 @@ and try again. [Run both drawings](paxos_drawing.cpp):
 
 Start with five fresh voters and one slot. A prepares with three
 promises. Finish the prepare and deliver any invitations before timing.
-At tick zero send the orders. Each hop takes one tick. Process ties in
+At tick zero send the proposals. Each hop takes one tick. Process ties in
 send order. Charge no virtual time for saves or computation. Stop the
 virtual clock when A learns the decision. Drain the rest of the packets
-and check that every live cashier learns the same name exactly once.
+and check that every live desk learns the same name exactly once.
 
-- **PaxosClassic** sends one copy of each order to A. A gives the slot
+- **PaxosClassic** sends one copy of each proposal to A. A gives the slot
   to the first arrival. Three votes decide it. A learns at tick three.
-- **PaxosFast** sends one copy to each voter. Each saves the first order
+- **PaxosFast** sends one copy to each voter. Each saves the first proposal
   and sends its vote to all four neighbors. Four matching votes let A
-  finish at tick two. A split can still give one customer four votes.
+  finish at tick two. A split can still give one caption four votes.
 - If A has no answer at tick four, start a fresh classic prepare. ABC
   answer first. Allow two hops for promises and two more for votes.
   A learns at tick eight. Count one recovery attempt for that drawing.
 
-Give Ada the counter alone in `Solo`. In `Race`, try all 32 ways the two
-customers can divide the five first votes. Repeat those same orders in `Offline`
-with E unplugged after setup. `Occasional` gives Bo one turn in 32. Run
-all 32 races among 992 solo orders. `Lost` starts like `Solo` and drops
-every vote report to A until recovery.
+Only Alice enters `Solo`. In `Race`, try all 32 ways the two applicants
+can divide the five first votes. Repeat each arrival sequence in
+`Offline` with E unplugged after setup. In `Occasional`, Bob enters
+every 32nd drawing. Run all 32 races among 992 solo drawings. `Lost`
+starts like `Solo` and drops every vote report to A until recovery.
 
 | Fast workload | Drawings | Split votes | A learns fast | Recovery attempts |
 | --- | ---: | ---: | ---: | ---: |
@@ -132,13 +136,13 @@ every vote report to A until recovery.
 
 Classic needed recovery only in `Lost`. The JSON gives the rates per
 drawing as `split_rate`, `fast_rate` and `recovery_rate`. These are
-frequencies in this workload. A real shop needs its own arrival data.
+frequencies in this workload. Use your own arrival data to predict a rate.
 
 Here are medians of five Release runs on Apple silicon. Each row shows
 mean work per drawing and two latency percentiles. Count every peer
 packet sent, even one we drop. Peak counts queued packets after drops.
-Count customer traffic separately at 64 bytes per copy (`client_copies`)
-plus any framing the host adds. No reply to the customer is timed.
+Count client traffic separately at 64 bytes per copy (`client_copies`)
+plus any framing the host adds. No reply to the applicant is timed.
 
 | Drawing | Packets | Peak | Wire bytes | Saves | Disk bytes | Tick p50 | Tick p99 | µs p50 | µs p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -154,14 +158,14 @@ plus any framing the host adds. No reply to the customer is timed.
 | Classic Lost | 32 | 6 | 3,264 | 15 | 2,255 | 8 | 8 | 19.21 | 21.38 |
 
 The occasional race moves the fast drawing's 99th percentile from two
-ticks to eight. Even alone, Ada pays for 20 peer packets. The wall
+ticks to eight. Even alone, Alice needs 20 peer packets. The wall
 clock includes all the work through the last delivery and the checks,
 on one thread with memory stores. The JSON gives those times in
 nanoseconds. Actual network and disk delays depend on the host.
 
 ## What does one missing reply cost?
 
-A sends 64-byte orders to B. B votes for every order. Drop the last
+A sends 64-byte commands to B. B votes for every command. Drop the last
 acknowledgment. Keep C offline. Try the four cases in
 [`paxos_log.cpp`](paxos_log.cpp) with `--benchmark_filter=Paxos`.
 
@@ -179,7 +183,7 @@ host pays for delivery and sync separately. The raw JSON records
 These are the medians of five Release runs on Apple silicon with
 `--benchmark_min_time=0.05s`.
 
-| Orders | A retry | Retry bytes | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
+| Commands | A retry | Retry bytes | B duplicate | Disk bytes | C takeover | Disk bytes | Wire bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 8 | 1.65 µs | 2,176 | 192 ns | 0 | 12.3 µs | 913 | 3,037 |
 | 256 | 55.1 µs | 69,632 | 199 ns | 0 | 331 µs | 20,009 | 91,573 |
@@ -206,7 +210,7 @@ Here are median wall times from five Release runs on Apple silicon.
 The leader sends one 136-byte decision per missing slot. A pass with
 no work takes one call to find out that the retry map is empty.
 
-| Orders | Missing | Calls | Packets | Bytes | Time |
+| Commands | Missing | Calls | Packets | Bytes | Time |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 8 | 1 | 1 | 1 | 136 | 229 ns |
 | 1,024 | 0 | 1 | 0 | 0 | 4.27 ns |
@@ -215,15 +219,15 @@ no work takes one call to find out that the retry map is empty.
 | 1,024 | 257 | 2 | 257 | 34,952 | 62.0 µs |
 
 Each batch stops at 256 slots or 1 MiB of encoded packets. The byte
-limit matters when a large group misses the same sales. Each decision
+limit matters when a large group misses the same decisions. Each decision
 also costs a reply on first delivery. In this example C sends 67 bytes
 per decision it hears about. The table counts only A's retry traffic.
 
 ## What did the checkpoint save?
 
-Keep eight live orders. Put the checkpoint at slot 8, then at slot
+Keep eight live commands. Put the checkpoint at slot 8, then at slot
 1,024. Use the same 64-byte name both times. Which operation should
-notice the extra thousand sales?
+notice the extra thousand decisions?
 
 ```sh
 ./build-perf/benchmarks/quorumkit_benchmarks \
@@ -245,13 +249,13 @@ on Apple silicon with the command above.
 | 1,024 | 64 | 1.79 µs | 4.41 ns | 209 ns | 0 | 59.8 µs | 1,103 | 3,549 |
 | 1,024 | 65,537 | 1.76 µs | 4.41 ns | 208 ns | 0 | 559 µs | 66,576 | 69,252 |
 
-The extra sales cost no bytes in these calls. A sends 16 packets and
+The extra decisions cost no bytes in these calls. A sends 16 packets and
 2,336 bytes on every retry. Each copy of the saved state costs space
 and time. Pad the name to 65,537 bytes. C now needs a second page for
 the last byte. The takeover grows from 21 packets to 23.
 
 `PaxosPublish` times `SaveCheckpoint` at one voter. Start with two
-64-byte orders. Save the first name and keep the vote for the second.
+64-byte commands. Save the first name and keep the vote for the second.
 The application has already encoded the name. With 64 bytes of state,
 publication wrote 257 bytes in 1.16 µs. With 65,537 bytes it wrote
 65,730 bytes in 287 µs. The store counts bytes in memory. Include the
@@ -267,7 +271,7 @@ Run the duplicate cases with `--benchmark_filter='Paxos(Window)?Duplicate'`.
 These are median wall times from five Release runs on Apple silicon with
 `--benchmark_min_time=0.05s`. Each retry wrote zero bytes.
 
-| B's disk | Orders after the cut | Reply bytes | Time |
+| B's disk | Commands after the cut | Reply bytes | Time |
 | --- | ---: | ---: | ---: |
 | Full log | 8 | 67 | 192 ns |
 | Full log | 256 | 67 | 199 ns |
@@ -290,7 +294,7 @@ also publishes a 67-byte record naming the last complete batch.
 ```
 
 Read the three arguments as live votes, checkpoint slot and checkpoint
-bytes. Zero for the slot selects the full log. Each order has 64 bytes.
+bytes. Zero for the slot selects the full log. Each command has 64 bytes.
 Reopen the same disk before each new promise or vote. Time `Receive`
 from the arrival of A's packet through the save and the construction of
 B's reply. `saves` counts calls to the in-memory store and `disk_bytes`
@@ -319,7 +323,7 @@ The raw `p50_ns` and `p99_ns` counters use nanoseconds.
 | Read marker | 8 | 8 MiB | 122 | 77 | 2.00 | 8.46 |
 
 Each batch saves its ballot once. A vote adds 77 bytes: a slot, an
-entry tag, a length and 64 bytes of order. A marker adds 17 bytes.
+entry tag, a length and 64 bytes of payload. A marker adds 17 bytes.
 Try `PaxosNamedPromise` and `PaxosNamedVote` to list the same majorities
 by name. Encoding AB, AC and BC adds 43 bytes to each batch and reply.
 
@@ -330,38 +334,40 @@ Here the mean time to reopen for the vote was 33.9 ms.
 
 ## How many bytes cross the Java bridge?
 
-B has saved eight orders above a checkpoint. A sends a ninth, repeats
+B has saved eight commands above a checkpoint. A sends a ninth, repeats
 it and starts a read. A then asks B for a fresh promise. How much does
 Java copy if B's till grows from zero bytes to 8 MiB?
 
 [Count the two buffers](../api/java/src/test/java/org/quorumkit/paxos/JournalBridgeTest.java)
-in `NativeHandle.call` for `moon`, three voters and format `name/1`.
+in `NativeHandle.call` for `file`, three voters and format `name/1`.
 Each row gives the same counts for both tills. The request goes from
 Java to C++. Each reply includes B's status and one packet for A.
 
 | Call | Request bytes | Reply with `Journal.directory` | Reply with `Journal.Storage` |
 | --- | ---: | ---: | ---: |
-| Vote for a 64-byte order | 146 | 153 | 359 |
+| Vote for a 64-byte command | 146 | 153 | 359 |
 | Repeat that vote | 146 | 153 | 153 |
 | Vote for a read marker | 86 | 153 | 299 |
 | Promise with nine votes and a marker | 69 | 967 | 1,096 |
 
 The directory owner writes the files in C++. A Java store gets each
-batch with 24 bytes for the cursor and length. The new order adds
+batch with 24 bytes for the cursor and length. The new command adds
 182 + 24 bytes to the reply. A retry needs no save. Naming AB, AC and
 BC adds 43 bytes per packet and another 43 per batch sent to Java.
 Reopening a voter also copies the saved till into Java to restore the
 application. These counts cover the four calls after open.
 
-## What if B takes over with the same orders?
+<a id="what-if-b-takes-over-with-the-same-orders"></a>
 
-A loses B's reply for the last order. `PaxosRepeat` keeps B open and
+## What if B takes over with the same votes?
+
+A loses B's reply for the last command. `PaxosRepeat` keeps B open and
 resends that accept. Each retry reads the same vote. B sends the same
 answer and writes zero bytes.
 
 Now A goes offline. `PaxosReplace` reopens B before each takeover.
 Start the clock at `Prepare`. B saves a promise for ballot two. Give B
-an empty promise from C. B votes again for every order in one save.
+an empty promise from C. B votes again for every command in one save.
 Stop when B has built the first batch of accepts. Check all the votes
 on disk, including any that B has yet to send.
 
@@ -405,7 +411,7 @@ log. Choose a local filesystem with room for two copies and point
   with a checkpoint, A asks B for a copy. Hold up A's fetch.
 - **Call** times the same operation as the in-memory cases above.
   `rotate` fills the segment with 65,536 promises during setup. Time
-  a vote for the last order at the new ballot. For a full log, time
+  a vote for the last command at the new ballot. For a full log, time
   the next promise. `checkpoint` closes one more slot. After the call,
   fetch the page A was waiting for. Check the next page of votes too
   if a checkpoint interrupted a long report.
@@ -416,7 +422,7 @@ log. Choose a local filesystem with room for two copies and point
 Here is one Release run on an Apple M3 with APFS on an SSD. The three
 voters use count quorums. Each till holds 8 MiB at slot 1,024. Times
 are in milliseconds. The two numbers in each pair are the 50th and
-99th samples in order of elapsed time.
+99th samples sorted by elapsed time.
 
 | Call | Votes | Written bytes | File / directory syncs | Call p50 / p99 | Restart bytes | Restart p50 / p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -430,7 +436,7 @@ are in milliseconds. The two numbers in each pair are the 50th and
 | Rotate | 65,536 | 13,959,343 | 3 / 2 | 186.98 / 437.29 | 13,959,343 | 217.92 / 527.18 |
 | Checkpoint | 65,536 | 13,959,258 | 3 / 2 | 213.80 / 584.65 | 13,959,258 | 205.80 / 560.70 |
 
-The 64-byte order costs 3.89 times its size in file writes. A rotation
+The 64-byte command costs 3.89 times its size in file writes. A rotation
 pays for every open vote at 85 bytes apiece. The next checkpoint saves
 85 bytes by closing one slot. A takeover writes `current` twice. A
 restart reads it once.

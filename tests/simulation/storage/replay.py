@@ -1,7 +1,7 @@
-"""Replay one shop recording. No voter, model or network participates.
+"""Replay one district recording. No voter, model or network participates.
 
 Lean reads the original events for the log, receipt and grant checks.
-Here we check the shop's journal links, disk copies and reservation book.
+Here we check the district's journal links, disk copies and reservation book.
 Start with empty disks, an empty allocator and one journal per group.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 from assignments import Conflict, Directory, Missing, Owner
 
 ROOT = Path(__file__).resolve().parents[3]
-CHECKER = ROOT / "lean/examples/history_checks/Shop.lean"
+CHECKER = ROOT / "lean/examples/history_checks/Recordings.lean"
 
 
 @dataclass(frozen=True)
@@ -27,16 +27,16 @@ class Event:
 def recording(path: Path) -> tuple[str, list[Event]]:
     header, *lines = path.read_text(encoding="utf-8").splitlines()
     version, host, view = header.split()
-    if version != "shop2" or host not in ("model", "native", "java"):
+    if version != "registry2" or host not in ("model", "native", "java"):
         raise ValueError("unknown format")
-    if view not in ("operator", "customer"):
+    if view not in ("operator", "caller"):
         raise ValueError("unknown view")
 
     events: list[Event] = []
     for line in lines:
         tick, kind, *fields = line.split()
         if not tick.isdecimal() or events and int(tick) <= events[-1].tick:
-            raise ValueError("out of order")
+            raise ValueError("out of sequence")
         expected = events[-1].tick + 1 if events else 1
         if view == "operator" and int(tick) > expected:
             events.append(Event(expected, "gap", ["source"]))
@@ -48,26 +48,26 @@ def recording(path: Path) -> tuple[str, list[Event]]:
 
 
 @dataclass(frozen=True)
-class Sale:
-    order: str
+class Charge:
+    request: str
     key: str
     name: str
     log: str
     offset: str
 
     def encode(self) -> bytes:
-        fields = (self.order, self.key, self.name, self.log, self.offset)
+        fields = (self.request, self.key, self.name, self.log, self.offset)
         return " ".join(fields).encode()
 
 
-def sales(fields: list[str]) -> list[Sale]:
+def charges(fields: list[str]) -> list[Charge]:
     result = []
     for record in " ".join(fields).split(","):
         parts = record.split()
         if len(parts) != 5:
-            raise ValueError("bad order image")
+            raise ValueError("bad request image")
 
-        result.append(Sale(*parts))
+        result.append(Charge(*parts))
 
     return result
 
@@ -82,14 +82,14 @@ class Assignment:
 
 
 @dataclass
-class Orders:
-    """What had the owner saved when it committed each order result?"""
+class Requests:
+    """What had the owner saved when it committed each request result?"""
 
-    saved: dict[tuple[str, str], list[Sale]] = field(default_factory=dict)
+    saved: dict[tuple[str, str], list[Charge]] = field(default_factory=dict)
     headers: dict[str, Assignment] = field(default_factory=dict)
     active: set[str] = field(default_factory=set)
     admissions: dict[str, tuple[str, Owner]] = field(default_factory=dict)
-    issued: dict[str, Sale] = field(default_factory=dict)
+    issued: dict[str, Charge] = field(default_factory=dict)
 
     def open_segment(self, tick: int, group: str, header: list[str]) -> str:
         # Each range in this run opens one new log with three disks.
@@ -110,8 +110,8 @@ class Orders:
 
     def observe(self, event: Event) -> None:
         match event.kind, event.fields:
-            case "accept", [order, key, group, generation, _]:
-                self.admissions[order] = key, Owner(group, generation)
+            case "accept", [request, key, group, generation, _]:
+                self.admissions[request] = key, Owner(group, generation)
             case "segment", [log, *header]:
                 if log not in self.headers:
                     raise Missing(
@@ -121,51 +121,51 @@ class Orders:
                     raise Conflict(f"tick {event.tick} changed segment {log}")
 
                 self.active.add(log)
-            case "save", [copy, order, key, name, log, offset]:
+            case "save", [copy, request, key, name, log, offset]:
                 disk = self.saved.setdefault((log, copy), [])
                 if int(offset) != len(disk):
                     raise Conflict(
                         f"tick {event.tick} disk {copy} expected offset {len(disk)}"
                     )
 
-                disk.append(Sale(order, key, name, log, offset))
+                disk.append(Charge(request, key, name, log, offset))
             case "ack", [log, _, copy, length]:
                 if int(length) > len(self.saved.get((log, copy), [])):
                     raise Conflict(f"tick {event.tick} ACK beyond disk {copy}")
-            case "issue" | "reply", [order, *_]:
-                if order not in self.issued:
-                    raise Missing(f"tick {event.tick} issue {order}")
-                if self.issued[order] != Sale(*event.fields):
-                    raise Conflict(f"tick {event.tick} wrong receipt {order}")
+            case "issue" | "reply", [request, *_]:
+                if request not in self.issued:
+                    raise Missing(f"tick {event.tick} issue {request}")
+                if self.issued[request] != Charge(*event.fields):
+                    raise Conflict(f"tick {event.tick} wrong receipt {request}")
             case _:
                 # Other observations belong to the map and repair checks.
                 return
 
-    def issue(self, tick: int, group: str, sale: Sale) -> None:
-        order, log = sale.order, sale.log
-        if order in self.issued or group != log:
+    def issue(self, tick: int, group: str, charge: Charge) -> None:
+        request, log = charge.request, charge.log
+        if request in self.issued or group != log:
             raise Conflict(
-                f"tick {tick} second charge or wrong log for {order}"
+                f"tick {tick} second charge or wrong log for {request}"
             )
         if log not in self.active:
             raise Missing(f"tick {tick} active copies")
-        if order not in self.admissions:
-            raise Missing(f"tick {tick} admission {order}")
+        if request not in self.admissions:
+            raise Missing(f"tick {tick} admission {request}")
 
         assignment = self.headers[log]
         owner = Owner(log, assignment.generation)
-        if self.admissions[order] != (sale.key, owner):
-            raise Conflict(f"tick {tick} wrong owner for {order}")
+        if self.admissions[request] != (charge.key, owner):
+            raise Conflict(f"tick {tick} wrong owner for {request}")
 
-        offset = int(sale.offset)
+        offset = int(charge.offset)
         for copy in assignment.copies.split(","):
             disk = self.saved.get((log, copy), [])
             if not 0 <= offset < len(disk):
                 raise Missing(f"tick {tick} save on disk {copy}")
-            if disk[offset] != sale:
-                raise Conflict(f"tick {tick} wrong sale on disk {copy}")
+            if disk[offset] != charge:
+                raise Conflict(f"tick {tick} wrong charge on disk {copy}")
 
-        self.issued[order] = sale
+        self.issued[request] = charge
 
 
 @dataclass
@@ -178,7 +178,7 @@ class Journal:
 
 def journal(events: Iterable[Event]) -> None:
     directory = Directory()
-    orders = Orders()
+    requests = Requests()
     groups: dict[str, Journal] = {}
     commits: set[tuple[str, ...]] = set()
 
@@ -192,14 +192,14 @@ def journal(events: Iterable[Event]) -> None:
                 commits.add((group, *record))
                 match record:
                     case ["row", start, stop, "segment", *header]:
-                        generation = orders.open_segment(
+                        generation = requests.open_segment(
                             event.tick, group, header
                         )
                         directory.row(
                             event.tick, start, stop, group, generation
                         )
                     case ["activate", operation, "segment", *header]:
-                        generation = orders.open_segment(
+                        generation = requests.open_segment(
                             event.tick, group, header
                         )
                         commits.add((group, "activate", operation, generation))
@@ -225,14 +225,14 @@ def journal(events: Iterable[Event]) -> None:
                     case ["commit", operation]:
                         directory.commit(event.tick, group, operation)
                     case ["image", *entries]:
-                        if sales(entries) != list(orders.issued.values()):
+                        if charges(entries) != list(requests.issued.values()):
                             raise Conflict(
-                                f"tick {event.tick} order results changed"
+                                f"tick {event.tick} request results changed"
                             )
 
                         state.has_image = True
-                    case ["issue", *sale]:
-                        orders.issue(event.tick, group, Sale(*sale))
+                    case ["issue", *charge]:
+                        requests.issue(event.tick, group, Charge(*charge))
                     case ["stop"] | ["seal", _] | ["freeze" | "reserve", _, _]:
                         pass
                     case ["publish" | "retire", _, _, _]:
@@ -250,7 +250,7 @@ def journal(events: Iterable[Event]) -> None:
                     raise Conflict(f"tick {event.tick} stale leader")
             elif action == "snapshot":
                 if not state.has_image:
-                    raise Missing(f"tick {event.tick} no order image")
+                    raise Missing(f"tick {event.tick} no request image")
             elif action not in ("cut", "heal", "read"):
                 raise ValueError("unknown metadata request")
 
@@ -284,10 +284,10 @@ def journal(events: Iterable[Event]) -> None:
             if (log, "seal", length) not in commits:
                 raise Missing(f"tick {event.tick} seal")
         else:
-            orders.observe(event)
+            requests.observe(event)
 
-    if not orders.issued:
-        raise Missing("committed sales")
+    if not requests.issued:
+        raise Missing("committed charges")
 
     directory.finish()
 
@@ -340,7 +340,7 @@ class Replicas:
         if revision != self.revision + 1:
             raise Conflict(f"tick {tick} stale revision")
 
-        # An old inventory or deletion order cannot authorize a new removal.
+        # A new revision needs fresh inventory before another removal.
         self.revision = revision
         self.retired = None
         self.verified.clear()
@@ -356,10 +356,12 @@ def copies(events: Iterable[Event]) -> None:
             case "segment", [log, _, _, _, _, stores]:
                 replicas[log] = Replicas(set(stores.split(",")))
             case "save", [store, *record]:
-                sale = Sale(*record)
-                disks.setdefault((sale.log, store), []).append(sale.encode())
-            case "suffix", [log, store, order]:
-                disks.setdefault((log, store), []).append(order.encode())
+                charge = Charge(*record)
+                disks.setdefault((charge.log, store), []).append(
+                    charge.encode()
+                )
+            case "suffix", [log, store, request]:
+                disks.setdefault((log, store), []).append(request.encode())
             case "seal", [log, length, responders]:
                 reports = [
                     disks.get((log, peer), []) for peer in responders.split(",")
@@ -384,7 +386,7 @@ def copies(events: Iterable[Event]) -> None:
 
                 disks[log, store] = disk[: int(after)]
             case "copy", [log, store, _, moved, *entries]:
-                records = [item.encode() for item in sales(entries)]
+                records = [item.encode() for item in charges(entries)]
                 if sum(map(len, records)) != int(moved):
                     raise Conflict(f"tick {event.tick} repair byte count")
 
@@ -425,7 +427,7 @@ def copies(events: Iterable[Event]) -> None:
                 if int(revision) != state.revision:
                     raise Conflict(f"tick {event.tick} stale inventory")
 
-                records = [item.encode() for item in sales(entries)]
+                records = [item.encode() for item in charges(entries)]
                 if (
                     records != state.seal
                     or disks.get((log, store)) != state.seal

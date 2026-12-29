@@ -1,12 +1,12 @@
 import QuorumKit.SegmentedLog.Directory
-import QuorumKit.SegmentedLog.Orders
+import QuorumKit.SegmentedLog.Requests
 import QuorumKit.SegmentedLog.Stream
 
 /-!
-# Did the new connection cost Bo a second sale?
+# Did the new connection cost Bob a second fee?
 
-Close the segment while Bo waits for a lost reply. Reopen the saved
-orders and try his request again. Then send the sealed data to a slow
+Close the segment while Bob waits for a lost reply. Reopen the saved
+requests and try his request again. Then send the sealed data to a slow
 disk and compare two window rules on the same flush schedule.
 -/
 
@@ -15,18 +15,18 @@ open QuorumKit.SegmentedLog.Stream
 
 private def reconnect : IO Unit := do
   let segment : Segment := ⟨1, 7, 2, 24, 1, [1, 2, 3]⟩
-  let sale : Sale String := ⟨42, "Steve", segment.address 0⟩
-  let some snapshot := record [] sale | throw (IO.userError "record")
+  let charge : Charge String := ⟨42, "Steve", segment.address 0⟩
+  let some snapshot := record [] charge | throw (IO.userError "record")
 
-  let intent := (Entry.active : Entry (Sale String)).apply segment segment .stop
-  let reports := segment.copies.map fun copy => Report.mk segment copy [sale]
+  let intent := (Entry.active : Entry (Charge String)).apply segment segment .stop
+  let reports := segment.copies.map fun copy => Report.mk segment copy [charge]
   let decision := intent.apply segment segment (.publish reports)
   let some records := decision.readSeal snapshot | throw (IO.userError "seal")
 
   let .receipt original := retry records (some 42) "Steve" | throw (IO.userError "retry")
   let .unknown := retry records none "Steve" | throw (IO.userError "missing ID")
-  IO.println s!"order 42: segment {original.segment}, offset {original.offset}, sales {records.length}"
-  IO.println "new connection without an order ID: unknown"
+  IO.println s!"request 42: segment {original.segment}, offset {original.offset}, charges {records.length}"
+  IO.println "new connection without a request ID: unknown"
 
 private def transfer (adaptive : Bool) : IO Unit := do
   let feed : Feed := ⟨⟨8, 2⟩, List.replicate 24 [41, 42, 43]⟩
@@ -56,7 +56,7 @@ private def transfer (adaptive : Bool) : IO Unit := do
 
   throw (IO.userError "repair did not drain")
 
-/-- The shop exempts client version 1 from rejection at the limit.
+/-- The source exempts client version 1 from rejection at the limit.
 Its stream still takes up a slot when a version 2 client asks. -/
 private def policy : IO Unit := do
   let limit := 1

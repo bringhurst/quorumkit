@@ -1,7 +1,7 @@
-"""Did the shop charge Bo twice?
+"""Did the Registry charge Bob twice?
 
-Read a trace from an empty shop. A second reply can repeat a receipt.
-A second issue for that order is a failure. Only committed changes to
+Read a trace from an empty book. A second reply can repeat a receipt.
+A second issue for that request is a failure. Only committed changes to
 write authority enter the owner table. Routing hints stay off this tape.
 """
 
@@ -18,7 +18,7 @@ def number(field: str) -> int:
 
 
 class History:
-    """Check each prefix using inputs, decisions, durable sales and replies."""
+    """Check each prefix using inputs, decisions, durable charges and replies."""
 
     def __init__(self, size: int):
         if size == 0:
@@ -28,9 +28,9 @@ class History:
         self.now = 0
         self.owners: dict[int, tuple[str, int]] = {}
         self.retired: dict[int, int] = {}
-        self.orders: dict[int, tuple[int, bytes]] = {}
+        self.requests: dict[int, tuple[int, bytes]] = {}
         self.records: dict[tuple[int, int], int] = {}
-        self.sales: dict[int, tuple[int, int]] = {}
+        self.charges: dict[int, tuple[int, int]] = {}
         self.issued: dict[int, tuple[int, int]] = {}
         self.replies = 0
 
@@ -65,41 +65,50 @@ class History:
                 self.retired[token] = number(generation)
                 del self.owners[token]
 
-            case ["order", order, key, value]:
-                sale = self.key(key), bytes.fromhex(value)
-                if self.orders.setdefault(number(order), sale) != sale:
-                    raise ValueError("order number reused")
+            case ["request", request, key, value]:
+                charge = self.key(key), bytes.fromhex(value)
+                if self.requests.setdefault(number(request), charge) != charge:
+                    raise ValueError("request number reused")
 
-            case ["record", order, key, value, group, generation, path, offset]:
+            case [
+                "record",
+                request,
+                key,
+                value,
+                group,
+                generation,
+                path,
+                offset,
+            ]:
                 token = self.key(key)
                 if self.owners.get(token) != (group, number(generation)):
                     raise ValueError("write without authority")
-                if self.orders.get(number(order)) != (
+                if self.requests.get(number(request)) != (
                     token,
                     bytes.fromhex(value),
                 ):
-                    raise ValueError("wrong sale")
+                    raise ValueError("wrong charge")
 
                 position = number(path), number(offset)
                 if position in self.records:
                     raise ValueError("position reused")
-                if number(order) in self.sales:
+                if number(request) in self.charges:
                     raise ValueError("second charge")
 
-                self.records[position] = number(order)
-                self.sales[number(order)] = position
+                self.records[position] = number(request)
+                self.charges[number(request)] = position
 
-            case ["issue", order, path, offset]:
+            case ["issue", request, path, offset]:
                 position = number(path), number(offset)
-                if self.sales.get(number(order)) != position:
-                    raise ValueError("receipt without a matching sale")
-                if number(order) in self.issued:
+                if self.charges.get(number(request)) != position:
+                    raise ValueError("receipt without a matching charge")
+                if number(request) in self.issued:
                     raise ValueError("duplicate receipt")
 
-                self.issued[number(order)] = position
+                self.issued[number(request)] = position
 
-            case ["reply", order, path, offset]:
-                if self.issued.get(number(order)) != (
+            case ["reply", request, path, offset]:
+                if self.issued.get(number(request)) != (
                     number(path),
                     number(offset),
                 ):
@@ -114,10 +123,10 @@ class History:
 def check(lines: Iterable[str]) -> History:
     stream = iter(lines)
     match next(stream, "").split():
-        case ["shop1", size]:
+        case ["fees1", size]:
             history = History(number(size))
         case _:
-            raise ValueError("expected shop1 and the ring size")
+            raise ValueError("expected fees1 and the ring size")
 
     for index, line in enumerate(stream, 2):
         try:
@@ -135,6 +144,6 @@ if __name__ == "__main__":
         book = check(source)
 
     print(
-        f"{len(book.records)} sales, {len(book.issued)} receipts, "
+        f"{len(book.records)} charges, {len(book.issued)} receipts, "
         f"{book.replies} replies"
     )

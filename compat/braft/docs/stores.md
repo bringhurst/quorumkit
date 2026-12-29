@@ -4,18 +4,16 @@ sidebar_label: Log and metadata factories
 
 # Who owns the log?
 
-Your old shutdown callback deletes the log store. You've just relinked
-the program against the shim. Did you delete the store twice?
+The north office has a shutdown callback that deletes the log store.
+After relinking against the shim, will the callback delete it twice?
 
-To find out, follow the pointer back to the code that opened the Node.
-Two programs can use the very same storage class and have different
-answers.
+Check how the Node got the pointer. If the Node owns the store, it
+will close it before the shutdown callback runs.
 
 ## Hand a log to the Node
 
-The important distinction is whether you handed the Node an instance
-or told it how to make one. For an instance you get to choose who owns
-it. For a factory, pay attention to the lifetime of the prototype too.
+For an instance, check the ownership flag. For a factory, check the
+lifetime of the prototype too.
 
 | How the Node got `LogStorage` | Who closes it? |
 | --- | --- |
@@ -59,3 +57,6 @@ Stores own durability and locking. See [snapshot factories](./copy.md).
 - With `braft/log.h`, stop the replica and inspect a segment with
   `braft::Segment::load` and `get`. The reader checks checksums and leaves
   even a short final record untouched. No segment writes.
+
+[Ask the Node for a snapshot](./node-snapshots.md) twice at the same
+index. How many times does it call the application?

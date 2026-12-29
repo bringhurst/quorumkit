@@ -16,7 +16,7 @@ door again. Can Carol still find the name?
 
 ## Open three doors
 
-Follow the [Python setup](../raft/python.md#run-the-shop). From the
+Follow the [Python setup](../raft/python.md#getting-started). From the
 checkout root, run [doors.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/doors.py)
 with `build/registry/bin/python api/python/examples/doors.py`.
 
@@ -77,7 +77,9 @@ Bob keeps that pair through the second trip. `Group.acknowledged` checks
 whether B and C saved that tag or a later one. Give B the initial tag
 in its answer. Why does that raise `ValueError`?
 
-## Can Alice still get a receipt? {#can-ada-still-get-a-receipt}
+<span id="can-ada-still-get-a-receipt" />
+
+## Can Alice still get a receipt?
 
 Try leaving Alice online. Catch `abd.WriteUnknownError as error`, restart
 Bob's door and call `error.pending.wait()`. That gives Alice's original
@@ -92,7 +94,9 @@ could overwrite a later name.
 | `PermissionError` | Take the write to the designated writer. |
 | `ValueError` on `wait()` | Check the timeout. A crash or a newer call at this door also ends the old call. |
 
-## What if Bob has paint too? {#what-if-bo-has-paint-too}
+<span id="what-if-bo-has-paint-too" />
+
+## What if Bob has paint too?
 
 Set `writer="all"`. Start `left = alice.begin_write("Steve")` and
 `right = bob.begin_write("Shirley")` with all three doors open. Ask
@@ -110,7 +114,7 @@ opened it. Leaving the `with` block discards the disks.
 
 [Read the proof](./history.md) to see why the answer survives the loss of
 one door. For a live register, the host must authenticate senders and
-keep the [latest disk image](./c.md#can-a-one-door-shop-reply-right-away)
+keep the [latest disk image](./c.md#can-a-one-door-register-reply-right-away)
 through a restart.
 
 ## The disk wrote Steve and reported an error. Now what?

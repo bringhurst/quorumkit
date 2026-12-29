@@ -11,7 +11,7 @@ TRACE = Path(__file__).with_name("retry.case").read_text().splitlines()
 def test_retry_after_move() -> None:
     book = check(TRACE)
     assert book.owners == {14: ("east", 2)}
-    assert book.orders == {1: (14, b"Steve"), 2: (14, b"Bo")}
+    assert book.requests == {1: (14, b"Steve"), 2: (14, b"Shirley")}
     assert book.records == {(4, 0): 1, (4, 1): 2}
     assert book.issued == {1: (4, 0), 2: (4, 1)}
     assert book.replies == 3
@@ -27,16 +27,24 @@ def test_each_prefix_is_safe() -> None:
     [
         (2, "0 own 14 east 2", "two owners"),
         (2, "0 retire 14 west 2", "wrong retirement"),
-        (3, "1 issue 1 4 0", "receipt without a matching sale"),
-        (3, "1 record 1 14 00 west 1 4 0", "wrong sale"),
+        (3, "1 issue 1 4 0", "receipt without a matching charge"),
+        (3, "1 record 1 14 00 west 1 4 0", "wrong charge"),
         (4, "2 reply 1 4 0", "unknown receipt"),
         (5, "2 issue 1 4 0", "duplicate receipt"),
-        (7, "5 record 2 14 426f west 1 4 0", "position reused"),
+        (7, "5 record 2 14 536869726c6579 west 1 4 0", "position reused"),
         (10, "6 own 14 west 1", "retired generation"),
-        (11, "7 record 2 14 426f west 1 4 2", "write without authority"),
-        (11, "7 record 2 14 426f east 1 4 2", "write without authority"),
-        (12, "8 record 2 14 426f east 2 5 0", "second charge"),
-        (12, "8 order 2 14 00", "order number reused"),
+        (
+            11,
+            "7 record 2 14 536869726c6579 west 1 4 2",
+            "write without authority",
+        ),
+        (
+            11,
+            "7 record 2 14 536869726c6579 east 1 4 2",
+            "write without authority",
+        ),
+        (12, "8 record 2 14 536869726c6579 east 2 5 0", "second charge"),
+        (12, "8 request 2 14 00", "request number reused"),
         (12, "8 reply 2 5 0", "unknown receipt"),
         (12, "8 issue 2 4 1", "duplicate receipt"),
         (12, "8 own 16 east 2", "key outside the ring"),
@@ -51,6 +59,6 @@ def test_first_bad_event(end: int, event: str, reason: str) -> None:
 
 
 def test_header() -> None:
-    for header in ("", "shop0 16", "shop1 0", "shop1 -1", "shop1 16 extra"):
+    for header in ("", "fees0 16", "fees1 0", "fees1 -1", "fees1 16 extra"):
         with pytest.raises(ValueError):
             check([header])

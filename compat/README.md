@@ -1,10 +1,11 @@
 # Does the other end speak braft?
 
-The other end might be a voter on the network. It might also be a disk
-full of files written by a voter you just stopped. If you're replacing
-one voter at a time, you'll meet both on your first day.
+The north office plans to replace one braft voter over the weekend.
+By Saturday the new program must be able to read Friday's files. If
+Monday brings a rollback, the old program must be able to read Sunday's
+files too.
 
-The [braft adapter](braft/docs/index.md) understands both. Start by
-[opening a copy](braft/docs/handoff.md) and see if the old binary can
-read it again after QuorumKit writes to it. If you're designing your own
-protocol, start with the [native driver](../website/docs/reference/library.md).
+[Choose an adapter](braft/docs/index.md) for the packets, storage and
+C++ calls you use. [Rehearse both directions](braft/docs/handoff.md)
+on a copy. For a new protocol, start with the
+[native driver](../website/docs/reference/library.md).

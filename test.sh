@@ -59,5 +59,5 @@ ctest --test-dir "${OUT}" --output-on-failure
 lake env lean -DwarningAsError=true --run lean/examples/history_checks/Register.lean \
   "${OUT}/register.case"
 
-# Run the same sale on the model journal and the native Raft driver.
-python3 -B tests/simulation/storage/shop.py model native
+# Move the same district on the model journal and the native Raft driver.
+python3 -B tests/simulation/storage/district.py model native

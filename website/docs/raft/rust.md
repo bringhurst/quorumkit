@@ -15,7 +15,9 @@ the goose. His name belongs in the next box.
 Alice changes the name from Dave to Steve. Can the same call tell
 her what to put in the box marked “Previous name”?
 
-## Getting started {#run-the-shop}
+<span id="run-the-shop" />
+
+## Getting started
 
 <RaftSdk />
 
@@ -93,8 +95,9 @@ struct Sign {
 }
 
 impl StateMachine for Sign {
-    fn apply(&mut self, order: Entry<'_>) -> io::Result<()> {
-        self.name = String::from_utf8(order.data.to_vec()).map_err(io::Error::other)?;
+    fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
+        // The driver lends us the bytes only for this call.
+        self.name = String::from_utf8(entry.data.to_vec()).map_err(io::Error::other)?;
         Ok(())
     }
 }
@@ -132,6 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("{local}: {}", peer.state()?.name);
 
+    // The other offices may still need this voter to learn the commit.
     while running.try_exists()? {
         peer.step(Duration::from_millis(50))?;
     }

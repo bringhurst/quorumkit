@@ -123,6 +123,7 @@ a timer and applies newly committed entries. Which process will submit
 Alice's correction?
 
 ```cpp
+// When does this voter put Steve on the sign for file 1042?
 #include "quorumkit/raft/peer.hpp"
 
 #include <chrono>
@@ -142,7 +143,7 @@ int main(int argc, char** argv) try {
   }
 
   std::string sign = "Dave";
-  auto apply = [&](raft::AppliedData order) { sign = std::move(order.data); };
+  auto apply = [&](raft::AppliedData entry) { sign = std::move(entry.data); };
 
   auto peer = raft::Peer::Create({"registry", argv[1], argv[2], apply}, {"a", "b", "c"});
   peer.Connect(argv[3], 500ms);
@@ -164,6 +165,7 @@ int main(int argc, char** argv) try {
 
   std::cout << argv[1] << ": " << sign << std::endl;
 
+  // The other offices may still need this voter to learn the commit.
   while (std::filesystem::exists(argv[4])) {
     peer.Step(50ms);
   }

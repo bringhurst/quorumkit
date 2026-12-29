@@ -9,7 +9,9 @@ permission to propose a value from the instruction to vote for it.
 Use this model to study how a proposer can give several clients
 permission and still issue just one instruction per ballot.
 
-## Can the coordinator clear both names? {#can-the-cashier-clear-both-names}
+<span id="can-the-cashier-clear-both-names" />
+
+## Can the coordinator clear both names?
 
 Alice submits *Steve* for the cover of the annual report. Bob submits
 *Shirley*. A and B open their notebooks. Both pages are blank. The

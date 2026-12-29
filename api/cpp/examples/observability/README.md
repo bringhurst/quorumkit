@@ -1,8 +1,8 @@
 # How long did that election take?
 
-We take a look at a follower, let it win an election, and take another
-look. You get two spans, one for each look. Can you work out how long
-the election took?
+The Registry collects two readings from the fee counter. The first says
+follower and the second says leader. You get two spans, one for each
+reading. Can you work out how long the election took?
 
 Try subtracting their durations. You've just compared the costs of
 reporting two samples. The entire election happened between the samples,
@@ -27,18 +27,22 @@ Watch the role and term in the output. Each comes from a sample of
 the election. A reporting thread sends the samples to spdlog and
 OpenTelemetry on local streams. Only the example needs those dependencies.
 
-## Did Ada pay twice?
+<!-- Keep the old links into this guide working. -->
+<a id="did-ada-pay-twice"></a>
 
-Ada buys Steve at a three-voter Raft till. A follower refuses the
-order. The leader takes it. Ada gives the leader one tick to reply.
-A round trip needs at least two. The receipt misses her deadline.
+## Did Alice pay twice?
 
-What should the shop count when the order goes through? Run
+Alice asks for a certified copy of Steve's notice. Three Raft voters
+keep the fee book. A follower refuses her request. The leader takes it.
+Alice gives the leader one tick to reply. A round trip needs at least
+two. The receipt misses her deadline.
+
+What should the chart show if the fee goes through? Run
 `build/observability/observe_checkout`. Follow `Raft` in the output:
 
 1. The follower returned `Refused`. The leader returned `Unknown`.
-2. A fresh `Read` gives the order time to commit. The till shows $99.
-3. Ada tries again with the same ticket. The till finds her receipt.
+2. A fresh `Read` gives the fee time to commit. The till shows $99.
+3. Alice tries again with the same ticket. The till finds her receipt.
    Her balance stays at $99. Count one `Success` for the retry.
 
 That's three submissions and one read. The test clock charges 250 ms
@@ -49,9 +53,9 @@ clock. Never convert its ticks to elapsed seconds.
 
 The other nine calls cover a lost disk reply, a restart and an
 interrupted read at the ABD sign, then a timeout, two attempts and a
-balance check at the Paxos gift till. Each till has its own book.
+balance check at the south office’s Paxos till. Each till has its own book.
 The C++ till accepts one ticket. The Java till keys each ticket by
-customer and number.
+applicant and number.
 
 Compare [the C++ caller](observe_checkout.cpp) with
 [the Java caller](../../../java/src/test/java/org/quorumkit/registry/CheckoutMetricsTest.java).
@@ -62,8 +66,8 @@ A histogram ends with the sum in seconds. Run the Java check from
 
 ## Did B write the vote twice?
 
-Run `build/observability/observe_io`. A and B keep the gift till.
-A opens a ballot and sends the order for Steve. B saves the vote.
+Run `build/observability/observe_io`. A and B keep the fee book.
+A opens a ballot and sends the request for Steve. B saves the vote.
 The queue drops B's reply. What should change on disk when A asks
 again?
 
@@ -90,7 +94,7 @@ next eight events still reach the host. `SamplesDropped` goes up by
 eight. Read [stalled.txt](stalled.txt) as totals across both runs.
 A gap in the samples makes the other counts incomplete.
 
-[The C++ shop](observe_io.cpp) and
+[The C++ host](observe_io.cpp) and
 [the Java host](../../../java/src/test/java/org/quorumkit/registry/HostMetricsTest.java)
 repeat each schedule with observation off. They check the order and
 bytes of every packet and save, the receipt at the sign and the slot
@@ -98,12 +102,14 @@ both tills apply. Only the test keeps the bytes. Give each owner a
 fresh batch when the reporter takes the previous one. Let the reporter
 record each batch once outside the driver and the store.
 
+<a id="where-did-adas-second-go"></a>
+
 ## Where did Alice's second go?
 
 Alice has one second to get a certified copy for Steve. The printer
 times out. How long did the fee take?
 
-Run `ctest --test-dir build/observability -V -R '^observe_order$'`.
+Run `ctest --test-dir build/observability -V -R '^observe_request$'`.
 [The two voters](observe_io.cpp) have already opened a ballot.
 Start the clock when Alice submits her 21-byte request. Java writes
 two five-byte names, two lengths, a version and an eight-byte number.
@@ -162,7 +168,7 @@ save instrument has at most four series across `Success` and `Failed`.
 Each packet or dropped sample counter has at most two. Keep physical
 writes and rotation in the [journal benchmark](../../../../benchmarks/README.md).
 
-| Protocol | Calls in the shop | Packets and saves | Local facts to keep separate |
+| Protocol | Calls on the chart | Packets and saves | Local facts to keep separate |
 | --- | --- | --- | --- |
 | ABD | `Read`, `Write` | Packets and register images | Query and copy phases, local tag |
 | Paxos | `Read`, `Submit` | Packets, bases and batches | Slot and recovery queues, promise, recovery pages, delivered prefix and checkpoint cut |
@@ -172,12 +178,12 @@ writes and rotation in the [journal benchmark](../../../../benchmarks/README.md)
 | BPCon | None | None | Approvals, votes and receipt verification |
 
 A `Read` here asks a quorum. Count `Success` when the caller gets an
-answer, including a refusal of credit by the till. `Refused` covers a
+answer, including a charge refused by the till. `Refused` covers a
 busy queue, a Raft rejection or a Paxos limit. `Timeout` and
 `Interrupted` end a read or stop a write before admission. Use
 `Unknown` for a write that could still take effect, including a lost
 disk reply or interruption after admission. Use `Failed` for other
-errors. Finishing an old order adds no sample. Only a new call can
+errors. Finishing an old request adds no sample. Only a new call can
 do that.
 
 The [benchmarks](../../../../benchmarks/README.md) also count work inside
@@ -224,7 +230,7 @@ Each collection reads one copy of the owner's view. A gauge reports
 that instant. It starts over with the next sample, including the first
 one after a restart. [C++](observe_replica.cpp) takes a copy after the
 election. [Java](../../../java/examples/org/quorumkit/registry/RegistryTelemetry.java)
-reads the latest copy the replica published. Use one reporter per shop.
+reads the latest copy the replica published. Use one reporter per process.
 It has room for two aliases, `counter` and `printer`. Each gauge has
 at most two series.
 
@@ -248,10 +254,10 @@ out of the vote count too.
 
 ## Which voter won its second election?
 
-The orders group and the gifts group both call their single voter `a`.
+The fee counter and the printer both call their single voter `a`.
 If we put `Peer=a` on both readings, the chart can mix one voter's
-term with the other voter's role. Give the orders voter `counter` and
-the gifts voter `printer`. Keep each alias through a restart.
+term with the other voter's role. Give the fee voter `counter` and
+the print voter `printer`. Keep each alias through a restart.
 
 Run `ctest --test-dir build/observability -V -R '^observe_groups$'`.
 Follow `RaftTerm` and `RaftIsLeader` through three collections:
@@ -265,25 +271,27 @@ Follow `RaftTerm` and `RaftIsLeader` through three collections:
 
 [The Java test](../../../java/src/test/java/org/quorumkit/registry/RegistryTelemetryTest.java)
 checks the same rows. Close both charts. The next collection has no
-readings. The shop still owns the meter.
+readings. The application still owns the meter.
 
-## How much did the chart cost Ada?
+<a id="how-much-did-the-chart-cost-ada"></a>
+
+## How much did the chart cost Alice?
 
 Run `build/observability/observe_cost` in a Release build. A and B
-sell 100 tickets in each of 100 Paxos groups. A ticket takes four
-packets and two saves. How many lines does the shop put on the chart?
+charge 100 fees in each of 100 Paxos groups. A ticket takes four
+packets and two saves. How many lines does the reporter put on the chart?
 
 [The example](observe_cost.cpp) runs each group twice on fresh memory
 journals. It alternates which run goes first. Both runs start after
-prepare. Time one 64-byte order from submission until both tills apply
-it and A gets B's reply. Start the next order with no packets in flight.
+prepare. Time one 64-byte request from submission until both tills apply
+it and A gets B's reply. Start the next request with no packets in flight.
 
-* `off` runs the sale with observation off.
+* `off` runs the charge with observation off.
 * `on` adds a fresh batch for the six host events and records the call
-  on the customer thread. The example reserves space for all 10,000
-  batches before the first sale.
+  on the caller thread. The example reserves space for all 10,000
+  batches before the first charge.
 * `report` times a separate thread recording each finished batch after
-  the sales. Collection and export fall outside all three intervals.
+  the charges. Collection and export fall outside all three intervals.
 
 Here are the medians of five runs on an Apple M3 with Apple Clang 21,
 `-O3` and OpenTelemetry C++ 1.29.0. Each run sorts 10,000 elapsed times
@@ -295,11 +303,11 @@ per row and reads positions 5,000 and 9,900, counting from one.
 | `on` | 3,958 | 5,209 |
 | `report` | 1,125 | 1,250 |
 
-The middle sale took an extra 583 ns. Try it on your machine. Disk
+The median charge took an extra 583 ns. Try it on your machine. Disk
 syncs and network delays need their own measurements.
 
 Look for six lines: the call count and duration, packet count and
-bytes, save bytes and duration. Each order sends 422 bytes and saves
+bytes, save bytes and duration. Each request sends 422 bytes and saves
 360. The test checks those totals and the number of lines. Putting a
 group name on a line would turn six into 600. Timings can vary freely.
 

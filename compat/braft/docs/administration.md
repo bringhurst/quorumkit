@@ -4,17 +4,16 @@ sidebar_label: CLI and voter changes
 
 # What did “success” mean?
 
-You're about to stop A for an upgrade, so you ask A to hand leadership
-to B. A replies “success.” Who's leader?
+Alice needs to stop the north office voter, A, for an upgrade. She asks
+it to hand leadership to the front desk, B. A reports success. Can the
+front desk take a correction now?
 
-Ask again. You just got a receipt for **starting** the transfer. B still
-has to win an election. If you were expecting the same kind of receipt
-you got when you added B to the group, you're in good company.
+A has **started** the transfer. B still has to win an election. Compare
+that reply with the one Alice got when she added B to the group.
 
 ## Administrative RPCs
 
-The CLI can do quite a bit more than ask who won. Give it its own
-policy with `LiveRuntime::Options::authorize_cli`, separate from Raft
+Give the CLI its own policy with `LiveRuntime::Options::authorize_cli`, separate from Raft
 and file authorization. For a query without a peer ID, approve both
 the group and the peer. Specify a peer if one listener hosts multiple
 copies of the group.
@@ -61,3 +60,6 @@ target a named stock replica directly, without retries or backup calls.
 Fence the old quorum first. A lost reply leaves the outcome unknown.
 Check the target. The shim doesn't implement server-side reset.
 [Recover safely](./handoff.md#recover-after-quorum-loss).
+
+[Reopen the north office](./storage.md). What if its two stores
+disagree about the last vote?

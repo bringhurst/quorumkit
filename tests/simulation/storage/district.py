@@ -1,4 +1,4 @@
-"""Run the same shop with a model journal or a three-voter service."""
+"""Run the same district with a model journal or a three-voter service."""
 
 import subprocess
 import sys
@@ -8,11 +8,11 @@ from pathlib import Path
 
 from replay import ROOT, Event, recording, replay
 
-SAVED = Path(__file__).resolve().parent / "shop"
-OUT = ROOT / ".lake/build/shop"
+SAVED = Path(__file__).resolve().parent / "recordings"
+OUT = ROOT / ".lake/build/recordings"
 HOSTS = {
     "model": [],
-    "native": [".lake/build/smoke-cmake/shop_metadata"],
+    "native": [".lake/build/smoke-cmake/registry_metadata"],
     "java": [
         "java",
         "--enable-native-access=ALL-UNNAMED",
@@ -84,20 +84,20 @@ def run(host: str) -> None:
         "lean",
         "-DwarningAsError=true",
         "--run",
-        "lean/examples/storage/Shop.lean",
+        "lean/examples/storage/District.lean",
         host,
         str(destination),
         *HOSTS[host],
     ]
     subprocess.run(command, cwd=ROOT, check=True, timeout=90)
 
-    customer, operator = [
-        destination / f"{view}.case" for view in ("customer", "operator")
-    ]
-    for path in (customer, operator):
+    caller = destination / "caller.case"
+    operator = destination / "operator.case"
+
+    for path in (caller, operator):
         compare(path, SAVED / "model" / path.name)
 
-    for scope, results in replay([customer, operator]):
+    for scope, results in replay([caller, operator]):
         for claim, result in asdict(results).items():
             visible = scope.endswith("operator") or claim in (
                 "lists",

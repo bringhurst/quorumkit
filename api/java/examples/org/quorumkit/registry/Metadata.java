@@ -14,8 +14,8 @@ import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
 
-/// Which voter remembers the seal? Run the shop's metadata logs on one virtual clock. The shop
-/// drives the data disks separately and asks each group for its applied journal.
+/// Which voter remembers the seal? Run the district's metadata logs on one virtual clock. The
+/// recorder drives the data disks separately and asks each group for its applied journal.
 @NullMarked
 public final class Metadata implements AutoCloseable {
   private final SimulatedNetwork network = new SimulatedNetwork();
@@ -87,18 +87,18 @@ public final class Metadata implements AutoCloseable {
     groups.values().forEach(Simulation::close);
   }
 
-  @SuppressWarnings("SystemOut") // The shop reads one applied journal per request.
+  @SuppressWarnings("SystemOut") // The recorder reads one applied journal per request.
   public static void main(String[] args) throws IOException, InterruptedException {
-    try (var shop = new Metadata();
+    try (var service = new Metadata();
         var input = new BufferedReader(new InputStreamReader(System.in, UTF_8))) {
-      shop.start();
+      service.start();
       while (true) {
         var request = input.readLine();
         if (request == null || request.equals("end")) {
           return;
         }
 
-        System.out.println(shop.execute(request));
+        System.out.println(service.execute(request));
       }
     }
   }

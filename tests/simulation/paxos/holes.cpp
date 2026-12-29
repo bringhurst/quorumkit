@@ -12,11 +12,11 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// Does an empty order fill a hole? A and B have chosen the empty string
+// Does an empty name fill a hole? A and B have chosen the empty string
 // in slot 2. A's proposal for Shirley in slot 1 is still on its way to B.
 // Race that proposal against C's prepare. See Paxos Made Simple, section 3,
 // and History.Delivery.print for the rule at each printer.
-enum class Entry { kMissing, kShirley, kEmptyOrder, kNoOp };
+enum class Entry { kMissing, kShirley, kEmptyName, kNoOp };
 using Log = std::array<Entry, 2>;
 enum class Fault { kNone, kPrintEarly, kForgetFirst, kReplaceEmpty };
 
@@ -48,14 +48,14 @@ struct Printer {
 struct State {
   // A and C each vote once per slot. Only B can overwrite a vote.
   // Only one packet of each kind can be in flight at a time.
-  Log disk_b{Entry::kMissing, Entry::kEmptyOrder};
+  Log disk_b{Entry::kMissing, Entry::kEmptyName};
   bool promised = false;
   Log report{};
   Log disk_c{};
   bool a_leads = true;
   std::set<Event> mail{Event::kShirley, Event::kSecondAtB, Event::kSecondAtC, Event::kPrepare};
 
-  Printer a{{Entry::kMissing, Entry::kEmptyOrder}, {}};
+  Printer a{{Entry::kMissing, Entry::kEmptyName}, {}};
   Printer b;
   Printer c;
   bool restarted = false;
@@ -63,7 +63,7 @@ struct State {
 
   // The observer remembers both majorities after overwrite and the
   // prefix B printed before it lost its place.
-  Log ab{Entry::kMissing, Entry::kEmptyOrder};
+  Log ab{Entry::kMissing, Entry::kEmptyName};
   Log bc{};
   Log before_restart{};
   auto operator<=>(const State&) const = default;
@@ -97,7 +97,7 @@ class Model {
     }
 
     if (state.retried && state.mail.empty()) {
-      if (chosen[0] == Entry::kMissing || chosen[1] != Entry::kEmptyOrder || state.a.applied != chosen ||
+      if (chosen[0] == Entry::kMissing || chosen[1] != Entry::kEmptyName || state.a.applied != chosen ||
           state.b.applied != chosen || state.c.applied != chosen) {
         return "incomplete log after repair";
       }
@@ -171,7 +171,7 @@ class Model {
 
       case kSecondAtB:
       case kSecondAtC:
-        Hear(event == kSecondAtB ? next.b : next.c, 1, Entry::kEmptyOrder);
+        Hear(event == kSecondAtB ? next.b : next.c, 1, Entry::kEmptyName);
         return event == kSecondAtB ? "B learns slot 2 from A" : "C learns slot 2 from A";
 
       case kPrepare:

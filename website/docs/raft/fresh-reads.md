@@ -90,7 +90,7 @@ and keeps the cached list in sync with the log. The leader's catch-up
 target can change locally. It carries no quorum guarantee.
 
 What if Alice changes the voters after A answers? Follow the index from
-this read to [Bob's request to add D](./changing-voters.md#can-bo-still-add-d).
+this read to [Bob's request to add D](./changing-voters.md#can-bob-still-add-d).
 
 [membership-read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/MembershipRead.lean
 [read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadFlightScores.lean

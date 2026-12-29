@@ -14,7 +14,9 @@ You have both receipts. When the front desk restarts, use Bob's to
 wait for both payments. What do you expect to see when you hand over
 Alice's older receipt?
 
-## Borrow a voter {#borrow-a-cashier}
+<span id="borrow-a-cashier" />
+
+## Borrow a voter
 
 Give each voter a zero balance. `collect` takes a mutable reference to
 one voter's total and adds a fee. The string it returns goes on the
@@ -53,9 +55,11 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-## Run the example {#run-the-shop}
+<span id="run-the-shop" />
 
-Follow the [Rust setup](./rust.md#run-the-shop). From the repository root:
+## Run the example
+
+Follow the [Rust setup](./rust.md#getting-started). From the repository root:
 
 ```sh
 cargo run --quiet --manifest-path api/rust/Cargo.toml --example fees
@@ -74,7 +78,9 @@ the command to start with empty disks. This book takes `i64` fees. You
 can also send a `String`, a `Vec<u8>` or a command that implements
 `quorumkit::Codec`.
 
-## Read through Bob's receipt {#read-through-bos-receipt}
+<span id="read-through-bos-receipt" />
+
+## Read through Bob's receipt
 
 `wait_for_leader()` borrows the simulation because a single payment can
 advance all three voters. `submit(3)` waits for the leader to apply

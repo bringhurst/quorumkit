@@ -26,7 +26,7 @@
 namespace quorumkit::paxos {
 namespace {
 
-// B has eight votes and an 8 MiB till. How many bytes reach the file
+// B has eight votes and an 8 MiB checkpoint. How many bytes reach the file
 // before B can reply? Expect a 105-byte promise and 67 bytes for current.
 // Time the calls from paxos_save.cpp in a private directory, then read
 // back each publication through a new directory owner.
@@ -69,7 +69,7 @@ struct Case {
     return call == "replace" ? 2 : 1;
   }
 
-  // Independent counts for group moon. Each batch includes one ballot.
+  // Count the bytes for group file without calling the encoder. Each batch includes one ballot.
   // A base gives every vote its own ballot. Each save publishes 67 bytes.
   size_t Written(const Group& group) const {
     const auto header = 99 + group.overhead + group.Format().size();
@@ -256,8 +256,8 @@ void Measure(Case job, auto policy) {
         voter.SaveCheckpoint(std::move(copy));
       } else if (job.call == "replace") {
         const auto ask = voter.Prepare();
-        const auto orders = voter.Receive(2, request);
-        assert(ask.outgoing.size() == 2 && orders.outgoing.size() == 2 * std::min(job.live, kSendWindow));
+        const auto accepts = voter.Receive(2, request);
+        assert(ask.outgoing.size() == 2 && accepts.outgoing.size() == 2 * std::min(job.live, kSendWindow));
       } else {
         const auto reply = voter.Receive(0, request);
         assert(reply.outgoing.size() == 1);
@@ -341,9 +341,9 @@ int Run(int argc, char** argv) {
   const auto format = job.cut ? std::optional<std::string>("name/1") : std::nullopt;
   const std::string_view policy(argv[5]);
   if (policy == "sets") {
-    Measure(job, [&](Peer peer) { return FamilyOptions{"moon", peer, 3, {3, 5, 6}, {3, 5, 6}, format}; });
+    Measure(job, [&](Peer peer) { return FamilyOptions{"file", peer, 3, {3, 5, 6}, {3, 5, 6}, format}; });
   } else if (policy == "counts") {
-    Measure(job, [&](Peer peer) { return Options{"moon", peer, {3, 2, 2}, format}; });
+    Measure(job, [&](Peer peer) { return Options{"file", peer, {3, 2, 2}, format}; });
   } else {
     throw std::invalid_argument("Expected counts or sets");
   }

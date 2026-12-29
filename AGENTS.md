@@ -141,8 +141,8 @@ proof connects its rules to the caller's contract.
   `BPCon/History/Consensus.lean`. Each proof checks its own evidence.
   `HistoryTests.Consensus` rejects a second announcement, two winners
   and a name nobody proposed.
-- [Follow Bo's order](website/docs/storage/receipts.md) through a move.
-  `Specification/Storage.lean` names a sale by lineage and offset.
+- [Follow Bob's fee](website/docs/storage/receipts.md) through a move.
+  `Specification/Storage.lean` names a charge by lineage and offset.
   Keep `tests/simulation/storage/history.py` independent of the rules.
   `Sharding/Arc.lean` gives a cut to the second child. Check both ends
   in `HistoryTests.Sharding` and [split at zero](website/docs/storage/ring.md).
@@ -781,7 +781,7 @@ Keep example metrics at most three levels deep. Use PascalCase, as in
 `Peer` to compare replicas. Record changing quantities such as terms and
 log indexes as values. Keep request IDs and payloads out of telemetry.
 Share names only for the same event, unit and outcome rules. Follow
-`CheckoutMetrics` in the Java and C++ shops for `Calls` and `CallDuration`.
+`CheckoutMetrics` in the Java and C++ examples for `Calls` and `CallDuration`.
 Count one result per call. An interrupted write after admission has
 outcome `Unknown`. Keep the recording on the caller's thread. Compare
 both readers with [the same predictions](api/cpp/examples/observability/calls.txt).

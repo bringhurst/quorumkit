@@ -4,20 +4,21 @@ sidebar_label: Link the Node shim
 
 # Keep the headers. Change the library.
 
-Suppose you've rehearsed the disk handoff and the voters can talk to
-each other. There's still the small matter of the million lines of C++
-calling `braft::Node`. How many of those calls need to change?
+The north office can [reopen the band register](./handoff.md) with
+QuorumKit. On Monday Alice needs to run the C++ application that calls
+`braft::Node`. Which headers should she give the compiler? Which
+library goes on the link line?
 
-Start by changing one link dependency. The shim implements a [subset of
-the braft API](./coverage.md) using your headers. That means we still
-want the declarations your program compiled against. The number of
-copies of libbraft on the new link line should be **zero**, including
-in your admin tools.
+Keep the headers from your braft build. The shim implements a [subset
+of the braft API](./coverage.md) against those declarations. Remove
+**every** copy of libbraft from the link line, including in admin tools.
 
 ## Build against your braft release
 
-Point CMake at the directory containing `braft/` and the source tree
-containing `braft/raft.proto`.
+Start at the QuorumKit checkout root with the [native build tools](./index.md#build)
+and brpc. Replace the three paths below with your installed braft headers,
+the matching source directory containing `braft/raft.proto` and a new
+install directory for QuorumKit.
 
 ```sh
 cmake -S . -B shim-build -DBUILD_TESTING=OFF \

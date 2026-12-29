@@ -20,11 +20,13 @@
 namespace quorumkit::paxos {
 namespace {
 
-// Can a split still save a trip? Let B hear Bo first and give Ada the
-// other four votes. Then unplug E. Try every arrival order at five tills.
+// Can a split still save a trip? Let B hear Bob first and give Alice the
+// other four votes. Then unplug E. Try every arrival order at five desks.
 // See Fast Paxos, sections 3.1 to 3.3, for the two rounds we time here.
 constexpr unsigned kVoters = 5;
 constexpr unsigned kOrders = 1u << kVoters;
+// The captions stand for Steve and Shirley. Keep both at 64 bytes so a
+// change of winner cannot change the packet counts or lengths.
 const std::array kNames{std::string(64, 'A'), std::string(64, 'B')};
 
 enum class Work { kSolo, kRace, kOffline, kLost, kOccasional };
@@ -64,21 +66,21 @@ struct Message {
 // One tick per hop. Give A a prepared group in both cases. Each
 // iteration starts with fresh disks and finishes with empty queues.
 template <class Voter>
-class Shop {
+class CaptionRace {
  public:
-  Shop() {
+  CaptionRace() {
     for (Peer peer = 0; peer < kVoters; ++peer) {
       if constexpr (kFast) {
-        tills_.push_back(fast::Drawing::Create({"moon", peer, {5, 3, 3, 4}}, disks_[peer]));
+        desks_.push_back(fast::Drawing::Create({"book", peer, {5, 3, 3, 4}}, disks_[peer]));
       } else {
-        tills_.push_back(Driver::Create({"moon", peer, {5, 3, 3}}, disks_[peer]));
+        desks_.push_back(Driver::Create({"book", peer, {5, 3, 3}}, disks_[peer]));
       }
     }
 
     if constexpr (kFast) {
-      Send(0, tills_[0].OpenFast());
+      Send(0, desks_[0].OpenFast());
     } else {
-      Send(0, tills_[0].Prepare());
+      Send(0, desks_[0].Prepare());
     }
     Drain();
 
@@ -95,13 +97,13 @@ class Shop {
     lose_replies_ = work == Work::kLost;
     tick_ = 1;
 
-    // Bit p says Bo reached p first. Classic sends both orders to A,
+    // Bit p says Bob reached p first. Classic sends both proposals to A,
     // where the first one gets the only slot in this drawing.
     cost_.requests = (race ? 2 : 1) * (kFast ? kVoters : 1);
     if constexpr (kFast) {
       for (Peer peer = 0; peer < online_; ++peer) {
         const unsigned first = (order >> peer) & 1;
-        auto vote = tills_[peer].Propose(1, kNames[first]);
+        auto vote = desks_[peer].Propose(1, kNames[first]);
         if (vote.outgoing.size() != kVoters - 1) {
           throw std::logic_error("Missing fast vote");
         }
@@ -109,23 +111,23 @@ class Shop {
         Send(peer, std::move(vote));
 
         if (race) {
-          Send(peer, tills_[peer].Propose(1, kNames[1 - first]));
+          Send(peer, desks_[peer].Propose(1, kNames[1 - first]));
         }
       }
     } else {
-      Send(0, tills_[0].Submit(kNames[order & 1]));
+      Send(0, desks_[0].Submit(kNames[order & 1]));
     }
     Drain();
 
-    // A may have missed a sale. Start a full prepare at tick four.
+    // A may have missed a decision. Start a full prepare at tick four.
     if (!cost_.decision) {
       cost_.recovered = true;
       lose_replies_ = false;
       tick_ = 4;
       if constexpr (kFast) {
-        Send(0, tills_[0].Recover(kNames[order & 1]));
+        Send(0, desks_[0].Recover(kNames[order & 1]));
       } else {
-        Send(0, tills_[0].Prepare());
+        Send(0, desks_[0].Prepare());
       }
       Drain();
     }
@@ -143,12 +145,12 @@ class Shop {
 
   template <class Result>
   void Send(Peer from, Result step) {
-    for (const auto& sale : step.ready) {
-      if (sale.slot != 1 || !sale.command || learned_[from] || (winner_ && *winner_ != *sale.command)) {
+    for (const auto& result : step.ready) {
+      if (result.slot != 1 || !result.command || learned_[from] || (winner_ && *winner_ != *result.command)) {
         throw std::logic_error("Unexpected drawing result");
       }
 
-      winner_ = sale.command;
+      winner_ = result.command;
       learned_[from] = true;
       if (from == 0) {
         cost_.decision = tick_;
@@ -175,15 +177,15 @@ class Shop {
       }
 
       const auto to = message.packet.to;
-      Send(to, tills_[to].Receive(message.sender, message.packet.bytes));
+      Send(to, desks_[to].Receive(message.sender, message.packet.bytes));
     }
   }
 
   // A's classic proposal wins. Fast recovery hears from ABC first.
   // Two matching replies there could make four with D and E.
   void Check(Work work, unsigned order) const {
-    const unsigned bo = std::popcount(order & ((1u << online_) - 1));
-    const bool collision = kFast && bo < 4 && online_ - bo < 4;
+    const unsigned bob_votes = std::popcount(order & ((1u << online_) - 1));
+    const bool collision = kFast && bob_votes < 4 && online_ - bob_votes < 4;
     const bool recover = collision || work == Work::kLost;
     const int first = kFast ? 2 : 3;
     const unsigned winner = kFast ? std::popcount(order & 7u) >= 2 : order & 1;
@@ -196,7 +198,7 @@ class Shop {
   }
 
   std::array<std::conditional_t<kFast, Disk, CountingJournal>, kVoters> disks_;
-  std::vector<Voter> tills_;
+  std::vector<Voter> desks_;
   std::deque<Message> queue_;
   std::array<bool, kVoters> learned_{};
   std::optional<std::string> winner_;
@@ -206,7 +208,7 @@ class Shop {
   bool lose_replies_ = false;
 };
 
-// Bo joins every 32nd drawing. Give him every arrival order once so
+// Bob joins every 32nd drawing. Give him every arrival order once so
 // we can see a recovery in the tail even on a quiet day.
 unsigned Drawings(Work work) {
   if (work == Work::kOccasional) {
@@ -216,7 +218,7 @@ unsigned Drawings(Work work) {
 }
 
 // Keep whole sets of arrival orders. Report the nearest rank for each
-// percentile. The wall clock includes delivery after A learns the sale.
+// percentile. The wall clock includes delivery after A learns the result.
 template <class Voter>
 void Measure(benchmark::State& state, Work work) {
   using Clock = std::chrono::steady_clock;
@@ -232,9 +234,9 @@ void Measure(benchmark::State& state, Work work) {
         order = drawing == Work::kRace ? i / 32 : 0;
       }
 
-      Shop<Voter> shop;
+      CaptionRace<Voter> race;
       const auto start = Clock::now();
-      const auto cost = shop.Draw(drawing, order);
+      const auto cost = race.Draw(drawing, order);
       const auto elapsed = std::chrono::duration<double>(Clock::now() - start).count();
 
       state.SetIterationTime(elapsed);

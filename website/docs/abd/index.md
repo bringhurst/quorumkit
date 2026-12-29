@@ -11,7 +11,9 @@ inspection at each of its three doors. Bob has come to read the notice.
 
 Dave hands him a paintbrush.
 
-## Why does Bob have to write anything? {#why-does-bo-have-to-write-anything}
+<span id="why-does-bo-have-to-write-anything" />
+
+## Why does Bob have to write anything?
 
 Yesterday all three boards said *Gale*. This morning Alice got as far
 as changing the one at the front desk to *Steve* before the power failed.
@@ -86,8 +88,8 @@ Try the same interrupted write through the [language APIs](../api/index.md).
 Each door has its own copy. Pull the plug after the first save.
 
 - <span id="keep-the-names-in-c" />[C: Pick the reply to copy](./c.md).
-  <span id="can-a-one-door-shop-reply-right-away" />[Cut power during a save](./c.md#can-a-one-door-shop-reply-right-away)
-  or <span id="can-bo-finish-an-interrupted-write-in-c" />[stop two doors](./c.md#can-bo-finish-an-interrupted-write-in-c).
+  <span id="can-a-one-door-shop-reply-right-away" />[Cut power during a save](./c.md#can-a-one-door-register-reply-right-away)
+  or <span id="can-bo-finish-an-interrupted-write-in-c" />[stop two doors](./c.md#can-bob-finish-an-interrupted-write-in-c).
 - <span id="lose-every-packet-from-ada" />[C++: Drop every packet from Alice](./cpp.md).
   <span id="take-a-door-offline-in-c" />[Replay the read](./cpp.md#take-a-door-offline-in-c),
   then <span id="give-every-door-a-paintbrush" />[race two writers](./cpp.md#give-every-door-a-paintbrush).
@@ -122,14 +124,14 @@ What will Python read after the last restart?
 [The test](https://github.com/bringhurst/quorumkit/blob/master/tests/interop/abd/handoff.py)
 checks both disk images and the packet left at each handoff. It closes
 one host before opening the next. For a power cut during a save, try
-[the two cuts in C](./c.md#can-a-one-door-shop-reply-right-away).
+[the two cuts in C](./c.md#can-a-one-door-register-reply-right-away).
 
 ## Follow the proof
 
 - <span id="put-the-day-back-in-order" />[Place Bob's read in a history](./history.md).
-  <span id="what-if-bo-can-write-too" />[Give Bob a paintbrush too](./history.md#what-if-bo-can-write-too).
+  <span id="what-if-bo-can-write-too" />[Give Bob a paintbrush too](./history.md#what-if-bob-can-write-too).
 - <span id="can-a-late-reply-finish-a-new-read" />[Deliver an old acknowledgment](./history.md#can-a-late-reply-finish-a-new-read)
-  or <span id="can-bo-save-a-trip" />[try a one-trip read](./history.md#can-bo-save-a-trip).
+  or <span id="can-bo-save-a-trip" />[try a one-trip read](./history.md#can-bob-save-a-trip).
 - <span id="what-does-the-theorem-assume" />[Check the assumptions](./history.md#what-does-the-theorem-assume).
   <span id="find-the-shortest-bad-morning" />[Find the shortest failure](./history.md#find-the-shortest-bad-morning) when Bob skips write-back.
 

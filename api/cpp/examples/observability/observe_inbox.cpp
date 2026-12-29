@@ -46,11 +46,11 @@ std::string To(paxos::Peer peer, const paxos::Step& step) {
 
 std::array<Depth, 2> Run() {
   paxos::MemoryJournal first, second, third;
-  auto a = paxos::Driver::Create({"orders", 0, {3, 2, 2}}, first);
-  auto b = paxos::Driver::Create({"orders", 1, {3, 2, 2}}, second);
-  auto c = paxos::Driver::Create({"orders", 2, {3, 2, 2}}, third);
+  auto a = paxos::Driver::Create({"fees", 0, {3, 2, 2}}, first);
+  auto b = paxos::Driver::Create({"fees", 1, {3, 2, 2}}, second);
+  auto c = paxos::Driver::Create({"fees", 2, {3, 2, 2}}, third);
 
-  // A and C save the order. B learns it from the decision alone.
+  // A and C save the fee. B learns it from the decision alone.
   const auto promise = c.Receive(0, To(2, a.Prepare()));
   (void)a.Receive(2, To(0, promise));
 
@@ -100,8 +100,8 @@ void Observe(otel::metrics::ObserverResult result, void* state) {
 void Report(std::array<Depth, 2> samples, std::array<const char*, 2> predictions) {
   // This reader only collects on demand. Keep the copy still until it returns.
   Depth latest{};
-  auto reader = std::make_shared<shop::Reader>();
-  shop::sdk::MeterProvider provider;
+  auto reader = std::make_shared<registry::Reader>();
+  registry::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
 
   auto meter = provider.GetMeter("org.quorumkit.registry");

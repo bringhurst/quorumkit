@@ -4,9 +4,9 @@ sidebar_label: Compatibility matrix
 
 # Will it speak to my braft?
 
-Imagine the replacement joins the cluster, answers heartbeats, and
-writes its first order. Half an hour later you have to roll back. The
-question you now wish you'd asked is **will my old braft read that disk?**
+On Saturday the north office voter answers heartbeats and saves the
+color of a new leg band. Half an hour later Alice needs to roll back.
+**Can the old braft binary read that disk?**
 
 Use this list to pick what to [test in both directions](./handoff.md)
 with the exact build you deploy. Start with the files you need to
@@ -23,11 +23,10 @@ recover, then follow a request from the network into your application.
 
 ## A small addition to the wire
 
-Here's a case where the files on disk change the conversation on the
-wire. The leader asks, “Does entry 17 match?” The follower says no.
-It might have a different entry at 17. It might have thrown away 17
-after taking a snapshot. One answer sends us backwards, the other
-forwards. How do we tell them apart?
+The leader asks the north office whether entry 17 matches. The reply
+says no. A conflicting entry might send the leader back to 16. A
+snapshot that already covers 17 could send it forward. Where should
+it try next?
 
 | Optional append reply field 1001 | Meaning |
 | --- | --- |
@@ -42,9 +41,8 @@ match.
 
 ## Things to catch before rollout
 
-An optional hint is easy to ignore. A promise about how long a voter
-will wait before an election is a different matter. Check these before
-mixing engines:
+A lease depends on how long the other voters wait before starting an
+election. Check these assumptions before mixing engines:
 
 - Preserve the [exact peer ID](./routing.md). Authenticate the sender.
 - Disable leader leases across mixed engines. The shim refuses to open

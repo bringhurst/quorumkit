@@ -4,12 +4,11 @@ sidebar_label: Node snapshot callbacks
 
 # A perfectly successful snapshot of nothing
 
-Try one small change to the [three-color rehearsal](./handoff.md).
-After saving red, ask the Node to take a second snapshot before you
-write green. Another success, only this time the callback never ran.
+In the [band register](./handoff.md), the Node took a snapshot after
+red. Dave asks for another before filing green. The call succeeds.
+The callback never runs. Where is the second snapshot?
 
-Before chasing threads, check whether anything has changed since the
-first picture. Subtract two integers:
+Subtract two log positions:
 
 ```text
 gap = applied index − last snapshot index
@@ -38,8 +37,8 @@ a failed load.
 The callback can use the same writer interface even if you change
 where snapshots live. Register a process-lifetime prototype with
 `braft::snapshot_storage_extension()` and select it via `snapshot_uri`.
-This path needs the snapshot bridge and
-a local log. Create and sync separate log and metadata directories first.
+This path needs the snapshot bridge and a local log. Create and sync
+separate log and metadata directories first.
 Keep the store outside both and outside `<log-dir>.snapshot-stage`, the
 POSIX download area next to the log.
 

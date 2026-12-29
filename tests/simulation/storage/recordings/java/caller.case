@@ -1,12 +1,12 @@
-shop2 java customer
+registry2 java caller
 22 call 41 14 Steve
 32 reply 41 14 Steve 7 0
 33 call 42 1 Shirley
 91 call 42 1 Shirley
 93 reply 42 1 Shirley 7 1
-147 call 43 14 Luna
-157 reply 43 14 Luna 13 0
+147 call 43 14 Glen
+157 reply 43 14 Glen 13 0
 159 read 1 7 41 14 Steve 7 0,42 1 Shirley 7 1
 160 read 2 7 41 14 Steve 7 0,42 1 Shirley 7 1
-161 read 2 13 43 14 Luna 13 0
+161 read 2 13 43 14 Glen 13 0
 162 end

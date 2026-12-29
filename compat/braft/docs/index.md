@@ -5,13 +5,13 @@ sidebar_label: Choose an adapter
 
 # Which half of braft do you have?
 
-Imagine stopping one voter in a braft cluster. Before a replacement can
-cast its first vote, it needs to read the last vote from disk. Then it
-has to tell the other servers what it decided. You may also have a
-million lines of C++ expecting to call `braft::Node` on Monday morning.
+Alice has the weekend to replace the north office voter at the National
+Goose Registry. On Friday it runs stock braft. On Saturday the replacement
+has to read its last vote from disk and answer the other offices. On
+Monday the staff expect to open the same C++ program and carry on filing.
 
-That's three different meanings of “compatible.” Which ones does your
-replacement need? Read down to the last row that applies to you.
+Which parts of braft does your program use? Read down to the last row
+that applies.
 
 | You have | CMake component | You get |
 | --- | --- | --- |
@@ -19,11 +19,10 @@ replacement need? Read down to the last row that applies to you.
 | A network | `BraftRpc` | `LiveRuntime` and `LiveReplica` on brpc |
 | A program that calls `braft::Node` | `BraftNode` | A [shim](./shim.md) for a [subset of the C++ API](./coverage.md) |
 
-Let's start with a copy of the disk. We'd like to see one command come
-back from a snapshot and the next from the log. Then we'll write a third
-command and [ask stock braft to read all three](./handoff.md). To get a
-feel for the disk and packet code first, we can [run a whole cluster on
-one laptop](./simulation.md).
+Try the [packet driver on one laptop](./simulation.md). Then take a copy
+of the stores. Recover the first entry from a snapshot and the second
+from the log. Write a third with QuorumKit. If Alice puts the old binary
+back on Monday, [can it read all three?](./handoff.md)
 
 ## Build
 
@@ -64,7 +63,7 @@ libbraft on the link line, including in local admin tools.
 
 When you [start the worker and secure its listener](./live.md), the
 other voters need to recognize the replacement as the same peer. That
-matters for three operations that look deceptively similar:
+matters in each of these cases:
 
 - <span id="replica-identity-and-addresses">Two routes to one voter?</span> [Keep the peer ID](./routing.md).
 - <span id="migrate-from-ipv4-to-ipv6">Changing address families?</span> [Roll out IPv6](./routing.md#migrate-from-ipv4-to-ipv6).
@@ -77,8 +76,8 @@ With brpc enabled and stock braft installed, set
 `ctest --test-dir build --output-on-failure -L interop`.
 The first question in CI is whether the voters can talk. It adds a
 stock voter after compaction, sends a snapshot, transfers leadership,
-and checks writes on both engines. Then comes the question we'll need
-for rollback: can each engine open the other's files?
+and checks writes on both engines. For rollback, check that each engine
+can open the other's files.
 
 ## More information
 
