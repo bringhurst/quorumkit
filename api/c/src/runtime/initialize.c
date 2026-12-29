@@ -9,6 +9,7 @@
 
 // Lean generates this entry point from the QuorumKit root module.
 lean_obj_res initialize_quorumkit_QuorumKit(uint8_t builtin);
+lean_obj_res initialize_quorumkit_QuorumKit_HistoryChecks_Native(uint8_t builtin);
 lean_obj_res initialize_quorumkit_QuorumKit_Sharding_Native(uint8_t builtin);
 
 #ifdef QUORUMKIT_BUILD_BPCON
@@ -46,6 +47,7 @@ static void initialize_runtime(void) {
   }
 
   bool ready = loaded(initialize_quorumkit_QuorumKit(1));
+  ready = ready && loaded(initialize_quorumkit_QuorumKit_HistoryChecks_Native(1));
   ready = ready && loaded(initialize_quorumkit_QuorumKit_Sharding_Native(1));
 
 #ifdef QUORUMKIT_BUILD_BPCON
