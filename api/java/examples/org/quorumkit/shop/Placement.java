@@ -63,12 +63,14 @@ public final class Placement {
     }
   }
 
+  /// One suggestion per group. The operator decides which moves to approve.
   public sealed interface Advice permits Move, Wait {
     Group group();
 
     String explain();
   }
 
+  /// Add the replacement before removing the old voter.
   public record Move(Group group, String remove, Host add) implements Advice {
     @Override
     public String explain() {
@@ -76,6 +78,7 @@ public final class Placement {
     }
   }
 
+  /// Leave the voter list alone and tell the operator which check failed.
   public record Wait(Group group, String reason) implements Advice {
     @Override
     public String explain() {

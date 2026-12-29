@@ -15,17 +15,20 @@ import org.quorumkit.shop.Till.Result;
 /// left on the same clock.
 @NullMarked
 public record Checkout(Sign sign, Book orders, Printer printer) {
+  /// Read the name once when the customer opens a ticket.
   @FunctionalInterface
   public interface Sign {
     String read(Duration time) throws InterruptedException, TimeoutException, IOException;
   }
 
+  /// Wait for the till to apply the order before returning its answer.
   @FunctionalInterface
   public interface Submit {
     Result submit(Order order, Duration time)
         throws InterruptedException, TimeoutException, IOException;
   }
 
+  /// Bind the cashier to the group that owns this customer's order number.
   public record Book(String group, Submit cashier) {
     Result submit(Order order, Duration time)
         throws InterruptedException, TimeoutException, IOException {
@@ -33,12 +36,14 @@ public record Checkout(Sign sign, Book orders, Printer printer) {
     }
   }
 
+  /// A retry can bring the same receipt back to this printer.
   @FunctionalInterface
   public interface Printer {
     void printOnce(String group, Receipt receipt, Duration time)
         throws InterruptedException, TimeoutException, IOException;
   }
 
+  /// Every step spends time from one deadline on the same monotonic nanosecond clock.
   public record Deadline(LongSupplier clock, long end) {
     public static Deadline after(Duration time) {
       if (!time.isPositive()) {

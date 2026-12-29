@@ -41,6 +41,7 @@ public final class VoterMove {
     void enter(String group, Stage stage, Optional<CommitPosition> receipt) throws IOException;
   }
 
+  /// Name each step so a restart can locate the last operation in the move journal.
   public enum Stage {
     RESERVE,
     START,
@@ -53,6 +54,7 @@ public final class VoterMove {
     CHECK_THREE
   }
 
+  /// What the operator knows when the attempt returns. Check the receipts before retrying.
   public enum Outcome {
     DONE,
     BLOCKED,

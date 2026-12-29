@@ -21,6 +21,7 @@ import org.quorumkit.shop.Till.Result;
 public final class Cashiers {
   private Cashiers() {}
 
+  /// The cashier took the order. Retry with the original ticket to recover its result.
   @NullMarked
   public static final class SaleUnknownException extends IOException {
     private static final long serialVersionUID = 1L;
@@ -30,6 +31,7 @@ public final class Cashiers {
     }
   }
 
+  /// The caller stopped waiting after submission. The sale can still complete.
   @NullMarked
   public static final class InterruptedSaleException extends InterruptedException {
     private static final long serialVersionUID = 1L;

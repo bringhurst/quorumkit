@@ -15,15 +15,17 @@ import org.quorumkit.coordination.Versioned;
 import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Step;
 
-/// Two printers list the same address. Which one did A miss? Match A's warning to the ticket the
-/// launcher gave C. The new printer gets its own ticket and node ID. See SWIM §4.2.
+/// Two printers list the same address. Which one did A miss? Pair the version from each
+/// registration with its node ID. The new printer gets its own ticket and node ID. See SWIM §4.2.
 ///
-/// Give the launcher each registration's creation version from one coordination group. Rebuild the
-/// display when the launcher changes the assignments. Only the sessions own the tickets.
+/// Use versions from one coordination group. Rebuild the display when assignments change. Only the
+/// sessions own the tickets.
 @NullMarked
 public final class PrinterDirectory {
+  /// Date each warning on the observer's clock so the display can discard stale reports.
   public record Warning(Step.View view, Duration age) {}
 
+  /// A registered printer can appear before the shop assigns its node ID.
   public record Entry(Versioned<String> printer, OptionalLong node, Optional<Warning> warning) {}
 
   private final Members<String> printers;
