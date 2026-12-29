@@ -60,7 +60,7 @@ jobs:
           sdk="$RUNNER_TEMP/sdk"
           cmake --build build/native --parallel 4
           cmake --install build/native --prefix "$stage"
-          cp build/libs/quorumkit-all.jar "$stage/"
+          cp build/libs/quorumkit-{all,examples}.jar "$stage/"
           mv "$stage" "$sdk"
 
           ./test-guide.sh "$sdk"

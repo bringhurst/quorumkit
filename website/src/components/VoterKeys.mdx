@@ -1,0 +1,37 @@
+Give each voter a private key and a copy of all three certificates.
+Run these commands in one shell. Use these keys only for this example.
+The three addresses in `peers` use loopback ports 17401 through 17403.
+If a port is busy, change it before you start the voters.
+
+```sh
+shop=$(mktemp -d)
+(
+  set -e
+  cd "${shop:?}"
+  umask 077
+
+  for voter in a b c; do
+    mkdir "$voter"
+    openssl req -new -x509 -newkey ML-DSA-65 -noenc -days 1 \
+      -subj "/CN=$voter" -addext basicConstraints=CA:FALSE \
+      -keyout "$voter/identity.key" -out "$voter.pem"
+  done
+
+  cat > peers <<'EOF'
+127.0.0.1 17401 a.pem a
+127.0.0.1 17402 b.pem b
+127.0.0.1 17403 c.pem c
+EOF
+
+  for voter in a b c; do
+    cp peers a.pem b.pem c.pem "$voter/"
+  done
+  touch running
+)
+```
+
+Start one process per voter in the same shell. Give it a name, a fresh
+log directory, its TLS directory and the shared `running` file. The `&`
+keeps each voter running in the background. `$!` gives you its process ID.
+Each voter prints its own line once it applies the rename. The lines can
+arrive in any order.

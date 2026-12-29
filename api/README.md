@@ -1,15 +1,16 @@
 # QuorumKit APIs
 
-[Choose a language](https://quorumkit.org/docs/api) for a complete
-example, build instructions and expected output.
+[Rename the Moon with Raft](https://quorumkit.org/docs/api). Run one voter,
+then three voters in separate processes. Each guide includes the code,
+build instructions and expected output.
 
-| Source | First example |
+| Guide | Source |
 | --- | --- |
-| [C](c/) | [Apply a rename](https://quorumkit.org/docs/api/c) |
-| [C++](cpp/) | [Elect a leader](https://quorumkit.org/docs/tutorials/first-replica) |
-| [Java](java/) | [Return the previous value](https://quorumkit.org/docs/java/first-order) |
-| [Python](python/) | [Update three signs](https://quorumkit.org/docs/raft/python) |
-| [Rust](rust/) | [Give each voter a sign](https://quorumkit.org/docs/raft/rust) |
+| [C](https://quorumkit.org/docs/api/c) | [c/](c/) |
+| [C++](https://quorumkit.org/docs/tutorials/first-replica) | [cpp/](cpp/) |
+| [Java](https://quorumkit.org/docs/java/first-order) | [java/](java/) |
+| [Python](https://quorumkit.org/docs/raft/python) | [python/](python/) |
+| [Rust](https://quorumkit.org/docs/raft/rust) | [rust/](rust/) |
 
 [Pass an ABD register between all five languages](https://quorumkit.org/docs/abd#can-rust-reopen-a-sign-last-used-by-c)
 or [run the protocol rules in Lean](../lean/examples/).

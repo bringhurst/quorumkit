@@ -25,7 +25,7 @@ python3 -m venv "${work}/env"
 python="${work}/env/bin/python"
 "${python}" -I -m pip wheel --no-deps --wheel-dir "${work}" api/python
 "${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
-cp api/python/examples/{peer,voters}.py tests/interop/raft/{grow,mixed,records,resize}.py "${work}"
+cp api/python/examples/peer.py tests/interop/raft/{grow,mixed,records,resize,voters}.py "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 if [[ $(uname) == Darwin ]]; then

@@ -12,7 +12,7 @@ from quorumkit._native import path
 
 LAUNCHER = Path(__file__).with_name("voters.py")
 if not LAUNCHER.exists():
-    LAUNCHER = LAUNCHER.parent.parent / "examples" / "voters.py"
+    LAUNCHER = LAUNCHER.parents[3] / "tests" / "interop" / "raft" / "voters.py"
 
 SUFFIX = "dylib" if sys.platform == "darwin" else "so"
 TLS = path.with_name(f"libquorumkit_transport.{SUFFIX}").is_file()
@@ -64,7 +64,7 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
             while not orders:
                 reopened.step()
 
-            print(orders[0].data.decode(), flush=True)
+            print(f"{local}: {orders[0].data.decode()}", flush=True)
             while Path(running).exists():
                 reopened.step(50)
 

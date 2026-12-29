@@ -8,8 +8,8 @@ At noon we saved a picture of the shop. The sign said *Steve*. At
 12:01 Bo bought *Shirley*. At 12:02 we shut down for lunch.
 
 Which name do we get when we reopen? Try it with a single voter and a
-real directory. Save this as `Lunch.java` and run
-[`moon Lunch.java build/lunch`](./first-order.md#open-for-business) from `api/java/`.
+real directory. [Build the Java library](./first-order.md#open-for-business)
+and save this as `Lunch.java` in `api/java/`.
 Pick a fresh directory each time you run the whole program.
 
 ```java
@@ -42,6 +42,11 @@ void main(String[] args) throws InterruptedException {
     IO.println(leadership.readWithQuorum());
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Lunch.java build/lunch
 ```
 
 ```text

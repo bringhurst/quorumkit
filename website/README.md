@@ -21,6 +21,12 @@ process per voter. Show how to run each program and what to expect.
 Link from the language README. Keep build steps here on the site.
 Use [RaftSdk.mdx](src/components/RaftSdk.mdx) for the shared native setup.
 
+Show the same input, operation and result in each language. Write out the
+commands for the reader. Start each voter with its own command. Show where
+its log and keys go. Use [VoterKeys.mdx](src/components/VoterKeys.mdx) and
+[StopVoters.mdx](src/components/StopVoters.mdx) for the setup and shutdown
+steps. See [Examples](../AGENTS.md#examples) for the review checklist.
+
 Choose one home for the rest of the lesson:
 
 - [Protocol guides](docs/guides.md) cover implementations. Open each
@@ -59,8 +65,9 @@ This combines the artifact with the published history. Restore
 The [installed SDK tests](docs/how-to/package.md) build the C and C++
 examples. They compare the code and output with the guides. An SDK built
 with `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` and `QUORUMKIT_BUILD_TRANSPORT=ON`
-adds both three-process runs. The launcher uses Python 3.11 or newer
-and the `openssl` command from OpenSSL 3.5 or newer. From the
+adds both three-process runs. The [test launcher](../tests/interop/raft/voters.py)
+uses Python 3.11 or newer and the `openssl` command from OpenSSL 3.5 or
+newer. Readers run the three commands directly. From the
 repository root, run `./api/python/test.sh build/sdk/lib` and
 `./api/rust/test.sh build/sdk/lib` with the SDK from either guide.
 Both scripts use `tests/install/guide.sh` to match each program to its

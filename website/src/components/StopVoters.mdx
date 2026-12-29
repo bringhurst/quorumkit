@@ -1,0 +1,10 @@
+Wait for all three names. Remove `running` to tell the voters to close
+their listeners and logs. Wait for the processes to exit.
+
+```sh
+rm "$shop/running"
+wait "$a" "$b" "$c"
+```
+
+Look in `"$shop/log-a"` to see what A saved. Run `rm -r "$shop"` when
+you have finished with the logs and keys. Use a fresh directory for each run.

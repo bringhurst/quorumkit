@@ -45,6 +45,7 @@ public final class RaftFleet {
     }
   }
 
+  /// A planned shutdown and a suspected failure need different evidence.
   public enum Purpose {
     DRAIN,
     REPAIR

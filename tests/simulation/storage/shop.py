@@ -16,7 +16,7 @@ HOSTS = {
         "--enable-native-access=ALL-UNNAMED",
         "-Djava.library.path=api/java/build/native",
         "-cp",
-        "api/java/build/classes/java/test:api/java/build/libs/quorumkit-all.jar",
+        "api/java/build/libs/quorumkit-examples.jar:api/java/build/libs/quorumkit-all.jar",
         "org.quorumkit.shop.Metadata",
     ],
 }

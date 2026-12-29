@@ -8,8 +8,8 @@ Start the club's account at $100. Cut the line to cashier A. B takes
 over and spends a dollar for Ada. Now Bo asks A how much money is left.
 A still thinks it runs the shop. What does A see? Can it finish a read?
 
-Save this as `Balance.java`. Run it with
-[`moon Balance.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Balance.java` in `api/java/`.
 
 ```java
 import java.io.IOException;
@@ -46,6 +46,11 @@ void main() throws IOException {
     IO.println("A's ticket won: " + shop.readThrough(0, first).isPresent());
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Balance.java
 ```
 
 ```text

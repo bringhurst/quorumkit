@@ -18,6 +18,7 @@ import org.quorumkit.shop.VoterMove.StartLearner;
 /// one share of the time. The order book and printer can still move. Each group keeps its receipts.
 @NullMarked
 public final class FleetRun {
+  /// Keep the original advice even when the operator skips this group.
   public record Result(Step step, Optional<Approval> approval, Optional<VoterMove.Report> attempt) {
     public String group() {
       return step.advice().group().name();
@@ -41,6 +42,7 @@ public final class FleetRun {
     }
   }
 
+  /// Pair the plan with the outcome of each group in the order the operator saw them.
   public record Report(Plan plan, List<Result> groups) {
     @SuppressWarnings("Var") // Copy the rows before assigning the field.
     public Report {

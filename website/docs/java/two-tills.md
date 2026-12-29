@@ -9,8 +9,8 @@ The Moon shop has two tills. Each starts at zero. Ada pays three dollars
 at the front desk. Bo pays two at the back. We gave both tills the same
 Java object. Will Bo's receipt say two or five?
 
-Save this as `Tills.java`. Run it with
-[`moon Tills.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Tills.java` in `api/java/`.
 
 ```java
 import java.io.IOException;
@@ -39,6 +39,11 @@ void main() throws IOException, InterruptedException {
     IO.println(cashier.submit(1L));
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Tills.java
 ```
 
 ```text

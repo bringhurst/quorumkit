@@ -14,9 +14,9 @@ Let's see what Ada can still send.
 
 ## Give each worker a ticket
 
-Save this as `Printer.java` and run
-[`moon Printer.java`](./first-order.md#open-for-business). Half a minute
-is mercifully short on a simulated clock.
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Printer.java` in `api/java/`. Half a minute passes quickly on
+a simulated clock.
 
 ```java
 import java.time.Duration;
@@ -48,6 +48,11 @@ void main() throws InterruptedException {
     }
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Printer.java
 ```
 
 ```text

@@ -9,14 +9,14 @@ They save the till and erase their votes for that slot. Bo buys *Shirley*
 in slot 2. A third cashier opens up after lunch. Which orders should the
 new cashier run? What balance will Ada see if she asks for a copy?
 
-Save this as `SavedTill.java` in `api/java/`. The tests include the shop's
+Save this as `SavedTill.java` in `api/java/`. The examples JAR holds the shop's
 [Till][till]. Use the [same tools](./first-order.md#open-for-business)
 as before.
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test SavedTill.java
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar SavedTill.java
 ```
 
 ```java

@@ -11,9 +11,9 @@ Bo comes back to the same three voters and the same leader.
 
 What can the leader check to tell that Bo missed two changes?
 
-Save this as `Voters.java` in `api/java/`. Run
-[`moon Voters.java`](./first-order.md#open-for-business). The simulation
-runs each voter on its own log in one JVM.
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Voters.java` in `api/java/`. The simulation runs each voter
+on its own log in one JVM.
 
 ```java
 import java.time.Duration;
@@ -64,6 +64,11 @@ void main() throws InterruptedException {
     }
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Voters.java
 ```
 
 ```text

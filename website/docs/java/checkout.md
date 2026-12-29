@@ -14,12 +14,12 @@ keeps the first spelling. A [cashier][cashiers] takes the order. The
 those three jobs needs to know how many votes it takes to sell a name?
 
 Save this as `CounterSale.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
-as before. The build puts the example classes with their tests.
+as before. The second JAR contains the shop's checkout and till.
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test CounterSale.java
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar CounterSale.java
 ```
 
 ```java

@@ -34,8 +34,9 @@ check() {
   local source="${WORK_DIR}/$2.java"
   local classpath="${JAR}"
   case "$1" in
-    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move|window|review|printer-directory) classpath+=':build/classes/java/test' ;;
-    verify|notebook) classpath+=':build/classes/java/test:build/resources/test' ;;
+    retry|checkpoint|cashiers|checkout|placement|fleet|learner|move|window|review|printer-directory|verify|notebook)
+      classpath+=":${EXAMPLES}"
+      ;;
   esac
   shift 2
 
@@ -63,8 +64,10 @@ check_processes() {
   [[ -s "${WORK_DIR}/expected" ]]
 
   echo 'Running three JVMs over TLS'
-  python3 -I -Werror ../python/examples/voters.py java --enable-native-access=ALL-UNNAMED \
-    "-Djava.library.path=${LIBRARY}" -cp "${JAR}" "${source}" > "${WORK_DIR}/actual"
+  javac -cp "${JAR}" -d "${WORK_DIR}/voters" "${source}"
+
+  python3 -I -Werror ../../tests/interop/raft/voters.py java --enable-native-access=ALL-UNNAMED \
+    "-Djava.library.path=${LIBRARY}" -cp "${WORK_DIR}/voters:${JAR}" MoonPeer > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
 
@@ -105,7 +108,7 @@ PY
 #######################################
 check_receipt_type() {
   local source="${WORK_DIR}/Cashier.java"
-  local classpath="${JAR}:build/classes/java/test"
+  local classpath="${JAR}:${EXAMPLES}"
   local diagnostic="${WORK_DIR}/diagnostic"
   local peer
 
@@ -192,6 +195,7 @@ main() {
     readonly LIBRARY=build/native
   fi
 
+  readonly EXAMPLES="${JAR%/*}/quorumkit-examples.jar"
   cd "$(dirname "$0")"
   WORK_DIR=$(mktemp -d)
   readonly WORK_DIR

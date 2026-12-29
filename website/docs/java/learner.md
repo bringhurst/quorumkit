@@ -10,17 +10,18 @@ on D and starts peer `4`. D restarts before it gets a vote. After
 promotion it restarts again. What should we tell Raft each time?
 
 Run four live replicas in one JVM. Each has its own log and thread.
-They share a power supply. The [launcher][routes] gives each replica a
-private link and takes the sender's name from that link. No packets
-leave the JVM.
+Each call to [`bus.link`][routes] binds a group and a sender to one
+replica. The bus delivers the packet to the receiver registered under
+the destination in that group. All packets stay inside the JVM.
 
 Follow the [Java setup](./first-order.md#open-for-business). Save this
-as `Learner.java` in `api/java/` and run it with a fresh directory.
+as `Learner.java` in `api/java/`. The second JAR contains the bus and
+learner disk. Give each run a fresh directory for the four logs.
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Learner.java "$(mktemp -d)"
+  -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Learner.java "$(mktemp -d)"
 ```
 
 ```java

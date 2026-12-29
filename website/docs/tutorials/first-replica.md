@@ -4,8 +4,10 @@ description: Elect a leader and apply the first order in C++. Run one Raft drive
 ---
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
+import VoterKeys from '@site/src/components/VoterKeys.mdx'
+import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# C++: Where did the first log entry go?
+# C++: Rename the Moon with Raft
 
 Ada wants to name the Moon Steve. Our shop has one computer, A. To
 accept the order A needs a leader. A is the entire electorate.
@@ -24,12 +26,13 @@ cmake --build build/moon
 ## One voter on one machine
 
 In [moon.cpp][moon], open a [Raft driver][driver] and advance the clock to the election.
-We call `Submit` once. What index will `apply` print?
+We call `Submit` once. Why does the program check for index 2?
 
 ```cpp
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -39,9 +42,13 @@ We call `Submit` once. What index will `apply` print?
 namespace raft = quorumkit::raft;
 
 int main() {
-  auto apply = [](uint64_t index, const raft::LogEntry& entry) {
+  std::string sign = "Moon";
+  auto apply = [&](uint64_t, const raft::LogEntry& entry) {
+    // The leader opens its term with an entry that leaves the sign alone.
     if (entry.kind == raft::EntryKind::kData) {
-      std::cout << index << ": The Moon is now called " << entry.data << ".\n";
+      std::cout << "Before: " << sign << '\n';
+      sign = entry.data;
+      std::cout << "After: " << sign << '\n';
     }
 
     return std::error_code{};
@@ -66,7 +73,11 @@ int main() {
   }
 
   raft::LogPosition position;
-  return driver->Submit(now, view.term, "Steve", position) ? 1 : 0;
+  if (driver->Submit(now, view.term, "Steve", position)) {
+    return 1;
+  }
+
+  return position.index == 2 && sign == "Steve" ? 0 : 1;
 }
 ```
 
@@ -77,14 +88,15 @@ int main() {
 ```
 
 ```text
-2: The Moon is now called Steve.
+Before: Moon
+After: Steve
 ```
 
 ### Hang on. Two?
 
 `Tick` runs the election. A votes for itself, wins and opens its term
-with a **no-op**. That entry takes index 1. Our callback prints only
-data entries, so the first thing we see is Ada's order at index 2.
+with a **no-op**. That entry takes index 1. Ada's order takes index 2.
+The callback prints the sign before and after it applies the order.
 
 A can commit an order all by itself. By the time `Submit` returns,
 `apply` has already printed Steve. Try giving `initial_voters` the value
@@ -127,6 +139,11 @@ int main(int argc, char** argv) try {
 
   std::optional<raft::LogPosition> proposal;
   while (sign == "Moon") {
+    // A failed start can leave this voter waiting for a majority.
+    if (!std::filesystem::exists(argv[4])) {
+      return 1;
+    }
+
     const auto status = peer.GetStatus();
     if (status.leader_ready && !proposal) {
       proposal = peer.Propose(status.term, "Steve");
@@ -135,7 +152,8 @@ int main(int argc, char** argv) try {
     peer.Step();
   }
 
-  std::cout << sign << std::endl;
+  std::cout << argv[1] << ": " << sign << std::endl;
+
   while (std::filesystem::exists(argv[4])) {
     peer.Step(50ms);
   }
@@ -147,12 +165,12 @@ int main(int argc, char** argv) try {
 }
 ```
 
-The [launcher](../raft/processes.md) starts `peer_cpp` three times on
-one machine. The four arguments are the voter name, log directory,
-TLS directory and run file. A power failure stops all three.
+<VoterKeys />
 
 ```sh
-python3 api/python/examples/voters.py ./build/moon/peer_cpp
+./build/moon/peer_cpp a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+./build/moon/peer_cpp b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+./build/moon/peer_cpp c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text
@@ -164,8 +182,9 @@ c: Steve
 Any voter can win the election. The ready leader proposes Steve.
 Two voters can commit the order. Each voter calls `apply` when it learns
 the commit. The callback owns the order and moves the name to the sign.
-The launcher removes the run file when it has all three names. The
-50 ms wait lets each voter check for shutdown as it serves the others.
+The 50 ms wait lets each voter check for shutdown as it serves the others.
+
+<StopVoters />
 
 ## Use the driver in your own program
 

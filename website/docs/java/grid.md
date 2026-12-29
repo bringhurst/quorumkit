@@ -13,7 +13,8 @@ Once it's open, a pair on the same cord can choose an order. B opens
 the shop. Now pull the plug on AD. Can B still take Ada's dollar?
 What happens if B has to leave and C wants to open a new ballot?
 
-Save this as `Grid.java`. Run [`moon Grid.java`](./first-order.md#open-for-business).
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Grid.java` in `api/java/`.
 
 ```java
 import static org.quorumkit.paxos.VotingSets.voters;
@@ -65,6 +66,11 @@ void main() throws IOException {
     IO.println("Bo replaced: " + shop.applied(2).getFirst().result());
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Grid.java
 ```
 
 ```text

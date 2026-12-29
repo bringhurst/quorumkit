@@ -12,8 +12,8 @@ Run two detectors in one JVM. The program sets the clock in milliseconds.
 It drops the first ping and delivers the second. Try it once with two
 report slots per packet and once with none.
 
-Follow the [Java setup](./first-order.md#open-for-business) for JDK 25
-and the `moon` command. In `api/java/`, save this as `Probe.java`.
+Follow the [Java setup](./first-order.md#open-for-business) for JDK 25.
+In `api/java/`, save this as `Probe.java`.
 
 ```java
 import java.util.List;
@@ -60,7 +60,8 @@ Build the optional detector and run the program:
 
 ```sh
 ./gradlew build -Pswim=true
-moon Probe.java
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Probe.java
 ```
 
 ```text

@@ -18,19 +18,31 @@ java {
     withJavadocJar()
 }
 
-// Compile the shop's till and instrumentation with their tests. Keep both out of the library.
-sourceSets.test.java.srcDir('examples')
+// Readers can run a lesson with just the SDK and the shop JAR. Compiling
+// examples separately also catches an accidental dependency on a test.
+sourceSets.create('examples') {
+    java.srcDir 'examples'
+}
+
+tasks.register('examplesJar', Jar) {
+    archiveClassifier = 'examples'
+    from sourceSets.examples.output
+}
+assemble.dependsOn examplesJar
 
 // Keep the Apache server classes off the client and test classpaths.
 sourceSets.create('zookeeper')
 
-// Compare both shop readers against one prediction. Use the C tests' Moon roster and votes.
+// Compare both shop readers against one prediction.
 processTestResources {
     from('../cpp/examples/observability') {
         include 'calls.txt', 'io.txt', 'stalled.txt', 'backlog.txt', 'drained.txt', 'slow.txt'
         include 'raft.txt', 'groups.txt', 'printer.txt', 'reopened.txt'
     }
+}
 
+// The drawing uses public fixture keys. Keep them out of the client JAR.
+processExamplesResources {
     from('../../tests/c/bpcon') {
         include 'moon.keys', 'moon.votes'
     }
@@ -44,6 +56,11 @@ dependencies {
     zookeeperRuntimeOnly libs.slf4j.simple
     zookeeperRuntimeOnly libs.snappy
 
+    examplesImplementation sourceSets.main.output
+    examplesImplementation platform(libs.opentelemetry.bom)
+    examplesImplementation libs.opentelemetry.api
+
+    testImplementation sourceSets.examples.output
     testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.launcher

@@ -50,6 +50,7 @@ public final class Till {
     }
   }
 
+  /// The till answers after it applies the order, including on a retry.
   @NullMarked
   public sealed interface Result permits Receipt, Refusal {}
 
@@ -57,6 +58,7 @@ public final class Till {
   @NullMarked
   public record Receipt(Order order, int balance) implements Result {}
 
+  /// The order reused a number with a new spelling or the club spent its last dollar.
   @NullMarked
   public enum Refusal implements Result {
     NUMBER_IN_USE,

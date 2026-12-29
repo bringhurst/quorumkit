@@ -9,8 +9,8 @@ we hand her the receipt, the computer that took her order dies.
 
 Can the other two computers tell Bo what he's about to rename?
 
-Save this as `Crash.java` beside `Moon.java` and run
-[`moon Crash.java`](./first-order.md#open-for-business). This time we use
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Crash.java` in `api/java/`. This time we use
 `StateMachine.returningNewState` so each customer gets the name they bought.
 `submitWithPosition` adds the spot in the log where the voters recorded
 the sale.
@@ -47,6 +47,11 @@ void main() throws InterruptedException {
 
 Look at the last two lines. We show the cashier Bo's receipt, then
 Ada's. Which name do you expect to see twice?
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Crash.java
+```
 
 ```text
 Steve

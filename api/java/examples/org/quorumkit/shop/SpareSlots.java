@@ -32,6 +32,7 @@ public final class SpareSlots {
     }
   }
 
+  /// A reservation either holds a spare for this move or gives a reason to wait.
   public sealed interface Result permits Held, Blocked {}
 
   /// The read records what the leader saw when we set the disk aside. Keep using the original
@@ -71,6 +72,7 @@ public final class SpareSlots {
     }
   }
 
+  /// The caller must resolve this problem before starting a learner.
   public record Blocked(String reason) implements Result {}
 
   private final RaftFleet fleet;

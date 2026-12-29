@@ -24,6 +24,11 @@ int main(int argc, char** argv) try {
 
   std::optional<raft::LogPosition> proposal;
   while (sign == "Moon") {
+    // A failed start can leave this voter waiting for a majority.
+    if (!std::filesystem::exists(argv[4])) {
+      return 1;
+    }
+
     const auto status = peer.GetStatus();
     if (status.leader_ready && !proposal) {
       proposal = peer.Propose(status.term, "Steve");
@@ -32,7 +37,8 @@ int main(int argc, char** argv) try {
     peer.Step();
   }
 
-  std::cout << sign << std::endl;
+  std::cout << argv[1] << ": " << sign << std::endl;
+
   while (std::filesystem::exists(argv[4])) {
     peer.Step(50ms);
   }

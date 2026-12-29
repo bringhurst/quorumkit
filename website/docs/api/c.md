@@ -4,8 +4,10 @@ description: Elect one Raft voter in C, then start three processes and check the
 ---
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
+import VoterKeys from '@site/src/components/VoterKeys.mdx'
+import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# C: When can B change the sign?
+# C: Rename the Moon with Raft
 
 Ada pays to rename the Moon *Steve*. A takes the order. B has a copy
 on disk. Can B put Steve on the sign yet?
@@ -44,6 +46,7 @@ static int Rename(quorumkit_raft_simulation* shop) {
     return 1;
   }
 
+  char sign[32] = "Moon";
   const uint8_t name[] = "Steve";
   quorumkit_raft_sim_position sale;
   if (quorumkit_raft_sim_submit(shop, leader, name, sizeof(name) - 1, 10000, &sale) != QUORUMKIT_RAFT_SIM_OK) {
@@ -52,11 +55,16 @@ static int Rename(quorumkit_raft_simulation* shop) {
 
   if (quorumkit_raft_sim_next(shop, &command) != QUORUMKIT_RAFT_SIM_OK || command.peer.id != leader.id ||
       command.position.term != sale.term || command.position.index != sale.index || command.size != sizeof(name) - 1 ||
-      memcmp(command.data, name, command.size)) {
+      command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
     return 1;
   }
 
-  printf("Moon: %.*s\n", (int)command.size, (const char*)command.data);
+  // Copy the command before asking the simulator for another one.
+  printf("Before: %s\n", sign);
+  memcpy(sign, command.data, command.size);
+  sign[command.size] = '\0';
+  printf("After: %s\n", sign);
+
   return quorumkit_raft_sim_next(shop, &command) == QUORUMKIT_RAFT_SIM_EMPTY ? 0 : 1;
 }
 
@@ -77,13 +85,14 @@ int main(void) {
 ```
 
 ```text
-Moon: Steve
+Before: Moon
+After: Steve
 ```
 
 A votes for itself. Its [opening entry](../tutorials/first-replica.md#hang-on-two)
 has no command, so the first `next` returns `EMPTY`. A can commit Ada's
 order on its own. The program checks the voter, term, index and bytes
-before printing the name. Closing the simulation discards the log.
+before changing the sign. Closing the simulation discards the log.
 
 ## Three voters in separate processes
 
@@ -135,7 +144,7 @@ static bool Step(quorumkit_raft_peer* peer, char sign[32]) {
          quorumkit_raft_peer_step(peer, Now()) == QUORUMKIT_RAFT_PEER_OK && Drain(peer, sign);
 }
 
-static int Run(quorumkit_raft_peer* peer, const char* keys, const char* running) {
+static int Run(quorumkit_raft_peer* peer, const char* local, const char* keys, const char* running) {
   char sign[32] = "Moon";
   if (!Drain(peer, sign) || quorumkit_raft_peer_connect(peer, keys, 500) != QUORUMKIT_RAFT_PEER_OK) {
     return 1;
@@ -143,6 +152,11 @@ static int Run(quorumkit_raft_peer* peer, const char* keys, const char* running)
 
   quorumkit_raft_log_position proposal = {0};
   while (strcmp(sign, "Moon") == 0) {
+    // A failed start can leave this voter waiting for a majority.
+    if (access(running, F_OK) != 0) {
+      return 1;
+    }
+
     quorumkit_raft_peer_view status;
     if (quorumkit_raft_peer_inspect(peer, &status) != QUORUMKIT_RAFT_PEER_OK) {
       return 1;
@@ -163,7 +177,7 @@ static int Run(quorumkit_raft_peer* peer, const char* keys, const char* running)
     }
   }
 
-  if (puts(sign) == EOF || fflush(stdout) == EOF) {
+  if (printf("%s: %s\n", local, sign) < 0 || fflush(stdout) == EOF) {
     return 1;
   }
 
@@ -187,18 +201,18 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  int result = Run(peer, argv[3], argv[4]);
+  int result = Run(peer, argv[1], argv[3], argv[4]);
   quorumkit_raft_peer_close(peer);
   return result;
 }
 ```
 
-The [launcher](../raft/processes.md) starts `peer_c` three times. It
-passes each process a name, log directory, TLS directory and run file.
-The processes share one machine and lose power together.
+<VoterKeys />
 
 ```sh
-python3 api/python/examples/voters.py ./build/shop-c/peer_c
+./build/shop-c/peer_c a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+./build/shop-c/peer_c b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+./build/shop-c/peer_c c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text
@@ -209,8 +223,9 @@ c: Steve
 
 Suppose A wins. B can save Steve and reply to A before it knows the
 order committed. B changes its sign on `QUORUMKIT_RAFT_APPLY` once it
-learns of the commit. The launcher removes the run file when it has all
-three names. Each voter then closes its listener and log.
+learns of the commit.
+
+<StopVoters />
 
 ## Use the library in your own program
 

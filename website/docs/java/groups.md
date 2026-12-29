@@ -17,9 +17,9 @@ which voters share a machine:
 C loses power while A's printer is in the repair shop. Cross out C's
 column and the printer at `p`. Which rows still have two votes?
 
-Save `Groups.java` in `api/java/` and run
-[`moon Groups.java`](./first-order.md#open-for-business). This simulation
-runs nine replicas in one JVM. Each has its own log and application state.
+[Build the Java library](./first-order.md#open-for-business) and save
+this as `Groups.java` in `api/java/`. This simulation runs nine replicas
+in one JVM. Each has its own log and application state.
 Every call that waits runs the clock for the whole shop.
 
 ```java
@@ -64,6 +64,11 @@ void main() throws InterruptedException {
     IO.println("Printed: " + receipts.awaitLeader().readWithQuorum());
   }
 }
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Groups.java
 ```
 
 ```text

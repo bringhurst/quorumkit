@@ -33,6 +33,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut proposed = false;
     while peer.state()?.name == "Moon" {
+        // A failed start can leave this voter waiting for a majority.
+        if !running.try_exists()? {
+            return Err("stopped before the rename".into());
+        }
+
         let status = peer.status()?;
         if status.leader_ready && !proposed {
             peer.propose(Instant::now(), status.term, b"Steve")?;
@@ -42,7 +47,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         peer.step(Duration::from_secs(1))?;
     }
 
-    println!("{}", peer.state()?.name);
+    println!("{local}: {}", peer.state()?.name);
+
     while running.try_exists()? {
         peer.step(Duration::from_millis(50))?;
     }

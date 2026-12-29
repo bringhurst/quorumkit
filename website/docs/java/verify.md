@@ -63,13 +63,13 @@ void main() throws Exception {
 ```
 
 Install OpenSSL 3.5 or later with its development headers. Run from `api/java/`
-with JDK 25. The last two class path entries hold `MoonVotes`, the test
+with JDK 25. The examples JAR contains `MoonVotes`, the public test
 roster and the receipt.
 
 ```sh
 ./gradlew build -Pbpcon=true
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test:build/resources/test Check.java
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Check.java
 ```
 
 ```text

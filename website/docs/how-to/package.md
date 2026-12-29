@@ -71,8 +71,8 @@ To run the same example with a wheel and a crate, use the moved libraries:
 
 The [Java build](../java/first-order.md#open-for-business) puts
 `libquorumkit_java` beside `libquorumkit_native` and the Lean runtime.
-Build the rest of that SDK and copy the matching standalone JAR into
-it. From the checkout root:
+Build the rest of that SDK. Copy the library and the shop examples
+into it. From the checkout root:
 
 ```sh
 cd api/java
@@ -80,7 +80,7 @@ cd api/java
 shop=$(mktemp -d)
 cmake --build build/native --parallel 4
 cmake --install build/native --prefix "$shop/stage"
-cp build/libs/quorumkit-all.jar "$shop/stage/"
+cp build/libs/quorumkit-all.jar build/libs/quorumkit-examples.jar "$shop/stage/"
 mv "$shop/stage" "$shop/sdk"
 
 ./test-guide.sh "$shop/sdk"
@@ -93,7 +93,9 @@ in `test-guide.sh`. Add `-Pswim=true` to try [the printer probe](../java/probe.m
 with the moved SDK. Each option works on its own.
 
 The guide runs the sales, restarts and reads with the moved libraries.
-Pack the whole SDK for a host with the same platform and dependencies.
+`quorumkit-examples.jar` holds the shop code and public test keys for the
+drawing. Leave that JAR out of your service. Ship `quorumkit-all.jar` and
+the native libraries for the target platform.
 To try [Moon.java](../java/first-order.md) with this copy, run:
 
 ```sh

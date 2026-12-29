@@ -144,7 +144,7 @@ async def main() -> None:
             names = await run({peer: sys.argv[1:] for peer in PEERS}, root)
 
     for peer in PEERS:
-        print(f"{peer}: {names[peer]}")
+        print(names[peer])
 
 
 if __name__ == "__main__":

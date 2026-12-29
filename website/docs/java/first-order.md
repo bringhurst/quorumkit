@@ -3,11 +3,13 @@ sidebar_label: Java
 description: Run one Raft voter in memory, then start three JVMs and check what each one applied.
 ---
 
-# Java: What was the Moon called before Steve?
+import VoterKeys from '@site/src/components/VoterKeys.mdx'
+import StopVoters from '@site/src/components/StopVoters.mdx'
 
-Ada buys a new name for the Moon. She wants the old one on her receipt.
-You read *Moon*. Bo buys *Shirley*. You sell Ada *Steve*. What should
-her receipt say?
+# Java: Rename the Moon with Raft
+
+Ada pays to rename the Moon *Steve*. What name goes on her receipt?
+What name goes on the sign?
 
 <span id="getting-started" />
 
@@ -21,16 +23,10 @@ line tools and run `brew install cmake ninja protobuf`.
 
 From the root of [your checkout](https://github.com/bringhurst/quorumkit),
 build the JAR and native libraries. Keep this shell open in `api/java/`.
-The `moon` function runs a Java source file with the library on its class path.
 
 ```sh
 cd api/java
 ./gradlew build
-
-moon() {
-  java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar "$@"
-}
 ```
 
 <span id="put-the-question-in-the-order" />
@@ -53,31 +49,34 @@ void main() throws InterruptedException {
           "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 
   try (var replica = Raft.inMemory("moon").open(moonNames)) {
-    IO.println(replica.submit("Shirley"));
-    IO.println(replica.submit("Steve"));
-
-    IO.println(replica.readWithQuorum());
+    IO.println("Before: " + replica.submit("Steve"));
+    IO.println("After: " + replica.readWithQuorum());
   }
 }
 ```
 
+Run the source file with JDK 25. `java` compiles it in memory and calls
+`main`. The JAR contains the Java API. The JVM loads the Raft driver
+from `build/native`.
+
 ```sh
-moon Moon.java
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/libs/quorumkit-all.jar Moon.java
 ```
 
 ```text
-Moon
-Shirley
-Steve
+Before: Moon
+After: Steve
 ```
 
-Bo gets *Moon*. Ada gets *Shirley*. The astronomers get *Steve*.
+Ada gets *Moon* on her receipt. The sign now reads *Steve*.
 `submit` waits for the command to commit and this replica to apply it.
 The first value in `Transition` becomes the state. The second goes back
 to the caller. `readWithQuorum()` checks with a majority before answering.
 
 One voter makes a majority here. It elects itself before `open` returns.
-Run it again. Each run starts with a fresh log in memory.
+Each run starts with a fresh log in memory. Try submitting *Shirley*
+just before Ada's order. What name will she get on her receipt?
 
 ## Three voters in separate processes
 
@@ -114,7 +113,8 @@ void main(String[] args) throws Exception {
       index = replica.status().appliedIndex();
     }
 
-    IO.println(replica.readLocal());
+    IO.println(args[0] + ": " + replica.readLocal());
+
     while (Files.exists(running)) {
       Thread.sleep(Duration.ofMillis(50));
     }
@@ -122,13 +122,29 @@ void main(String[] args) throws Exception {
 }
 ```
 
-Install Boost 1.83 or newer, OpenSSL 3.5 or newer with its command line
-tools and Python 3.11 or newer. Run this from `api/java/`:
+Install Boost 1.83 or newer and OpenSSL 3.5 or newer with its command line
+tools. In `api/java/`, build the TLS transport and compile `MoonPeer.java`
+once. Each JVM will load `MoonPeer.class` from `build/voters`.
 
 ```sh
 ./gradlew build -Ptransport=true
-python3 ../python/examples/voters.py java --enable-native-access=ALL-UNNAMED \
-  -Djava.library.path=build/native -cp build/libs/quorumkit-all.jar MoonPeer.java
+javac -cp build/libs/quorumkit-all.jar -d build/voters MoonPeer.java
+```
+
+<VoterKeys />
+
+```sh
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
+  a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
+  b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+
+java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
+  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
+  c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text
@@ -137,17 +153,13 @@ b: Steve
 c: Steve
 ```
 
-The [launcher](../raft/processes.md) passes the voter name, log directory,
-TLS directory and run file in that order. It creates temporary keys for
-this run. The JVMs talk directly to one another over TLS. They share
-one machine and lose power together.
-
 The first wait gives the group time to elect a leader and apply its
 opening entry. The leader submits *Steve*. Two voters can commit the
 sale. The third may hear about it on the next heartbeat. Each cashier
 checks its own sign with `readLocal()`. The replica keeps serving while
-the main thread waits. After all three reports, the launcher removes
-the run file. Each replica closes its listener on the way out.
+the main thread waits.
+
+<StopVoters />
 
 For separate hosts, [enroll each voter](../how-to/build-and-test.md#connect-two-peers-over-tls)
 under its Raft name. Keep its private key on that host. A listener

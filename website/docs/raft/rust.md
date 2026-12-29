@@ -4,8 +4,10 @@ description: Run one Raft voter in a Rust simulation and three voters in separat
 ---
 
 import RaftSdk from '@site/src/components/RaftSdk.mdx'
+import VoterKeys from '@site/src/components/VoterKeys.mdx'
+import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# Rust: Who owns the old name?
+# Rust: Rename the Moon with Raft
 
 Ada wants a receipt that says what the Moon was called before she
 renamed it *Steve*. Can we give her the old name and keep the new one
@@ -110,6 +112,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut proposed = false;
     while peer.state()?.name == "Moon" {
+        // A failed start can leave this voter waiting for a majority.
+        if !running.try_exists()? {
+            return Err("stopped before the rename".into());
+        }
+
         let status = peer.status()?;
         if status.leader_ready && !proposed {
             peer.propose(Instant::now(), status.term, b"Steve")?;
@@ -119,7 +126,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         peer.step(Duration::from_secs(1))?;
     }
 
-    println!("{}", peer.state()?.name);
+    println!("{local}: {}", peer.state()?.name);
+
     while running.try_exists()? {
         peer.step(Duration::from_millis(50))?;
     }
@@ -128,15 +136,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-Enable the crate's `raft-peer` feature. Run the [launcher](./processes.md)
-with the program you just built. It gives each process a voter name,
-a log directory, a TLS directory and a run file. A power cut on this
-machine stops all three voters.
+Build the example with the crate's `raft-peer` feature:
 
 ```sh
 cargo build --manifest-path api/rust/Cargo.toml --target-dir build/rust \
   --features raft-peer --example peer
-python3 api/python/examples/voters.py build/rust/debug/examples/peer
+```
+
+<VoterKeys />
+
+```sh
+./build/rust/debug/examples/peer a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+./build/rust/debug/examples/peer b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+./build/rust/debug/examples/peer c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
 ```
 
 ```text
@@ -147,8 +159,9 @@ c: Steve
 
 The leader can commit once a second voter saves the order and replies.
 Each cashier changes the sign when its own voter learns of the commit.
-The launcher removes the run file when all three cashiers have printed
-the name. Dropping `peer` closes the listener and log.
+Dropping `peer` closes the listener and log.
+
+<StopVoters />
 
 ## Give B a vote
 

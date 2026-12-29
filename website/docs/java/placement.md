@@ -25,8 +25,8 @@ The [planner] belongs to the shop examples. It runs on saved inputs
 and opens no connections or disks.
 
 ```sh
-./gradlew testClasses
-java -cp build/classes/java/test Drain.java
+./gradlew examplesJar
+java -cp build/libs/quorumkit-examples.jar Drain.java
 ```
 
 ```java
@@ -128,7 +128,7 @@ of 10,000 groups. Each group has its own name, term and configuration
 index. Give D room for all 10,000.
 
 ```sh
-java -cp build/classes/java/test org.quorumkit.shop.PlacementCost
+java -cp build/libs/quorumkit-examples.jar org.quorumkit.shop.PlacementCost
 ```
 
 [PlacementCost][cost] starts with those saved groups and two reports.

@@ -194,7 +194,7 @@ if(TARGET QuorumKit::Transport)
     set_tests_properties(installed_transport_raft PROPERTIES TIMEOUT 20)
     list(APPEND installed_tests installed_transport_raft)
 
-    set(launcher "${CMAKE_CURRENT_SOURCE_DIR}/../../api/python/examples/voters.py")
+    set(launcher "${CMAKE_CURRENT_SOURCE_DIR}/../interop/raft/voters.py")
     check_guide(peer_c c/examples/raft/peer.c api/c.md "${Python3_EXECUTABLE}" "${launcher}")
     check_guide(peer_cpp cpp/examples/raft/peer.cpp tutorials/first-replica.md "${Python3_EXECUTABLE}" "${launcher}")
     list(APPEND installed_tests peer_c peer_cpp)

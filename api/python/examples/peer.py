@@ -25,6 +25,10 @@ with raft.Peer(
 
     proposed = False
     while sign.name == "Moon":
+        # A failed start can leave this voter waiting for a majority.
+        if not Path(running).exists():
+            raise SystemExit("stopped before the rename")
+
         status = peer.status
         if status.leader_ready and not proposed:
             peer.propose(status.term, b"Steve")
@@ -32,6 +36,7 @@ with raft.Peer(
 
         peer.step()
 
-    print(sign.name, flush=True)
+    print(f"{local}: {sign.name}", flush=True)
+
     while Path(running).exists():
         peer.step(50)
