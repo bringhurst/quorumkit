@@ -4,14 +4,15 @@ sidebar_label: External image stores
 
 # Can a snapshot be a function?
 
-Imagine serving yesterday's image straight from an object store. A
-reader asks for bytes 100 through 199, the reply gets lost, and the
-reader asks for those bytes again. In between, the shop saves today's
-image. Which bytes should your function return?
+The front desk offers yesterday's band register to the north office.
+The replacement voter asks for bytes 100 through 199. Lose the reply.
+Before the retry arrives, Dave saves a correction at byte 100.
 
-Yesterday's. The reader needs the exact image you offered, even if
-another save has finished. Otherwise it could end up with a manifest
-from yesterday and half a file from today.
+Which version of byte 100 should the file opener return?
+
+Yesterday's. A reader needs the exact image in the offer. Switching to
+the latest image on retry could give the voter yesterday's manifest
+and half of today's file.
 
 ## Serve an image
 
@@ -42,6 +43,8 @@ callbacks unset.
 | Capture or send | Backend captures local images and opens readers for offers. |
 | Stop | Cancel outgoing snapshot calls. Join waits for their readers before releasing backend and directory locks. A receiver may finish loading an already published image. |
 
-Publication, locking, reader lifetime, and cleanup belong to the backend.
-A function that returns whatever happens to be current just failed the
-second request for byte 100.
+The backend owns publication, locking, reader lifetime and cleanup.
+Keep yesterday's image until the last reader finishes.
+
+Does your application already call `braft::Node`? [Keep the C++
+headers](./shim.md) and check which calls the shim can handle.

@@ -4,9 +4,9 @@ sidebar_label: Peer IDs and IPv6
 
 # Two addresses. How many votes?
 
-Our replacement voter has inherited the old machine's IPv4 address.
-We'd like its neighbors to start calling it over IPv6. Here's the entry
-in their address book during the move:
+Alice has moved the north office voter to its replacement machine.
+It answers at the old IPv4 address. The front desk can now reach it
+over IPv6 too. Here is the front desk's address book:
 
 ```text
 peer:   192.0.2.1:8100:7
@@ -45,8 +45,8 @@ permission to impersonate a peer.
 
 ## Migrate from IPv4 to IPv6
 
-We now have three things to move: where we listen, where we dial, and
-where we ask peers to call back. Move them in that order.
+Move the listener first, then the outbound calls and finally the
+address in each snapshot offer.
 
 1. Keep IDs and IPv4 routes. Add a fixed-port dual-stack listener such as
    `[::]:8100` where the IPv6 wildcard accepts IPv4. Update authorization
@@ -60,4 +60,7 @@ where we ask peers to call back. Move them in that order.
    until no stock peer, client, or reader needs it.
 
 Rollback changes the routes, outbound family, and snapshot addresses.
-The voter list can sleep through the whole exercise.
+The voter list stays the same.
+
+[Ask the north office to hand over leadership](./administration.md).
+Which reply tells Alice that the front desk has won?

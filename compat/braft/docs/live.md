@@ -4,14 +4,14 @@ sidebar_label: Start a live replica
 
 # The server is listening. Is the replica ready?
 
-Take the [red, green, blue rehearsal](./handoff.md) to a three-voter
-cluster. The replacement has opened its listener. It's still loading
-red from the snapshot when a vote request arrives. Can it answer?
+The north office records each leg band by color. On Saturday its
+replacement voter opens a listener. A vote request arrives while the
+application is loading **red** from a snapshot. Can it answer?
 
-Think about everything the new worker needs before it can take calls.
-It has to recover the last vote and the log containing green. Its
-application also needs a chance to load red before it can replay green.
-The listener can be up long before the worker is ready.
+Follow the [three colors](./handoff.md) through a three-voter group.
+The worker needs its last vote and the log containing **green**.
+The application must load red before it can replay green. Keep the
+replica's route closed until both have recovered.
 
 ## Bring the pieces up in order
 
@@ -33,7 +33,9 @@ You provide application, snapshot, and authorization callbacks.
 A replica will also be a **client** of other replicas. Set
 `LiveRuntime::Options::client_authenticator` for outgoing Raft and file
 calls. Every client on a protected listener must speak the same credential
-scheme. You provide credentials and encryption.
+scheme. The host provides credentials and encryption. Protect both directions
+outside the adapter. Use the [project TLS profile](https://github.com/bringhurst/quorumkit/blob/master/AGENTS.md#require-hybrid-post-quantum-cryptography)
+on each connection, including reconnects.
 
 Recognizing a client leaves one question: what may it do? Authorize
 `RpcAddress::authenticated_user` for the claimed peer or requested file.
@@ -62,3 +64,6 @@ partitioned replica can do that too. For a current value, use a
 [read protocol](/docs/reference/reads).
 The packet driver supports `CheckReadLease` with the native clock and
 voter rules. Keep leases off during a mixed rollout and on the Node shim.
+
+[Add a second route](./routing.md) to the north office. How many
+votes can it cast now?
