@@ -24,6 +24,10 @@ target_compile_features(installed_history_c PRIVATE c_std_11)
 target_link_libraries(installed_history_c PRIVATE QuorumKit::HistoryC)
 add_test(NAME installed_history_c COMMAND installed_history_c)
 
+add_executable(installed_history_cpp ../cpp/history/log.cpp)
+target_link_libraries(installed_history_cpp PRIVATE QuorumKit::History)
+add_test(NAME installed_history_cpp COMMAND installed_history_cpp)
+
 add_executable(installed_sharding_c ../c/sharding/ring.c)
 target_compile_features(installed_sharding_c PRIVATE c_std_11)
 target_link_libraries(installed_sharding_c PRIVATE QuorumKit::ShardingC)
@@ -129,7 +133,8 @@ add_test(NAME installed_takeover COMMAND installed_takeover)
 set_tests_properties(installed_takeover PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bob reads: Steve")
 
 set(installed_tests vote correction_c correction_cpp installed_c
-    installed_history_c installed_sharding_c installed_sharding_cpp
+    installed_history_c installed_history_cpp
+    installed_sharding_c installed_sharding_cpp
     installed_abd_c installed_abd_peer installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp

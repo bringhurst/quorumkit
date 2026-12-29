@@ -12,6 +12,11 @@ target_compile_options(history_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(history_c PRIVATE QuorumKit::HistoryC)
 add_test(NAME history_c COMMAND history_c)
 
+add_executable(history_cpp cpp/history/log.cpp)
+target_compile_options(history_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(history_cpp PRIVATE QuorumKit::History)
+add_test(NAME history_cpp COMMAND history_cpp)
+
 add_executable(sharding_c c/sharding/ring.c)
 target_compile_features(sharding_c PRIVATE c_std_11)
 target_compile_options(sharding_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
