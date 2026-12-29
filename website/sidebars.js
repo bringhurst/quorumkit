@@ -100,6 +100,7 @@ const together = section('Combining protocols', [
   'java/two-tills',
   'java/lost-receipt',
   section('Distributed storage', [
+    'storage/terms',
     'storage/ring',
     'storage/routes',
     'storage/transfer',

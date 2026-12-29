@@ -22,6 +22,9 @@ python3 history.py retry.case
 
 ## Follow the order number
 
+The order number is an [idempotency key](terms.md). Bo uses the same
+number on each retry. The offset tells him where to read the result.
+
 [Split the ring at zero](./ring.md) to see which group gets key 14.
 The [trace](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/retry.case)
 starts with `shop1 16`, an empty shop with 16 keys. Each line starts

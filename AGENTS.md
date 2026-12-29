@@ -705,6 +705,15 @@ disk or network, show what it does and where its inputs come from. Explain
 any default that changes the result. Run the commands as printed. Check
 that the result follows from the steps the reader can see.
 
+## Terminology
+
+Use [standard terms](website/docs/storage/terms.md) for the rules and
+observations. Give each identifier a scope and each counter a unit.
+State whether an offset includes the record at that position. Name a
+model by the property or algorithm it covers. Keep application logic
+in examples and product-specific names in compatibility code. Use
+synthetic inputs for examples.
+
 ## Inline comments
 
 Review every change for places where a reader would have to stop and work

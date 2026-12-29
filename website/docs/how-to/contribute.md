@@ -15,6 +15,15 @@ output before you send the patch.
 the tools and commands. Run `./test.sh` from the repository root to check
 the Lean proofs, imports, axioms, C ABI and C++ driver.
 
+## Name the guarantee
+
+Use [standard terms](../storage/terms.md) in APIs, proofs and traces.
+Say what each counter measures and when it resets. For example, an
+append acknowledgment from a replica covers a prefix of one log. A
+consumer checkpoint tells a reader where to resume. Give each its own
+field. Keep product names and configuration keys in the adapter that
+reads them.
+
 ## Send a patch
 
 Give each commit one job. Keep it buildable. Put the regression test in
