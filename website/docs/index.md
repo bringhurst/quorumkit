@@ -13,7 +13,7 @@ Choose a question to try with the National Goose Registry.
 - <span id="run-an-example" />**[Build a service](./api/index.md).** Correct the name in one file.
   Can a reader still find the change after the writer loses power?
   [Ask two noticeboards](./abd/index.md) or [elect a new leader](./raft/index.md).
-- <span id="follow-the-sale" />**[Check an existing system](./storage/shop.md).** Replay the calls and
+- <span id="follow-the-sale" />**[Check an existing system](./storage/recordings.md).** Replay the calls and
   replies from a day when the records moved. Which claims can you check
   from the replies alone? What else does the operator need to record?
 - **[Try a new algorithm](./storage/stores.md).** Change how four machines

@@ -1,10 +1,10 @@
 /-!
 # Can a quiet handoff leave two writers open?
 
-Replay the durable decisions for each affected key in service order.
+Replay the durable decisions for each affected key in service request.
 A stop names the operation and both generations. Only the matching map
 commit can open the way for the successor. Record a lost observation
-as a gap at the source. A late customer reply changes no grant.
+as a gap at the source. A late reply to a caller changes no grant.
 -/
 
 namespace QuorumKit.HistoryChecks.Ownership
@@ -79,7 +79,7 @@ def State.authorized (state : State) : Event → Bool
   | _ => true
 
 /-- Index zero checks the starting grants. Check again after every
-change, including the last one when no later call reaches the shop. -/
+change, including the last one when no later call reaches the service. -/
 def replay (state : State) (index : Nat) (events : List Event) : Option Failure :=
   if state.exclusive then
     match events with

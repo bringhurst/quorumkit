@@ -41,10 +41,10 @@ private def stale : Ack := { caughtUp with stream.generation := 8 }
 #guard checkRead early.offset 6 (List.range 7) == some true
 #guard checkRead early.offset 6 (List.range 6 ++ [9]) == some false
 
-private def bo : Sale (Nat × Nat) String := ⟨2, (17, 6), "Moon"⟩
-#guard (conflict [bo, bo]).isNone
-#guard (conflict [bo, { bo with position := (18, 0) }]).isSome
-#guard (conflict [bo, { bo with order := 3 }]).isSome
-#guard (conflict [bo, { bo with value := "Steve" }]).isSome
+private def bob : Charge (Nat × Nat) String := ⟨2, (17, 6), "Gale"⟩
+#guard (conflict [bob, bob]).isNone
+#guard (conflict [bob, { bob with position := (18, 0) }]).isSome
+#guard (conflict [bob, { bob with request := 3 }]).isSome
+#guard (conflict [bob, { bob with value := "Steve" }]).isSome
 
 end HistoryTests.AppendReceipts

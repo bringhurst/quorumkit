@@ -109,7 +109,7 @@ const together = section('Combining protocols', [
     'storage/decision',
     'storage/stores',
     'storage/exchange',
-    'storage/shop',
+    'storage/recordings',
     'storage/evidence',
   ], 'storage/receipts'),
   'java/checkout',

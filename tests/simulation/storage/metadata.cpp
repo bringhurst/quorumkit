@@ -8,7 +8,7 @@
 #include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
 
-// Which metadata survived the election? Give the shop only the journal
+// Which metadata survived the election? Give the district only the journal
 // applied by a ready leader. Read it through a fresh barrier after a crash.
 namespace quorumkit::raft::test {
 

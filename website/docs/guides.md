@@ -41,7 +41,7 @@ also covers designs you can study in the papers.
 
 A district boundary moves while Bob waits for a reply. [Find the
 right log](./storage/ring.md), [seal it](./storage/seal.md) and [follow
-the record through a split](./storage/shop.md). What does the operator
+the record through a split](./storage/recordings.md). What does the operator
 need to [record for a replay](./storage/evidence.md)?
 
 ## Combining protocols

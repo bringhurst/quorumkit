@@ -32,16 +32,16 @@ theorem read_iff {Value : Type} [DecidableEq Value] (offset : Nat) (expected : V
   cases records[offset]? <;> simp
 
 theorem conflict_iff {Position Value : Type} [DecidableEq Position] [DecidableEq Value]
-    (sales : List (Sale Position Value)) :
-    conflict sales = none ↔ ∀ first ∈ sales, ∀ second ∈ sales,
-      Consistent first.order second.order first.position second.position first.value second.value := by
+    (charges : List (Charge Position Value)) :
+    conflict charges = none ↔ ∀ first ∈ charges, ∀ second ∈ charges,
+      Consistent first.request second.request first.position second.position first.value second.value := by
   simp only [conflict, List.findSome?_eq_none_iff]
   apply forall_congr'
-  rintro ⟨order, position, value⟩
+  rintro ⟨request, position, value⟩
   apply imp_congr_right
   intro first
   apply forall_congr'
-  rintro ⟨otherOrder, otherPosition, otherValue⟩
+  rintro ⟨otherRequest, otherPosition, otherValue⟩
   simp [Consistent]
   grind
 
