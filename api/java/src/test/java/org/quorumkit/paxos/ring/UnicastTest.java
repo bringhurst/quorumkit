@@ -25,7 +25,7 @@ import org.quorumkit.paxos.StoreLease;
 class UnicastTest {
   private static final StateMachine<String, String, String> NAMES =
       StateMachine.returningCustomResult(
-          "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
+          "Gale", Codec.utf8(), (before, name) -> new Transition<>(name, before));
 
   private static byte[] to(Hop<String, String> hop, int peer) {
     return hop.outgoing().stream()
@@ -37,7 +37,7 @@ class UnicastTest {
 
   @Test
   void theThirdSaveStartsTheAnnouncement() throws IOException {
-    var group = new Unicast("moon", 5);
+    var group = new Unicast("book", 5);
     var disk = Store.memory();
     try (var a = group.create(0, Store.memory(), NAMES);
         var c = group.create(2, Store.memory(), NAMES);
@@ -70,7 +70,7 @@ class UnicastTest {
         assertTrue(c.receive(0, delayed).outgoing().isEmpty());
         var won = c.receive(1, delayed);
         assertEquals(List.of(0, 1, 2), won.passed());
-        assertEquals(List.of(new Step.Applied<>(1, "Steve", "Moon")), won.applied());
+        assertEquals(List.of(new Step.Applied<>(1, "Steve", "Gale")), won.applied());
         assertTrue(c.receive(1, delayed).applied().isEmpty());
         var relay = d.receive(2, to(won, 3));
         assertEquals(0, d.status().accepted());
@@ -86,7 +86,7 @@ class UnicastTest {
 
   @Test
   void aRelayStartsAboveTheDecisionItPassedOn() throws IOException {
-    var group = new Unicast("moon", 3);
+    var group = new Unicast("book", 3);
     var disk = Store.memory();
     try (var a = group.create(0, disk, NAMES);
         var b = group.create(1, Store.memory(), NAMES);
@@ -143,13 +143,13 @@ class UnicastTest {
 
   @Test
   void countSavesEvenWhenTheCallFails() throws IOException {
-    var group = new Unicast("moon", 3);
+    var group = new Unicast("book", 3);
     for (boolean published : List.of(false, true)) {
       var disk = new Cut(published);
       var applications = new AtomicInteger();
       var names =
           StateMachine.returningNewState(
-              "Moon",
+              "Gale",
               Codec.utf8(),
               (before, name) -> {
                 applications.incrementAndGet();
@@ -183,7 +183,7 @@ class UnicastTest {
 
   @Test
   void rejectThePathBeforeSpendingTheBallot() throws Exception {
-    var group = new Unicast("moon", 3);
+    var group = new Unicast("book", 3);
     var disk = Store.memory();
     try (var peer = group.create(0, disk, NAMES);
         var worker = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -206,13 +206,13 @@ class UnicastTest {
   @Test
   void aSecondCloseCannotReleaseSomebodyElsesLease() throws IOException {
     var disk = Store.memory();
-    var group = new Unicast("moon", 1);
+    var group = new Unicast("book", 1);
     var lease = new StoreLease(disk);
     lease.close();
     try (var peer = group.create(0, disk, NAMES)) {
       lease.close();
       assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
-      assertEquals("Moon", peer.propose(List.of(0), "Steve").applied().getFirst().result());
+      assertEquals("Gale", peer.propose(List.of(0), "Steve").applied().getFirst().result());
       assertTrue(peer.retry().applied().isEmpty());
     }
   }

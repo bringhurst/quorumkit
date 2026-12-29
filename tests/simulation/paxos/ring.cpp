@@ -12,7 +12,7 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// A sends Steve to B. C wants to sell Shirley. Can a packet from A
+// A sends Steve to B. C proposes Shirley. Can a packet from A
 // finish the voting trip that C started? Try both orders at B. Follow
 // the saves independently of the announcement in Ring Paxos, section
 // 4.3, Algorithm 3. The fixed routes are ABC and CBA. B ends both votes.

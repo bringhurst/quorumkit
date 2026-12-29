@@ -13,9 +13,13 @@ announces the decision.
 
 ## Who told C about Steve?
 
-Five cashiers run the Moon drawing. A, B and C vote in order. A votes
-for *Steve* and sends the name to B. B saves it and loses power. A can
-still reach C. Can A take a shortcut and send Steve straight to C?
+The cover drawing uses five desks. The north office A votes for
+*Steve* and sends the name to the front desk B. The lights go out
+just as B saves its vote. Its packet for the ferry office C never
+leaves the building.
+
+A can still reach C. Can it take a shortcut? Draw in the missing hop
+before you decide.
 
 ```text
 A → B → C → D → E → A → B
@@ -23,7 +27,7 @@ A → B → C → D → E → A → B
 ```
 
 Count the votes C would see. A can show its own vote. C could add one
-more. That leaves two votes in a shop that needs three. What would C
+more. That leaves two votes. The drawing needs three. What would C
 have to hear from B?
 
 ## Try both deliveries
@@ -53,7 +57,7 @@ list A and B. Change the second name to Shirley and the saved vote
 stops B from accepting it.
 
 The last voter, C, starts the announcement. D and E carry it back to A
-and B. They add no votes. All five cashiers still belong to the group.
+and B. They add no votes. All five desks still belong to the group.
 A future ballot can put D and E on the voting path.
 
 ## Try the same packet in C
@@ -131,7 +135,7 @@ A saved vote can outlive the call that tried to send it.
 
 Link `QuorumKit::RingPaxos` and include
 [`quorumkit/paxos/ring/unicast.hpp`][peer]. Start a new drawing with
-`Unicast::Create({"moon", 0, 5}, store)` at A. Give the other peers
+`Unicast::Create({"book", 0, 5}, store)` at A. Give the other peers
 numbers 1 through 4 and a store each. The [store contract](./shop.md)
 requires atomic publication and one writer per disk.
 
@@ -141,7 +145,7 @@ requires atomic publication and one writer per disk.
 2. Send each packet in `outgoing` to its `to` peer. Call `Receive`
    with the authenticated sender and bytes. Follow `route` and `passed`
    in each step. Only a complete voting prefix can start the announcement.
-3. Apply each decision in `ready`. Match its command to the customer's
+3. Apply each decision in `ready`. Match its command to the applicant's
    request before printing a receipt. Each handle releases slot one once.
    `Unicast::Reopen` restores the promise and vote. Start its learner
    empty. Keep receipts across restarts for any outside effects.
@@ -158,7 +162,7 @@ sender. Keep the ring's disks and packets separate from direct Paxos.
 
 ## Can an old packet finish a new trip?
 
-Give three cashiers one drawing. A starts ballot 1 on ABC with Steve.
+Try the cover drawing with three desks. A starts ballot 1 on ABC with Steve.
 C starts ballot 3 on CBA with Shirley. B ends both voting trips. B can
 receive a vote from A after promising to vote on C's path. What should
 B do with it?
@@ -226,10 +230,13 @@ This is a Lean model of one slot with a fixed group and a majority in
 both phases. It starts at the coordinator and carries the full name on
 every hop. [Ring Paxos][paper], §§4.3–4.4, Algorithm 3 also covers the
 proposal trip to the coordinator and when to stop sending the value.
-The model needs honest cashiers, authenticated neighbors and one durable
+The model needs honest voters, authenticated neighbors and one durable
 disk per voter. A dishonest B could invent A's vote. The proof uses no
 clock. Finishing the drawing needs a working path and enough time for
 its messages to arrive.
+
+[Run both paths in Java](../java/ring.md). Stop the front desk one line
+earlier. Can the ferry office get Shirley onto the cover?
 
 [cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ring.cpp
 [replay]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/ring_replay.cpp

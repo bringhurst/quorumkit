@@ -27,7 +27,7 @@ Reader Open(std::string_view bytes, std::string_view version, Peer peer) {
   Check(Reader(bytes.substr(body.size())).Integer(8) == Reader::Checksum(body), "Bad checksum");
 
   Reader in(body);
-  Check(in.Bytes() == version && in.Bytes() == "moon", "Wrong group");
+  Check(in.Bytes() == version && in.Bytes() == "book", "Wrong group");
   Check(in.Integer(1) == 3 && in.Integer(1) == peer, "Wrong ring peer");
   return in;
 }
@@ -106,7 +106,7 @@ struct Drawing {
 
   Drawing() {
     for (Peer peer : {A, B, C}) {
-      peers[peer].emplace(ring::Unicast::Create({"moon", peer, 3}, disks[peer]));
+      peers[peer].emplace(ring::Unicast::Create({"book", peer, 3}, disks[peer]));
       disks[peer].publish = [this, peer](std::string image) {
         if (fail != peer || publish) {
           disks[peer].image = std::move(image);
@@ -138,7 +138,7 @@ struct Drawing {
     }
     fail.reset();
     peers[peer].reset();
-    peers[peer].emplace(ring::Unicast::Reopen({"moon", peer, 3}, disks[peer]));
+    peers[peer].emplace(ring::Unicast::Reopen({"book", peer, 3}, disks[peer]));
   }
 };
 

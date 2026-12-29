@@ -17,9 +17,9 @@ namespace {
 using Notebook = test::DrawingStore;
 using test::Reject;
 
-const Group kA{"moon", 0, 5};
-const Group kB{"moon", 1, 5};
-const Group kC{"moon", 2, 5};
+const Group kA{"book", 0, 5};
+const Group kB{"book", 1, 5};
+const Group kC{"book", 2, 5};
 const Route kRoute{1, {0, 1, 2, 3, 4}};
 const Vote kSteve{1, std::string("Steve\0", 6)};
 
@@ -36,7 +36,7 @@ void Images() {
   }
 
   for (const auto& invalid : {Disk{{}, kSteve}, Disk{{1, {}}, {}}, Disk{{1, {0, 1, 1}}, {}},
-                              Disk{{1, {0, 2, 3, 1}}, {}}, Disk{kRoute, {2, "Ada"}}}) {
+                              Disk{{1, {0, 2, 3, 1}}, {}}, Disk{kRoute, {2, "Gale"}}}) {
     disk.image = EncodeImage(kB, invalid);
     Reject<std::runtime_error>([&] { (void)Unicast::Reopen(kB, disk); });
   }
@@ -44,8 +44,8 @@ void Images() {
   disk.image = image;
   Reject<std::logic_error>([&] { (void)Unicast::Create(kB, disk); });
   Reject<std::runtime_error>([&] { (void)Unicast::Reopen(kA, disk); });
-  Reject<std::runtime_error>([&] { (void)Unicast::Reopen({"mars", 1, 5}, disk); });
-  Reject<std::runtime_error>([&] { (void)Unicast::Reopen({"moon", 1, 4}, disk); });
+  Reject<std::runtime_error>([&] { (void)Unicast::Reopen({"card", 1, 5}, disk); });
+  Reject<std::runtime_error>([&] { (void)Unicast::Reopen({"book", 1, 4}, disk); });
   const auto b = Unicast::Reopen(kB, disk);
   Reject<std::logic_error>([&] { (void)Unicast::Reopen(kB, disk); });
   static_assert(!std::is_convertible_v<Store&, Journal&>);
@@ -57,12 +57,12 @@ void Packets() {
   MemoryJournal direct;
   disk.image = EncodeImage(kB, {kRoute, kSteve});
   auto b = Unicast::Reopen(kB, disk);
-  auto other = Driver::Create({"moon", 1, {5, 3, 3}}, direct);
+  auto other = Driver::Create({"book", 1, {5, 3, 3}}, direct);
   const auto before = disk.image;
   const auto packet = EncodeMessage(kA, {Kind::kVote, kRoute, kSteve, {0}});
   assert(other.Receive(0, packet).outgoing.empty());
   MemoryJournal leader;
-  auto owner = Driver::Create({"moon", 0, {5, 3, 3}}, leader);
+  auto owner = Driver::Create({"book", 0, {5, 3, 3}}, leader);
   assert(b.Receive(0, test::To(owner.Prepare(), 1)).outgoing.empty());
 
   auto drop = [&](const std::string& bytes) {
@@ -78,7 +78,7 @@ void Packets() {
   }
   drop(packet + "x");
   drop(std::string(2049, 's'));
-  drop(EncodeMessage({"mars", 0, 5}, {Kind::kVote, kRoute, kSteve, {0}}));
+  drop(EncodeMessage({"card", 0, 5}, {Kind::kVote, kRoute, kSteve, {0}}));
   drop(EncodeMessage(kC, {Kind::kVote, kRoute, kSteve, {0}}));
   drop(EncodeMessage(kA, {Kind::kVote, kRoute, {1, "Steve"}, {0}}));
   drop(EncodeMessage(kA, {Kind::kVote, kRoute, {6, "Steve"}, {0}}));
@@ -97,11 +97,11 @@ void Packets() {
 void Limits() {
   Notebook disk;
   Reject<std::invalid_argument>([&] { (void)Unicast::Create({"", 0, 5}, disk); });
-  Reject<std::invalid_argument>([&] { (void)Unicast::Create({"moon", 0, 65}, disk); });
-  Reject<std::invalid_argument>([&] { (void)Unicast::Create({"moon", 5, 5}, disk); });
+  Reject<std::invalid_argument>([&] { (void)Unicast::Create({"book", 0, 65}, disk); });
+  Reject<std::invalid_argument>([&] { (void)Unicast::Create({"book", 5, 5}, disk); });
   auto a = Unicast::Create(kA, disk);
   for (const auto& path : {Path{}, Path{0, 1}, Path{1, 0, 2}, Path{0, 1, 5}, Path{0, 1, 2, 1}}) {
-    Reject<std::invalid_argument>([&] { (void)a.Propose(path, "Ada"); });
+    Reject<std::invalid_argument>([&] { (void)a.Propose(path, "Gale"); });
   }
   Reject<std::invalid_argument>([&] { (void)a.Propose(kRoute.path, std::string(kMaxCommandBytes + 1, 'a')); });
   assert(a.GetStatus().pinned.ballot == 0);
@@ -120,9 +120,9 @@ void Limits() {
   assert(DecodeMessage(second, 63, step.outgoing.front().bytes).value().vote.command == vote.command);
 
   Notebook spent;
-  spent.image = EncodeImage({"moon", 0, 1}, {{UINT64_MAX, {0}}, {}});
-  auto alone = Unicast::Reopen({"moon", 0, 1}, spent);
-  Reject<BallotsExhausted>([&] { (void)alone.Propose({0}, "Ada"); });
+  spent.image = EncodeImage({"book", 0, 1}, {{UINT64_MAX, {0}}, {}});
+  auto alone = Unicast::Reopen({"book", 0, 1}, spent);
+  Reject<BallotsExhausted>([&] { (void)alone.Propose({0}, "Gale"); });
   assert(alone.GetStatus().pinned.ballot == UINT64_MAX);
 }
 
@@ -132,10 +132,10 @@ void LastRoute() {
   Notebook disk;
   disk.image = EncodeImage(kB, {previous, {}});
   auto b = Unicast::Reopen(kB, disk);
-  Reject<BallotsExhausted>([&] { (void)b.Propose({1, 3, 4}, "Ada"); });
+  Reject<BallotsExhausted>([&] { (void)b.Propose({1, 3, 4}, "Gale"); });
   assert(b.GetStatus().pinned == previous);
 
-  const Group e{"moon", 4, 5};
+  const Group e{"book", 4, 5};
   const Route last{UINT64_MAX, {4, 1, 0}};
   const auto promise = b.Receive(4, EncodeMessage(e, {Kind::kPrepare, last}));
   assert(b.GetStatus().pinned == last);
