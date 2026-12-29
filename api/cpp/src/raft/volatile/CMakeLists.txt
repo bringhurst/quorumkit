@@ -1,2 +1,0 @@
-add_library(quorumkit_volatile_storage INTERFACE)
-target_include_directories(quorumkit_volatile_storage INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")

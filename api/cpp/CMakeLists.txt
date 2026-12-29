@@ -78,8 +78,6 @@ target_include_directories(quorumkit_ring_paxos PUBLIC
 target_link_libraries(quorumkit_ring_paxos PUBLIC QuorumKit::RingPaxosC PRIVATE $<BUILD_INTERFACE:quorumkit_record_io>)
 add_library(QuorumKit::RingPaxos ALIAS quorumkit_ring_paxos)
 
-add_subdirectory(src/raft/volatile)
-
 # The packet driver and follower receiver need these two private headers.
 add_library(quorumkit_raft_adapter INTERFACE)
 target_include_directories(quorumkit_raft_adapter INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/raft/adapter")
@@ -137,7 +135,7 @@ add_library(quorumkit_raft_simulation SHARED
 )
 set_target_properties(quorumkit_raft_simulation PROPERTIES EXPORT_NAME RaftSimulation)
 target_compile_options(quorumkit_raft_simulation PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(quorumkit_raft_simulation PRIVATE QuorumKit::Raft quorumkit_volatile_storage PUBLIC QuorumKit::RaftC)
+target_link_libraries(quorumkit_raft_simulation PRIVATE QuorumKit::Raft PUBLIC QuorumKit::RaftC)
 quorumkit_exports(quorumkit_raft_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/raft-simulation-abi.txt")
 add_library(QuorumKit::RaftSimulation ALIAS quorumkit_raft_simulation)
 

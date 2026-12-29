@@ -5,8 +5,8 @@
 #include <system_error>
 #include <utility>
 
-#include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 
 namespace raft = quorumkit::raft;
 
@@ -25,8 +25,8 @@ int main() {
   };
 
   // The driver owns storage. Keep the bytes alive until the driver closes.
-  raft::test::Disk disk;
-  auto storage = std::make_unique<raft::test::MemoryStorage>(disk);
+  raft::MemoryDisk disk;
+  auto storage = std::make_unique<raft::VolatileStorage>(disk);
   raft::ReplicaConfig config{.group_id = "registry", .local_peer = "a", .initial_voters = {{"a"}, {}}};
 
   std::error_code error;

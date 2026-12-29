@@ -71,7 +71,7 @@ Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
 
 std::unique_ptr<Storage> Store::OpenLog() {
   if (options_.data_directory.empty()) {
-    return std::make_unique<detail::VolatileStorage>(memory_);
+    return std::make_unique<VolatileStorage>(memory_);
   }
 
   std::error_code error;

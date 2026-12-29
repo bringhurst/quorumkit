@@ -41,8 +41,8 @@ program expect to find it at index 2?
 #include <system_error>
 #include <utility>
 
-#include "memory_storage.hpp"
 #include "quorumkit/raft/driver.hpp"
+#include "quorumkit/raft/volatile_storage.hpp"
 
 namespace raft = quorumkit::raft;
 
@@ -61,8 +61,8 @@ int main() {
   };
 
   // The driver owns storage. Keep the bytes alive until the driver closes.
-  raft::test::Disk disk;
-  auto storage = std::make_unique<raft::test::MemoryStorage>(disk);
+  raft::MemoryDisk disk;
+  auto storage = std::make_unique<raft::VolatileStorage>(disk);
   raft::ReplicaConfig config{.group_id = "registry", .local_peer = "a", .initial_voters = {{"a"}, {}}};
 
   std::error_code error;
@@ -208,8 +208,9 @@ find_package(QuorumKit CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 ```
 
-The first example borrows an [in-memory disk][disk] from the tests. Its log
-lasts until the program exits. Give a live voter its own [durable store](../reference/storage.md).
+The first example keeps the vote and log on an [in-memory disk][disk].
+Open another driver on that disk to simulate a restart. Exiting the process
+loses the log. Give a live voter its own [durable store](../reference/storage.md).
 Keep the driver on one thread and pass it a monotonic clock in milliseconds.
 
 Link `QuorumKit::RaftPeer` for the second example. Create each voter
@@ -246,4 +247,4 @@ on your event loop and ask another desk to help.
 [handle]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/peer.hpp
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/driver.hpp
 [correction]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/correction.cpp
-[disk]: https://github.com/bringhurst/quorumkit/blob/master/tests/support/memory_storage.hpp
+[disk]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/volatile_storage.hpp
